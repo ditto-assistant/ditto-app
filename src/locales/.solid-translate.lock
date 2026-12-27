@@ -1682,6 +1682,10 @@
       "hash": "d575efc679720d90",
       "source": "Available levels match this model's routing provider. More effort is slower, more thorough, and costs more."
     },
+    "Available tools:": {
+      "hash": "dd54cc227fb4cd0e",
+      "source": "Available tools:"
+    },
     "Available Tools:": {
       "hash": "36aa4821defda7e5",
       "source": "Available Tools:"
@@ -2029,6 +2033,10 @@
     "Confirm": {
       "hash": "eebdd24a77d9ad32",
       "source": "Confirm"
+    },
+    "Confirm account deletion": {
+      "hash": "61e3fb9ff07a0de4",
+      "source": "Confirm account deletion"
     },
     "Confirm Account Deletion": {
       "hash": "bb3fc7e5e02a2aba",
@@ -4518,6 +4526,10 @@
       "hash": "0ef86dde82c41903",
       "source": "Last used {0}"
     },
+    "Last used:": {
+      "hash": "e64c97b0b7f560a6",
+      "source": "Last used:"
+    },
     "Last Used:": {
       "hash": "85e2e1462aab2e0c",
       "source": "Last Used:"
@@ -5253,6 +5265,10 @@
     "New Agent": {
       "hash": "c548aab130f7e7dd",
       "source": "New Agent"
+    },
+    "New API key created": {
+      "hash": "4f4dee5245e5bbb8",
+      "source": "New API key created"
     },
     "New API Key Created": {
       "hash": "d280170bad1f065b",
@@ -6658,6 +6674,10 @@
       "hash": "9929425e0f4db9f8",
       "source": "Revoke agent"
     },
+    "Revoke API key": {
+      "hash": "d173e8009618a0f8",
+      "source": "Revoke API key"
+    },
     "Revoke API Key": {
       "hash": "3ada427d65202b90",
       "source": "Revoke API Key"
@@ -6909,6 +6929,10 @@
     "Save new memories to your main memory": {
       "hash": "ca874d51acb552ec",
       "source": "Save new memories to your main memory"
+    },
+    "Save profile": {
+      "hash": "0c8209e72ec87d9d",
+      "source": "Save profile"
     },
     "Save Profile": {
       "hash": "a4212f1e2fb0f506",
@@ -7257,6 +7281,10 @@
     "Setup guide": {
       "hash": "f91058b1dfbde985",
       "source": "Setup guide"
+    },
+    "Setup instructions": {
+      "hash": "a28acb2d087c6fe8",
+      "source": "Setup instructions"
     },
     "Setup Instructions": {
       "hash": "9c23b8d3214f6cf7",
@@ -13630,6 +13658,10 @@
       "hash": "7a6521733d247b1d",
       "source": "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected."
     },
+    "Disconnect Google account": {
+      "hash": "2473d7b4711a3a38",
+      "source": "Disconnect Google account"
+    },
     "Disconnect Google Account": {
       "hash": "b7603008eb8e0a2f",
       "source": "Disconnect Google Account"
@@ -15622,6 +15654,10 @@
       "hash": "c21a1d9b52070f1a",
       "source": "Save listing"
     },
+    "Save nickname": {
+      "hash": "113735a2221f22c2",
+      "source": "Save nickname"
+    },
     "Save Nickname": {
       "hash": "240058bb16cd8550",
       "source": "Save Nickname"
@@ -16325,6 +16361,10 @@
     "Use GitHub tools in chat": {
       "hash": "f4c5e3fcb4d0fab2",
       "source": "Use GitHub tools in chat"
+    },
+    "Use this account": {
+      "hash": "cdc5a35adb825acb",
+      "source": "Use this account"
     },
     "Use This Account": {
       "hash": "67c087a8b3ac0338",
@@ -58682,6 +58722,10 @@
       "hash": "3a03f9099a8c4ba1",
       "source": "Too many recipients. Remove some to send."
     },
+    "Tools refreshed:": {
+      "hash": "f3be42af2e75761c",
+      "source": "Tools refreshed:"
+    },
     "Tools Refreshed:": {
       "hash": "78b5f37dc7e52e69",
       "source": "Tools Refreshed:"
@@ -88054,6 +88098,38 @@
       "hash": "c2b42558b2208f39",
       "source": "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes."
     },
+    "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
+      "source": "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.",
+      "hash": "30ff04154316f8f4"
+    },
+    "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you. Setting up a vault doesn't delete or lock the memories already in your account.": {
+      "source": "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you. Setting up a vault doesn't delete or lock the memories already in your account.",
+      "hash": "392f3aa05d5f2142"
+    },
+    "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.": {
+      "source": "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.",
+      "hash": "0c65dc7909bd11c9"
+    },
+    "Switching turns off automations that use saved secrets. Scheduled recipes and watches stop working, and other automation steps may wait for a trusted device. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected.": {
+      "source": "Switching turns off automations that use saved secrets. Scheduled recipes and watches stop working, and other automation steps may wait for a trusted device. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected.",
+      "hash": "d22f21ac16d13f35"
+    },
+    "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list. Ditto can still read memories already saved in the cloud.": {
+      "source": "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list. Ditto can still read memories already saved in the cloud.",
+      "hash": "3f1facf6bdbdbf58"
+    },
+    "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": {
+      "source": "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.",
+      "hash": "321bae48d19e885d"
+    },
+    "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": {
+      "source": "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.",
+      "hash": "ab8b6c9494171b55"
+    },
+    "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": {
+      "source": "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
+      "hash": "3314f8ab1e9daa2d"
+    },
     "Include excerpts": {
       "source": "Include excerpts",
       "hash": "f883ba409cb93fbe"
@@ -88078,21 +88154,29 @@
       "source": "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.",
       "hash": "334779ed98d27369"
     },
-    "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.": {
-      "source": "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.",
-      "hash": "57335889e2c2f642"
-    },
-    "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.": {
-      "source": "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.",
-      "hash": "57703d7cd666ad00"
-    },
-    "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.": {
-      "source": "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.",
-      "hash": "5598fd764aaab780"
+    "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": {
+      "source": "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.",
+      "hash": "6d57cf294d34c059"
     },
     "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": {
       "source": "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.",
       "hash": "16f9cb870ea961c4"
+    },
+    "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": {
+      "source": "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.",
+      "hash": "df397591f1e04a51"
+    },
+    "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": {
+      "source": "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.",
+      "hash": "50d2bcd224762bbc"
+    },
+    "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.": {
+      "source": "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.",
+      "hash": "fccc6c00b49d201a"
+    },
+    "Couldn't change that. Try again.": {
+      "source": "Couldn't change that. Try again.",
+      "hash": "06890f12bd67a08d"
     },
     "Remove Codex and Cursor chats": {
       "source": "Remove Codex and Cursor chats",

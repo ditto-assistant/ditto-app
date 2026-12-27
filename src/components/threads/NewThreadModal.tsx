@@ -237,7 +237,7 @@ export function NewThreadModal() {
   >(new Map())
 
   const isEditing = () => !!editingSession()
-  // What the editor opened with, so Save Changes is enabled only once the
+  // What the editor opened with, so Save changes is enabled only once the
   // person has changed something, and clearing a saved name is caught rather
   // than silently keeping the old one (DITTO-3726).
   const [savedFields, setSavedFields] = createSignal<{
@@ -1991,7 +1991,7 @@ export function NewThreadModal() {
                   <T>Creating...</T>
                 )
               ) : isEditing() ? (
-                <T>Save Changes</T>
+                <T>Save changes</T>
               ) : isAgentEditor() ? (
                 <T>Create agent</T>
               ) : (

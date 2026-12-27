@@ -817,7 +817,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             fallback={
               <>
                 <Save class="h-4 w-4" />
-                <T>Save Profile</T>
+                <T>Save profile</T>
               </>
             }
           >
@@ -1229,7 +1229,7 @@ const AccountTabContent: Component<AccountTabContentProps> = (props) => {
               onClick={props.onLogout}
             >
               <LogOut class="h-4 w-4" />
-              <T>Log Out</T>
+              <T>Log out</T>
             </Button>
           }
         />

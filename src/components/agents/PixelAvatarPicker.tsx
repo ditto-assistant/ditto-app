@@ -28,6 +28,8 @@ function handleRadioGroupKeyDown<T extends string>(
   current: T,
   onSelect: (next: T) => void
 ): void {
+  if (event.isComposing || event.keyCode === 229) return
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const index = options.indexOf(current)
   if (index === -1) return
   let nextIndex: number | undefined

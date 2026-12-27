@@ -113,7 +113,11 @@ export default function SovereignMemoryPanel() {
   const onEnrolled = (result: EnrollResult | null) => {
     if (!result) return
     toast.success(
-      t(msg("Sovereign Memory is on. Your devices now encrypt your memories."))
+      t(
+        msg(
+          "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you."
+        )
+      )
     )
     if (result.mpcError)
       toast.error(
@@ -481,7 +485,7 @@ function DataFlowContract(props: { sovereign: boolean }) {
           props.sovereign
             ? t(
                 msg(
-                  "Your devices encrypt new About you edits before syncing. Existing cloud memories stay where they are."
+                  "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there."
                 )
               )
             : t(

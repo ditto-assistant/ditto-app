@@ -154,6 +154,12 @@ export function sovereignErrorMessage(
             "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory."
           )
         )
+      case "sovereign_encrypted_content":
+        return t(
+          msg(
+            "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed."
+          )
+        )
       case "sovereign_mpc_unavailable":
       case "sovereign_mpc_quorum_unavailable":
         return t(

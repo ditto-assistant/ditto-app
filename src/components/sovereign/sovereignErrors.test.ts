@@ -15,6 +15,11 @@ describe("sovereignErrorMessage for relay codes", () => {
       "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.",
     ],
     [
+      409,
+      "sovereign_encrypted_content",
+      "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
+    ],
+    [
       403,
       "sovereign_device_inactive",
       "This device was removed from your vault. Restore it with your recovery PDF to use it again.",

@@ -338,7 +338,7 @@ const ServerRow: Component<{
             {(lastUsed) => (
               <div class="flex justify-between">
                 <span class="text-muted-foreground">
-                  <T>Last Used:</T>
+                  <T>Last used:</T>
                 </span>
                 <span>{formatDate(lastUsed())}</span>
               </div>
@@ -348,7 +348,7 @@ const ServerRow: Component<{
             {(refreshedAt) => (
               <div class="flex justify-between">
                 <span class="text-muted-foreground">
-                  <T>Tools Refreshed:</T>
+                  <T>Tools refreshed:</T>
                 </span>
                 <span>{formatDate(refreshedAt())}</span>
               </div>
@@ -390,7 +390,7 @@ const ServerRow: Component<{
           <div class="mt-3">
             <div class="flex items-center justify-between gap-2 mb-1">
               <div class="text-xs font-medium">
-                <T>Available Tools:</T>
+                <T>Available tools:</T>
               </div>
               <Show when={canRefreshTools()}>
                 <Button
@@ -694,7 +694,7 @@ const ServerForm: Component<{
         <Match when={authType() === "x-api-key"}>
           <div class="space-y-2">
             <label for="auth-apikey" class="text-sm font-medium">
-              <T>API Key</T>
+              <T>API key</T>
             </label>
             <Input
               id="auth-apikey"

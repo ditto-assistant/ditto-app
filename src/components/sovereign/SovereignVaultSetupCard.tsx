@@ -225,15 +225,19 @@ export default function SovereignVaultSetupCard(props: {
             <T>
               One vault protects your Sovereign memories and new secrets. Your
               passphrase stays on your device. Save the recovery PDF before you
-              finish setup. Ditto cannot recover your vault for you.
+              finish setup. Ditto cannot recover your vault for you. Setting up
+              a vault doesn't delete or lock the memories already in your
+              account.
             </T>
           </p>
           <p class="text-sm">
             <T>
-              Switching pauses automations that use older secrets. Keep a
-              separate copy of every value. After setup, use your old Secrets
-              passphrase on this device to copy eligible personal items in
-              Secrets. Other items need to be entered again or reconnected.
+              Switching turns off automations that use saved secrets. Scheduled
+              recipes and watches stop working, and other automation steps may
+              wait for a trusted device. Keep a separate copy of every value.
+              After setup, use your old Secrets passphrase on this device to
+              copy eligible personal items in Secrets. Other items need to be
+              entered again or reconnected.
             </T>
           </p>
           <div class="flex flex-wrap gap-2">
@@ -421,7 +425,8 @@ export default function SovereignVaultSetupCard(props: {
           <p class="text-xs text-muted-foreground">
             <T>
               Turning this on deletes Ditto's own recovery copy of your key and
-              adds this device to your signed device list.
+              adds this device to your signed device list. Ditto can still read
+              memories already saved in the cloud.
             </T>
           </p>
           <Show when={error()}>
@@ -476,7 +481,11 @@ export default function SovereignVaultSetupCard(props: {
           data-testid="sovereign-setup-done"
         >
           <ShieldCheck class="size-4" aria-hidden="true" />
-          <T>Sovereign Memory is on. Your devices now encrypt your memories.</T>
+          <T>
+            Your vault is ready. Your existing memories are still in the cloud,
+            where Ditto can read them. To copy them to your devices, open About
+            you.
+          </T>
         </p>
         <Show when={mpcWarning()}>
           {(message) => (

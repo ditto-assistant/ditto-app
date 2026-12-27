@@ -210,7 +210,7 @@ describe("SovereignMemoryPanel confirmations", () => {
     await fireEvent.click(screen.getByTestId("sovereign-finish"))
     await waitFor(() =>
       expect(toastMock.success).toHaveBeenCalledWith(
-        "Sovereign Memory is on. Your devices now encrypt your memories."
+        "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you."
       )
     )
     // The enrolled panel took over: the card and its own message are gone.

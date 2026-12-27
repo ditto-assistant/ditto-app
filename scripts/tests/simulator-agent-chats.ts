@@ -522,7 +522,7 @@ export async function runAgentChatLifecycle(page: Page) {
   )
   await input.fill("QA chat")
   const beforeSaveRequests = (await requests(page)).length
-  await page.getByRole("button", { name: "Save Changes", exact: true }).click()
+  await page.getByRole("button", { name: "Save changes", exact: true }).click()
   await input.waitFor({ state: "detached" })
   // Observe the successful mutation itself, without a forced refetch, Recents,
   // navigation or reload masking stale registered/scoped-list metadata.
@@ -592,7 +592,7 @@ export async function runAgentChatLifecycle(page: Page) {
 export async function runAgentSettings(page: Page) {
   const name = page.getByRole("textbox", { name: "Ditto name", exact: true })
   const details = page.getByRole("textbox", { name: "Details", exact: true })
-  const save = page.getByRole("button", { name: "Save Changes", exact: true })
+  const save = page.getByRole("button", { name: "Save changes", exact: true })
   const openSettings = async (agentName: string) => {
     await directory(page)
     await root(page)
@@ -610,7 +610,7 @@ export async function runAgentSettings(page: Page) {
     await save.click()
     await page.waitForFunction(() => {
       const button = [...document.querySelectorAll("button")].find(
-        (element) => element.textContent?.trim() === "Save Changes"
+        (element) => element.textContent?.trim() === "Save changes"
       )
       return button && !button.disabled
     })
@@ -656,7 +656,7 @@ export async function runAgentSettings(page: Page) {
       )
       measurements.push(geometry)
     }
-    for (const label of ["Add", "Save Changes", "Cancel"])
+    for (const label of ["Add", "Save changes", "Cancel"])
       assert(
         measurements.some((button) => button.label === label),
         `Missing mobile editor target: ${label}`
@@ -1708,7 +1708,7 @@ export async function runSpaceMainAgentChat(page: Page) {
   )
   await agentName.fill(name)
   await details.fill(description)
-  await page.getByRole("button", { name: "Save Changes", exact: true }).click()
+  await page.getByRole("button", { name: "Save changes", exact: true }).click()
   await agentName.waitFor({ state: "detached" })
   await directory(page)
   const owner = root(page).getByRole("button", {

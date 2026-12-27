@@ -266,7 +266,7 @@ describe("AccountTabContent", () => {
       "href",
       "https://example.com"
     )
-    expect(screen.getByRole("button", { name: "Log Out" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Log out" })).toHaveAttribute(
       "type",
       "button"
     )
@@ -288,7 +288,7 @@ describe("AccountTabContent", () => {
     expect(screen.queryByAltText("Profile picture")).toBeNull()
     expect(screen.queryByRole("button", { name: "Upload" })).toBeNull()
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
-    expect(screen.queryByRole("button", { name: "Save Profile" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Save profile" })).toBeNull()
     expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull()
 
     await fireEvent.click(editProfileButton)
@@ -297,14 +297,14 @@ describe("AccountTabContent", () => {
     expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add" })).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: "Save Profile" })
+      screen.getByRole("button", { name: "Save profile" })
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
     expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
       "Building useful tools."
     )
-    expect(screen.getByRole("button", { name: "Log Out" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Log out" })).toHaveAttribute(
       "type",
       "button"
     )
@@ -522,7 +522,7 @@ describe("AccountTabContent", () => {
     await fireEvent.input(screen.getByRole("textbox", { name: "First name" }), {
       target: { value: "Changed" },
     })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     expect(mocks.updateUserName).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(last)
   })
@@ -541,7 +541,7 @@ describe("AccountTabContent", () => {
     await fireEvent.input(screen.getByRole("textbox", { name: "First name" }), {
       target: { value: "Changed" },
     })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
 
     await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
     expect(mocks.notifyError).toHaveBeenCalledWith(
@@ -588,7 +588,7 @@ describe("AccountTabContent", () => {
       }
     )
 
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
 
     await waitFor(() => {
       expect(mocks.updateUserName).toHaveBeenCalledWith({
@@ -602,7 +602,7 @@ describe("AccountTabContent", () => {
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     })
     expect(
-      screen.queryByRole("button", { name: "Save Profile" })
+      screen.queryByRole("button", { name: "Save profile" })
     ).not.toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: "Edit profile" })
@@ -623,7 +623,7 @@ describe("AccountTabContent", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     const field = screen.getByLabelText("First name")
     await fireEvent.input(field, { target: { value: "First" } })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
     await fireEvent.input(field, { target: { value: "Second" } })
     save.resolve({ ok: makeUser({ firstName: "First" }) })
@@ -636,7 +636,7 @@ describe("AccountTabContent", () => {
       expect(screen.queryByRole("button", { name: "Saving" })).toBeNull()
     )
     expect(screen.getByLabelText("First name")).toHaveValue("Second")
-    const retry = screen.getByRole("button", { name: "Save Profile" })
+    const retry = screen.getByRole("button", { name: "Save profile" })
     expect(retry).not.toBeDisabled()
     await fireEvent.click(retry)
     await screen.findByRole("button", { name: "Edit profile" })
@@ -653,7 +653,7 @@ describe("AccountTabContent", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     const field = screen.getByLabelText("Ditto handle")
     await fireEvent.input(field, { target: { value: "admin" } })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() =>
       expect(mocks.setDittoHandle).toHaveBeenCalledWith("admin")
     )
@@ -666,7 +666,7 @@ describe("AccountTabContent", () => {
         message: "username is reserved",
       })
     )
-    const retry = await screen.findByRole("button", { name: "Save Profile" })
+    const retry = await screen.findByRole("button", { name: "Save profile" })
     expect(field).toHaveValue("updated_user")
     expect(field).not.toHaveAttribute("aria-invalid")
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()
@@ -690,7 +690,7 @@ describe("AccountTabContent", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     const field = screen.getByLabelText("Ditto handle")
     await fireEvent.input(field, { target: { value: "admin" } })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
 
     const alert = await screen.findByTestId("settings-handle-error")
     expect(alert).toHaveTextContent("That handle is reserved. Try another one.")
@@ -728,7 +728,7 @@ describe("AccountTabContent", () => {
       expect(field).toHaveAttribute("aria-invalid", "true")
     }
 
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     expect(mocks.setDittoHandle).not.toHaveBeenCalled()
     expect(toast.error).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field)
@@ -768,11 +768,11 @@ describe("AccountTabContent", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     const field = screen.getByLabelText("Ditto handle")
     await fireEvent.input(field, { target: { value: "admin" } })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await screen.findByTestId("settings-handle-error")
 
     // Save again without touching the field: the retry fails differently.
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledTimes(2))
     await waitFor(() =>
       expect(screen.queryByTestId("settings-handle-error")).toBeNull()
@@ -799,12 +799,12 @@ describe("AccountTabContent", () => {
     ))
     const field = screen.getByLabelText("Ditto handle")
     await fireEvent.input(field, { target: { value: "freed_up" } })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await screen.findByTestId("settings-handle-error")
     expect(field).toHaveAttribute("aria-invalid", "true")
 
     // The handle became free: saving again, with no input event, succeeds.
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledTimes(2))
     await waitFor(() =>
       expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
@@ -832,12 +832,12 @@ describe("AccountTabContent", () => {
         target: { value: "Updated description." },
       }
     )
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
 
     await waitFor(() => expect(mocks.setDittoHandle).toHaveBeenCalledOnce())
     await waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Save Profile" })
+        screen.getByRole("button", { name: "Save profile" })
       ).not.toBeDisabled()
     )
     expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
@@ -850,7 +850,7 @@ describe("AccountTabContent", () => {
     )
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
 
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() =>
       expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
     )
@@ -863,13 +863,13 @@ describe("AccountTabContent", () => {
     })
   })
 
-  it("enables Save Profile and Reset changes only while the profile has unsaved edits", async () => {
+  it("enables Save profile and Reset changes only while the profile has unsaved edits", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
         <AccountProfileEditor embedded />
       </QueryClientProvider>
     ))
-    const save = screen.getByRole("button", { name: "Save Profile" })
+    const save = screen.getByRole("button", { name: "Save profile" })
     const reset = screen.getByRole("button", { name: "Reset changes" })
     expect(save).toBeDisabled()
     expect(reset).toBeDisabled()
@@ -904,7 +904,7 @@ describe("AccountTabContent", () => {
         "https://example.com"
       )
     )
-    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 
@@ -929,7 +929,7 @@ describe("AccountTabContent", () => {
       await fireEvent.input(screen.getByLabelText("Link 3 URL"), {
         target: { value: url },
       })
-      const save = screen.getByRole("button", { name: "Save Profile" })
+      const save = screen.getByRole("button", { name: "Save profile" })
       save.focus()
       await fireEvent.click(save)
       const invalid = screen.getByLabelText(`Link 3 ${field}`)
@@ -1029,7 +1029,7 @@ describe("AccountTabContent", () => {
   it("keeps Cancel available in the standalone editor while Save waits for an edit", async () => {
     renderAccount()
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
-    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeDisabled()
     const cancel = screen.getByRole("button", { name: "Cancel" })
     expect(cancel).not.toBeDisabled()
     await fireEvent.click(cancel)
@@ -1046,20 +1046,20 @@ describe("AccountTabContent", () => {
     ))
     const firstName = screen.getByLabelText("First name")
     await fireEvent.input(firstName, { target: { value: "Updated" } })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() =>
       expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
         firstName: "Updated",
       })
     )
     // Wait for the save to settle: the button reads "Saving" while pending.
-    await screen.findByRole("button", { name: "Save Profile" })
+    await screen.findByRole("button", { name: "Save profile" })
     expect(screen.getByLabelText("First name")).toBe(firstName)
     // The saved name is the new baseline, so there is nothing left to save
     // or reset until the person edits again.
-    expect(screen.getByRole("button", { name: "Save Profile" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save profile" })).toBeDisabled()
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     expect(mocks.updateUserName).toHaveBeenCalledOnce()
     expect(mocks.setDittoHandle).not.toHaveBeenCalled()
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
@@ -1134,7 +1134,7 @@ describe("AccountTabContent", () => {
     await fireEvent.input(screen.getByLabelText("Last name"), {
       target: { value: "" },
     })
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() =>
       expect(mocks.updateUserName).toHaveBeenCalledWith({
         firstName: "Peyton",
@@ -1154,7 +1154,7 @@ describe("AccountTabContent", () => {
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     expect(screen.getByLabelText("First name")).toHaveValue("River")
     expect.soft(screen.getByLabelText("Last name")).toHaveValue("")
-    const save = screen.getByRole("button", { name: "Save Profile" })
+    const save = screen.getByRole("button", { name: "Save profile" })
     expect.soft(save).toBeDisabled()
     await fireEvent.input(
       screen.getByRole("textbox", { name: "Description" }),
@@ -1187,7 +1187,7 @@ describe("AccountTabContent", () => {
         target: { value: "Updated description." },
       })
       await fireEvent.click(
-        screen.getByRole("button", { name: "Save Profile" })
+        screen.getByRole("button", { name: "Save profile" })
       )
       await waitFor(() =>
         expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
@@ -1212,7 +1212,7 @@ describe("AccountTabContent", () => {
     // Saving would persist the prefilled name, but resetting would show the
     // same fields again.
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
-    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Save profile" }))
     await waitFor(() =>
       expect(mocks.updateUserName).toHaveBeenCalledWith({
         firstName: "Peyton",

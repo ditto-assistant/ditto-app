@@ -58,7 +58,7 @@ describe("capability manifest", () => {
 
   it("preserves source-language titles from localized Settings labels", () => {
     expect(getCapability("settings.general")?.title).toBe("Profile")
-    expect(getCapability("settings.storage")?.title).toBe("Private Storage")
+    expect(getCapability("settings.storage")?.title).toBe("Private storage")
     expect(getCapability("settings.about")?.title).toBe("About Ditto")
   })
 })

@@ -267,6 +267,7 @@ export const SOVEREIGN_ERROR_CODES = [
   "sovereign_mpc_quorum_unavailable",
   "sovereign_model_not_zdr",
   "sovereign_legacy_wallet_challenge",
+  "sovereign_encrypted_content",
   "sovereign_failed",
 ] as const
 export type SovereignErrorCode = (typeof SOVEREIGN_ERROR_CODES)[number]
