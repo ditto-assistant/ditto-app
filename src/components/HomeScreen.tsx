@@ -28,6 +28,9 @@ import {
   useTermsSendState,
 } from "@/components/onboarding/conversationalOnboardingState"
 import TermsReadHint from "@/components/onboarding/TermsReadHint"
+import OfflineHint from "@/components/OfflineHint"
+import { useOnline } from "@/hooks/useOnline"
+import { hasConsentedAccountHint } from "@/lib/tosConsentSnapshot"
 import TermsConsentComposerHold from "@/components/onboarding/TermsConsentComposerHold"
 import OnboardingBillingAsk from "@/components/onboarding/OnboardingBillingAsk"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
@@ -87,6 +90,28 @@ export default function HomeScreen() {
   // The account's Terms could not be read: sends wait (DITTO-2776), so the
   // composer says why and offers Retry while it is re-read with backoff.
   const termsSendState = useTermsSendState()
+  const online = useOnline()
+  // Someone who agreed on this browser before keeps the composer, so a page
+  // opened without a connection can still take a draft (DITTO-3871). Sends
+  // stay held either way: SendMessage checks the Terms itself.
+  const composerWaitsForTerms = createMemo(() => {
+    const uid = user()?.uid
+    return (
+      termsSendState() === "error" &&
+      !(uid && hasConsentedAccountHint(uid, tosCheck.tos?.version))
+    )
+  })
+  // Offline comes first: it is why the Terms could not be read.
+  const connectionHint = (className: string) => (
+    <Switch>
+      <Match when={!online()}>
+        <OfflineHint canType={!composerWaitsForTerms()} class={className} />
+      </Match>
+      <Match when={termsSendState() === "error"}>
+        <TermsReadHint class={className} />
+      </Match>
+    </Switch>
+  )
   // Hold the main app shell while first-run consent/onboarding state is still
   // unresolved for an unconfirmed account so a brand-new user never sees the
   // sidebar, suggestion chips, or usage paywall before the consent gate.
@@ -371,8 +396,10 @@ export default function HomeScreen() {
                                 >
                                   <TermsConsentComposerHold class="flex w-full flex-wrap items-center justify-center gap-2 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
                                 </Match>
-                                <Match when={termsSendState() === "error"}>
-                                  <TermsReadHint class="flex w-full items-center justify-center gap-1 border-t border-border px-3 py-3 text-sm text-muted-foreground" />
+                                <Match when={composerWaitsForTerms()}>
+                                  {connectionHint(
+                                    "flex w-full items-center justify-center gap-1 border-t border-border px-3 py-3 text-sm text-muted-foreground"
+                                  )}
                                 </Match>
                                 <Match
                                   when={activeGraph().status === "loading"}
@@ -462,6 +489,10 @@ export default function HomeScreen() {
                                         imageCaptureHandlerRef = handler
                                       }}
                                     />
+                                    {/* Below: the composer's own bar opens upwards over whatever is above it. */}
+                                    {connectionHint(
+                                      "px-3 pt-2 pb-1 text-center text-xs text-muted-foreground"
+                                    )}
                                   </div>
                                 </Match>
                               </Switch>

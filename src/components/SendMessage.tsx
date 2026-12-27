@@ -6318,9 +6318,14 @@ export default function SendMessage(props: SendMessageProps) {
     )
       return { status: "blocked", reason: "The account is still switching." }
     // Consent first (consentHold): the chat's own composer is replaced while
-    // the card waits; this holds for every other composer too.
+    // the card waits; this holds for every other composer too. Offline, the
+    // Terms may just be unread, so say what is really in the way.
     const consentHeld = consentHold()
-    if (consentHeld) return consentHeld
+    if (consentHeld)
+      return (
+        offlineSendBlock([...images(), ...documents(), ...audios()]) ??
+        consentHeld
+      )
     const flagOnAtEntry = singleSendGuardEnabled()
     if (
       guardedSubmitEntryCount > 0 ||
