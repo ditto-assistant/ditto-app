@@ -8,12 +8,13 @@ import {
 } from "./useComposioConnectionCompletion"
 import {
   type InfiniteData,
+  type QueryKey,
   useInfiniteQuery,
   useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
-import type { Accessor } from "solid-js"
+import { type Accessor, createMemo } from "solid-js"
 import {
   checkComposioConnection,
   type ComposioApp,
@@ -161,19 +162,28 @@ export function useComposioApps(
   })
 
   const queryClient = useQueryClient()
-  useQuery(() => {
+  const listedConnecting = (listKey: QueryKey): string => {
+    const userId = user()?.uid
+    const data =
+      queryClient.getQueryData<InfiniteData<ComposioAppsResponse>>(listKey)
+    return userId &&
+      options().enabled !== false &&
+      (data?.pages.length ?? 0) > 1
+      ? connectingSlugs(userId, data).join(",")
+      : ""
+  }
+  // A memo, because one query's options must not read another's fetch state:
+  // that refetches the source forever (queryOptionsCrossRead.test.tsx).
+  const connecting = createMemo(() => {
     void query.dataUpdatedAt
+    return listedConnecting(queryKey())
+  })
+  useQuery(() => {
     const userId = user()?.uid
     const listKey = queryKey()
-    const listed = () =>
-      queryClient.getQueryData<InfiniteData<ComposioAppsResponse>>(listKey)
-    const data = listed()
-    const slugs =
-      userId && options().enabled !== false && (data?.pages.length ?? 0) > 1
-        ? connectingSlugs(userId, data)
-        : []
+    const slugs = connecting().split(",").filter(Boolean)
     return {
-      queryKey: [COMPOSIO_CONNECTING_QUERY_KEY, userId, slugs.join(",")],
+      queryKey: [COMPOSIO_CONNECTING_QUERY_KEY, userId, connecting()],
       queryFn: async () => {
         const { apps } = unwrap(
           await listComposioApps(userId as string, {
@@ -192,9 +202,7 @@ export function useComposioApps(
       gcTime: 0,
       retry: false,
       refetchInterval: () =>
-        userId && connectingSlugs(userId, listed()).length > 0
-          ? CONNECTING_POLL_MS
-          : false,
+        listedConnecting(listKey) ? CONNECTING_POLL_MS : false,
     }
   })
 
