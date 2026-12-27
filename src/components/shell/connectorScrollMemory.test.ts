@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   captureConnectorPagingAnchor,
+  captureConnectorScrollAnchor,
   connectorReaderKey,
   connectorScrollAnchor,
   forgetConnectorScrollAnchors,
@@ -45,6 +46,60 @@ describe("captureConnectorPagingAnchor", () => {
       fallback: { node: privateRow, top: 80 },
     })
     expect(measureProvider).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("captureConnectorScrollAnchor", () => {
+  const scrollerWith = (
+    rows: Array<{ id: string; isPrivate?: boolean; top: number }>
+  ): HTMLElement => {
+    const scroller = document.createElement("div")
+    Object.defineProperties(scroller, {
+      scrollHeight: { value: 2000 },
+      clientHeight: { value: 500 },
+      scrollTop: { value: 500 },
+    })
+    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+    } as DOMRect)
+    for (const { id, isPrivate, top } of rows) {
+      const row = document.createElement("div")
+      row.dataset.messageId = id
+      vi.spyOn(row, "getBoundingClientRect").mockReturnValue({
+        top,
+        bottom: top + 60,
+        height: 60,
+      } as DOMRect)
+      if (isPrivate) {
+        const pair = document.createElement("div")
+        pair.dataset.testid = "connector-private-pair"
+        pair.append(row)
+        scroller.append(pair)
+      } else scroller.append(row)
+    }
+    return scroller
+  }
+
+  it("remembers the message below a private exchange, which may not reload", () => {
+    const scroller = scrollerWith([
+      { id: "private", isPrivate: true, top: 80 },
+      { id: "message", top: 140 },
+    ])
+    expect(captureConnectorScrollAnchor(scroller, 48)).toEqual({
+      messageId: "message",
+      offset: -40,
+    })
+  })
+
+  it("falls back to a private exchange when no message follows it", () => {
+    const scroller = scrollerWith([
+      { id: "message", top: 0 },
+      { id: "private", isPrivate: true, top: 80 },
+    ])
+    expect(captureConnectorScrollAnchor(scroller, 48)).toEqual({
+      messageId: "private",
+      offset: 20,
+    })
   })
 })
 
