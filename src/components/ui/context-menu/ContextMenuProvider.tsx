@@ -636,7 +636,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       return
     }
     if (event.key === "Tab") {
-      close({ restoreFocus: false })
+      // Let native traversal continue from the opener instead of the portal.
+      close({ restoreFocus: menuRef?.contains(document.activeElement) })
       return
     }
     if (targets.length === 0) return
