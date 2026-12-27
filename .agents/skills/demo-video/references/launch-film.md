@@ -72,3 +72,37 @@ $ve qa $ex --work <work>
 6. **Review** stills at the middle of every scene and every transition, then
    the whole cut at 390 px wide. If a card's text cannot be read there, crop or
    re-lift it. Then have a person listen to it.
+
+## Optional 3D hero-card plate on Apple Silicon macOS (Narrow Hybrid)
+
+For one signature hero beat (e.g., a 3–5 s feature reveal), an Apple Silicon Mac
+with a local [Bloodshot](https://github.com/anomalyco/bloodshot) checkout
+(`BLOODSHOT_DIR` or `--bloodshot-dir`) can render a silent path-traced 3D
+beveled-card clip from any lifted PNG and drop it directly into `film.html`:
+
+```sh
+# 1. Preview a single still at t=1.5s first
+$ve hero3d --image <work>/lifts/reply.png --out <work>/plates/hero-still.png \
+  --duration 4.0 --yaw -14 --pitch 4 --card-x 0.9 --accent "#22c55e" \
+  --bg wavegrid --backdrop public/assets/brand-kit/wavegrids/ditto-wavegrid-signal-dark.png \
+  --still 1.5
+
+# 2. Render the silent 1080p30 MP4 plate (MetalRT + OIDN)
+$ve hero3d --image <work>/lifts/reply.png --out <work>/plates/hero.mp4 \
+  --duration 4.0 --fps 30 --yaw -14 --pitch 4 --card-x 0.9 --accent "#22c55e" \
+  --bg wavegrid --backdrop public/assets/brand-kit/wavegrids/ditto-wavegrid-signal-dark.png
+```
+
+Then embed the rendered plate in `film.html` using `<video data-plate>`:
+
+```html
+<section data-scene="hero" data-beats="8" data-in="iris" data-drift="1" data-ditto-theme="signal" data-ditto-mode="dark">
+  <video data-plate src="/work/plates/hero.mp4"></video>
+  <h1 style="left: 92px; top: 300px">One prompt.<br />Live watch.</h1>
+</section>
+```
+
+`video-engine film` steps `<video data-plate>` deterministically frame-by-frame
+via `currentTime` (optional `data-at`, `data-offset`, `data-rate`, `data-loop`)
+so motion stays locked to the beat grid with zero frame drift, while keeping
+Linux CI and non-Mac workflows completely unaffected.

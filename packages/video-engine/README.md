@@ -10,6 +10,8 @@ Ditto Desktop runs the same CLI for Video Studio.
 src/record-lib.ts     recorder library that each project's record.ts imports
 src/render-chrome.ts  backdrop, mask and browser-chrome PNGs (src/frame.html)
 src/film.ts           launch films: film.html scenes -> picture (runtime in src/film/)
+src/hero3d.ts         optional macOS Bloodshot 3D hero-card plate generator
+bloodshot/            parameterized Bloodshot templates (hero_card_3d.blood)
 src/lift.ts           lifts real UI elements out of the app for a launch film
 src/cli.ts            the video-engine CLI (bin/video-engine)
 src/scene-compile.ts  Video Studio step DSL -> scenes/<name>.ts + a generated record.ts
@@ -42,6 +44,7 @@ video-engine <command> <project-dir> [--manifest <path>] [--work <dir>] [--json]
 video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S] [--json]
 video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S] [--json]
 video-engine voices [--provider <id>] [--language <code>] [--key-file <path>] [--json]
+video-engine hero3d --image <lifted.png> --out <clip.mp4> [--duration 4.0] [--fps 30] [--yaw -14] [--pitch 4] [--accent "#22c55e"] [--bg dark|light|wavegrid] [--backdrop <img.png>] [--still <sec>] [--bloodshot-dir <path>] [--dry-run] [--json]
 video-engine --version
 ```
 
@@ -77,6 +80,33 @@ A manifest without `chrome` is recorded and built inside a plain app title
 bar: `chrome` renders one variant, `default`, titled with the manifest's
 `title` (else its `slug`), and a scene without `chrome` uses the manifest's
 first variant (or `default`).
+
+### `hero3d`: optional macOS 3D hero-card plates (Narrow Hybrid)
+
+```sh
+video-engine hero3d --image <work>/lifts/card.png --out <work>/plates/hero.mp4 \
+  --duration 4.0 --fps 30 --yaw -14 --pitch 4 --accent "#22c55e" \
+  [--card-x 0.9] [--bg dark|light|wavegrid] [--backdrop <wavegrid.png>] \
+  [--still 1.0] [--bloodshot-dir <path>] [--dry-run] [--json]
+```
+
+Renders a silent 3–5 s path-traced 1080p floating 3D ceramic/acrylic UI card
+clip on **Apple Silicon macOS** using [Bloodshot](https://github.com/anomalyco/bloodshot)
+(MetalRT + OIDN) and the bundled `bloodshot/hero_card_3d.blood` template.
+
+- **Optional & fail-clean:** never required on Linux CI or non-macOS hosts. On
+  non-Apple-Silicon platforms it exits 2 (`hero3d_unsupported_platform`); without
+  a Bloodshot checkout (`--bloodshot-dir` or `BLOODSHOT_DIR`) it exits 127
+  (`video_dependency_missing`) with setup instructions. `--dry-run` validates
+  options and prints the resolved parameters and command on any platform.
+- **Fast iteration:** `--still 1.0` renders a single matched-shutter PNG frame
+  at `t = 1.0s` to `--out` before committing to the full MP4. The Bloodshot
+  binary is compiled once per template change and reused across parameter edits.
+- **Frame-accurate `film.html` embedding:** embed the rendered MP4 inside any
+  `<section data-scene>` with `<video data-plate src="/work/plates/hero.mp4"></video>`
+  (optional `data-at`, `data-offset`, `data-rate`, `data-loop`). `film.ts`
+  serves byte ranges and `film.js` deterministically seeks `video.currentTime`
+  per frame before screenshotting so there is zero frame drift.
 
 ### `diff`: what a re-cut changed
 

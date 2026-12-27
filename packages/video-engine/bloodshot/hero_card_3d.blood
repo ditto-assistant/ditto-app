@@ -1,0 +1,372 @@
+/// Floating beveled 3D ceramic/acrylic UI hero-card studio plate for @heyditto/video-engine.
+/// Renders a silent MetalRT + OIDN path-traced clip driven by FilmParams (--set card_png=...).
+namespace bloodshot.hero_card_3d
+
+priv const DEG2RAD: f32 = 0.017453292
+
+priv const BG_DARK: u8 = 0u8
+priv const BG_LIGHT: u8 = 1u8
+priv const BG_WAVEGRID: u8 = 2u8
+
+priv fn v(x: f32, y: f32, z: f32) -> bloodshot.V3 { bloodshot.v3(x, y, z) }
+
+priv struct ControlInputs {
+    card_png: str
+    backdrop_png: str
+    card_aspect: f32
+    card_yaw_deg: f32
+    card_pitch_deg: f32
+    card_x: f32
+    accent_rgb: bloodshot.V3
+    card_bg_rgb: bloodshot.V3
+    duration_s: f64
+    fps: u32
+    bg_mode: u8
+    spp: u32
+}
+
+@derive(Copy)
+priv struct RenderConfig {
+    face_w: f32
+    face_h: f32
+    card_yaw_deg: f32
+    card_pitch_deg: f32
+    card_x: f32
+    accent_rgb: bloodshot.V3
+    card_bg_rgb: bloodshot.V3
+    duration_s: f32
+    bg_mode: u8
+    has_backdrop: bool
+    spp: u32
+}
+
+@derive(Copy)
+pub struct HeroRig {
+    priv cfg: RenderConfig
+    priv slab_mesh: bloodshot.MeshId
+    priv panel_mesh: bloodshot.MeshId
+    priv sweep_mesh: bloodshot.MeshId
+    priv card_map: bloodshot.Map3D
+    priv backdrop_map: bloodshot.Map3D
+}
+
+priv fn parse_bg_mode(name: str) -> u8 {
+    if name == "light" { BG_LIGHT }
+    else if name == "wavegrid" { BG_WAVEGRID }
+    else { BG_DARK }
+}
+
+priv fn controls(mut params: bloodshot.FilmParams) -> ControlInputs fails { bloodshot.Error } {
+    let card_png = params.text(bloodshot.TextParam {
+        name: "card_png", domain: .Geo, initial: "", min_bytes: 0, max_bytes: 4096
+        help: "Path to the lifted UI card PNG or JPEG image"
+    })?
+    let backdrop_png = params.text(bloodshot.TextParam {
+        name: "backdrop_png", domain: .Look, initial: "", min_bytes: 0, max_bytes: 4096
+        help: "Optional path to a studio backdrop or wavegrid PNG/JPEG image"
+    })?
+    let card_aspect = params.float(bloodshot.FloatParam {
+        name: "card_aspect", domain: .Geo, initial: 1.6, min: 0.3, max: 6.0
+        help: "Width-to-height aspect ratio of the UI card face"
+    })?
+    let card_yaw = params.float(bloodshot.FloatParam {
+        name: "card_yaw", domain: .Camera, initial: -14.0, min: -45.0, max: 45.0, unit: "deg"
+        help: "Settled Y-axis yaw of the floating 3D card in degrees"
+    })?
+    let card_pitch = params.float(bloodshot.FloatParam {
+        name: "card_pitch", domain: .Camera, initial: 4.0, min: -25.0, max: 25.0, unit: "deg"
+        help: "Settled X-axis pitch of the floating 3D card in degrees"
+    })?
+    let card_x = params.float(bloodshot.FloatParam {
+        name: "card_x", domain: .Camera, initial: 0.0, min: -1.5, max: 1.5
+        help: "Horizontal card center offset in scene units (0 = centered, +0.9 = right)"
+    })?
+    let accent = params.color(bloodshot.ColorParam {
+        name: "accent_hex", domain: .Look, initial: ui.Color.srgb(34u8, 197u8, 94u8, 1.0)
+        help: "Accent rim-light sRGB hex color (e.g. #22c55e)"
+    })?
+    let card_bg = params.color(bloodshot.ColorParam {
+        name: "card_bg", domain: .Look, initial: ui.Color.srgb(241u8, 242u8, 244u8, 1.0)
+        help: "Ceramic/acrylic card housing sRGB hex color (e.g. #f1f2f4)"
+    })?
+    let duration = params.float(bloodshot.FloatParam {
+        name: "duration", domain: .Edit, initial: 4.0, min: 0.5, max: 30.0, unit: "s"
+        help: "Clip duration in seconds"
+    })?
+    let fps = params.integer(bloodshot.IntParam {
+        name: "fps", domain: .Edit, initial: 30, min: 1, max: 120
+        help: "Output frame rate"
+    })?
+    let bg_mode_str = params.choice(bloodshot.ChoiceParam {
+        name: "bg_mode", domain: .Look, initial: "dark", choices: ["dark", "light", "wavegrid"]
+        help: "Studio backdrop mode: dark, light, or wavegrid"
+    })?
+    let spp = params.integer(bloodshot.IntParam {
+        name: "spp", domain: .Look, initial: 16, min: 4, max: 64
+        help: "MetalRT samples per pixel"
+    })?
+
+    ControlInputs {
+        card_png
+        backdrop_png
+        card_aspect: card_aspect.to_f32()
+        card_yaw_deg: card_yaw.to_f32()
+        card_pitch_deg: card_pitch.to_f32()
+        card_x: card_x.to_f32()
+        accent_rgb: v(accent.r, accent.g, accent.b)
+        card_bg_rgb: v(card_bg.r, card_bg.g, card_bg.b)
+        duration_s: duration
+        fps: fps.to_u32()
+        bg_mode: parse_bg_mode(bg_mode_str)
+        spp: spp.to_u32()
+    }
+}
+
+priv fn ease_out_cubic(u: f32) -> f32 {
+    let c = 1.0 - ui.clamp01(u)
+    1.0 - c * c * c
+}
+
+priv fn hero_camera(cfg: RenderConfig, t_s: f32) -> bloodshot.Camera3D {
+    let dur = if cfg.duration_s > 0.25 { cfg.duration_s } else { 0.25 }
+    let u = ease_out_cubic(ui.clamp01(t_s / dur))
+    // Gentle orbital dolly around the floating 3D card with optical depth of field
+    let eye = v(-0.24 + 0.44 * u, 0.14 - 0.18 * u, 6.15 - 0.35 * u)
+    let aim = v(cfg.card_x * 0.22, -0.02, 0.0)
+    let card_pos = v(cfg.card_x, -0.02, 0.06)
+    let forward = aim.sub(eye).unit()
+    let focus_dist = card_pos.sub(eye).dot(forward)
+    bloodshot.Camera3D.photograph(eye, aim, focus_dist, 0.24, 0.50, 4.0)
+}
+
+priv fn card_pose(cfg: RenderConfig, t_s: f32) -> bloodshot.Transform3D {
+    let dur = if cfg.duration_s > 0.25 { cfg.duration_s } else { 0.25 }
+    let enter = ease_out_cubic(ui.clamp01(t_s / 0.68))
+    let drift = ui.clamp01((t_s - 0.2) / dur)
+    let cx = cfg.card_x
+    let cy = -0.02 - 0.26 * (1.0 - enter) + 0.038 * std.f32.sin(t_s * 1.35)
+    let cz = -0.28 * (1.0 - enter)
+    let yaw_deg = cfg.card_yaw_deg - 9.0 * (1.0 - enter) + 3.2 * drift
+    let pitch_deg = cfg.card_pitch_deg + 2.4 * (1.0 - enter) - 1.0 * drift
+    let xf = bloodshot.Transform3D.at(v(cx, cy, cz))
+    xf.yaw(yaw_deg * DEG2RAD).pitch(pitch_deg * DEG2RAD)
+}
+
+priv fn expose(r: HeroRig, mut s: bloodshot.Scene3D, t_s: f32, shutter_s: f32) {
+    let cfg = r.cfg
+    let open = hero_camera(cfg, t_s)
+    let close = hero_camera(cfg, t_s + shutter_s)
+    let is_light = cfg.bg_mode == BG_LIGHT
+    let env_color = if is_light {
+        v(0.14, 0.15, 0.16)
+    } else {
+        v(
+            0.010 + 0.010 * cfg.accent_rgb.x,
+            0.012 + 0.010 * cfg.accent_rgb.y,
+            0.014 + 0.010 * cfg.accent_rgb.z,
+        )
+    }
+
+    s.begin_shutter(open, close, bloodshot.Trace3D {
+        spp: cfg.spp, bounces: 4u32, sample_key: .Some(118u64)
+        denoise_passes: 3u32, coverage_filter: 0.62
+        environment: env_color, exposure: if is_light { 1.06 } else { 1.12 }
+    })
+
+    // Studio backdrop: wavegrid wall + satin floor, or smooth curved studio cyclorama
+    if cfg.bg_mode == BG_WAVEGRID && cfg.has_backdrop {
+        let wall_xf = bloodshot.Transform3D.at(v(0.0, 0.0, -1.65)).scaled(7.4, 4.16, 1.0)
+        s.instance(r.panel_mesh, wall_xf, bloodshot.Material3D {
+            albedo: v(0.86, 0.90, 0.88), albedo_map: r.backdrop_map
+            roughness: 0.78, clearcoat: 0.05
+        })
+        let floor_xf = bloodshot.Transform3D.at(v(0.0, -1.68, -0.3))
+            .pitch(-90.0 * DEG2RAD)
+            .scaled(9.0, 6.0, 1.0)
+        s.instance(r.panel_mesh, floor_xf, bloodshot.Material3D {
+            albedo: v(0.008, 0.012, 0.012), roughness: 0.42, clearcoat: 0.18, coat_roughness: 0.24
+        })
+    } else {
+        let sweep_xf = bloodshot.Transform3D.at(v(0.0, -1.68, 0.0))
+        let sweep_albedo = if is_light {
+            v(0.76, 0.79, 0.81)
+        } else {
+            v(
+                0.012 + 0.008 * cfg.accent_rgb.x,
+                0.014 + 0.008 * cfg.accent_rgb.y,
+                0.018 + 0.008 * cfg.accent_rgb.z,
+            )
+        }
+        s.instance(r.sweep_mesh, sweep_xf, bloodshot.Material3D {
+            albedo: sweep_albedo
+            roughness: if is_light { 0.64 } else { 0.46 }
+            clearcoat: if is_light { 0.06 } else { 0.16 }
+            coat_roughness: 0.26
+        })
+    }
+
+    // Floating beveled 3D ceramic/acrylic card housing
+    let pose0 = card_pose(cfg, t_s)
+    let pose1 = card_pose(cfg, t_s + shutter_s)
+    let slab_mat = bloodshot.Material3D {
+        albedo: cfg.card_bg_rgb
+        roughness: 0.22, base_ior: 1.49
+        clearcoat: 0.85, coat_roughness: 0.075, coat_ior: 1.52
+        print_color: cfg.card_bg_rgb, print_mix: 0.36
+    }
+    s.moving_instance_trs(r.slab_mesh, pose0, pose1, slab_mat)
+
+    // Flush UI face with lifted PNG texture + physical clearcoat reflection
+    let face_local = bloodshot.Transform3D.at(v(0.0, 0.0, 0.0355)).scaled(cfg.face_w, cfg.face_h, 1.0)
+    let face0 = pose0.compose(face_local)
+    let face1 = pose1.compose(face_local)
+    let ui_mat = bloodshot.Material3D {
+        albedo: v(0.98, 0.98, 0.98), albedo_map: r.card_map
+        roughness: 0.22, base_ior: 1.49
+        clearcoat: 0.72, coat_roughness: 0.075, coat_ior: 1.52
+        print_color: v(0.95, 0.95, 0.95), print_mix: 0.42
+    }
+    s.moving_instance_trs(r.panel_mesh, face0, face1, ui_mat)
+
+    // Physical studio lighting: sweeping overhead softbox + customizable accent rim + cool fill
+    let up = v(0.0, 1.0, 0.0)
+    let target = v(cfg.card_x, -0.02, 0.0)
+    let dur = if cfg.duration_s > 0.25 { cfg.duration_s } else { 0.25 }
+    let sweep_x = cfg.card_x - 1.4 + 2.6 * ease_out_cubic(ui.clamp01(t_s / dur))
+    let key_flux = if is_light { v(86.0, 88.0, 92.0) } else { v(98.0, 100.0, 104.0) }
+    s.area_light(r.panel_mesh, v(sweep_x, 3.10, 2.25), target, up, 3.2, 1.8, key_flux)
+
+    let rim_gain: f32 = if is_light { 44.0 } else { 78.0 }
+    let rim_flux = v(
+        cfg.accent_rgb.x * rim_gain + 4.0,
+        cfg.accent_rgb.y * rim_gain + 4.0,
+        cfg.accent_rgb.z * rim_gain + 4.0,
+    )
+    s.area_light(r.panel_mesh, v(cfg.card_x + 3.25, 0.35, -0.35), target, up, 1.6, 2.8, rim_flux)
+
+    let fill_flux = if is_light { v(36.0, 38.0, 41.0) } else { v(28.0, 31.0, 34.0) }
+    s.area_light(r.panel_mesh, v(cfg.card_x - 3.0, 0.80, 3.40), target, up, 2.6, 2.4, fill_flux)
+}
+
+impl bloodshot.Painter for HeroRig {
+    fn draw(r: HeroRig, sample: bloodshot.Sample, mut stage: bloodshot.Stage, mut v_root: ui.View<bloodshot.PreviewMsg>) {
+        v_root.stack("hero3d", ui.Box { w: ui.Sizing.Fill, h: ui.Sizing.Fill }) { mut _v =>
+            let t_s = bloodshot.secs(sample.t_ns)
+            expose(r, mut stage.scene3d, t_s, stage.shutter_s)
+            stage.set_cinema_grade(bloodshot.gpu.CinemaGrade {
+                log_contrast: 1.02
+                bloom_threshold: 1.35
+                bloom_intensity: if r.cfg.bg_mode == BG_LIGHT { 0.025 } else { 0.045 }
+                bloom_radius_px: 20.0
+                vignette: if r.cfg.bg_mode == BG_LIGHT { 0.08 } else { 0.14 }
+            })
+        }
+    }
+}
+
+priv fn read_file_bytes(path: str) -> Vec<u8> needs { std.sys.Fs } fails { bloodshot.Error } {
+    try { std.sys.Fs.read(path)? } catch {
+        e => fail bloodshot.Error { kind: bloodshot.ErrorKind.Io, detail: "failed to read $path: $e" }
+    }
+}
+
+priv fn build_scene(inputs: ControlInputs) -> bloodshot.Scene<HeroRig> needs { std.sys.Fs } fails { bloodshot.Error } {
+    if inputs.card_png.len == 0 {
+        fail bloodshot.Error { kind: bloodshot.ErrorKind.Cli, detail: "--set card_png=<path> is required" }
+    }
+
+    // Fit card face inside 2.40 x 1.50 scene units while preserving exact aspect ratio
+    let max_w: f32 = 2.40
+    let max_h: f32 = 1.50
+    let aspect = inputs.card_aspect
+    let face_w = if aspect >= max_w / max_h { max_w } else { max_h * aspect }
+    let face_h = if aspect >= max_w / max_h { max_w / aspect } else { max_h }
+
+    let g = bloodshot.Geometry3D {}
+    let slab_mesh = g.add(bloodshot.Mesh3D.slab_segs(v(face_w + 0.14, face_h + 0.14, 0.068), 0.030, 8))
+    let panel_mesh = g.add(bloodshot.Mesh3D.panel())
+    let sweep_mesh = g.add(bloodshot.Mesh3D.cyclorama(24.0, 10.0, -5.0, 2.8, 10.0))
+
+    let card_bytes = read_file_bytes(inputs.card_png)?
+    let card_map = g.encoded_image(card_bytes.view_of())?.clamp()
+
+    let has_backdrop = inputs.backdrop_png.len > 0
+    let backdrop_map = if has_backdrop {
+        let bg_bytes = read_file_bytes(inputs.backdrop_png)?
+        g.encoded_image(bg_bytes.view_of())?.clamp()
+    } else {
+        bloodshot.Map3D {}
+    }
+
+    let cfg = RenderConfig {
+        face_w
+        face_h
+        card_yaw_deg: inputs.card_yaw_deg
+        card_pitch_deg: inputs.card_pitch_deg
+        card_x: inputs.card_x
+        accent_rgb: inputs.accent_rgb
+        card_bg_rgb: inputs.card_bg_rgb
+        duration_s: inputs.duration_s.to_f32()
+        bg_mode: inputs.bg_mode
+        has_backdrop
+        spp: inputs.spp
+    }
+
+    let rig = HeroRig {
+        cfg
+        slab_mesh
+        panel_mesh
+        sweep_mesh
+        card_map
+        backdrop_map
+    }
+
+    let dur_ns = bloodshot.sec(inputs.duration_s)
+    let fps_u32 = inputs.fps
+    let fps = if fps_u32 >= 1u32 && fps_u32 <= 240u32 { bloodshot.Fps(fps_u32) } else { bloodshot.Fps(30u32) }
+
+    let seq = bloodshot.Seq.new()
+    let _ = seq.beat("Enter")
+    seq.seek(bloodshot.sec(if inputs.duration_s > 0.7 { 0.7 } else { inputs.duration_s * 0.5 }))
+    let _ = seq.beat("Hero")
+    seq.seek(dur_ns)
+
+    bloodshot.Scene<HeroRig> {
+        title: "HeyDitto Hero 3D Card Plate"
+        duration_ns: dur_ns
+        rig: move rig
+        geometry: move g
+        spec: bloodshot.CanvasSpec {
+            fps: fps
+            shutter_samples: bloodshot.SubSamples(1u8)
+            deep: true
+            ..bloodshot.CanvasSpec.hd1080p60()
+        }
+        tl: seq.compile_timeline()?
+        audio: []
+        auto_glide: true
+    }
+}
+
+pub fn run(args: Vec<str>) -> u8 needs {
+    std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio, std.sys.Clock,
+    ui.WindowHost, bloodshot.Host, bloodshot.TextHost
+} {
+    let params = try { bloodshot.FilmParams.parse(args)? } catch { u => return cli.report(u) }
+    try {
+        params.apply_cli_overrides()?
+        let inputs = controls(mut params)?
+        match params.finish()? {
+            .Some(opts) => bloodshot.run_scene_cli(build_scene(inputs)?, opts)
+            .None => 0u8
+        }
+    } catch {
+        e => { std.sys.Stdio.eprintln("hero_card_3d: ${e.detail}"); 1u8 }
+    }
+}
+
+pub fn main() -> u8 {
+    provide { bloodshot.FilmHost } {
+        run(std.os.args())
+    }
+}

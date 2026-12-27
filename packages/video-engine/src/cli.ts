@@ -39,6 +39,7 @@ import {
   manifestFlags,
 } from "./flag-registry"
 import { builtMp4, inspect, InspectError } from "./inspect"
+import { Hero3dError, runHero3d } from "./hero3d"
 import {
   mediaPaths,
   patchManifestFile,
@@ -166,6 +167,28 @@ const COMMANDS = {
     values: ["--provider", "--language", "--key-file"],
     project: false,
   },
+  hero3d: {
+    flags: ["--dry-run"],
+    values: [
+      "--image",
+      "--out",
+      "--duration",
+      "--fps",
+      "--yaw",
+      "--pitch",
+      "--card-x",
+      "--accent",
+      "--card-bg",
+      "--bg",
+      "--backdrop",
+      "--spp",
+      "--size",
+      "--bloodshot-dir",
+      "--still",
+    ],
+    required: ["--image", "--out"],
+    project: false,
+  },
 } as const satisfies Record<string, Spec>
 type Command = keyof typeof COMMANDS
 const spec = (c: Command): Spec => COMMANDS[c]
@@ -194,6 +217,9 @@ commands:
   video-engine sim-snapshot --sim-url <url> [--route R] --out <file.jpg> [--max-bytes N] [--journal <file>] [--scenario S]
   video-engine sim-control  --sim-url <url> --op <op> [--args <file.json>] [--journal <file>] [--scenario S]
   video-engine voices       [--provider <id>] [--language <code>] [--key-file <path>]   voices per provider
+  video-engine hero3d       --image <lifted.png> --out <clip.mp4> [--duration 4.0] [--fps 30] [--yaw -14] [--pitch 4]
+                            [--accent "#22c55e"] [--bg dark|light|wavegrid] [--backdrop <img.png>] [--still <sec>]
+                            [--bloodshot-dir <path>] [--dry-run]   macOS Apple Silicon Bloodshot 3D hero-card plate
 
 qa without --flag-registry fetches the snapshot from the manifest's flags.registry
 (ditto reads DITTO_TOKEN and DITTO_API_BASE) into <work>/build/flag-registry.json.
@@ -315,6 +341,55 @@ export function parseArgs(argv: string[]): Args {
     !/^\d+(\.\d+)?(,\d+(\.\d+)?)*$/.test(values["--stills"])
   ) {
     throw new EngineError("usage", "--stills must be seconds, like 0.5,3.2", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--duration"] !== undefined &&
+    !/^\d+(\.\d+)?$/.test(values["--duration"])
+  ) {
+    throw new EngineError("usage", "--duration must be a number of seconds", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--fps"] !== undefined &&
+    !/^\d+$/.test(values["--fps"])
+  ) {
+    throw new EngineError("usage", "--fps must be a whole number", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--yaw"] !== undefined &&
+    !/^-?\d+(\.\d+)?$/.test(values["--yaw"])
+  ) {
+    throw new EngineError("usage", "--yaw must be a number in degrees", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--pitch"] !== undefined &&
+    !/^-?\d+(\.\d+)?$/.test(values["--pitch"])
+  ) {
+    throw new EngineError("usage", "--pitch must be a number in degrees", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--card-x"] !== undefined &&
+    !/^-?\d+(\.\d+)?$/.test(values["--card-x"])
+  ) {
+    throw new EngineError("usage", "--card-x must be a number", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--spp"] !== undefined &&
+    !/^\d+$/.test(values["--spp"])
+  ) {
+    throw new EngineError("usage", "--spp must be a whole number", 2)
+  }
+  if (
+    command === "hero3d" &&
+    values["--still"] !== undefined &&
+    !/^\d+(\.\d+)?$/.test(values["--still"])
+  ) {
+    throw new EngineError("usage", "--still must be a number of seconds", 2)
   }
   if (flags.includes("--no-cache") && flags.includes("--cache-only")) {
     throw new EngineError("usage", "--no-cache and --cache-only conflict", 2)
@@ -867,8 +942,52 @@ function confineManifest(a: Args, m: Manifest) {
     throw new EngineError("usage", `video.json: ${errors.join("; ")}`, 2)
 }
 
+async function executeHero3d(a: Args): Promise<unknown> {
+  const numOpt = (k: string) =>
+    a.values[k] === undefined ? undefined : Number(a.values[k])
+  try {
+    const result = await runHero3d({
+      image: a.values["--image"],
+      out: a.values["--out"],
+      duration: numOpt("--duration"),
+      fps: numOpt("--fps"),
+      yaw: numOpt("--yaw"),
+      pitch: numOpt("--pitch"),
+      cardX: numOpt("--card-x"),
+      accent: a.values["--accent"],
+      cardBg: a.values["--card-bg"],
+      bgMode: a.values["--bg"],
+      backdrop: a.values["--backdrop"],
+      spp: numOpt("--spp"),
+      size: a.values["--size"],
+      bloodshotDir: a.values["--bloodshot-dir"],
+      still: numOpt("--still"),
+      dryRun: a.flags.includes("--dry-run"),
+      json: a.json,
+    })
+    if (!a.json) {
+      if (result.dryRun) {
+        console.log(
+          `hero3d dry-run (${result.mode}): ${result.image} -> ${result.out} (${result.size} @ ${result.fps}fps, ${result.durationSec}s)`
+        )
+        if (result.renderCmd) console.log(result.renderCmd.join(" "))
+      } else {
+        console.log(
+          `hero3d ${result.mode} -> ${result.out} (${result.size} @ ${result.fps}fps)`
+        )
+      }
+    }
+    return result
+  } catch (e) {
+    if (e instanceof Hero3dError)
+      throw new EngineError(e.code, e.message, e.exitCode)
+    throw e
+  }
+}
+
 async function execute(a: Args): Promise<unknown> {
   if (a.command === "voices") return executeVoices(a)
+  if (a.command === "hero3d") return executeHero3d(a)
   if (a.command === "rebuild") return executeRebuild(a)
   if (spec(a.command).project === false) return executeSim(a)
   if (a.command === "scene-compile") {
