@@ -25,6 +25,8 @@ export type HandleResponse = {
 // the field's maxlength, the inline message and the check agree with the server.
 export const HANDLE_MIN_LENGTH = 3
 export const HANDLE_MAX_LENGTH = 20
+// Leave room for @ and one excess character so an overlong paste still fails validation.
+export const HANDLE_INPUT_MAX_LENGTH = HANDLE_MAX_LENGTH + 2
 const HANDLE_CHARACTERS = /^[a-zA-Z0-9_]*$/
 export const handlePattern = new RegExp(
   `^[a-zA-Z0-9_]{${HANDLE_MIN_LENGTH},${HANDLE_MAX_LENGTH}}$`

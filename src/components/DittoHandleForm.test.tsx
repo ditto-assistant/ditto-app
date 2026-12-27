@@ -12,10 +12,26 @@ vi.mock("@/hooks/useUser", () => ({
 describe("DittoHandleForm (DITTO-1766)", () => {
   afterEach(cleanup)
 
-  it("caps the field at 20 characters and shows the rule it breaks inline", async () => {
+  it.each([20, 21])(
+    "validates all %i letters pasted after @",
+    async (length) => {
+      render(() => <DittoHandleForm />)
+      const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
+      const handle = "a".repeat(length)
+      // The browser applies maxlength before the input handler removes @.
+      await fireEvent.input(field, {
+        target: { value: `@${handle}`.slice(0, field.maxLength) },
+      })
+      expect(field.value).toBe(handle)
+      expect(
+        screen.getByRole("button", { name: "Save handle" })
+      ).toHaveProperty("disabled", length > 20)
+    }
+  )
+
+  it("shows the rule a handle breaks inline", async () => {
     render(() => <DittoHandleForm />)
     const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
-    expect(field).toHaveAttribute("maxlength", "20")
     // An untouched field explains the rule rather than calling it wrong.
     expect(field).not.toHaveAttribute("aria-invalid")
 
