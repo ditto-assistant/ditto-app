@@ -5,6 +5,26 @@ import { canAccessAuthenticatedRoutes } from "@/lib/authAccess"
 import { signedOutSpaceDestination } from "@/lib/spaceLink"
 import type { JSX } from "@solidjs/web"
 
+/**
+ * Whether anyone has been signed in since this page loaded. The page a visitor
+ * opened while signed out is a link they followed; the page still open when
+ * someone signs out is not, and may belong to the previous account.
+ */
+let signedInSincePageLoad = false
+
+/** For tests, which share one page. */
+export function resetSignedInSincePageLoad(): void {
+  signedInSincePageLoad = false
+}
+
+/** An opened link that is worth returning to after sign-in (DITTO-3981). */
+function openedLink(pathname: string, search: string): boolean {
+  if (signedInSincePageLoad) return false
+  // Sign-in already ends on the main chat. "//host" is another site.
+  if (pathname === "/" || pathname.startsWith("//")) return false
+  return !/^\/chat\/?$/.test(pathname) || search !== ""
+}
+
 type AuthenticatedRouteProps = {
   children: JSX.Element
   preserveRedirect?: boolean
@@ -40,7 +60,10 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
       signedOutPath,
       preserveRedirect,
     }) => {
-      if (!loading && !canAccessAuthenticatedRoutes(currentUser)) {
+      if (loading) return
+      if (canAccessAuthenticatedRoutes(currentUser)) {
+        signedInSincePageLoad = true
+      } else {
         const reason = currentUser
           ? "email-verification-required"
           : "signed-out"
@@ -68,7 +91,8 @@ export default function AuthenticatedRoute(props: AuthenticatedRouteProps) {
           preserveRedirect === false &&
           !todoDestination &&
           !invitationDestination &&
-          !connectorDestination
+          !connectorDestination &&
+          !openedLink(pathname, search)
         ) {
           // A Space link (FB-114) keeps only its Space through sign-in.
           const space = signedOutSpaceDestination(search)
