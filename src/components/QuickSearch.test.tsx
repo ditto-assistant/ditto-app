@@ -1037,6 +1037,17 @@ describe("QuickSearch keyboard navigation", () => {
         surfaceMocks.surface = "chat"
       }
     })
+
+    it("stays in a temporary chat", async () => {
+      surfaceMocks.surface = "temporary"
+      try {
+        await openFeature("generate images", "Generate images")
+        expect(mockSetMessage).toHaveBeenCalledOnce()
+        expect(mockRequestThreadView).not.toHaveBeenCalled()
+      } finally {
+        surfaceMocks.surface = "chat"
+      }
+    })
   })
 
   it("removes previous memory rows as soon as the query changes", () => {

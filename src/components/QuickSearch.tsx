@@ -905,7 +905,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     // so the user can just hit send and try it.
     // Only when the composer is empty, so we never clobber an in-progress draft.
     const surface = surfaces.surface()
-    if (surface !== "chat" && surface !== "new-chat") requestThreadView()
+    if (!["chat", "new-chat", "temporary"].includes(surface))
+      requestThreadView()
     const example = feature.exampleQueries[0]
     if (example && !message().trim()) setMessage(example)
     focusMainInput({ allowStealFromEditable: true })
