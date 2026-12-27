@@ -33,9 +33,11 @@ import {
 } from "./PluginParts"
 import {
   componentKindLabel,
+  componentReason,
   controlNameFor,
   formatLabel,
   skillCountLabel,
+  skillReason,
   skillStatusLabel,
 } from "./pluginLabels"
 
@@ -137,21 +139,12 @@ function SkillItem(props: { plugin: Plugin; skill: PluginSkill }) {
   )
 }
 
-/** Why something was left out, and the issue that tracks it. */
-function Reason(props: { reason?: string; followup?: string }) {
+/** Why something was left out. */
+function Reason(props: { reason: string }) {
   return (
-    <>
-      <Show when={props.reason}>
-        <p class="text-sm text-muted-foreground">{props.reason}</p>
-      </Show>
-      <Show when={props.followup}>
-        <p class="text-xs text-muted-foreground">
-          <T>
-            Follow-up: <Var>{props.followup}</Var>
-          </T>
-        </p>
-      </Show>
-    </>
+    <Show when={props.reason}>
+      <p class="text-sm text-muted-foreground">{props.reason}</p>
+    </Show>
   )
 }
 
@@ -318,7 +311,7 @@ export function PluginDetails(props: {
                       {skillStatusLabel(skill.status, t)}
                     </Badge>
                   </p>
-                  <Reason reason={skill.reason} followup={skill.followup} />
+                  <Reason reason={skillReason(skill, t)} />
                   <Show when={skill.scripts.length > 0}>
                     <p class="break-all font-mono text-xs text-muted-foreground">
                       {skill.scripts.join(", ")}
@@ -339,8 +332,11 @@ export function PluginDetails(props: {
                     </Badge>
                   </p>
                   <Reason
-                    reason={component.reason}
-                    followup={component.followup}
+                    reason={componentReason(
+                      component.kind,
+                      component.reason,
+                      t
+                    )}
                   />
                   <Show when={component.paths.length > 0}>
                     <p class="break-all font-mono text-xs text-muted-foreground">
