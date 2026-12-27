@@ -1,0 +1,99 @@
+import { parseDittoLink } from "@/lib/ditto-links"
+import { isFirstPartyAutoLoadImageSrc } from "@/lib/trustedImageUrl"
+
+const inertDocument = document.implementation.createHTMLDocument("")
+
+const LOADING_ELEMENTS =
+  "style,link,script,base,meta,iframe,frame,frameset,object,embed,portal,video,audio,source,track,applet,bgsound,image,feImage,use"
+const LOADING_ATTRIBUTES = new Set([
+  "srcset",
+  "imagesrcset",
+  "poster",
+  "background",
+  "data",
+  "dynsrc",
+  "lowsrc",
+  "xlink:href",
+  "ping",
+])
+// A function that can name a file, or whose result isn't known here.
+const LOADING_VALUE =
+  /(?:url|src|image|image-set|cross-fade|element|paint|var|env|attr|if)\s*\(|\\/i
+
+/**
+ * The last step before the document editor's HTML enters the page: nothing in
+ * it loads by itself but our own images. It doesn't look for patterns in the
+ * text. The browser parses it in a document that loads nothing, and what is
+ * left out is decided on the elements and styles it made of it.
+ *
+ * `resolveImage` gives the address of a Ditto image, which may be elsewhere.
+ */
+export function withoutOutsideLoads(
+  html: string,
+  resolveImage?: (href: string) => string | undefined
+): string {
+  const template = inertDocument.createElement("template")
+  template.innerHTML = html
+  let changed = false
+  const clean = (root: DocumentFragment) => {
+    for (const element of Array.from(root.querySelectorAll("*"))) {
+      if (element.matches(LOADING_ELEMENTS)) {
+        element.remove()
+        changed = true
+        continue
+      }
+      if (element instanceof HTMLTemplateElement) clean(element.content)
+      for (const { name, value } of Array.from(element.attributes)) {
+        const lower = name.toLowerCase()
+        const loads =
+          LOADING_ATTRIBUTES.has(lower) ||
+          (lower === "src" && !mayLoad(element, value, resolveImage)) ||
+          // Drawing attributes such as fill="url(…)" are read as CSS.
+          (element.namespaceURI !== "http://www.w3.org/1999/xhtml" &&
+            lower !== "style" &&
+            LOADING_VALUE.test(value))
+        if (!loads) continue
+        element.removeAttribute(name)
+        changed = true
+      }
+      if (element.hasAttribute("style") && cleanStyle(element as HTMLElement))
+        changed = true
+    }
+  }
+  clean(template.content)
+  return changed ? template.innerHTML : html
+}
+
+function mayLoad(
+  element: Element,
+  src: string,
+  resolveImage?: (href: string) => string | undefined
+): boolean {
+  if (element.localName !== "img") return false
+  if (isFirstPartyAutoLoadImageSrc(src)) return true
+  const href = element.getAttribute("data-markdown-src") ?? ""
+  return !!parseDittoLink(href) && resolveImage?.(href) === src
+}
+
+/** Reports whether it left something out. */
+function cleanStyle(element: HTMLElement): boolean {
+  const { style } = element
+  if (!style) {
+    element.removeAttribute("style")
+    return true
+  }
+  // Escapes, comments and strings are read by the browser: write what it read.
+  let changed = /[\\"']|\/\*/.test(element.getAttribute("style") ?? "")
+  for (const property of Array.from(style)) {
+    const value = style.getPropertyValue(property)
+    if (!property.startsWith("--") && value && !LOADING_VALUE.test(value))
+      continue
+    style.removeProperty(property)
+    changed = true
+  }
+  if (!changed) return false
+  const text = style.cssText
+  if (text) element.setAttribute("style", text)
+  else element.removeAttribute("style")
+  return true
+}

@@ -14,6 +14,8 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { sanitizeEmailHtml } from "@/components/chat-message/emailHtml"
+import { withoutOutsideLoads } from "@/lib/inertHtml"
 import { parseDittoLink } from "@/lib/ditto-links"
 import {
   externalImageLabel,
@@ -662,6 +664,16 @@ export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver,
   messages: MarkdownWysiwygEditorMessages = defaultEditorMessages
+) =>
+  withoutOutsideLoads(
+    editableHtmlFromMarkdown(markdown, resolveArtifactImageURL, messages),
+    (href) => resolveArtifactImageURL?.(href) || undefined
+  )
+
+const editableHtmlFromMarkdown = (
+  markdown: string,
+  resolveArtifactImageURL: ArtifactImageURLResolver | undefined,
+  messages: MarkdownWysiwygEditorMessages
 ) => {
   if (markdown.trim() === "") return emptyEditableParagraphHtml
 
@@ -1341,29 +1353,12 @@ const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
   return range.toString() === editorText
 }
 
-/** Whether pasting this HTML as it is could load something, such as an image. */
-export const clipboardHTMLHasImage = (html: string) => {
-  if (!html) return false
-  const pasted = new DOMParser().parseFromString(html, "text/html")
-  const loadingCSS = (css: string) =>
-    /(?:url|image|image-set|src)\s*\(|@import/i.test(
-      css
-        .replace(/\\([0-9a-f]{1,6})\s?|\\([^\n])/gi, (_, hex, char) =>
-          hex
-            ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff))
-            : char
-        )
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-    )
-  return Array.from(pasted.querySelectorAll("*")).some(
-    (element) =>
-      element.matches(
-        "img,picture,source,video,audio,svg,image,iframe,frame,embed,object,link,input[type=image],[src],[srcset],[poster],[background]"
-      ) ||
-      loadingCSS(element.getAttribute("style") ?? "") ||
-      (element.localName === "style" && loadingCSS(element.textContent ?? ""))
-  )
-}
+/** Puts HTML from the clipboard at the cursor, with plain text styles only. */
+export const insertCleanHTML = (html: string) =>
+  document.execCommand("insertHTML", false, sanitizeEmailHtml(html))
+
+export const clipboardHTMLHasImage = (html: string) =>
+  /<img(?:\s|>)/i.test(html)
 
 // Native rich-text paste can add ordinary anchors and top-level text nodes
 // that are not part of the editor's generated Markdown DOM. Normalize those
@@ -2054,14 +2049,20 @@ export const MarkdownWysiwygEditor: Component<{
   const handleMarkdownPaste = (event: ClipboardEvent) => {
     if (!editorRef || !props.canEdit) return
     const markdown = event.clipboardData?.getData("text/plain") ?? ""
-    const richImagePaste = clipboardHTMLHasImage(
-      event.clipboardData?.getData("text/html") ?? ""
-    )
-    if (!markdown) {
-      if (richImagePaste) event.preventDefault()
+    const html = event.clipboardData?.getData("text/html") ?? ""
+    const richImagePaste = clipboardHTMLHasImage(html)
+    if (
+      !richImagePaste &&
+      (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown))
+    ) {
+      if (!html) return
+      // Never as it is: a style sheet or a background would load at once.
+      event.preventDefault()
+      insertCleanHTML(html)
       return
     }
-    if (!richImagePaste && !shouldInsertMarkdownPaste(editorRef, markdown)) {
+    if (!markdown) {
+      event.preventDefault()
       return
     }
     if (!insertMarkdownPaste(editorRef, markdown, editorMessages())) {

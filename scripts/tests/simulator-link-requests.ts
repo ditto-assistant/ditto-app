@@ -82,6 +82,8 @@ try {
     "Hard  \nbreak ![Broken](https://img-h.example/h.png)",
     "- item ![Listed](https://img-i.example/i.png)",
     "&#60;img src=https://img-j.example/j.png&#62;",
+    '<?>\n\\<div style="background-image:url(https://img-q.example/q.png)">hi\\</div>\n?>',
+    '<?>\n\\<table background="https://img-r.example/r.png">\\<tr>\\<td>x\\</td>\\</tr>\\</table>\n?>',
   ]
   const show = (kind: "document" | "text", editable: boolean) =>
     page.evaluate(
@@ -144,17 +146,28 @@ try {
       await markdownToPdfBlob(text, "Export")
     }, markdown.join("\n\n"))
   )
-  // Pasting formatted text can't load anything either.
+  // Pasting formatted text into the text editor's page can't load anything.
   await quiet("a formatted paste", () =>
     page.evaluate(async () => {
       const load = (path: string) => import(/* @vite-ignore */ path)
-      const { clipboardHTMLHasImage } = await load(
+      const { insertCleanHTML } = await load(
         "/src/components/artifacts/MarkdownWysiwygEditor.tsx"
       )
-      const html =
-        '<span style="background-image:url(https://img-k.example/k.png)">hi</span><video poster="https://img-l.example/l.png"></video><img src="https://img-m.example/m.png">'
-      if (!clipboardHTMLHasImage(html))
-        throw new Error("the paste would go in as it is")
+      for (const html of [
+        '<span style="background-image:url(https://img-k.example/k.png)">hi</span>',
+        '<video poster="https://img-l.example/l.png"></video>',
+        `<span style='--a:"/*";background-image:url(https://img-m.example/m.png);--b:"*/"'>hi</span>`,
+        '<span style="background-image:\\75&#13;&#10;rl(https://img-o.example/o.png)">hi</span>',
+        "<style>span{background:url(https://img-p.example/p.png)}</style><span>hi</span>",
+      ]) {
+        const host = document.createElement("div")
+        host.contentEditable = "true"
+        host.textContent = "x"
+        document.querySelector("#external-text-true")!.append(host)
+        host.focus()
+        insertCleanHTML(html)
+        if (!host.textContent) throw new Error("nothing was pasted")
+      }
     })
   )
   // Enter presses the button in an editable document, and edits nothing.

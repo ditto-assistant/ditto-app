@@ -434,24 +434,6 @@ describe("Markdown editor paste", () => {
       true
     )
     expect(clipboardHTMLHasImage("<p>Plain rich text</p>")).toBe(false)
-    for (const html of [
-      '<span style="background-image:url(https://img.example/a.png)">hi</span>',
-      '<span style="background:u\\72l(//img.example/a.png)">hi</span>',
-      '<span style="background:&#117;rl(//img.example/a.png)">hi</span>',
-      "<span style=\"background:image-set('//img.example/a.png' 1x)\">hi</span>",
-      '<video poster="https://img.example/a.png"></video>',
-      '<table background="https://img.example/a.png"></table>',
-      "<style>p{background:url(//img.example/a.png)}</style><p>hi</p>",
-      '<style>@import "//img.example/a.css"</style><p>hi</p>',
-    ])
-      expect(clipboardHTMLHasImage(html), html).toBe(true)
-    // Text from an office program keeps its formatting.
-    for (const html of [
-      '<meta charset="utf-8"><b style="font-weight:normal;color:rgb(0,0,0)">hi</b>',
-      '<style>p.Normal{mso-style-name:"\\@";font-size:11pt}</style><p class="Normal">hi</p>',
-      '<a href="https://example.com/image(1)">hi</a>',
-    ])
-      expect(clipboardHTMLHasImage(html), html).toBe(false)
   })
 
   it("normalizes a native rich-link paste before serializing it", () => {

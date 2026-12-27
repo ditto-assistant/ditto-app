@@ -277,3 +277,38 @@ it("loads an outside image only after its button is pressed", () => {
   fireEvent.input(editor)
   expect(content().trim()).toBe(source)
 })
+
+it("cleans formatted text before it is pasted", () => {
+  const { editor, selectText } = mount(true)
+  selectText()
+  const paste = (html: string) => {
+    execCommand.mockClear()
+    const event = Object.assign(
+      new Event("paste", { bubbles: true, cancelable: true }),
+      {
+        clipboardData: {
+          getData: (type: string) => (type === "text/html" ? html : "hi"),
+        },
+      }
+    )
+    const caret = document.createRange()
+    caret.selectNodeContents(editor)
+    caret.collapse(false)
+    window.getSelection()!.removeAllRanges()
+    window.getSelection()!.addRange(caret)
+    editor.dispatchEvent(event)
+    return event
+  }
+  const event = paste(
+    `<style>b{background:url(https://img.example/a.png)}</style><b style='color:red;--a:"/*";background-image:url(https://img.example/b.png);--b:"*/"'>hi</b>`
+  )
+  expect(event.defaultPrevented).toBe(true)
+  expect(execCommand).toHaveBeenCalledExactlyOnceWith(
+    "insertHTML",
+    false,
+    '<b style="color: red;">hi</b>'
+  )
+  // Without formatting, the browser pastes the text itself.
+  expect(paste("").defaultPrevented).toBe(false)
+  expect(execCommand).not.toHaveBeenCalled()
+})
