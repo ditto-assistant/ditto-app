@@ -87889,6 +87889,38 @@
     "You can now clear a label from a connected account.": {
       "hash": "e640c9929ea99e15",
       "source": "You can now clear a label from a connected account."
+    },
+    "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
+      "source": "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.",
+      "hash": "30ff04154316f8f4"
+    },
+    "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you. Setting up a vault doesn't delete or lock the memories already in your account.": {
+      "source": "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you. Setting up a vault doesn't delete or lock the memories already in your account.",
+      "hash": "392f3aa05d5f2142"
+    },
+    "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.": {
+      "source": "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.",
+      "hash": "0c65dc7909bd11c9"
+    },
+    "Switching turns off automations that use saved secrets. Scheduled recipes and watches stop working, and other automation steps may wait for a trusted device. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected.": {
+      "source": "Switching turns off automations that use saved secrets. Scheduled recipes and watches stop working, and other automation steps may wait for a trusted device. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected.",
+      "hash": "d22f21ac16d13f35"
+    },
+    "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list. Ditto can still read memories already saved in the cloud.": {
+      "source": "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list. Ditto can still read memories already saved in the cloud.",
+      "hash": "3f1facf6bdbdbf58"
+    },
+    "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": {
+      "source": "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.",
+      "hash": "321bae48d19e885d"
+    },
+    "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": {
+      "source": "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.",
+      "hash": "ab8b6c9494171b55"
+    },
+    "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": {
+      "source": "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
+      "hash": "3314f8ab1e9daa2d"
     }
   }
 }

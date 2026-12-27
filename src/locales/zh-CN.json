@@ -21970,5 +21970,13 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": "将你的个人空间对话和当前事实复制到主权记忆中。此设备会对其进行加密、同步，并检查下载的副本。原始内容会保留在 Ditto 的服务器上，Ditto 仍可读取。共享空间不会改变。Ditto 会自动将你的消息、最多六轮最近的交流内容以及最多五段相关摘录发送到零数据保留模型。首次搜索时会下载一个 30 MB 的模型。请妥善保管你的恢复方式。Ditto 无法恢复你加密的记忆。",
+  "One vault protects your Sovereign memories and new secrets. Your passphrase stays on your device. Save the recovery PDF before you finish setup. Ditto cannot recover your vault for you. Setting up a vault doesn't delete or lock the memories already in your account.": "一个保管库可以保护您的 Sovereign 记忆和新机密。您的密码短语会保留在您的设备上。完成设置前，请保存恢复 PDF。Ditto 无法为您恢复保管库。设置保管库不会删除或锁定您账户中已有的记忆。",
+  "Sovereign Memory is on. Message Ditto as usual. Your unlocked device finds relevant memories automatically, in every conversation. Connected apps still save to Ditto's servers. Those memories are copied here when you open a chat. The cloud originals are not deleted.": "Sovereign Memory 已开启。像往常一样向 Ditto 发消息。你的已解锁设备会在每次对话中自动查找相关记忆。连接的应用仍会保存到 Ditto 的服务器。这些记忆会在你打开聊天时复制到这里。云端的原始内容不会被删除。",
+  "Switching turns off automations that use saved secrets. Scheduled recipes and watches stop working, and other automation steps may wait for a trusted device. Keep a separate copy of every value. After setup, use your old Secrets passphrase on this device to copy eligible personal items in Secrets. Other items need to be entered again or reconnected.": "切换会关闭使用已保存密钥的自动化。计划的配方和监视将停止工作，其他自动化步骤可能需要等待受信任的设备。请单独保存每个值的副本。设置完成后，在此设备上使用旧的 Secrets 密码短语，将 Secrets 中符合条件的个人项目复制过来。其他项目需要重新输入或重新连接。",
+  "Turning this on deletes Ditto's own recovery copy of your key and adds this device to your signed device list. Ditto can still read memories already saved in the cloud.": "开启后，Ditto 会删除它自己保存的密钥恢复副本，并将此设备加入你的已签名设备列表。Ditto 仍可读取已保存在云端的记忆。",
+  "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": "你的设备会在同步前加密对“关于你”的新编辑内容。现有的云端记忆会保留在 Ditto 的服务器上，Ditto 仍可读取。连接的应用会继续在那里保存新记忆。",
+  "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": "你的保管库已准备就绪。你现有的记忆仍在云端，Ditto 可以读取。要将它们复制到你的设备，请打开“关于你”。",
+  "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": "你的账户使用 Ditto 早期的加密方式，Sovereign Memory 目前还无法迁移。未做任何更改。"
 }
