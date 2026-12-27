@@ -3316,6 +3316,22 @@ const CatalogApp: Component<{
         !pendingAttempt()?.authorizing &&
         !pendingAttempt()?.checking))
   const issueReason = () => appConnectionIssue(props.app, t)
+  /** Named accounts by name; the ones nothing identifies as one count. */
+  const accountSummary = () => {
+    const names = establishedConnections().map((connection) =>
+      connectionAccountName(connection, "")
+    )
+    const named = names.filter(Boolean)
+    const unnamed = names.length - named.length
+    if (unnamed === 0) return named.join(" · ")
+    if (named.length > 0)
+      return [...named, t(msg("{{count}} more"), { count: unnamed })].join(
+        " · "
+      )
+    return unnamed === 1
+      ? t(msg("Connected account"))
+      : t(msg("{{count}} accounts"), { count: unnamed })
+  }
   const busy = () => props.connecting || props.disconnecting
   const actionLabel = () => {
     if (props.disconnecting) return "Updating…"
@@ -3450,14 +3466,7 @@ const CatalogApp: Component<{
           <>
             <Show when={establishedConnections().length > 0}>
               <span class="connection-account-summary block">
-                {establishedConnections()
-                  .map((connection) =>
-                    connectionAccountName(
-                      connection,
-                      t(msg("Connected account"))
-                    )
-                  )
-                  .join(" · ")}
+                {accountSummary()}
               </span>
             </Show>
             <Show when={onlyPendingConnections() && !needsAttention()}>
@@ -3471,19 +3480,14 @@ const CatalogApp: Component<{
                 )}
               </span>
             </Show>
-            <Show
-              when={needsAttention()}
-              fallback={
-                props.app.recommendationReason === "mentioned" ? (
-                  <T>You mentioned this app in your memories.</T>
-                ) : props.app.recommendationReason === "workflow" ? (
-                  <T>Fits the work you do with Ditto.</T>
-                ) : (
-                  setupInstructions() || props.app.description
-                )
-              }
-            >
-              <span class="block text-destructive">{issueReason()}</span>
+            <Show when={!needsAttention()}>
+              {props.app.recommendationReason === "mentioned" ? (
+                <T>You mentioned this app in your memories.</T>
+              ) : props.app.recommendationReason === "workflow" ? (
+                <T>Fits the work you do with Ditto.</T>
+              ) : (
+                setupInstructions() || props.app.description
+              )}
             </Show>
             <span class="block">
               <T>
@@ -3517,6 +3521,9 @@ const CatalogApp: Component<{
             : settingsAppStatus(effectiveConnectionStatus())
         }
         availableLabel={!canConnect() ? <T>Available</T> : undefined}
+        // First and in place of "Needs attention": a row shows one line, and
+        // anything after the account names is cut off.
+        attentionReason={needsAttention() ? issueReason() : undefined}
         ariaLabel={
           needsAttention()
             ? t(msg("Review {{name}} connection"), { name: props.app.name })
