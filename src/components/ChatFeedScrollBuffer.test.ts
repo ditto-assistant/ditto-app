@@ -33,4 +33,25 @@ describe("ChatFeed latest-turn scroll buffer", () => {
     )
     expect(studioListRule).toContain("var(--chat-feed-bottom-reserve, 0px)")
   })
+
+  it("shrinks the space below the last message when the window is very short (DITTO-3171)", () => {
+    const shortRule = feedStyles.match(
+      /@media \(max-height: 360px\) \{\s*\.product-shell\.studio-shell \.messages-container \.messages-list \{([\s\S]*?)\n {4}\}/
+    )?.[1]
+
+    // A growing draft still rises over the feed, so its height stays reserved.
+    expect(shortRule).toContain("--chat-feed-list-bottom-padding: calc(")
+    expect(shortRule).toContain("16px + var(--composer-growth, 0px)")
+  })
+})
+
+describe("Usage panel in a short window", () => {
+  it("scrolls inside the feed instead of being clipped by it (DITTO-3859)", () => {
+    const panelRule = feedStyles.match(
+      /> \.mobile-command-region:has\(\[data-testid="composer-usage-limit-card"\]\) \{([\s\S]*?)\}/
+    )?.[1]
+
+    expect(panelRule).toContain("max-height: 100%;")
+    expect(panelRule).toContain("overflow-y: auto;")
+  })
 })
