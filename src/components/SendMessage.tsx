@@ -483,6 +483,7 @@ import {
   documentContentTypeFor,
   needsDocxValidation,
   routeAttachmentFiles,
+  supportedDocumentFormats,
   validateDocxDocuments,
 } from "@/lib/attachmentRouting"
 import { clipboardFiles, textBesideFiles } from "@/lib/clipboardFiles"
@@ -9196,6 +9197,8 @@ export default function SendMessage(props: SendMessageProps) {
     supportsAudioInput: supportsAudioInput(),
     docxEnabled: !!docxEnabled(),
     subtitlesEnabled: !!subtitlesEnabled(),
+    // Only a composer that can recognise history exports lets plain JSON by.
+    jsonInspected: Boolean(historyChat),
   })
 
   /**
@@ -9293,9 +9296,14 @@ export default function SendMessage(props: SendMessageProps) {
       toast.error(
         t(
           msg(
-            "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files."
+            "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}."
           ),
-          { count: routing.unsupported.length }
+          {
+            count: routing.unsupported.length,
+            formats: supportedDocumentFormats(attachmentCapabilities()).join(
+              ", "
+            ),
+          }
         ),
         { retention: "transient" }
       )
@@ -9385,7 +9393,7 @@ export default function SendMessage(props: SendMessageProps) {
     }
     const routing = routeAttachmentFiles(
       ordinaryFiles,
-      { ...attachmentCapabilities(), jsonInspected: Boolean(historyChat) },
+      attachmentCapabilities(),
       (message) => toast.error(message)
     )
     await commitAttachmentRouting(routing, source)
