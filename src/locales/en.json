@@ -17986,6 +17986,7 @@
   "Text size · {{percent}}%": "Text size · {{percent}}%",
   "Text spacing": "Text spacing",
   "Text spacing change ready": "Text spacing change ready",
+  "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}",
   "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing.": "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing.",
   "Thanks for the thumbs down!": "Thanks for the thumbs down!",
   "Thanks for the thumbs up!": "Thanks for the thumbs up!",

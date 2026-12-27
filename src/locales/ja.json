@@ -17986,6 +17986,7 @@
   "Text size · {{percent}}%": "文字サイズ · {{percent}}%",
   "Text spacing": "テキスト間隔",
   "Text spacing change ready": "テキスト間隔の変更準備完了",
+  "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": "これらの色では文字が読みにくくなるため、Dittoは選んだ色のままでは使っていません: {{colors}}",
   "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing.": "チャットカードに入力したテキストが、現在の返信の完了後もそこに残るようになったため、入力を続けられます。",
   "Thanks for the thumbs down!": "低評価ありがとうございます！",
   "Thanks for the thumbs up!": "高評価ありがとうございます！",

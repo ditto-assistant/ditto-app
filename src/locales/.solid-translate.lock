@@ -15758,6 +15758,10 @@
       "hash": "6e04582bbff1ef19",
       "source": "Text spacing change ready"
     },
+    "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": {
+      "hash": "291b6857393c4cbb",
+      "source": "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}"
+    },
     "Thanks for the thumbs down!": {
       "hash": "25448427cdf3bc09",
       "source": "Thanks for the thumbs down!"

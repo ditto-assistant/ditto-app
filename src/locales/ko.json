@@ -17986,6 +17986,7 @@
   "Text size · {{percent}}%": "텍스트 크기 · {{percent}}%",
   "Text spacing": "텍스트 간격",
   "Text spacing change ready": "텍스트 간격 변경 준비 완료",
+  "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": "이 색상들은 글자를 읽기 어렵게 해서 Ditto가 선택한 그대로 사용하지 않습니다: {{colors}}",
   "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing.": "현재 답변이 완료되어도 채팅 카드에 입력한 텍스트가 그대로 남아 계속 작성할 수 있습니다.",
   "Thanks for the thumbs down!": "싫어요를 눌러주셔서 감사합니다!",
   "Thanks for the thumbs up!": "좋아요를 눌러주셔서 감사합니다!",
