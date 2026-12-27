@@ -1270,7 +1270,7 @@ async function rehearsal(
   assert.equal(await page.getByText(TRIED_SHORT).count(), 0)
   assert.equal((await requestLog(page)).tries.length, 2)
   await page
-    .getByRole("button", { name: "Cancel" })
+    .getByRole("button", { name: /^(Cancel|Save draft and close)$/ })
     .first()
     .evaluate((el) => el.scrollIntoView({ block: "start" }))
   await shot(page, `${label}-07-passed`)
@@ -1385,7 +1385,7 @@ async function blockedInput(
   await needs.locator("input").fill("ditto-assistant/backend")
   assert(await tryIt.isEnabled())
   await page
-    .getByRole("button", { name: "Cancel" })
+    .getByRole("button", { name: /^(Cancel|Save draft and close)$/ })
     .first()
     .evaluate((el) => el.scrollIntoView({ block: "start" }))
   await shot(page, `${label}-03-try-needs-value`)
@@ -2197,7 +2197,10 @@ async function recommendations(
     "recommendation",
     `${label}: the draft says it started from the suggestion`
   )
-  await page.getByRole("button", { name: "Cancel" }).first().click()
+  await page
+    .getByRole("button", { name: /^(Cancel|Save draft and close)$/ })
+    .first()
+    .click()
   await digest.waitFor({ timeout: 10_000 })
   await digest.getByRole("button", { name: "Review", exact: true }).waitFor()
   await shot(page, `${label}-02-still-suggested-after-cancel`)

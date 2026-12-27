@@ -66506,6 +66506,10 @@
       "source": "Save draft",
       "hash": "3de100106dd4e52e"
     },
+    "Save draft and close": {
+      "hash": "b8aadadd60a39084",
+      "source": "Save draft and close"
+    },
     "Save key": {
       "source": "Save key",
       "hash": "b6e0aef2a9f1eda5"
