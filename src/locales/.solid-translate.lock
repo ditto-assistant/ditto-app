@@ -7910,6 +7910,10 @@
       "hash": "93cd8a7e2a88ecc6",
       "source": "The AI assistant that remembers you across every chat."
     },
+    "The AI provider blocked this reply": {
+      "hash": "02b8911cbb2757ad",
+      "source": "The AI provider blocked this reply"
+    },
     "The app can add to and change your personal memory — your main, private workspace.": {
       "hash": "24e59dd870b0222b",
       "source": "The app can add to and change your personal memory — your main, private workspace."
@@ -43430,6 +43434,10 @@
       "hash": "de4099cc1145a746",
       "source": "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
     },
+    "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model.": {
+      "hash": "1bebee532ea6ac18",
+      "source": "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model."
+    },
     "Nothing was sent": {
       "hash": "c8ee662164d4e6be",
       "source": "Nothing was sent"
@@ -44857,6 +44865,10 @@
     "Your message is queued for this session.": {
       "hash": "14a27f8aaed9665f",
       "source": "Your message is queued for this session."
+    },
+    "Your message is saved.": {
+      "hash": "2f04b8dffe9f955b",
+      "source": "Your message is saved."
     },
     "Your message was accepted. Check the session before resending.": {
       "hash": "85907d5406cdbd78",

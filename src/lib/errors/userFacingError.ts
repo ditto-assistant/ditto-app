@@ -974,6 +974,21 @@ function classify(
       reportable: true,
     }
   }
+  // The provider's own safety filter withheld the reply. The same message to
+  // the same model is refused again, so this never suggests a plain retry.
+  if (code === "provider_content_filtered") {
+    return {
+      title: t(msg("The AI provider blocked this reply")),
+      message: t(
+        msg(
+          "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: true,
+    }
+  }
   // Workflow approvals. Each says what happened to the action, because the
   // next thing the person needs to know is whether it is still waiting.
   if (code === "workflow_action_not_run") {
