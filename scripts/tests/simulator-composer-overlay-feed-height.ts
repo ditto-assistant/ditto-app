@@ -44,7 +44,10 @@ const sample = (page: Page): Promise<Sample> =>
   page.evaluate(() => {
     const form = document.querySelector(".composer-form-body")
     const deck = form?.querySelector<HTMLElement>(".composer-context-deck")
-    const deckShown = !!deck && getComputedStyle(deck).visibility === "visible"
+    const deckShown =
+      !!deck &&
+      getComputedStyle(deck).visibility === "visible" &&
+      deck.getBoundingClientRect().height > 0
     const rows = document.querySelectorAll<HTMLElement>(
       ".messages-scroll-view .message-pair"
     )
@@ -94,8 +97,12 @@ export async function runComposerOverlayFeedHeight(
     after: contextAfter,
   }
 
-  // Full model picker: on a phone the model chip opens it in one tap.
-  await composer.focus()
+  // Full model picker: on a phone the model chip opens it in one tap. The
+  // one-line pill has no room for the chips; a longer draft shows them.
+  await composer.fill("Show the model chip\nunder a longer draft")
+  await page
+    .locator('.composer-form-body[data-composer-expanded="true"]')
+    .waitFor()
   const pickerBefore = await settled(page)
   await chip.tap()
   await picker.waitFor({ state: "visible" })
@@ -136,7 +143,10 @@ export async function runComposerOverlayFeedHeight(
         ".composer-plus-slot",
         ...(!compact ? [".composer-context-panel .composer-recall-chip"] : []),
         ".composer-context-panel .composer-model-chip",
-        ...(compact ? [".composer-dictation-button"] : []),
+        // Only offered when the device has a microphone.
+        ...(compact && document.querySelector(".composer-dictation-button")
+          ? [".composer-dictation-button"]
+          : []),
         ".composer-send-slot",
       ]
       return selectors.map((selector) => {
@@ -197,6 +207,7 @@ export async function runComposerOverlayFeedHeight(
     node.textContent = text
   }, originalModelLabel)
   await page.setViewportSize(originalViewport)
+  await composer.fill("")
 
   // DITTO-2180: a growing draft rises over the bottom of the feed. The feed
   // keeps its height and the latest row still ends above the composer.

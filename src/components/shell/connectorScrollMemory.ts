@@ -65,9 +65,9 @@ export function forgetConnectorScrollAnchors(): void {
 /**
  * Reads the topmost row still visible in the scroller, with its offset.
  *
- * A private exchange is only used when no conversation message follows it.
- * Reopening a chat loads the newest private page alone, so an older private
- * row would be missing and send the reader to the bottom.
+ * A private exchange is only used when no conversation message follows it, and
+ * then the last one is. Reopening a chat loads the newest private page alone,
+ * so an older private row would be missing and send the reader to the bottom.
  *
  * Returns null when the reader is at the bottom: "the newest message" is not
  * an anchor worth restoring, it is the default, and storing it would defeat
@@ -90,7 +90,7 @@ export function captureConnectorScrollAnchor(
     if (!messageId) continue
     const anchor = { messageId, offset: Math.round(viewportTop - rect.top) }
     if (!row.closest('[data-testid="connector-private-pair"]')) return anchor
-    privateAnchor ??= anchor
+    privateAnchor = anchor
   }
   return privateAnchor
 }

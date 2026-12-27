@@ -162,13 +162,16 @@ export function useComposioApps(
   })
 
   const queryClient = useQueryClient()
-  const listedConnecting = (listKey: QueryKey): string => {
-    const userId = user()?.uid
+  // Takes the account and `enabled` as values: the poll timer below calls this
+  // outside tracking, where reading a caller's lazy options throws.
+  const listedConnecting = (
+    listKey: QueryKey,
+    userId: string | undefined,
+    enabled: boolean
+  ): string => {
     const data =
       queryClient.getQueryData<InfiniteData<ComposioAppsResponse>>(listKey)
-    return userId &&
-      options().enabled !== false &&
-      (data?.pages.length ?? 0) > 1
+    return userId && enabled && (data?.pages.length ?? 0) > 1
       ? connectingSlugs(userId, data).join(",")
       : ""
   }
@@ -176,11 +179,16 @@ export function useComposioApps(
   // that refetches the source forever (queryOptionsCrossRead.test.tsx).
   const connecting = createMemo(() => {
     void query.dataUpdatedAt
-    return listedConnecting(queryKey())
+    return listedConnecting(
+      queryKey(),
+      user()?.uid,
+      options().enabled !== false
+    )
   })
   useQuery(() => {
     const userId = user()?.uid
     const listKey = queryKey()
+    const listEnabled = options().enabled !== false
     const slugs = connecting().split(",").filter(Boolean)
     return {
       queryKey: [COMPOSIO_CONNECTING_QUERY_KEY, userId, connecting()],
@@ -202,7 +210,9 @@ export function useComposioApps(
       gcTime: 0,
       retry: false,
       refetchInterval: () =>
-        listedConnecting(listKey) ? CONNECTING_POLL_MS : false,
+        listedConnecting(listKey, userId, listEnabled)
+          ? CONNECTING_POLL_MS
+          : false,
     }
   })
 

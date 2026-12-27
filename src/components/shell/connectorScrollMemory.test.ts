@@ -101,6 +101,17 @@ describe("captureConnectorScrollAnchor", () => {
       offset: 20,
     })
   })
+
+  it("picks the last of several private exchanges, the one sure to reload", () => {
+    const scroller = scrollerWith([
+      { id: "older-private", isPrivate: true, top: 80 },
+      { id: "newest-private", isPrivate: true, top: 140 },
+    ])
+    expect(captureConnectorScrollAnchor(scroller, 48)).toEqual({
+      messageId: "newest-private",
+      offset: -40,
+    })
+  })
 })
 
 describe("connectorReaderKey", () => {

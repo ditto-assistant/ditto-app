@@ -252,7 +252,10 @@ export function persistSocketNotification(
     body: str(fields.body),
     resourceType: str(fields.resourceType),
     resourceId: str(fields.resourceId),
-    actionable: existing?.actionable ?? fields.actionable === true,
+    // The server leaves the field out unless a decision is open. `false` here
+    // reads as a settled decision and takes the notice off the screen.
+    actionable:
+      existing?.actionable ?? (fields.actionable === true || undefined),
     stepRunId: str(fields.stepRunId) || existing?.stepRunId,
     agentId: str(fields.agentId),
     kgId: str(fields.kgId) || str(frame.graphID),

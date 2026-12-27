@@ -11649,6 +11649,19 @@ async function main() {
                 throw new Error(
                   `${provider} hid destination choices while resting: ${JSON.stringify(idleToggleVisibility)}`
                 )
+              // At rest, like the private frame after the switch: choosing
+              // Ditto leaves focus on the button.
+              const threadFrameStyle = await page
+                .locator(".connector-composer-row")
+                .evaluate((element) => {
+                  const style = getComputedStyle(element)
+                  return [
+                    style.borderTopColor,
+                    style.borderTopWidth,
+                    style.borderTopLeftRadius,
+                    style.backgroundColor,
+                  ]
+                })
               await page.locator(CONNECTOR_FIELD).focus()
               await page.waitForTimeout(200)
               const transcript = page.locator(CONNECTOR_SCROLLER)
@@ -11700,17 +11713,6 @@ async function main() {
                     `${provider} read-only status overlaps destination toggle: ${JSON.stringify(hintBox)} / ${JSON.stringify(toggle)}`
                   )
               }
-              const threadFrameStyle = await page
-                .locator(".connector-composer-row")
-                .evaluate((element) => {
-                  const style = getComputedStyle(element)
-                  return [
-                    style.borderTopColor,
-                    style.borderTopWidth,
-                    style.borderTopLeftRadius,
-                    style.backgroundColor,
-                  ]
-                })
               await page.getByTestId("composer-mode-ditto").click()
               await page
                 .getByTestId("chat-composer-textarea")
@@ -11722,6 +11724,7 @@ async function main() {
               const privateToggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
+              await page.waitForTimeout(250)
               const privateFrameStyle = await page
                 .locator(".primary-compose-shell .composer-form-body")
                 .evaluate((element) => {
@@ -11761,33 +11764,22 @@ async function main() {
                   `${provider} composer frame changed: ${JSON.stringify(threadComposer)} ${JSON.stringify(threadFrameStyle)} -> ${JSON.stringify(privateComposer)} ${JSON.stringify(privateFrameStyle)}`
                 )
               await page.getByTestId("chat-composer-textarea").click()
-              // Focus shows the context chips. Since DITTO-2108 they are an
-              // overlay over the feed when no row is in flow, so wait for the
-              // deck to be visible rather than for an in-flow first row.
-              if (viewport.id !== "desktop")
-                await page.waitForFunction(() => {
-                  const form = document.querySelector(
-                    ".primary-compose-shell .composer-form-body"
-                  )
-                  const deck = form?.querySelector<HTMLElement>(
-                    ".composer-context-deck"
-                  )
-                  return (
-                    form?.getAttribute("data-v2-composer-layout") ===
-                      "context" &&
-                    !!deck &&
-                    getComputedStyle(deck).visibility === "visible" &&
-                    deck.getBoundingClientRect().height >= 40
-                  )
-                })
+              // On a phone the one-line pill keeps the context chips away until
+              // the draft outgrows it, so only the focus itself is checked.
+              if (viewport.id !== "desktop") {
+                await page.waitForFunction(
+                  () =>
+                    document
+                      .querySelector(
+                        ".primary-compose-shell .composer-form-body"
+                      )
+                      ?.getAttribute("data-v2-composer-layout") === "context"
+                )
+                await page.waitForTimeout(250)
+              }
               const focusedPrivateToggle = await page
                 .getByTestId("composer-mode-thread")
                 .boundingBox()
-              if (
-                viewport.id !== "desktop" &&
-                !(await page.locator(".composer-context-panel:visible").count())
-              )
-                throw new Error(`${provider} focused private context is hidden`)
               if (
                 viewport.id !== "desktop" &&
                 toggle &&
