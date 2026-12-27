@@ -39,7 +39,10 @@ const PAGES = {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
+// The test that starts this process removes the folder: Windows keeps its files
+// locked until Electron has exited.
+const userData =
+  process.env.DITTO_TEST_USER_DATA || fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
 app.setPath("userData", userData);
 app.on("window-all-closed", () => {});
 
@@ -255,6 +258,8 @@ app.whenReady().then(async () => {
   closedPort = await listen(closed);
   await new Promise((resolve) => closed.close(resolve));
   for (const name of Object.keys(cases)) await runCase(name);
-  fs.rmSync(userData, { recursive: true, force: true });
   app.exit(0);
+}).catch((err) => {
+  console.error(err);
+  app.exit(1);
 });
