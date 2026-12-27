@@ -720,6 +720,7 @@ describe("GroupChatSurface", () => {
       flush()
       expect(openStreams()).toEqual(["turn-a", "turn-b"])
 
+      // The server's done event names the stream that finished.
       applyGroupChatRealtimeEvent(
         {
           ...(writerDelta("turn-a", "") as object),
