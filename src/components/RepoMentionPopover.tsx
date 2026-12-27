@@ -656,7 +656,12 @@ export function RepoMentionPopover(props: RepoMentionPopoverProps) {
                     props.onQueryChange?.(event.currentTarget.value)
                   }
                   onKeyDown={(event) => {
-                    if (event.key !== "Enter") return
+                    if (
+                      event.key !== "Enter" ||
+                      event.isComposing ||
+                      event.keyCode === 229
+                    )
+                      return
                     const selected =
                       props.items[props.selectedIndex] ?? props.items[0]
                     if (!selected) return
