@@ -86549,6 +86549,18 @@
     "Navigate AI app history by keyboard": {
       "hash": "e757462c7028e990",
       "source": "Navigate AI app history by keyboard"
+    },
+    "Edits to a subject are now preserved while you compose text with an input method editor, so your in-progress text isn't replaced before you finish entering it.": {
+      "hash": "d7853f25bd031bd3",
+      "source": "Edits to a subject are now preserved while you compose text with an input method editor, so your in-progress text isn't replaced before you finish entering it."
+    },
+    "Keep subject edits while composing": {
+      "hash": "b90dc64fff682489",
+      "source": "Keep subject edits while composing"
+    },
+    "Preserve drafts during IME composition": {
+      "hash": "1c373c09761ac0ff",
+      "source": "Preserve drafts during IME composition"
     }
   }
 }
