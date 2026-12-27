@@ -466,6 +466,7 @@ import {
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
 import { reasoningLevelsForModel } from "@/lib/model-reasoning"
 import { cn, isDocxFile, validateFileSizeCallback } from "@/lib/utils"
+import { AttachmentFileLabel } from "@/components/composer/AttachmentFileLabel"
 import { AttachmentUploadStatus } from "@/components/composer/AttachmentUploadStatus"
 import { ComposerAttachMenu } from "@/components/composer/ComposerAttachMenu"
 import {
@@ -11960,7 +11961,8 @@ export default function SendMessage(props: SendMessageProps) {
                   <For each={documents()}>
                     {(doc, idx) => (
                       <div class="composer-attachment-thumb composer-attachment-thumb--file">
-                        <FileText class="w-5 h-5 text-muted-foreground" />
+                        <FileText class="w-5 h-5 shrink-0 text-muted-foreground" />
+                        <AttachmentFileLabel file={doc} />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(doc)}
                           deferred={attachmentUploadsDeferred()}
@@ -11995,7 +11997,8 @@ export default function SendMessage(props: SendMessageProps) {
                   <For each={audios()}>
                     {(audio, idx) => (
                       <div class="composer-attachment-thumb composer-attachment-thumb--file">
-                        <AudioLines class="w-5 h-5 text-muted-foreground" />
+                        <AudioLines class="w-5 h-5 shrink-0 text-muted-foreground" />
+                        <AttachmentFileLabel file={audio} />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(audio)}
                           deferred={attachmentUploadsDeferred()}
