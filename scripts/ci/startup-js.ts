@@ -4,8 +4,8 @@
  *
  *   bun run build && bun run check:startup-js
  *
- * Startup JavaScript is index.html's entry script and the `FullApp` chunk with
- * everything either one imports statically. Dynamic imports are not followed:
+ * Startup JavaScript is index.html's entry script and the `app-shell` chunk
+ * (FullApp) with everything either one imports statically. Dynamic imports are not followed:
  * those load later, which is where code that the first screen does not need
  * belongs. Sizes are Brotli, per file, as the browser downloads them.
  */
@@ -14,7 +14,7 @@ import { dirname, join, normalize } from "node:path"
 import { brotliCompressSync } from "node:zlib"
 
 /** Compressed bytes. Raise it only when startup needs the code being added. */
-export const STARTUP_JS_LIMIT = 1_100_000
+export const STARTUP_JS_LIMIT = 1_000_000
 
 export interface StartupFile {
   file: string
@@ -29,12 +29,12 @@ function startupEntries(buildDir: string): string[] {
     .filter((tag) => /\btype="module"/.test(tag))
     .flatMap((tag) => /\bsrc="\/?([^"]+\.js)"/.exec(tag)?.[1] ?? [])
   const app = readdirSync(join(buildDir, "assets")).filter((name) =>
-    /^FullApp-.+\.js$/.test(name)
+    /^app-shell-.+\.js$/.test(name)
   )
   // A renamed chunk must not turn into a smaller, passing measurement.
   if (entries.length === 0) throw new Error("index.html has no module script")
   if (app.length !== 1)
-    throw new Error(`Expected one FullApp chunk, found ${app.length}`)
+    throw new Error(`Expected one app-shell chunk, found ${app.length}`)
   return [...entries, `assets/${app[0]}`]
 }
 
