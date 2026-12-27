@@ -88001,6 +88001,58 @@
     "You can now attach plain text files directly to your messages.": {
       "hash": "e0603ed19119872a",
       "source": "You can now attach plain text files directly to your messages."
+    },
+    "If your account has access to remote coding tasks and T3 Code is available on a connected computer, choose T3 Code as the coding tool when starting a task there.": {
+      "source": "If your account has access to remote coding tasks and T3 Code is available on a connected computer, choose T3 Code as the coding tool when starting a task there.",
+      "hash": "1f0fe020bd54df78"
+    },
+    "More ways to code on your computers": {
+      "source": "More ways to code on your computers",
+      "hash": "61ce5a6667ec3488"
+    },
+    "Start tasks with T3 Code": {
+      "source": "Start tasks with T3 Code",
+      "hash": "1b43f6384526d8fa"
+    },
+    "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action.": {
+      "hash": "8428ae2b4f4cd6fc",
+      "source": "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action."
+    },
+    "Find agents and keep your place": {
+      "hash": "7e1cfb7f037c2f39",
+      "source": "Find agents and keep your place"
+    },
+    "If an agent search fails, you can retry it. Loading more results keeps your focus in the search so you can continue browsing.": {
+      "hash": "868969352cdb31ac",
+      "source": "If an agent search fails, you can retry it. Loading more results keeps your focus in the search so you can continue browsing."
+    },
+    "Keep sidebar menus open while Ditto replies": {
+      "hash": "4d4a68835339dba9",
+      "source": "Keep sidebar menus open while Ditto replies"
+    },
+    "Loading placeholders now pulse to show that content is on its way. Link text also uses a distinct color again, making links easier to spot.": {
+      "hash": "8087584d5dcc4aa4",
+      "source": "Loading placeholders now pulse to show that content is on its way. Link text also uses a distinct color again, making links easier to spot."
+    },
+    "Refresh app connection status more efficiently": {
+      "hash": "69fd0a5cae3bc9f4",
+      "source": "Refresh app connection status more efficiently"
+    },
+    "Retry searches and continue through results": {
+      "hash": "6d3d314eccb5930d",
+      "source": "Retry searches and continue through results"
+    },
+    "See loading and links more clearly": {
+      "hash": "d177e04609e0f940",
+      "source": "See loading and links more clearly"
+    },
+    "See when content is loading": {
+      "hash": "fe2a8397d740552e",
+      "source": "See when content is loading"
+    },
+    "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes.": {
+      "hash": "c2b42558b2208f39",
+      "source": "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes."
     }
   }
 }

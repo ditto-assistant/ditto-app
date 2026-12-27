@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Find agents and keep your place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry searches and continue through results",
+          "description": "If an agent search fails, you can retry it. Loading more results keeps your focus in the search so you can continue browsing."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep sidebar menus open while Ditto replies",
+          "description": "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action."
+        }
+      ]
+    },
+    {
+      "title": "See loading and links more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when content is loading",
+          "description": "Loading placeholders now pulse to show that content is on its way. Link text also uses a distinct color again, making links easier to spot."
+        },
+        {
+          "type": "improved",
+          "title": "Refresh app connection status more efficiently",
+          "description": "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes."
+        }
+      ]
+    }
+  ]
+}
