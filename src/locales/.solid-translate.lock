@@ -87989,6 +87989,34 @@
     "You can now attach plain text files directly to your messages.": {
       "hash": "e0603ed19119872a",
       "source": "You can now attach plain text files directly to your messages."
+    },
+    "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": {
+      "source": "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.",
+      "hash": "c98320045af9a866"
+    },
+    "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": {
+      "source": "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.",
+      "hash": "02a91f6689a0f616"
+    },
+    "Include excerpts": {
+      "source": "Include excerpts",
+      "hash": "f883ba409cb93fbe"
+    },
+    "This chat was saved, but not added to memory.": {
+      "source": "This chat was saved, but not added to memory.",
+      "hash": "5eb6c29919c10262"
+    },
+    "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": {
+      "source": "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.",
+      "hash": "59ee7cd3397f31db"
+    },
+    "This version doesn't turn them into memories yet.": {
+      "source": "This version doesn't turn them into memories yet.",
+      "hash": "ad0f0963b0ac814f"
+    },
+    "Index Codex and Cursor chats": {
+      "source": "Index Codex and Cursor chats",
+      "hash": "896222b4986b478c"
     }
   }
 }

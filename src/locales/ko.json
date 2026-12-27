@@ -21995,5 +21995,12 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "메시지, 최근 채팅, 이 컴퓨터의 파일과 코딩 채팅에서 가져온 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다.",
+  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송됩니다. 이 컴퓨터의 파일과 코딩 채팅은 포함되지 않습니다.",
+  "Include excerpts": "발췌문 포함",
+  "This chat was saved, but not added to memory.": "이 채팅은 저장되었지만 기억에 추가되지 않았습니다.",
+  "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "로컬 CLI, 환경의 API 키 또는 1달러 무료 Bittensor 추론으로 바로 채팅하세요. 채팅은 이 컴퓨터에 저장됩니다.",
+  "This version doesn't turn them into memories yet.": "이 버전에서는 아직 채팅이 기억으로 전환되지 않습니다.",
+  "Index Codex and Cursor chats": "Codex 및 Cursor 채팅 색인 생성"
 }

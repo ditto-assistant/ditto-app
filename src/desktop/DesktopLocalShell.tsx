@@ -71,6 +71,10 @@ import type {
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
 import {
+  createExcerptConsent,
+  LocalChatDataNotice,
+} from "./LocalChatDataNotice"
+import {
   GAMMA_ENGINE_ID,
   GAMMA_INSUFFICIENT_BALANCE,
   gammaWallet,
@@ -277,6 +281,7 @@ export default function DesktopLocalShell() {
     )
   })
 
+  const excerptConsent = createExcerptConsent()
   const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
   const showGammaPanel = () =>
     Boolean(gammaWallet()) &&
@@ -805,6 +810,8 @@ export default function DesktopLocalShell() {
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
 
+    // What the notice said when Send was pressed, whatever changes meanwhile.
+    const includeExcerpts = excerptConsent.allowed(engine.id)
     setErrorText(null)
     setPrompt("")
     // The engine a turn ran on stays chosen, so a balance change (a funded
@@ -890,7 +897,10 @@ export default function DesktopLocalShell() {
         prompt: text,
         engineId: engine.id,
         ...(trialSession ? { trialSession } : {}),
+        includeExcerpts,
       })
+      if (result.ok && result.value.memorySaved === false)
+        toast.info(t(msg("This chat was saved, but not added to memory.")))
       if (!result.ok) {
         if (sendSeq === activeSendSeq) {
           activeSendRunId = null
@@ -1014,6 +1024,17 @@ export default function DesktopLocalShell() {
 
   const handleRescanMemories = () => {
     void window.dittoDesktop?.capabilities?.memoryScan?.(LOCAL_UID)
+  }
+
+  const handleAddCodingChats = async () => {
+    const scan = window.dittoDesktop?.capabilities?.memoryScan?.(LOCAL_UID, {
+      codingChats: true,
+    })
+    // The choice is stored when the scan starts, which can take a while.
+    void refreshMemories()
+    const result = await scan?.catch(() => null)
+    if (!result?.ok) toast.error(t(msg("The scan stopped. Try again.")))
+    void refreshMemories()
   }
 
   const startNewChat = () => {
@@ -1932,9 +1953,14 @@ export default function DesktopLocalShell() {
                                   <T>
                                     Chat immediately with your local CLIs,
                                     environment API keys, or $1 free Bittensor
-                                    inference. Memories stay privately on your
-                                    computer in Turso.
-                                  </T>
+                                    inference. Chats are saved on this computer.
+                                  </T>{" "}
+                                  <Show when={!env()?.harnessAvailable}>
+                                    <T>
+                                      This version doesn't turn them into
+                                      memories yet.
+                                    </T>
+                                  </Show>
                                 </p>
                                 <Show when={env()?.btcliDetected}>
                                   <span class="desktop-local-badge desktop-local-btcli-pill">
@@ -2153,6 +2179,14 @@ export default function DesktopLocalShell() {
                         onSubmit={handleSend}
                         class="desktop-local-composer-form"
                       >
+                        <Show when={activeEngine()}>
+                          {(engine) => (
+                            <LocalChatDataNotice
+                              engine={engine()}
+                              consent={excerptConsent}
+                            />
+                          )}
+                        </Show>
                         <ComposerFrame
                           class="composer-form-body desktop-local-composer px-3 py-2 relative w-full"
                           data-composer-mode={composerMode()}
@@ -2304,6 +2338,19 @@ export default function DesktopLocalShell() {
                                     <T>Index a folder for memories</T>
                                   </span>
                                 </DropdownMenuItem>
+                                <Show
+                                  when={memoryStatus()?.codingChats === false}
+                                >
+                                  <DropdownMenuItem
+                                    class="composer-context-menu-item"
+                                    onSelect={handleAddCodingChats}
+                                  >
+                                    <BrandIcon name="search" size={16} />
+                                    <span>
+                                      <T>Index Codex and Cursor chats</T>
+                                    </span>
+                                  </DropdownMenuItem>
+                                </Show>
                                 <DropdownMenuItem
                                   class="composer-context-menu-item"
                                   onSelect={handleRescanMemories}

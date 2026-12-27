@@ -1,5 +1,5 @@
 const { randomUUID } = require("node:crypto")
-const { ENV_KEY_MAP } = require("./local-env.cjs")
+const { ENV_KEY_MAP, engineRunsOnDevice } = require("./local-env.cjs")
 const { startProvider } = require("./code-providers.cjs")
 const { detectCliProxy, LAUNCH_TIMEOUT_MS } = require("./cliproxy.cjs")
 const { cancelLocalTask } = require("./local-task.cjs")
@@ -7,6 +7,8 @@ const { cancelLocalTask } = require("./local-task.cjs")
 const MAX_PROMPT_CHARS = 32_000
 const MAX_RESPONSE_CHARS = 200_000
 const MAX_HISTORY_TURNS = 12
+// The notice in the app promises at most this many excerpts.
+const MAX_REMOTE_EXCERPTS = 4
 
 const TRUSTED_DITTO_API_HOSTS = new Set([
   "api.heyditto.ai",
@@ -130,8 +132,9 @@ async function recallLocalMemories(store, harness, prompt) {
   return lines
 }
 
+/** True when saved, false when it failed, null without a memory engine. */
 async function persistLocalMemory(harness, { sessionId, prompt, response }) {
-  if (!harness || !response.trim()) return
+  if (!harness || !response.trim()) return null
   try {
     await harness.saveMemory({
       userId: "local",
@@ -140,8 +143,10 @@ async function persistLocalMemory(harness, { sessionId, prompt, response }) {
       response: response.slice(0, 16000),
       source: "desktop-local",
     })
+    return true
   } catch {
     // Non-fatal: chat history is already durably saved in SQLite.
+    return false
   }
 }
 
@@ -372,8 +377,10 @@ function gammaWalletFailure(error) {
  *   this engine is the hotkey account's, built server-side from the
  *   X-Ditto-Session-Id thread, so no local memory is recalled or written.
  *
- * Local memories are recalled from Turso (`ditto-harness`) before the turn and
- * persisted back into Turso + SQLite on completion.
+ * Excerpts from this computer (indexed files, coding chats, local memories) go
+ * only to a model that runs on it. Any other engine gets them when the person
+ * turned that on for it (`includeExcerpts`). The turn is saved in SQLite, and
+ * as a memory too when the optional `ditto-harness` engine is installed.
  */
 class LocalChatController {
   constructor({
@@ -403,6 +410,7 @@ class LocalChatController {
     prompt,
     engineId,
     trialSession,
+    includeExcerpts = false,
   }) {
     if (
       typeof prompt !== "string" ||
@@ -510,10 +518,13 @@ class LocalChatController {
         .all(sid, MAX_HISTORY_TURNS * 2)
         .reverse()
 
-      memoryLines =
-        engineId === "gamma"
-          ? []
-          : await recallLocalMemories(store, harness, prompt)
+      if (engineId !== "gamma") {
+        const onDevice = await engineRunsOnDevice(engineId, this.fetchImpl)
+        if (onDevice || includeExcerpts === true) {
+          const lines = await recallLocalMemories(store, harness, prompt)
+          memoryLines = onDevice ? lines : lines.slice(0, MAX_REMOTE_EXCERPTS)
+        }
+      }
       if (record.cancelled) {
         this.emit({
           scope: "local-chat",
@@ -717,13 +728,14 @@ class LocalChatController {
         content: assistantContent,
         engineId,
       })
-      if (engineId !== "gamma") {
-        await persistLocalMemory(harness, {
-          sessionId: sid,
-          prompt: prompt.trim(),
-          response: assistantContent,
-        })
-      }
+      const memorySaved =
+        engineId === "gamma"
+          ? null
+          : await persistLocalMemory(harness, {
+              sessionId: sid,
+              prompt: prompt.trim(),
+              response: assistantContent,
+            })
       this.emit({
         scope: "local-chat",
         accountKey: acct,
@@ -739,6 +751,7 @@ class LocalChatController {
         userMessage: userMsg,
         assistantMessage: assistantMsg,
         recalledCount: memoryLines.length,
+        memorySaved,
       }
     } catch (error) {
       if (record.cancelled || controller.signal.aborted) {

@@ -118,6 +118,27 @@ async function settle(host) {
   await host.task?.settled
 }
 
+test("scanning folders reads no coding chats until the person adds them", async (t) => {
+  const { host, root } = runtime(t)
+  await host.call("memory.add-root", "account-a", repo(root))
+  const store = host.account("account-a").store
+  const scans = []
+  store.scan = async (options) => {
+    scans.push("trajectoryRoots" in options ? options.trajectoryRoots : "coding chats")
+    return {}
+  }
+  await host.call("memory.scan", "account-a")
+  assert.equal((await host.call("memory.status", "account-a")).codingChats, false)
+  // Asked for while a folder scan is still running.
+  await Promise.all([
+    host.call("memory.scan", "account-a"),
+    host.call("memory.scan", "account-a", { codingChats: true }),
+  ])
+  assert.equal((await host.call("memory.status", "account-a")).codingChats, true)
+  await host.call("memory.scan", "account-a")
+  assert.deepEqual(scans, [[], [], "coding chats", "coding chats"])
+})
+
 test("memory index, roots and export stay inside the signed-in account", async (t) => {
   const { host, root } = runtime(t)
   const project = repo(root)

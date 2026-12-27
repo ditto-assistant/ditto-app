@@ -21995,5 +21995,12 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "あなたのメッセージ、最近のチャット、このコンピューター上のファイルとコーディングチャットからの抜粋（最大4件）が{{engine}}に送信されます。",
+  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "あなたのメッセージと最近のチャットが{{engine}}に送信されます。このコンピューター上のファイルとコーディングチャットは含まれません。",
+  "Include excerpts": "抜粋を含める",
+  "This chat was saved, but not added to memory.": "このチャットは保存されましたが、記憶には追加されませんでした。",
+  "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "ローカルのCLI、環境のAPIキー、または1ドル分の無料Bittensor推論ですぐにチャットできます。チャットはこのコンピューターに保存されます。",
+  "This version doesn't turn them into memories yet.": "このバージョンでは、まだ記憶には変換されません。",
+  "Index Codex and Cursor chats": "CodexとCursorのチャットをインデックスに追加"
 }

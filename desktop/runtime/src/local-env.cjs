@@ -165,6 +165,36 @@ function detectEnvApiKeys(env = process.env) {
   return found
 }
 
+/**
+ * Ollama lists models that run on its own servers beside local ones: their
+ * names end in "cloud", and a renamed copy still carries a remote host.
+ */
+function isRemoteOllamaModel(item) {
+  return (
+    /(?:^|[:-])cloud$/i.test(String(item?.name || "").trim()) ||
+    Boolean(item?.remote_host || item?.remote_model)
+  )
+}
+
+/** Whether an engine answers on this computer. Anything unproven does not. */
+async function engineRunsOnDevice(engineId, fetchImpl = fetch) {
+  if (typeof engineId !== "string" || !engineId.startsWith("ollama:"))
+    return false
+  const name = engineId.slice(7).trim()
+  if (isRemoteOllamaModel({ name })) return false
+  try {
+    const response = await fetchImpl("http://127.0.0.1:11434/api/tags", {
+      signal: AbortSignal.timeout(600),
+    })
+    if (!response.ok) return false
+    const data = await response.json()
+    const item = data?.models?.find?.((model) => model?.name?.trim() === name)
+    return Boolean(item) && !isRemoteOllamaModel(item)
+  } catch {
+    return false
+  }
+}
+
 async function detectOllamaModels(fetchImpl = fetch) {
   try {
     const response = await fetchImpl("http://127.0.0.1:11434/api/tags", {
@@ -174,8 +204,11 @@ async function detectOllamaModels(fetchImpl = fetch) {
     const data = await response.json()
     if (!Array.isArray(data?.models)) return []
     return data.models
-      .map((item) => (typeof item?.name === "string" ? item.name.trim() : ""))
-      .filter(Boolean)
+      .map((item) => ({
+        name: typeof item?.name === "string" ? item.name.trim() : "",
+        onDevice: !isRemoteOllamaModel(item),
+      }))
+      .filter((item) => item.name)
       .slice(0, 12)
   } catch {
     return []
@@ -199,7 +232,8 @@ async function detectLocalEnvironment({
 } = {}) {
   const clis = detectLocalCLIs(env, exists)
   const envKeys = detectEnvApiKeys(env)
-  const ollamaModels = await detectOllamaModels(fetchImpl)
+  const ollama = await detectOllamaModels(fetchImpl)
+  const ollamaModels = ollama.map((item) => item.name)
 
   const engines = []
   if (clis.claude) {
@@ -209,7 +243,7 @@ async function detectLocalEnvironment({
       provider: "claude",
       label: "Claude Code",
       badge: "Claude Code",
-      detail: "Local Claude Code CLI + local Turso memories",
+      detail: "Uses the Claude Code CLI on this computer",
     })
   }
   if (clis.codex) {
@@ -219,7 +253,7 @@ async function detectLocalEnvironment({
       provider: "codex",
       label: "Codex",
       badge: "Codex",
-      detail: "Local Codex CLI + local Turso memories",
+      detail: "Uses the Codex CLI on this computer",
     })
   }
   for (const key of envKeys) {
@@ -234,7 +268,7 @@ async function detectLocalEnvironment({
       detail: `Using ${key.envVar} from your environment`,
     })
   }
-  for (const model of ollamaModels.slice(0, 4)) {
+  for (const { name: model, onDevice } of ollama.slice(0, 4)) {
     engines.push({
       id: `ollama:${model}`,
       kind: "ollama",
@@ -242,7 +276,10 @@ async function detectLocalEnvironment({
       model,
       label: `Ollama (${model})`,
       badge: `Ollama · ${model}`,
-      detail: "Local Ollama server on 127.0.0.1:11434",
+      detail: onDevice
+        ? "Runs on this computer with Ollama"
+        : "Runs on Ollama's servers",
+      onDevice,
     })
   }
   engines.push({
@@ -269,6 +306,7 @@ async function detectLocalEnvironment({
 module.exports = {
   ENV_KEY_SPECS,
   ENV_KEY_MAP,
+  engineRunsOnDevice,
   findExecutable,
   detectLocalCLIs,
   detectEnvApiKeys,

@@ -178,6 +178,29 @@ export function DesktopLocalMemoryPanel() {
             >
               <T>Scan now</T>
             </Button>
+            <Show when={memory()?.codingChats === false}>
+              <Button
+                variant="outline"
+                disabled={memory()?.scanning}
+                onClick={async () => {
+                  setMemory(
+                    (current) =>
+                      current && {
+                        ...current,
+                        codingChats: true,
+                        scanning: true,
+                      }
+                  )
+                  await run(
+                    (id) => api?.memoryScan(id, { codingChats: true }),
+                    t(msg("The scan stopped. Try again."))
+                  )
+                  void refreshMemory()
+                }}
+              >
+                <T>Index Codex and Cursor chats</T>
+              </Button>
+            </Show>
             <Button
               variant="ghost"
               onClick={() =>

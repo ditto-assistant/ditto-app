@@ -21995,5 +21995,12 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "你的消息、最近的聊天内容，以及此电脑上文件和编程聊天中的最多 4 段摘录会发送给 {{engine}}。",
+  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "你的消息和最近的聊天内容会发送给 {{engine}}。不包括此电脑上的文件和编程聊天。",
+  "Include excerpts": "包含摘录",
+  "This chat was saved, but not added to memory.": "此聊天已保存，但未添加到记忆中。",
+  "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "立即使用本地 CLI、环境中的 API 密钥或 1 美元的免费 Bittensor 推理进行聊天。聊天内容保存在此电脑上。",
+  "This version doesn't turn them into memories yet.": "此版本尚不会将其转为记忆。",
+  "Index Codex and Cursor chats": "为 Codex 和 Cursor 聊天建立索引"
 }

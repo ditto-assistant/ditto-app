@@ -21995,5 +21995,12 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "Tu mensaje, el chat reciente y hasta 4 extractos de archivos y chats de programación de este equipo se envían a {{engine}}.",
+  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "Tu mensaje y el chat reciente se envían a {{engine}}. Los archivos y chats de programación de este equipo no se incluyen.",
+  "Include excerpts": "Incluir extractos",
+  "This chat was saved, but not added to memory.": "Este chat se guardó, pero no se añadió a los recuerdos.",
+  "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "Chatea al instante con tus CLI locales, las claves de API de tu entorno o 1 $ de inferencia gratuita de Bittensor. Los chats se guardan en este equipo.",
+  "This version doesn't turn them into memories yet.": "Esta versión todavía no los convierte en recuerdos.",
+  "Index Codex and Cursor chats": "Indexar chats de Codex y Cursor"
 }

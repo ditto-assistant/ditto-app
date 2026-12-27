@@ -21995,5 +21995,12 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.",
+  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.",
+  "Include excerpts": "Include excerpts",
+  "This chat was saved, but not added to memory.": "This chat was saved, but not added to memory.",
+  "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.",
+  "This version doesn't turn them into memories yet.": "This version doesn't turn them into memories yet.",
+  "Index Codex and Cursor chats": "Index Codex and Cursor chats"
 }

@@ -234,6 +234,12 @@ describe("DesktopLocalShell", () => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
 
+    // Excerpts from this computer stay out unless this engine was allowed them.
+    expect(localChatSend.mock.calls[0]).toMatchObject([
+      "local",
+      { engineId: "cli:claude", includeExcerpts: false },
+    ])
+
     // Thinking indicator shows for the sending session before the first delta.
     expect(queryByLabelText("Ditto is thinking")).toBeTruthy()
 

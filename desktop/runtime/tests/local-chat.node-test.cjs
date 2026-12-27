@@ -110,8 +110,10 @@ test("LocalChatController streams env key reply, recalls and persists local Turs
       stateDir: dir,
       prompt: "What do you remember about my editor?",
       engineId: "env:OPENAI_API_KEY",
+      includeExcerpts: true,
     })
     assert.equal(result.assistantMessage.content, "Hello from local Ditto!")
+    assert.equal(result.memorySaved, true)
     assert.equal(result.recalledCount, 1)
     assert.equal(capturedHeaders.Authorization, "Bearer sk-test-local-only")
     assert.match(capturedBody.messages[0].content, /Remembered preference/)
@@ -245,5 +247,93 @@ test("LocalChatController refuses the gamma engine without a main-process signer
   await assert.rejects(
     controller.send({ store: null, prompt: "hi", engineId: "gamma" }),
     /not available/
+  )
+})
+
+// A synthetic turn on one engine: what the provider was sent, and the result.
+async function sendWithExcerpts(t, { engineId, includeExcerpts, tags = [], harness = null }) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-excerpts-"))
+  const store = new MemoryStore(dir)
+  t.after(() => {
+    store.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  for (let i = 0; i < 6; i++)
+    store.addDoc("code", `/synthetic/${i}.ts`, 0, "", `notes ${i}`, `synthetic lighthouse secret number ${i}`, "2026-01-01T00:00:00Z")
+  let body = ""
+  const controller = new LocalChatController({
+    env: { OPENAI_API_KEY: "sk-synthetic" },
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith("/api/tags")) return Response.json({ models: tags })
+      body = init.body
+      return new Response('data: {"choices":[{"delta":{"content":"ok"}}]}\n\n', {
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    },
+  })
+  const result = await controller.send({
+    store,
+    harness,
+    workspace: dir,
+    stateDir: dir,
+    prompt: "What does the lighthouse note say?",
+    engineId,
+    includeExcerpts,
+  })
+  return { body, result }
+}
+
+test("a cloud engine gets no excerpts unless the person allowed it", async (t) => {
+  for (const includeExcerpts of [undefined, false, "true", 1]) {
+    const { body, result } = await sendWithExcerpts(t, { engineId: "env:OPENAI_API_KEY", includeExcerpts })
+    assert.doesNotMatch(body, /synthetic lighthouse secret/, `includeExcerpts: ${includeExcerpts}`)
+    assert.equal(result.recalledCount, 0)
+  }
+  const { body, result } = await sendWithExcerpts(t, { engineId: "env:OPENAI_API_KEY", includeExcerpts: true })
+  assert.match(body, /synthetic lighthouse secret/)
+  assert.ok(result.recalledCount >= 1 && result.recalledCount <= 4)
+})
+
+test("the memory engine cannot push a cloud engine past four excerpts", async (t) => {
+  const harness = {
+    searchMemories: async () => Array.from({ length: 6 }, (_, i) => ({ summary: `memory ${i}` })),
+    saveMemory: async () => {
+      throw new Error("disk full")
+    },
+  }
+  const { result } = await sendWithExcerpts(t, { engineId: "env:OPENAI_API_KEY", includeExcerpts: true, harness })
+  assert.equal(result.recalledCount, 4)
+  assert.equal(result.memorySaved, false)
+})
+
+test("only an Ollama model proven to run here gets excerpts without asking", async (t) => {
+  const local = { name: "llama3:8b" }
+  const cases = [
+    ["ollama:llama3:8b", [local], true],
+    ["ollama:gpt-oss:120b-cloud", [{ name: "gpt-oss:120b-cloud" }], false],
+    ["ollama:glm-5:cloud", [{ name: "glm-5:cloud" }], false],
+    ["ollama:renamed", [{ name: "renamed", remote_host: "https://ollama.com:443" }], false],
+    ["ollama:missing", [local], false],
+  ]
+  for (const [engineId, tags, expected] of cases) {
+    const { body, result } = await sendWithExcerpts(t, { engineId, tags })
+    assert.equal(/synthetic lighthouse secret/.test(body), expected, engineId)
+    assert.equal(result.memorySaved, null)
+  }
+})
+
+test("engines say whether they run on this computer", async () => {
+  const { engines } = await detectLocalEnvironment({
+    env: {},
+    exists: () => false,
+    fetchImpl: async () => Response.json({ models: [{ name: "llama3:8b" }, { name: "gpt-oss:120b-cloud" }] }),
+  })
+  assert.deepEqual(
+    engines.map(({ id, onDevice }) => [id, onDevice === true]),
+    [
+      ["ollama:llama3:8b", true],
+      ["ollama:gpt-oss:120b-cloud", false],
+      ["free-trial", false],
+    ]
   )
 })

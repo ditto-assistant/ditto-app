@@ -467,6 +467,8 @@ class CapabilityRuntime {
         return {
           stats: context.exists ? store.get().stats() : {},
           roots: this.roots(context),
+          codingChats:
+            this.setting(context, "indexCodingChats", false) === true,
           scanning: this.scans.has(context.key),
           memoryEngine: context.exists
             ? Boolean(await this.harness(context))
@@ -475,7 +477,7 @@ class CapabilityRuntime {
               ),
         }
       case "memory.scan":
-        return this.scan(context)
+        return this.scan(context, args[0]?.codingChats === true)
       case "memory.search": {
         const query = args[0]
         if (typeof query !== "string" || query.length > 500)
@@ -939,6 +941,7 @@ class CapabilityRuntime {
           prompt: req.prompt,
           engineId: req.engineId,
           trialSession: req.trialSession,
+          includeExcerpts: req.includeExcerpts === true,
         })
       }
       case "localChat.cancel":
@@ -1019,8 +1022,17 @@ class CapabilityRuntime {
       throw new Error("Invalid terminal conversation.")
     return `${context.key.slice(0, 12)}:${key}`
   }
-  scan(context) {
-    if (this.scans.has(context.key)) return this.scans.get(context.key)
+  // Codex and Cursor chats are read only after the person adds them.
+  scan(context, addCodingChats = false) {
+    const running = this.scans.get(context.key)
+    const added = this.setting(context, "indexCodingChats", false) === true
+    if (running) {
+      if (!addCodingChats || added) return running
+      return running.catch(() => {}).then(() => this.scan(context, true))
+    }
+    if (addCodingChats && !added)
+      context.store.setSetting("indexCodingChats", true)
+    const codingChats = addCodingChats || added
     const scan = (async () => {
       // A scan can outlive an account switch; only the active account hears it.
       const emit = (event) => {
@@ -1030,6 +1042,7 @@ class CapabilityRuntime {
         emit({ scope: "memory", type: "progress", message })
       const result = await context.store.scan({
         roots: this.roots(context),
+        ...(codingChats ? {} : { trajectoryRoots: [] }),
         progress,
       })
       const engine = await this.harness(context)

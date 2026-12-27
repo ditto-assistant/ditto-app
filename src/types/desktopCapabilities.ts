@@ -7,6 +7,8 @@ export type DesktopCapabilityResult<T> =
 export interface DesktopMemoryStatus {
   stats: Record<string, number>
   roots: string[]
+  /** Codex and Cursor chats were added. Absent from older desktop builds. */
+  codingChats?: boolean
   scanning: boolean
   memoryEngine: boolean
 }
@@ -102,6 +104,8 @@ export interface DesktopLocalEngine {
   label: string
   badge: string
   detail: string
+  /** The model answers on this computer. Absent means it may not. */
+  onDevice?: boolean
 }
 
 export interface DesktopLocalEnvironment {
@@ -377,7 +381,7 @@ type Bounds = { x: number; y: number; width: number; height: number }
 
 export interface DesktopCapabilitiesBridge {
   memoryStatus(uid: string): Call<DesktopMemoryStatus>
-  memoryScan(uid: string): Call<unknown>
+  memoryScan(uid: string, request?: { codingChats?: boolean }): Call<unknown>
   memorySearch(
     uid: string,
     query: string
@@ -394,6 +398,7 @@ export interface DesktopCapabilitiesBridge {
       prompt: string
       engineId: string
       trialSession?: { baseUrl: string; apiKey: string; model: string }
+      includeExcerpts?: boolean
     }
   ): Call<{
     runId: string
@@ -401,6 +406,8 @@ export interface DesktopCapabilitiesBridge {
     userMessage: DesktopLocalChatMessage
     assistantMessage: DesktopLocalChatMessage | null
     recalledCount: number
+    /** False when a memory engine is installed but could not save the turn. */
+    memorySaved?: boolean | null
     cancelled?: boolean
   }>
   localChatCancel?(uid?: string, sessionId?: string): Call<boolean>
