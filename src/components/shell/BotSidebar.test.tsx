@@ -1489,6 +1489,20 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
+  it("describes Ditto under its name like the other agents", () => {
+    mocks.agents = () => [
+      agent("main", {
+        kind: "main",
+        name: "Main Ditto",
+        metadata: { description: "Your everyday helper" },
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: /^Ditto Your everyday helper/ })
+    ).toBeVisible()
+  })
+
   it("shows Ditto while the directory is still loading or failed", () => {
     mocks.agents = () => []
     mocks.pending = true

@@ -1527,11 +1527,17 @@ export default function BotSidebar(props: {
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
                           {agentName(main())}
-                        </span>
-                        <Show when={props.mobile && lastMessageLine(main())}>
-                          <span class="bot-row__subtitle">
-                            {lastMessageLine(main())}
-                          </span>
+                        </span>{" "}
+                        <Show
+                          when={
+                            props.mobile
+                              ? lastMessageLine(main())
+                              : subtitle(main())
+                          }
+                        >
+                          {(line) => (
+                            <span class="bot-row__subtitle">{line()}</span>
+                          )}
                         </Show>
                       </span>
                       <span class="bot-row__meta">

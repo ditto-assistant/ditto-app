@@ -444,15 +444,9 @@ describe("Studio sidebar: the agents pane", () => {
         await fireEvent.click(
           screen.getByRole("button", { name: "Apps and tools" })
         )
-      else
-        await fireEvent.pointerDown(
-          screen.getByRole("button", { name: "Tools" }),
-          { pointerType: "mouse", button: 0 }
-        )
+      else await fireEvent.click(screen.getByRole("button", { name: "Tools" }))
       flush()
-      const item = await screen.findByRole(mobile ? "button" : "menuitem", {
-        name: "To-dos",
-      })
+      const item = await screen.findByRole("button", { name: "To-dos" })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
@@ -618,6 +612,8 @@ describe("Studio sidebar: the agents pane", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByText("Sign out of all accounts")).toBeNull()
+      // Its own row is right below the menu, so the menu doesn't repeat it.
+      expect(screen.queryByRole("menuitemradio")).toBeNull()
       await choose(await screen.findByRole("menuitem", { name: /2.5B top-up/ }))
       expect(mocks.openSettings).toHaveBeenCalledWith("usage")
     } finally {
@@ -636,14 +632,71 @@ describe("Studio sidebar: the agents pane", () => {
   })
   it("keeps navigation tools separate from Chat, Code and the account", async () => {
     render(() => <StudioSidebar />)
-    await openMenu(screen.getByRole("button", { name: "Tools" }))
-    const menu = await screen.findByRole("menu")
+    await fireEvent.click(screen.getByRole("button", { name: "Tools" }))
+    flush()
+    const tools = await screen.findByRole("group", { name: "Tools" })
     for (const name of ["Library", "Temporary chat", "Memories", "Archive"])
-      expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+      expect(within(tools).getByRole("button", { name })).toBeVisible()
     for (const name of ["Ditto Code", "Settings", "Customize", "Connect apps"])
-      expect(within(menu).queryByRole("menuitem", { name })).toBeNull()
-    await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+      expect(within(tools).queryByRole("button", { name })).toBeNull()
+    await choose(within(tools).getByRole("button", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
+    expect(screen.queryByRole("group", { name: "Tools" })).toBeNull()
+  })
+  it("opens Tools inside the pane, above the agents, and closes it from the button or Escape", async () => {
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    const trigger = within(pane).getByRole("button", { name: "Tools" })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+    await fireEvent.click(trigger)
+    flush()
+    const tools = within(pane).getByRole("group", { name: "Tools" })
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(
+      tools.compareDocumentPosition(
+        within(pane).getByRole("navigation", { name: "Bots" })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.click(trigger)
+    flush()
+    expect(within(pane).queryByRole("group", { name: "Tools" })).toBeNull()
+
+    await fireEvent.click(trigger)
+    flush()
+    const library = within(pane).getByRole("button", { name: "Library" })
+    library.focus()
+    await fireEvent.keyDown(library, { key: "Escape" })
+    flush()
+    expect(within(pane).queryByRole("group", { name: "Tools" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+  it("opens the account menu inside the pane, keeps it open on an outside press, and swaps it for Tools", async () => {
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    const account = within(pane).getByRole("button", {
+      name: "Account menu for Rowan Ellis",
+    })
+    await openMenu(account)
+    const menu = await within(pane).findByRole("menu")
+    expect(
+      menu.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.pointerDown(document.body, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    expect(within(pane).getByRole("menu")).toBeVisible()
+
+    // One inline menu at a time.
+    await fireEvent.click(within(pane).getByRole("button", { name: "Tools" }))
+    flush()
+    expect(within(pane).getByRole("group", { name: "Tools" })).toBeVisible()
+    await vi.waitFor(() => expect(within(pane).queryByRole("menu")).toBeNull())
   })
   it("heads the agents with the space, but keeps the Friends title on Friends", () => {
     render(() => <StudioSidebar />)
