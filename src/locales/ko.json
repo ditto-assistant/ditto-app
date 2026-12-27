@@ -22118,5 +22118,11 @@
   "Show only {{repo}}": "{{repo}}만 표시",
   "Standing rule": "상시 규칙",
   "{{person}} with {{agent}}": "{{person}}({{agent}} 사용)",
-  "What this space decided, and why it must stay that way": "이 스페이스에서 결정한 내용과 그대로 유지해야 하는 이유"
+  "What this space decided, and why it must stay that way": "이 스페이스에서 결정한 내용과 그대로 유지해야 하는 이유",
+  "Show preview": "미리보기 표시",
+  "Load this page's title and image": "이 페이지의 제목과 이미지 불러오기",
+  "Include images from other websites?": "다른 웹사이트의 이미지를 포함할까요?",
+  "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "이 문서에는 {{hosts}}의 이미지가 있습니다. PDF에 추가하려면 Ditto가 해당 사이트에서 이미지를 불러와야 합니다.",
+  "Include images": "이미지 포함",
+  "Leave them out": "포함하지 않기"
 }

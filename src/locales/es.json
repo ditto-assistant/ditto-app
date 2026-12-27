@@ -22118,5 +22118,11 @@
   "Show only {{repo}}": "Mostrar solo {{repo}}",
   "Standing rule": "Regla permanente",
   "{{person}} with {{agent}}": "{{person}} con {{agent}}",
-  "What this space decided, and why it must stay that way": "Lo que decidió este espacio y por qué debe seguir así"
+  "What this space decided, and why it must stay that way": "Lo que decidió este espacio y por qué debe seguir así",
+  "Show preview": "Mostrar vista previa",
+  "Load this page's title and image": "Cargar el título y la imagen de esta página",
+  "Include images from other websites?": "¿Incluir imágenes de otros sitios web?",
+  "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "Este documento tiene imágenes de {{hosts}}. Para añadirlas al PDF, Ditto tiene que cargarlas desde ahí.",
+  "Include images": "Incluir imágenes",
+  "Leave them out": "No incluirlas"
 }

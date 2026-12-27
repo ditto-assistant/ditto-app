@@ -88481,6 +88481,30 @@
     "Keep pinned agents in place": {
       "hash": "009746c7723c7ea3",
       "source": "Keep pinned agents in place"
+    },
+    "Show preview": {
+      "source": "Show preview",
+      "hash": "0e53b6d8c9282646"
+    },
+    "Load this page's title and image": {
+      "source": "Load this page's title and image",
+      "hash": "578bbe7f2c858ab8"
+    },
+    "Include images from other websites?": {
+      "source": "Include images from other websites?",
+      "hash": "3e3d7acd4250df71"
+    },
+    "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": {
+      "source": "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.",
+      "hash": "6bb2483619395c20"
+    },
+    "Include images": {
+      "source": "Include images",
+      "hash": "eeb1e873130ac0a5"
+    },
+    "Leave them out": {
+      "source": "Leave them out",
+      "hash": "897edcbceba863f5"
     }
   }
 }

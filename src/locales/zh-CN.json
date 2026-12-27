@@ -22118,5 +22118,11 @@
   "Show only {{repo}}": "仅显示 {{repo}}",
   "Standing rule": "长期规则",
   "{{person}} with {{agent}}": "{{person}}（使用 {{agent}}）",
-  "What this space decided, and why it must stay that way": "此空间的决策，以及必须保持不变的原因"
+  "What this space decided, and why it must stay that way": "此空间的决策，以及必须保持不变的原因",
+  "Show preview": "显示预览",
+  "Load this page's title and image": "加载此页面的标题和图片",
+  "Include images from other websites?": "要包含其他网站的图片吗？",
+  "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "此文档包含来自 {{hosts}} 的图片。要将它们添加到 PDF，Ditto 需要从那里加载。",
+  "Include images": "包含图片",
+  "Leave them out": "不包含"
 }

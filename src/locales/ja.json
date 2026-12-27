@@ -22118,5 +22118,11 @@
   "Show only {{repo}}": "{{repo}}のみ表示",
   "Standing rule": "継続ルール",
   "{{person}} with {{agent}}": "{{person}}（{{agent}}を使用）",
-  "What this space decided, and why it must stay that way": "このスペースで決めたことと、変えてはいけない理由"
+  "What this space decided, and why it must stay that way": "このスペースで決めたことと、変えてはいけない理由",
+  "Show preview": "プレビューを表示",
+  "Load this page's title and image": "このページのタイトルと画像を読み込む",
+  "Include images from other websites?": "他のウェブサイトの画像を含めますか？",
+  "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": "このドキュメントには {{hosts}} の画像が含まれています。PDF に追加するには、Ditto がそこから画像を読み込む必要があります。",
+  "Include images": "画像を含める",
+  "Leave them out": "含めない"
 }
