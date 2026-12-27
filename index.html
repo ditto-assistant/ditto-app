@@ -663,6 +663,7 @@
             }
             var paletteMeta = paletteColor(a.customPalette["--background"])
             if (paletteMeta) metaColor = paletteMeta
+            else if (base === "dark") metaColor = THEMES.dark.meta
           }
           root.style.colorScheme = base
           // Android bakes the manifest colors into the installed app's

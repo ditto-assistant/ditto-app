@@ -471,9 +471,11 @@ function luminance(color: string): number | null {
   let rgb: number[] | undefined
   if (color.startsWith("#")) {
     rgb = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16))
-  } else if (typeof OffscreenCanvas !== "undefined") {
+  } else if (typeof document !== "undefined") {
     // Older saved palettes hold colour functions; let the engine convert them.
-    const context = new OffscreenCanvas(1, 1).getContext("2d")
+    const canvas = document.createElement("canvas")
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext("2d")
     if (context) {
       context.fillStyle = color
       context.fillRect(0, 0, 1, 1)
@@ -722,7 +724,18 @@ export function applyAppearance(
 export function readStoredAppearance(): Appearance {
   try {
     const raw = localStorage.getItem(APPEARANCE_STORAGE_KEY)
-    if (raw) return normalizeAppearance(JSON.parse(raw))
+    if (raw) {
+      const stored = normalizeAppearance(JSON.parse(raw))
+      // A palette saved before the painted copy existed gets one now, so the
+      // next page load is readable from its first frame.
+      if (
+        stored.theme === "custom" &&
+        stored.customPalette &&
+        !localStorage.getItem(APPEARANCE_PAINTED_STORAGE_KEY)
+      )
+        writeStoredAppearance(stored)
+      return stored
+    }
   } catch {
     // fall through to legacy migration / defaults
   }

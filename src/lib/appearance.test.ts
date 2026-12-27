@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   APPEARANCE_PAINTED_STORAGE_KEY,
   appearanceMetaColor,
@@ -14,6 +14,7 @@ import {
   paletteContrast,
   paletteHexValue,
   readablePalette,
+  readStoredAppearance,
   resolveBase,
   type Theme,
   THEMES,
@@ -400,5 +401,71 @@ describe("readablePalette", () => {
 
     writeStoredAppearance(DEFAULT_APPEARANCE)
     expect(localStorage.getItem(APPEARANCE_PAINTED_STORAGE_KEY)).toBeNull()
+  })
+  it("measures colour functions without OffscreenCanvas (older Safari)", () => {
+    vi.stubGlobal("OffscreenCanvas", undefined)
+    let filled = ""
+    const getContext = vi
+      .spyOn(HTMLCanvasElement.prototype, "getContext")
+      .mockReturnValue({
+        set fillStyle(color: string) {
+          filled = color
+        },
+        fillRect: () => {},
+        getImageData: () => ({
+          data:
+            filled === "oklch(1 0 0)" ? [255, 255, 255, 255] : [0, 0, 0, 255],
+        }),
+      } as unknown as CanvasRenderingContext2D)
+    try {
+      expect(paletteContrast("oklch(1 0 0)", "oklch(0 0 0)")).toBeCloseTo(21)
+      expect(paletteContrast("oklch(1 0 0)", "#ffffff")).toBeCloseTo(1)
+    } finally {
+      getContext.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it("gives a palette saved before this existed its painted copy on load", () => {
+    localStorage.setItem(
+      "ditto-appearance",
+      JSON.stringify({
+        ...DEFAULT_APPEARANCE,
+        theme: "custom",
+        customPalette: { "--foreground": "#f2f2f2" },
+      })
+    )
+    localStorage.removeItem(APPEARANCE_PAINTED_STORAGE_KEY)
+    const stored = readStoredAppearance()
+    const painted = JSON.parse(
+      localStorage.getItem(APPEARANCE_PAINTED_STORAGE_KEY)!
+    )
+    expect(painted.palette).toBe(JSON.stringify(stored.customPalette))
+    expect(painted.base).toBe("dark")
+  })
+
+  it("starts a dark palette with no background of its own on dark chrome", () => {
+    const appearance = {
+      ...DEFAULT_APPEARANCE,
+      theme: "custom" as const,
+      customPalette: { "--foreground": "#f2f2f2" },
+    }
+    writeStoredAppearance(appearance)
+    const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8")
+    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(
+      ([, body]) => body.includes("ditto-appearance-painted")
+    )![1]
+    const meta = document.createElement("meta")
+    meta.name = "theme-color"
+    document.head.append(meta)
+    try {
+      new Function(script)()
+      expect(document.documentElement).toHaveClass("dark")
+      expect(meta.content).toBe(appearanceMetaColor(appearance, false))
+      expect(meta.content).toBe(THEMES.dark.metaColor)
+    } finally {
+      meta.remove()
+      localStorage.clear()
+    }
   })
 })
