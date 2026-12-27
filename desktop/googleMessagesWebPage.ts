@@ -12,6 +12,8 @@ async function renderedMessages(request: MessagesRequest) {
   const route = /^\/web\/(?:u\/\d+\/)?conversations(?:\/([\w=-]{1,256}))?\/?$/
   const match = route.exec(location.pathname)
   if (location.origin !== "https://messages.google.com" || !match) return null
+  if (request.op === "status" && document.querySelector("mws-welcome"))
+    return { connected: false, signedOut: true }
   const prefix = location.pathname.split("/conversations")[0]
   const lists = document.querySelectorAll(
     "mws-conversations-list, mws-conversation-list"
