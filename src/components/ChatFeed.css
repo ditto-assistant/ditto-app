@@ -194,6 +194,17 @@
   );
 }
 
+/* The usage panel replaces the message box and can be taller than the chat on a
+   short or zoomed-in window. The feed clips what overflows it, so the panel
+   scrolls here instead of losing its last buttons (DITTO-3859). */
+.chat-feed-container
+  > .mobile-command-region:has([data-testid="composer-usage-limit-card"]) {
+  max-height: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
 .connector-ditto-context {
   z-index: 2;
   display: flex;
@@ -1628,6 +1639,15 @@ body.platform-native .settings-apps-content {
       var(--app-mobile-bottom-clearance, 0px),
       var(--chat-feed-bottom-reserve, 0px)
     );
+  }
+
+  /* At 300% zoom and up the usual space below the last message is as tall as
+     the whole feed, so the chat opened blank (DITTO-3171). The composer sits
+     below the feed here, so only a growing draft needs room. */
+  @media (max-height: 360px) {
+    .product-shell.studio-shell .messages-container .messages-list {
+      --chat-feed-list-bottom-padding: calc(16px + var(--composer-growth, 0px));
+    }
   }
 
   .main-surface-shell[data-main-surface="files"] {
