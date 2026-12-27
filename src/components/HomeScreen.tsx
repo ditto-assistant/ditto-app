@@ -9,6 +9,7 @@ import {
   lazy,
   Loading,
   Match,
+  onCleanup,
   onSettled,
   Show,
   Switch,
@@ -135,6 +136,12 @@ export default function HomeScreen() {
 
   // Handle URL parameters for opening modals - runs once on mount
   // Uses onMount + direct URL parsing to avoid SolidJS reactive system issues
+  let stopCheckoutRefresh: (() => void) | undefined
+  let checkoutRefreshDisposed = false
+  onCleanup(() => {
+    checkoutRefreshDisposed = true
+    stopCheckoutRefresh?.()
+  })
   onSettled(() => {
     // Read directly from browser URL to avoid router timing issues in dev mode
     const urlParams = new URLSearchParams(window.location.search)
@@ -160,6 +167,21 @@ export default function HomeScreen() {
     // Invalidate user cache after returning from Stripe to show updated balance/subscription
     if (portalReturn || tokenSuccess === "true" || success === "true") {
       queryClient.invalidateQueries({ queryKey: ["user", user()?.uid] })
+    }
+    // The payment may settle a moment after the browser is back, so one read is
+    // not enough to show the new balance (DITTO-826).
+    if (tokenSuccess === "true" || success === "true") {
+      void import("@/lib/checkoutReturnRefresh").then(
+        ({ refreshAfterCheckout }) => {
+          if (!checkoutRefreshDisposed)
+            stopCheckoutRefresh = refreshAfterCheckout(
+              queryClient,
+              () => user()?.uid
+            )
+        },
+        // Without it the read above still ran.
+        () => {}
+      )
     }
     // Legacy Stripe redirects may still return here; account data was already
     // invalidated above, and the checkout UI is no longer opened in-app.
