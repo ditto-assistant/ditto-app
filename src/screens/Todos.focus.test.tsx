@@ -293,6 +293,7 @@ it("opens the link field focused, and Escape or the icon closes it", () => {
 
   // Escape that ends an input method's composition isn't for the form.
   fireEvent.keyDown(field, { key: "Escape", isComposing: true })
+  fireEvent.keyDown(field, { key: "Escape", keyCode: 229 })
   flush()
   expect(screen.queryByLabelText("Link URL")).toBeTruthy()
 

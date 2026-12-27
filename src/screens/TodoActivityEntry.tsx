@@ -15,7 +15,7 @@ export function submitOnModEnter(
   event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }
 ) {
   if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return
-  if (event.isComposing) return
+  if (event.isComposing || event.keyCode === 229) return
   event.preventDefault()
   if (!event.repeat) event.currentTarget.form?.requestSubmit()
 }
