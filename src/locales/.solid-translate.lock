@@ -86689,6 +86689,14 @@
     "When you move an agent from its editor, the Space picker now opens above the editor so you can see and choose a destination.": {
       "hash": "d0796bc4256d31f3",
       "source": "When you move an agent from its editor, the Space picker now opens above the editor so you can see and choose a destination."
+    },
+    "Keyboard focus now stays in the Library when you open a folder and when you leave it, making it easier to continue browsing with the keyboard.": {
+      "hash": "5575eb4a9da2e7ee",
+      "source": "Keyboard focus now stays in the Library when you open a folder and when you leave it, making it easier to continue browsing with the keyboard."
+    },
+    "Return to the folder you were browsing": {
+      "hash": "65d5fdf06a797546",
+      "source": "Return to the folder you were browsing"
     }
   }
 }
