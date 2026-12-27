@@ -13302,6 +13302,10 @@
       "hash": "c023d120dd17bd62",
       "source": "Connected apps"
     },
+    "Connected apps ({0})": {
+      "hash": "5b940c15345f9298",
+      "source": "Connected apps ({0})"
+    },
     "Connected MCP servers": {
       "hash": "9345051a788b012b",
       "source": "Connected MCP servers"
@@ -23281,6 +23285,10 @@
     "Couldn't schedule the workflow": {
       "hash": "c4e9226459670e93",
       "source": "Couldn't schedule the workflow"
+    },
+    "Couldn't search connected apps.": {
+      "hash": "b6816e421d189a72",
+      "source": "Couldn't search connected apps."
     },
     "Couldn't start {{count}} of your Google connections.": {
       "hash": "56520470ad084878",
@@ -38538,6 +38546,10 @@
       "hash": "1a1e1a7aae791ffe",
       "source": "Searching concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow. This can't be turned off from the app once it's on."
     },
+    "Searching connected apps…": {
+      "hash": "80a93bc794173bcb",
+      "source": "Searching connected apps…"
+    },
     "Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow.": {
       "hash": "9f591ab070a72e7b",
       "source": "Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow."
@@ -41465,6 +41477,10 @@
     "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations.": {
       "hash": "f31ff57ae277421c",
       "source": "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+    },
+    "No chats, workflows, apps, settings, or features match. Press Enter or choose Search memories to look inside saved conversations.": {
+      "hash": "120004b7e7053736",
+      "source": "No chats, workflows, apps, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
     },
     "Not included: {{names}}": {
       "hash": "884778925c55e58e",
@@ -55078,6 +55094,10 @@
       "source": "That saved login isn't for this site",
       "hash": "035cd2c16d8e2c8e"
     },
+    "That search didn't go through. Try different words.": {
+      "hash": "bd2514cf4c04ba62",
+      "source": "That search didn't go through. Try different words."
+    },
     "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish.": {
       "source": "The header and sidebar now update promptly when you switch spaces, even while background data refreshes. You can continue in the selected space without waiting for those refreshes to finish.",
       "hash": "fe15accdfb6de6af"
@@ -64509,6 +64529,10 @@
     "Enter a command name, or keep /ditto.": {
       "source": "Enter a command name, or keep /ditto.",
       "hash": "edfb2170d4455feb"
+    },
+    "Enter a complete phone number.": {
+      "hash": "8da2b008cbe1cb67",
+      "source": "Enter a complete phone number."
     },
     "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).": {
       "source": "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).",
@@ -75518,6 +75542,10 @@
       "hash": "8f7fd08b0cd8265a",
       "source": "Personalize your team during signup"
     },
+    "Phone number": {
+      "hash": "306f1bb20677a622",
+      "source": "Phone number"
+    },
     "Preview and keep your team’s looks": {
       "hash": "40073df8f027a023",
       "source": "Preview and keep your team’s looks"
@@ -77817,6 +77845,10 @@
     "Customize agents with confidence": {
       "hash": "d1d481380ece5a3c",
       "source": "Customize agents with confidence"
+    },
+    "Customize app shortcuts in Settings → General → Keyboard. Enter key behavior is in Settings → General → Appearance.": {
+      "hash": "35a016b3ffffbcc6",
+      "source": "Customize app shortcuts in Settings → General → Keyboard. Enter key behavior is in Settings → General → Appearance."
     },
     "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save.": {
       "hash": "1d97da149da42e4c",
@@ -86713,6 +86745,10 @@
     "Retry app sign-in from chat": {
       "source": "Retry app sign-in from chat",
       "hash": "fe00241cd929708a"
+    },
+    "Retry apps": {
+      "hash": "1db06a3cfb91aa91",
+      "source": "Retry apps"
     },
     "See which Google service needs attention": {
       "source": "See which Google service needs attention",

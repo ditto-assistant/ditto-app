@@ -1017,6 +1017,7 @@ vi.mock("@/lib/utils", () => ({
       file.name.toLowerCase().endsWith(".docx")
   ),
   isPDFFile: vi.fn((file: File) => file.type === "application/pdf"),
+  isPlainTextFile: vi.fn((file: File) => file.type === "text/plain"),
   validateFileSizeCallback: vi.fn((file: File) => {
     // Reject files > 25MB
     return file.size <= 25 * 1024 * 1024

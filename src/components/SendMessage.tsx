@@ -10013,8 +10013,8 @@ export default function SendMessage(props: SendMessageProps) {
   const historyAccept = () => (historyScope() ? ",.zip,.json,.jsonl,.jex" : "")
   const documentAccept = () =>
     (docxEnabled()
-      ? "application/pdf,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
-      : "application/pdf,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
+      ? "application/pdf,text/plain,.txt,.text,.log,text/markdown,text/x-markdown,text/csv,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.pdf,.md,.markdown,.mdown,.csv,.docx"
+      : "application/pdf,text/plain,.txt,.text,.log,text/markdown,text/x-markdown,text/csv,.pdf,.md,.markdown,.mdown,.csv") +
     subtitleAccept() +
     historyAccept()
   const documentPickerAccept = () => `image/*,${documentAccept()},audio/*`
