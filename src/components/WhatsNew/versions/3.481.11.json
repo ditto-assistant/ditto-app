@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat apps in order",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent shortcuts from rearranging chat apps",
+          "description": "Using keyboard shortcuts no longer unexpectedly changes the order of chat apps in the sidebar."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Browse connectors smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Select text in category search",
+          "description": "You can now select text in connector category search without disrupting your selection."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep Settings stable while browsing apps",
+          "description": "Settings now handles app catalog refreshes without crashing."
+        }
+      ]
+    }
+  ]
+}
