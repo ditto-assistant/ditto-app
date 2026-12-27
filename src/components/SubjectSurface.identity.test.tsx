@@ -413,10 +413,10 @@ describe("subject edit ownership", () => {
     flush()
   })
 
-  const start = async () => {
+  const start = async (description = "Original") => {
     browserHost.desktop = true
     edits.writable = true
-    setActiveSubject({ id: "a", name: "Alpha", description: "Original" })
+    setActiveSubject({ id: "a", name: "Alpha", description })
     flush()
     render(() => (
       <QueryClientProvider client={new QueryClient()}>
@@ -467,6 +467,32 @@ describe("subject edit ownership", () => {
     expect(edits.save).toHaveBeenCalledTimes(key === "Enter" ? 1 : 0)
     expect(screen.queryByLabelText(label)).toBeNull()
   })
+
+  it.each([
+    ["name", "Edit subject name", "Escape"],
+    ["name", "Edit subject name", "Cancel editing"],
+    ["description", "Edit description", "Escape"],
+    ["description", "Add a description…", "Cancel"],
+  ])(
+    "returns focus after cancelling %s via %s / %s",
+    async (field, label, action) => {
+      await start(label.startsWith("Add") ? "" : "Original")
+      const trigger = () => screen.getByRole("button", { name: label })
+      if (field === "description") await fireEvent.click(trigger())
+      const input = screen.getByLabelText(`Subject ${field}`)
+      input.focus()
+      if (action === "Escape") {
+        await fireEvent.keyDown(input, { key: "Escape" })
+      } else {
+        const cancel = screen.getByRole("button", { name: action })
+        cancel.focus()
+        await fireEvent.click(cancel)
+      }
+      flush()
+      await vi.waitFor(() => expect(trigger()).toHaveFocus(), { timeout: 300 })
+      expect(edits.save).not.toHaveBeenCalled()
+    }
+  )
 
   it("drops the previous editor when selecting another subject", async () => {
     await start()
