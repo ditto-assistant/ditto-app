@@ -86537,6 +86537,18 @@
     "Keep your place when resetting a shortcut": {
       "hash": "4cd27da52d9eed8a",
       "source": "Keep your place when resetting a shortcut"
+    },
+    "Keep keyboard focus when opening or leaving history": {
+      "hash": "ca3e483694105c56",
+      "source": "Keep keyboard focus when opening or leaving history"
+    },
+    "Keyboard focus now stays in the right place when you open AI app history or leave it, so you can continue navigating without losing your place.": {
+      "hash": "900dedc1cf29a751",
+      "source": "Keyboard focus now stays in the right place when you open AI app history or leave it, so you can continue navigating without losing your place."
+    },
+    "Navigate AI app history by keyboard": {
+      "hash": "e757462c7028e990",
+      "source": "Navigate AI app history by keyboard"
     }
   }
 }
