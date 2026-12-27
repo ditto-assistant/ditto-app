@@ -258,6 +258,57 @@ test("LocalBrowserDriver registers browser CDP screencast source on ComputerLive
   assert.equal(frames[1].scaleFactor, 2);
 });
 
+test("LocalBrowserDriver retries a failed dialog answer, never leaves a page from a probe, and forgets closed tabs", async () => {
+  const runtime = createStubBrowserRuntime();
+  const answers = [];
+  let failNextAnswer = false;
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, params, options) => {
+    if (method !== "Page.handleJavaScriptDialog") return sendCdp(method, params, options);
+    if (failNextAnswer) {
+      failNextAnswer = false;
+      throw new Error("The page did not respond in time.");
+    }
+    answers.push(params.accept);
+    return {};
+  };
+  let listeners = 0;
+  const onCdpEvent = runtime.onCdpEvent;
+  runtime.onCdpEvent = (method, fn) => {
+    const off = onCdpEvent(method, fn);
+    listeners += 1;
+    return () => {
+      listeners -= 1;
+      off();
+    };
+  };
+  const driver = new LocalBrowserDriver({ runtime, logError: () => {} });
+  await driver.inspectTarget({ action: "snapshot" });
+
+  runtime.emitEvent("Page.javascriptDialogOpening", { type: "alert", message: "Saved" });
+  failNextAnswer = true;
+  await driver.inspectTarget({ action: "snapshot" });
+  assert.deepEqual(answers, []);
+  await driver.inspectTarget({ action: "snapshot" });
+  assert.deepEqual(answers, [true]);
+
+  // Another call is driving while this probe runs.
+  driver.humanControlActive = true;
+  runtime.emitEvent("Page.javascriptDialogOpening", { type: "beforeunload" });
+  driver.humanControlActive = false;
+  driver._activeDriveCount = 1;
+  await driver.inspectTarget({ action: "snapshot" });
+  assert.deepEqual(answers, [true]);
+  driver._activeDriveCount = 0;
+  await driver.inspectTarget({ action: "snapshot" });
+  assert.deepEqual(answers, [true, false]);
+
+  assert.ok(listeners > 0);
+  runtime.emitEvent("Target.targetDestroyed", { targetId: "tab-1" }, "");
+  assert.equal(listeners, 0);
+  assert.equal(driver.sessions.has("tab-1"), false);
+});
+
 test("ComputerRelay routes browser_target + computer_browser and does not suppress physical local input during browser calls (DITTO-3577)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-relay-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
