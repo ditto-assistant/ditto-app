@@ -2,17 +2,201 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "{{count}} apps always protected": {
+      "source": "{{count}} apps always protected",
+      "hash": "42225702ab715e30"
+    },
+    "{{count}} blocked by you": {
+      "source": "{{count}} blocked by you",
+      "hash": "e0cc02e61ad12fb8"
+    },
+    "{{count}} coding tools installed": {
+      "source": "{{count}} coding tools installed",
+      "hash": "b2b4c6aa5bfb8274"
+    },
+    "{{count}} inactive": {
+      "source": "{{count}} inactive",
+      "hash": "8e97754f11826c38"
+    },
+    "{{count}} waiting for approval": {
+      "source": "{{count}} waiting for approval",
+      "hash": "8c0163296936f52e"
+    },
     "{{low}} to {{high}} an hour while it runs": {
       "hash": "5e3c0c9ec2a600b1",
       "source": "{{low}} to {{high}} an hour while it runs"
+    },
+    "{{online}} of {{count}} online": {
+      "source": "{{online}} of {{count}} online",
+      "hash": "f2b61ad4677ed966"
     },
     "{{price}} an hour while it runs": {
       "hash": "c4cb6fe5ee62ec77",
       "source": "{{price}} an hour while it runs"
     },
+    "1 checkout": {
+      "source": "1 checkout",
+      "hash": "0254ae4189c5873d"
+    },
+    "1 job running": {
+      "source": "1 job running",
+      "hash": "de51ff3f4ef9fb7e"
+    },
+    "1 tool to install": {
+      "source": "1 tool to install",
+      "hash": "42fa1d907bf7c51d"
+    },
+    "Accessibility and Screen Recording allowed": {
+      "source": "Accessibility and Screen Recording allowed",
+      "hash": "07a80efcad00d803"
+    },
+    "Accessibility and Screen Recording are not allowed yet": {
+      "source": "Accessibility and Screen Recording are not allowed yet",
+      "hash": "71016ad6991b7426"
+    },
+    "Accessibility is not allowed yet": {
+      "source": "Accessibility is not allowed yet",
+      "hash": "7fcfb1935a749a54"
+    },
+    "Apps Ditto may never use on this Mac": {
+      "source": "Apps Ditto may never use on this Mac",
+      "hash": "a53067590f7b350f"
+    },
+    "Asks first": {
+      "source": "Asks first",
+      "hash": "6dc59883fcfcd093"
+    },
+    "Blocked apps and activity": {
+      "source": "Blocked apps and activity",
+      "hash": "81f58e331b812ef1"
+    },
+    "Cloud browsing and compute": {
+      "source": "Cloud browsing and compute",
+      "hash": "f82f7ab396d0a85e"
+    },
+    "Coding": {
+      "source": "Coding",
+      "hash": "a18b4be8e3181ff4"
+    },
+    "Coding tools": {
+      "source": "Coding tools",
+      "hash": "6032f740f63fc6a1"
+    },
+    "Computers and network": {
+      "source": "Computers and network",
+      "hash": "1e3668d537fd137e"
+    },
+    "Couldn't check. Open to try again.": {
+      "source": "Couldn't check. Open to try again.",
+      "hash": "104ac61d57035244"
+    },
+    "Couldn't load your computers": {
+      "source": "Couldn't load your computers",
+      "hash": "2f218774f3165539"
+    },
+    "Ditto can't use blocked apps. The list stays on this Mac, and the server can't override it.": {
+      "source": "Ditto can't use blocked apps. The list stays on this Mac, and the server can't override it.",
+      "hash": "750bf47633a6013c"
+    },
+    "Ditto needs Screen Recording and Accessibility on this Mac to see and use your apps when you ask it to.": {
+      "source": "Ditto needs Screen Recording and Accessibility on this Mac to see and use your apps when you ask it to.",
+      "hash": "28e360955bb88807"
+    },
+    "Ditto using this Mac": {
+      "source": "Ditto using this Mac",
+      "hash": "cc7eb737d30d1ccc"
+    },
+    "Edits files without asking": {
+      "source": "Edits files without asking",
+      "hash": "c33d254b0c6b397e"
+    },
+    "Emergency stop": {
+      "source": "Emergency stop",
+      "hash": "466ffcce3e2a5dcc"
+    },
+    "Ends everything Ditto is doing on this Mac. Also in the menu bar and on ⌘⇧⎋.": {
+      "source": "Ends everything Ditto is doing on this Mac. Also in the menu bar and on ⌘⇧⎋.",
+      "hash": "648fea905991e615"
+    },
     "Hide summary": {
       "hash": "4cf94a81638f765d",
       "source": "Hide summary"
+    },
+    "Inactive computers ({{count}})": {
+      "source": "Inactive computers ({{count}})",
+      "hash": "7e79cf75858bb323"
+    },
+    "Local app bridges": {
+      "source": "Local app bridges",
+      "hash": "fca8dec92a1b24d2"
+    },
+    "Memory and apps": {
+      "source": "Memory and apps",
+      "hash": "1173bdcf5f634c7a"
+    },
+    "None enrolled yet": {
+      "source": "None enrolled yet",
+      "hash": "b6987369c3b7f2cd"
+    },
+    "None yet. Chat sessions work now; add a project folder here or choose one under Projects and coding tools for coding sessions.": {
+      "source": "None yet. Chat sessions work now; add a project folder here or choose one under Projects and coding tools for coding sessions.",
+      "hash": "9bff06334f2e73eb"
+    },
+    "Not installed: {{names}}": {
+      "source": "Not installed: {{names}}",
+      "hash": "eb29fe477da781de"
+    },
+    "Not needed on this computer": {
+      "source": "Not needed on this computer",
+      "hash": "f73f7fda14f7474a"
+    },
+    "Offline and never enrolled, or already revoked. Revoke the ones you no longer use.": {
+      "source": "Offline and never enrolled, or already revoked. Revoke the ones you no longer use.",
+      "hash": "d24104ff9d98380c"
+    },
+    "Projects and coding tools": {
+      "source": "Projects and coding tools",
+      "hash": "00faebcd2527115d"
+    },
+    "Recent activity on this Mac": {
+      "source": "Recent activity on this Mac",
+      "hash": "33cf8a8496ce05da"
+    },
+    "Remote Control and private network": {
+      "source": "Remote Control and private network",
+      "hash": "6677d45142c962e5"
+    },
+    "Revoke to prevent new sessions. Stop any running sessions above.": {
+      "source": "Revoke to prevent new sessions. Stop any running sessions above.",
+      "hash": "03f1ad7ec550e6d3"
+    },
+    "Screen Recording is not allowed yet": {
+      "source": "Screen Recording is not allowed yet",
+      "hash": "70b834d588cbe334"
+    },
+    "Skips all permission checks": {
+      "source": "Skips all permission checks",
+      "hash": "0797bee7eef890db"
+    },
+    "Start sessions from your phone or the web": {
+      "source": "Start sessions from your phone or the web",
+      "hash": "06d338e1ef9a1a22"
+    },
+    "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Sessions run on this computer with Ditto's tools. Chat sessions need no project folder.": {
+      "source": "Use your own Claude, Gemini, Grok, and Codex subscriptions from Ditto on mobile or web. Sessions run on this computer with Ditto's tools. Chat sessions need no project folder.",
+      "hash": "fc1b4f3d8e9fdeb3"
+    },
+    "Use your own coding subscriptions remotely.": {
+      "source": "Use your own coding subscriptions remotely.",
+      "hash": "58f3d05dd3462b9a"
+    },
+    "View, pause or revoke the computers on this account, and approve new ones.": {
+      "source": "View, pause or revoke the computers on this account, and approve new ones.",
+      "hash": "ead209d0afd702b4"
+    },
+    "Your computers": {
+      "source": "Your computers",
+      "hash": "bf10c00e617ab91c"
     },
     "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.": {
       "hash": "506ef0f2908f5cd9",
