@@ -143,6 +143,18 @@ export const NOTIFICATION_KINDS = [
     hint: "A workflow stopped to ask you a question or for your approval.",
   },
   {
+    kind: "workflow_paused",
+    label: "Workflows paused",
+    hint: "When your workflows and event hooks pause because credits ran out or a spending limit was reached.",
+  },
+  {
+    // A preference key for the email that goes with workflow_paused, so either
+    // one can be off without the other.
+    kind: "workflow_paused_email",
+    label: "Workflows paused, by email",
+    hint: "An email with the steps to get your workflows running again.",
+  },
+  {
     kind: "workflow_draft_ready",
     label: "Workflow drafts",
     hint: "A workflow made from one of your chats is ready to review.",

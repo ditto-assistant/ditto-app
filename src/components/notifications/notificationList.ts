@@ -95,6 +95,7 @@ export function kindFromServerKind(kind: string): NotificationKind {
     // A workflow drafted from a chat is kept and waiting to be reviewed. It
     // is about a workflow, so it shares the icon; it does not block anything.
     case "workflow_draft_ready":
+    case "workflow_paused":
       return "workflow"
     case "friend_request":
     case "friend_accepted":
