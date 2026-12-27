@@ -2921,7 +2921,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 "Something went wrong while loading your messages. Check your connection and try again."
                               )
                             )}
-                            onRetry={() => void conversationHistory.refetch()}
+                            onRetry={(event) => {
+                              // The retry button disappears when the feed reloads.
+                              if (
+                                event.detail === 0 &&
+                                event.currentTarget === document.activeElement
+                              ) {
+                                event.currentTarget
+                                  .closest<HTMLElement>("#main-content")
+                                  ?.focus({ preventScroll: true })
+                              }
+                              void conversationHistory.refetch()
+                            }}
                           />
                         </Match>
 

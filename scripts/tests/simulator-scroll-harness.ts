@@ -10637,7 +10637,7 @@ async function main() {
           await page
             .locator("#main-content")
             .getByRole("button", { name: "Try Again" })
-            .click()
+            .press("Enter")
 
           await page.locator('[data-message-id="sim-main-1"]').waitFor({
             state: "attached",
@@ -10647,6 +10647,9 @@ async function main() {
           await page.waitForTimeout(600)
 
           const after = await page.evaluate(() => ({
+            mainFocused:
+              document.activeElement ===
+              document.getElementById("main-content"),
             sameMainContentElement:
               window.__dittoColdLoadProbe!.mainContentAtError ===
               document.getElementById("main-content"),
@@ -10659,6 +10662,9 @@ async function main() {
             throw new Error(
               `#main-content remounted across error -> retry -> success (removals=${after.mainContentRemovals}, sameElement=${after.sameMainContentElement})`
             )
+          }
+          if (!after.mainFocused) {
+            throw new Error("Keyboard retry lost focus after loading messages")
           }
           if (after.renderedMessages === 0) {
             throw new Error("no messages rendered after retry succeeded")

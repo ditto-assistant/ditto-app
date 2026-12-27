@@ -11,7 +11,7 @@ export interface ErrorStateProps {
   iconBgClass?: string
   title: string
   message: string
-  onRetry?: () => void
+  onRetry?: (event: MouseEvent & { currentTarget: HTMLButtonElement }) => void
   retryLabel?: string
   class?: string
 }
