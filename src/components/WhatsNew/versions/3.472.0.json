@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "See all memories for a subject",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Load more memories as you browse",
+          "description": "The Memories pane and subject dialog now let you load additional memories as you scroll or with Load more. A count shows how many memories are loaded until the full list is available."
+        }
+      ]
+    },
+    {
+      "title": "Know when workflows pause for funding",
+      "features": [
+        {
+          "type": "new",
+          "title": "Get notified when credits or spending limits pause work",
+          "description": "Workflows and event hooks now explain when they pause because credits run out or you reach a spending limit, with a link to address the issue. Choose separately in Settings whether to receive these notices in the app or by email."
+        }
+      ]
+    }
+  ]
+}

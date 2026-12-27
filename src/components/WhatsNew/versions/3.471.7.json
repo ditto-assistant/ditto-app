@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep copied file names consistent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use the name you chose for a copied file",
+          "description": "A copied file now uses the name shown in the copy dialog, so the saved file matches your choice."
+        }
+      ]
+    }
+  ]
+}
