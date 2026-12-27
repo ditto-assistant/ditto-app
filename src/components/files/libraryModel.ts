@@ -151,7 +151,7 @@ export function driveLibraryEntry(item: LibraryItem): LibraryEntry {
 export type LibrarySort = "date" | "name" | "size"
 
 /** Zero when unknown: Google Drive files come without a size. */
-const entrySizeBytes = (entry: LibraryEntry): number =>
+export const entrySizeBytes = (entry: LibraryEntry): number =>
   entry.source === "ditto" ? (entry.artifact.sizeBytes ?? 0) : 0
 
 /** What a row shows beside the name while the Library is sorted by size. */

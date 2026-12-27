@@ -45,6 +45,7 @@ import {
   useFilesDirectory,
 } from "@/components/files/FilesDirectory"
 import {
+  entrySizeBytes,
   formatLibraryActivity,
   formatLibrarySize,
   LIBRARY_TABS,
@@ -994,13 +995,19 @@ function LibraryGlyph(props: { entry: LibraryEntry; large?: boolean }) {
   )
 }
 
-function entryAccessibleName(
+/** Replaces the row's own text for screen readers, so a size that is on show
+ *  has to be part of it. */
+export function entryAccessibleName(
   entry: LibraryEntry,
-  t: ReturnType<typeof useT>
+  t: ReturnType<typeof useT>,
+  showSize: boolean
 ): string {
-  return entry.source === "google_drive"
-    ? t(msg("Open {{name}} in Google Drive"), { name: entry.name })
-    : `Open ${entry.name}`
+  const name =
+    entry.source === "google_drive"
+      ? t(msg("Open {{name}} in Google Drive"), { name: entry.name })
+      : `Open ${entry.name}`
+  if (!showSize || entrySizeBytes(entry) === 0) return name
+  return `${name}, ${t(msg("Size"))}: ${formatLibrarySize(entry)}`
 }
 
 /**
@@ -1208,7 +1215,11 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
       <button
         type="button"
         class="library-row-main"
-        aria-label={entryAccessibleName(props.entry, t)}
+        aria-label={entryAccessibleName(
+          props.entry,
+          t,
+          directory.sort() === "size"
+        )}
         onClick={() => directory.openLibraryEntry(props.entry)}
       >
         <Show
@@ -1296,7 +1307,11 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
       <button
         type="button"
         class="library-card-main"
-        aria-label={entryAccessibleName(props.entry, t)}
+        aria-label={entryAccessibleName(
+          props.entry,
+          t,
+          directory.sort() === "size"
+        )}
         onClick={() => directory.openLibraryEntry(props.entry)}
       >
         <strong class="library-card-title" title={props.entry.name}>
