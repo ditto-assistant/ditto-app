@@ -1,5 +1,6 @@
 import {
   type InfiniteData,
+  type QueryKey,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
@@ -136,6 +137,14 @@ const searchSessionsKey = (kgID: string, uid: string, q: string) =>
  */
 export const archivedSessionsBaseKey = (kgID: string | undefined) =>
   ["sessions", "archived", kgID] as const
+/** The loaded lists that show chat rows for one space. */
+const sidebarListFilter = (kgID: string, uid: string) => ({
+  queryKey: ["sessions", kgID, uid],
+  predicate: (query: { queryKey: QueryKey }) =>
+    ["recent", "pinned", "search", "app-scoped"].includes(
+      String(query.queryKey[3])
+    ),
+})
 const archivedSessionsKey = (kgID: string, uid: string) =>
   [...archivedSessionsBaseKey(kgID), uid] as const
 type SidebarSearchPageParam = {
@@ -336,6 +345,32 @@ export function ThreadProvider(props: {
   }
   let pinFlights = new Map<string, PinFlight>()
   let pinWriteSeqs = new Map<string, number>()
+  /**
+   * Title, status and pin edits shown before the server answers. `confirmed`
+   * holds the values to return to, so overlapping edits of one row never roll
+   * back to a value that was itself never saved.
+   */
+  type RowEdits = {
+    confirmed: Partial<Session>
+    /** The newest write of each field; only that one may change the row. */
+    latest: Map<keyof Session, number>
+    seq: number
+    inFlight: number
+  }
+  /** Where an archived row sat in each loaded list, so Undo can put it back. */
+  type ArchivedSpot = {
+    queryKey: QueryKey
+    page: number
+    list: "items" | "pinned"
+    index: number
+    row: Session
+  }
+  let rowEdits = new Map<string, RowEdits>()
+  let archivedSpots = new Map<string, ArchivedSpot[]>()
+  const resetRowEdits = () => {
+    rowEdits = new Map()
+    archivedSpots = new Map()
+  }
   const pinWriteSequence = (sessionId: string): number =>
     pinWriteSeqs.get(sessionId) ?? 0
   const [pinErrors, setPinErrors] = createSignal<Record<string, string>>({})
@@ -450,6 +485,7 @@ export function ThreadProvider(props: {
       resetTitleState()
       pinFlights = new Map()
       pinWriteSeqs = new Map()
+      resetRowEdits()
       clearAllPinErrors()
       staleLaneRows.clear()
       agentUnreadReconciled.clear()
@@ -745,6 +781,7 @@ export function ThreadProvider(props: {
       resetTitleState()
       pinFlights = new Map()
       pinWriteSeqs = new Map()
+      resetRowEdits()
       clearAllPinErrors()
       staleLaneRows.clear()
       agentUnreadReconciled.clear()
@@ -922,31 +959,75 @@ export function ThreadProvider(props: {
     }
   }
 
-  const cachedPinnedFor = (
+  /** Every place the row sits in the lists loaded for one space. */
+  const loadedSpots = (
     kgID: string,
     uid: string,
-    sessionId: string,
-    fallback: boolean
-  ): boolean => {
-    const direct = cachedSessionById(sessionId)
-    if (direct) return Boolean(direct.pinned)
-    const lanes = queryClient.getQueriesData<InfiniteData<ChatSidebarList>>({
-      queryKey: ["sessions", kgID, uid],
-      predicate: (query) =>
-        ["recent", "pinned", "search", "app-scoped"].includes(
-          String(query.queryKey[3])
-        ),
-    })
-    for (const [, data] of lanes) {
-      if (!data) continue
-      for (const page of data.pages) {
-        const hit =
-          page.pinned.items.find((s) => s.id === sessionId) ??
-          page.items.find((s) => s.id === sessionId)
-        if (hit) return Boolean(hit.pinned)
-      }
+    sessionId: string
+  ): ArchivedSpot[] =>
+    queryClient
+      .getQueriesData<InfiniteData<ChatSidebarList>>(
+        sidebarListFilter(kgID, uid)
+      )
+      .flatMap(([queryKey, data]) =>
+        (data?.pages ?? []).flatMap((page, pageIndex) =>
+          (["pinned", "items"] as const).flatMap((list) => {
+            const rows = list === "pinned" ? page.pinned.items : page.items
+            const index = rows.findIndex((row) => row.id === sessionId)
+            const row = rows[index]
+            return row ? [{ queryKey, page: pageIndex, list, index, row }] : []
+          })
+        )
+      )
+
+  const cachedRowFor = (
+    kgID: string,
+    uid: string,
+    sessionId: string
+  ): Session | undefined =>
+    (user()?.uid === uid && activeKgID() === kgID
+      ? cachedSessionById(sessionId)
+      : undefined) ?? loadedSpots(kgID, uid, sessionId)[0]?.row
+
+  /** Put a row the last refetch dropped back where it was before Archive. */
+  const restoreArchivedRow = (sessionId: string, patch: Partial<Session>) => {
+    for (const spot of archivedSpots.get(sessionId) ?? []) {
+      queryClient.setQueryData<InfiniteData<ChatSidebarList>>(
+        spot.queryKey,
+        (old) => {
+          if (
+            !old?.pages[spot.page] ||
+            old.pages.some((loaded) =>
+              [...loaded.items, ...loaded.pinned.items].some(
+                (row) => row.id === sessionId
+              )
+            )
+          )
+            return undefined
+          const insert = (rows: Session[]) => [
+            ...rows.slice(0, spot.index),
+            { ...spot.row, ...patch },
+            ...rows.slice(spot.index),
+          ]
+          return {
+            ...old,
+            pages: old.pages.map((loaded, index) =>
+              index !== spot.page
+                ? loaded
+                : spot.list === "pinned"
+                  ? {
+                      ...loaded,
+                      pinned: {
+                        ...loaded.pinned,
+                        items: insert(loaded.pinned.items),
+                      },
+                    }
+                  : { ...loaded, items: insert(loaded.items) }
+            ),
+          }
+        }
+      )
     }
-    return fallback
   }
 
   const updateThread = async (
@@ -973,10 +1054,8 @@ export function ThreadProvider(props: {
       let flight = flights.get(sessionId)
       if (!flight) {
         flight = {
-          confirmedPinned: cachedPinnedFor(
-            scope.kgID,
-            scope.uid,
-            sessionId,
+          confirmedPinned: Boolean(
+            cachedRowFor(scope.kgID, scope.uid, sessionId)?.pinned ??
             !nextPinned
           ),
           seq: 0,
@@ -1089,18 +1168,95 @@ export function ThreadProvider(props: {
     if (params.title !== undefined) {
       state.pending.set(sessionId, (state.pending.get(sessionId) ?? 0) + 1)
     }
-    let succeeded = false
-    try {
-      const res = await fetchWithDittoHeaders(
-        sessionEndpoint(uid, kgID, sessionId),
-        {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(params),
-        }
+    // Shown before the server answers. A blank title is never shown.
+    const shown: Partial<Session> = { ...patch }
+    if (!shown.title?.trim()) delete shown.title
+    const shownKeys = Object.keys(shown) as (keyof Session)[]
+    const allEdits = rowEdits
+    const spots = archivedSpots
+    const edits = allEdits.get(sessionId) ?? {
+      confirmed: {},
+      latest: new Map(),
+      seq: 0,
+      inFlight: 0,
+    }
+    allEdits.set(sessionId, edits)
+    const mySeq = ++edits.seq
+    edits.inFlight += 1
+    for (const key of shownKeys) edits.latest.set(key, mySeq)
+    /** The fields of `values` that no later write has taken over. */
+    const stillMine = (values: Partial<Session>): Partial<Session> =>
+      Object.fromEntries(
+        Object.entries(values).filter(
+          ([key]) => edits.latest.get(key as keyof Session) === mySeq
+        )
       )
-      if (!res.ok) throw new Error("Failed to update thread")
+    let succeeded = false
+    const showEdit = () => {
+      if (shownKeys.length === 0) return
+      const archivedRow = spots.get(sessionId)?.[0]?.row
+      const before =
+        cachedRowFor(kgID, uid, sessionId) ??
+        (archivedRow && {
+          ...archivedRow,
+          status: "archived" as const,
+          pinned: false,
+        })
+      for (const key of shownKeys) {
+        if (!(key in edits.confirmed) && before && key in before)
+          Object.assign(edits.confirmed, { [key]: before[key] })
+      }
+      // A list request already in flight would paint the old row over this.
+      // The refetch after the write replaces it; a failed write restarts it.
+      const interrupted = queryClient
+        .getQueryCache()
+        .findAll({
+          ...sidebarListFilter(kgID, uid),
+          fetchStatus: "fetching",
+        })
+        .map((query) => query.queryHash)
+      const wasInterrupted = (query: { queryHash: string }) =>
+        interrupted.includes(query.queryHash)
+      if (interrupted.length > 0)
+        void queryClient.cancelQueries({ predicate: wasInterrupted })
+      const revision = titleRevision(sessionId)
+      if (shown.status === "archived")
+        spots.set(sessionId, loadedSpots(kgID, uid, sessionId))
+      else if (shown.status === "active") restoreArchivedRow(sessionId, shown)
+      if (shown.title !== undefined) advanceTitleRevision(sessionId)
+      patchSidebarSession(sessionId, shown)
+      return () => {
+        const back = stillMine(edits.confirmed)
+        if (inScope()) {
+          // The server's title never changed, so its answers count again.
+          if (
+            back.title !== undefined &&
+            titleRevision(sessionId) === revision + 1
+          )
+            state.revisions.set(sessionId, revision)
+          patchSidebarSession(sessionId, back)
+        } else patchSidebarCacheForScope(kgID, uid, sessionId, back)
+        if (interrupted.length > 0)
+          void queryClient.invalidateQueries({
+            predicate: wasInterrupted,
+            refetchType: inScope() ? "active" : "none",
+          })
+      }
+    }
+    try {
+      await optimisticMutate(showEdit, async () => {
+        const res = await fetchWithDittoHeaders(
+          sessionEndpoint(uid, kgID, sessionId),
+          {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(params),
+          }
+        )
+        if (!res.ok) throw new Error("Failed to update thread")
+      })
       succeeded = true
+      Object.assign(edits.confirmed, shown)
       if (!inScope()) return
       await queryClient.cancelQueries({
         queryKey: selectedSessionKey(kgID, uid, sessionId),
@@ -1109,12 +1265,14 @@ export function ThreadProvider(props: {
       if (!inScope()) return
       // Directory-only mode has no active global lane to refetch. Publish
       // successful edits to every loaded copy, including registered rows.
-      patchSidebarSession(sessionId, patch)
+      patchSidebarSession(sessionId, stillMine(patch))
       patchAgentFromMainThread(kgID, uid, sessionId, params)
       if (patch.status !== undefined && patch.status !== "active") {
         pruneRegisteredSession(sessionId, kgID, uid)
       }
     } finally {
+      edits.inFlight -= 1
+      if (edits.inFlight === 0) allEdits.delete(sessionId)
       if (params.title !== undefined) {
         const remaining = (state.pending.get(sessionId) ?? 1) - 1
         if (remaining) state.pending.set(sessionId, remaining)
@@ -1415,13 +1573,7 @@ export function ThreadProvider(props: {
       }
     }
     queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
-      {
-        queryKey: ["sessions", kgID, uid],
-        predicate: (query) =>
-          ["recent", "pinned", "search", "app-scoped"].includes(
-            String(query.queryKey[3])
-          ),
-      },
+      sidebarListFilter(kgID, uid),
       applyListPatch
     )
     queryClient.setQueryData<ChatSidebarSelectedItem>(
@@ -2154,13 +2306,7 @@ export function ThreadProvider(props: {
 
     // Optimistically clear matching sessions across loaded sidebar lanes.
     queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
-      {
-        queryKey: ["sessions", kgID, uid],
-        predicate: (query) =>
-          ["recent", "pinned", "search", "app-scoped"].includes(
-            String(query.queryKey[3])
-          ),
-      },
+      sidebarListFilter(kgID, uid),
       (old) => {
         if (!old) return old
         let changed = false
@@ -2360,13 +2506,7 @@ export function ThreadProvider(props: {
     // stale: the retired row would stay on screen until a refetch succeeded,
     // and for good while offline. Take it out of the loaded lanes now.
     queryClient.setQueriesData<InfiniteData<ChatSidebarList>>(
-      {
-        queryKey: ["sessions", kgID, uid],
-        predicate: (query) =>
-          ["recent", "pinned", "search", "app-scoped"].includes(
-            String(query.queryKey[3])
-          ),
-      },
+      sidebarListFilter(kgID, uid),
       (old) => {
         const holds = (items: readonly Session[]) =>
           items.some((session) => session.id === sessionId)
