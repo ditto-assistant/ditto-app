@@ -81,6 +81,11 @@ describe("keepPlainStyles", () => {
         /a\.test|url|\(\W*\)/
       )
     }
+    for (const style of [
+      `font-family: "a; color: red"`,
+      "color: 'x; position: fixed'",
+    ])
+      expect(clean(style)[0]).toBeNull()
     expect(clean("/* note */ color: red")).toEqual(["color: red;", true])
   })
 })

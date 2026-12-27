@@ -103,8 +103,12 @@ function cleanStyle(element: HTMLElement): boolean {
 const PLAIN_FUNCTIONS =
   /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([\w\s.,%/+-]*\)|var\(--[\w-]+\)/gi
 
-/** A color, a size, a font or a word, and nothing that could end the value. */
+/**
+ * A color, a size, a font or a word, and nothing that could end the value. Its
+ * quotes come in pairs, so a ";" that ended it was not within quotes.
+ */
 const isPlainValue = (value: string) =>
+  /^(?:[^"']|"[^"']*"|'[^"']*')*$/.test(value) &&
   /^[^();:\\{}!@<>/]+$/.test(value.replace(PLAIN_FUNCTIONS, "x"))
 
 const isPlainStyle = (text: string) =>
