@@ -1143,6 +1143,65 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each(["failed", "created", "dismissed", "newer", "existing"] as const)(
+    "opens student search results only after resolving the private chat (%s)",
+    async (scenario) => {
+      const kgID = "app_test-course_owner"
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID,
+        status: "resolved",
+        label: "Test Course",
+        canWrite: false,
+        canChat: true,
+        role: "student",
+        ready: true,
+      }
+      mocks.agents = () => [
+        agent("First", { kgId: kgID }),
+        agent("Second", { kgId: kgID }),
+      ]
+      mocks.sessions = [
+        thread("private-b", { agentId: "Second", kgID, visibility: "private" }),
+      ]
+      const first = Promise.withResolvers<{ ok: Session } | { err: Error }>()
+      if (scenario !== "existing")
+        vi.mocked(ensureStudentPrivateThread).mockReturnValueOnce(first.promise)
+      const close = vi.fn()
+      const view = render(() => <MobileHomeSearch onClose={close} />)
+      const choose = (name: string) =>
+        fireEvent.click(screen.getByRole("button", { name }))
+      if (scenario !== "existing") {
+        choose("First")
+        expect(mocks.openThread).not.toHaveBeenCalled()
+        expect(close).not.toHaveBeenCalled()
+      }
+      if (scenario === "dismissed") view.unmount()
+      if (scenario === "existing" || scenario === "newer") choose("Second")
+      const err = new Error("Chat unavailable")
+      first.resolve(
+        scenario === "failed" ? { err } : { ok: { id: "private-a" } as Session }
+      )
+      await first.promise
+      await Promise.resolve()
+      if (scenario === "failed" || scenario === "dismissed") {
+        expect(mocks.openThread).not.toHaveBeenCalled()
+        expect(close).not.toHaveBeenCalled()
+        if (scenario === "failed")
+          expect(mocks.notifyError).toHaveBeenCalledWith(
+            err,
+            expect.anything(),
+            expect.objectContaining({ where: "Sidebar" })
+          )
+      } else {
+        expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith(
+          scenario === "created" ? "private-a" : "private-b"
+        )
+        expect(close).toHaveBeenCalledOnce()
+      }
+    }
+  )
+
   const testClient = agent("ai-test", {
     name: "Claude",
     metadata: {
