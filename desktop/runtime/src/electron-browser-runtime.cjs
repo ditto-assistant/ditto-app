@@ -930,22 +930,30 @@ class ElectronBrowserRuntime {
       if (PROMPT_FREE_PERMISSIONS.has(permission)) return true;
       if (this._isLoadedExtensionUrl(requestingOrigin)) return true;
       const kinds = permission === "media" && details?.mediaType ? [details.mediaType] : [];
-      return this._sitePermissionKeys(requestingOrigin, permission, kinds).every((key) =>
-        this.grantedSitePermissions.has(key),
-      );
+      return this._hasSitePermissions(this._sitePermissionKeys(requestingOrigin, permission, kinds));
     });
   }
 
-  /** Camera and microphone are separate answers, although Electron calls both "media". */
+  /**
+   * Camera and microphone are separate answers, although Electron calls both
+   * "media". Empty when the page has no web address of its own, such as a
+   * `data:` page: every such page would share one answer, so none gets any.
+   */
   _sitePermissionKeys(url, permission, kinds) {
-    let origin = "";
+    let origin;
     try {
-      origin = new URL(url).origin;
+      const parsed = new URL(url);
+      if (!/^https?:$/.test(parsed.protocol)) return [];
+      origin = parsed.origin;
     } catch {
-      // An unreadable origin never matches a granted key.
+      return [];
     }
     const names = permission === "media" ? (kinds.length > 0 ? kinds : ["video", "audio"]) : [permission];
     return names.map((name) => `${origin} ${name}`);
+  }
+
+  _hasSitePermissions(keys) {
+    return keys.length > 0 && keys.every((key) => this.grantedSitePermissions.has(key));
   }
 
   async _decideSitePermission(url, permission, kinds) {
@@ -953,7 +961,8 @@ class ElectronBrowserRuntime {
     if (this._isLoadedExtensionUrl(url)) return true;
     if (!ASKABLE_PERMISSIONS.has(permission) || !this.confirmSitePermission) return false;
     const keys = this._sitePermissionKeys(url, permission, kinds);
-    if (keys.every((key) => this.grantedSitePermissions.has(key))) return true;
+    if (keys.length === 0) return false;
+    if (this._hasSitePermissions(keys)) return true;
     // Nobody may be watching while the agent drives, and it must not decide this.
     if (this.isAutomationDriving()) return false;
     const answerKey = keys.join(",");
