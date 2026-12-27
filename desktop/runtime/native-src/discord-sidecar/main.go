@@ -142,16 +142,19 @@ type sidecar struct {
 	connectionErr  string
 	rateLimits     rateLimitTracker
 	authGeneration uint64
-	sendMu         sync.Mutex
-	receipts       map[string]sendReceipt
-	nonceMu        sync.RWMutex
-	nonceToKey     map[string]string
-	nonceOrder     []string
-	receiptPath    string
-	readStates     map[string]readStateEntry
-	guildOrder     map[string]int
-	relationships  map[string]*discordgo.Relationship
-	readyUsers     map[string]*discordgo.User
+	// channelSends holds one *sync.Mutex per channel, see lockChannelSends.
+	channelSends sync.Map
+	// receiptMu guards receipts and their file. Never hold it over a request.
+	receiptMu     sync.Mutex
+	receipts      map[string]sendReceipt
+	nonceMu       sync.RWMutex
+	nonceToKey    map[string]string
+	nonceOrder    []string
+	receiptPath   string
+	readStates    map[string]readStateEntry
+	guildOrder    map[string]int
+	relationships map[string]*discordgo.Relationship
+	readyUsers    map[string]*discordgo.User
 	// Test seams (nil in production).
 	remoteAuthFactory func() (*remoteAuthClient, error)
 	sessionOpener     func(token string) (*discordgo.Session, *discordgo.User, error)
@@ -389,7 +392,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			Reason      string `json:"reason,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || strings.TrimSpace(input.ChallengeID) == "" {
-			return nil, errors.New("challengeId is required")
+			return nil, invalidRequest("challengeId is required")
 		}
 		return s.submitLoginCaptcha(
 			strings.TrimSpace(input.ChallengeID),
@@ -424,7 +427,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			BeforeID  string `json:"beforeId,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
-			return nil, errors.New("channelId is required")
+			return nil, invalidRequest("channelId is required")
 		}
 		return s.listMessagesForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.Limit, input.BeforeID)
 	case "message.receipt":
@@ -449,7 +452,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			IdempotencyKey  string                `json:"idempotencyKey"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.IdempotencyKey == "" {
-			return nil, errors.New("channelId and idempotencyKey are required")
+			return nil, invalidRequest("channelId and idempotencyKey are required")
 		}
 		uploads := input.Attachments
 		if len(uploads) == 0 && len(input.AttachmentPaths) > 0 {
@@ -459,7 +462,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			}
 		}
 		if strings.TrimSpace(input.Content) == "" && len(uploads) == 0 {
-			return nil, errors.New("message content or an attachment is required")
+			return nil, invalidRequest("message content or an attachment is required")
 		}
 		return s.sendMessageWithAttachmentsForAccount(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.Content, input.ReplyToID, input.IdempotencyKey, uploads)
 	case "attachments.refresh":
@@ -470,7 +473,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			MessageID string   `json:"messageId,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || len(input.URLs) == 0 {
-			return nil, errors.New("urls is required")
+			return nil, invalidRequest("urls is required")
 		}
 		return s.refreshAttachmentURLs(strings.TrimSpace(input.AccountID), input.URLs, strings.TrimSpace(input.ChannelID), strings.TrimSpace(input.MessageID))
 	case "message.edit":
@@ -482,7 +485,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			Content   string `json:"content"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Content) == "" {
-			return nil, errors.New("channelId, messageId, and content are required")
+			return nil, invalidRequest("channelId, messageId, and content are required")
 		}
 		return s.editMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Content)
 	case "message.delete":
@@ -493,7 +496,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			MessageID string `json:"messageId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
-			return nil, errors.New("channelId and messageId are required")
+			return nil, invalidRequest("channelId and messageId are required")
 		}
 		return s.deleteMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID)
 	case "message.react":
@@ -505,7 +508,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			Emoji     string `json:"emoji"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Emoji) == "" {
-			return nil, errors.New("channelId, messageId, and emoji are required")
+			return nil, invalidRequest("channelId, messageId, and emoji are required")
 		}
 		return s.reactMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Emoji, false)
 	case "message.unreact":
@@ -517,7 +520,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			Emoji     string `json:"emoji"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" || strings.TrimSpace(input.Emoji) == "" {
-			return nil, errors.New("channelId, messageId, and emoji are required")
+			return nil, invalidRequest("channelId, messageId, and emoji are required")
 		}
 		return s.reactMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Emoji, true)
 	case "pins.list":
@@ -526,7 +529,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			ChannelID string `json:"channelId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
-			return nil, errors.New("channelId is required")
+			return nil, invalidRequest("channelId is required")
 		}
 		return s.listPins(strings.TrimSpace(input.AccountID), input.ChannelID)
 	case "message.pin":
@@ -537,7 +540,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			MessageID string `json:"messageId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
-			return nil, errors.New("channelId and messageId are required")
+			return nil, invalidRequest("channelId and messageId are required")
 		}
 		return s.setPinMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, true)
 	case "message.unpin":
@@ -548,7 +551,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			MessageID string `json:"messageId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
-			return nil, errors.New("channelId and messageId are required")
+			return nil, invalidRequest("channelId and messageId are required")
 		}
 		return s.setPinMessage(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, false)
 	case "typing.start":
@@ -558,7 +561,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			GuildID   string `json:"guildId,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" {
-			return nil, errors.New("channelId is required")
+			return nil, invalidRequest("channelId is required")
 		}
 		return s.sendTyping(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID)
 	case "channel.ack":
@@ -568,7 +571,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			MessageID string `json:"messageId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || input.MessageID == "" {
-			return nil, errors.New("channelId and messageId are required")
+			return nil, invalidRequest("channelId and messageId are required")
 		}
 		return s.ackChannel(strings.TrimSpace(input.AccountID), input.ChannelID, input.MessageID)
 	case "members.list":
@@ -580,7 +583,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			Limit     int    `json:"limit,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || (input.ChannelID == "" && input.GuildID == "") {
-			return nil, errors.New("channelId or guildId is required")
+			return nil, invalidRequest("channelId or guildId is required")
 		}
 		return s.listMembers(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.Query, input.Limit)
 	case "friends.list":
@@ -597,7 +600,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			UserID    string `json:"userId"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.UserID == "" {
-			return nil, errors.New("userId is required")
+			return nil, invalidRequest("userId is required")
 		}
 		return s.openDM(strings.TrimSpace(input.AccountID), input.UserID)
 	case "thread.create":
@@ -610,7 +613,7 @@ func (s *sidecar) dispatch(method string, params json.RawMessage) (any, error) {
 			AutoArchiveDuration int    `json:"autoArchiveDuration,omitempty"`
 		}
 		if err := json.Unmarshal(params, &input); err != nil || input.ChannelID == "" || strings.TrimSpace(input.Name) == "" {
-			return nil, errors.New("channelId and name are required")
+			return nil, invalidRequest("channelId and name are required")
 		}
 		return s.createThread(strings.TrimSpace(input.AccountID), input.ChannelID, input.GuildID, input.MessageID, input.Name, input.AutoArchiveDuration)
 	case "emojis.list":
@@ -774,21 +777,17 @@ func (s *sidecar) resolveAccount(accountID string) (*discordAccount, error) {
 			legacy:  true,
 		}, nil
 	}
-	return nil, errors.New("Discord is not connected")
+	return nil, errNotConnected
 }
 
 const discordSessionExpiredMessage = "Your Discord session expired or was signed out. Scan a QR code to reconnect."
 
+// isUnauthorizedError reports that Discord's API refused the account's token.
+// A true answer signs the account out and deletes its credential, so it reads
+// only the API status: error text also holds file names and other hosts' codes.
 func isUnauthorizedError(err error) bool {
-	if err == nil {
-		return false
-	}
 	var apiError *discordgo.RESTError
-	if errors.As(err, &apiError) && apiError.Response != nil && apiError.Response.StatusCode == http.StatusUnauthorized {
-		return true
-	}
-	msg := err.Error()
-	return strings.Contains(msg, "HTTP 401") || strings.Contains(msg, "401: Unauthorized")
+	return errors.As(err, &apiError) && apiError.Response != nil && apiError.Response.StatusCode == http.StatusUnauthorized
 }
 
 func (s *sidecar) pruneRevokedCredential(accountID, token string, expectedGen uint64) {
@@ -1031,7 +1030,7 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	}
 	if s.loginStop != nil {
 		s.mu.Unlock()
-		return nil, errors.New("a Discord login is already pending")
+		return nil, loginFailed("a Discord login is already pending")
 	}
 	baseCtx := s.ctx
 	if baseCtx == nil {
@@ -1106,7 +1105,7 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 		if !ok || qrURL == "" {
 			cancel()
 			s.clearPendingLogin(generation)
-			return nil, errors.New("Discord did not return a login QR code")
+			return nil, loginFailed("Discord did not return a login QR code")
 		}
 		go s.finishLogin(generation, cancel, result)
 		resp := map[string]any{
@@ -1119,7 +1118,7 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 	case <-time.After(15 * time.Second):
 		cancel()
 		s.clearPendingLogin(generation)
-		return nil, errors.New("timed out waiting for Discord login QR code")
+		return nil, loginFailed("timed out waiting for Discord login QR code")
 	case <-baseCtx.Done():
 		cancel()
 		s.clearPendingLogin(generation)
@@ -2336,23 +2335,19 @@ func (s *sidecar) resolveTransportNonce(raw string) string {
 }
 
 func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce string, inputs []sendAttachmentInput) (wireMessage, error) {
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	defer s.lockChannelSends(channelID)()
 	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return wireMessage{}, err
 	}
 	resolvedID := acct.accountID()
-	if receipt, ok := s.lookupReceiptLocked(resolvedID, nonce); ok {
+	if receipt, ok := s.lookupReceipt(resolvedID, nonce); ok {
 		receiptReqToken := s.accountTokenSnapshot(acct)
 		message, fetchErr := acct.session.ChannelMessage(receipt.ChannelID, receipt.MessageID)
 		if fetchErr == nil {
 			if receipt.AccountID == "" && resolvedID != "" {
 				if message != nil && message.Author != nil && message.Author.ID == resolvedID {
-					receipt.AccountID = resolvedID
-					s.receipts[receiptStorageKey(resolvedID, nonce)] = receipt
-					delete(s.receipts, nonce)
-					_ = s.saveReceipts()
+					s.adoptLegacyReceipt(resolvedID, nonce, receipt)
 					wire := s.messageForAccount(acct, message)
 					if wire.Nonce == "" {
 						wire.Nonce = nonce
@@ -2394,18 +2389,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 		s.handleUnauthorizedAccount(acct, sendReqToken, err)
 		return wireMessage{}, fmt.Errorf("send Discord message: %w", err)
 	}
-	if s.receipts == nil {
-		s.receipts = make(map[string]sendReceipt)
-	}
-	if len(s.receipts) >= 1024 {
-		for key := range s.receipts {
-			delete(s.receipts, key)
-			break
-		}
-	}
-	storageKey := receiptStorageKey(resolvedID, nonce)
-	s.receipts[storageKey] = sendReceipt{AccountID: resolvedID, ChannelID: message.ChannelID, MessageID: message.ID}
-	if err := s.saveReceipts(); err != nil {
+	if err := s.recordReceipt(resolvedID, nonce, sendReceipt{AccountID: resolvedID, ChannelID: message.ChannelID, MessageID: message.ID}); err != nil {
 		s.emit(event{Event: "receipt.persistence_failed", AccountID: resolvedID, Data: map[string]string{"message": "The delivery receipt could not be saved across restarts."}})
 	}
 	wire := s.messageForAccount(acct, message)
@@ -2642,12 +2626,12 @@ func (s *sidecar) loadReceipts() {
 	if err != nil {
 		return
 	}
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	s.receiptMu.Lock()
+	defer s.receiptMu.Unlock()
 	_ = json.Unmarshal(data, &s.receipts)
 }
 
-func (s *sidecar) saveReceipts() error {
+func (s *sidecar) saveReceiptsLocked() error {
 	if s.receiptPath == "" {
 		return nil
 	}
@@ -2899,15 +2883,9 @@ func errorCode(err error) string {
 			return "payload_too_large"
 		}
 	}
-	message := err.Error()
-	switch {
-	case strings.Contains(message, "not connected"):
-		return "not_connected"
-	case strings.Contains(message, "required"):
-		return "invalid_request"
-	case strings.Contains(message, "login"):
-		return "login_failed"
-	default:
-		return "transport_failed"
+	var coded *codedError
+	if errors.As(err, &coded) {
+		return coded.code
 	}
+	return "transport_failed"
 }

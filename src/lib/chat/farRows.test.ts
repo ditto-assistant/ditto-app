@@ -1,5 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { FAR_ROW_MARGIN_PX, skipRowWhenFar } from "./farRows"
+import {
+  FAR_ROW_MARGIN_PX,
+  readableText,
+  skipRowWhenFar,
+  wakeRow,
+} from "./farRows"
 
 type Callback = (entries: Partial<IntersectionObserverEntry>[]) => void
 
@@ -16,6 +21,7 @@ function feed(count: number) {
   scroller.className = "chat-scroll-view"
   const rows = Array.from({ length: count }, () => {
     const row = document.createElement("div")
+    row.className = "message-pair"
     row.style.height = "120.5px"
     scroller.append(row)
     return row
@@ -74,7 +80,7 @@ afterEach(() => {
 describe("skipRowWhenFar", () => {
   it("shares one observer per scroller", () => {
     const { scroller, rows } = feed(3)
-    rows.forEach(skipRowWhenFar)
+    rows.forEach((row) => skipRowWhenFar(row))
     expect(observers).toHaveLength(1)
     expect(observers[0].options).toEqual({
       root: scroller,
@@ -97,7 +103,7 @@ describe("skipRowWhenFar", () => {
 
   it("leaves live, latest and hidden rows alone", () => {
     const { rows } = feed(3)
-    rows.forEach(skipRowWhenFar)
+    rows.forEach((row) => skipRowWhenFar(row))
     rows[0].setAttribute("data-streaming", "true")
     rows[1].setAttribute("data-latest-turn", "")
     rows[2].style.height = "auto"
@@ -172,4 +178,134 @@ describe("skipRowWhenFar", () => {
     skipRowWhenFar(feed(1).rows[0])
     expect(observers).toHaveLength(0)
   })
+})
+
+describe("parking far rows", () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+
+  /** One far row, given time to be parked, with what its owner was told. */
+  function farRow(prepare: (row: HTMLElement) => void = () => {}) {
+    const { scroller, rows } = feed(1)
+    const row = rows[0]
+    const told: boolean[] = []
+    const stop = skipRowWhenFar(row, (parked) => told.push(parked))
+    prepare(row)
+    observers[0].callback([{ target: row, isIntersecting: false }])
+    vi.runAllTimers()
+    return { scroller, row, told, stop }
+  }
+
+  it("drops a far row's contents at its exact height, and draws it when near", () => {
+    const { row, told } = farRow()
+    expect(told).toEqual([true])
+    expect(row.style.height).toBe("120.5px")
+    expect(skipped(row)).toBe("")
+    observers[0].callback([{ target: row, isIntersecting: false }])
+    expect(skipped(row)).toBe("")
+    observers[0].callback([{ target: row, isIntersecting: true }])
+    expect(told).toEqual([true, false])
+    expect(row.style.height).toBe("")
+  })
+
+  it("measures a whole batch before emptying any of it", () => {
+    const { rows } = feed(3)
+    const steps: string[] = []
+    rows.forEach((row) => skipRowWhenFar(row, () => steps.push("empty")))
+    observers[0].callback(
+      rows.map((target) => ({ target, isIntersecting: false }))
+    )
+    const read = window.getComputedStyle
+    vi.stubGlobal("getComputedStyle", (row: Element) => {
+      steps.push("measure")
+      return read(row)
+    })
+    vi.advanceTimersByTime(1000)
+    // Alternating would lay the chat out once per row.
+    expect(steps).toEqual([
+      ...rows.map(() => "measure"),
+      ...rows.map(() => "empty"),
+    ])
+  })
+
+  it("draws a row again on request, once", () => {
+    const { row, told } = farRow()
+    wakeRow(row)
+    wakeRow(row)
+    expect(told).toEqual([true, false])
+  })
+
+  it("draws a parked row in view as soon as the reader jumps to it", () => {
+    const { scroller, row, told } = farRow()
+    const box = (top: number, bottom: number) => () =>
+      ({ top, bottom }) as DOMRect
+    scroller.getBoundingClientRect = box(0, 800)
+    row.getBoundingClientRect = box(-900, -100)
+    scroller.scrollTop = -3000
+    scroller.dispatchEvent(new Event("scroll"))
+    expect(told).toEqual([true])
+    row.getBoundingClientRect = box(-100, 700)
+    scroller.scrollTop = -6000
+    scroller.dispatchEvent(new Event("scroll"))
+    expect(told).toEqual([true, false])
+  })
+
+  it.each<[string, (row: HTMLElement) => void]>([
+    ["was used", (row) => row.click()],
+    [
+      "holds focus",
+      (row) => {
+        row.tabIndex = -1
+        row.focus()
+      },
+    ],
+    [
+      "has something open",
+      (row) => {
+        row.innerHTML = '<button aria-expanded="true"></button>'
+      },
+    ],
+    [
+      "plays media",
+      (row) => {
+        row.innerHTML = "<audio></audio>"
+      },
+    ],
+    [
+      "has selected text",
+      (row) => {
+        row.textContent = "words"
+        document.getSelection()!.selectAllChildren(row)
+      },
+    ],
+  ])("keeps a row that %s", (_, prepare) => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "performance"] })
+    const { scroller, rows } = feed(1)
+    const told: boolean[] = []
+    const stop = skipRowWhenFar(rows[0], (parked) => told.push(parked))
+    prepare(rows[0])
+    observers[0].callback([{ target: rows[0], isIntersecting: false }])
+    vi.advanceTimersByTime(5000)
+    expect(told).toEqual([])
+    stop()
+    document.getSelection()?.removeAllRanges()
+    scroller.remove()
+  })
+
+  it("tells nothing to a row that is gone", () => {
+    const { rows } = feed(1)
+    const told: boolean[] = []
+    const stop = skipRowWhenFar(rows[0], (parked) => told.push(parked))
+    observers[0].callback([{ target: rows[0], isIntersecting: false }])
+    stop()
+    vi.runAllTimers()
+    expect(told).toEqual([])
+  })
+})
+
+it("reads a row's words without its icons and styles", () => {
+  const row = document.createElement("div")
+  row.innerHTML =
+    "<style>.a{}</style><p>One\n two</p><svg><title>icon</title></svg><p>three</p>"
+  expect(readableText(row)).toBe("One two three")
 })

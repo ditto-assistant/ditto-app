@@ -1,7 +1,10 @@
 "use strict"
 
 const WebSocket = require("ws")
-const { normalizeAccounts, resolveTargetAccount } = require("./account-mux.cjs")
+const {
+  agentAccounts,
+  resolveAgentAccount,
+} = require("./google-messages-web-channel.cjs")
 const {
   formatDiscordMessageForCloud,
   safeHttpsUrl,
@@ -234,7 +237,7 @@ class ChannelRelay {
       if (!this.serviceAllowed(service)) continue
       try {
         const status = await this.channelRuntime.call("status", service)
-        for (const acct of normalizeAccounts(service, status)) {
+        for (const acct of agentAccounts(service, status)) {
           accounts.push({
             service: acct.service,
             accountId: acct.accountId,
@@ -705,7 +708,7 @@ class ChannelRelay {
     switch (action) {
       case "list_accounts": {
         const status = await this.channelRuntime.call("status", service)
-        const accounts = normalizeAccounts(service, status).map((acct) => ({
+        const accounts = agentAccounts(service, status).map((acct) => ({
           service: acct.service,
           accountId: acct.accountId,
           displayName: acct.displayName,
@@ -720,7 +723,7 @@ class ChannelRelay {
       }
       case "list_conversations": {
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         const all = await this.channelRuntime.call(
           "conversations",
           service,
@@ -770,7 +773,9 @@ class ChannelRelay {
           throw new Error("channelId is required.")
         }
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status, {
+          background: params.forCloudSync === true,
+        })
         if (service === "googlemessages" && target.accountId.startsWith("gm-web-") && params.accountId !== target.accountId)
           throw new Error("Specify the paired Google Messages accountId from list_conversations.")
         if (
@@ -887,7 +892,7 @@ class ChannelRelay {
         const replyToId =
           typeof params.replyToId === "string" ? params.replyToId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         const label = serviceDisplayName(service)
         const hasAttachments = rawAttachments.length > 0
         if (service === "googlemessages" && target.accountId.startsWith("gm-web-")) {
@@ -1006,7 +1011,7 @@ class ChannelRelay {
         const remove = Boolean(params.remove)
         const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         await this.channelRuntime.call(
           "react",
           service,
@@ -1057,7 +1062,7 @@ class ChannelRelay {
         }
         const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         const edited = await this.channelRuntime.call(
           "edit",
           service,
@@ -1103,7 +1108,7 @@ class ChannelRelay {
         }
         const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         await this.channelRuntime.call(
           "delete",
           service,
@@ -1138,7 +1143,7 @@ class ChannelRelay {
         }
         const guildId = typeof params.guildId === "string" ? params.guildId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         await this.channelRuntime.call(
           "typing",
           service,
@@ -1167,7 +1172,7 @@ class ChannelRelay {
         const messageId =
           typeof params.messageId === "string" ? params.messageId.trim() : ""
         const status = await this.channelRuntime.call("status", service)
-        const target = resolveTargetAccount(service, params.accountId, status)
+        const target = resolveAgentAccount(this.channelRuntime, service, params.accountId, status)
         const refreshed = await this.channelRuntime.call(
           "refresh-attachments",
           service,

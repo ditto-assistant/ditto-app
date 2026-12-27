@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read Google Messages with Computer Use",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use an alternate way to read messages",
+          "description": "When Ditto cannot read Google Messages from the page, Computer Use can now access the conversation another way so it can continue working with your messages."
+        }
+      ]
+    }
+  ]
+}

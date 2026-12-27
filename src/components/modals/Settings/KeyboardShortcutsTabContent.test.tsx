@@ -11,6 +11,7 @@ import KeyboardShortcutsTabContent from "./KeyboardShortcutsTabContent"
 const mocks = vi.hoisted(() => ({
   isMac: false,
   isSafari: false,
+  threadsFolded: false,
   success: vi.fn(),
   error: vi.fn(),
 }))
@@ -20,6 +21,10 @@ vi.mock("@/lib/platform", () => ({
     isMac: mocks.isMac,
     isSafari: mocks.isSafari,
   }),
+}))
+
+vi.mock("@/hooks/useFeatures", () => ({
+  useFeature: () => () => mocks.threadsFolded,
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -41,6 +46,7 @@ describe("KeyboardShortcutsTabContent", () => {
     flush()
     mocks.isMac = false
     mocks.isSafari = false
+    mocks.threadsFolded = false
     mocks.success.mockReset()
     mocks.error.mockReset()
   })
@@ -71,6 +77,20 @@ describe("KeyboardShortcutsTabContent", () => {
       expect(keyboardShortcut("quick-search")).toBe("Mod+K")
     }
   )
+
+  it("leaves out New chat with one chat per agent (DITTO-3396)", () => {
+    const name = /Change New chat shortcut/i
+    const { unmount } = render(() => <KeyboardShortcutsTabContent />)
+    expect(screen.getByRole("button", { name })).toBeInTheDocument()
+    unmount()
+
+    mocks.threadsFolded = true
+    render(() => <KeyboardShortcutsTabContent />)
+    expect(screen.queryByRole("button", { name })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: /Change Switch workspace shortcut/i })
+    ).toBeInTheDocument()
+  })
 
   it("keeps recording when a physical key conflicts with a logical default", () => {
     render(() => <KeyboardShortcutsTabContent />)

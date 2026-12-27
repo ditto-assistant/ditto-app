@@ -162,6 +162,26 @@ describe("GraphSwitcher backdrop dismissal", () => {
     )
   })
 
+  it("opens as a palette with no trigger for the shortcut, and reports closing", async () => {
+    giveElementsLayout()
+    const field = document.createElement("textarea")
+    document.body.append(field)
+    field.focus()
+    const onPaletteClose = vi.fn()
+    render(() => <GraphSwitcher onPaletteClose={onPaletteClose} />)
+
+    const dialog = await screen.findByRole("dialog", { name: "Switch Space" })
+    expect(
+      screen.queryByRole("button", { name: /Activate to switch/i })
+    ).toBeNull()
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    flush()
+
+    expect(onPaletteClose).toHaveBeenCalled()
+    await waitFor(() => expect(field).toHaveFocus())
+    field.remove()
+  })
+
   it("mounts as a modal dialog, closes on Escape, and restores trigger focus", async () => {
     giveElementsLayout()
     render(() => <GraphSwitcher />)

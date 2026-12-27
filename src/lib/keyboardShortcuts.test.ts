@@ -2,6 +2,7 @@ import { normalizeHotkey } from "@tanstack/hotkeys"
 import { flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  availableKeyboardShortcuts,
   findKeyboardShortcutConflict,
   isKeyboardShortcutCustomized,
   keyboardShortcut,
@@ -176,5 +177,13 @@ describe("keyboard shortcuts", () => {
       meta: false,
     })
     expect(isKeyboardShortcutCustomized("open-settings")).toBe(false)
+  })
+
+  it("lists New chat only where a new chat can be started", () => {
+    const ids = (threadsFolded: boolean) =>
+      availableKeyboardShortcuts({ threadsFolded }).map(({ id }) => id)
+    expect(ids(false)).toContain("new-chat")
+    expect(ids(true)).not.toContain("new-chat")
+    expect(ids(true)).toHaveLength(ids(false).length - 1)
   })
 })

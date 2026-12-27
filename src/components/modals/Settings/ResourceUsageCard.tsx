@@ -32,8 +32,13 @@ export function resourceBillingLabel(
       return t(msg("Developer-distribution apps"))
     case "teleport_capsule":
       return t(msg("Teleport capsules"))
-    default:
-      return key
+    case "agent_email":
+      return t(msg("Agent email"))
+    default: {
+      // The backend can add a resource before the app has a name for it.
+      const words = key.replaceAll("_", " ")
+      return words.charAt(0).toUpperCase() + words.slice(1)
+    }
   }
 }
 /** Storage is not billed or metered per plan, so its catalog capacity is not shown. */

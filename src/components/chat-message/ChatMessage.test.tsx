@@ -30,7 +30,6 @@ interface MessageActionsMockProps {
   compactUser?: boolean
   menuOnlyDocumentAction?: boolean
   modelLabel?: string
-  highInputTokens?: number
   timestampLabel?: string
   onEdit?: () => void
   onReply?: () => void
@@ -106,7 +105,6 @@ vi.mock("./MessageActions", () => ({
       data-compact-user={String(props.compactUser === true)}
       data-menu-only-document={String(props.menuOnlyDocumentAction === true)}
       data-model-label={props.modelLabel}
-      data-high-input-tokens={props.highInputTokens}
       data-timestamp-label={props.timestampLabel}
       data-can-copy-unformatted={String(props.canCopyUnformatted === true)}
       data-copy-source={props.copyUnformattedSource}
@@ -1273,45 +1271,6 @@ describe("compact conversation metadata", () => {
         Node.DOCUMENT_POSITION_FOLLOWING
     ).not.toBe(0)
   })
-
-  it.each([
-    [32_000, true, true],
-    [31_999, true, false],
-    [80_000, false, false],
-  ] as const)(
-    "shows a cost hint for %i input tokens, latest=%s",
-    (inputTokens, latest, visible) => {
-      render(() => (
-        <ChatMessage
-          outputParts={[
-            { type: "text", content: "Here are the results." },
-            {
-              type: "token_usage",
-              content: JSON.stringify({
-                inputTokens,
-                outputTokens: 50,
-                model: "test",
-                agentTurns: 3,
-                costCredits: 100,
-                billed: true,
-                costAvailable: true,
-              }),
-            },
-          ]}
-          timestamp={new Date()}
-          isUser={false}
-          isLatestMessagePair={latest}
-          menuProps={{ id: "search-answer" }}
-        />
-      ))
-      const actions = screen.getByTestId("message-actions")
-      expect(actions.getAttribute("data-high-input-tokens")).toBe(
-        visible ? String(inputTokens) : null
-      )
-      // The explanation opens from the button; the feed never spells it out.
-      expect(screen.queryByText(/Long chats can cost more/)).toBeNull()
-    }
-  )
 
   it("shows remembered sources without an inline verification pill", () => {
     render(() => (

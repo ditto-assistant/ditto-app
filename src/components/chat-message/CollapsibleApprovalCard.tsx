@@ -3,10 +3,12 @@ import {
   type Accessor,
   children,
   type Component,
+  createContext,
   createEffect,
   createSignal,
   createUniqueId,
   Show,
+  useContext,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { msg, useT } from "@/i18n"
@@ -53,6 +55,18 @@ export function createApprovalCollapse(
   }
 }
 
+interface DecidedApprovalShellState {
+  collapsed: Accessor<boolean>
+  expand: () => void
+}
+
+const DecidedApprovalShellContext =
+  createContext<DecidedApprovalShellState | null>(null)
+
+/** The decided card a footer sits in, or null when it stands on its own. */
+export const useDecidedApprovalShell = () =>
+  useContext(DecidedApprovalShellContext)
+
 export interface DecidedApprovalShellProps {
   expanded: Accessor<boolean>
   onToggle: () => void
@@ -73,6 +87,10 @@ export interface DecidedApprovalShellProps {
   dataDelivery?: string
   /** Optional read-only action rendered in the collapsed/expanded header row. */
   headerAction?: JSX.Element
+  /**
+   * Stays on the card while it is collapsed. Read `useDecidedApprovalShell`
+   * inside the footer to draw a shorter version then.
+   */
   footer?: JSX.Element
   children: JSX.Element
 }
@@ -80,7 +98,9 @@ export interface DecidedApprovalShellProps {
 /**
  * Compact, expandable shell used by approval cards after a decision has been
  * made (approved or rejected). Keeps the title and decision outcome visible in
- * a single scannable row while hiding the full details until expanded.
+ * a single scannable row while hiding the full details until expanded. The
+ * footer (the "Always approve" follow-up) stays visible either way, so people
+ * can find it without opening the card.
  */
 export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
   props
@@ -92,10 +112,11 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
     const value = resolvedHeaderAction()
     return Array.isArray(value) ? value.length > 0 : Boolean(value)
   }
-  const resolvedFooter = children(() => props.footer)
-  const hasFooter = () => {
-    const value = resolvedFooter()
-    return Array.isArray(value) ? value.length > 0 : Boolean(value)
+  const shellState: DecidedApprovalShellState = {
+    collapsed: () => !props.expanded(),
+    expand: () => {
+      if (!props.expanded()) props.onToggle()
+    },
   }
 
   return (
@@ -193,14 +214,38 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
           {props.children}
         </div>
       </Show>
-      <Show when={hasFooter() && props.expanded()}>
-        <div
-          class="min-w-0 max-w-full border-t border-border px-3 py-2"
-          data-approval-footer
-        >
-          {resolvedFooter()}
-        </div>
-      </Show>
+      <DecidedApprovalShellContext value={shellState}>
+        <ShellFooter collapsed={shellState.collapsed}>
+          {props.footer}
+        </ShellFooter>
+      </DecidedApprovalShellContext>
     </div>
+  )
+}
+
+// Resolves the footer below the context provider, and draws no strip when the
+// footer renders nothing.
+const ShellFooter: Component<{
+  collapsed: Accessor<boolean>
+  children: JSX.Element
+}> = (props) => {
+  const resolved = children(() => props.children)
+  const hasContent = () => {
+    const value = resolved()
+    return Array.isArray(value) ? value.length > 0 : Boolean(value)
+  }
+
+  return (
+    <Show when={hasContent()}>
+      <div
+        class={cn(
+          "min-w-0 max-w-full border-t border-border",
+          props.collapsed() ? "px-2.5 py-1" : "px-3 py-2"
+        )}
+        data-approval-footer
+      >
+        {resolved()}
+      </div>
+    </Show>
   )
 }

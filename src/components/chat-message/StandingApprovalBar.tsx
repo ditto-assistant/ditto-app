@@ -6,6 +6,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   Show,
   untrack,
@@ -36,7 +37,9 @@ import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
+import { cn } from "@/lib/utils"
 import type { Result } from "@/types/common"
+import { useDecidedApprovalShell } from "./CollapsibleApprovalCard"
 
 function tryUseMultiLevelFeature(): Accessor<boolean> {
   try {
@@ -76,6 +79,10 @@ function tryUseActiveGraphKgID(): () => string | undefined {
  * After a user approves an action once, this bar makes the narrow standing
  * scope (action type + concrete target) explicit and visible before granting,
  * and allows immediate inline revocation or opening Settings → Approvals.
+ *
+ * On a collapsed card it is one slim line. A narrow, low-impact scope can be
+ * granted from that line; anything that needs a choice or a warning first
+ * opens the card instead.
  */
 export const StandingApprovalBar: Component<{
   standing: Accessor<StandingApprovalStatus | undefined>
@@ -89,6 +96,9 @@ export const StandingApprovalBar: Component<{
   const auth = tryUseAuth()
   const queryClient = tryUseQueryClient()
   const multiLevelFlag = tryUseMultiLevelFeature()
+  const shell = useDecidedApprovalShell()
+  const compact = () => Boolean(shell?.collapsed())
+  let barRef: HTMLDivElement | undefined
   const [busy, setBusy] = createSignal<"grant" | "revoke" | null>(null)
   const [error, setError] = createSignal("")
   const [localOverride, setLocalOverride] = createSignal<
@@ -210,12 +220,16 @@ export const StandingApprovalBar: Component<{
     const s = props.standing()
     return Boolean(
       s?.excluded &&
-      (multiLevelActive() || (s.excludedReason?.trim() && !isActive()))
+      !isActive() &&
+      (multiLevelActive() || s.excludedReason?.trim())
     )
   }
 
   const isVisible = () => {
     const s = props.standing()
+    // The notice that an action can't be always approved offers nothing to do,
+    // so it waits inside the card.
+    if (compact() && isExcluded()) return false
     return Boolean(s && (s.eligible || s.active || isActive() || isExcluded()))
   }
 
@@ -258,6 +272,9 @@ export const StandingApprovalBar: Component<{
   }
   const isHighImpact = () =>
     Boolean(props.standing()?.destructive || props.standing()?.outbound)
+
+  const needsReview = () =>
+    isHighImpact() || (multiLevelActive() && unlockedOptions().length > 0)
 
   const promptTitle = () => {
     const action = actionLabel() || t(msg("this action"))
@@ -423,6 +440,18 @@ export const StandingApprovalBar: Component<{
     invalidate()
   }
 
+  const handleCompactApprove = () => {
+    if (!needsReview()) {
+      void handleGrant()
+      return
+    }
+    shell?.expand()
+    flush()
+    barRef
+      ?.querySelector<HTMLButtonElement>("[data-standing-approve-button]")
+      ?.focus()
+  }
+
   const handleManage = () => {
     if (props.onManage) {
       props.onManage()
@@ -431,73 +460,288 @@ export const StandingApprovalBar: Component<{
     requestSettings("approvals")
   }
 
+  const compactRow = () => (
+    <div
+      class="flex min-w-0 items-center justify-between gap-2"
+      data-standing-compact
+    >
+      <span
+        class="min-w-0 text-muted-foreground [overflow-wrap:anywhere]"
+        aria-live="polite"
+      >
+        {isActive() ? activeTitle() : promptTitle()}
+      </span>
+      <Show
+        when={isActive()}
+        fallback={
+          <Button
+            size="sm"
+            variant="outline"
+            class="min-h-9 shrink-0 text-xs sm:h-7 sm:min-h-7"
+            disabled={busy() !== null}
+            onClick={handleCompactApprove}
+            data-standing-approve-button
+          >
+            <Show
+              when={busy() === "grant"}
+              fallback={
+                <>
+                  <ShieldCheck size={14} aria-hidden="true" />{" "}
+                  <T>Always approve</T>
+                </>
+              }
+            >
+              <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
+              <T>Saving…</T>
+            </Show>
+          </Button>
+        }
+      >
+        <Show when={activeGrantId()}>
+          <Button
+            size="sm"
+            variant="ghost"
+            class="min-h-9 shrink-0 text-xs sm:h-7 sm:min-h-7"
+            disabled={busy() !== null}
+            onClick={() => void handleRevoke()}
+            data-standing-revoke-button
+          >
+            <Show when={busy() === "revoke"} fallback={<T>Revoke</T>}>
+              <Loader2 size={14} class="animate-spin" aria-hidden="true" />{" "}
+              <T>Revoking…</T>
+            </Show>
+          </Button>
+        </Show>
+      </Show>
+    </div>
+  )
+
   return (
     <Show when={isVisible()}>
       <div
-        class="mt-3 w-full min-w-0 max-w-full rounded-md border border-border bg-muted/30 px-3 py-2.5 text-xs"
+        ref={(el) => (barRef = el)}
+        class={cn(
+          "w-full min-w-0 max-w-full text-xs",
+          !compact() &&
+            "mt-3 rounded-md border border-border bg-muted/30 px-3 py-2.5"
+        )}
         data-standing-approval-bar
       >
-        <Show
-          when={!isExcluded()}
-          fallback={
-            <div
-              class="flex items-start gap-1.5 text-muted-foreground"
-              data-standing-excluded-notice
-            >
-              <ShieldAlert
-                size={14}
-                class="mt-0.5 shrink-0"
-                aria-hidden="true"
-              />
-              <p class="min-w-0 [overflow-wrap:anywhere]">
-                {props.standing()?.excludedReason?.trim() ||
-                  t(msg("This action always requires a tap."))}
-              </p>
-            </div>
-          }
-        >
+        <Show when={!compact()} fallback={compactRow()}>
           <Show
-            when={isActive()}
+            when={!isExcluded()}
             fallback={
-              <Show
-                when={multiLevelActive() && unlockedOptions().length > 0}
-                fallback={
-                  <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <div class="min-w-0 space-y-0.5">
-                      <p class="font-medium text-foreground [overflow-wrap:anywhere]">
-                        {promptTitle()}
-                      </p>
-                      <p class="text-muted-foreground [overflow-wrap:anywhere]">
-                        <Show
-                          when={isHighImpact()}
-                          fallback={
-                            <T>
-                              Matching future actions will run without asking,
-                              until revoked in Settings.
-                            </T>
-                          }
-                        >
-                          <T>
-                            Future matching actions will run automatically
-                            without a new approval card, until revoked. Other
-                            targets will still ask.
-                          </T>
-                        </Show>
-                      </p>
-                      <Show when={justRevoked()}>
-                        <p class="text-muted-foreground" role="status">
-                          <T>
-                            Standing approval revoked. Future matching actions
-                            will ask for approval again.
-                          </T>
+              <div
+                class="flex items-start gap-1.5 text-muted-foreground"
+                data-standing-excluded-notice
+              >
+                <ShieldAlert
+                  size={14}
+                  class="mt-0.5 shrink-0"
+                  aria-hidden="true"
+                />
+                <p class="min-w-0 [overflow-wrap:anywhere]">
+                  {props.standing()?.excludedReason?.trim() ||
+                    t(msg("This action always requires a tap."))}
+                </p>
+              </div>
+            }
+          >
+            <Show
+              when={isActive()}
+              fallback={
+                <Show
+                  when={multiLevelActive() && unlockedOptions().length > 0}
+                  fallback={
+                    <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <div class="min-w-0 space-y-0.5">
+                        <p class="font-medium text-foreground [overflow-wrap:anywhere]">
+                          {promptTitle()}
                         </p>
-                      </Show>
+                        <p class="text-muted-foreground [overflow-wrap:anywhere]">
+                          <Show
+                            when={isHighImpact()}
+                            fallback={
+                              <T>
+                                Matching future actions will run without asking,
+                                until revoked in Settings.
+                              </T>
+                            }
+                          >
+                            <T>
+                              Future matching actions will run automatically
+                              without a new approval card, until revoked. Other
+                              targets will still ask.
+                            </T>
+                          </Show>
+                        </p>
+                        <Show when={justRevoked()}>
+                          <p class="text-muted-foreground" role="status">
+                            <T>
+                              Standing approval revoked. Future matching actions
+                              will ask for approval again.
+                            </T>
+                          </p>
+                        </Show>
+                      </div>
+                      <div class="flex shrink-0 items-center gap-2">
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          class="min-h-9 sm:min-h-8"
+                          disabled={busy() !== null}
+                          onClick={() => void handleGrant()}
+                          data-standing-approve-button
+                        >
+                          <Show
+                            when={busy() === "grant"}
+                            fallback={
+                              <>
+                                <ShieldCheck size={14} aria-hidden="true" />{" "}
+                                <T>Always approve</T>
+                              </>
+                            }
+                          >
+                            <Loader2
+                              size={14}
+                              class="animate-spin"
+                              aria-hidden="true"
+                            />{" "}
+                            <T>Saving…</T>
+                          </Show>
+                        </Button>
+                      </div>
                     </div>
-                    <div class="flex shrink-0 items-center gap-2">
+                  }
+                >
+                  <div class="space-y-2.5" data-standing-multilevel-picker>
+                    <p class="font-medium text-foreground">
+                      <T>Choose an always-approve rule</T>
+                    </p>
+                    <div
+                      class="flex flex-col gap-1.5"
+                      role="radiogroup"
+                      aria-label={t(msg("Always approve scope"))}
+                    >
+                      <For each={unlockedOptions()}>
+                        {(opt, index) => {
+                          const isSelected = () =>
+                            selectedOption()?.key === opt.key
+                          const handleRadioKeyDown = (e: KeyboardEvent) => {
+                            const opts = unlockedOptions()
+                            if (opts.length <= 1) return
+                            let nextIdx: number | null = null
+                            switch (e.key) {
+                              case "ArrowDown":
+                              case "ArrowRight":
+                                nextIdx = (index() + 1) % opts.length
+                                break
+                              case "ArrowUp":
+                              case "ArrowLeft":
+                                nextIdx =
+                                  (index() - 1 + opts.length) % opts.length
+                                break
+                              case "Home":
+                                nextIdx = 0
+                                break
+                              case "End":
+                                nextIdx = opts.length - 1
+                                break
+                              default:
+                                return
+                            }
+                            e.preventDefault()
+                            const nextOpt = opts[nextIdx]
+                            if (!nextOpt?.key) return
+                            setSelectedKey(nextOpt.key)
+                            const group = (
+                              e.currentTarget as HTMLElement
+                            ).closest('[role="radiogroup"]')
+                            const radios =
+                              group?.querySelectorAll<HTMLButtonElement>(
+                                '[role="radio"]'
+                              )
+                            radios?.[nextIdx]?.focus()
+                          }
+                          return (
+                            <button
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected() ? "true" : "false"}
+                              tabindex={isSelected() ? 0 : -1}
+                              data-standing-option-level={opt.level}
+                              class={`flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
+                                isSelected()
+                                  ? "border-primary bg-primary/5 text-foreground"
+                                  : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
+                              }`}
+                              onClick={() => setSelectedKey(opt.key ?? "")}
+                              onKeyDown={handleRadioKeyDown}
+                            >
+                              <span class="min-w-0 flex-1 space-y-0.5">
+                                <span class="block font-medium text-foreground [overflow-wrap:anywhere]">
+                                  {opt.label}
+                                </span>
+                                <Show when={opt.description}>
+                                  {(desc) => (
+                                    <span class="block text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
+                                      {desc()}
+                                    </span>
+                                  )}
+                                </Show>
+                              </span>
+                            </button>
+                          )
+                        }}
+                      </For>
+                    </div>
+
+                    <Show
+                      when={
+                        selectedOption()?.requiresTtl ||
+                        selectedOption()?.level === "tool"
+                      }
+                    >
+                      <div
+                        class="flex flex-wrap items-center gap-1.5"
+                        data-standing-ttl-picker
+                      >
+                        <span class="text-muted-foreground">
+                          <T>Duration:</T>
+                        </span>
+                        <For each={allowedToolTtls()}>
+                          {(ttlOpt) => (
+                            <button
+                              type="button"
+                              data-standing-ttl-option={ttlOpt}
+                              aria-pressed={
+                                effectiveToolTtl() === ttlOpt ? "true" : "false"
+                              }
+                              class={`rounded-md border px-2 py-1 text-[11px] font-medium ${
+                                effectiveToolTtl() === ttlOpt
+                                  ? "border-primary bg-primary/10 text-foreground"
+                                  : "border-border text-muted-foreground hover:text-foreground"
+                              }`}
+                              onClick={() => setSelectedTtl(ttlOpt)}
+                            >
+                              {formatLocalizedTtl(ttlOpt)}
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </Show>
+
+                    <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                      <p
+                        class="min-w-0 text-muted-foreground [overflow-wrap:anywhere]"
+                        data-standing-scope-preview
+                      >
+                        {selectedPreviewLine()}
+                      </p>
                       <Button
                         size="sm"
                         variant="outline"
-                        class="min-h-9 sm:min-h-8"
+                        class="min-h-9 shrink-0 sm:min-h-8"
                         disabled={busy() !== null}
                         onClick={() => void handleGrant()}
                         data-standing-approve-button
@@ -521,212 +765,60 @@ export const StandingApprovalBar: Component<{
                       </Button>
                     </div>
                   </div>
-                }
-              >
-                <div class="space-y-2.5" data-standing-multilevel-picker>
-                  <p class="font-medium text-foreground">
-                    <T>Choose an always-approve rule</T>
-                  </p>
-                  <div
-                    class="flex flex-col gap-1.5"
-                    role="radiogroup"
-                    aria-label={t(msg("Always approve scope"))}
-                  >
-                    <For each={unlockedOptions()}>
-                      {(opt, index) => {
-                        const isSelected = () =>
-                          selectedOption()?.key === opt.key
-                        const handleRadioKeyDown = (e: KeyboardEvent) => {
-                          const opts = unlockedOptions()
-                          if (opts.length <= 1) return
-                          let nextIdx: number | null = null
-                          switch (e.key) {
-                            case "ArrowDown":
-                            case "ArrowRight":
-                              nextIdx = (index() + 1) % opts.length
-                              break
-                            case "ArrowUp":
-                            case "ArrowLeft":
-                              nextIdx =
-                                (index() - 1 + opts.length) % opts.length
-                              break
-                            case "Home":
-                              nextIdx = 0
-                              break
-                            case "End":
-                              nextIdx = opts.length - 1
-                              break
-                            default:
-                              return
-                          }
-                          e.preventDefault()
-                          const nextOpt = opts[nextIdx]
-                          if (!nextOpt?.key) return
-                          setSelectedKey(nextOpt.key)
-                          const group = (
-                            e.currentTarget as HTMLElement
-                          ).closest('[role="radiogroup"]')
-                          const radios =
-                            group?.querySelectorAll<HTMLButtonElement>(
-                              '[role="radio"]'
-                            )
-                          radios?.[nextIdx]?.focus()
-                        }
-                        return (
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={isSelected() ? "true" : "false"}
-                            tabindex={isSelected() ? 0 : -1}
-                            data-standing-option-level={opt.level}
-                            class={`flex w-full items-start gap-2 rounded-md border px-2.5 py-2 text-left transition-colors ${
-                              isSelected()
-                                ? "border-primary bg-primary/5 text-foreground"
-                                : "border-border bg-background/60 text-muted-foreground hover:text-foreground"
-                            }`}
-                            onClick={() => setSelectedKey(opt.key ?? "")}
-                            onKeyDown={handleRadioKeyDown}
-                          >
-                            <span class="min-w-0 flex-1 space-y-0.5">
-                              <span class="block font-medium text-foreground [overflow-wrap:anywhere]">
-                                {opt.label}
-                              </span>
-                              <Show when={opt.description}>
-                                {(desc) => (
-                                  <span class="block text-[11px] text-muted-foreground [overflow-wrap:anywhere]">
-                                    {desc()}
-                                  </span>
-                                )}
-                              </Show>
-                            </span>
-                          </button>
-                        )
-                      }}
-                    </For>
-                  </div>
-
-                  <Show
-                    when={
-                      selectedOption()?.requiresTtl ||
-                      selectedOption()?.level === "tool"
-                    }
-                  >
-                    <div
-                      class="flex flex-wrap items-center gap-1.5"
-                      data-standing-ttl-picker
-                    >
-                      <span class="text-muted-foreground">
-                        <T>Duration:</T>
-                      </span>
-                      <For each={allowedToolTtls()}>
-                        {(ttlOpt) => (
-                          <button
-                            type="button"
-                            data-standing-ttl-option={ttlOpt}
-                            aria-pressed={
-                              effectiveToolTtl() === ttlOpt ? "true" : "false"
-                            }
-                            class={`rounded-md border px-2 py-1 text-[11px] font-medium ${
-                              effectiveToolTtl() === ttlOpt
-                                ? "border-primary bg-primary/10 text-foreground"
-                                : "border-border text-muted-foreground hover:text-foreground"
-                            }`}
-                            onClick={() => setSelectedTtl(ttlOpt)}
-                          >
-                            {formatLocalizedTtl(ttlOpt)}
-                          </button>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-
-                  <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                    <p
-                      class="min-w-0 text-muted-foreground [overflow-wrap:anywhere]"
-                      data-standing-scope-preview
-                    >
-                      {selectedPreviewLine()}
+                </Show>
+              }
+            >
+              <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <div class="flex min-w-0 items-start gap-1.5 text-foreground">
+                  <Check
+                    size={14}
+                    class="mt-0.5 shrink-0 text-primary"
+                    aria-hidden="true"
+                  />
+                  <div class="min-w-0">
+                    <p class="font-medium [overflow-wrap:anywhere]">
+                      {activeTitle()}
                     </p>
+                    <p
+                      class="text-muted-foreground [overflow-wrap:anywhere]"
+                      data-standing-active-summary
+                    >
+                      {activeSubtitle()}
+                    </p>
+                  </div>
+                </div>
+                <div class="flex shrink-0 items-center gap-2">
+                  <Show when={activeGrantId()}>
                     <Button
                       size="sm"
                       variant="outline"
-                      class="min-h-9 shrink-0 sm:min-h-8"
+                      class="min-h-9 sm:min-h-8"
                       disabled={busy() !== null}
-                      onClick={() => void handleGrant()}
-                      data-standing-approve-button
+                      onClick={() => void handleRevoke()}
+                      data-standing-revoke-button
                     >
-                      <Show
-                        when={busy() === "grant"}
-                        fallback={
-                          <>
-                            <ShieldCheck size={14} aria-hidden="true" />{" "}
-                            <T>Always approve</T>
-                          </>
-                        }
-                      >
+                      <Show when={busy() === "revoke"} fallback={<T>Revoke</T>}>
                         <Loader2
                           size={14}
                           class="animate-spin"
                           aria-hidden="true"
                         />{" "}
-                        <T>Saving…</T>
+                        <T>Revoking…</T>
                       </Show>
                     </Button>
-                  </div>
-                </div>
-              </Show>
-            }
-          >
-            <div class="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-              <div class="flex min-w-0 items-start gap-1.5 text-foreground">
-                <Check
-                  size={14}
-                  class="mt-0.5 shrink-0 text-primary"
-                  aria-hidden="true"
-                />
-                <div class="min-w-0">
-                  <p class="font-medium [overflow-wrap:anywhere]">
-                    {activeTitle()}
-                  </p>
-                  <p
-                    class="text-muted-foreground [overflow-wrap:anywhere]"
-                    data-standing-active-summary
-                  >
-                    {activeSubtitle()}
-                  </p>
-                </div>
-              </div>
-              <div class="flex shrink-0 items-center gap-2">
-                <Show when={activeGrantId()}>
+                  </Show>
                   <Button
                     size="sm"
-                    variant="outline"
+                    variant="ghost"
                     class="min-h-9 sm:min-h-8"
-                    disabled={busy() !== null}
-                    onClick={() => void handleRevoke()}
-                    data-standing-revoke-button
+                    onClick={handleManage}
+                    data-standing-manage-button
                   >
-                    <Show when={busy() === "revoke"} fallback={<T>Revoke</T>}>
-                      <Loader2
-                        size={14}
-                        class="animate-spin"
-                        aria-hidden="true"
-                      />{" "}
-                      <T>Revoking…</T>
-                    </Show>
+                    <T>Manage</T>
                   </Button>
-                </Show>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  class="min-h-9 sm:min-h-8"
-                  onClick={handleManage}
-                  data-standing-manage-button
-                >
-                  <T>Manage</T>
-                </Button>
+                </div>
               </div>
-            </div>
+            </Show>
           </Show>
         </Show>
 

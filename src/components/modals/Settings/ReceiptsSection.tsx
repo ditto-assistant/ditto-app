@@ -89,6 +89,15 @@ export function receiptTitle(receipt: Receipt): string {
   return receipt.serviceName || receipt.provider || "—"
 }
 
+/** Whether a summary line belongs to the active billing and app filters. */
+const matchesFilters = (
+  line: ReceiptSummaryLine,
+  leg: string,
+  app: string
+): boolean =>
+  (!leg || line.leg === leg) &&
+  (!app || (app === "-" ? !line.appID : line.appID === app))
+
 /** Calls in the window that match the active filters, from the summary. */
 export function matchingCalls(
   summary: readonly ReceiptSummaryLine[],
@@ -97,10 +106,7 @@ export function matchingCalls(
 ): number {
   let total = 0
   for (const line of summary) {
-    if (leg && line.leg !== leg) continue
-    if (app === "-" && line.appID) continue
-    if (app && app !== "-" && line.appID !== app) continue
-    total += line.calls
+    if (matchesFilters(line, leg, app)) total += line.calls
   }
   return total
 }
@@ -183,9 +189,12 @@ const ReceiptsSection: Component = () => {
       })
     }
   )
+  // The summary covers the whole window whatever the filters are, so narrow it
+  // here: totals for other receipts would contradict the list below them.
   const totals = createMemo(() => {
     const out: Record<string, { tokens: number; calls: number }> = {}
     for (const line of data()?.summary ?? []) {
+      if (!matchesFilters(line, leg(), app())) continue
       const entry = (out[line.leg] ??= { tokens: 0, calls: 0 })
       entry.tokens += line.dittoTokens
       entry.calls += line.calls

@@ -349,6 +349,9 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "agentDraft",
   // Shared boards and their discussion must not outlive Space access.
   "todos",
+  // A saved "Last 30 days" page is from the day it was loaded: reopened days
+  // later, it listed receipts from outside the range (DITTO-4252).
+  "me-receipts",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {

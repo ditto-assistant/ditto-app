@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer task errors",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand why a task failed",
+          "description": "Failed tasks now use readable headings instead of showing internal error codes. Unrecognized errors get a general heading."
+        }
+      ]
+    }
+  ]
+}

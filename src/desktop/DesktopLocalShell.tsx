@@ -1069,6 +1069,30 @@ export default function DesktopLocalShell() {
         <T>Skip to main content</T>
       </a>
 
+      {/* Fixed top-left sidebar toggle matching Shell.tsx, before the
+          sidebar so that Tab reaches it first (DITTO-4084) */}
+      <div class="shell-sidebar-controls">
+        <button
+          type="button"
+          class="studio-icon-button shell-sidebar-toggle"
+          aria-label={
+            sidebarCollapsed()
+              ? t(msg("Expand sidebar"))
+              : t(msg("Collapse sidebar"))
+          }
+          title={
+            sidebarCollapsed()
+              ? t(msg("Expand sidebar"))
+              : t(msg("Collapse sidebar"))
+          }
+          aria-expanded={!sidebarCollapsed() ? "true" : "false"}
+          aria-controls="desktop-local-context-pane"
+          onClick={toggleSidebar}
+        >
+          <BrandIcon name="sidebar" />
+        </button>
+      </div>
+
       {/* Left sidebar using the universal Studio paned sidebar + collapsed icon rail */}
       <aside
         class="desktop-sidebar"
@@ -1656,29 +1680,6 @@ export default function DesktopLocalShell() {
           </Show>
         </div>
       </aside>
-
-      {/* Fixed top-left sidebar toggle matching Shell.tsx */}
-      <div class="shell-sidebar-controls">
-        <button
-          type="button"
-          class="studio-icon-button shell-sidebar-toggle"
-          aria-label={
-            sidebarCollapsed()
-              ? t(msg("Expand sidebar"))
-              : t(msg("Collapse sidebar"))
-          }
-          title={
-            sidebarCollapsed()
-              ? t(msg("Expand sidebar"))
-              : t(msg("Collapse sidebar"))
-          }
-          aria-expanded={!sidebarCollapsed() ? "true" : "false"}
-          aria-controls="desktop-local-context-pane"
-          onClick={toggleSidebar}
-        >
-          <BrandIcon name="sidebar" />
-        </button>
-      </div>
 
       {/* Main stage with universal liquid-glass header + chat feed + ComposerFrame */}
       <div class="shell-stage">

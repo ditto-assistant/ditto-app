@@ -761,7 +761,7 @@ describe("approval card collapse behavior", () => {
     ).toBeInTheDocument()
   })
 
-  it("renders a resolved card collapsed to a single-line summary by default and expands details and Always approve on tap", () => {
+  it("renders a resolved card collapsed to a single-line summary by default and keeps the Always approve footer visible", () => {
     const [expanded, setExpanded] = createSignal(false)
     const { container } = render(() => (
       <DecidedApprovalShell
@@ -795,10 +795,9 @@ describe("approval card collapse behavior", () => {
     const toggle = screen.getByRole("button", { name: /show details/i })
     expect(toggle).toHaveAttribute("aria-expanded", "false")
     expect(container.querySelector("[data-approval-details]")).toBeNull()
-    expect(container.querySelector("[data-approval-footer]")).toBeNull()
     expect(
-      screen.queryByText("Always approve Submit feedback for Feature request?")
-    ).toBeNull()
+      screen.getByRole("button", { name: "Always approve" })
+    ).toBeInTheDocument()
 
     fireEvent.click(toggle)
     flush()
@@ -823,6 +822,6 @@ describe("approval card collapse behavior", () => {
 
     expect(card).toHaveAttribute("data-approval-collapsed", "true")
     expect(container.querySelector("[data-approval-details]")).toBeNull()
-    expect(container.querySelector("[data-approval-footer]")).toBeNull()
+    expect(container.querySelector("[data-approval-footer]")).not.toBeNull()
   })
 })

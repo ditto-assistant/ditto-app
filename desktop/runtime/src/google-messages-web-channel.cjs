@@ -1,8 +1,35 @@
-const { validateAccountId } = require("./account-mux.cjs")
+const { normalizeAccounts, resolveTargetAccount, validateAccountId } = require("./account-mux.cjs")
 
 const isWebAccount = id => typeof id === "string" && id.startsWith("gm-web-")
 const validThread = id => typeof id === "string" && /^[\w=-]{1,256}$/.test(id)
 const changed = () => new Error("Google Messages account changed. Refresh before continuing.")
+
+// The backend matches these two sentences exactly (desktopchannels.ErrMessages*).
+// Change them there first, or agents get a generic "unavailable" instead.
+const WINDOW_OPEN =
+  "Ditto can't read the Google Messages page, but the phone is still paired. Nothing was sent. A window titled \"Google Messages\" is now open on that computer. If you have Computer Use there, find it with computer_list_windows and read it with computer_get_window_state. You may close a message Google is showing, then call this tool again. Never type or send a message in that window. Without Computer Use, ask the person to look at it."
+const WINDOW_CLOSED =
+  "Ditto can't read the Google Messages page, but the phone is still paired. Nothing was sent. Ask the person to choose Open Google Messages in Ditto Desktop's local chat settings and close any message Google is showing. They don't need to pair again."
+
+const pairedButUnreadable = (service, status) =>
+  service === "googlemessages" && status?.unreadable === true && isWebAccount(status.pairedAccountId)
+
+// Agents must still find a paired account whose page can't be read. Otherwise
+// the tools disappear and nobody learns that the pairing is fine.
+function agentAccounts(service, status) {
+  if (!pairedButUnreadable(service, status)) return normalizeAccounts(service, status)
+  return [{ service, accountId: status.pairedAccountId, connected: true,
+    displayName: "Google Messages", handle: "", avatarUrl: "", detail: "" }]
+}
+
+// `background` reads, such as cloud sync, never open a window.
+function resolveAgentAccount(runtime, service, requested, status, { background = false } = {}) {
+  if (!pairedButUnreadable(service, status) || (requested && requested !== status.pairedAccountId))
+    return resolveTargetAccount(service, requested, status)
+  const shown = !background &&
+    runtime.channels?.googleMessages?.showUnreadable?.(status.pairedAccountId) === true
+  throw new Error(shown ? WINDOW_OPEN : WINDOW_CLOSED)
+}
 
 // Keep the existing host's grant, account mux and send-claim checks in front
 // of both providers. No web data enters the native sidecar's SQLite cache.
@@ -13,6 +40,11 @@ class GoogleMessagesWebChannel {
     this.onEvent = onEvent
     this.generation = 0
     this.closed = false
+  }
+
+  showUnreadable(accountId) {
+    this.assertAccount(accountId, this.generation)
+    return this.web.showUnreadable?.(accountId) === true
   }
 
   reset() {
@@ -224,4 +256,10 @@ class GoogleMessagesWebChannel {
   }
 }
 
-module.exports = { GoogleMessagesWebChannel }
+module.exports = {
+  GoogleMessagesWebChannel,
+  WINDOW_CLOSED,
+  WINDOW_OPEN,
+  agentAccounts,
+  resolveAgentAccount,
+}

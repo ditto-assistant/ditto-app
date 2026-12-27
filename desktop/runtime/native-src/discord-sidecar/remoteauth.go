@@ -332,7 +332,7 @@ func exchangeRemoteAuthTicketWithSession(ctx context.Context, endpoint string, h
 		return "", fmt.Errorf("decode remote-auth token response: %w", err)
 	}
 	if payload.EncryptedToken == "" {
-		return "", errors.New("Discord did not return an encrypted login token")
+		return "", loginFailed("Discord did not return an encrypted login token")
 	}
 	return payload.EncryptedToken, nil
 }

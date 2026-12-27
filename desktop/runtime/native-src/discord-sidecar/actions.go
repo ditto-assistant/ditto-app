@@ -108,7 +108,7 @@ func wireReactionFromEmoji(emoji *discordgo.Emoji, count int, byMe bool) wireRea
 func discordEmojiParam(raw string) (string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || len(trimmed) > 128 {
-		return "", errors.New("emoji is required")
+		return "", invalidRequest("emoji is required")
 	}
 	if strings.HasPrefix(trimmed, "discord:a:") {
 		rest := strings.TrimPrefix(trimmed, "discord:a:")
@@ -392,7 +392,7 @@ func (s *sidecar) editMessage(accountID, channelID, guildID, messageID, content 
 		return wireMessage{}, err
 	}
 	if channelID == "" || messageID == "" || strings.TrimSpace(content) == "" {
-		return wireMessage{}, errors.New("channelId, messageId, and content are required")
+		return wireMessage{}, invalidRequest("channelId, messageId, and content are required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
@@ -409,7 +409,7 @@ func (s *sidecar) deleteMessage(accountID, channelID, guildID, messageID string)
 		return nil, err
 	}
 	if channelID == "" || messageID == "" {
-		return nil, errors.New("channelId and messageId are required")
+		return nil, invalidRequest("channelId and messageId are required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
@@ -429,7 +429,7 @@ func (s *sidecar) reactMessage(accountID, channelID, guildID, messageID, emoji s
 		return nil, err
 	}
 	if channelID == "" || messageID == "" {
-		return nil, errors.New("channelId and messageId are required")
+		return nil, invalidRequest("channelId and messageId are required")
 	}
 	param, err := discordEmojiParam(emoji)
 	if err != nil {
@@ -459,7 +459,7 @@ func (s *sidecar) listPins(accountID, channelID string) ([]wireMessage, error) {
 		return nil, err
 	}
 	if channelID == "" {
-		return nil, errors.New("channelId is required")
+		return nil, invalidRequest("channelId is required")
 	}
 	pins, err := acct.session.ChannelMessagesPinned(channelID, nil, 50)
 	if err != nil {
@@ -486,7 +486,7 @@ func (s *sidecar) setPinMessage(accountID, channelID, guildID, messageID string,
 		return nil, err
 	}
 	if channelID == "" || messageID == "" {
-		return nil, errors.New("channelId and messageId are required")
+		return nil, invalidRequest("channelId and messageId are required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
@@ -512,7 +512,7 @@ func (s *sidecar) sendTyping(accountID, channelID, guildID string) (map[string]a
 		return nil, err
 	}
 	if channelID == "" {
-		return nil, errors.New("channelId is required")
+		return nil, invalidRequest("channelId is required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
 	options := []discordgo.RequestOption{sendReferer(acct.session, channelID, guildID), discordgo.WithContext(intent)}
@@ -528,7 +528,7 @@ func (s *sidecar) ackChannel(accountID, channelID, messageID string) (map[string
 		return nil, err
 	}
 	if channelID == "" || messageID == "" {
-		return nil, errors.New("channelId and messageId are required")
+		return nil, invalidRequest("channelId and messageId are required")
 	}
 	gen := s.accountGeneration(acct)
 	intent := withExplicitWriteIntent(s.ctx)
@@ -732,7 +732,7 @@ func (s *sidecar) openDM(accountID, userID string) (wireConversation, error) {
 	}
 	session := acct.session
 	if !isSnowflake(userID) {
-		return wireConversation{}, errors.New("a valid Discord userId is required")
+		return wireConversation{}, invalidRequest("a valid Discord userId is required")
 	}
 	intent := withExplicitWriteIntent(s.ctx)
 	channel, err := session.UserChannelCreate(userID, discordgo.WithContext(intent))
@@ -761,7 +761,7 @@ func (s *sidecar) createThread(accountID, channelID, guildID, messageID, name st
 	session := acct.session
 	name = strings.TrimSpace(name)
 	if channelID == "" || name == "" {
-		return wireConversation{}, errors.New("channelId and thread name are required")
+		return wireConversation{}, invalidRequest("channelId and thread name are required")
 	}
 	if runes := []rune(name); len(runes) > 100 {
 		name = string(runes[:100])

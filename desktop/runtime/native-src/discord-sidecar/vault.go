@@ -153,7 +153,7 @@ func (v *sessionVault) LoadAll() (map[string]string, string, error) {
 func (v *sessionVault) Save(accountID, token string) error {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" || token == "" {
-		return errors.New("accountId and credential are required")
+		return invalidRequest("accountId and credential are required")
 	}
 	if v.vaultPath != "" {
 		payload, err := v.readEncryptedFile()
@@ -191,7 +191,7 @@ func (v *sessionVault) Save(accountID, token string) error {
 func (v *sessionVault) SaveMigratedLegacy(accountID, legacyToken string) error {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" || legacyToken == "" {
-		return errors.New("accountId and credential are required")
+		return invalidRequest("accountId and credential are required")
 	}
 	if v.vaultPath != "" {
 		payload, err := v.readEncryptedFile()
@@ -221,7 +221,7 @@ func (v *sessionVault) SaveMigratedLegacy(accountID, legacyToken string) error {
 func (v *sessionVault) RecordLegacyOwner(accountID, legacyToken string) error {
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" || legacyToken == "" {
-		return errors.New("accountId and credential are required")
+		return invalidRequest("accountId and credential are required")
 	}
 	if v.vaultPath != "" {
 		payload, err := v.readEncryptedFile()

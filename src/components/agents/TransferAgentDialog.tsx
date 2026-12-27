@@ -83,6 +83,7 @@ export const TransferAgentDialog: Component<{
         setSearching(false)
         return
       }
+      setResults([])
       setSearching(true)
       let cancelled = false
       const timer = setTimeout(async () => {
@@ -196,8 +197,10 @@ export const TransferAgentDialog: Component<{
                       setRecipient(null)
                     }}
                     onKeyDown={(e) => {
+                      if (e.isComposing || e.keyCode === 229) return
                       if (e.key === "Enter") {
                         e.preventDefault()
+                        if (searching()) return
                         const first = results()[0]
                         if (first && !recipient()) pickHandle(first)
                         else send()

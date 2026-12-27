@@ -190,6 +190,36 @@ describe("persistOptions", () => {
     }
   })
 
+  // DITTO-4252: the snapshot is kept for as long as the app is used daily, so
+  // a page of "Last 30 days" could come back well after those 30 days.
+  it("does not persist receipts, which are read for a range ending today", async () => {
+    const { persistOptions } = await freshImport()
+    const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
+    const { receiptsPageKey } = await import("@/hooks/useReceiptsPage")
+    const client = new QueryClient()
+    try {
+      client.setQueryData(
+        receiptsPageKey(
+          {
+            leg: "",
+            app: "",
+            days: 30,
+            page: 0,
+            pageSize: 25,
+            anchor: { offset: 0 },
+          },
+          "uid"
+        ),
+        { receipts: [{ id: 1 }] }
+      )
+      expect(
+        dehydrate(client, persistOptions.dehydrateOptions).queries
+      ).toEqual([])
+    } finally {
+      client.clear()
+    }
+  })
+
   // The persister re-serializes the whole cache after every cache event, so a
   // multi-megabyte recipe run or tool catalog made every polling tick a long
   // main-thread task. Those roots stay in memory but never reach IndexedDB.

@@ -3,6 +3,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { describe, expect, it, vi } from "vitest"
 import AwayActions, { digestSchema } from "./AwayActions"
 
+const fetchDittoAPI = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI }))
 const openWorkflowTarget = vi.hoisted(() => vi.fn())
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget,
@@ -21,21 +23,23 @@ vi.mock("@/components/chat-message/feedCards", () => ({
   ToolApprovalCard: () => null,
 }))
 
-function mount(snapshot: {
-  awaySince: string
-  actions: { kind: "reply"; id: string; provider?: string }[]
-  workflows?: {
-    recipeId: string
-    runId: string
-    name: string
-    headline: string
-    runs: number
-    failures?: number
-    failing?: boolean
-  }[]
-  dismissed: boolean
-}) {
-  const client = new QueryClient()
+function mount(
+  snapshot: {
+    awaySince: string
+    actions: { kind: "reply"; id: string; provider?: string }[]
+    workflows?: {
+      recipeId: string
+      runId: string
+      name: string
+      headline: string
+      runs: number
+      failures?: number
+      failing?: boolean
+    }[]
+    dismissed: boolean
+  },
+  client = new QueryClient()
+) {
   return render(() => (
     <QueryClientProvider client={client}>
       <AwayActions
@@ -118,5 +122,54 @@ describe("AwayActions", () => {
     })
     expect(parsed.actions).toHaveLength(1)
     expect(parsed.workflows).toBeUndefined()
+  })
+
+  it("saves a choice on the cached turn without refreshing the chat", async () => {
+    fetchDittoAPI.mockResolvedValue({ ok: { state: "saved" } })
+    const key = ["conversations", "u1", "", "main"]
+    const awayDigest = {
+      awaySince: "2026-12-22T12:00:00Z",
+      actions: [
+        { kind: "reply" as const, id: "t1", provider: "Telegram" },
+        { kind: "reply" as const, id: "t2", provider: "Telegram" },
+      ],
+      dismissed: false,
+    }
+    const client = new QueryClient()
+    client.setQueryData(key, {
+      pages: [
+        {
+          items: [
+            {
+              id: "p1",
+              metadata: { other: 1, awayDigest: { ...awayDigest, later: 2 } },
+            },
+          ],
+        },
+      ],
+      pageParams: [""],
+    })
+    const digest = () =>
+      client.getQueryData<{ pages: { items: { metadata: unknown }[] }[] }>(key)
+        ?.pages[0].items[0].metadata
+
+    const { unmount } = mount(awayDigest, client)
+    screen.getByRole("button", { name: "Skip" }).click()
+    // Fields this build does not know about stay.
+    await vi.waitFor(() =>
+      expect(digest()).toEqual({
+        other: 1,
+        awayDigest: {
+          ...awayDigest,
+          later: 2,
+          actions: [
+            { ...awayDigest.actions[0], state: "skipped" },
+            awayDigest.actions[1],
+          ],
+        },
+      })
+    )
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+    unmount()
   })
 })

@@ -7,10 +7,10 @@ import { BrandIcon, type IconName } from "@/components/shell/Brand"
 import {
   FileDirectoryRow,
   fileKind,
-  formatFileSize,
   formatFileUpdatedAt,
   formatFileUsedAt,
 } from "@/components/files/FileDirectoryControls"
+import { formatFileSize } from "@/components/files/fileSize"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { fileFolder, fileIdentity } from "@/lib/filePreferences"
 import type { FileCategory } from "@/components/files/filesState"

@@ -39,7 +39,6 @@ import {
 } from "@/api/aiDataConsent"
 import { normalizeUserHandle, type ProfileLink, User } from "@/api/getUser"
 import {
-  HANDLE_MAX_LENGTH,
   handleFromInput,
   setDittoHandle,
   validateDittoHandle,
@@ -649,7 +648,6 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                 setHandleError("")
               }}
               class="h-10 pl-7 font-mono"
-              maxlength={HANDLE_MAX_LENGTH}
               aria-invalid={handleMessage() ? "true" : undefined}
               aria-describedby={handleMessage() ? handleErrorId : undefined}
               autocapitalize="none"
@@ -704,7 +702,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <Textarea
             id="profile-description"
             value={profileForm.profileDescription}
-            maxlength={MAX_PROFILE_DESCRIPTION_LENGTH + 20}
+            // maxlength counts UTF-16 units. Each code point can occupy two.
+            maxlength={(MAX_PROFILE_DESCRIPTION_LENGTH + 20) * 2}
             rows={3}
             aria-invalid={descriptionTooLong() ? "true" : undefined}
             aria-describedby={descriptionCountId}

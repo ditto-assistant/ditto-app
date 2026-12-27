@@ -714,12 +714,12 @@ function FriendSearch(props: {
       </label>
 
       <Switch>
-        <Match when={term().length < 2}>
+        <Match when={input().trim().length < 2}>
           <div class="directory-state">
             {t(msg("Enter at least two characters to find someone on Ditto."))}
           </div>
         </Match>
-        <Match when={search.isPending}>
+        <Match when={input().trim() !== term() || search.isPending}>
           <div class="directory-state" role="status">
             Searching profiles…
           </div>
