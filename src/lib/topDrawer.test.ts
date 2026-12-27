@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { waitFor } from "@solidjs/testing-library"
 import { getTopDrawerPortalRoot, observeTopDrawerGeometry } from "./topDrawer"
 
 describe("observeTopDrawerGeometry", () => {
@@ -114,7 +115,7 @@ describe("observeTopDrawerGeometry", () => {
     }
   })
 
-  it("clamps --drawer-available-height above a bottom-docked composer", () => {
+  it("clamps --drawer-available-height above a bottom-docked composer", async () => {
     vi.stubGlobal(
       "ResizeObserver",
       class {
@@ -161,6 +162,16 @@ describe("observeTopDrawerGeometry", () => {
       expect(root.style.getPropertyValue("--drawer-available-height")).toBe(
         "289px"
       )
+      // A form that blocks the page may cover the composer: 420 - 16 - 59.
+      expect(root.style.getPropertyValue("--drawer-form-height")).toBe("345px")
+      expect(root.dataset.short).toBe("true")
+
+      Object.defineProperty(window, "innerHeight", {
+        configurable: true,
+        value: 800,
+      })
+      window.dispatchEvent(new Event("resize"))
+      await waitFor(() => expect(root.dataset.short).toBe("false"))
     } finally {
       stop()
       Object.defineProperty(window, "innerHeight", {
