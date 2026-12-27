@@ -32,6 +32,25 @@ function syntheticChatAgentForParticipant(p: GroupChatParticipant): ChatAgent {
   }
 }
 
+/**
+ * One toast for the invites of a submission that failed, not one per person.
+ * The reason is shown when every failure gave the same one, as it always was
+ * for a single failed invite.
+ */
+function inviteFailureMessage(
+  failed: { identifier: string; err: unknown }[]
+): string {
+  const reasons = new Set(
+    failed.map((failure) =>
+      failure.err instanceof Error ? failure.err.message : ""
+    )
+  )
+  const [reason] = reasons
+  const names = failed.map((failure) => failure.identifier).join(", ")
+  if (reasons.size === 1 && reason) return `${names}: ${reason}`
+  return `Could not add ${names}`
+}
+
 export default function GroupChatParticipantsPanel(props: {
   groupChat: GroupChatSummary
 }) {
@@ -81,7 +100,7 @@ export default function GroupChatParticipantsPanel(props: {
     setInvitingHumans(true)
     try {
       let addedCount = 0
-      const failed: string[] = []
+      const failed: { identifier: string; err: unknown }[] = []
       const results = await Promise.all(
         identifiers.map(async (identifier) => {
           try {
@@ -99,14 +118,10 @@ export default function GroupChatParticipantsPanel(props: {
         if (result.ok) {
           addedCount++
         } else {
-          failed.push(result.identifier)
-          toast.error(
-            result.err instanceof Error
-              ? `${result.identifier}: ${result.err.message}`
-              : `Could not add ${result.identifier}`
-          )
+          failed.push({ identifier: result.identifier, err: result.err })
         }
       }
+      if (failed.length > 0) toast.error(inviteFailureMessage(failed))
       if (addedCount > 0) {
         toast.success(
           addedCount === 1
@@ -114,7 +129,7 @@ export default function GroupChatParticipantsPanel(props: {
             : `${addedCount} participants added`
         )
       }
-      setHumanInput(failed.join(", "))
+      setHumanInput(failed.map((failure) => failure.identifier).join(", "))
     } finally {
       setInvitingHumans(false)
     }
