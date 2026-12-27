@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your inbox filter in place",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use keyboard shortcuts without changing filters",
+          "description": "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly."
+        }
+      ]
+    }
+  ]
+}

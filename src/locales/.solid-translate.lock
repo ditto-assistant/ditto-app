@@ -88481,6 +88481,54 @@
     "Keep pinned agents in place": {
       "hash": "009746c7723c7ea3",
       "source": "Keep pinned agents in place"
+    },
+    "Browse labeled memories": {
+      "source": "Browse labeled memories",
+      "hash": "876540af13938910"
+    },
+    "Choose what local chats can share": {
+      "source": "Choose what local chats can share",
+      "hash": "276bc3a5916b6369"
+    },
+    "Ditto asks before sending file excerpts or coding chats to a cloud engine and explains what the engine will receive. Choose whether Ditto indexes Codex and Cursor chats, and remove those chats later. Models running on your computer can use file excerpts without permission to send them to a cloud engine.": {
+      "source": "Ditto asks before sending file excerpts or coding chats to a cloud engine and explains what the engine will receive. Choose whether Ditto indexes Codex and Cursor chats, and remove those chats later. Models running on your computer can use file excerpts without permission to send them to a cloud engine.",
+      "hash": "55df2440c6d102dd"
+    },
+    "Keep your inbox filter in place": {
+      "source": "Keep your inbox filter in place",
+      "hash": "281768ae5c312a2f"
+    },
+    "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly.": {
+      "source": "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly.",
+      "hash": "8bc631cfcb868c2c"
+    },
+    "Manage permissions for local chat content": {
+      "source": "Manage permissions for local chat content",
+      "hash": "8edd3a8c8bf202db"
+    },
+    "Open a space’s Decisions page to review its decisions and other labeled memories, ordered by importance. Filter by kind, repository, author, or importance, and edit memory labels.": {
+      "source": "Open a space’s Decisions page to review its decisions and other labeled memories, ordered by importance. Filter by kind, repository, author, or importance, and edit memory labels.",
+      "hash": "04ccc75b4df5c493"
+    },
+    "Review decisions in a space": {
+      "source": "Review decisions in a space",
+      "hash": "1348637ff1443004"
+    },
+    "Use keyboard shortcuts without changing filters": {
+      "source": "Use keyboard shortcuts without changing filters",
+      "hash": "c73a6ba415b7e073"
+    },
+    "Clearer links and image previews": {
+      "hash": "011f06a4f86ea553",
+      "source": "Clearer links and image previews"
+    },
+    "Links in messages and preview cards now use a consistent built-in icon. Images load automatically only from trusted hosts, and you can still choose to load an image from another site.": {
+      "hash": "2d5aa5c797337e40",
+      "source": "Links in messages and preview cards now use a consistent built-in icon. Images load automatically only from trusted hosts, and you can still choose to load an image from another site."
+    },
+    "See trusted images and load others on demand": {
+      "hash": "3ddead65c6f6214d",
+      "source": "See trusted images and load others on demand"
     }
   }
 }
