@@ -3361,7 +3361,12 @@ export const WorkflowEditor: Component<{
               <SecondaryAction onClick={() => void saveDraftBeforeLeave()}>
                 <T>Retry saving draft</T>
               </SecondaryAction>
-              <TextAction onClick={leaveWithoutSaving}>
+              {/* A save already on its way can't be called back, and would keep
+                  the draft after "without saving". */}
+              <TextAction
+                disabled={draft.saving()}
+                onClick={leaveWithoutSaving}
+              >
                 <T>Leave without saving</T>
               </TextAction>
             </ActionRow>

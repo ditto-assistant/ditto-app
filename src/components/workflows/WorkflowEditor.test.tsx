@@ -290,6 +290,32 @@ describe("workflow draft exits", () => {
     openWindow.mockRestore()
   })
 
+  it("doesn't offer to leave without saving while a save is on its way", async () => {
+    state.create.mockResolvedValueOnce(
+      workflowLimit("saved_workflow_limit_reached")
+    )
+    renderEditor()
+    editGoal("Waiting for room")
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
+    const leave = await screen.findByRole("button", {
+      name: "Leave without saving",
+    })
+    await waitFor(() => expect(leave).toBeEnabled())
+
+    let refuse = (_: ReturnType<typeof workflowLimit>) => {}
+    state.create.mockReturnValueOnce(
+      new Promise((resolve) => {
+        refuse = resolve
+      })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
+    flush()
+    await waitFor(() => expect(leave).toBeDisabled())
+    refuse(workflowLimit("saved_workflow_limit_reached"))
+    await waitFor(() => expect(leave).toBeEnabled())
+  })
+
   it("saves the kept draft once the plan has room again", async () => {
     state.create.mockResolvedValueOnce(
       workflowLimit("saved_workflow_limit_reached")
