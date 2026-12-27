@@ -82,6 +82,7 @@ import { msg, useT } from "@/i18n"
 import { AccountSessionEndedError } from "@/lib/accountSessionEnded"
 import { markDeviceSignedIn } from "@/lib/desktopInstantStart"
 import { onCredentialRevoked } from "@/lib/sessionRevocation"
+import { onRestoredProfileChanged } from "@/lib/instantAuthRestore"
 import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { userQueryKey } from "./useUser"
@@ -870,6 +871,12 @@ export const AuthProvider = (props: AuthProviderProps) => {
     }
     setUser(current, { force: true })
   }
+
+  onCleanup(
+    onRestoredProfileChanged((changed) => {
+      if (changed === getActiveAuth()) refreshUser()
+    })
+  )
 
   const value: AuthContextType = {
     user,
