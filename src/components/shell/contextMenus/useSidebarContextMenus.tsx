@@ -5,6 +5,8 @@ import {
   ArrowRightLeft,
   BellOff,
   EyeOff,
+  GitMerge,
+  Send,
   Volume2,
 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
@@ -20,8 +22,13 @@ import {
 import { mutedThreadsQueryKey } from "@/hooks/useThreadMutes"
 import { type Session, SessionSchema } from "@/api/sessions"
 import {
+  openMergeAgentModal,
+  openTransferAgentModal,
+} from "@/components/agents/agentActionModalState"
+import {
   canMoveChatAgent,
   canWriteAgentSourceSpace,
+  normalizeKg,
 } from "@/components/agents/agentMoveMerge"
 import { openCustomizeAgentModal } from "@/components/agents/customizeAgentModalState"
 import { openMoveAgentModal } from "@/components/agents/moveAgentModalState"
@@ -693,6 +700,38 @@ export function useSidebarContextMenus() {
       })
     }
 
+    // Merge and Transfer follow Move's rules: never the Main Agent, a template
+    // or a read-only Space. Merge targets and the dialog's search come from
+    // the active Space, so Merge is offered only for agents that live in it.
+    const agentKgID = agent.kgId ?? deps.activeKgID() ?? ""
+    const inActiveSpace =
+      normalizeKg(agentKgID) === normalizeKg(deps.activeKgID())
+    const lifecycleEntries: ContextMenuEntry[] = canMoveSpace
+      ? [
+          ...(inActiveSpace
+            ? [
+                {
+                  kind: "item" as const,
+                  id: "merge-agent",
+                  label: t(msg("Merge into another agent…")),
+                  icon: () => <GitMerge class="h-4 w-4" />,
+                  onSelect: () =>
+                    openMergeAgentModal(agent, agentKgID, {
+                      onMerged: options?.onMoved ?? options?.onNavigate,
+                    }),
+                },
+              ]
+            : []),
+          {
+            kind: "item" as const,
+            id: "transfer-agent",
+            label: t(msg("Transfer to another account…")),
+            icon: () => <Send class="h-4 w-4" />,
+            onSelect: () => openTransferAgentModal(agent, agentKgID),
+          },
+        ]
+      : []
+
     const sectionItems: ContextMenuSubmenuChildEntry[] = [
       ...(options?.onMoveSection
         ? (options.sections ?? [])
@@ -881,6 +920,7 @@ export function useSidebarContextMenus() {
         onSelect: () => editAgent(agent, name),
       },
       ...moveEntries,
+      ...lifecycleEntries,
       ...(!isMain && deps.threadMuteEnabled()
         ? [
             {

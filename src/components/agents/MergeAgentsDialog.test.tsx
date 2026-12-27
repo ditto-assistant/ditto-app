@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   searchQuery: vi.fn(),
   merge: vi.fn().mockResolvedValue(undefined),
   onOpenChange: vi.fn(),
+  onMerged: vi.fn(),
 }))
 
 vi.mock("lucide-solid", () => {
@@ -130,6 +131,7 @@ function renderDialog(currentKgID = "") {
       currentKgID={currentKgID}
       open
       onOpenChange={mocks.onOpenChange}
+      onMerged={mocks.onMerged}
     />
   ))
 }
@@ -140,6 +142,7 @@ describe("MergeAgentsDialog", () => {
     mocks.searchQuery.mockClear()
     mocks.merge.mockReset().mockResolvedValue(undefined)
     mocks.onOpenChange.mockReset()
+    mocks.onMerged.mockReset()
   })
 
   it("explains when this Space has no other agent to merge into", async () => {
@@ -227,5 +230,24 @@ describe("MergeAgentsDialog", () => {
     })
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(mocks.onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("reports a finished merge before closing, and not a failed one", async () => {
+    const order: string[] = []
+    mocks.onMerged.mockImplementation(() => order.push("merged"))
+    mocks.onOpenChange.mockImplementation((open: boolean) =>
+      order.push(`open:${open}`)
+    )
+    renderDialog("")
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    await vi.waitFor(() => expect(order).toEqual(["merged", "open:false"]))
+
+    order.length = 0
+    mocks.merge.mockRejectedValueOnce(new Error("merge failed"))
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(mocks.merge).toHaveBeenCalledTimes(2)
+    expect(order).toEqual([])
   })
 })
