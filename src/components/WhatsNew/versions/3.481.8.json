@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in chat history",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when loading older chats",
+          "description": "When you load older chats in the sidebar, keyboard focus now stays with the chat list so you can continue navigating without losing your place."
+        }
+      ]
+    }
+  ]
+}
