@@ -11,12 +11,14 @@ type Stage3D =
   | "off"
   /** On its way. Nothing is shown yet, so two Pixels never swap in view. */
   | "loading"
-  /** Taking too long: show the flat fallback until it arrives. */
+  /** Taking too long, or taken away: show the flat fallback until it's back. */
   | "late"
   | "ready"
 
 /** How long an empty space is acceptable before the flat Pixel steps in. */
 const PATIENCE_MS = 2500
+/** How long to wait for a lost graphics card before the flat Pixel steps in. */
+const LOST_MS = 600
 
 const supported =
   typeof window !== "undefined" &&
@@ -45,6 +47,15 @@ function hasGraphicsCard(): boolean {
   return !SOFTWARE.test(names.join(" "))
 }
 
+let lost: ReturnType<typeof setTimeout> | undefined
+/** Without this, every Pixel stays blank until the app is opened again. */
+function onGraphics(usable: boolean) {
+  clearTimeout(lost)
+  if (!studio) return
+  if (usable) setState("ready")
+  else lost = setTimeout(() => setState("late"), LOST_MS)
+}
+
 /** Call when a Pixel appears. Safe to call any number of times. */
 export function wantPixel3D() {
   if (asked || !supported) return
@@ -54,7 +65,7 @@ export function wantPixel3D() {
     try {
       if (!hasGraphicsCard()) return setState("off")
       const mod = await import("./studio")
-      if (await mod.openStudio()) {
+      if (await mod.openStudio(onGraphics)) {
         studio = mod
         setState("ready")
       } else setState("off")
