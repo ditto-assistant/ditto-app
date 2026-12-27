@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit agents more quickly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start editing an agent name right away",
+          "description": "When you open Edit agent, focus now starts in the name field so you can begin typing immediately."
+        }
+      ]
+    }
+  ]
+}
