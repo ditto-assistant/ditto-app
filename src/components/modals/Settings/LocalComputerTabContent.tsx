@@ -172,6 +172,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   const [engines, setEngines] = createSignal<DesktopEngine[]>([])
   const [memory, setMemory] = createSignal<DesktopMemoryStatus>()
   const [pi, setPi] = createSignal<DesktopPiStatus>()
+  const [piChecked, setPiChecked] = createSignal(false)
   const [identity, setIdentity] = createSignal<DesktopIdentityStatus>()
   const [remote, setRemote] = createSignal<DesktopRemoteStatus>()
   const [omnisynth, setOmnisynth] = createSignal<DesktopOmniSynthStatus>()
@@ -433,6 +434,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     if (piRes.status === "fulfilled" && piRes.value?.ok) {
       setPi(piRes.value.value)
     }
+    setPiChecked(true)
     if (engRes.status === "fulfilled" && engRes.value?.ok) {
       setEngines(engRes.value.value.engines)
     }
@@ -479,6 +481,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   createEffect(uid, (account) => {
     setMemory(undefined)
     setPi(undefined)
+    setPiChecked(false)
     setEngines([])
     setOmnisynth(undefined)
     setObsidian(undefined)
@@ -1002,11 +1005,12 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
                   <DesktopSessionStart />
                 </Loading>
               </Show>
-              {/* A build without the local runner has nothing to set up. */}
+              {/* A build without the local runner has nothing to set up. A
+                  failed check doesn't say that, so the row stays. */}
               <Show
                 when={
                   desktop()?.capabilities &&
-                  pi() !== undefined &&
+                  piChecked() &&
                   pi()?.available !== false
                 }
               >

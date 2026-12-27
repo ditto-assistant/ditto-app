@@ -300,6 +300,23 @@ describe("DesktopComputerPermissions", () => {
     unmount()
   })
 
+  it("says on the row when a later check fails", async () => {
+    setTestFlags({ local_computers: true })
+    const { raw } = bridge(
+      permStatus({ accessibility: true, screenRecording: true })
+    )
+    mount()
+    await screen.findByText("Accessibility and Screen Recording allowed")
+    raw.check.mockRejectedValue(new Error("helper gone"))
+    window.dispatchEvent(new Event("focus"))
+    expect(
+      await screen.findByText("Couldn't check macOS permissions. Try again.")
+    ).toBeInTheDocument()
+    expect(
+      screen.queryByText("Accessibility and Screen Recording allowed")
+    ).toBeNull()
+  })
+
   it.each([
     [{}, "Accessibility and Screen Recording allowed"],
     [{ screenRecording: false }, "Screen Recording is not allowed yet"],

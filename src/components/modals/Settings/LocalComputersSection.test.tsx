@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   features: new Map<string, boolean>(),
   hosts: [] as Host[],
   enrollments: [] as HostEnrollment[],
+  enrollmentsFail: false,
   approveEnrollment: vi.fn(),
   denyEnrollment: vi.fn(),
   approveCode: vi.fn(),
@@ -49,10 +50,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
     get data() {
       if (opts.url === "/api/v5/hosts") return { hosts: mocks.hosts }
       if (opts.url === "/api/v5/hosts/enrollments")
-        return { enrollments: mocks.enrollments }
+        return mocks.enrollmentsFail
+          ? undefined
+          : { enrollments: mocks.enrollments }
       return undefined
     },
-    isError: false,
+    get isError() {
+      return opts.url === "/api/v5/hosts/enrollments" && mocks.enrollmentsFail
+    },
     isPending: false,
     isSuccess: true,
     status: "success",
@@ -73,7 +78,8 @@ vi.mock("@/api/sessionControl", async (importOriginal) => {
   }
 })
 
-const { LocalComputersSection } = await import("./LocalComputersSection")
+const { LocalComputersRow, LocalComputersSection } =
+  await import("./LocalComputersSection")
 
 function renderSection() {
   const client = new QueryClient()
@@ -103,6 +109,7 @@ describe("LocalComputersSection", () => {
     mocks.features.clear()
     mocks.hosts = []
     mocks.enrollments = []
+    mocks.enrollmentsFail = false
     mocks.approveEnrollment.mockReset().mockResolvedValue({})
     mocks.denyEnrollment.mockReset().mockResolvedValue({})
     mocks.approveCode.mockReset().mockResolvedValue({})
@@ -252,6 +259,21 @@ describe("LocalComputersSection", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("Computer name")).toHaveFocus()
     )
+  })
+
+  it("says on the row when pending approvals can't load", async () => {
+    mocks.features.set("local_computers", true)
+    mocks.enrollmentsFail = true
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <LocalComputersRow />
+      </QueryClientProvider>
+    ))
+    expect(
+      await screen.findByText(
+        "None enrolled yet · Couldn't load pending approvals. Try again later."
+      )
+    ).toBeInTheDocument()
   })
 
   it("folds inactive computers under the ones in use", async () => {

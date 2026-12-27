@@ -512,7 +512,7 @@ export default function DesktopComputerPermissions(
           <>
             <SettingsActionRow
               title={t(msg("macOS permissions"))}
-              description={summary()}
+              description={actionProblem() || summary()}
               ariaLabel={t(msg("macOS permissions"))}
               ariaHaspopup="dialog"
               openTestId="desktop-computer-permissions-open"

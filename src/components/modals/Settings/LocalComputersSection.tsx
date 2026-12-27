@@ -210,6 +210,8 @@ function LocalComputersRowContent() {
     } else if (hostsQuery.isError) {
       parts.push(t(msg("Couldn't load your computers")))
     }
+    if (enrollmentsQuery.isError)
+      parts.push(t(msg("Couldn't load pending approvals. Try again later.")))
     return parts.join(" · ") || t(msg("Loading your computers…"))
   }
 

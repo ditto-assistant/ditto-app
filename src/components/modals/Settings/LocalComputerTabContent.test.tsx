@@ -259,6 +259,15 @@ describe("LocalComputerTabContent", () => {
     expect(screen.getByRole("button", { name: "Open Workspace" })).toBeEnabled()
   })
 
+  it("keeps workspace tasks when the runner check fails", async () => {
+    const { piStatus } = installDesktopMock()
+    piStatus.mockRejectedValue(new Error("no answer"))
+    render(() => <LocalComputerTabContent />)
+    expect(
+      await screen.findByTestId("local-computer-open-workspace")
+    ).toBeInTheDocument()
+  })
+
   it("lists areas as rows and keeps their controls off the page", async () => {
     installDesktopMock()
     mocks.features = {
