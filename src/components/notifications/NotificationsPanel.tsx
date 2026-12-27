@@ -1062,6 +1062,7 @@ export const NotificationList: Component<{
           {(entry) => {
             const revision = getNotificationScopeRevision()
             const detailId = createUniqueId()
+            const previewId = createUniqueId()
             const expanded = () =>
               !!entry().error && expandedErrorId() === entry().id
             return (
@@ -1123,7 +1124,7 @@ export const NotificationList: Component<{
                           entry().title)}
                     </strong>
                     <Show when={!expanded()}>
-                      <span>
+                      <span id={previewId}>
                         <NotificationPreview
                           text={
                             closedWorkflowRequest(entry())
@@ -1252,6 +1253,7 @@ export const NotificationList: Component<{
                     class="notification-dismiss"
                     disabled={isNotificationPending(entry().id)}
                     aria-label={`Dismiss: ${entry().title}`}
+                    aria-describedby={expanded() ? undefined : previewId}
                     onClick={(event) => {
                       if (revision !== getNotificationScopeRevision()) return
                       restoreAfterDismiss(event.currentTarget, revision)

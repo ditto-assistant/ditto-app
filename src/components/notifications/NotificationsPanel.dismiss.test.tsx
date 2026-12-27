@@ -63,6 +63,30 @@ describe("V2 notification dismiss action", () => {
     expect(dismiss.closest("li")).toHaveClass("is-dismissible")
   })
 
+  it("distinguishes same-title dismiss buttons by their visible previews", () => {
+    const previews = ["Weather in Tokyo", "Research notes"]
+    for (const [index, body] of previews.entries()) {
+      upsertNotification({
+        id: `srv:reply-${index}`,
+        serverId: `reply-${index}`,
+        kind: "system",
+        title: "Ditto replied",
+        body,
+        timestamp: Date.now() - index * 1000,
+      })
+    }
+    render(() => <NotificationList onDismiss={vi.fn()} />)
+
+    for (const description of previews) {
+      expect(
+        screen.getByRole("button", {
+          name: "Dismiss: Ditto replied",
+          description,
+        })
+      ).toBeInTheDocument()
+    }
+  })
+
   const renderHistory = (active = () => true) => {
     for (const [index, title] of ["First", "Second", "Third"].entries()) {
       upsertNotification({
