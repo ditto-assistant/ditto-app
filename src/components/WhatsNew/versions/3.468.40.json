@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when opening app history",
+          "description": "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place."
+        }
+      ]
+    }
+  ]
+}

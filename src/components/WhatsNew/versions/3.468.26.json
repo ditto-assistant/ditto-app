@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while editing apps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when entering or leaving Edit apps",
+          "description": "Keyboard focus now stays in the app list when you enter or leave Edit apps, making it easier to continue navigating."
+        }
+      ]
+    }
+  ]
+}

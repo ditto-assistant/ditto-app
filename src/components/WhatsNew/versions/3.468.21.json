@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while pinning agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after pinning or unpinning",
+          "description": "When you pin or unpin an agent from its menu, keyboard focus stays with the agent so you can keep navigating the sidebar."
+        }
+      ]
+    }
+  ]
+}
