@@ -11,6 +11,7 @@ import {
   setAwayDigestPending,
   settleAwayDigest,
 } from "@/lib/awayDigest"
+import { hasCachedTurn } from "@/lib/cachedChatTurn"
 
 /**
  * Tells the backend when the person is looking at the app, so Ditto can speak
@@ -23,8 +24,8 @@ import {
  *   is hidden, so the away period starts when they actually left.
  *
  * The backend decides whether an open is a return and whether anything
- * happened; this only reports. A new message invalidates the Main chat feed so
- * the same turn appears there.
+ * happened; this only reports. A message the cached chats don't have yet
+ * invalidates them, so the same turn appears there.
  */
 export default function AwayDigestController() {
   const auth = useAuth()
@@ -72,7 +73,12 @@ export default function AwayDigestController() {
         uid,
         res.message ?? (res.state === "recent" ? undefined : null)
       )
-      if (res.state === "new" || res.message) {
+      // For a while after it speaks, every return to the app replays the same
+      // message. Once the chat has that turn there is nothing to download.
+      if (
+        res.state === "new" ||
+        (res.message && !hasCachedTurn(client, uid, res.message.pairId))
+      ) {
         void client.invalidateQueries({ queryKey: ["conversations", uid] })
       }
       return
