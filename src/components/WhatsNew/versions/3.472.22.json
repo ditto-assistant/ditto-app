@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose agent destinations while composing text",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep IME arrow keys in the text field",
+          "description": "When you use an input method editor in the move-agent dialog, its arrow keys no longer change the selected destination while you compose text."
+        }
+      ]
+    }
+  ]
+}
