@@ -39,7 +39,10 @@ const PAGES = {
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
+// The test that starts this process removes the folder: Windows keeps its files
+// locked until Electron has exited.
+const userData =
+  process.env.DITTO_TEST_USER_DATA || fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
 app.setPath("userData", userData);
 app.on("window-all-closed", () => {});
 
@@ -165,14 +168,23 @@ const cases = {
     const [tab] = runtime.targets.values();
     return { value: await tab.webContents.executeJavaScript("document.querySelector('input').value") };
   },
+  async emptyPage({ call, open }) {
+    await open("/");
+    await call({ action: "tabs", tab_action: "new", url: "about:blank" });
+    const started = Date.now();
+    const click = await call({ action: "click", x: 20, y: 20 });
+    return { ok: click.ok, waited: Date.now() - started > 5_000 };
+  },
   async neverDone({ call, open }) {
     await open("/");
     const tab = await call({ action: "tabs", tab_action: "new", url: `${base}/never-done` });
     const page = await call({ action: "snapshot" });
     return { ok: tab.ok, text: page.text };
   },
-  async failedTab({ call, open }) {
+  async failedTab({ call, open, runtime }) {
     await open("/");
+    // Windows retries a refused connection for about two seconds.
+    runtime.initialLoadTimeoutMs = 10_000;
     const tab = await call({
       action: "tabs",
       tab_action: "new",
@@ -255,6 +267,8 @@ app.whenReady().then(async () => {
   closedPort = await listen(closed);
   await new Promise((resolve) => closed.close(resolve));
   for (const name of Object.keys(cases)) await runCase(name);
-  fs.rmSync(userData, { recursive: true, force: true });
   app.exit(0);
+}).catch((err) => {
+  console.error(err);
+  app.exit(1);
 });

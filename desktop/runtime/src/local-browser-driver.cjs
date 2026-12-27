@@ -2218,14 +2218,15 @@ class LocalBrowserDriver {
 
   /**
    * Chromium throws away clicks on a page that has loaded but not yet been
-   * drawn. The first page after a cold start can take several seconds.
+   * drawn. The first page after a cold start can take several seconds. An empty
+   * page is never drawn, so it isn't waited for.
    */
   async _waitForFirstPaint(sessionId) {
     const giveUpAt = Date.now() + FIRST_PAINT_WAIT_MS;
     while (Date.now() < giveUpAt) {
       const waiting = await this._evalInTarget(
         sessionId,
-        `!document.hidden && performance.getEntriesByType("paint").length === 0`,
+        `!document.hidden && Boolean(document.body?.childNodes.length) && performance.getEntriesByType("paint").length === 0`,
       ).catch(() => false);
       if (waiting !== true) return;
       await new Promise((resolve) => setTimeout(resolve, 50));

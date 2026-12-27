@@ -11,6 +11,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const { spawnSync } = require("node:child_process");
 const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 
 const FIXTURE = path.join(__dirname, "fixtures/real-electron-browser.cjs");
@@ -28,7 +29,7 @@ function findElectron() {
 
 const electron = findElectron();
 const hasDisplay = process.platform !== "linux" || Boolean(process.env.DISPLAY);
-const skip = !electron
+const missing = !electron
   ? "Electron is not installed (bun run desktop:install-electron)"
   : !hasDisplay && "Needs a display (xvfb-run -a)";
 
@@ -65,6 +66,7 @@ const EXPECTED = {
   },
   names: { asked: "Save", pinIsSecure: true, title: "Right" },
   selectAll: { value: "new" },
+  emptyPage: { ok: true, waited: false },
   neverDone: { ok: true, text: "Readable" },
   failedTab: { ok: false, error: "Navigation failed: ERR_CONNECTION_REFUSED", tabs: 1 },
   download: { ok: true, download: true, title: "Home" },
@@ -76,11 +78,16 @@ const EXPECTED = {
   busyPage: { ok: false, title: "Home" },
 };
 
-test("Ditto Browser handles pages that used to break it", { skip }, async (t) => {
+test("Ditto Browser handles pages that used to break it", { skip: !process.env.CI && missing }, async (t) => {
+  // A skip in CI would look like a pass.
+  assert.ok(!missing, String(missing));
   const args = process.platform === "linux" ? ["--no-sandbox", FIXTURE] : [FIXTURE];
-  const env = { ...process.env };
+  const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
+  t.after(() => fs.rmSync(userData, { recursive: true, force: true, maxRetries: 10 }));
+  const env = { ...process.env, DITTO_TEST_USER_DATA: userData };
   delete env.ELECTRON_RUN_AS_NODE;
-  const run = spawnSync(electron, args, { env, encoding: "utf8", timeout: 240_000 });
+  const run = spawnSync(electron, args, { env, encoding: "utf8", timeout: 100_000 });
+  const ending = `Electron ended with ${run.error?.message || `exit code ${run.status}`}:\n${(run.stderr || "").slice(-2_000)}`;
   const results = new Map(
     (run.stdout || "")
       .split("\n")
@@ -88,13 +95,14 @@ test("Ditto Browser handles pages that used to break it", { skip }, async (t) =>
       .map((line) => JSON.parse(line.slice(RESULT_PREFIX.length)))
       .map((entry) => [entry.name, entry]),
   );
-  assert.ok(results.size > 0, `Electron printed no results:\n${(run.stderr || "").slice(-2_000)}`);
+  assert.ok(results.size > 0, `No results. ${ending}`);
   for (const [name, expected] of Object.entries(EXPECTED)) {
     await t.test(name, () => {
       const entry = results.get(name);
-      assert.ok(entry, `${name} did not run`);
+      assert.ok(entry, `${name} did not run. ${ending}`);
       assert.equal(entry.error, undefined, entry.error);
       assert.deepEqual(entry.result, expected);
     });
   }
+  assert.equal(run.status, 0, ending);
 });

@@ -156,6 +156,7 @@
     "generate:desktop-icons": "node scripts/generate-desktop-icons.mjs",
     "generate:desktop-dmg-assets": "node scripts/generate-desktop-dmg-assets.mjs",
     "desktop:build:providers": "node scripts/build-desktop-provider-runtime.mjs",
+    "test:desktop-browser": "node --test 'desktop/runtime/tests/{browser,computer,electron-browser,local-browser,safari-browser,social-browser}!(*real-*).node-test.cjs'",
     "test:desktop-native": "node scripts/build-desktop-provider-runtime.mjs --fixtures && node --test desktop/runtime/tests/*.node-test.cjs",
     "test:desktop-policy": "vitest run --config vitest.desktop.config.ts",
     "test:oracles": "vitest run --config vitest.oracle.config.ts",

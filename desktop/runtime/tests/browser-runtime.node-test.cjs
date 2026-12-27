@@ -14,6 +14,11 @@ const {
   SYNC_DISCLOSURE,
 } = require("../src/browser-runtime.cjs");
 
+// The code under test uses unref'd timers. Without this, Node exits while a test
+// waits on one and cancels the rest of the file.
+const keepAlive = setInterval(() => {}, 1_000);
+test.after(() => clearInterval(keepAlive));
+
 test("macOS browser profile follows the explicit Desktop data directory override", () => {
   const homeDir = path.join(os.tmpdir(), "test-home");
   const userDataDir = path.join(os.tmpdir(), "desktop-qa");
