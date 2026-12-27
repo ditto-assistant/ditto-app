@@ -16,7 +16,7 @@ func (s *sidecar) readSendReceipt(channelID, key string) (map[string]any, error)
 
 func (s *sidecar) readSendReceiptForAccount(accountID, channelID, key string) (map[string]any, error) {
 	if channelID == "" || key == "" {
-		return nil, errors.New("channelId and idempotencyKey are required")
+		return nil, invalidRequest("channelId and idempotencyKey are required")
 	}
 	acct, err := s.resolveAccount(accountID)
 	if err != nil {
