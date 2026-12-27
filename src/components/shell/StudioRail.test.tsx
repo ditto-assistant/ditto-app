@@ -402,6 +402,14 @@ describe("StudioRail", () => {
     ).not.toHaveAttribute("aria-current")
   })
 
+  it("keeps student agent menus unavailable to both keyboard and pointer", () => {
+    renderRail(true)
+    const agent = screen.getByRole("button", { name: "Romanee" })
+    expect(agent).not.toHaveAttribute("aria-keyshortcuts")
+    expect(fireEvent.keyDown(agent, { key: "F10", shiftKey: true })).toBe(true)
+    expect(fireEvent.contextMenu(agent)).toBe(false)
+  })
+
   it("unfolds the pane onto a chat app's chats, which need its width", async () => {
     renderRail()
     await fireEvent.click(screen.getByRole("button", { name: /^Telegram/ }))

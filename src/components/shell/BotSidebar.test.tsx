@@ -2231,6 +2231,27 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("opens the collapsed agent menu with Shift+F10 and returns focus on Escape", async () => {
+    renderCollapsedSidebar()
+    const ops = screen.getByRole("button", { name: "Ops agent" })
+    ops.focus()
+    const shortcut = { key: "F10", shiftKey: true }
+    fireEvent.keyDown(ops, { ...shortcut, ctrlKey: true })
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(fireEvent.keyDown(ops, shortcut)).toBe(false)
+    flush()
+    const menu = screen.getByRole("menu", {
+      name: "Agent actions for Ops agent",
+    })
+    expect(ops).toHaveAttribute("aria-keyshortcuts", "Shift+F10")
+    fireEvent.keyDown(menu, { key: "Escape" })
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(ops).toHaveFocus()
+    expect(mocks.openThread).not.toHaveBeenCalled()
+  })
+
   it.each(["keyboard", "inert", "pointer"])(
     "follows All chats from the collapsed rail into its own expanded pane (%s)",
     async (scenario) => {
