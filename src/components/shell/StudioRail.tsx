@@ -59,7 +59,10 @@ import {
   messagingAppKey,
   sortChatApps,
 } from "./chatAppsPrefs"
-import { useSidebarContextMenus } from "./contextMenus/useSidebarContextMenus"
+import {
+  type SidebarContextMenuTrigger,
+  useSidebarContextMenus,
+} from "./contextMenus/useSidebarContextMenus"
 import Launcher from "./Launcher"
 import { useShellNavigation } from "./ShellNavigationContext"
 import {
@@ -529,11 +532,8 @@ function RailAgents(props: {
             current={isActive(main())}
             badge={status(main())}
             onClick={() => openBot(main())}
+            suppressMenu={isStudent()}
             onContextMenu={(event) => {
-              if (isStudent()) {
-                event.preventDefault()
-                return
-              }
               contextMenus.openAgentContextMenu(event, main(), {
                 onShowHistory: () => openAgentHistory(main()),
                 onNavigate: navigateToChats,
@@ -644,17 +644,17 @@ function RailAgents(props: {
             current={isActive(agent())}
             badge={status(agent())}
             onClick={() => openBot(agent())}
-            onContextMenu={(event) => {
-              if (isStudent()) {
-                event.preventDefault()
-                return
-              }
-              if (isOptimisticAgentId(agent().id)) return
-              contextMenus.openAgentContextMenu(event, agent(), {
-                onShowHistory: () => openAgentHistory(agent()),
-                onNavigate: navigateToChats,
-              })
-            }}
+            suppressMenu={isStudent()}
+            onContextMenu={
+              isOptimisticAgentId(agent().id)
+                ? undefined
+                : (event) => {
+                    contextMenus.openAgentContextMenu(event, agent(), {
+                      onShowHistory: () => openAgentHistory(agent()),
+                      onNavigate: navigateToChats,
+                    })
+                  }
+            }
           >
             <AgentAvatar
               agent={agent()}
@@ -721,7 +721,8 @@ function RailItem(props: {
   badge?: RailBadge
   class?: string
   onClick: (event: MouseEvent) => void
-  onContextMenu?: (event: MouseEvent) => void
+  suppressMenu?: boolean
+  onContextMenu?: (event: SidebarContextMenuTrigger) => void
   children: JSX.Element
 }) {
   const name = () =>
@@ -737,7 +738,34 @@ function RailItem(props: {
         aria-label={name()}
         aria-current={props.current ? "page" : undefined}
         onClick={props.onClick}
-        onContextMenu={props.onContextMenu}
+        aria-keyshortcuts={
+          props.onContextMenu && !props.suppressMenu ? "Shift+F10" : undefined
+        }
+        onContextMenu={(event: MouseEvent) => {
+          if (props.suppressMenu) event.preventDefault()
+          else props.onContextMenu?.(event)
+        }}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (
+            !props.onContextMenu ||
+            props.suppressMenu ||
+            event.key !== "F10" ||
+            !event.shiftKey ||
+            event.altKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.isComposing ||
+            event.keyCode === 229 ||
+            event.defaultPrevented
+          )
+            return
+          event.preventDefault()
+          event.stopPropagation()
+          if (event.repeat) return
+          const anchor = event.currentTarget
+          if (!(anchor instanceof HTMLElement)) return
+          props.onContextMenu({ anchor, returnFocusTo: anchor })
+        }}
       >
         {props.children}
         <Show when={props.badge}>
