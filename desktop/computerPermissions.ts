@@ -19,8 +19,39 @@ export interface ComputerUseCapabilitiesSnapshot {
   accessibility: boolean
   screenRecording: boolean
   checkedAt: string
+  /**
+   * True when this Mac lets Ditto control its local browser. The backend refuses
+   * local browser calls as "requires a newer version" when this is missing.
+   */
+  browserCdp?: boolean
   allowAutonomousLocalSocialWrites?: boolean
   autonomousSocialOrigins?: string[]
+}
+
+/** What this Mac tells the backend it can do. Null until macOS permissions are known. */
+export function composeComputerUseCapabilities(input: {
+  permissions: {
+    accessibility: boolean
+    screenRecording: boolean
+    checkedAt: string
+  } | null
+  browserControlEnabled: boolean
+  autonomousSocialOrigins: readonly string[]
+}): ComputerUseCapabilitiesSnapshot | null {
+  if (!input.permissions) return null
+  const { accessibility, screenRecording, checkedAt } = input.permissions
+  return {
+    accessibility,
+    screenRecording,
+    checkedAt,
+    browserCdp: input.browserControlEnabled,
+    ...(input.autonomousSocialOrigins.length > 0
+      ? {
+          allowAutonomousLocalSocialWrites: true,
+          autonomousSocialOrigins: [...input.autonomousSocialOrigins],
+        }
+      : {}),
+  }
 }
 
 export interface ComputerPermissionsStatus {
