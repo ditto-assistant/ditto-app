@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use sidebar menus with your keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open collapsed menus with Shift+F10",
+          "description": "When you collapse an agent or app menu in the sidebar, press Shift+F10 to open it from the keyboard."
+        }
+      ]
+    }
+  ]
+}

@@ -86365,6 +86365,42 @@
     "When choosing where an instruction applies, you can search the target list and distinguish entries with the same name. The picker also keeps a valid selection when the list changes.": {
       "hash": "67960d0e49700b9e",
       "source": "When choosing where an instruction applies, you can search the target list and distinguish entries with the same name. The picker also keeps a valid selection when the list changes."
+    },
+    "Closing an app sign-in window opened from a chat card no longer leaves the card stuck saying sign-in is in progress; you can start sign-in again from the card.": {
+      "source": "Closing an app sign-in window opened from a chat card no longer leaves the card stuck saying sign-in is in progress; you can start sign-in again from the card.",
+      "hash": "04c68a11be97d96a"
+    },
+    "Restart a sign-in you closed": {
+      "source": "Restart a sign-in you closed",
+      "hash": "5b28407fd6de4aeb"
+    },
+    "Retry app sign-in from chat": {
+      "source": "Retry app sign-in from chat",
+      "hash": "fe00241cd929708a"
+    },
+    "Open collapsed menus with Shift+F10": {
+      "hash": "b6e72cc2e77083a6",
+      "source": "Open collapsed menus with Shift+F10"
+    },
+    "Reconnect Google services more easily": {
+      "hash": "71218d312de5b39b",
+      "source": "Reconnect Google services more easily"
+    },
+    "See which Google service needs attention": {
+      "hash": "1f2734baa90430b1",
+      "source": "See which Google service needs attention"
+    },
+    "Use sidebar menus with your keyboard": {
+      "hash": "a283b9d86d8e53a5",
+      "source": "Use sidebar menus with your keyboard"
+    },
+    "When a Google connection needs review, Ditto names the affected service and lets you reconnect just that service, without reconnecting the whole Google Workspace bundle.": {
+      "hash": "6079825870ae8224",
+      "source": "When a Google connection needs review, Ditto names the affected service and lets you reconnect just that service, without reconnecting the whole Google Workspace bundle."
+    },
+    "When you collapse an agent or app menu in the sidebar, press Shift+F10 to open it from the keyboard.": {
+      "hash": "4c2786a31a83db89",
+      "source": "When you collapse an agent or app menu in the sidebar, press Shift+F10 to open it from the keyboard."
     }
   }
 }
