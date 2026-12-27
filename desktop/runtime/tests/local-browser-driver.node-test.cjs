@@ -283,13 +283,13 @@ test("LocalBrowserDriver retries a failed dialog answer, never leaves a page fro
     };
   };
   const driver = new LocalBrowserDriver({ runtime, logError: () => {} });
-  await driver.inspectTarget({ action: "snapshot" });
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
 
   runtime.emitEvent("Page.javascriptDialogOpening", { type: "alert", message: "Saved" });
   failNextAnswer = true;
-  await driver.inspectTarget({ action: "snapshot" });
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
   assert.deepEqual(answers, []);
-  await driver.inspectTarget({ action: "snapshot" });
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
   assert.deepEqual(answers, [true]);
 
   // Another call is driving while this probe runs.
@@ -297,10 +297,10 @@ test("LocalBrowserDriver retries a failed dialog answer, never leaves a page fro
   runtime.emitEvent("Page.javascriptDialogOpening", { type: "beforeunload" });
   driver.humanControlActive = false;
   driver._activeDriveCount = 1;
-  await driver.inspectTarget({ action: "snapshot" });
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
   assert.deepEqual(answers, [true]);
   driver._activeDriveCount = 0;
-  await driver.inspectTarget({ action: "snapshot" });
+  await driver.inspectTarget("computer_browser", { action: "snapshot" });
   assert.deepEqual(answers, [true, false]);
 
   assert.ok(listeners > 0);
@@ -1339,7 +1339,7 @@ test("LocalBrowserDriver inspectTarget probes cross-origin iframes (same-process
   const redirectedProbe = await driver.inspectTarget("computer_browser", { action: "click", x: 145, y: 235 });
   assert.equal(redirectedProbe.sensitivePageKind, "payment");
   assert.equal(redirectedProbe.isSecureField, true);
-  assert.match(seenLocalPointExpr, /elementFromPoint\(45,\s*35\)/, "redirected iframe must receive translated local coordinates");
+  assert.match(seenLocalPointExpr, /atPoint\(45,\s*35\)/, "redirected iframe must receive translated local coordinates");
 });
 
 test("LocalBrowserDriver iframe probe never exposes input value attribute, never maps DOM frameIndex to BFS order, and never attaches OOPIF targets by URL across tabs (DITTO-3589)", async (t) => {
@@ -1604,7 +1604,7 @@ test("LocalBrowserDriver iframe probe never exposes input value attribute, never
   const siblingExpr = capturedExprByContext.get(102) || "";
   assert.doesNotMatch(
     siblingExpr,
-    /elementFromPoint\(45,\s*35\)/,
+    /atPoint\(45,\s*35\)/,
     "ambiguous srcdoc iframe must not pass translated coordinates to unrelated BFS sibling frame",
   );
   assert.equal(
