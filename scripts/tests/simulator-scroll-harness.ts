@@ -1824,7 +1824,8 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
     trace: boolean
     tools: number
     dist: number
-    top: number
+    /** Viewport top of the row being read, once one is chosen. */
+    row: number | null
   }
   const framesSince = (since: number) =>
     page.evaluate(
@@ -1838,9 +1839,9 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
 
   await page.locator('[data-message-id="sim-long-40"]').waitFor()
   // The feed is column-reverse: native scrollTop 0 is the latest message,
-  // negative is scrolled up. `dist` and `top` below are therefore measured
-  // as distance from the latest message and from the oldest loaded row (the
-  // same normalisation readScroll uses), not as normal-flow scrollTop maths.
+  // negative is scrolled up. `dist` below is therefore the distance from the
+  // latest message. `row` is where the row being read is on screen: older
+  // history loading above a reader changes every offset but not that.
   await page.evaluate(() => {
     const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
     view.scrollTop = 0
@@ -1880,12 +1881,10 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
           Math.max(0, view.scrollHeight - view.clientHeight),
           Math.max(0, -view.scrollTop)
         ),
-        top:
-          Math.max(0, view.scrollHeight - view.clientHeight) -
-          Math.min(
-            Math.max(0, view.scrollHeight - view.clientHeight),
-            Math.max(0, -view.scrollTop)
-          ),
+        row:
+          view
+            .querySelector("[data-router-follow-row]")
+            ?.getBoundingClientRect().top ?? null,
       })
     }
     const loop = () => {
@@ -1927,14 +1926,26 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   await page.mouse.wheel(0, -500)
   await page.waitForTimeout(400)
   const readerSince = await now()
-  const readerTop = (await readScroll(page)).scrollTop
+  const readerTop = await page.evaluate(() => {
+    const view = document.querySelector<HTMLElement>(".messages-scroll-view")!
+    const edge = view.getBoundingClientRect().top
+    const row = [
+      ...view.querySelectorAll<HTMLElement>(".message-pair[data-message-id]"),
+    ].find((pair) => pair.getBoundingClientRect().bottom > edge)
+    if (!row) throw new Error("no row is on screen to read")
+    row.setAttribute("data-router-follow-row", "")
+    return row.getBoundingClientRect().top
+  })
   for (let i = 0; i < 4; i++) await toolRound()
   await page.waitForTimeout(200)
-  const reading = await framesSince(readerSince)
-  const moved = reading.filter((frame) => Math.abs(frame.top - readerTop) > 2)
+  // Frames painted before the row was chosen have nothing to compare.
+  const reading = (await framesSince(readerSince)).filter(
+    (frame) => frame.row !== null
+  )
+  const moved = reading.filter((frame) => Math.abs(frame.row! - readerTop) > 2)
   if (moved.length > 0) {
     throw new Error(
-      `a reader who scrolled up by hand was moved: ${Math.round(readerTop)} -> ${Math.round(moved[0].top)}`
+      `a reader who scrolled up by hand was moved: ${Math.round(readerTop)} -> ${Math.round(moved[0].row!)}`
     )
   }
   if (reading.length === 0)
@@ -1970,7 +1981,7 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   await page.waitForTimeout(400)
   await toolRound()
   await page.waitForTimeout(300)
-  const secondReaderTop = (await readScroll(page)).scrollTop
+  const secondReaderDist = (await readScroll(page)).distanceFromBottom
   await page.mouse.wheel(0, 100_000)
   await page.waitForTimeout(400)
   const returnedSince = await now()
@@ -1983,7 +1994,7 @@ async function runRouterStreamFollow(page: Page, viewportId: string) {
   const pulledBack = returned.filter((frame) => frame.dist > 40)
   if (pulledBack.length > 0)
     throw new Error(
-      `a reader back at the bottom was pulled back up in ${pulledBack.length} painted frame(s): top ${Math.round(pulledBack[0].top)}, ${Math.round(pulledBack[0].dist)}px above the run (scrolled up to ${Math.round(secondReaderTop)})`
+      `a reader back at the bottom was pulled back up in ${pulledBack.length} painted frame(s): ${Math.round(pulledBack[0].dist)}px above the run (they had been ${Math.round(secondReaderDist)}px above it)`
     )
 
   // 4. The finished turn keeps its trace and every tool row.
@@ -10939,11 +10950,18 @@ async function main() {
               const rows = el.querySelectorAll("[data-message-id]")
               const viewportTop = el.getBoundingClientRect().top
               let firstVisible: string | null = null
+              const tops: Record<string, number> = {}
               for (const row of rows) {
-                if (row.getBoundingClientRect().bottom > viewportTop + 1) {
-                  firstVisible = row.getAttribute("data-message-id")
-                  break
-                }
+                // Older private exchanges are not loaded again on return, so
+                // the place is judged by the conversation's own messages.
+                if (row.closest('[data-testid="connector-private-pair"]'))
+                  continue
+                const id = row.getAttribute("data-message-id")
+                if (!id) continue
+                const rect = row.getBoundingClientRect()
+                tops[id] = Math.round(rect.top - viewportTop)
+                if (!firstVisible && rect.bottom > viewportTop + 1)
+                  firstVisible = id
               }
               return {
                 scrollTop: Math.round(el.scrollTop),
@@ -10952,6 +10970,7 @@ async function main() {
                   max > 0 ? Number((el.scrollTop / max).toFixed(3)) : null,
                 rows: rows.length,
                 firstVisible,
+                tops,
               }
             }, SCROLLER)
           const park = async () =>
@@ -10985,14 +11004,23 @@ async function main() {
           }
           const anchorRow = reading.firstVisible
 
+          // The message being read must be where it was on screen. `before` is
+          // read after each park: a reopened chat holds fewer private rows,
+          // so the same fraction is a different message.
           const expectSamePlace = (
             label: string,
+            before: Awaited<ReturnType<typeof readConnector>>,
             after: Awaited<ReturnType<typeof readConnector>>
           ) => {
+            if (!before?.firstVisible)
+              throw new Error(`${label}: no message was being read`)
             if (!after) throw new Error(`${label}: connector scroller missing`)
-            if (after.firstVisible !== anchorRow) {
+            const row = before.firstVisible
+            const from = before.tops[row]
+            const to = after.tops[row]
+            if (to === undefined || Math.abs(to - from) > 4) {
               throw new Error(
-                `${label}: reader moved off ${anchorRow} to ${after.firstVisible} (fraction ${after.fraction})`
+                `${label}: ${row} moved from ${from}px to ${to}px, now reading ${after.firstVisible} (fraction ${after.fraction})`
               )
             }
           }
@@ -11002,23 +11030,25 @@ async function main() {
           await page.waitForTimeout(1000)
           await openConnector()
           const afterRemount = await readConnector()
-          expectSamePlace("after remount", afterRemount)
+          expectSamePlace("after remount", reading, afterRemount)
 
           // 2. Cache reset: the transcript query is cleared and repopulated.
           await park()
           await page.waitForTimeout(300)
+          const beforeReset = await readConnector()
           await page.evaluate(
             (id) => window.__dittoSimulator!.resetConnectorMessages(id),
             TELEGRAM
           )
           await page.waitForTimeout(800)
           const afterReset = await readConnector()
-          expectSamePlace("after cache reset", afterReset)
+          expectSamePlace("after cache reset", beforeReset, afterReset)
 
           // 3. A scroll reset the reader never asked for. The guard must put
           // them back, and they must not be stranded at the top on ANY frame.
           await park()
           await page.waitForTimeout(300)
+          const beforeSilentReset = await readConnector()
           const frames = await page.evaluate(
             ({ sel, count }) =>
               new Promise<
@@ -11050,7 +11080,11 @@ async function main() {
             { sel: SCROLLER, count: 60 }
           )
           const afterSilentReset = await readConnector()
-          expectSamePlace("after unconsented scroll reset", afterSilentReset)
+          expectSamePlace(
+            "after unconsented scroll reset",
+            beforeSilentReset,
+            afterSilentReset
+          )
           const stranded = frames.filter(
             (f) => f.rows > 0 && f.maxScroll > 200 && f.scrollTop <= 2
           )
