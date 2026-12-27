@@ -11,8 +11,10 @@ import {
   offlineShell,
   staticImageRoute,
 } from "./scripts/build/app-navigation"
+import { sharedAppChunk } from "./scripts/build/app-chunks"
 import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
 import { oneByteScriptsPlugin } from "./scripts/build/one-byte-scripts"
+import { preloadFullAppPlugin } from "./scripts/build/preload-full-app"
 import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
@@ -215,24 +217,33 @@ const dropSimulatorAssets = (): Plugin => ({
 const isNativeShell = (mode: string) =>
   mode === "capacitor" || process.env.DITTO_NATIVE_SHELL === "1"
 
+// The bundle layout for the browser: not the phone apps' and not the desktop's.
+const isWebShell = (mode: string) =>
+  !isNativeShell(mode) &&
+  mode !== "chrome-extension" &&
+  process.env.DITTO_DESKTOP_RENDERER !== "1"
+
 // App.tsx imports FullApp only once the entry script has run. If the entry or
-// boot chunk imported native-shell statically, all of FullApp would run before
-// the first paint, so fail the build instead.
-const checkNativeShell = (): Plugin => ({
-  name: "ditto:check-native-shell",
+// boot chunk imported the app shell statically, all of FullApp would run before
+// the first paint. If the onboarding shell or what it shares did, its small
+// pages would download the whole app. Fail the build instead.
+const checkAppShell = (name: string): Plugin => ({
+  name: "ditto:check-app-shell",
   apply: "build",
   generateBundle(_options, bundle) {
     const chunks = Object.values(bundle).filter((file) => file.type === "chunk")
-    const shell = chunks.find((chunk) => chunk.name === "native-shell")
-    if (!shell) this.error("The native-shell chunk was not emitted")
+    const shell = chunks.find((chunk) => chunk.name === name)
+    if (!shell) this.error(`The ${name} chunk was not emitted`)
+    const separate = ["boot", "app-shared"]
+    if (name === "app-shell") separate.push("OnboardingApp")
     const early = chunks.find(
       (chunk) =>
-        (chunk.isEntry || chunk.name === "boot") &&
+        (chunk.isEntry || separate.includes(chunk.name)) &&
         chunk.imports.includes(shell.fileName)
     )
     if (early)
       this.error(
-        `${early.fileName} statically imports native-shell; move what it needs into the boot group`
+        `${early.fileName} statically imports ${name}; move what it needs into the boot group, or see scripts/build/app-chunks.ts`
       )
   },
 })
@@ -295,7 +306,9 @@ export default defineConfig(({ mode }) => ({
       },
     },
     !isSimulator && dropSimulatorAssets(),
-    isNativeShell(mode) && checkNativeShell(),
+    isNativeShell(mode) && checkAppShell("native-shell"),
+    isWebShell(mode) && checkAppShell("app-shell"),
+    isWebShell(mode) && preloadFullAppPlugin(),
     mode === "production" && !isSimulator && apiPreconnectPlugin(),
     oneByteScriptsPlugin(),
     splitLargeAssetPlugin(),
@@ -703,27 +716,32 @@ export default defineConfig(({ mode }) => ({
                     // that only some pages need may join this group.
                     name: "boot",
                     // global.css is here so it still precedes App's styles.
-                    test: isNativeShell(mode)
-                      ? // Plus what index.jsx itself shares with FullApp, or
-                        // the entry would import native-shell to reach it.
-                        /[/\\]src[/\\](?:App\.tsx|lib[/\\](?:firebase|shell|webPush)\.ts|styles[/\\]global\.css)$/
-                      : /[/\\]src[/\\](?:App\.tsx|lib[/\\]firebase\.ts|styles[/\\]global\.css)$/,
+                    // The rest is what index.jsx itself shares with FullApp,
+                    // or the entry would import all of FullApp to reach it.
+                    test: /[/\\]src[/\\](?:App\.tsx|lib[/\\](?:firebase|shell|webPush)\.ts|styles[/\\]global\.css)$/,
                     includeDependenciesRecursively: true,
                     priority: 2,
                   },
-                  // The phone apps read every file through the native bridge's
-                  // request handler, where ~300 small files cost far more than
-                  // one large one and splitting saves no download.
+                  // FullApp's own static dependencies would be ~340 small
+                  // files, slow to download, and slower to parse one by one on
+                  // every start. The phone apps read each one through the
+                  // native bridge's request handler and have no onboarding
+                  // shell to spare, so they take one file. The web keeps what
+                  // the /mcp and /connect pages also use apart (app-chunks.ts).
                   ...(isNativeShell(mode)
-                    ? [
+                    ? []
+                    : [
                         {
-                          name: "native-shell",
-                          test: /[/\\]src[/\\]FullApp\.tsx$/,
-                          priority: 1,
-                          includeDependenciesRecursively: true,
+                          name: sharedAppChunk(resolve(__dirname, "src")),
+                          priority: 1.5,
                         },
-                      ]
-                    : []),
+                      ]),
+                  {
+                    name: isNativeShell(mode) ? "native-shell" : "app-shell",
+                    test: /[/\\]src[/\\]FullApp\.tsx$/,
+                    priority: 1,
+                    includeDependenciesRecursively: true,
+                  },
                 ],
               },
         chunkFileNames: (chunk) =>

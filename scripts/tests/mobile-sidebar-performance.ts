@@ -669,7 +669,7 @@ export async function instrument(page: Page) {
     if (
       !name.startsWith("mockFetchDittoAPI-") &&
       !name.startsWith("mockFetch-") &&
-      !name.startsWith("FullApp-")
+      !name.startsWith("app-shell-")
     )
       return route.continue()
     const response = await route.fetch()

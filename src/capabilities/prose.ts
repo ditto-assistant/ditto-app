@@ -535,7 +535,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     howTo: [
       "Open Settings → Connectors → Custom tools (MCP)",
-      "Choose Add Server and enter its name and URL",
+      "Choose Add server and enter its name and URL",
       "If the server uses OAuth, choose Connect and finish signing in",
       "Expand a server to review its tools, or turn it off without removing it",
     ],
