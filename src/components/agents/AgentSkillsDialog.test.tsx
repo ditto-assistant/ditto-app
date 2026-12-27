@@ -122,6 +122,32 @@ describe("AgentSkillsDialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
     await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
   })
+  it("identifies the active skill when creating and switching drafts", async () => {
+    show()
+    const active = () => screen.getByRole("button", { pressed: true })
+    await screen.findByRole("button", { name: "meeting-prep" })
+    expect(active()).toHaveAccessibleName("meeting-prep")
+    await fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+    expect(active()).toHaveAccessibleName("new-skill")
+    await fireEvent.click(
+      screen.getByRole("button", { name: "meeting-prep", pressed: false })
+    )
+    expect(active()).toHaveAccessibleName("meeting-prep")
+    expect(screen.getByLabelText("Name")).toHaveValue("meeting-prep")
+  })
+  it("wraps maximum-length skill names without shortening the label", async () => {
+    show()
+    const name = "w".repeat(64)
+    await fireEvent.input(await screen.findByLabelText("Name"), {
+      target: { value: name },
+    })
+    expect(screen.getByRole("button", { name })).toHaveClass(
+      "max-w-full",
+      "h-auto",
+      "whitespace-normal",
+      "wrap-anywhere"
+    )
+  })
   it("enables saving required apps before blur and rejects duplicate names", async () => {
     show()
     await fireEvent.input(

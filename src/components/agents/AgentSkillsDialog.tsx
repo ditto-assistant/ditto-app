@@ -331,11 +331,14 @@ export function AgentSkillsDialog(props: {
                 skillList = el
               }}
               class="flex flex-wrap gap-2"
+              role="group"
               aria-label="Saved skills"
             >
               <For each={draft.view?.skills}>
                 {(skill, index) => (
                   <Button
+                    class="h-auto min-h-9 min-w-0 max-w-full whitespace-normal wrap-anywhere"
+                    aria-pressed={selected() === index() ? "true" : "false"}
                     variant={selected() === index() ? "default" : "outline"}
                     onClick={() => setSelected(index())}
                   >
