@@ -315,15 +315,16 @@ test("LocalBrowserDriver clicks only once the page has been drawn", async () => 
   const sendCdp = runtime.sendCdp;
   runtime.sendCdp = async (method, params, options) => {
     if (String(params?.expression).includes('getEntriesByType("paint")')) {
-      await new Promise((resolve) => setImmediate(resolve));
-      steps.push("drawn");
+      const drawn = steps.includes("not drawn");
+      steps.push(drawn ? "drawn" : "not drawn");
+      return { result: { value: !drawn } };
     }
     if (method === "Input.dispatchMouseEvent") steps.push(params.type);
     return sendCdp(method, params, options);
   };
   const driver = new LocalBrowserDriver({ runtime });
   await driver.call("computer_browser", { action: "click", target: "Continue" });
-  assert.deepEqual(steps, ["drawn", "mouseMoved", "mousePressed", "mouseReleased"]);
+  assert.deepEqual(steps, ["not drawn", "drawn", "mouseMoved", "mousePressed", "mouseReleased"]);
 });
 
 test("ComputerRelay routes browser_target + computer_browser and does not suppress physical local input during browser calls (DITTO-3577)", async (t) => {
