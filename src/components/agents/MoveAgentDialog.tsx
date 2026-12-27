@@ -106,7 +106,13 @@ export const MoveAgentDialog: Component<{
   const navigateDestinations = (
     event: KeyboardEvent & { currentTarget: HTMLDivElement }
   ) => {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
       return
     const forward = event.key === "ArrowDown" || event.key === "ArrowRight"
     if (!forward && event.key !== "ArrowUp" && event.key !== "ArrowLeft") return
