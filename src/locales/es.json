@@ -10868,6 +10868,9 @@
   "Local Desktop (Obsidian CLI)": "Escritorio local (CLI de Obsidian)",
   "Local desktop bridges": "Puentes de escritorio locales",
   "Local Ditto Desktop Chrome session": "Sesión local de Chrome de Ditto Desktop",
+  "Local excerpts": "Fragmentos locales",
+  "Local excerpts: off": "Fragmentos locales: no",
+  "Local excerpts: on": "Fragmentos locales: sí",
   "Local inference engine": "Motor de inferencia local",
   "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": "La publicación local en Instagram está desactivada actualmente. Las publicaciones en cola están pausadas y no se publicarán; puedes cancelarlas abajo.",
   "Local Keychain": "Llavero local",
@@ -22031,7 +22034,6 @@
   "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": "Tus dispositivos cifran las nuevas ediciones de «Sobre ti» antes de sincronizarlas. Los recuerdos existentes en la nube permanecen en los servidores de Ditto, y Ditto aún puede leerlos. Las aplicaciones conectadas siguen guardando allí nuevos recuerdos.",
   "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": "Tu bóveda está lista. Tus recuerdos existentes siguen en la nube, donde Ditto puede leerlos. Para copiarlos en tus dispositivos, abre «Sobre ti».",
   "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": "Tu cuenta usa el cifrado anterior de Ditto, que Sovereign Memory todavía no puede trasladar. No se ha cambiado nada.",
-  "Include excerpts": "Incluir extractos",
   "This chat was saved, but not added to memory.": "Este chat se guardó, pero no se añadió a los recuerdos.",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "Chatea al instante con tus CLI locales, las claves de API de tu entorno o 1 $ de inferencia gratuita de Bittensor. Los chats se guardan en este equipo.",
   "This version doesn't turn them into memories yet.": "Esta versión todavía no los convierte en recuerdos.",
@@ -22045,5 +22047,5 @@
   "Couldn't change that. Try again.": "No se pudo cambiar. Inténtalo de nuevo.",
   "Remove Codex and Cursor chats": "Quitar chats de Codex y Cursor",
   "Removed Codex and Cursor chats.": "Se quitaron los chats de Codex y Cursor.",
-  "Couldn't remove those chats. Wait for scanning to finish.": "No se pudieron quitar esos chats. Espera a que termine el análisis."
+  "Couldn't finish removing those chats. Try again.": "No se pudieron quitar esos chats por completo. Inténtalo de nuevo."
 }

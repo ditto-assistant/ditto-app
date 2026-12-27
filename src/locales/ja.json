@@ -10868,6 +10868,9 @@
   "Local Desktop (Obsidian CLI)": "ローカルデスクトップ（Obsidian CLI）",
   "Local desktop bridges": "ローカルデスクトップブリッジ",
   "Local Ditto Desktop Chrome session": "ローカルDitto Desktop Chromeセッション",
+  "Local excerpts": "ローカルの抜粋",
+  "Local excerpts: off": "ローカルの抜粋: オフ",
+  "Local excerpts: on": "ローカルの抜粋: オン",
   "Local inference engine": "ローカル推論エンジン",
   "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": "ローカルInstagramへの投稿は現在無効です。キューに入っている投稿は一時停止され、公開されません。以下でキャンセルできます。",
   "Local Keychain": "ローカルキーチェーン",
@@ -22031,7 +22034,6 @@
   "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": "デバイスは、「あなたについて」の新しい編集内容を同期する前に暗号化します。既存のクラウドメモリはDittoのサーバーに残り、Dittoは引き続き読み取ることができます。接続されたアプリは今後も新しいメモリをそこに保存します。",
   "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": "保管庫の準備ができました。既存の記憶はまだクラウドにあり、Dittoが読み取ることができます。デバイスにコピーするには、「あなたについて」を開いてください。",
   "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": "このアカウントはDittoの以前の暗号化を使用しており、Sovereign Memoryにはまだ移行できません。変更は行われていません。",
-  "Include excerpts": "抜粋を含める",
   "This chat was saved, but not added to memory.": "このチャットは保存されましたが、記憶には追加されませんでした。",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "ローカルのCLI、環境のAPIキー、または1ドル分の無料Bittensor推論ですぐにチャットできます。チャットはこのコンピューターに保存されます。",
   "This version doesn't turn them into memories yet.": "このバージョンでは、まだ記憶には変換されません。",
@@ -22045,5 +22047,5 @@
   "Couldn't change that. Try again.": "変更できませんでした。もう一度お試しください。",
   "Remove Codex and Cursor chats": "CodexとCursorのチャットを削除",
   "Removed Codex and Cursor chats.": "CodexとCursorのチャットを削除しました。",
-  "Couldn't remove those chats. Wait for scanning to finish.": "これらのチャットを削除できませんでした。スキャンが終わるまでお待ちください。"
+  "Couldn't finish removing those chats. Try again.": "これらのチャットの削除を完了できませんでした。もう一度お試しください。"
 }

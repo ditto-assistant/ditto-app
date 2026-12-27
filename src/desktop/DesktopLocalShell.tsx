@@ -288,6 +288,16 @@ export default function DesktopLocalShell() {
     if (!result?.ok) toast.error(t(msg("Couldn't change that. Try again.")))
     else if (result.value) setExcerptChange(result.value)
   }
+  // Ditto Router (gamma) never receives local excerpts, and an engine on this
+  // computer sends them nowhere, so neither has anything to ask.
+  const excerptChoiceEngine = () => {
+    const engine = activeEngine()
+    return engine && !engine.onDevice && engine.id !== GAMMA_ENGINE_ID
+      ? engine
+      : null
+  }
+  const sharesExcerpts = (engineId: string) =>
+    excerptEngines().includes(engineId)
   const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
   const showGammaPanel = () =>
     Boolean(gammaWallet()) &&
@@ -1042,10 +1052,7 @@ export default function DesktopLocalShell() {
       ?.memoryRemoveCodingChats?.(LOCAL_UID)
       .catch(() => null)
     if (result?.ok) toast.success(t(msg("Removed Codex and Cursor chats.")))
-    else
-      toast.error(
-        t(msg("Couldn't remove those chats. Wait for scanning to finish."))
-      )
+    else toast.error(t(msg("Couldn't finish removing those chats. Try again.")))
     void refreshMemories()
     void handleSearchMemories(memoryQuery())
   }
@@ -2198,10 +2205,7 @@ export default function DesktopLocalShell() {
                           {(engine) => (
                             <LocalChatDataNotice
                               engine={engine()}
-                              allowed={excerptEngines().includes(engine().id)}
-                              onChange={(on) =>
-                                void handleExcerptsChange(engine().id, on)
-                              }
+                              allowed={sharesExcerpts(engine().id)}
                             />
                           )}
                         </Show>
@@ -2315,6 +2319,37 @@ export default function DesktopLocalShell() {
                                       </DropdownMenuGroup>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
+                                )}
+                              </Show>
+
+                              <Show when={excerptChoiceEngine()}>
+                                {(engine) => (
+                                  <button
+                                    type="button"
+                                    data-testid="local-excerpts-toggle"
+                                    class="composer-context-chip"
+                                    role="switch"
+                                    aria-label={t(msg("Local excerpts"))}
+                                    aria-describedby="local-chat-data-notice"
+                                    aria-checked={
+                                      sharesExcerpts(engine().id)
+                                        ? "true"
+                                        : "false"
+                                    }
+                                    onClick={() =>
+                                      void handleExcerptsChange(
+                                        engine().id,
+                                        !sharesExcerpts(engine().id)
+                                      )
+                                    }
+                                  >
+                                    <BrandIcon name="folder" size={16} />
+                                    <span>
+                                      {sharesExcerpts(engine().id)
+                                        ? t(msg("Local excerpts: on"))
+                                        : t(msg("Local excerpts: off"))}
+                                    </span>
+                                  </button>
                                 )}
                               </Show>
 

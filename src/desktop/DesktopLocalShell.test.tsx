@@ -230,7 +230,7 @@ describe("DesktopLocalShell", () => {
       expect(getByRole("button", { name: "Session B" })).toBeTruthy()
     })
 
-    await fireEvent.click(getByRole("switch", { name: "Include excerpts" }))
+    await fireEvent.click(getByRole("switch", { name: "Local excerpts" }))
     await waitFor(() =>
       expect(localChatSetExcerpts).toHaveBeenCalledWith("local", {
         engineId: "cli:claude",

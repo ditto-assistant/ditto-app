@@ -10868,6 +10868,9 @@
   "Local Desktop (Obsidian CLI)": "Local Desktop (Obsidian CLI)",
   "Local desktop bridges": "Local desktop bridges",
   "Local Ditto Desktop Chrome session": "Local Ditto Desktop Chrome session",
+  "Local excerpts": "Local excerpts",
+  "Local excerpts: off": "Local excerpts: off",
+  "Local excerpts: on": "Local excerpts: on",
   "Local inference engine": "Local inference engine",
   "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.",
   "Local Keychain": "Local Keychain",
@@ -22031,7 +22034,6 @@
   "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.",
   "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.",
   "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
-  "Include excerpts": "Include excerpts",
   "This chat was saved, but not added to memory.": "This chat was saved, but not added to memory.",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.",
   "This version doesn't turn them into memories yet.": "This version doesn't turn them into memories yet.",
@@ -22045,5 +22047,5 @@
   "Couldn't change that. Try again.": "Couldn't change that. Try again.",
   "Remove Codex and Cursor chats": "Remove Codex and Cursor chats",
   "Removed Codex and Cursor chats.": "Removed Codex and Cursor chats.",
-  "Couldn't remove those chats. Wait for scanning to finish.": "Couldn't remove those chats. Wait for scanning to finish."
+  "Couldn't finish removing those chats. Try again.": "Couldn't finish removing those chats. Try again."
 }

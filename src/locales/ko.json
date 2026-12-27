@@ -10868,6 +10868,9 @@
   "Local Desktop (Obsidian CLI)": "로컬 데스크톱(Obsidian CLI)",
   "Local desktop bridges": "로컬 데스크톱 브리지",
   "Local Ditto Desktop Chrome session": "로컬 Ditto Desktop Chrome 세션",
+  "Local excerpts": "로컬 발췌",
+  "Local excerpts: off": "로컬 발췌: 꺼짐",
+  "Local excerpts: on": "로컬 발췌: 켜짐",
   "Local inference engine": "로컬 추론 엔진",
   "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": "현재 로컬 Instagram 게시가 비활성화되어 있습니다. 대기 중인 게시물은 일시 중지되며 게시되지 않습니다. 아래에서 취소할 수 있습니다.",
   "Local Keychain": "로컬 키체인",
@@ -22031,7 +22034,6 @@
   "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": "기기에서 새로운 About you 편집 내용을 동기화하기 전에 암호화합니다. 기존 클라우드 메모리는 Ditto 서버에 그대로 남으며 Ditto가 계속 읽을 수 있습니다. 연결된 앱은 계속 그곳에 새 메모리를 저장합니다.",
   "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": "볼트가 준비되었습니다. 기존 메모리는 아직 클라우드에 있으며 Ditto가 읽을 수 있습니다. 기기로 복사하려면 About you를 여세요.",
   "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": "이 계정은 Ditto의 이전 암호화를 사용하며, Sovereign Memory는 아직 이를 옮길 수 없습니다. 변경된 내용은 없습니다.",
-  "Include excerpts": "발췌문 포함",
   "This chat was saved, but not added to memory.": "이 채팅은 저장되었지만 기억에 추가되지 않았습니다.",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "로컬 CLI, 환경의 API 키 또는 1달러 무료 Bittensor 추론으로 바로 채팅하세요. 채팅은 이 컴퓨터에 저장됩니다.",
   "This version doesn't turn them into memories yet.": "이 버전에서는 아직 채팅이 기억으로 전환되지 않습니다.",
@@ -22045,5 +22047,5 @@
   "Couldn't change that. Try again.": "변경할 수 없습니다. 다시 시도해 주세요.",
   "Remove Codex and Cursor chats": "Codex 및 Cursor 채팅 제거",
   "Removed Codex and Cursor chats.": "Codex 및 Cursor 채팅을 제거했습니다.",
-  "Couldn't remove those chats. Wait for scanning to finish.": "해당 채팅을 제거할 수 없습니다. 스캔이 끝날 때까지 기다려 주세요."
+  "Couldn't finish removing those chats. Try again.": "해당 채팅을 완전히 제거하지 못했습니다. 다시 시도하세요."
 }

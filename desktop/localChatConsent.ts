@@ -25,7 +25,7 @@ const excerpts = (engine: string): ConsentQuestion => ({
   title: "Include excerpts",
   message: `Let Ditto send excerpts from this computer to ${engine}?`,
   detail:
-    "Up to 4 matching excerpts from your indexed files, chats and saved memories go with each message, and earlier replies that used them can be sent too. You can turn this off at any time.",
+    "Up to 4 matching excerpts from your indexed files, chats and saved memories go with each message to the provider this engine uses, and earlier replies that used them can be sent too. You can turn this off at any time.",
   confirm: "Include Excerpts",
 })
 

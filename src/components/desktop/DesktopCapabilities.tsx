@@ -200,11 +200,7 @@ export function DesktopLocalMemoryPanel() {
                 onClick={async () => {
                   await run(
                     (id) => api?.memoryRemoveCodingChats?.(id),
-                    t(
-                      msg(
-                        "Couldn't remove those chats. Wait for scanning to finish."
-                      )
-                    )
+                    t(msg("Couldn't finish removing those chats. Try again."))
                   )
                   void refreshMemory()
                 }}

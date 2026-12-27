@@ -6,6 +6,7 @@ const {
   localTaskContext,
 } = require("./src/task-context.cjs")
 const { spawnSandboxedPi } = require("./src/pi-sandbox.cjs")
+const { notACodingChat } = require("./src/memory.cjs")
 const { wasLocalTaskCancelled } = require("./src/local-task.cjs")
 const { startAgentBrowser } = require("./src/browser-agent.cjs")
 const { startOmniSynthAgent } = require("./src/omnisynth-agent.cjs")
@@ -74,10 +75,11 @@ async function startPiTask({
   let vector = []
   if (harness && retrieveMemory) {
     try {
-      vector = await harness.searchMemories("local", question, {
-        limit: 1,
+      const found = await harness.searchMemories("local", question, {
+        limit: 6,
         minSimilarity: 0.1,
       })
+      vector = found.filter(notACodingChat).slice(0, 1)
     } catch {
       vector = []
     }

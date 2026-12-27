@@ -65322,6 +65322,18 @@
       "source": "Local Ditto Desktop Chrome session",
       "hash": "dfffee09e8bcf997"
     },
+    "Local excerpts": {
+      "hash": "ce44ddab5b0be069",
+      "source": "Local excerpts"
+    },
+    "Local excerpts: off": {
+      "hash": "9abf993418fc5207",
+      "source": "Local excerpts: off"
+    },
+    "Local excerpts: on": {
+      "hash": "dfa9b6d5c23ea627",
+      "source": "Local excerpts: on"
+    },
     "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": {
       "source": "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.",
       "hash": "de14e3765a9a031a"
@@ -88130,10 +88142,6 @@
       "source": "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
       "hash": "3314f8ab1e9daa2d"
     },
-    "Include excerpts": {
-      "source": "Include excerpts",
-      "hash": "f883ba409cb93fbe"
-    },
     "This chat was saved, but not added to memory.": {
       "source": "This chat was saved, but not added to memory.",
       "hash": "5eb6c29919c10262"
@@ -88186,9 +88194,9 @@
       "source": "Removed Codex and Cursor chats.",
       "hash": "c7877924aae23698"
     },
-    "Couldn't remove those chats. Wait for scanning to finish.": {
-      "source": "Couldn't remove those chats. Wait for scanning to finish.",
-      "hash": "aeb8a545ec3271e3"
+    "Couldn't finish removing those chats. Try again.": {
+      "source": "Couldn't finish removing those chats. Try again.",
+      "hash": "ba4e33934560cd10"
     }
   }
 }

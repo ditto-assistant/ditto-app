@@ -10868,6 +10868,9 @@
   "Local Desktop (Obsidian CLI)": "本地桌面（Obsidian CLI）",
   "Local desktop bridges": "本地桌面桥接",
   "Local Ditto Desktop Chrome session": "本地 Ditto Desktop Chrome 会话",
+  "Local excerpts": "本地摘录",
+  "Local excerpts: off": "本地摘录：关",
+  "Local excerpts: on": "本地摘录：开",
   "Local inference engine": "本地推理引擎",
   "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": "本地 Instagram 发帖功能目前已禁用。队列中的帖子已暂停，不会发布；你可以在下方取消它们。",
   "Local Keychain": "本地钥匙串",
@@ -22031,7 +22034,6 @@
   "Your devices encrypt new About you edits before syncing. Existing cloud memories stay on Ditto's servers, and Ditto can still read them. Connected apps keep saving new memories there.": "你的设备会在同步前加密对“关于你”的新编辑内容。现有的云端记忆会保留在 Ditto 的服务器上，Ditto 仍可读取。连接的应用会继续在那里保存新记忆。",
   "Your vault is ready. Your existing memories are still in the cloud, where Ditto can read them. To copy them to your devices, open About you.": "你的保管库已准备就绪。你现有的记忆仍在云端，Ditto 可以读取。要将它们复制到你的设备，请打开“关于你”。",
   "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": "你的账户使用 Ditto 早期的加密方式，Sovereign Memory 目前还无法迁移。未做任何更改。",
-  "Include excerpts": "包含摘录",
   "This chat was saved, but not added to memory.": "此聊天已保存，但未添加到记忆中。",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "立即使用本地 CLI、环境中的 API 密钥或 1 美元的免费 Bittensor 推理进行聊天。聊天内容保存在此电脑上。",
   "This version doesn't turn them into memories yet.": "此版本尚不会将其转为记忆。",
@@ -22045,5 +22047,5 @@
   "Couldn't change that. Try again.": "无法更改。请重试。",
   "Remove Codex and Cursor chats": "移除 Codex 和 Cursor 聊天",
   "Removed Codex and Cursor chats.": "已移除 Codex 和 Cursor 聊天。",
-  "Couldn't remove those chats. Wait for scanning to finish.": "无法移除这些聊天。请等待扫描完成。"
+  "Couldn't finish removing those chats. Try again.": "未能完全移除这些聊天。请重试。"
 }

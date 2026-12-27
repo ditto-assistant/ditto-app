@@ -194,12 +194,39 @@ test("removed chats leave no readable text on disk", async (t) => {
   assert.equal((await host.call("memory.search", "account-a", "KEPTMARKER")).matches.length, 1)
 })
 
+test("a removal that cannot finish says so, stops indexing and can be repeated", async (t) => {
+  const { DatabaseSync } = require("node:sqlite")
+  const { host } = runtime(t)
+  const { store, dir } = host.account("account-a")
+  store.setSetting("indexCodingChats", true)
+  for (let i = 0; i < 50; i++)
+    store.addDoc("codex", `r${i}`, 0, "user", "synthetic", `REMOVEDMARKER${i} words`, "2026-01-01T00:00:00Z")
+  // Another program, such as a backup, is reading the index.
+  const reader = new DatabaseSync(path.join(dir, "local-memory.sqlite"), { readOnly: true })
+  reader.exec("BEGIN")
+  reader.prepare("SELECT COUNT(*) FROM docs").get()
+  const removal = host.call("memory.remove-coding-chats", "account-a")
+  await new Promise(setImmediate)
+  assert.equal((await host.call("memory.status", "account-a")).scanning, true)
+  await assert.rejects(removal)
+  const after = await host.call("memory.status", "account-a")
+  assert.deepEqual([after.codingChats, after.hasCodingChats, after.scanning], [false, true, false])
+  assert.equal(after.stats.codex, 0)
+  reader.exec("COMMIT")
+  reader.close()
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.equal((await host.call("memory.status", "account-a")).hasCodingChats, false)
+  const onDisk = fs.readdirSync(dir).filter((name) => name.startsWith("local-memory.sqlite"))
+    .map((name) => fs.readFileSync(path.join(dir, name)).toString("latin1").toLowerCase()).join("")
+  assert.doesNotMatch(onDisk, /removedmarker/)
+})
+
 test("only an allowed engine is given excerpts, whatever the request says", async (t) => {
   const { host } = runtime(t)
   const sent = []
-  host.localChat.send = async (request) => sent.push(request.includeExcerpts)
+  host.localChat.send = async (request) => sent.push(request.mayIncludeExcerpts())
   const send = (engineId) =>
-    host.call("localChat.send", "account-a", { engineId, prompt: "hi", includeExcerpts: true })
+    host.call("localChat.send", "account-a", { engineId, prompt: "hi", includeExcerpts: true, mayIncludeExcerpts: () => true })
   await send("env:OPENAI_API_KEY")
   assert.deepEqual(
     await host.call("localChat.set-excerpts", "account-a", { engineId: "env:OPENAI_API_KEY", allowed: true }),

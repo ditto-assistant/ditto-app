@@ -174,8 +174,8 @@ function isRemoteOllamaModel(item) {
   return (
     names.some((name) => /(?:^|[:/_.-])cloud(?=$|[:/_.-])/i.test(name)) ||
     Object.keys(item || {}).some((key) => key.startsWith("remote_")) ||
-    !(item?.size > 0) ||
-    !item?.digest
+    !(Number.isFinite(item?.size) && item.size > 0) ||
+    !(typeof item?.digest === "string" && item.digest.trim())
   )
 }
 
@@ -315,7 +315,7 @@ function excerptEngineLabel(engineId) {
   if (typeof engineId !== "string" || engineId.length > 160) return null
   if (engineId.startsWith("env:"))
     return ENV_KEY_MAP.get(engineId.slice(4))?.label ?? null
-  if (/^ollama:[\w./:@-]+$/.test(engineId))
+  if (/^ollama:[\w./:@-]{1,128}$/.test(engineId))
     return `Ollama (${engineId.slice(7)})`
   return null
 }

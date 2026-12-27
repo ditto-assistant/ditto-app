@@ -1,5 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { render, screen } from "@solidjs/testing-library"
+import { describe, expect, it } from "vitest"
 import { AppTranslationProvider } from "@/i18n"
 import type { DesktopLocalEngine } from "@/types/desktopCapabilities"
 import { LocalChatDataNotice } from "./LocalChatDataNotice"
@@ -16,17 +16,11 @@ const engine = (over: Partial<DesktopLocalEngine>): DesktopLocalEngine => ({
 const claude = engine({ id: "cli:claude", kind: "cli", label: "Claude Code" })
 
 function mount(shown: DesktopLocalEngine, allowed = false) {
-  const onChange = vi.fn()
   render(() => (
     <AppTranslationProvider>
-      <LocalChatDataNotice
-        engine={shown}
-        allowed={allowed}
-        onChange={onChange}
-      />
+      <LocalChatDataNotice engine={shown} allowed={allowed} />
     </AppTranslationProvider>
   ))
-  return onChange
 }
 const notice = async () =>
   (await screen.findByTestId("local-chat-data-notice")).textContent
@@ -46,17 +40,6 @@ describe("LocalChatDataNotice", () => {
     )
   })
 
-  it("asks for a change instead of making one", async () => {
-    const onChange = mount(engine({}))
-    const toggle = await screen.findByRole("switch", {
-      name: "Include excerpts",
-    })
-    await fireEvent.click(toggle)
-    expect(onChange).toHaveBeenCalledWith(true)
-    // The main process has not agreed, so nothing here may claim it did.
-    expect(await notice()).toContain("are not included")
-  })
-
   it.each([false, true])(
     "says a coding CLI can open and edit files itself (allowed: %s)",
     async (allowed) => {
@@ -72,9 +55,8 @@ describe("LocalChatDataNotice", () => {
     expect(screen.queryByTestId("local-chat-data-notice")).toBeNull()
   })
 
-  it("offers no excerpts to the Router paid by a hotkey", async () => {
+  it("says the Router paid by a hotkey keeps its own memory", async () => {
     mount(engine({ id: "gamma", kind: "gamma", label: "Ditto Router" }))
     expect(await notice()).toContain("keeps its own memory of this chat")
-    expect(screen.queryByRole("switch")).toBeNull()
   })
 })

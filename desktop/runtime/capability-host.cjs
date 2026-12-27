@@ -5,7 +5,7 @@ const path = require("node:path")
 const { randomUUID } = require("node:crypto")
 const { spawn } = require("node:child_process")
 const { accountKey } = require("./account-key.cjs")
-const { MemoryStore, redact } = require("./src/memory.cjs")
+const { MemoryStore, notACodingChat, redact } = require("./src/memory.cjs")
 const {
   projectFolder,
   defaultWorkspace,
@@ -34,7 +34,6 @@ const {
 const {
   LocalChatController,
   listLocalChatHistory,
-  notACodingChat,
 } = require("./src/local-chat.cjs")
 const { T3CliClient } = require("./src/t3-cli.cjs")
 const { startPiTask } = require("./pi-runner.cjs")
@@ -488,8 +487,7 @@ class CapabilityRuntime {
         if (this.scans.has(context.key))
           throw new Error("Wait for the scan to finish first.")
         if (!context.exists) return true
-        store.get().removeCodingChats()
-        store.get().setSetting("indexCodingChats", false)
+        await this.removeCodingChats(context)
         return true
       case "memory.search": {
         const query = args[0]
@@ -960,7 +958,8 @@ class CapabilityRuntime {
           prompt: req.prompt,
           engineId: req.engineId,
           trialSession: req.trialSession,
-          includeExcerpts: this.excerptEngines(context).includes(req.engineId),
+          mayIncludeExcerpts: () =>
+            this.excerptEngines(context).includes(req.engineId),
         })
       }
       case "localChat.set-excerpts": {
@@ -1068,7 +1067,24 @@ class CapabilityRuntime {
   }
   excerptEngines(context) {
     const saved = this.setting(context, "excerptEngines", [])
-    return Array.isArray(saved) ? saved.filter(excerptEngineLabel) : []
+    return Array.isArray(saved)
+      ? [...new Set(saved)].filter(excerptEngineLabel)
+      : []
+  }
+  async removeCodingChats(context) {
+    const removal = context.store.removeCodingChats()
+    // Held like a scan, so nothing writes to the index while it is rewritten.
+    const settled = removal.then(
+      () => ({}),
+      () => ({})
+    )
+    this.scans.set(context.key, settled)
+    try {
+      await removal
+    } finally {
+      if (this.scans.get(context.key) === settled)
+        this.scans.delete(context.key)
+    }
   }
   scan(context) {
     const running = this.scans.get(context.key)
