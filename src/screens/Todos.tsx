@@ -1249,7 +1249,12 @@ function TodoCard(props: {
                 class="order-last mt-2 flex w-full flex-wrap gap-2"
                 onSubmit={submitLink}
                 onKeyDown={(event) => {
-                  if (event.key !== "Escape" || event.isComposing) return
+                  if (
+                    event.key !== "Escape" ||
+                    event.isComposing ||
+                    event.keyCode === 229
+                  )
+                    return
                   event.preventDefault()
                   event.stopPropagation()
                   if (!addLink.isPending) closeLinkForm()

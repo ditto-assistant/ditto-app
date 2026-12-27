@@ -186,6 +186,10 @@ it("saves an edit, marks it Edited and returns focus to Edit", async () => {
   type(field, "   ")
   expect(save.disabled).toBe(true)
   type(field, "Fixed")
+  expect(
+    fireEvent.keyDown(field, { key: "Enter", metaKey: true, keyCode: 229 })
+  ).toBe(true)
+  expect(server.calls).toEqual([])
   fireEvent.keyDown(field, { key: "Enter", metaKey: true })
   await screen.findByText("Fixed")
   expect(server.calls).toEqual([
@@ -261,6 +265,9 @@ it("sends a comment with Ctrl+Enter, and Enter alone doesn't", async () => {
   type(field, "Quick note")
   fireEvent.keyDown(field, { key: "Enter" })
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true, isComposing: true })
+  expect(
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true, keyCode: 229 })
+  ).toBe(true)
   expect(server.calls).toEqual([])
   fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
   await waitFor(() => expect(row("Quick note")).toBeTruthy())
