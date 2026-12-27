@@ -2392,22 +2392,25 @@ function BotThreads(props: {
   })
   let history: HTMLElement
   const loadChats = async () => {
-    const retryFocused =
-      lane.isError() &&
+    const sentinelFocused =
       document.activeElement?.closest("[data-infinite-sentinel]")
         ?.parentElement === history
+    // The final page removes Load older. Resume at the first new chat,
+    // but keep Retry's existing first-row fallback.
+    const offset = sentinelFocused && !lane.isError() ? rows().length : 0
     await lane.fetchNextPage()
-    if (!retryFocused) return
-    // With no cached page, pending removes Retry even if the request fails
-    // again. Stay in this history unless focus has moved elsewhere.
+    if (!sentinelFocused) return
     scheduleRestoreFocusIfDropped(() => {
       if (!history.isConnected || history.closest("[hidden], [inert]")) return
       if (lane.isError())
         return history.querySelector<HTMLButtonElement>(
           "[data-infinite-sentinel] button"
         )
+      const chats =
+        history.querySelectorAll<HTMLButtonElement>(".bot-thread__open")
       return (
-        history.querySelector<HTMLButtonElement>(".bot-thread__open") ??
+        chats[offset] ??
+        chats[0] ??
         history.querySelector<HTMLButtonElement>(".bot-threads__back")
       )
     })

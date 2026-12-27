@@ -221,6 +221,57 @@ test("a removal that cannot finish says so, stops indexing and can be repeated",
   assert.doesNotMatch(onDisk, /removedmarker/)
 })
 
+test("a scan asked for during a removal runs after it, and asking twice removes once", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  const order = []
+  let finish
+  store.removeCodingChats = () => {
+    order.push("remove")
+    return new Promise((resolve) => (finish = resolve)).then(() => order.push("removed"))
+  }
+  store.scan = async ({ trajectoryRoots }) => {
+    order.push(trajectoryRoots ? "scan" : "scan with chats")
+    return {}
+  }
+  const first = host.call("memory.remove-coding-chats", "account-a")
+  const second = host.call("memory.remove-coding-chats", "account-a")
+  const scan = host.call("memory.scan", "account-a")
+  await new Promise(setImmediate)
+  assert.deepEqual(order, ["remove"])
+  assert.equal((await host.call("memory.status", "account-a")).scanning, true)
+  finish()
+  assert.deepEqual(await Promise.all([first, second]), [true, true])
+  assert.ok((await scan).stats)
+  assert.deepEqual(order, ["remove", "removed", "scan"])
+
+  // Adding the chats back meanwhile also waits, and is not undone.
+  const again = host.call("memory.remove-coding-chats", "account-a")
+  const added = host.call("memory.add-coding-chats", "account-a")
+  await new Promise(setImmediate)
+  finish()
+  await Promise.all([again, added])
+  assert.deepEqual(order.slice(3), ["remove", "removed", "scan with chats"])
+  assert.equal((await host.call("memory.status", "account-a")).codingChats, true)
+})
+
+test("a failed removal reports its own error", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  const exec = store.db.exec.bind(store.db)
+  store.db = new Proxy(store.db, {
+    get: (db, key) =>
+      key !== "exec"
+        ? typeof db[key] === "function" ? db[key].bind(db) : db[key]
+        : (sql) => {
+            if (!sql.includes("DELETE FROM harness_synced")) return exec(sql)
+            exec("ROLLBACK")
+            throw new Error("database or disk is full")
+          },
+  })
+  await assert.rejects(host.call("memory.remove-coding-chats", "account-a"), /disk is full/)
+})
+
 test("only an allowed engine is given excerpts, whatever the request says", async (t) => {
   const { host } = runtime(t)
   const sent = []

@@ -65322,18 +65322,6 @@
       "source": "Local Ditto Desktop Chrome session",
       "hash": "dfffee09e8bcf997"
     },
-    "Local excerpts": {
-      "hash": "ce44ddab5b0be069",
-      "source": "Local excerpts"
-    },
-    "Local excerpts: off": {
-      "hash": "9abf993418fc5207",
-      "source": "Local excerpts: off"
-    },
-    "Local excerpts: on": {
-      "hash": "dfa9b6d5c23ea627",
-      "source": "Local excerpts: on"
-    },
     "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.": {
       "source": "Local Instagram posting is currently disabled. Queued posts are paused and will not publish; you can cancel them below.",
       "hash": "de14e3765a9a031a"
@@ -88141,6 +88129,82 @@
     "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.": {
       "source": "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",
       "hash": "3314f8ab1e9daa2d"
+    },
+    "Clearer MCP server labels": {
+      "source": "Clearer MCP server labels",
+      "hash": "258c296da670a165"
+    },
+    "Ditto now does less work before showing the first screen when you open the app, making startup quicker.": {
+      "source": "Ditto now does less work before showing the first screen when you open the app, making startup quicker.",
+      "hash": "34195e1ca5352c62"
+    },
+    "Get to your first screen sooner": {
+      "source": "Get to your first screen sooner",
+      "hash": "b53e94908e10bc5a"
+    },
+    "Keep your place in connected chats": {
+      "source": "Keep your place in connected chats",
+      "hash": "7752efdd738f965f"
+    },
+    "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings.": {
+      "source": "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings.",
+      "hash": "5b9995fef6ebc1b5"
+    },
+    "Performance": {
+      "source": "Performance",
+      "hash": "442aded87a55aa8c"
+    },
+    "Return to the message you were reading": {
+      "source": "Return to the message you were reading",
+      "hash": "b220a8d1fb90ebfe"
+    },
+    "When you switch away from a connected chat and come back, Ditto restores the message you were reading so you can continue where you left off.": {
+      "source": "When you switch away from a connected chat and come back, Ditto restores the message you were reading so you can continue where you left off.",
+      "hash": "b9e6bd1adcd77057"
+    },
+    "Consistent labels across Settings": {
+      "hash": "a8ec892b3854b2e1",
+      "source": "Consistent labels across Settings"
+    },
+    "Customize Pixel avatars": {
+      "hash": "448e20d9ea39db13",
+      "source": "Customize Pixel avatars"
+    },
+    "Ditto now uses each model's data-retention policy in its privacy details, so you can see the policy that applies.": {
+      "hash": "d6bc908839fa4fa3",
+      "source": "Ditto now uses each model's data-retention policy in its privacy details, so you can see the policy that applies."
+    },
+    "Keep keyboard input from changing your avatar": {
+      "hash": "26e7fc9f0e936db8",
+      "source": "Keep keyboard input from changing your avatar"
+    },
+    "Keyboard shortcuts and text composition no longer accidentally change the selected Pixel avatar.": {
+      "hash": "922862ef95ce70f0",
+      "source": "Keyboard shortcuts and text composition no longer accidentally change the selected Pixel avatar."
+    },
+    "Model privacy details": {
+      "hash": "ae0eae9d3e77fb8c",
+      "source": "Model privacy details"
+    },
+    "More Settings labels now use sentence case, making the pages easier to scan and keeping their wording consistent.": {
+      "hash": "322f02d0c3b2aeb6",
+      "source": "More Settings labels now use sentence case, making the pages easier to scan and keeping their wording consistent."
+    },
+    "Privacy details follow provider data policies": {
+      "hash": "5638c700bc7b9516",
+      "source": "Privacy details follow provider data policies"
+    },
+    "Local excerpts": {
+      "hash": "ce44ddab5b0be069",
+      "source": "Local excerpts"
+    },
+    "Local excerpts: off": {
+      "hash": "9abf993418fc5207",
+      "source": "Local excerpts: off"
+    },
+    "Local excerpts: on": {
+      "hash": "dfa9b6d5c23ea627",
+      "source": "Local excerpts: on"
     },
     "This chat was saved, but not added to memory.": {
       "source": "This chat was saved, but not added to memory.",

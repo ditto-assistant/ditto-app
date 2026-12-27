@@ -645,7 +645,10 @@ class MemoryStore {
       if (erase) this.setSetting("eraseRemovedChats", true);
       this.db.exec("COMMIT");
     } catch (error) {
-      this.db.exec("ROLLBACK");
+      // SQLite may have rolled back already. Keep the error that says why.
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {}
       throw error;
     }
     // Deleted text otherwise stays readable in the search index, in free pages

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Consistent labels across Settings",
+          "description": "More Settings labels now use sentence case, making the pages easier to scan and keeping their wording consistent."
+        }
+      ]
+    }
+  ]
+}

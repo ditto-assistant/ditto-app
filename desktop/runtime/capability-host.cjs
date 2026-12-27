@@ -252,6 +252,7 @@ class CapabilityRuntime {
     this.active = null
     this.task = null
     this.scans = new Map()
+    this.removals = new Map()
     this.operations = new Set()
     this.closing = false
     this.terminal = createTerminal((event) => {
@@ -472,7 +473,8 @@ class CapabilityRuntime {
           roots: this.roots(context),
           codingChats: this.codingChats(context),
           hasCodingChats: context.exists && store.get().hasCodingChats(),
-          scanning: this.scans.has(context.key),
+          scanning:
+            this.scans.has(context.key) || this.removals.has(context.key),
           memoryEngine: context.exists
             ? Boolean(await this.harness(context))
             : Boolean(
@@ -484,8 +486,6 @@ class CapabilityRuntime {
       case "memory.add-coding-chats":
         return this.addCodingChats(context)
       case "memory.remove-coding-chats":
-        if (this.scans.has(context.key))
-          throw new Error("Wait for the scan to finish first.")
         if (!context.exists) return true
         await this.removeCodingChats(context)
         return true
@@ -1057,6 +1057,11 @@ class CapabilityRuntime {
     return this.setting(context, "indexCodingChats", false) === true
   }
   addCodingChats(context) {
+    const removal = this.removals.get(context.key)
+    if (removal)
+      return removal
+        .catch(() => {})
+        .then(() => (this.closing ? {} : this.addCodingChats(context)))
     context.store.setSetting("indexCodingChats", true)
     const running = this.scans.get(context.key)
     if (!running) return this.scan(context)
@@ -1071,26 +1076,29 @@ class CapabilityRuntime {
       ? [...new Set(saved)].filter(excerptEngineLabel)
       : []
   }
-  async removeCodingChats(context) {
-    const removal = context.store.removeCodingChats()
-    // Held like a scan, so nothing writes to the index while it is rewritten.
-    const settled = removal.then(
-      () => ({}),
-      () => ({})
-    )
-    this.scans.set(context.key, settled)
-    try {
-      await removal
-    } finally {
-      if (this.scans.get(context.key) === settled)
-        this.scans.delete(context.key)
-    }
+  /** One removal at a time: asking again waits for the one under way. */
+  removeCodingChats(context) {
+    const running = this.removals.get(context.key)
+    if (running) return running
+    if (this.scans.has(context.key))
+      throw new Error("Wait for the scan to finish first.")
+    const removal = context.store
+      .removeCodingChats()
+      .finally(() => this.removals.delete(context.key))
+    this.removals.set(context.key, removal)
+    return removal
   }
   scan(context) {
     const running = this.scans.get(context.key)
     if (running) return running
-    const codingChats = this.codingChats(context)
+    const removal = this.removals.get(context.key)
     const scan = (async () => {
+      if (removal) {
+        // The index is being rewritten. Scan once that is over.
+        await removal.catch(() => {})
+        if (this.closing) return {}
+      }
+      const codingChats = this.codingChats(context)
       // A scan can outlive an account switch; only the active account hears it.
       const emit = (event) => {
         if (this.active === context) this.emit(event)
