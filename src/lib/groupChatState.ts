@@ -180,6 +180,42 @@ function updateGroupChatPreviewInCache(
 }
 
 /**
+ * The live stream a durable agent message replaces. A `streamID` names it.
+ * Without one, the message matches by its agent, and one agent can have
+ * several streams open in a chat (two turns that overlap). Only one of them
+ * finished, so at most one is cleared: the one whose text is the message, or
+ * else the one updated last. The others keep streaming.
+ */
+function streamReplacedBy(
+  threadStreams: Record<string, GroupChatActiveStream> | undefined,
+  msg: GroupChatMessage,
+  streamID: string
+): string | undefined {
+  if (!threadStreams) return undefined
+  if (streamID) return threadStreams[streamID] ? streamID : undefined
+  const entries = Object.entries(threadStreams)
+  const candidates = entries.filter(
+    ([, stream]) =>
+      (!!msg.authorAgentId && stream.agentId === msg.authorAgentId) ||
+      (!stream.agentId &&
+        !!msg.authorName &&
+        stream.agentName === msg.authorName) ||
+      // A stream that started without agent details, alone in the chat.
+      (entries.length === 1 && !stream.agentId && stream.agentName === "Agent")
+  )
+  const content = msg.content.trim()
+  const sameText = candidates.find(
+    ([, stream]) => stream.content.trim() === content
+  )
+  if (sameText) return sameText[0]
+  let latest: [string, GroupChatActiveStream] | undefined
+  for (const entry of candidates) {
+    if (!latest || entry[1].updatedAt > latest[1].updatedAt) latest = entry
+  }
+  return latest?.[0]
+}
+
+/**
  * Applies realtime WebSocket events for agent group chats (`group.*`).
  * Returns true if the event was handled.
  */
@@ -209,43 +245,14 @@ export function applyGroupChatRealtimeEvent(
     ) {
       const msg = parsed.data
       appendMessageToCache(queryClient, msg)
-      // Remove the matching live stream now that the durable message landed.
+      // Remove the live stream this durable message replaces.
       if (msg.authorType === "agent") {
-        setGroupChatStreams((prev) => {
-          const threadStreams = prev[msg.threadId]
-          if (!threadStreams) return prev
-          const remaining: Record<string, GroupChatActiveStream> = {}
-          let changed = false
-          const targetStreamId = event.streamID || ""
-          const entries = Object.entries(threadStreams)
-          for (const [sid, stream] of entries) {
-            const isSoleAnonymousStream =
-              entries.length === 1 &&
-              !stream.agentId &&
-              stream.agentName === "Agent"
-            const matches = targetStreamId
-              ? sid === targetStreamId
-              : (!!msg.authorAgentId && stream.agentId === msg.authorAgentId) ||
-                (!stream.agentId &&
-                  !!msg.authorName &&
-                  stream.agentName === msg.authorName) ||
-                isSoleAnonymousStream
-            if (matches) {
-              clearStreamExpiryTimer(msg.threadId, sid)
-              changed = true
-            } else {
-              remaining[sid] = stream
-            }
-          }
-          if (!changed) return prev
-          const next = { ...prev }
-          if (Object.keys(remaining).length === 0) {
-            delete next[msg.threadId]
-          } else {
-            next[msg.threadId] = remaining
-          }
-          return next
-        })
+        const streamId = streamReplacedBy(
+          groupChatStreams()[msg.threadId],
+          msg,
+          event.streamID || ""
+        )
+        if (streamId) removeGroupChatStream(msg.threadId, streamId)
       }
       if (!updateGroupChatPreviewInCache(queryClient, msg)) {
         void queryClient.invalidateQueries({

@@ -663,4 +663,93 @@ describe("GroupChatSurface", () => {
     flush()
     expect(groupChatStreamsFor("group:gc-1")).toHaveLength(0)
   })
+
+  describe("a durable agent message without streamID", () => {
+    const writerDelta = (streamID: string, content: string) =>
+      ({
+        type: "group.stream.delta",
+        topic: "thread:user-alice\x00group:gc-1",
+        eventID: streamID,
+        id: "",
+        clientMessageID: "",
+        threadID: "group:gc-1",
+        agentID: "group:gc-1",
+        chatAgentID: "ag-writer",
+        agentTitle: "Writer",
+        streamID,
+        content,
+      }) as never
+    const writerMessage = (content: string) =>
+      ({
+        type: "group.message",
+        topic: "thread:user-alice\x00group:gc-1",
+        eventID: "msg",
+        id: "m-writer-done",
+        clientMessageID: "",
+        threadID: "group:gc-1",
+        agentID: "group:gc-1",
+        data: { ...sampleMessages[2]!, id: "m-writer-done", content },
+      }) as never
+    const openStreams = () =>
+      groupChatStreamsFor("group:gc-1")
+        .map((stream) => stream.streamId)
+        .sort()
+
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it("clears only the agent's stream whose text it is", () => {
+      const queryClient = new QueryClient()
+      applyGroupChatRealtimeEvent(
+        writerDelta("turn-a", "First draft."),
+        queryClient
+      )
+      applyGroupChatRealtimeEvent(writerDelta("turn-b", "Second"), queryClient)
+      flush()
+      expect(openStreams()).toEqual(["turn-a", "turn-b"])
+
+      applyGroupChatRealtimeEvent(writerMessage(" First draft. "), queryClient)
+      flush()
+      expect(openStreams()).toEqual(["turn-b"])
+    })
+
+    it("otherwise clears only the agent's stream updated last", () => {
+      const queryClient = new QueryClient()
+      const now = Date.now()
+      const clock = vi.spyOn(Date, "now")
+      clock.mockReturnValue(now - 2_000)
+      applyGroupChatRealtimeEvent(writerDelta("turn-a", "Older"), queryClient)
+      clock.mockReturnValue(now - 1_000)
+      applyGroupChatRealtimeEvent(writerDelta("turn-b", "Newer"), queryClient)
+      clock.mockReturnValue(now)
+      flush()
+
+      applyGroupChatRealtimeEvent(writerMessage("Edited answer"), queryClient)
+      flush()
+      expect(openStreams()).toEqual(["turn-a"])
+
+      applyGroupChatRealtimeEvent(writerMessage("Another answer"), queryClient)
+      flush()
+      expect(openStreams()).toEqual([])
+    })
+
+    it("leaves other agents' streams alone", () => {
+      const queryClient = new QueryClient()
+      applyGroupChatRealtimeEvent(writerDelta("turn-a", "Writing"), queryClient)
+      applyGroupChatRealtimeEvent(
+        {
+          ...(writerDelta("turn-r", "Researching") as object),
+          chatAgentID: "ag-researcher",
+          agentTitle: "Researcher",
+        } as never,
+        queryClient
+      )
+      flush()
+
+      applyGroupChatRealtimeEvent(writerMessage("Researching"), queryClient)
+      flush()
+      expect(openStreams()).toEqual(["turn-r"])
+    })
+  })
 })
