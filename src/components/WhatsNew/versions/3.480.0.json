@@ -1,0 +1,59 @@
+{
+  "sections": [
+    {
+      "title": "Work with tasks and skills more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand task actions more easily",
+          "description": "Task labels now use sentence case and wording that does not assume you are using a mouse."
+        },
+        {
+          "type": "improved",
+          "title": "Fix skill name issues before saving",
+          "description": "When a skill name is invalid, Ditto now explains the problem before you save it."
+        }
+      ]
+    },
+    {
+      "title": "Get started and share files more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the app sooner after signing in with Google",
+          "description": "Ditto can open while it checks your Google sign-in in the background, so you can get back to the app sooner."
+        },
+        {
+          "type": "improved",
+          "title": "Attach plain text files to a message",
+          "description": "You can now attach plain text files directly to your messages."
+        },
+        {
+          "type": "fixed",
+          "title": "Return to the subject editor after cancelling",
+          "description": "Cancelling a subject edit now returns keyboard focus to the control you used to edit it."
+        }
+      ]
+    },
+    {
+      "title": "Choose a project for each secret",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Select a project when saving a secret",
+          "description": "When you save a secret, you can now choose its project."
+        }
+      ]
+    },
+    {
+      "title": "Start chats more quickly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Start or move a chat without reloading the full agent list",
+          "description": "Starting or moving a chat now refreshes only the first page of the agent list, making the action quicker when you have many agents."
+        }
+      ]
+    }
+  ]
+}
