@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   features: new Map<string, boolean>(),
   hosts: [] as Host[],
   enrollments: [] as HostEnrollment[],
+  enrollmentsFail: false,
   approveEnrollment: vi.fn(),
   denyEnrollment: vi.fn(),
   approveCode: vi.fn(),
@@ -49,10 +50,14 @@ vi.mock("@/lib/useDittoQuery", () => ({
     get data() {
       if (opts.url === "/api/v5/hosts") return { hosts: mocks.hosts }
       if (opts.url === "/api/v5/hosts/enrollments")
-        return { enrollments: mocks.enrollments }
+        return mocks.enrollmentsFail
+          ? undefined
+          : { enrollments: mocks.enrollments }
       return undefined
     },
-    isError: false,
+    get isError() {
+      return opts.url === "/api/v5/hosts/enrollments" && mocks.enrollmentsFail
+    },
     isPending: false,
     isSuccess: true,
     status: "success",
@@ -73,7 +78,8 @@ vi.mock("@/api/sessionControl", async (importOriginal) => {
   }
 })
 
-const { LocalComputersSection } = await import("./LocalComputersSection")
+const { LocalComputersRow, LocalComputersSection } =
+  await import("./LocalComputersSection")
 
 function renderSection() {
   const client = new QueryClient()
@@ -84,11 +90,26 @@ function renderSection() {
   ))
 }
 
+async function openActions(name: string) {
+  const trigger = await screen.findByRole("button", {
+    name: `More actions for ${name}`,
+  })
+  fireEvent.pointerDown(trigger, { button: 0, pointerType: "mouse" })
+  fireEvent.click(trigger)
+}
+
+/** Kobalte menu items commit on pointer up, not on a synthetic click. */
+function selectItem(item: HTMLElement) {
+  fireEvent.pointerDown(item, { button: 0, pointerType: "mouse" })
+  fireEvent.pointerUp(item, { button: 0, pointerType: "mouse" })
+}
+
 describe("LocalComputersSection", () => {
   beforeEach(() => {
     mocks.features.clear()
     mocks.hosts = []
     mocks.enrollments = []
+    mocks.enrollmentsFail = false
     mocks.approveEnrollment.mockReset().mockResolvedValue({})
     mocks.denyEnrollment.mockReset().mockResolvedValue({})
     mocks.approveCode.mockReset().mockResolvedValue({})
@@ -145,7 +166,7 @@ describe("LocalComputersSection", () => {
     renderSection()
 
     await waitFor(() =>
-      expect(screen.getByText("Local computers")).toBeInTheDocument()
+      expect(screen.getByText("Your computers")).toBeInTheDocument()
     )
     expect(screen.getByText("Peyton's MacBook Air")).toBeInTheDocument()
     expect(screen.getByText("Work Mac")).toBeInTheDocument()
@@ -177,7 +198,8 @@ describe("LocalComputersSection", () => {
     await waitFor(() => expect(approveBtn).not.toBeDisabled())
 
     // Revoke enrolled computer after confirmation
-    fireEvent.click(screen.getByRole("button", { name: /Revoke/i }))
+    await openActions("Work Mac")
+    selectItem(await screen.findByRole("menuitem", { name: "Revoke" }))
     await waitFor(() =>
       expect(mocks.revokeHost).toHaveBeenCalledWith(
         "host-1",
@@ -205,13 +227,85 @@ describe("LocalComputersSection", () => {
     ]
     mocks.confirm.mockResolvedValue(false)
     renderSection()
-    const revoke = await screen.findByRole("button", { name: "Revoke" })
+    // A computer in use keeps Revoke in its menu; an inactive one shows it.
+    if (enrolled) await openActions("Mac")
+    const revoke = enrolled
+      ? await screen.findByRole("menuitem", { name: "Revoke" })
+      : await screen.findByText("Revoke")
     vi.mocked(T).mockClear()
-    fireEvent.click(revoke)
+    if (enrolled) selectItem(revoke)
+    else fireEvent.click(revoke)
     expect(T).not.toHaveBeenCalled()
     expect(mocks.confirm).toHaveBeenCalledOnce()
     await Promise.resolve()
     expect(mocks.revokeHost).not.toHaveBeenCalled()
+  })
+
+  it("moves focus to the name field when Rename is chosen", async () => {
+    mocks.features.set("local_computers", true)
+    mocks.hosts = [
+      {
+        id: "host-1",
+        name: "Mac",
+        kind: "desktop",
+        online: true,
+        enrolled: true,
+        sessions: [],
+      },
+    ]
+    renderSection()
+    await openActions("Mac")
+    selectItem(await screen.findByRole("menuitem", { name: "Rename" }))
+    await waitFor(() =>
+      expect(screen.getByLabelText("Computer name")).toHaveFocus()
+    )
+  })
+
+  it("says on the row when pending approvals can't load", async () => {
+    mocks.features.set("local_computers", true)
+    mocks.enrollmentsFail = true
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <LocalComputersRow />
+      </QueryClientProvider>
+    ))
+    expect(
+      await screen.findByText(
+        "None enrolled yet · Couldn't load pending approvals. Try again later."
+      )
+    ).toBeInTheDocument()
+  })
+
+  it("folds inactive computers under the ones in use", async () => {
+    mocks.features.set("local_computers", true)
+    const host = (id: string, patch: Partial<Host>): Host =>
+      ({
+        id,
+        name: id,
+        kind: "cli",
+        online: false,
+        enrolled: false,
+        sessions: [],
+        ...patch,
+      }) as Host
+    mocks.hosts = [
+      host("enrolled-offline", { enrolled: true }),
+      host("cli-online", { online: true }),
+      host("cli-offline", {}),
+      host("revoked", { enrolled: true, revoked: true }),
+    ]
+    renderSection()
+
+    const folded = (await screen.findByText("Inactive computers (2)")).closest(
+      "details"
+    )!
+    expect(folded).not.toHaveAttribute("open")
+    const isFolded = (id: string) =>
+      folded.contains(screen.getByTestId(`local-computer-row-${id}`))
+    expect(isFolded("enrolled-offline")).toBe(false)
+    expect(isFolded("cli-online")).toBe(false)
+    expect(isFolded("cli-offline")).toBe(true)
+    expect(isFolded("revoked")).toBe(true)
   })
 
   describe("approval code field", () => {
