@@ -86465,6 +86465,66 @@
     "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": {
       "hash": "1559fedb28fe2a61",
       "source": "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits."
+    },
+    "A copied file now uses the name shown in the copy dialog, so the saved file matches your choice.": {
+      "source": "A copied file now uses the name shown in the copy dialog, so the saved file matches your choice.",
+      "hash": "dca0f5f317061024"
+    },
+    "After opening a context menu with the keyboard, you can continue tabbing from the control that opened it instead of losing your place.": {
+      "source": "After opening a context menu with the keyboard, you can continue tabbing from the control that opened it instead of losing your place.",
+      "hash": "75b59a43c012e582"
+    },
+    "Continue tab navigation from the menu opener": {
+      "source": "Continue tab navigation from the menu opener",
+      "hash": "c5453c2ee4b8b773"
+    },
+    "Get notified when credits or spending limits pause work": {
+      "source": "Get notified when credits or spending limits pause work",
+      "hash": "4acbd7e38adc6d7c"
+    },
+    "Keep copied file names consistent": {
+      "source": "Keep copied file names consistent",
+      "hash": "265e396101c554d1"
+    },
+    "Know when workflows pause for funding": {
+      "source": "Know when workflows pause for funding",
+      "hash": "44475f3004e29819"
+    },
+    "Load more memories as you browse": {
+      "source": "Load more memories as you browse",
+      "hash": "9c54d6852510507b"
+    },
+    "Navigate context menus with a keyboard": {
+      "source": "Navigate context menus with a keyboard",
+      "hash": "af452a832faa1b2f"
+    },
+    "See all memories for a subject": {
+      "source": "See all memories for a subject",
+      "hash": "f90761d137c2e091"
+    },
+    "The Memories pane and subject dialog now let you load additional memories as you scroll or with Load more. A count shows how many memories are loaded until the full list is available.": {
+      "source": "The Memories pane and subject dialog now let you load additional memories as you scroll or with Load more. A count shows how many memories are loaded until the full list is available.",
+      "hash": "6cd09030b5ad0292"
+    },
+    "Use the name you chose for a copied file": {
+      "source": "Use the name you chose for a copied file",
+      "hash": "f93f3b202d36cdd4"
+    },
+    "Workflows and event hooks now explain when they pause because credits run out or you reach a spending limit, with a link to address the issue. Choose separately in Settings whether to receive these notices in the app or by email.": {
+      "source": "Workflows and event hooks now explain when they pause because credits run out or you reach a spending limit, with a link to address the issue. Choose separately in Settings whether to receive these notices in the app or by email.",
+      "hash": "ee14b89ea9ebe25a"
+    },
+    "Edit agents more quickly": {
+      "hash": "1d45f33ecc78fc3b",
+      "source": "Edit agents more quickly"
+    },
+    "Start editing an agent name right away": {
+      "hash": "7fceba470db19399",
+      "source": "Start editing an agent name right away"
+    },
+    "When you open Edit agent, focus now starts in the name field so you can begin typing immediately.": {
+      "hash": "f03bb88ca6f894bf",
+      "source": "When you open Edit agent, focus now starts in the name field so you can begin typing immediately."
     }
   }
 }
