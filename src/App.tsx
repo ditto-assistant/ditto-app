@@ -24,6 +24,7 @@ import {
 } from "@/lib/platform"
 import { getToasterLayout } from "@/lib/toasterLayout"
 import { bootstrapUpdateService } from "@/lib/updateBootstrap"
+import { getAPIBaseURL } from "@/lib/apiBase"
 import { finishComposioCallbackEarly } from "@/lib/composioConnectFlow"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { isAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
@@ -104,8 +105,35 @@ function applySnapshotThemeOverride() {
   }
 }
 
+/** Resolves on any answer from the API: `no-cors` hides status and body. */
+const checkAPIReachable = (signal: AbortSignal) =>
+  fetch(`${getAPIBaseURL()}/api/v4/health`, {
+    mode: "no-cors",
+    cache: "no-store",
+    credentials: "omit",
+    signal,
+  })
+
 function App() {
   applySnapshotThemeOverride()
+
+  // Not needed for the first screen, so it stays out of the startup bundle.
+  onSettled(() => {
+    let disposed = false
+    let uninstall: (() => void) | undefined
+    void import("@/lib/connectionRecovery").then(
+      ({ installConnectionRecovery }) => {
+        if (!disposed)
+          uninstall = installConnectionRecovery(queryClient, checkAPIReachable)
+      },
+      // Without it, failed reads still have their own Retry.
+      () => {}
+    )
+    return () => {
+      disposed = true
+      uninstall?.()
+    }
+  })
 
   onSettled(() => {
     clearLegacyHomeSessions()
