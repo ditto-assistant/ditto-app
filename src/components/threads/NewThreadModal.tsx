@@ -51,7 +51,10 @@ import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { Subject } from "@/types/common"
-import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
+import {
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
 import {
@@ -408,7 +411,10 @@ export function NewThreadModal() {
     }
   )
 
-  const loadThoughtTrainItems = async (trainId: number) => {
+  const loadThoughtTrainItems = async (
+    trainId: number,
+    restoreRetryFocus = false
+  ) => {
     const uid = user()?.uid
     if (!uid) return
     const generation = ++contextGeneration
@@ -460,7 +466,15 @@ export function NewThreadModal() {
       console.error("Failed to load thought train items:", e)
       if (isCurrent()) setContextError(true)
     } finally {
-      if (isCurrent()) setIsLoadingItems(false)
+      if (isCurrent()) {
+        setIsLoadingItems(false)
+        if (restoreRetryFocus) {
+          scheduleRestoreFocusIfDropped(() => {
+            if (!isCurrent()) return
+            return contextError() ? contextRetryRef : contextSearchRef
+          })
+        }
+      }
     }
   }
 
@@ -959,6 +973,8 @@ export function NewThreadModal() {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let contextSearchRef: HTMLInputElement | undefined
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let contextRetryRef: HTMLButtonElement | undefined
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let noteRef: HTMLTextAreaElement | undefined
 
   // A chip's Remove button leaves with its chip, so hand focus to the matching
@@ -1423,9 +1439,14 @@ export function NewThreadModal() {
                 </p>
                 <Button
                   variant="outline"
-                  onClick={() => {
+                  ref={contextRetryRef}
+                  onClick={(event) => {
                     const id = thoughtTrainId()
-                    if (id) void loadThoughtTrainItems(id)
+                    if (!id) return
+                    const keyboardRetry =
+                      event.detail === 0 &&
+                      event.currentTarget === document.activeElement
+                    void loadThoughtTrainItems(id, keyboardRetry)
                   }}
                 >
                   <T>Retry loading context</T>
