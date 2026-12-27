@@ -1,0 +1,74 @@
+{
+  "sections": [
+    {
+      "title": "A smoother experience when things go wrong",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep working while offline",
+          "description": "The message box stays available when your connection drops, with an offline notice. Replies now explain why a response failed, and retries wait until the server is ready."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep Ditto open through sign-in and connection issues",
+          "description": "Cancelling a reconnect sign-in no longer closes Ditto, and the reconnect notice stays unread while setup is in progress. Failed app sign-ins and reconnects now show what needs attention beside the affected app."
+        },
+        {
+          "type": "improved",
+          "title": "Clearer feedback when creating an agent",
+          "description": "If agent creation takes too long, Ditto now explains that the result may still be processing instead of suggesting you repeat an action that might have worked."
+        }
+      ]
+    },
+    {
+      "title": "More control in workflows and chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Workflow tool choices now match what runs",
+          "description": "A selected tool is available to its workflow step, while choosing no tools clears the list and avoids asking you to connect apps that step will not use. Leaving a new workflow saves it as a draft."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep the Add menu open for text-only models",
+          "description": "The Add menu stays open when you use a model that only supports text, so you can continue choosing options without reopening it."
+        },
+        {
+          "type": "improved",
+          "title": "Find only settings you can open",
+          "description": "Quick Search leaves out settings pages that are unavailable to your account. Pressing Escape also closes the open view before leaving Settings."
+        },
+        {
+          "type": "fixed",
+          "title": "End live calls when no one is on the call",
+          "description": "A live call now ends when nobody joins, rather than continuing to use your balance. Ongoing speech counts as activity, too."
+        },
+        {
+          "type": "fixed",
+          "title": "See updated balance after checkout",
+          "description": "Your balance refreshes when you return from checkout, so you can see the new amount without reloading the app."
+        }
+      ]
+    },
+    {
+      "title": "A more consistent app",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep custom color palettes readable",
+          "description": "Text and controls remain legible across custom color palettes, including in the app's first displayed frame."
+        },
+        {
+          "type": "fixed",
+          "title": "Preserve formatting in Library files",
+          "description": "JSON and code files in Library now keep their line breaks and formatting when you view or download them."
+        },
+        {
+          "type": "improved",
+          "title": "Rate a reply without reloading the conversation",
+          "description": "Rating a reply updates it in place, so the open conversation no longer downloads its messages again."
+        }
+      ]
+    }
+  ]
+}
