@@ -461,6 +461,31 @@ describe("RepoMentionPopover", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it("leaves Enter to the IME until mobile search composition ends", () => {
+    const onSelect = vi.fn()
+    render(() => (
+      <RepoMentionPopover
+        items={[app, repo]}
+        isLoading={false}
+        visible={true}
+        selectedIndex={1}
+        onSelect={onSelect}
+        mode="sheet"
+      />
+    ))
+
+    const search = screen.getByRole("searchbox", {
+      name: "Search connected sources",
+    })
+    fireEvent.keyDown(search, { key: "Enter", isComposing: true })
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 229 })
+    expect(onSelect).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(search, { key: "Enter" })
+    expect(onSelect).toHaveBeenCalledTimes(1)
+    expect(onSelect).toHaveBeenCalledWith(repo)
+  })
+
   it("bounds the mobile picker to the drawer space a keyboard leaves", async () => {
     // The picker is a shared top-drawer dialog, so the drawer's visual
     // viewport measurement keeps it clear of an on-screen keyboard.

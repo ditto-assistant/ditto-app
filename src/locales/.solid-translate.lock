@@ -7910,6 +7910,10 @@
       "hash": "93cd8a7e2a88ecc6",
       "source": "The AI assistant that remembers you across every chat."
     },
+    "The AI provider blocked this reply": {
+      "hash": "02b8911cbb2757ad",
+      "source": "The AI provider blocked this reply"
+    },
     "The app can add to and change your personal memory — your main, private workspace.": {
       "hash": "24e59dd870b0222b",
       "source": "The app can add to and change your personal memory — your main, private workspace."
@@ -15753,6 +15757,10 @@
     "Text spacing change ready": {
       "hash": "6e04582bbff1ef19",
       "source": "Text spacing change ready"
+    },
+    "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}": {
+      "hash": "291b6857393c4cbb",
+      "source": "Text would be hard to read with these colors, so Ditto isn't using them as picked: {{colors}}"
     },
     "Thanks for the thumbs down!": {
       "hash": "25448427cdf3bc09",
@@ -24790,6 +24798,10 @@
       "hash": "2d96876782ebfadf",
       "source": "It's been logged. Try again, or send feedback so the team can look into it."
     },
+    "It's been quiet for a while. This call ends in 2 minutes unless someone speaks.": {
+      "hash": "fe0fd90303c070b1",
+      "source": "It's been quiet for a while. This call ends in 2 minutes unless someone speaks."
+    },
     "It's how friends find you and how anything you share is signed. Pick something you'd be happy to see on a shared doc.": {
       "hash": "37f5d86f95ec3d71",
       "source": "It's how friends find you and how anything you share is signed. Pick something you'd be happy to see on a shared doc."
@@ -29198,6 +29210,10 @@
       "hash": "050be7950a638d06",
       "source": "You're offline"
     },
+    "You're offline. You can keep typing and send when you reconnect.": {
+      "hash": "85948e937063ae4a",
+      "source": "You're offline. You can keep typing and send when you reconnect."
+    },
     "You're out of credits": {
       "hash": "2f858fb3e2e2d20a",
       "source": "You're out of credits"
@@ -29649,6 +29665,10 @@
     "creates an image": {
       "hash": "59da13db38f4c173",
       "source": "creates an image"
+    },
+    "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.": {
+      "hash": "3fa6d15f989e1830",
+      "source": "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
     },
     "Creating the workflow allows this.": {
       "hash": "cdfbbed1b0a98d62",
@@ -35409,6 +35429,10 @@
     "Couldn't reconnect {{appName}}. Try again.": {
       "hash": "7e6136f34121536e",
       "source": "Couldn't reconnect {{appName}}. Try again."
+    },
+    "Couldn't reconnect {{name}}": {
+      "hash": "d048ed93bfe08a4a",
+      "source": "Couldn't reconnect {{name}}"
     },
     "Couldn't save prompt autocomplete setting. Try again.": {
       "hash": "e4b254e072a8895f",
@@ -43422,6 +43446,10 @@
       "hash": "de4099cc1145a746",
       "source": "Its confirmation hasn't arrived yet. Wait a moment before sending it again."
     },
+    "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model.": {
+      "hash": "1bebee532ea6ac18",
+      "source": "Its content filter stopped the response. Your message is saved. Try rewording it or choosing a different model."
+    },
     "Nothing was sent": {
       "hash": "c8ee662164d4e6be",
       "source": "Nothing was sent"
@@ -44850,6 +44878,10 @@
       "hash": "14a27f8aaed9665f",
       "source": "Your message is queued for this session."
     },
+    "Your message is saved.": {
+      "hash": "2f04b8dffe9f955b",
+      "source": "Your message is saved."
+    },
     "Your message was accepted. Check the session before resending.": {
       "hash": "85907d5406cdbd78",
       "source": "Your message was accepted. Check the session before resending."
@@ -45145,6 +45177,10 @@
     "Calendar search": {
       "source": "Calendar search",
       "hash": "832e56a007702e7b"
+    },
+    "Call ended because it was quiet": {
+      "hash": "a4b5218c854735a7",
+      "source": "Call ended because it was quiet"
     },
     "Chart data": {
       "source": "Chart data",
@@ -52885,6 +52921,10 @@
     "Still signing you in. Press Stop again in a moment.": {
       "hash": "f6795a9ac3b16b91",
       "source": "Still signing you in. Press Stop again in a moment."
+    },
+    "Still there?": {
+      "hash": "99deb8c91ee981ae",
+      "source": "Still there?"
     },
     "This sign-in hasn't finished. If you closed the sign-in window, disconnect this attempt and connect another account to try again.": {
       "hash": "0827bd0f8a2c7935",
@@ -66509,6 +66549,10 @@
     "Save draft": {
       "source": "Save draft",
       "hash": "3de100106dd4e52e"
+    },
+    "Save draft and close": {
+      "hash": "b8aadadd60a39084",
+      "source": "Save draft and close"
     },
     "Save key": {
       "source": "Save key",
@@ -82238,6 +82282,10 @@
       "hash": "d78dc4121eb9dd47",
       "source": "You can set up inboxes and sequences now. Nothing is sent until sending is switched on for Ditto."
     },
+    "You can start a new one any time.": {
+      "hash": "2f3fd59027711638",
+      "source": "You can start a new one any time."
+    },
     "Your name, company and postal address": {
       "hash": "8cdf4a1a4577e94e",
       "source": "Your name, company and postal address"
@@ -83961,6 +84009,10 @@
     "Stay on focused controls while they load": {
       "source": "Stay on focused controls while they load",
       "hash": "7d26f6d01efe75d4"
+    },
+    "Stay on the call": {
+      "hash": "c212cd9243ee6789",
+      "source": "Stay on the call"
     },
     "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use.": {
       "source": "To-do card buttons now stay within their columns on narrow boards, making them easier to see and use.",
@@ -86725,6 +86777,78 @@
     "Long search queries now stay within the mobile search action, keeping the search control easier to use.": {
       "hash": "3f372803a2cb53d8",
       "source": "Long search queries now stay within the mobile search action, keeping the search control easier to use."
+    },
+    "Choose skills from an agent's Skills menu": {
+      "hash": "84790b7a6f8bff35",
+      "source": "Choose skills from an agent's Skills menu"
+    },
+    "Manage agent skills": {
+      "hash": "0b499e48450731de",
+      "source": "Manage agent skills"
+    },
+    "Move through sort options without a pointer": {
+      "hash": "881e36d075eaf0bd",
+      "source": "Move through sort options without a pointer"
+    },
+    "Navigate file sorting with a keyboard": {
+      "hash": "b40d1e504920813f",
+      "source": "Navigate file sorting with a keyboard"
+    },
+    "Open an agent's Skills menu to find and select its skills. Long skill names now wrap on phones, keeping them readable.": {
+      "hash": "31b260f8eb677d22",
+      "source": "Open an agent's Skills menu to find and select its skills. Long skill names now wrap on phones, keeping them readable."
+    },
+    "Use the arrow keys, Home, or End to move through file sort options and select a sort order.": {
+      "hash": "fab05962946812d5",
+      "source": "Use the arrow keys, Home, or End to move through file sort options and select a sort order."
+    },
+    "Changing an agent’s tools now keeps keyboard focus in the tool picker. While you’re composing text, navigation keys won’t unexpectedly move through the options.": {
+      "hash": "028ee32f6702840d",
+      "source": "Changing an agent’s tools now keeps keyboard focus in the tool picker. While you’re composing text, navigation keys won’t unexpectedly move through the options."
+    },
+    "Keep agent tool selection focused": {
+      "hash": "ac89663cd7f3ce1a",
+      "source": "Keep agent tool selection focused"
+    },
+    "Navigate tool options without losing your place": {
+      "hash": "a9d7cc8af2247d01",
+      "source": "Navigate tool options without losing your place"
+    },
+    "Tell when Spaces could not load": {
+      "hash": "3df764ed48991c06",
+      "source": "Tell when Spaces could not load"
+    },
+    "Understand agent move destinations": {
+      "hash": "a4c9c9561a2fe739",
+      "source": "Understand agent move destinations"
+    },
+    "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access.": {
+      "hash": "db156131eba09abf",
+      "source": "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access."
+    },
+    "Choose agent destinations while composing text": {
+      "source": "Choose agent destinations while composing text",
+      "hash": "f8f420c537c68084"
+    },
+    "Keep IME arrow keys in the text field": {
+      "source": "Keep IME arrow keys in the text field",
+      "hash": "c764a75d3807554c"
+    },
+    "When you use an input method editor in the move-agent dialog, its arrow keys no longer change the selected destination while you compose text.": {
+      "source": "When you use an input method editor in the move-agent dialog, its arrow keys no longer change the selected destination while you compose text.",
+      "hash": "0cd797ec1b9ac518"
+    },
+    "Confirm mobile mentions without closing search": {
+      "hash": "15db2e6897b436c9",
+      "source": "Confirm mobile mentions without closing search"
+    },
+    "Keep mobile mention search open while composing": {
+      "hash": "dab456b5ce5353e4",
+      "source": "Keep mobile mention search open while composing"
+    },
+    "When you confirm a mention with an input method editor on mobile, the mention search stays open while the editor finishes composing your text.": {
+      "hash": "b8b7496424e6f9a3",
+      "source": "When you confirm a mention with an input method editor on mobile, the mention search stays open while the editor finishes composing your text."
     }
   }
 }

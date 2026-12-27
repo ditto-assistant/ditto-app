@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import {
   cleanup,
   fireEvent,
@@ -143,6 +144,42 @@ describe("PluginImporter", () => {
       source: "acme/plugins",
       plugin: "dup",
     })
+  })
+
+  it("goes back to the list on Escape, then leaves Escape to Settings (DITTO-4389)", async () => {
+    mocks.preview
+      .mockResolvedValueOnce(marketplace)
+      .mockResolvedValueOnce(single)
+    render(() => <PluginImporter organizations={[]} />)
+    await previewSource("acme/plugins")
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Review reports" })
+    )
+    await screen.findByTestId("plugin-review")
+
+    expect(runSettingsEscapeStep()).toBe(true)
+    await waitFor(() =>
+      expect(screen.queryByTestId("plugin-review")).toBeNull()
+    )
+    expect(
+      screen.getByRole("button", { name: "Review reports" })
+    ).toBeInTheDocument()
+    expect(runSettingsEscapeStep()).toBe(false)
+  })
+
+  it("closes a single plugin's review on Escape and focuses the field", async () => {
+    mocks.preview.mockResolvedValueOnce(single)
+    render(() => <PluginImporter organizations={[]} />)
+    await previewSource("acme/reports")
+    await screen.findByTestId("plugin-review")
+
+    expect(runSettingsEscapeStep()).toBe(true)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("textbox", { name: "GitHub repository" })
+      )
+    )
+    expect(screen.queryByTestId("plugin-review")).toBeNull()
   })
 
   it("returns focus to the field after installing a single plugin", async () => {

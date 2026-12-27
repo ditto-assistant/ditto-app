@@ -1,3 +1,4 @@
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { TestRouter } from "@/test/renderWithRouter"
@@ -1230,6 +1231,148 @@ describe("AppCatalog", () => {
       }
     }
   )
+
+  // Notices wait while a dialog is open, so each of these looked like the
+  // button had done nothing (DITTO-4093, DITTO-3910).
+  describe("failures in the account manager", () => {
+    const index = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[index]
+    const popup = () =>
+      ({
+        closed: false,
+        close: vi.fn(),
+        location: { href: "about:blank" },
+      }) as unknown as Window
+    const refusal = (code: string) =>
+      new DittoBackendError({
+        status: 503,
+        code,
+        action: "retry",
+        message: "composio 10.0.4.17: EOF",
+        ref: "req-composio-4093",
+      })
+    const openManager = (
+      slug: string,
+      name: string,
+      connection: Partial<ComposioApp["connections"][number]>
+    ) => {
+      apps[index] = {
+        ...previous,
+        slug,
+        name,
+        connectionStatus: "needs_attention",
+        connections: [
+          { ...previous.connections[0], ...connection },
+          { ...previous.connections[0], id: "ca-other", label: "Other" },
+        ],
+      }
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      return within(screen.getByRole("dialog"))
+    }
+    const press = (dialog: ReturnType<typeof within>, name: string) => {
+      fireEvent.click(dialog.getAllByRole("button", { name })[0])
+      flush()
+    }
+
+    beforeEach(() => {
+      resetNotificationsForTest()
+      resetErrorInboxForTest()
+    })
+    afterEach(() => {
+      apps[index] = previous
+      vi.restoreAllMocks()
+    })
+
+    it("says a reconnect failed, beside its account, and clears it on the next try", async () => {
+      vi.spyOn(window, "open").mockImplementation(popup)
+      mocks.connect.mockRejectedValueOnce(
+        refusal("connection_reconnect_unavailable")
+      )
+      const dialog = openManager("gmail", "Gmail", { status: "EXPIRED" })
+      press(dialog, "Reconnect Gmail")
+
+      const alert = await dialog.findByRole("alert")
+      expect(alert).toHaveTextContent("Couldn't reconnect Gmail")
+      expect(alert).toHaveTextContent("Try again in a moment.")
+      // The panel says to reconnect in place; the failure must not say to
+      // disconnect first.
+      expect(alert).not.toHaveTextContent(/disconnect/i)
+      expect(alert).not.toHaveTextContent(/10\.0\.4\.17|EOF/)
+      expect(
+        within(alert).getByRole("button", { name: "Send feedback" })
+      ).toBeInTheDocument()
+      expect(getNotification("err:composio-reconnect:ca-1")?.error?.ref).toBe(
+        "req-composio-4093"
+      )
+
+      mocks.connect.mockReturnValueOnce(new Promise(() => {}))
+      press(dialog, "Reconnect Gmail")
+      expect(dialog.queryByRole("alert")).not.toBeInTheDocument()
+    })
+
+    it("says a connection check failed", async () => {
+      mocks.checkConnection.mockRejectedValueOnce(
+        refusal("connection_check_unavailable")
+      )
+      const dialog = openManager("confluence", "Confluence", {
+        needsReconnect: true,
+      })
+      press(dialog, "Check connection")
+      expect(await dialog.findByRole("alert")).toHaveTextContent(
+        "Couldn't check the connection"
+      )
+    })
+
+    it("says a resumed sign-in failed beside that sign-in", async () => {
+      vi.spyOn(window, "open").mockImplementation(popup)
+      vi.spyOn(composioApi, "completeComposioConnection").mockResolvedValue({
+        ok: { connectedAccountId: "ca-1", status: "finished", reused: false },
+      })
+      mocks.connect.mockRejectedValueOnce(refusal("connect_unavailable"))
+      const dialog = openManager("gmail", "Gmail", {
+        status: "INITIATED",
+        label: undefined,
+        identity: undefined,
+      })
+      press(dialog, "Resume sign-in")
+      const alert = await dialog.findByRole("alert")
+      expect(alert).toHaveTextContent("Couldn't start the Gmail connection.")
+      const adding = dialog.getByRole("heading", {
+        name: "Add another account",
+      })
+      expect(
+        alert.compareDocumentPosition(adding) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    })
+
+    it("says pop-ups are blocked when adding an account", async () => {
+      vi.spyOn(window, "open").mockReturnValue(null)
+      const toastError = vi.spyOn(toast, "error")
+      const dialog = openManager("gmail", "Gmail", {})
+      press(dialog, "Connect another account")
+      expect(await dialog.findByRole("alert")).toHaveTextContent(
+        "Allow pop-ups to connect Gmail."
+      )
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it("starts clean when the manager is opened again", async () => {
+      vi.spyOn(window, "open").mockReturnValue(null)
+      const dialog = openManager("gmail", "Gmail", { status: "EXPIRED" })
+      press(dialog, "Reconnect Gmail")
+      await dialog.findByRole("alert")
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    })
+  })
 
   it("retains reconnect tracking after apparent popup closure and ignores another account's completion", async () => {
     const index = apps.findIndex((app) => app.slug === "gmail")
@@ -2853,6 +2996,23 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it("closes the connection panel on Escape after focus has left it (DITTO-4458)", async () => {
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect Notion" })
+    )
+    flush()
+    await screen.findByRole("region", { name: "Review Notion connection" })
+
+    // Settings runs this when Escape reaches the page, not the panel.
+    expect(runSettingsEscapeStep()).toBe(true)
+    flush()
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).toBeNull()
+    expect(runSettingsEscapeStep()).toBe(false)
+  })
+
   it("opens a ?connect= app by slug before the search results show it", async () => {
     // Between the debounced search changing and its fetch starting, the
     // results still describe the previous search. The panel must not depend
@@ -3450,6 +3610,42 @@ describe("AppCatalog", () => {
       ).not.toBeInTheDocument()
     }
   )
+
+  it("leads with why sign-in stopped, before any account", () => {
+    mocks.catalogApps = [issueApp("EXPIRED")]
+    render(() => <AppCatalog connectionDirectory />)
+    const summary = screen
+      .getByRole("button", { name: "Review Slack connection" })
+      .closest(".connection-row")!
+      .querySelector(".connection-summary")!
+    // The row is one clipped line, so only what comes first is sure to show.
+    expect(summary.textContent).toMatch(/^Sign-in expired\./)
+    expect(summary).not.toHaveTextContent("Needs attention")
+  })
+
+  it.each([
+    [["", "", ""], "3 accounts"],
+    [[""], "Connected account"],
+    [["Work", "", ""], "Work · 2 more"],
+    [["Work", "Home"], "Work · Home"],
+  ])("sums up accounts named %j as %s", (labels, expected) => {
+    const app = issueApp("EXPIRED")
+    mocks.catalogApps = [
+      {
+        ...app,
+        connections: labels.map((label, index) => ({
+          id: `ca_${index}`,
+          status: "EXPIRED" as const,
+          label,
+          alias: "",
+        })),
+      },
+    ]
+    const { container } = render(() => <AppCatalog connectionDirectory />)
+    expect(
+      container.querySelector(".connection-account-summary")
+    ).toHaveTextContent(new RegExp(`^${expected}$`))
+  })
 
   it("counts and lists a native group next to the service that needs review", () => {
     mocks.catalogApps = [issueApp()]

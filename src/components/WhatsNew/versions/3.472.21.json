@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand agent move destinations",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Tell when Spaces could not load",
+          "description": "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access."
+        }
+      ]
+    }
+  ]
+}

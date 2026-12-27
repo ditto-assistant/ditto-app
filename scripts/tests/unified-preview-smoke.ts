@@ -49,6 +49,7 @@ import {
   previewTestUID,
   prScope,
   resolveRoster,
+  routineAccounts,
 } from "../preview-test-accounts"
 
 const pr = Number(process.env.PR_NUMBER)
@@ -78,9 +79,9 @@ const roster =
         ),
         process.env.PR_BODY
       )
+const accounts = routineAccounts(roster.accounts)
 const accountSpec =
-  roster.accounts.find((account) => account.handle === "hero") ??
-  roster.accounts[0]
+  accounts.find((account) => account.handle === "hero") ?? accounts[0]
 const account = accountSpec?.handle
 // When the signed-in account was seeded into an organization, the consoles
 // must list it in the workspace switcher with the seeded role.
@@ -91,8 +92,9 @@ const org = accountSpec?.orgRole
     }
   : null
 if (!account) {
-  const note =
-    "Unified preview QA skipped: preview account roster explicitly disabled."
+  const note = roster.accounts.length
+    ? "Unified preview QA skipped: every roster account is fresh, and signing in would accept its Terms. Add an account without fixtureState fresh to run it."
+    : "Unified preview QA skipped: preview account roster explicitly disabled."
   console.log(note)
   if (process.env.GITHUB_STEP_SUMMARY)
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, note + "\n")
@@ -170,15 +172,11 @@ async function backroomOAuthChecks(): Promise<void> {
   const lane = backroomLane("pr", pr)
   const password = qaPassword
   const redact = (text: string) => text.split(password).join("[password]")
-  const staffAdmin = roster.accounts.find(
-    (spec) => spec.backroomRole === "admin"
-  )
-  const staffViewer = roster.accounts.find(
-    (spec) => spec.backroomRole === "viewer"
-  )
+  const staffAdmin = accounts.find((spec) => spec.backroomRole === "admin")
+  const staffViewer = accounts.find((spec) => spec.backroomRole === "viewer")
   // An account with no Backroom role: `member`, else the primary account,
   // else any other ordinary account. None → the refusal check is skipped.
-  const refused = refusalAccount(roster.accounts, account)
+  const refused = refusalAccount(accounts, account)
   const traffic: LaneTraffic[] = []
   let current = "backroom oauth: production discovery"
   let lastPage: Page | undefined
@@ -339,8 +337,8 @@ async function backroomOAuthChecks(): Promise<void> {
 async function cookieScopeChecks(): Promise<void> {
   const password = qaPassword
   const second =
-    roster.accounts.find((spec) => spec.handle === "friend") ??
-    roster.accounts.find((spec) => spec.handle !== account)
+    accounts.find((spec) => spec.handle === "friend") ??
+    accounts.find((spec) => spec.handle !== account)
   const webKey = process.env.FIREBASE_WEB_API_KEY
   let secondToken = ""
   let current = "cookie scope: second account and switch"
@@ -432,7 +430,7 @@ async function cookieScopeChecks(): Promise<void> {
       status: secondToken ? "pass" : "skipped",
       detail: secondToken
         ? `${second?.handle} added (${statuses}); roster holds ${writes.accounts.length}`
-        : `${second ? "FIREBASE_WEB_API_KEY unset" : "roster has one account"}; first account only (switch ${writes.switched})`,
+        : `${second ? "FIREBASE_WEB_API_KEY unset" : "roster has one account that isn't fresh"}; first account only (switch ${writes.switched})`,
     })
 
     current = "cookie scope"
@@ -617,7 +615,7 @@ try {
   await page.locator('input[type="email"]').fill(email)
   await page.locator('input[type="password"]').fill(qaPassword)
   await page.getByRole("button", { name: /^sign in$/i }).click()
-  // A fresh account accepts the terms on /onboarding and, because it arrived
+  // An account without consent accepts the terms on /onboarding and, as it came
   // on a deep link, returns straight to Settings → Apps.
   await passOnboardingIfShown(page)
   await page.locator(".settings-apps-content").waitFor()
@@ -651,7 +649,7 @@ try {
     accountSpec?.features?.includes("partner_program")
   ) {
     stage = "partner storefront"
-    const buyer = roster.accounts.find(
+    const buyer = accounts.find(
       (a) =>
         a.handle === "buyer" && a.orgRole === "owner" && a.planTier === "hero"
     )

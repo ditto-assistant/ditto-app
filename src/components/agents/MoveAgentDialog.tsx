@@ -40,6 +40,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 import { latestQueryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 
 /**
@@ -105,7 +106,13 @@ export const MoveAgentDialog: Component<{
   const navigateDestinations = (
     event: KeyboardEvent & { currentTarget: HTMLDivElement }
   ) => {
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey)
+    if (
+      event.isComposing ||
+      event.keyCode === 229 ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
       return
     const forward = event.key === "ArrowDown" || event.key === "ArrowRight"
     if (!forward && event.key !== "ArrowUp" && event.key !== "ArrowLeft") return
@@ -200,6 +207,29 @@ export const MoveAgentDialog: Component<{
                 <T>Loading your Spaces…</T>
               </p>
             </Match>
+            <Match when={graphs.isError && !graphs.isRefetchError}>
+              <p role="alert" class="text-sm text-destructive">
+                <T>Could not load your Spaces.</T>
+              </p>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={async (event) => {
+                  const dialog = event.currentTarget.closest('[role="dialog"]')
+                  const focused = document.activeElement === event.currentTarget
+                  await graphs.refetch()
+                  if (focused)
+                    scheduleRestoreFocusIfDropped(() =>
+                      dialog?.querySelector<HTMLElement>(
+                        '[role="radio"][tabindex="0"], [data-retry-spaces], [data-cancel-move]'
+                      )
+                    )
+                }}
+                data-retry-spaces
+              >
+                <T>Retry</T>
+              </Button>
+            </Match>
             <Match when={destinations().length === 0}>
               <p class="text-xs text-muted-foreground">
                 <T>
@@ -271,7 +301,11 @@ export const MoveAgentDialog: Component<{
         </div>
 
         <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+          <Button
+            data-cancel-move
+            variant="outline"
+            onClick={() => props.onOpenChange(false)}
+          >
             <T>Cancel</T>
           </Button>
           <Button

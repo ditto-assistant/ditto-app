@@ -103,7 +103,19 @@ export default function TermsSendHoldSync() {
       }, delay)
     }
     schedule()
-    return () => clearTimeout(timer)
+    // Reconnected: read now rather than at the end of a long delay. The query
+    // client does not do it for a page that was opened offline.
+    const reconnected = () => {
+      clearTimeout(timer)
+      attempt = 0
+      retry()
+      schedule()
+    }
+    window.addEventListener("online", reconnected)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener("online", reconnected)
+    }
   })
   onCleanup(() => publishTermsSendHold(null))
   return null

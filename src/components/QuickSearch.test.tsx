@@ -388,6 +388,11 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "quick-search-user" }) }),
 }))
 
+const enabledFlags = vi.hoisted(() => new Set<string>())
+vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeatureLookup: () => (key: string) => enabledFlags.has(key),
+}))
+
 const avatarMocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   missing: new Error("No avatar"),
@@ -541,6 +546,7 @@ describe("QuickSearch keyboard navigation", () => {
     mockThreadSearchState.isEnabled = true
     mockThreadSearchState.isPending = false
     mockExtraSettingsItems.length = 0
+    enabledFlags.clear()
     threadSearchSignals.setActiveThreadId(null)
     mockLoadedThreads.sessions = []
     mockLoadedThreads.agents = []
@@ -2078,6 +2084,32 @@ describe("QuickSearch keyboard navigation", () => {
       fireEvent.keyDown(input, { key: "Enter" })
       flush()
       expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("general")
+    }
+  )
+
+  // These pages open Account for someone who can't use them (DITTO-4399).
+  it.each([
+    ["local-computer", "On this computer", "local_computers"],
+    ["referrals", "Referrals", "referrals"],
+    ["email-sequences", "Email sequences", "email_sequences"],
+  ] as const)(
+    "finds the %s settings page only for people who can open it",
+    async (id, label, flag) => {
+      mockExtraSettingsItems.push({ id, label, icon: null })
+      const search = async () => {
+        const view = render(() => (
+          <QuickSearch isOpen onClose={mockOnClose} sections={["settings"]} />
+        ))
+        await Promise.resolve()
+        fireEvent.input(searchInput(), { target: { value: label } })
+        flush()
+        const found = document.getElementById(`quick-search-settings-${id}`)
+        view.unmount()
+        return found
+      }
+      expect(await search()).toBeNull()
+      enabledFlags.add(flag)
+      expect(await search()).not.toBeNull()
     }
   )
 

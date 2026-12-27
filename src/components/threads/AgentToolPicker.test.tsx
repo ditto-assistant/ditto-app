@@ -87,6 +87,55 @@ describe("AgentToolPicker filters", () => {
 })
 
 describe("Tool access keyboard navigation", () => {
+  it.each(["tool", "source"])(
+    "keeps focus when toggling a %s",
+    async (kind) => {
+      const [selected, setSelected] = createSignal([
+        "search_memory",
+        "get_partner_guide",
+      ])
+      const catalog = {
+        ...memberCatalog,
+        connections: [],
+        tools: [
+          {
+            name: "search_memory",
+            label: "Search memory",
+            group: "mcp",
+            connectionId: "memory",
+            connectionName: "Memory",
+            personalConnection: false,
+            description: "",
+            available: true,
+            blockedReason: "",
+          },
+        ],
+      }
+      render(() => (
+        <AgentToolPicker
+          catalog={catalog}
+          loading={false}
+          error={false}
+          mode="custom"
+          selected={selected()}
+          onModeChange={vi.fn()}
+          onSelectedChange={setSelected}
+        />
+      ))
+      fireEvent.click(screen.getByRole("button", { name: /^Memory/ }))
+      const control =
+        kind === "source"
+          ? screen.getByRole("switch", { name: "Memory" })
+          : await screen.findByRole("button", { name: "Disable Search memory" })
+      control.focus()
+      fireEvent.click(control)
+      flush()
+      expect(selected()).toEqual(["get_partner_guide"])
+      expect(control).toHaveFocus()
+      expect(screen.queryByText(/partner guide/i)).not.toBeInTheDocument()
+    }
+  )
+
   it.each([
     ["ArrowLeft", "ArrowRight"],
     ["ArrowDown", "ArrowUp"],
@@ -112,6 +161,19 @@ describe("Tool access keyboard navigation", () => {
       limited.focus()
       expect.soft(all.tabIndex).toBe(-1)
       expect(limited.tabIndex).toBe(0)
+      for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+        const event = new KeyboardEvent("keydown", {
+          key: first,
+          bubbles: true,
+          cancelable: true,
+          ...ime,
+        })
+        fireEvent(limited, event)
+        flush()
+        expect(event.defaultPrevented).toBe(false)
+        expect(limited).toHaveFocus()
+        expect(limited).toHaveAttribute("aria-checked", "true")
+      }
       fireEvent.keyDown(limited, { key: first })
       flush()
       expect(all).toHaveFocus()

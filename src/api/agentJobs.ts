@@ -1,3 +1,4 @@
+import { isRequestTimeout, requestDeadline } from "@/lib/requestDeadline"
 import { z } from "zod"
 import { AgentArtifactSchema } from "@/api/agentArtifacts"
 import type { PromptContextMention } from "@/api/LLM"
@@ -363,13 +364,10 @@ export async function createAgentJob(
     {
       method: "POST",
       body: payload,
-      // AbortSignal.timeout is missing from older WebViews; there the start
-      // stays unbounded rather than failing before it is sent.
       signal:
-        options.timeoutMs === undefined ||
-        typeof AbortSignal.timeout !== "function"
+        options.timeoutMs === undefined
           ? undefined
-          : AbortSignal.timeout(options.timeoutMs),
+          : requestDeadline(options.timeoutMs),
     }
   )
 }
@@ -387,12 +385,7 @@ export const AGENT_JOB_START_TIMEOUT_MS = 45_000
  * points at the task list rather than offering to start it again.
  */
 export function isAgentJobStartTimeout(error: unknown): boolean {
-  // By name: AbortSignal.timeout's DOMException may come from another realm.
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { name?: unknown }).name === "TimeoutError"
-  )
+  return isRequestTimeout(error)
 }
 
 export async function deleteAgentJob(

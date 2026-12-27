@@ -1028,12 +1028,21 @@ const MCPServersTabContent: Component = () => {
             },
           })
         : existingPopup
+    // Closing the window before the sign-in page loads is a cancel. Only a
+    // browser that opened no window at all signs in using this tab.
+    const cancelled = () =>
+      Boolean(popup?.closed && !isDesktopExternalSignInPopup(popup))
+    if (cancelled()) return
     // A handed-in window may have been opened without this.
     severOpener(popup)
     if (popup) oauthPopups.set(popup, serverId)
     try {
       track("mcp_servers", { action: "oauth_start" })
       const result = await startOAuthMutation.mutate(serverId)
+      if (cancelled()) {
+        if (popup) oauthPopups.delete(popup)
+        return
+      }
       const authorizationURL = requireSafeAuthorizationURL(
         result.authorization_url
       )
@@ -1075,10 +1084,19 @@ const MCPServersTabContent: Component = () => {
     }),
     ({ request, resolved, oauthServerId, branded, error }) => {
       if (!request) return
-      if (error) {
+      const uid = auth.user()?.uid
+      if (
+        error &&
+        (hasErrorStatus(error, 401) ||
+          hasErrorStatus(error, 403) ||
+          !uid ||
+          queryClient.getQueryData(["mcpServers", uid]) === undefined)
+      ) {
         clearMCPReconnect()
         return
       }
+      // A failed refresh keeps the list already here, which is enough to
+      // start signing in.
       if (!resolved) return
       if (branded) {
         // Its manager on Connectors signs in, in the window already open.

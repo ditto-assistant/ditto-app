@@ -4,6 +4,7 @@ import {
   artifactFileDownloadName,
   downloadArtifactFile,
   filenameFromDisposition,
+  isImportedCodeFile,
   saveRemoteFile,
 } from "./artifactFileDownload"
 
@@ -17,6 +18,21 @@ const artifact = {
 }
 
 const deps = () => ({ fetchContent: vi.fn(), save: vi.fn() })
+
+describe("isImportedCodeFile", () => {
+  it("covers files whose line breaks carry meaning", () => {
+    expect(isImportedCodeFile("Docs/data.json.md", '{\n  "a": 1\n}')).toBe(true)
+    expect(isImportedCodeFile("deploy.YML.md", "a: 1")).toBe(true)
+  })
+
+  it("leaves documents and fenced code to the document editor", () => {
+    expect(isImportedCodeFile("notes.md", "# Notes")).toBe(false)
+    expect(isImportedCodeFile("notes.txt.md", "Notes")).toBe(false)
+    expect(isImportedCodeFile("app/main.py.md", "```python\n1\n```")).toBe(
+      false
+    )
+  })
+})
 
 describe("artifactFileDownloadName", () => {
   it("prefers the uploaded filename, then the path, then the title", () => {

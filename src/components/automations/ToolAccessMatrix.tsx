@@ -1,6 +1,10 @@
 import { ChevronDown, ChevronRight } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
-import { type AutomationTool, automationToolSection } from "@/api/automations"
+import {
+  type AutomationTool,
+  automationToolSection,
+  NO_TOOLS,
+} from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { msg, Plural, T, useT, Var } from "@/i18n"
@@ -96,11 +100,15 @@ export const ToolAccessMatrix: Component<{
   // so we don't offer a meaningless toggle for them. Unknown = assume it needs it.
   const needsApproval = (t: AutomationTool) => t.requiresApproval !== false
 
-  const allowedSet = createMemo(() => new Set(parseCsv(props.allowed)))
+  const noTools = createMemo(() => parseCsv(props.allowed).includes(NO_TOOLS))
+  // Names saved beside NO_TOOLS are not allowed: the run gets none of them.
+  const allowedSet = createMemo(
+    () => new Set(noTools() ? [] : parseCsv(props.allowed))
+  )
   const autoSet = createMemo(() => new Set(parseCsv(props.autoApprove)))
   // Restricted = the user has explicitly limited the allowed set; otherwise all
   // tools are allowed (the default).
-  const restricted = createMemo(() => allowedSet().size > 0)
+  const restricted = createMemo(() => noTools() || allowedSet().size > 0)
 
   // Selected-but-uncatalogued names, kept stable so the list doesn't regenerate
   // while toggling catalog tools.
@@ -108,7 +116,7 @@ export const ToolAccessMatrix: Component<{
     const known = new Set(props.catalog.map((t) => t.name))
     const names = [
       ...new Set([...parseCsv(props.allowed), ...parseCsv(props.autoApprove)]),
-    ].filter((n) => !known.has(n))
+    ].filter((n) => n !== NO_TOOLS && !known.has(n))
     if (
       prev.length === names.length &&
       prev.every((t, i) => t.name === names[i])
@@ -264,9 +272,16 @@ export const ToolAccessMatrix: Component<{
     if (base.has(name)) base.delete(name)
     else base.add(name)
     // Re-selecting every tool collapses back to the empty = unrestricted default,
-    // so the stored list stays clean instead of pinning the whole catalog.
-    if (allByDefault() && base.size >= allTools().length) {
+    // so the stored list stays clean instead of pinning the whole catalog. Not
+    // from "no tools": picking the only tool listed there means that one tool.
+    if (allByDefault() && !noTools() && base.size >= allTools().length) {
       props.onAllowedChange("")
+      return
+    }
+    // An empty list would hand the run every tool, the opposite of unticking
+    // the last one.
+    if (base.size === 0) {
+      props.onAllowedChange(NO_TOOLS)
       return
     }
     emit(base, props.onAllowedChange)
@@ -288,7 +303,7 @@ export const ToolAccessMatrix: Component<{
       <Show when={showAllow()}>
         <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <Show
-            when={allByDefault() && !restricted()}
+            when={!restricted()}
             fallback={
               <span>
                 <span class="font-medium text-foreground">

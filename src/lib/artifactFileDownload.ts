@@ -67,6 +67,24 @@ const importedTextName =
 export const importedTextExtension = (storedName: string): string =>
   importedTextName.exec(storedName)?.[2] ?? ""
 
+/**
+ * True for an imported file whose line breaks and indentation carry meaning,
+ * such as "data.json.md": a rich-text editor would run its lines together and
+ * rewrite it on save. Plain ".txt" files stay documents. A file that Ditto
+ * stored as one fenced code block already reads as code there.
+ */
+export const isImportedCodeFile = (
+  storedName: string,
+  content: string
+): boolean => {
+  const extension = importedTextExtension(storedName).toLowerCase()
+  return (
+    !!extension &&
+    extension !== ".txt" &&
+    !content.trimStart().startsWith("```")
+  )
+}
+
 // A new document's path carries a random ID, so that two of them don't collide
 // ("Untitled document 5641c4ac-….md"). It isn't part of the name people see.
 const generatedPathID =

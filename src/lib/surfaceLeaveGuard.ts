@@ -11,6 +11,7 @@ interface LeaveTransaction {
   intent: () => void
   after?: (() => void)[]
   onCancel?: (() => void)[]
+  onSuperseded?: (() => void)[]
   approved: Set<Registration>
   waiting?: Registration
 }
@@ -90,11 +91,13 @@ export function hasPendingSurfaceLeaveTransaction(): boolean {
  * Run a follow-up after the currently pending leave transaction is approved
  * and its primary intent finishes, without replacing that intent. Optional
  * `onCancel` runs if the transaction cancels (denied, unmounted, or errored).
- * Both callbacks are discarded if a newer navigation replaces the intent.
+ * Both callbacks are discarded if a newer navigation replaces the intent;
+ * `onSuperseded` runs then instead, for a caller holding something open.
  */
 export function afterPendingSurfaceLeave(
   action: () => void,
-  onCancel?: () => void
+  onCancel?: () => void,
+  onSuperseded?: () => void
 ): boolean {
   if (!pending) return false
   pending.after ??= []
@@ -102,6 +105,10 @@ export function afterPendingSurfaceLeave(
   if (onCancel) {
     pending.onCancel ??= []
     pending.onCancel.push(onCancel)
+  }
+  if (onSuperseded) {
+    pending.onSuperseded ??= []
+    pending.onSuperseded.push(onSuperseded)
   }
   return true
 }
@@ -120,9 +127,12 @@ export function deferSurfaceLeave(action: () => void): boolean {
   if (pending) {
     // A later destination replaces the old intent while the same saves finish.
     // Discard follow-ups bound to the superseded intent.
+    const superseded = pending.onSuperseded
     pending.intent = carryNavigationCommand(action)
     pending.after = undefined
     pending.onCancel = undefined
+    pending.onSuperseded = undefined
+    for (const hook of superseded ?? []) hook()
     return true
   }
   if (![...registrations].some((guard) => guard.shouldBlock())) return false

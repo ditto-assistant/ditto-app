@@ -105,15 +105,6 @@ function applySnapshotThemeOverride() {
   }
 }
 
-/** Resolves on any answer from the API: `no-cors` hides status and body. */
-const checkAPIReachable = (signal: AbortSignal) =>
-  fetch(`${getAPIBaseURL()}/api/v4/health`, {
-    mode: "no-cors",
-    cache: "no-store",
-    credentials: "omit",
-    signal,
-  })
-
 function App() {
   applySnapshotThemeOverride()
 
@@ -122,9 +113,11 @@ function App() {
     let disposed = false
     let uninstall: (() => void) | undefined
     void import("@/lib/connectionRecovery").then(
-      ({ installConnectionRecovery }) => {
+      ({ checkServerReady, installConnectionRecovery }) => {
         if (!disposed)
-          uninstall = installConnectionRecovery(queryClient, checkAPIReachable)
+          uninstall = installConnectionRecovery(queryClient, (signal) =>
+            checkServerReady(`${getAPIBaseURL()}/api/v4/health`, signal)
+          )
       },
       // Without it, failed reads still have their own Retry.
       () => {}
