@@ -4656,6 +4656,12 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
       | { kind: "private"; id: string; sentAt: Date; memory: Memory }
     >
   >([])
+  // The conversation whose loaded transcript `stableItems` holds. The rows are
+  // copied by the effect below, one pass after a switch or a load, so until
+  // this matches they are the previous conversation's rows, or none at all.
+  const [stableItemsSessionID, setStableItemsSessionID] = createSignal<
+    string | null
+  >(null)
   createEffect(
     () => {
       const next = buildConnectorChatItems(thread.messages()).map((item) => ({
@@ -4693,10 +4699,14 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
         if (timeline[index - 1]?.kind === "private") item.continuation = false
         if (timeline[index + 1]?.kind === "private") item.endOfRun = true
       }
-      return structuredClone(snapshot(timeline))
+      return {
+        timeline: structuredClone(snapshot(timeline)),
+        sessionID: thread.isPending() ? null : props.session.id,
+      }
     },
-    (timeline) => {
+    ({ timeline, sessionID }) => {
       setStableItems(reconcile(timeline, "id"))
+      setStableItemsSessionID(sessionID)
     }
   )
   const items = () => stableItems
@@ -5301,7 +5311,11 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
     () => ({
       sessionID: props.session.id,
       count: items().length,
-      loading: thread.isPending(),
+      // Rows that are not this conversation's yet count as loading. Reading
+      // them as settled dropped the remembered place on every return: they
+      // looked like an empty chat, or like one without the remembered row.
+      loading:
+        thread.isPending() || stableItemsSessionID() !== props.session.id,
     }),
     ({ sessionID, count, loading }) => {
       // A transcript reloading in place (a cache reset of this thread) refills
