@@ -292,6 +292,11 @@ export function useOfficialMcpApps(options: {
             },
           }) ?? undefined)
         : (request.popup ?? undefined)
+    // Closing the window before the sign-in page loads is a cancel. Only a
+    // browser that opened no window at all signs in using this tab.
+    const cancelled = () =>
+      Boolean(popup?.closed && !isDesktopExternalSignInPopup(popup))
+    if (cancelled()) return
     // A caller's window may have been opened without this.
     severOpener(popup)
     setBusy(app.id, "connecting")
@@ -307,6 +312,7 @@ export function useOfficialMcpApps(options: {
         await serversQuery.refetch()
       }
       const result = await startOAuth.mutate(server.id)
+      if (cancelled()) return
       const authorizationURL = requireSafeAuthorizationURL(
         result.authorization_url
       )

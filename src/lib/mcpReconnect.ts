@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js"
 import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { afterPendingSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import {
   openSignInPopup,
   type OpenSignInPopupOptions,
@@ -49,21 +50,37 @@ export function mcpReconnectServerId(href: string): string | undefined {
   }
 }
 
-/** Called synchronously from the notification click, before navigation. */
+/**
+ * Called synchronously from the notification click, before navigation.
+ *
+ * An editor with unsaved changes may hold that navigation back. Staying in it
+ * (or going somewhere else instead) closes the window at once, and `onLeave`
+ * runs only when Settings really opens, so the notice can stay unread.
+ */
 export function openMCPReconnect(
   href: string,
-  options?: OpenSignInPopupOptions
+  options?: OpenSignInPopupOptions,
+  onLeave?: () => void
 ): boolean {
   const serverId = mcpReconnectServerId(href)
   if (!serverId) return false
   clearMCPReconnect()
-  currentRequest = {
+  const request: ReconnectRequest = {
     serverId,
     popup: openSignInPopup("width=600,height=720", options),
   }
-  setPendingReconnect(currentRequest)
-  // Do not strand a blank window if settings cannot finish loading.
-  timeout = setTimeout(() => clearMCPReconnect(), 30_000)
+  currentRequest = request
+  setPendingReconnect(request)
+  const opened = () => {
+    // Do not strand a blank window if settings cannot finish loading.
+    if (currentRequest === request)
+      timeout = setTimeout(() => clearMCPReconnect(), 30_000)
+    onLeave?.()
+  }
+  const dropped = () => {
+    if (currentRequest === request) clearMCPReconnect()
+  }
   requestSettings("mcp")
+  if (!afterPendingSurfaceLeave(opened, dropped, dropped)) opened()
   return true
 }
