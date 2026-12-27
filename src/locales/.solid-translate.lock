@@ -86721,6 +86721,30 @@
     "Long search queries now stay within the mobile search action, keeping the search control easier to use.": {
       "hash": "3f372803a2cb53d8",
       "source": "Long search queries now stay within the mobile search action, keeping the search control easier to use."
+    },
+    "Choose skills from an agent's Skills menu": {
+      "hash": "84790b7a6f8bff35",
+      "source": "Choose skills from an agent's Skills menu"
+    },
+    "Manage agent skills": {
+      "hash": "0b499e48450731de",
+      "source": "Manage agent skills"
+    },
+    "Move through sort options without a pointer": {
+      "hash": "881e36d075eaf0bd",
+      "source": "Move through sort options without a pointer"
+    },
+    "Navigate file sorting with a keyboard": {
+      "hash": "b40d1e504920813f",
+      "source": "Navigate file sorting with a keyboard"
+    },
+    "Open an agent's Skills menu to find and select its skills. Long skill names now wrap on phones, keeping them readable.": {
+      "hash": "31b260f8eb677d22",
+      "source": "Open an agent's Skills menu to find and select its skills. Long skill names now wrap on phones, keeping them readable."
+    },
+    "Use the arrow keys, Home, or End to move through file sort options and select a sort order.": {
+      "hash": "fab05962946812d5",
+      "source": "Use the arrow keys, Home, or End to move through file sort options and select a sort order."
     }
   }
 }
