@@ -85901,6 +85901,274 @@
     "You're out of credits, so Ditto may not be able to draft this until you add some.": {
       "hash": "ee9bdcbac54d64f3",
       "source": "You're out of credits, so Ditto may not be able to draft this until you add some."
+    },
+    "Activate menu items with Enter or Space": {
+      "source": "Activate menu items with Enter or Space",
+      "hash": "fa907c232b768aa7"
+    },
+    "Add credits when your balance can’t cover a run": {
+      "source": "Add credits when your balance can’t cover a run",
+      "hash": "8cd2d7d05a97f65d"
+    },
+    "Add to-dos without losing your place": {
+      "source": "Add to-dos without losing your place",
+      "hash": "e981e29fe59c022a"
+    },
+    "After you archive a chat, keyboard focus stays in the sidebar instead of returning to the page. Undo returns focus to the chat you restored.": {
+      "source": "After you archive a chat, keyboard focus stays in the sidebar instead of returning to the page. Undo returns focus to the chat you restored.",
+      "hash": "fba7093503ec27a2"
+    },
+    "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.": {
+      "source": "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.",
+      "hash": "ebea47ab41b1b48c"
+    },
+    "After you hide a file from Drive, keyboard focus stays in the file list so you can continue navigating.": {
+      "source": "After you hide a file from Drive, keyboard focus stays in the file list so you can continue navigating.",
+      "hash": "83a03adafad723e4"
+    },
+    "Approve feedback cards by voice": {
+      "source": "Approve feedback cards by voice",
+      "hash": "9072f28fe14c229c"
+    },
+    "Avoid empty workflows when Ditto declines a draft": {
+      "source": "Avoid empty workflows when Ditto declines a draft",
+      "hash": "ffe15655b96d75f4"
+    },
+    "Avoid opening Find behind Agents Home": {
+      "source": "Avoid opening Find behind Agents Home",
+      "hash": "325adefe319c2028"
+    },
+    "Before drafting, Ditto warns when one draft could cost more credits than you have left. If you don’t have enough credits to draft, Ditto explains why and shows how to add credits.": {
+      "source": "Before drafting, Ditto warns when one draft could cost more credits than you have left. If you don’t have enough credits to draft, Ditto explains why and shows how to add credits.",
+      "hash": "bf3677d80cab21be"
+    },
+    "Chat history search now keeps the empty state visible while results refresh, then announces when the search finds no results.": {
+      "source": "Chat history search now keeps the empty state visible while results refresh, then announces when the search finds no results.",
+      "hash": "e3af8d5959108f40"
+    },
+    "Check Library links": {
+      "source": "Check Library links",
+      "hash": "7a81d1148fd87223"
+    },
+    "Clear canceled reports before reopening": {
+      "source": "Clear canceled reports before reopening",
+      "hash": "7f4e0b54744bda6f"
+    },
+    "Confirm feedback cards in Live Mode": {
+      "source": "Confirm feedback cards in Live Mode",
+      "hash": "d3f3c231bdcdf817"
+    },
+    "File menu actions now work when selected with Enter or Space. Tapping an action also runs it only once, even when the menu closes.": {
+      "source": "File menu actions now work when selected with Enter or Space. Tapping an action also runs it only once, even when the menu closes.",
+      "hash": "8e899c68b4304e66"
+    },
+    "Get clearer workflow updates in chat": {
+      "source": "Get clearer workflow updates in chat",
+      "hash": "c8c06f06ec792cac"
+    },
+    "Get help when a workflow run needs credits": {
+      "source": "Get help when a workflow run needs credits",
+      "hash": "bd17eaef2675c03e"
+    },
+    "Get reliable chat history search updates": {
+      "source": "Get reliable chat history search updates",
+      "hash": "0b45fb41c3ac0af5"
+    },
+    "If Ditto can’t respond about a workflow run, chat now identifies it as a workflow update and links to the run instead of presenting it as your unsent message.": {
+      "source": "If Ditto can’t respond about a workflow run, chat now identifies it as a workflow update and links to the run instead of presenting it as your unsent message.",
+      "hash": "be52e2948dd5f289"
+    },
+    "In the message composer, Ctrl + Enter or Command + Enter now inserts a line break at your current selection instead of moving it.": {
+      "source": "In the message composer, Ctrl + Enter or Command + Enter now inserts a line break at your current selection instead of moving it.",
+      "hash": "ed5d964fe2d68b21"
+    },
+    "In-chat Find is unavailable while Agents Home covers the chat, preventing search from opening out of view.": {
+      "source": "In-chat Find is unavailable while Agents Home covers the chat, preventing search from opening out of view.",
+      "hash": "e5ac404666f719b7"
+    },
+    "Insert line breaks where you’re editing": {
+      "source": "Insert line breaks where you’re editing",
+      "hash": "a367a3514d02347c"
+    },
+    "Keep adding titles while to-dos save": {
+      "source": "Keep adding titles while to-dos save",
+      "hash": "ec3a84a636e1d711"
+    },
+    "Keep chat search in view": {
+      "source": "Keep chat search in view",
+      "hash": "082c9f04d02f52cb"
+    },
+    "Keep focus when retrying a file search": {
+      "source": "Keep focus when retrying a file search",
+      "hash": "386cff0be106acdf"
+    },
+    "Keep keyboard focus after archiving a chat": {
+      "source": "Keep keyboard focus after archiving a chat",
+      "hash": "bea4084790f43fb7"
+    },
+    "Keep keyboard focus after archiving an agent": {
+      "source": "Keep keyboard focus after archiving an agent",
+      "hash": "242decd6b19b6bc6"
+    },
+    "Keep keyboard focus after hiding a Drive file": {
+      "source": "Keep keyboard focus after hiding a Drive file",
+      "hash": "80be66b03dacc1a7"
+    },
+    "Keep keyboard focus after pinning or unpinning": {
+      "source": "Keep keyboard focus after pinning or unpinning",
+      "hash": "d044e2e558f284d1"
+    },
+    "Keep keyboard focus when entering or leaving Edit apps": {
+      "source": "Keep keyboard focus when entering or leaving Edit apps",
+      "hash": "b7c66db99e26f8c0"
+    },
+    "Keep keyboard focus when opening app history": {
+      "source": "Keep keyboard focus when opening app history",
+      "hash": "f0235240b0338858"
+    },
+    "Keep keyboard focus when opening or leaving app history": {
+      "source": "Keep keyboard focus when opening or leaving app history",
+      "hash": "55172b316607f7a6"
+    },
+    "Keep workflow drafts tidy": {
+      "source": "Keep workflow drafts tidy",
+      "hash": "bf4b53c044b721a6"
+    },
+    "Keep your place in app history": {
+      "source": "Keep your place in app history",
+      "hash": "ea909104a6e82230"
+    },
+    "Keep your place in the sidebar": {
+      "source": "Keep your place in the sidebar",
+      "hash": "9484295e49be0229"
+    },
+    "Keep your place while editing apps": {
+      "source": "Keep your place while editing apps",
+      "hash": "579a437d229ef87b"
+    },
+    "Keep your place while pinning agents": {
+      "source": "Keep your place while pinning agents",
+      "hash": "b371508da0648da7"
+    },
+    "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.": {
+      "source": "Keyboard focus no longer drops to the page when an agent disappears from the sidebar as soon as you archive it.",
+      "hash": "231a52430e8a552e"
+    },
+    "Keyboard focus now stays in the app list when you enter or leave Edit apps, making it easier to continue navigating.": {
+      "source": "Keyboard focus now stays in the app list when you enter or leave Edit apps, making it easier to continue navigating.",
+      "hash": "159141e1c2b273af"
+    },
+    "Keyboard focus now stays in the sidebar when you open app history or return to your apps, so you can continue navigating.": {
+      "source": "Keyboard focus now stays in the sidebar when you open app history or return to your apps, so you can continue navigating.",
+      "hash": "e6696cdeb64fac98"
+    },
+    "Keyboard focus now stays on the retry action after a file search fails, and an old error clears when you try again.": {
+      "source": "Keyboard focus now stays on the retry action after a file search fails, and an old error clears when you try again.",
+      "hash": "99f95fb9b9595db3"
+    },
+    "Know what a workflow draft may cost": {
+      "source": "Know what a workflow draft may cost",
+      "hash": "d2d6c17f156e829c"
+    },
+    "Links to unsupported paths beneath Library folders now show a clear error instead of silently opening the folder list.": {
+      "source": "Links to unsupported paths beneath Library folders now show a clear error instead of silently opening the folder list.",
+      "hash": "46d4caa8a0265129"
+    },
+    "Navigate menus with the keyboard": {
+      "source": "Navigate menus with the keyboard",
+      "hash": "db30766708bcc9d3"
+    },
+    "Read clearer activity updates": {
+      "source": "Read clearer activity updates",
+      "hash": "d25909b8da7a7dd0"
+    },
+    "Recognize notifications from Ditto": {
+      "source": "Recognize notifications from Ditto",
+      "hash": "be745b3cac95f0e9"
+    },
+    "Recover from file search errors": {
+      "source": "Recover from file search errors",
+      "hash": "368212c9bb70a3be"
+    },
+    "See a warning when a draft may exceed your balance": {
+      "source": "See a warning when a draft may exceed your balance",
+      "hash": "2bae24b771c9592f"
+    },
+    "See when a history search has no results": {
+      "source": "See when a history search has no results",
+      "hash": "48645bc95d5cbf34"
+    },
+    "See when a Library link can’t open": {
+      "source": "See when a Library link can’t open",
+      "hash": "7ac4d5e713804568"
+    },
+    "Start a fresh response report": {
+      "source": "Start a fresh response report",
+      "hash": "ed66e252b0c9422d"
+    },
+    "Tell workflow errors apart from unsent messages": {
+      "source": "Tell workflow errors apart from unsent messages",
+      "hash": "f753018c20bb1ffc"
+    },
+    "The add box stays editable while each to-do saves, and Ditto sends entries in order. If an entry fails, its title returns to the box or waits nearby so you can try again.": {
+      "source": "The add box stays editable while each to-do saves, and Ditto sends entries in order. If an entry fails, its title returns to the box or waits nearby so you can try again.",
+      "hash": "4ff18343ba5d87d2"
+    },
+    "The first arrow key now moves through menu items reliably, even when the menu opens during a slow frame or the pointer is resting over an item.": {
+      "source": "The first arrow key now moves through menu items reliably, even when the menu opens during a slow frame or the pointer is resting over an item.",
+      "hash": "b19416646f458bc1"
+    },
+    "Use arrow keys as soon as a menu opens": {
+      "source": "Use arrow keys as soon as a menu opens",
+      "hash": "227f6e53c6245a9f"
+    },
+    "Use Ctrl or Command + Enter at the cursor": {
+      "source": "Use Ctrl or Command + Enter at the cursor",
+      "hash": "23d3eec0a8ec53d6"
+    },
+    "Use file menus with a keyboard or tap": {
+      "source": "Use file menus with a keyboard or tap",
+      "hash": "adb32a93a037e0b8"
+    },
+    "When a feedback card asks for your approval in Live Mode, you can now approve it by voice.": {
+      "source": "When a feedback card asks for your approval in Live Mode, you can now approve it by voice.",
+      "hash": "a5f384b46e509c82"
+    },
+    "When Ditto declines to draft a workflow, it no longer creates an empty workflow containing only a suggested name.": {
+      "source": "When Ditto declines to draft a workflow, it no longer creates an empty workflow containing only a suggested name.",
+      "hash": "bec94f032ffc3409"
+    },
+    "When you cancel a response report and open it again, Ditto clears the canceled report so you can start fresh.": {
+      "source": "When you cancel a response report and open it again, Ditto clears the canceled report so you can start fresh.",
+      "hash": "3f0b77bc46abcfa5"
+    },
+    "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place.": {
+      "source": "When you open app history from the collapsed sidebar rail, keyboard focus now moves to the history view so you can continue navigating without losing your place.",
+      "hash": "523f7970b9e62a6a"
+    },
+    "When you pin or unpin an agent from its menu, keyboard focus stays with the agent so you can keep navigating the sidebar.": {
+      "source": "When you pin or unpin an agent from its menu, keyboard focus stays with the agent so you can keep navigating the sidebar.",
+      "hash": "804d090a0bc73d59"
+    },
+    "When your balance is empty and a workflow run can’t start, the run details and chat card now offer a direct way to add credits.": {
+      "source": "When your balance is empty and a workflow run can’t start, the run details and chat card now offer a direct way to add credits.",
+      "hash": "f7ba27079fec764a"
+    },
+    "Workflow reports and alerts in chat are now labeled as notifications from Ditto, and activity previews show text without raw Markdown.": {
+      "source": "Workflow reports and alerts in chat are now labeled as notifications from Ditto, and activity previews show text without raw Markdown.",
+      "hash": "5502bb386e8ef2b1"
+    },
+    "If your device temporarily stops rendering 3D avatars, Ditto keeps the last images visible and switches to flat avatars if rendering does not resume quickly. The 3D avatars redraw when graphics are available again.": {
+      "hash": "471d280a6bc24c28",
+      "source": "If your device temporarily stops rendering 3D avatars, Ditto keeps the last images visible and switches to flat avatars if rendering does not resume quickly. The 3D avatars redraw when graphics are available again."
+    },
+    "Keep Pixel avatars visible": {
+      "hash": "9dfdfb2c66251403",
+      "source": "Keep Pixel avatars visible"
+    },
+    "Recover avatars when graphics pause": {
+      "hash": "2ce9760faa1e8719",
+      "source": "Recover avatars when graphics pause"
     }
   }
 }

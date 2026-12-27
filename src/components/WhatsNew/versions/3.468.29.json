@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clearer workflow updates in chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Tell workflow errors apart from unsent messages",
+          "description": "If Ditto can’t respond about a workflow run, chat now identifies it as a workflow update and links to the run instead of presenting it as your unsent message."
+        }
+      ]
+    }
+  ]
+}
