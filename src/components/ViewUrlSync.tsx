@@ -72,6 +72,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { MEMORY_TOPIC_PARAM } from "@/lib/memoryTopicRoute"
 import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { takeWebPushLaunchSurface } from "@/lib/webPush"
 import {
@@ -842,6 +843,10 @@ export default function ViewUrlSync() {
       }
       if (surfaces.surface() !== "todos")
         for (const param of TODO_ROUTE_PARAMS) query.delete(param)
+      const showsMemoryGraph =
+        (surfaces.surface() === "files" && filesMemoryView() === "graph") ||
+        (surfaces.surface() === "memories" && surfaces.memoriesTab() === "map")
+      if (!showsMemoryGraph) query.delete(MEMORY_TOPIC_PARAM)
       const search = query.toString()
       const desired = desiredPath + (search ? `?${search}` : "")
       return {

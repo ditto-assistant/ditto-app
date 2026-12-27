@@ -2,6 +2,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { MEMORY_TOPIC_PARAM } from "@/lib/memoryTopicRoute"
 import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import {
@@ -167,6 +168,8 @@ export function buildGraphSwitchLocation(args: {
   params.delete("owner")
   // A to-do board follows the Space just picked.
   for (const param of TODO_ROUTE_PARAMS) params.delete(param)
+  // Topics belong to the Space being left.
+  params.delete(MEMORY_TOPIC_PARAM)
   const search = params.toString()
   return `${graphSwitchPathname(args.pathname)}${search ? `?${search}` : ""}${args.hash}`
 }

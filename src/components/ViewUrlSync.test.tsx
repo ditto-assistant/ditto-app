@@ -544,6 +544,24 @@ describe("To-dos", () => {
   })
 })
 
+describe("Memory graph topic (DITTO-3164)", () => {
+  it("keeps the open topic on the graph and drops it when leaving", () => {
+    let surfaces!: ReturnType<typeof useSurfaceCoordinator>
+    setPathname("/files/graph")
+    setSearch("?topic=2&graph=team")
+    flush()
+    render(() => {
+      surfaces = useSurfaceCoordinator()
+      return <ViewUrlSync />
+    })
+    flush()
+    expect(navigate).not.toHaveBeenCalled()
+    surfaces.openFriends()
+    flush()
+    expect(navigate.mock.lastCall?.[0]).toBe("/friends?graph=team")
+  })
+})
+
 describe("guarded router history", () => {
   // Review on #3934: while our own pop out of Settings is pending, only the
   // first Back (ours) skips the leave guard. A second Back the user presses

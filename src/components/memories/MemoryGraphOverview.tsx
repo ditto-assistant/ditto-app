@@ -1,3 +1,4 @@
+import { useSearchParams } from "@solidjs/router"
 import {
   type Component,
   createEffect,
@@ -13,6 +14,7 @@ import { ArrowLeft, ArrowRight, List, Network, Search } from "lucide-solid"
 import { getKGGraphOverview, type KGGraphOverview } from "@/api/kg"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { msg, Plural, T, useT } from "@/i18n"
+import { MEMORY_TOPIC_PARAM } from "@/lib/memoryTopicRoute"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
 import { clusterColor } from "./map/colors"
@@ -39,6 +41,9 @@ const MemoryGraphOverview: Component<{
   const t = useT()
   const activeKgID = useActiveGraphKgID()
   const [selected, setSelected] = createSignal<Selection | null>(null)
+  // The open topic is also in the address, so Back returns to all topics and a
+  // reload or link opens the same one.
+  const [params, setParams] = useSearchParams()
   const [topicView, setTopicView] = useMemoryViewMode("ditto:memory-topic-view")
   const [topicSearch, setTopicSearch] = createSignal("")
   createEffect(activeKgID, (_, previous) => {
@@ -147,8 +152,28 @@ const MemoryGraphOverview: Component<{
     })
     return ranks
   })
+  createEffect(
+    () => ({
+      topic: params[MEMORY_TOPIC_PARAM],
+      ready: overview.state === "ready",
+    }),
+    ({ topic, ready }, previous) => {
+      if (topic === undefined) {
+        if (previous?.topic !== undefined && selected()) showAllTopics()
+        return
+      }
+      const kg = activeKgID()
+      // Topics that changed under the reader wait for a new choice.
+      if (!ready || kg === undefined || staleGraph() === kg) return
+      const cluster = topicEntries().find((entry) => String(entry.id) === topic)
+      if (cluster && selected()?.cluster.id !== cluster.id)
+        setSelected({ kg, cluster })
+    }
+  )
   const refreshOverview = () => {
     setSelected(null)
+    if (params[MEMORY_TOPIC_PARAM] !== undefined)
+      setParams({ [MEMORY_TOPIC_PARAM]: undefined }, { replace: true })
     bypassCache = true
     void refresh(request)
   }
@@ -176,13 +201,14 @@ const MemoryGraphOverview: Component<{
     if (kg === undefined) return
     setStaleGraph(null)
     setSelected({ kg, cluster })
+    setParams({ [MEMORY_TOPIC_PARAM]: String(cluster.id) })
     releaseFocus?.()
     releaseFocus = holdFocusWhileDropped(() => backButton, {
       preventScroll: true,
       windowMs: 15_000,
     })
   }
-  const closeCluster = () => {
+  const showAllTopics = () => {
     releaseFocus?.()
     const id = selected()?.cluster.id
     setSelected(null)
@@ -191,6 +217,10 @@ const MemoryGraphOverview: Component<{
       if (button?.isConnected) button.focus()
       else topicsHeading?.focus()
     })
+  }
+  const closeCluster = () => {
+    showAllTopics()
+    setParams({ [MEMORY_TOPIC_PARAM]: undefined })
   }
 
   return (
