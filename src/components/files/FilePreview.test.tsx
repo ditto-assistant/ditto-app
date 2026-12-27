@@ -1908,6 +1908,46 @@ describe("FilePreview", () => {
     expect(screen.getByRole("textbox", { name: /Edit/ })).toBeInTheDocument()
   })
 
+  it("keeps the lines of an imported JSON file and edits it as text", async () => {
+    const json = '{\n  "qa_run": "u2222",\n  "status": "ok"\n}'
+    const file = {
+      ...artifact,
+      title: "qa.json",
+      path: "qa.json.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      content: json,
+    } as AgentArtifact
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: file, content: json, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+    renderPreview()
+
+    expect(
+      screen.queryByRole("textbox", { name: "Document content" })
+    ).toBeNull()
+    expect(document.querySelector(".plain-text-preview")?.textContent).toBe(
+      json
+    )
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+    const source = screen.getByRole("textbox", { name: "Edit qa.json" })
+    expect(source).toHaveValue(json)
+    const edited = json.replace("ok", "done")
+    await fireEvent.input(source, { target: { value: edited } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() =>
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ content: edited })
+      )
+    )
+  })
+
   it("edits rendered Markdown in place with a source-mode escape hatch", async () => {
     renderPreview()
 

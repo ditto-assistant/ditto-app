@@ -53,7 +53,10 @@ import {
 } from "@/api/agentArtifacts"
 import { useArtifactFileDownload } from "@/hooks/useArtifactFileDownload"
 import { downloadBlob } from "@/lib/artifactDownloads"
-import { artifactFileDownloadName } from "@/lib/artifactFileDownload"
+import {
+  artifactFileDownloadName,
+  isImportedCodeFile,
+} from "@/lib/artifactFileDownload"
 import { APP_CUSTOM_DOMAINS_FLAG, type AppDomainTarget } from "@/api/appDomains"
 import type { ShareVisibility } from "@/api/artifactShares"
 import {
@@ -424,6 +427,13 @@ export default function FilePreview(props: {
       ["md", "markdown"].includes(current.fileType.toLowerCase())
     ) {
       return "markdown" as const
+    }
+    // Judged by the saved text, so typing never swaps the editor.
+    if (
+      detected === "markdown" &&
+      isImportedCodeFile(current.path, draftSourceContent())
+    ) {
+      return "unknown" as const
     }
     return detected
   })
