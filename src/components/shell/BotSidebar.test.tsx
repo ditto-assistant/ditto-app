@@ -1108,6 +1108,41 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
 
+  it.each([
+    { student: true, coach: true, showMain: false },
+    { student: true, coach: false, showMain: true },
+    { student: false, coach: true, showMain: true },
+  ])(
+    "matches mobile search Main visibility (student=$student, coach=$coach)",
+    ({ student, coach, showMain }) => {
+      const kgID = "app_test-course_owner"
+      mocks.graphState = {
+        alias: "test-org/test-course",
+        kgID,
+        status: "resolved",
+        label: "Test Course",
+        canWrite: !student,
+        canChat: true,
+        role: student ? "student" : "owner",
+        isStudent: student,
+        ready: true,
+      }
+      mocks.agents = () => [
+        agent("main", { kind: "main", name: "", kgId: kgID }),
+        ...(coach
+          ? [agent("coach", { name: "Course Coach", kgId: kgID })]
+          : []),
+      ]
+      render(() => <MobileHomeSearch onClose={vi.fn()} />)
+      fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+      flush()
+      expect(!!screen.queryByRole("button", { name: "Ditto" })).toBe(showMain)
+      expect(!!screen.queryByRole("button", { name: "Course Coach" })).toBe(
+        coach
+      )
+    }
+  )
+
   const testClient = agent("ai-test", {
     name: "Claude",
     metadata: {
