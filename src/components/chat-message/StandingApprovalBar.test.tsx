@@ -47,6 +47,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 }))
 
 import {
+  createApprovalCollapse,
+  DecidedApprovalShell,
+} from "./CollapsibleApprovalCard"
+import {
   ProposalStandingApprovalBar,
   StandingApprovalBar,
 } from "./StandingApprovalBar"
@@ -707,5 +711,142 @@ describe("StandingApprovalBar", () => {
         ttl: "48h",
       })
     )
+  })
+})
+
+describe("StandingApprovalBar on a collapsed card", () => {
+  const status: StandingApprovalStatus = {
+    eligible: true,
+    active: false,
+    actionLabel: "Create Issue",
+    appName: "Jira",
+    targetKind: "project",
+    targetLabel: "DITTO",
+  }
+  const grant: StandingApprovalGrant = {
+    id: "grant-jira",
+    kgId: "user_memories_user-1",
+    source: "composio",
+    toolKey: "composio:jira:JIRA_CREATE_ISSUE@project:DITTO",
+    actionKey: "JIRA_CREATE_ISSUE",
+    actionLabel: "Create Issue",
+    appName: "Jira",
+    targetKind: "project",
+    targetValue: "DITTO",
+    targetLabel: "DITTO",
+    useCount: 0,
+    createdAt: "2026-12-27T12:00:00Z",
+  }
+
+  function renderCard(standing: StandingApprovalStatus) {
+    const onGrant = vi.fn().mockResolvedValue({ ok: grant, err: undefined })
+    const queryClient = new QueryClient()
+    const Card = () => {
+      const collapse = createApprovalCollapse(() => true)
+      return (
+        <DecidedApprovalShell
+          expanded={collapse.expanded}
+          onToggle={collapse.toggle}
+          icon={<span />}
+          title="Create Issue"
+          outcome="Approved and completed"
+          footer={
+            <StandingApprovalBar standing={() => standing} onGrant={onGrant} />
+          }
+        >
+          <p>Card details</p>
+        </DecidedApprovalShell>
+      )
+    }
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <Card />
+      </QueryClientProvider>
+    ))
+    return { ...view, onGrant }
+  }
+
+  beforeEach(() => {
+    api.user = () => ({ uid: "user-1" })
+    api.multiLevelFlag = false
+  })
+
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it("grants and revokes from one line without opening the card", async () => {
+    api.revoke.mockResolvedValue({
+      ok: { revoked: true, id: grant.id },
+      err: undefined,
+    })
+    const { onGrant } = renderCard(status)
+
+    expect(
+      screen.getByText("Always approve Create Issue for DITTO?")
+    ).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "Always approve" }))
+
+    expect(
+      await screen.findByText("Always approved · DITTO")
+    ).toBeInTheDocument()
+    expect(onGrant).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText("Card details")).toBeNull()
+
+    fireEvent.click(screen.getByRole("button", { name: "Revoke" }))
+    expect(
+      await screen.findByRole("button", { name: "Always approve" })
+    ).toBeInTheDocument()
+    expect(api.revoke).toHaveBeenCalledWith("grant-jira")
+    expect(screen.queryByText("Card details")).toBeNull()
+  })
+
+  it.each([{ outbound: true }, { destructive: true }])(
+    "opens the card with the full warning before granting (%o)",
+    async (impact) => {
+      const { onGrant } = renderCard({ ...status, ...impact })
+
+      fireEvent.click(screen.getByRole("button", { name: "Always approve" }))
+
+      expect(await screen.findByText("Card details")).toBeInTheDocument()
+      expect(
+        screen.getByText(/Other targets will still ask/i)
+      ).toBeInTheDocument()
+      expect(onGrant).not.toHaveBeenCalled()
+      const approve = screen.getByRole("button", { name: "Always approve" })
+      expect(approve).toHaveFocus()
+
+      fireEvent.click(approve)
+      await waitFor(() => expect(onGrant).toHaveBeenCalledTimes(1))
+    }
+  )
+
+  it("opens the card to choose a scope when there are several", async () => {
+    api.multiLevelFlag = true
+    const { onGrant } = renderCard({
+      ...status,
+      multiLevelEnabled: true,
+      options: [
+        { level: "target", key: "k-target", label: "Only DITTO" },
+        { level: "tool", key: "k-tool", label: "Any project" },
+      ] as StandingApprovalStatus["options"],
+    })
+
+    expect(screen.queryByRole("radio")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Always approve" }))
+
+    expect(await screen.findAllByRole("radio")).toHaveLength(2)
+    expect(onGrant).not.toHaveBeenCalled()
+  })
+
+  it("draws no strip when the action can't be always approved", () => {
+    const { container } = renderCard({
+      ...status,
+      eligible: false,
+      excluded: true,
+      excludedReason: "This action always requires a tap.",
+    })
+    expect(container.querySelector("[data-approval-footer]")).toBeNull()
   })
 })
