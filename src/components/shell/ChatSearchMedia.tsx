@@ -24,7 +24,10 @@ import {
   revealElement,
 } from "@/lib/chat/scrollController"
 import { queryData } from "@/lib/queryData"
-import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
+import {
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { formatChatTimestamp } from "@/lib/time"
 import ConversationContext from "./ConversationContext"
 import { conversationContext } from "./conversationContextData"
@@ -119,6 +122,22 @@ export default function ChatSearchMedia(props: {
   const hits = createMemo(() => searchChatMessages(history.messages(), query()))
   const typing = () => query().trim().length > 0
   const searching = () => query().trim().length >= MIN_CHAT_SEARCH_LENGTH
+
+  const searchOlder = async (event: MouseEvent) => {
+    const button = event.currentTarget as HTMLButtonElement
+    const keyboard = event.detail === 0 && document.activeElement === button
+    const thread = props.threadId
+    const term = query()
+    await history.fetchNextPage()
+    // Loading the last page removes the button. Leave pointer users and
+    // anyone who has moved on to another search alone.
+    if (keyboard)
+      scheduleRestoreFocusIfDropped(() =>
+        !button.isConnected && props.threadId === thread && query() === term
+          ? input
+          : undefined
+      )
+  }
 
   const openHit = (hit: ChatSearchHit) => {
     if (revealChatMessage(hit.messageId, hit.role)) props.onRevealMessage?.()
@@ -221,7 +240,7 @@ export default function ChatSearchMedia(props: {
             <button
               type="button"
               class="context-load-more"
-              onClick={() => void history.fetchNextPage()}
+              onClick={(event) => void searchOlder(event)}
             >
               <T>Search older messages</T>
             </button>

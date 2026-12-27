@@ -8,7 +8,7 @@ import { requestChatSearch } from "./chatSearchRequest"
 
 const mocks = vi.hoisted(() => ({
   messages: [] as unknown[],
-  hasNextPage: false,
+  hasNextPage: (): boolean => false,
   error: (): string => "",
   historyState: (): string => "",
   refetch: vi.fn(),
@@ -21,7 +21,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({
     messages: () => mocks.messages,
-    hasNextPage: () => mocks.hasNextPage,
+    hasNextPage: () => mocks.hasNextPage(),
     hasUnrevealedPages: () => false,
     isFetchingNextPage: () => false,
     isLoading: () => mocks.historyState() === "loading",
@@ -94,7 +94,7 @@ describe("ChatSearchMedia", () => {
       pair("p1", "Where are the seal invoices?", "In the Drive folder."),
       pair("p2", "Thanks", "Nothing else matches here."),
     ]
-    mocks.hasNextPage = false
+    mocks.hasNextPage = () => false
     mocks.artifactCalls = []
     mocks.artifacts = []
     mocks.viewArtifact.mockReset()
@@ -281,7 +281,7 @@ describe("ChatSearchMedia", () => {
   )
 
   it("says so when nothing matches, and offers older messages", () => {
-    mocks.hasNextPage = true
+    mocks.hasNextPage = () => true
     render(() => <ChatSearchMedia threadId="thread-1" />)
     fireEvent.input(screen.getByRole("searchbox"), {
       target: { value: "tides" },
@@ -293,6 +293,40 @@ describe("ChatSearchMedia", () => {
     )
     expect(mocks.fetchNextPage).toHaveBeenCalled()
   })
+
+  it.each(["last", "more", "pointer", "moved", "changed"])(
+    "restores dropped keyboard focus after searching older messages (%s)",
+    async (scenario) => {
+      const [more, setMore] = createSignal(true)
+      mocks.hasNextPage = more
+      const request = Promise.withResolvers<void>()
+      mocks.fetchNextPage.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const field = screen.getByRole("searchbox")
+      fireEvent.input(field, { target: { value: "tides" } })
+      flush()
+      const button = screen.getByRole("button", {
+        name: "Search older messages",
+      })
+      button.focus()
+      fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+      const other = document.createElement("button")
+      document.body.append(other)
+      if (scenario === "moved") other.focus()
+      if (scenario === "changed")
+        fireEvent.input(field, { target: { value: "other" } })
+      if (scenario !== "more") setMore(false)
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      if (scenario === "last") expect(field).toHaveFocus()
+      else if (scenario === "more") expect(button).toHaveFocus()
+      else if (scenario === "moved") expect(other).toHaveFocus()
+      else expect(field).not.toHaveFocus()
+    }
+  )
 
   it("focuses the field when the header asks to search", async () => {
     render(() => <ChatSearchMedia threadId="thread-1" />)
