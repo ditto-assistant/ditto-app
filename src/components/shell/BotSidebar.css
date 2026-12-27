@@ -835,10 +835,23 @@
   background: var(--app-attention);
 }
 
+/* The ring is a disc in the dot's own color, so it only shows outside the
+   dot. Only opacity and transform move: an animated box-shadow restyles and
+   repaints on every frame, which cost a busy chat about 15 MB. */
 .bot-row__live {
+  position: relative;
   background: #5ce1e6;
-  box-shadow: 0 0 0 0 rgba(92, 225, 230, 0.55);
   animation: bot-live-pulse 1.5s ease-in-out infinite;
+}
+.bot-row__live::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: inherit;
+  opacity: 0.55;
+  pointer-events: none;
+  animation: bot-live-ring 1.5s ease-in-out infinite;
 }
 
 /* Let the row place individual indicators unless they need a shared column. */
@@ -902,11 +915,22 @@
   0%,
   100% {
     opacity: 0.95;
-    box-shadow: 0 0 0 0 rgba(92, 225, 230, 0.55);
   }
   55% {
     opacity: 0.45;
-    box-shadow: 0 0 0 5px rgba(92, 225, 230, 0);
+  }
+}
+
+/* From the dot's 8px to 5px more on every side. */
+@keyframes bot-live-ring {
+  0%,
+  100% {
+    opacity: 0.55;
+    transform: scale(1);
+  }
+  55% {
+    opacity: 0;
+    transform: scale(2.25);
   }
 }
 
@@ -923,6 +947,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .bot-row__live,
+  .bot-row__live::after,
   .bot-row__needs-you,
   .bot-recent,
   .bot-chat-apps[data-editing][data-mobile] .bot-app-tile-wrap {
