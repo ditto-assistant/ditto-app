@@ -9,6 +9,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CameraCaptureError } from "@/lib/cameraErrors"
 import { activeChatEmote, resetChatEmotes } from "@/lib/chatEmote"
 import {
+  LIVE_QUIET_CALL_GRACE_MS,
+  LIVE_QUIET_CALL_MS,
+} from "@/lib/liveQuietCall"
+import {
   setComputerLiveAvailable,
   setDesktopComputerEnabled,
 } from "@/desktop/liveLauncherState"
@@ -1631,6 +1635,97 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(liveMode().state()).toBe("speaking")
+  })
+
+  describe("a call nobody is on (DITTO-3196)", () => {
+    const asked = () =>
+      vi
+        .mocked(toast.info)
+        .mock.calls.filter(([title]) => title === "Still there?")
+    const ended = (socket: MockWebSocket) =>
+      socket.send.mock.calls.some(
+        ([data]) => data === JSON.stringify({ type: "stop_session" })
+      )
+
+    beforeEach(() => {
+      vi.mocked(toast.info).mockClear()
+      vi.mocked(toast.dismiss).mockClear()
+    })
+    afterEach(() => vi.useRealTimers())
+
+    async function quietCall(kind: "live" | "meeting" = "live") {
+      const live = renderLiveModeProvider()
+      await (kind === "live"
+        ? live().startLiveMode()
+        : live().startMeetingMode())
+      vi.useFakeTimers()
+      const socket = openSocket()
+      return { live, socket }
+    }
+    const pass = (ms: number) => {
+      vi.advanceTimersByTime(ms)
+      flush()
+    }
+
+    it.each(["live", "meeting"] as const)(
+      "asks after ten silent minutes of a %s call, then hangs up",
+      async (kind) => {
+        const { live, socket } = await quietCall(kind)
+        pass(LIVE_QUIET_CALL_MS - 1)
+        expect(asked()).toHaveLength(0)
+        pass(1)
+        expect(asked()).toHaveLength(1)
+        expect(live().isActive()).toBe(true)
+
+        pass(LIVE_QUIET_CALL_GRACE_MS)
+        expect(ended(socket)).toBe(true)
+        expect(live().isActive()).toBe(false)
+        expect(toast.dismiss).toHaveBeenCalledWith("live-quiet-call")
+        expect(toast.info).toHaveBeenLastCalledWith(
+          "Call ended because it was quiet",
+          expect.objectContaining({ duration: Infinity })
+        )
+      }
+    )
+
+    it("keeps the call when someone speaks, types or taps the button", async () => {
+      const { live, socket } = await quietCall()
+      const answers = [
+        () => mocks.audio.startCapture.mock.lastCall![0].onActivityStart(),
+        () => live().sendText("Still here"),
+        () => asked().at(-1)![1]!.action!.onClick!({} as MouseEvent),
+        () =>
+          receiveMessage(socket, {
+            type: "transcript",
+            role: "user",
+            text: "Hello",
+          }),
+      ]
+      for (const [index, answer] of answers.entries()) {
+        pass(LIVE_QUIET_CALL_MS)
+        expect(asked()).toHaveLength(index + 1)
+        answer()
+        flush()
+        expect(toast.dismiss).toHaveBeenCalledTimes(index + 1)
+        pass(LIVE_QUIET_CALL_MS - 1)
+        expect(live().isActive()).toBe(true)
+        expect(asked()).toHaveLength(index + 1)
+        answer()
+      }
+    })
+
+    it("never asks during a conversation, or after the call is over", async () => {
+      const { live, socket } = await quietCall()
+      for (let minute = 0; minute < 30; minute += 9) {
+        pass(9 * 60_000)
+        receiveMessage(socket, { type: "audio", data: "reply" })
+      }
+      expect(asked()).toHaveLength(0)
+      live().stopLiveMode()
+      flush()
+      pass(LIVE_QUIET_CALL_MS * 2)
+      expect(asked()).toHaveLength(0)
+    })
   })
 
   it("starts a passive meeting session with silent rolling notes", async () => {

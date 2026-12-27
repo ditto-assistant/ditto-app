@@ -56,6 +56,7 @@ import {
   createLiveClientActions,
   liveActionDriver,
 } from "@/lib/liveClientActions"
+import { createLiveQuietCall } from "@/lib/liveQuietCall"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
   computerLiveBridge,
@@ -123,6 +124,7 @@ export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
 export const LIVE_MODE_MAX_RECONNECT_ATTEMPTS = 5
 export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
 const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
+const QUIET_CALL_TOAST_ID = "live-quiet-call"
 
 export function liveModeReconnectDelayMs(
   attempt: number,
@@ -731,6 +733,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       if (isActive() && state() === "speaking") {
         setState(activeToolCall() ? "tool_calling" : "listening")
       }
+      // A long reply arrives well before it has finished playing.
+      quietCall.heard()
     },
   })
 
@@ -1108,6 +1112,31 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     if (snapshot !== "live-mode" && snapshot !== "meeting-mode") return
     showSimulatorLiveSession(snapshot === "meeting-mode" ? "meeting" : "live")
   })
+
+  const quietCall = createLiveQuietCall({
+    onAsk: () =>
+      toast.info(t(msg("Still there?")), {
+        id: QUIET_CALL_TOAST_ID,
+        description: t(
+          msg(
+            "It's been quiet for a while. This call ends in 2 minutes unless someone speaks."
+          )
+        ),
+        duration: Infinity,
+        retention: "transient",
+        action: { label: t(msg("Stay on the call")), onClick: quietCall.heard },
+      }),
+    onAnswered: () => toast.dismiss(QUIET_CALL_TOAST_ID),
+    onEnd: () => {
+      stopLiveMode()
+      // Stays up: the person this is for isn't looking.
+      toast.info(t(msg("Call ended because it was quiet")), {
+        description: t(msg("You can start a new one any time.")),
+        duration: Infinity,
+      })
+    },
+  })
+  onCleanup(quietCall.stop)
 
   const SILENCE_TIMEOUT_MS = 8_000 // 8s with no audio after tool = likely stuck
   const TOOL_RESULT_GRACE_MS = 700
@@ -1519,6 +1548,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function markResumeUnavailable(message: string): void {
     stopDesktopExtension("resume_unavailable", true)
+    quietCall.stop()
     clearReconnectTimer()
     connectionGeneration += 1
     if (ws) {
@@ -1644,6 +1674,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         )
           setTranscriptMayBeIncomplete(true)
         sessionEstablished = true
+        quietCall.start()
         resumeReady = resumeToken !== ""
         if (providerRecoveryStatus !== "reconnecting")
           flushPendingClientMessages(socket)
@@ -1773,6 +1804,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           if (state() !== "listening") setState("listening")
           break
         }
+        quietCall.heard()
         lastAudioTime = Date.now()
         resetSilenceTimer()
         if (typeof data.data === "string") {
@@ -1789,6 +1821,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         const text = data.text as string
         if (mode() === "meeting" && role === "assistant") break
         if (role && text) {
+          quietCall.heard()
           if (role === "assistant") {
             if (
               providerRecoveryStatus === "reconnecting" ||
@@ -1858,6 +1891,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       case "tool_call":
         if (mode() === "meeting") break
         desktopExt?.noteActivity()
+        quietCall.heard()
         resetToolResultGraceTimer()
         setActiveToolCall({
           id: (data.id as string) ?? "",
@@ -2255,6 +2289,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           },
           onActivityStart: () => {
             if (!isCurrentSession()) return
+            quietCall.heard()
             const wasOpen = speechActivityOpen
             speechActivityOpen = true
             let freshRecoveryId: string | undefined
@@ -2588,6 +2623,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function cleanupSession(options: { preserveSocket?: boolean } = {}) {
     stopDesktopExtension("Live session ended", true)
+    quietCall.stop()
     clientActions.sessionEnded()
     startupGeneration += 1
     activeStartup = null
@@ -2691,6 +2727,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   }
 
   function sendText(text: string) {
+    quietCall.heard()
     if (text.trim() !== "") setCallControlNotice(false)
     if (providerRecoveryStatus === "reconnecting") {
       queuePendingLiveClientMessage(pendingClientMessages, {
@@ -2850,6 +2887,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function respondToApproval(approved: boolean) {
     const approval = pendingApproval()
     if (!approval) return
+    quietCall.heard()
     sendLiveMessage({
       type: "user_approval_response",
       id: approval.id,
