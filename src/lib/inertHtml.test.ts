@@ -74,6 +74,7 @@ describe("keepPlainStyles", () => {
       `font-family: "a; background: url(//a.test/x)"`,
       `color: red; --a: '; background: url(//a.test/x)'`,
       "background: url(//a.test/x)",
+      "--a.test: red",
     ]) {
       const [text] = clean(style)
       // What the editor makes of it: any part of it, without quotes.

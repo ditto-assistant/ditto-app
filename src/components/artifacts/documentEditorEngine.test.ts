@@ -1185,6 +1185,13 @@ it("turns no quoted style value into a style of its own", () => {
     editor.view.pasteText(html, new Event("paste") as ClipboardEvent)
     expect(editor.view.dom.querySelector("[style*='a.test']")).toBeNull()
   }
+  const sheet = mount("Start")
+  sheet.view.pasteHTML(
+    `<div><style>span { font: 12px "a\\"; color: \\"; background-image: url(https://a.test/x);" }</style><span>Sheet</span></div>`,
+    new Event("paste") as ClipboardEvent
+  )
+  expect(sheet.view.dom.textContent).toContain("Sheet")
+  expect(sheet.view.dom.innerHTML).not.toContain("a.test")
   const colored = mount(
     '<p><span style="color: #FF0000">red</span> <span style="color: var(--primary)">own</span></p>'
   )

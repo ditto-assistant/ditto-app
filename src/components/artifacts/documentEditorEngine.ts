@@ -1204,7 +1204,11 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
       },
       transformPastedHTML: (pasted) => {
         const root = container(
-          DOMPurify.sanitize(pasted, { USE_PROFILES: { html: true } })
+          DOMPurify.sanitize(pasted, {
+            USE_PROFILES: { html: true },
+            // The editor would copy its rules into style attributes later.
+            FORBID_TAGS: ["style"],
+          })
         )
         keepPlainStyles(root)
         return root.innerHTML

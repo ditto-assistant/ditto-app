@@ -116,7 +116,7 @@ const isPlainStyle = (text: string) =>
     if (!declaration.trim()) return true
     const colon = declaration.indexOf(":")
     return (
-      /^\s*[a-z-]+\s*$/i.test(declaration.slice(0, Math.max(0, colon))) &&
+      /^\s*(?!--)[a-z-]+\s*$/i.test(declaration.slice(0, Math.max(0, colon))) &&
       isPlainValue(declaration.slice(colon + 1))
     )
   })

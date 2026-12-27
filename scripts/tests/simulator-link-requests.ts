@@ -172,6 +172,34 @@ try {
       }
     })
   )
+  await quiet("a formatted paste into a document", () =>
+    page.evaluate(async () => {
+      const load = (path: string) => import(/* @vite-ignore */ path)
+      const { createDocumentEditor } = await load(
+        "/src/components/artifacts/documentEditorEngine.ts"
+      )
+      for (const html of [
+        '<div><style>span { font: 12px "a\\"; color: \\"; background-image: url(https://img-u.example/u.png);" }</style><span>hi</span></div>',
+        "<style>span{background:url(https://img-v.example/v.png)}</style><span>hi</span>",
+        `<span style="/*x*/color: var(--x, '); background-image: url(https://img-w.example/w.png); --y: (')">hi</span>`,
+        '<p>hi</p><img src="https://img-x.example/x.png">',
+      ]) {
+        const element = document.createElement("div")
+        document.querySelector("#external-document-true")!.append(element)
+        const editor = createDocumentEditor({
+          element,
+          markdown: "Start",
+          editable: true,
+          onUpdate() {},
+          onSelectionUpdate() {},
+          onSave() {},
+        })
+        editor.view.pasteHTML(html, new ClipboardEvent("paste"))
+        if (!element.textContent?.includes("hi"))
+          throw new Error("nothing was pasted")
+      }
+    })
+  )
   // Enter presses the button in an editable document, and edits nothing.
   const beforeKey = connections
   const edited = await page.evaluate(async () => {
