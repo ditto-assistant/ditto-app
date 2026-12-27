@@ -52,10 +52,13 @@ export const MergeAgentsDialog: Component<{
   const search = useThreadSearch(() => (props.open ? searchText() : ""))
   const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
   const term = () => searchText().trim().slice(0, 128)
+  // Search is off until the account and Space resolve, and a query that is off
+  // stays pending. Keep offering the supplied agents until then.
+  const searchable = () => !!term() && search.isEnabled()
   const searching = () =>
-    !!term() && (term() !== search.settledQuery() || search.isPending())
+    searchable() && (term() !== search.settledQuery() || search.isPending())
   const matches = createMemo(() => {
-    if (!term()) return props.candidates
+    if (!searchable()) return props.candidates
     return searching() ? [] : mergeCandidates(search.agents(), props.agent.id)
   })
   const candidates = createMemo(() => {
@@ -142,7 +145,7 @@ export const MergeAgentsDialog: Component<{
             value={searchText()}
             onInput={(event) => setSearchText(event.currentTarget.value)}
           />
-          <Show when={term() && !searching() && search.hasNextPage()}>
+          <Show when={searchable() && !searching() && search.hasNextPage()}>
             <Button
               variant="outline"
               disabled={search.isFetching()}
@@ -153,13 +156,13 @@ export const MergeAgentsDialog: Component<{
           </Show>
           <Show when={matches().length === 0 && (term() || !selectedTarget())}>
             <p role="status" class="text-sm text-muted-foreground">
-              {!term()
+              {!searchable()
                 ? t(msg("There is no other agent in this Space to merge into."))
                 : searching()
-                  ? t(msg("Searching agents…"))
+                  ? t(msg("Searching…"))
                   : search.isError()
-                    ? t(msg("Could not search agents. Try again."))
-                    : t(msg("No matching agents."))}
+                    ? t(msg("Could not search this Space. Try again."))
+                    : t(msg("No matching agents"))}
             </p>
           </Show>
           <Show when={candidates().length > 0}>

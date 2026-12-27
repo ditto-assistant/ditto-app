@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   searchQuery: vi.fn(),
   settled: undefined as string | undefined,
   pending: false,
+  enabled: true,
   failed: false,
   more: false,
   merge: vi.fn().mockResolvedValue(undefined),
@@ -78,6 +79,7 @@ vi.mock("@/hooks/useThreads", () => ({
     isFetching: () => false,
     settledQuery: () => mocks.settled ?? query().trim().slice(0, 128),
     isPending: () => mocks.pending,
+    isEnabled: () => mocks.enabled,
     isError: () => mocks.failed,
     hasNextPage: () => mocks.more,
     fetchNextPage: vi.fn(),
@@ -148,6 +150,7 @@ describe("MergeAgentsDialog", () => {
     mocks.searchAgents.mockReturnValue([])
     mocks.searchQuery.mockClear()
     mocks.settled = undefined
+    mocks.enabled = true
     mocks.pending = false
     mocks.failed = false
     mocks.more = false
@@ -177,7 +180,7 @@ describe("MergeAgentsDialog", () => {
     renderDialog()
     const field = screen.getByLabelText("Search agents")
     await fireEvent.input(field, { target: { value: "missing" } })
-    expect(screen.getByText("No matching agents.")).toBeVisible()
+    expect(screen.getByText("No matching agents")).toBeVisible()
     expect(screen.queryByText(/no other agent/)).toBeNull()
     expect(screen.getByRole("button", { name: "Merge agents" })).toBeDisabled()
     await fireEvent.input(field, { target: { value: "" } })
@@ -193,14 +196,14 @@ describe("MergeAgentsDialog", () => {
     await fireEvent.input(field, { target: { value: "Work" } })
     expect(screen.getByText("Load more")).toBeVisible()
     await fireEvent.input(field, { target: { value: "new" } })
-    expect(screen.getByText("Searching agents…")).toBeVisible()
+    expect(screen.getByText("Searching…")).toBeVisible()
     expect(screen.queryByText("Load more")).toBeNull()
     expect(screen.queryByLabelText("Merge into")).toBeNull()
   })
 
   it.each([
-    [true, "Searching agents…"],
-    [false, "Could not search agents. Try again."],
+    [true, "Searching…"],
+    [false, "Could not search this Space. Try again."],
   ] as const)(
     "reports %s pending state without claiming there are no matches",
     async (pending, message) => {
@@ -214,6 +217,20 @@ describe("MergeAgentsDialog", () => {
       expect(screen.queryByText(/no other agent/)).toBeNull()
     }
   )
+
+  it("keeps the supplied agents selectable while search is unavailable", async () => {
+    mocks.enabled = false
+    mocks.pending = true
+    renderDialog()
+    await fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "Work" },
+    })
+    expect(screen.queryByText("Searching…")).toBeNull()
+    const select = screen.getByLabelText("Merge into") as HTMLSelectElement
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain(
+      "Work"
+    )
+  })
 
   it("lists the candidates with the Main Agent labelled and defaults to the first", async () => {
     renderDialog()
