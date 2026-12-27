@@ -70,10 +70,7 @@ import type {
 } from "./local-chat-model"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
-import {
-  createExcerptConsent,
-  LocalChatDataNotice,
-} from "./LocalChatDataNotice"
+import { LocalChatDataNotice } from "./LocalChatDataNotice"
 import {
   GAMMA_ENGINE_ID,
   GAMMA_INSUFFICIENT_BALANCE,
@@ -2374,9 +2371,9 @@ export default function DesktopLocalShell() {
                                 </Show>
                                 <Show
                                   when={
- memoryStatus()?.codingChats ||
- memoryStatus()?.hasCodingChats
-}
+                                    memoryStatus()?.codingChats ||
+                                    memoryStatus()?.hasCodingChats
+                                  }
                                 >
                                   <DropdownMenuItem
                                     class="composer-context-menu-item"

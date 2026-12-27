@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from "vitest"
-import { type ConsentQuestion, createLocalChatConsent } from "./localChatConsent"
+import {
+  type ConsentQuestion,
+  createLocalChatConsent,
+} from "./localChatConsent"
 
 const label = (id: unknown) => (id === "env:OPENAI_API_KEY" ? "OpenAI" : null)
 const openai = "env:OPENAI_API_KEY"
 
 function setup(answer: boolean | Promise<boolean>) {
   const ask = vi.fn(async (_question: ConsentQuestion) => answer)
-  const call = vi.fn(async (_method: string, ..._args: unknown[]): Promise<unknown> => [openai])
+  const call = vi.fn(
+    async (_method: string, ..._args: unknown[]): Promise<unknown> => [openai]
+  )
   return { ask, call, consent: createLocalChatConsent(ask) }
 }
 
@@ -15,7 +20,11 @@ describe("local chat consent", () => {
     const { ask, call, consent } = setup(false)
     expect(await consent.addCodingChats(call)).toBe(false)
     expect(
-      await consent.setExcerpts(call, { engineId: openai, allowed: true }, label)
+      await consent.setExcerpts(
+        call,
+        { engineId: openai, allowed: true },
+        label
+      )
     ).toBeNull()
     expect(ask).toHaveBeenCalledTimes(2)
     expect(call).not.toHaveBeenCalled()
@@ -47,7 +56,11 @@ describe("local chat consent", () => {
     const { ask, call, consent } = setup(true)
     for (const request of [null, {}, { engineId: "gamma", allowed: true }])
       await expect(consent.setExcerpts(call, request, label)).rejects.toThrow()
-    await consent.setExcerpts(call, { engineId: openai, allowed: "true" }, label)
+    await consent.setExcerpts(
+      call,
+      { engineId: openai, allowed: "true" },
+      label
+    )
     expect(ask).not.toHaveBeenCalled()
     expect(call).toHaveBeenCalledWith("localChat.set-excerpts", {
       engineId: openai,
