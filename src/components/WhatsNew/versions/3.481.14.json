@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose what you share",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review file excerpts before cloud use",
+          "description": "When an engine that runs in the cloud needs excerpts from a file on your computer, Ditto asks for your permission before sending them."
+        }
+      ]
+    }
+  ]
+}
