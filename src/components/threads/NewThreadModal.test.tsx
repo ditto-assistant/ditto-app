@@ -97,6 +97,7 @@ vi.mock("@/components/modals/Modal", () => ({
 
 vi.mock("@/components/ui/button", () => ({
   Button: (props: {
+    ref?: (button: HTMLButtonElement) => void
     children: JSX.Element
     onClick?: () => void
     disabled?: boolean
@@ -105,6 +106,7 @@ vi.mock("@/components/ui/button", () => ({
     type?: "button" | "submit" | "reset"
   }) => (
     <button
+      ref={props.ref}
       type={props.type ?? "button"}
       onClick={props.onClick}
       disabled={props.disabled}
@@ -1079,13 +1081,14 @@ describe("NewThreadModal", () => {
         })
       )
     )
-    fireEvent.click(
-      screen.getByRole("button", { name: "Retry loading context" })
-    )
+    const retry = screen.getByRole("button", { name: "Retry loading context" })
+    retry.focus()
+    fireEvent.click(retry)
     flush()
     await vi.waitFor(() =>
-      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      expect(screen.getByLabelText("Search subjects or memories")).toHaveFocus()
     )
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Edited after retry" },
     })
@@ -1095,6 +1098,26 @@ describe("NewThreadModal", () => {
         screen.getByRole("button", { name: "Save Changes" })
       ).not.toBeDisabled()
     )
+  })
+
+  it("returns focus to Retry after another failure unless focus moved", async () => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch.mockResolvedValue(new Response("unavailable", { status: 503 }))
+    render(() => <NewThreadModal />)
+    const retry = () =>
+      screen.getByRole("button", { name: "Retry loading context" })
+    await vi.waitFor(() => expect(retry()).toBeVisible())
+    retry().focus()
+    fireEvent.click(retry())
+    flush()
+    await vi.waitFor(() => expect(retry()).toHaveFocus())
+
+    fireEvent.click(retry())
+    flush()
+    const description = screen.getByRole("textbox", { name: "Description" })
+    description.focus()
+    await vi.waitFor(() => expect(retry()).toBeVisible())
+    expect(description).toHaveFocus()
   })
 
   it("does not replace a missing existing train with a new empty configuration", async () => {
