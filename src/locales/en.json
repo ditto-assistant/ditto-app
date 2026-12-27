@@ -21712,5 +21712,10 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Turn off course": "Turn off course",
+  "Turning off…": "Turning off…",
+  "Couldn't turn off the course home": "Couldn't turn off the course home",
+  "Turn this course back into a space?": "Turn this course back into a space?",
+  "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted."
 }

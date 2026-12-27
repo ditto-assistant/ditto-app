@@ -86857,6 +86857,26 @@
     "Restore keyboard focus after retrying context": {
       "hash": "c3bbd22d01ca6ec5",
       "source": "Restore keyboard focus after retrying context"
+    },
+    "Turn off course": {
+      "source": "Turn off course",
+      "hash": "91c5df1c8a1c8731"
+    },
+    "Turning off…": {
+      "source": "Turning off…",
+      "hash": "c62412a208e1fbbd"
+    },
+    "Couldn't turn off the course home": {
+      "source": "Couldn't turn off the course home",
+      "hash": "c2bb6186a089c78c"
+    },
+    "Turn this course back into a space?": {
+      "source": "Turn this course back into a space?",
+      "hash": "4781b91881bfd8aa"
+    },
+    "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": {
+      "source": "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.",
+      "hash": "65cdd6647ae9bc92"
     }
   }
 }

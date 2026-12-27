@@ -21712,5 +21712,10 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Turn off course": "과정 끄기",
+  "Turning off…": "끄는 중…",
+  "Couldn't turn off the course home": "과정 홈을 끄지 못했습니다",
+  "Turn this course back into a space?": "이 과정을 다시 공간으로 전환할까요?",
+  "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": "모든 사용자에게 과정 홈 대신 라이브러리가 표시됩니다. 파일, 멤버, 레슨 진행 상황은 유지됩니다. 환영 메시지와 기타 과정 페이지 설정은 삭제됩니다."
 }

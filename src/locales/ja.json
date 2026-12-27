@@ -21712,5 +21712,10 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Turn off course": "コースをオフにする",
+  "Turning off…": "オフにしています…",
+  "Couldn't turn off the course home": "コースホームをオフにできませんでした",
+  "Turn this course back into a space?": "このコースをスペースに戻しますか？",
+  "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": "全員にコースホームの代わりにライブラリが表示されます。ファイル、メンバー、レッスンの進捗状況は保持されます。ウェルカムメッセージとその他のコースページの設定は削除されます。"
 }

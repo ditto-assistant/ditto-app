@@ -21712,5 +21712,10 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Turn off course": "Kurs deaktivieren",
+  "Turning off…": "Wird deaktiviert…",
+  "Couldn't turn off the course home": "Die Kursübersicht konnte nicht deaktiviert werden",
+  "Turn this course back into a space?": "Diesen Kurs wieder in einen Bereich umwandeln?",
+  "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": "Alle sehen dann die Bibliothek statt der Kursübersicht. Dateien, Mitglieder und Lektionsfortschritt bleiben erhalten. Die Willkommensnachricht und andere Einstellungen der Kursseite werden gelöscht."
 }
