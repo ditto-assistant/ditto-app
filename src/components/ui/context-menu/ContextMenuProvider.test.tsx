@@ -277,6 +277,18 @@ describe("ContextMenuProvider", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
     expect(document.activeElement).toBe(target)
 
+    // Native Tab traversal starts at the opener before the portal unmounts.
+    for (const shiftKey of [false, true]) {
+      fireEvent.contextMenu(target, { clientX: 80, clientY: 90 })
+      flush()
+      const tabMenu = screen.getByRole("menu")
+      tabMenu.focus()
+      expect(fireEvent.keyDown(tabMenu, { key: "Tab", shiftKey })).toBe(true)
+      expect(document.activeElement).toBe(target)
+      flush()
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    }
+
     // Reopen and dismiss on outside pointerdown; focus restores to trigger button.
     fireEvent.contextMenu(target, { clientX: 80, clientY: 90 })
     flush()
