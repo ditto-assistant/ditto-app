@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents and their tools",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh the avatar preview when renaming an agent",
+          "description": "When an agent uses an automatically generated avatar, changing its name now updates the preview to match."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep selected tools when changing modes",
+          "description": "Changing an agent's mode no longer clears your limited tool selection, so you can keep the tools you chose."
+        }
+      ]
+    },
+    {
+      "title": "Report temporary chat replies",
+      "features": [
+        {
+          "type": "new",
+          "title": "Send feedback about a temporary reply",
+          "description": "You can now report a response in a temporary chat. The report includes the reply text as feedback, without saving it as a chat pair."
+        }
+      ]
+    }
+  ]
+}

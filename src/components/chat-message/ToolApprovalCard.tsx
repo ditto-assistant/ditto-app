@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { activePersonalPRThreadId } from "@/lib/codeThreads"
 import { latestQueryData } from "@/lib/queryData"
@@ -1415,6 +1416,7 @@ export const ToolApprovalCard: Component<{
       state() === "approving" ||
       state() === "rejecting")
 
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(() => {
     const current = state()
     if (current === "rejected") return true

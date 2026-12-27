@@ -39,7 +39,7 @@ import type { ContentV2 } from "@/types/memory"
 import { ChevronRight } from "@/components/shell/AppIcons"
 import { removeNotification } from "@/components/notifications/notificationList"
 import { reviveGenUICard } from "@/components/shell/genUIDeckIndex"
-import { genUIAnswerFor } from "@/lib/genUIAnswers"
+import { genUIAnswerFor, isGenUISkip } from "@/lib/genUIAnswers"
 import { UIActionSchema } from "@/lib/uiAction"
 import {
   findStructuredOutputRecord,
@@ -903,7 +903,14 @@ export function renderGenerativeCard(
           <Show when={answer()} fallback={<span>{counts.join(" · ")}</span>}>
             {(prior) => (
               <span class="gen-ui-minimized-answer">
-                You answered{prior().label ? `: ${prior().label}` : ""}
+                <Show
+                  when={isGenUISkip(prior())}
+                  fallback={
+                    <>You answered{prior().label ? `: ${prior().label}` : ""}</>
+                  }
+                >
+                  <T>You skipped this</T>
+                </Show>
               </span>
             )}
           </Show>

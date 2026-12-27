@@ -1,4 +1,4 @@
-import { onSettled } from "solid-js"
+import { onSettled, Show } from "solid-js"
 import { Monitor } from "lucide-solid"
 import {
   type BrowserSession,
@@ -6,6 +6,7 @@ import {
 } from "@/api/browserSessions"
 import { requestBrowser } from "@/hooks/useHomeScreen"
 import { Button } from "@/components/ui/button"
+import { msg, useT } from "@/i18n"
 import {
   registerBrowserSessionCard,
   scheduleBrowserSessionCardReconcile,
@@ -13,6 +14,7 @@ import {
 import { isAboutBlankBrowserSession } from "@/lib/browserToolResult"
 
 export function BrowserSessionCard(props: { session: BrowserSession }) {
+  const t = useT()
   const isDesktop = () => isDesktopBrowserSession(props.session)
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let rootRef!: HTMLDivElement
@@ -37,7 +39,7 @@ export function BrowserSessionCard(props: { session: BrowserSession }) {
       data-browser-session-card={props.session.id}
       class="rounded-xl border border-border/70 bg-card p-4 shadow-sm"
     >
-      <div class="flex items-start gap-3">
+      <div class="flex flex-wrap items-start gap-3">
         <div class="rounded-lg bg-primary/10 p-2 text-primary">
           <Monitor size={18} />
         </div>
@@ -53,14 +55,27 @@ export function BrowserSessionCard(props: { session: BrowserSession }) {
                 : "Sign in securely, then hand control back to Ditto.")}
           </div>
         </div>
-        <Button
-          size="sm"
-          onClick={() =>
-            requestBrowser(isDesktop() ? props.session : undefined)
-          }
-        >
-          {isDesktop() ? "Take control" : "Open browser"}
-        </Button>
+        <div class="flex shrink-0 items-center gap-2">
+          <Show when={isDesktop()}>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => requestBrowser(props.session)}
+            >
+              {t(msg("Watch live"))}
+            </Button>
+          </Show>
+          <Button
+            size="sm"
+            onClick={() =>
+              requestBrowser(isDesktop() ? props.session : undefined, {
+                control: true,
+              })
+            }
+          >
+            {isDesktop() ? "Take control" : "Open browser"}
+          </Button>
+        </div>
       </div>
     </div>
   )

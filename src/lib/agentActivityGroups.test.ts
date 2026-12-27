@@ -103,6 +103,43 @@ describe("agentActivityGroups", () => {
   })
 })
 
+describe("runs of Discord events", () => {
+  const discord = {
+    ...options(),
+    // "note:Discord:<where>:<n>"; anything else is not a Discord event.
+    discordSourceOf: (m: Memory) =>
+      m.id.startsWith("note:Discord:") ? (m.id.split(":")[2] ?? "") : null,
+  }
+
+  it("names each distinct channel once, in first-seen order", () => {
+    const groups = agentActivityGroups(
+      [
+        memory("note:Discord:SN118 #118:1"),
+        memory("note:Discord:SN118 #118:2"),
+        memory("note:Discord:SN64 #64:3"),
+        memory("note:Discord::4"),
+      ],
+      discord
+    )
+    const group = groups.get("memory:note:Discord:SN118 #118:1")!.group
+    expect(group.discordSources).toEqual(["SN118 #118", "SN64 #64"])
+    expect(agentActivityGroupSummary(group)).toEqual({
+      names: "SN118 #118, SN64 #64",
+      more: 0,
+    })
+  })
+
+  it("stays an ordinary run when other agent traffic is in it", () => {
+    const groups = agentActivityGroups(
+      [memory("note:Discord:SN118 #118:1"), memory("note:Claude:2")],
+      discord
+    )
+    const group = groups.get("memory:note:Claude:2")!.group
+    expect(group.discordSources).toBeUndefined()
+    expect(agentActivityGroupSummary(group).names).toBe("Discord, Claude")
+  })
+})
+
 describe("agentActivityGroupSummary", () => {
   it("names two senders and counts the rest", () => {
     const group = {

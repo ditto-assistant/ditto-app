@@ -299,6 +299,7 @@ export const AgentEmailSection: Component<{
 
   return (
     <Show when={view()?.available}>
+      {/* form="" keeps these independent fields out of Edit agent submission and validation. */}
       <section
         class="space-y-3 rounded-2xl border border-border/80 bg-muted/20 p-4"
         aria-labelledby="agent-email-heading"
@@ -410,6 +411,7 @@ export const AgentEmailSection: Component<{
                   </label>
                   <div class="flex items-center gap-2">
                     <input
+                      form=""
                       id="agent-email-local-part"
                       type="text"
                       value={localPart()}
@@ -437,6 +439,7 @@ export const AgentEmailSection: Component<{
                     <T>Who can email this agent</T>
                   </label>
                   <select
+                    form=""
                     id="agent-email-policy-create"
                     value={policy()}
                     onChange={(e) =>
@@ -464,6 +467,7 @@ export const AgentEmailSection: Component<{
                       <T>Approved addresses or @domains (one per line)</T>
                     </label>
                     <textarea
+                      form=""
                       id="agent-email-allowlist-create"
                       rows={3}
                       value={allowlistText()}
@@ -562,6 +566,7 @@ export const AgentEmailSection: Component<{
                   <T>Who can email this agent</T>
                 </label>
                 <select
+                  form=""
                   id="agent-email-policy"
                   value={policy()}
                   onChange={(e) =>
@@ -593,6 +598,7 @@ export const AgentEmailSection: Component<{
                     <T>Approved addresses or @domains (one per line)</T>
                   </label>
                   <textarea
+                    form=""
                     id="agent-email-allowlist"
                     rows={3}
                     value={allowlistText()}
@@ -696,6 +702,7 @@ export const AgentEmailSection: Component<{
                       <T>Recipient</T>
                     </label>
                     <input
+                      form=""
                       id="agent-email-test-to"
                       type="email"
                       value={testTo()}
@@ -712,6 +719,7 @@ export const AgentEmailSection: Component<{
                       <T>Subject</T>
                     </label>
                     <input
+                      form=""
                       id="agent-email-test-subject"
                       type="text"
                       value={testSubject()}
@@ -728,6 +736,7 @@ export const AgentEmailSection: Component<{
                       <T>Message body</T>
                     </label>
                     <textarea
+                      form=""
                       id="agent-email-test-body"
                       rows={3}
                       value={testBody()}

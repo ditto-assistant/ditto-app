@@ -163,6 +163,48 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     closeMoveAgentModal()
   })
 
+  it("navigates across destination groups with one tab stop and cancels without moving", () => {
+    mocks.graphs = [personalSpace, workSpace, nestedCompanySpace, readOnlySpace]
+    const onOpenChange = vi.fn()
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={onOpenChange}
+      />
+    ))
+    const work = screen.getByTestId("move-agent-destination-work")
+    const company = screen.getByTestId(
+      "move-agent-destination-omniaura/ditto/subnet"
+    )
+    const confirm = screen.getByTestId("move-agent-confirm")
+    expect(work).not.toBeChecked()
+    expect(company).not.toBeChecked()
+    expect(confirm).toBeDisabled()
+    expect.soft(work.tabIndex).toBe(0)
+    expect.soft(company.tabIndex).toBe(-1)
+    work.focus()
+    for (const [key, from, to] of [
+      ["ArrowDown", work, company],
+      ["ArrowRight", company, work],
+      ["ArrowUp", work, company],
+      ["ArrowLeft", company, work],
+    ] as const) {
+      fireEvent.keyDown(from, { key })
+      flush()
+      expect.soft(to).toHaveFocus()
+      expect.soft(to).toBeChecked()
+      expect.soft(to.tabIndex).toBe(0)
+      expect.soft(from).not.toBeChecked()
+      expect.soft(from.tabIndex).toBe(-1)
+    }
+    expect.soft(confirm).toBeEnabled()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(mocks.mutate).not.toHaveBeenCalled()
+  })
+
   it("lists only writable non-current Spaces and moves the agent on confirm", async () => {
     const onOpenChange = vi.fn()
     const onMoved = vi.fn()
@@ -206,6 +248,39 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     )
     expect(onMoved).toHaveBeenCalledWith(workSpace)
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("finishes the move when the model query refreshes the Space before the mutation settles", async () => {
+    const [kg, setKg] = createSignal("")
+    const pending = Promise.withResolvers<void>()
+    mocks.mutate.mockReturnValueOnce(pending.promise)
+    const onMoved = vi.fn()
+    const onOpenChange = vi.fn()
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID={kg()}
+        open
+        onMoved={onMoved}
+        onOpenChange={onOpenChange}
+      />
+    ))
+    fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+    expect(mocks.mutate).toHaveBeenCalledOnce()
+
+    // AgentModelField can observe the destination while other refetches run.
+    setKg(workSpace.kgID)
+    flush()
+    expect(screen.queryByTestId("move-agent-destination-work")).toBeNull()
+    expect(onOpenChange).not.toHaveBeenCalled()
+    pending.resolve()
+    await pending.promise
+    flush()
+    expect.soft(onMoved).toHaveBeenCalledExactlyOnceWith(workSpace)
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false)
   })
 
   it("closes the dialog even if onMoved throws after the move succeeds", async () => {
@@ -259,6 +334,49 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     flush()
     expect(screen.getByTestId("move-agent-confirm")).toBeDisabled()
   })
+
+  it.each([
+    { id: "agent-2", cancel: true },
+    { id: "agent-1", cancel: true },
+    { id: "agent-1", cancel: false },
+  ])(
+    "ignores a late move after opening $id (cancel: $cancel)",
+    async ({ id, cancel }) => {
+      const pending = Promise.withResolvers<void>()
+      mocks.mutate.mockReturnValueOnce(pending.promise)
+      const original = vi.fn()
+      const replacement = vi.fn()
+      render(() => <MoveAgentModalHost />)
+      openMoveAgentModal(customAgent, "", { onMoved: original })
+      flush()
+      fireEvent.click(screen.getByTestId("move-agent-destination-work"))
+      flush()
+      fireEvent.click(screen.getByTestId("move-agent-confirm"))
+      flush()
+      expect(mocks.mutate).toHaveBeenCalledOnce()
+      if (cancel) {
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+        flush()
+        expect(moveAgentTarget()).toBeNull()
+      }
+
+      openMoveAgentModal({ ...customAgent, id, mainThreadId: id }, "", {
+        onMoved: replacement,
+      })
+      flush()
+      const next = moveAgentTarget()
+      expect(next?.agent.id).toBe(id)
+      pending.resolve()
+      await pending.promise
+      flush()
+
+      expect(moveAgentTarget()).toBe(next)
+      expect(screen.getByTestId("move-agent-confirm")).toBeDisabled()
+      expect(original).not.toHaveBeenCalled()
+      expect(replacement).not.toHaveBeenCalled()
+      expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    }
+  )
 
   it("navigates back to Main Agent, invokes caller onMoved, and closes when MoveAgentModalHost moves the active chat's agent", async () => {
     const onMoved = vi.fn()

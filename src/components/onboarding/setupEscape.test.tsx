@@ -216,9 +216,8 @@ describe("the header's Skip setup (DITTO-2985)", () => {
   it("reveals the sidebar and account menu at once, though the write fails", async () => {
     const reported = Promise.withResolvers<void>()
     errors.notifyError.mockImplementation(() => reported.resolve())
-    const effective = mountSetup(
-      inSetup({ inbox: "skipped", messaging: "skipped", apps: "skipped" })
-    )
+    const effective = mountSetup(inSetup({}))
+    expect(chrome.shows("sidebar")).toBe(false)
     fireEvent.click(skipButton()!)
     flush()
     expect(chrome.shows("sidebar")).toBe(true)

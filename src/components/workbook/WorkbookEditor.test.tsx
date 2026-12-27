@@ -87,7 +87,11 @@ function mount(canSave: boolean | (() => boolean) = true) {
 async function seedDraft(
   baseRevision?: number,
   dirty?: boolean,
-  overrides: { isCopy?: boolean; copyArtifactId?: string } = {},
+  overrides: {
+    isCopy?: boolean
+    copyArtifactId?: string
+    sourceIdentity?: string
+  } = {},
   artifactKey = "qa-workbook"
 ) {
   const book = newWorkbook()
@@ -378,6 +382,60 @@ describe("Workbook editor persistence and permissions", () => {
     )
     await fireEvent.click(screen.getByRole("button", { name: "Close find" }))
     expect(findButton).toHaveFocus()
+  })
+
+  it("cancels only the cell edit on Escape and returns to the cell", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const onWindowEscape = vi.fn((event: KeyboardEvent) => {
+      if (event.key === "Escape") return event.defaultPrevented
+    })
+    window.addEventListener("keydown", onWindowEscape)
+    try {
+      const cell = firstRow().getByRole("button", { name: "A1: 42" })
+      const formula = formulaBar().getByRole("textbox", {
+        name: "Selected cell value or formula",
+      })
+      cell.focus()
+      await fireEvent.keyDown(cell, { key: "q" })
+      expect(document.activeElement).toBe(formula)
+      await fireEvent.input(formula, { target: { value: "qa" } })
+      flush()
+
+      // The file viewer closes on an Escape nobody claimed.
+      await fireEvent.keyDown(formula, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(true)
+      expect(document.activeElement).toBe(cell)
+      expect(cell).toHaveAccessibleName("A1: 42")
+      expect(formula).toHaveValue("42")
+
+      await fireEvent.keyDown(cell, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(false)
+
+      // Entering the formula bar without typing is still one step back.
+      await fireEvent.keyDown(cell, { key: "F2" })
+      expect(document.activeElement).toBe(formula)
+      await fireEvent.keyDown(formula, { key: "Escape" })
+      expect(onWindowEscape).toHaveLastReturnedWith(true)
+      expect(document.activeElement).toBe(cell)
+    } finally {
+      window.removeEventListener("keydown", onWindowEscape)
+    }
+  })
+
+  it("clears a half-typed cell address on Escape before the file can close", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const nameBox = formulaBar().getByRole("textbox", {
+      name: "Go to cell or range",
+    })
+    await fireEvent.input(nameBox, { target: { value: "B2" } })
+    flush()
+    expect(await fireEvent.keyDown(nameBox, { key: "Escape" })).toBe(false)
+    expect(nameBox).toHaveValue("")
+    expect(await fireEvent.keyDown(nameBox, { key: "Escape" })).toBe(true)
   })
 
   it("returns focus to the matching cell when Find moved beyond the visible rows", async () => {
@@ -1199,6 +1257,97 @@ describe("Workbook editor persistence and permissions", () => {
       expect(mocks.update).not.toHaveBeenCalled()
     }
   )
+  it("takes a rename without reloading, and saves edits onto it", async () => {
+    const [file, setFile] = createSignal({ revision: 3, name: "QA.xlsx" })
+    const content = "# QA.xlsx"
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={file().revision}
+        initialFilename={file().name}
+        initialContent={content}
+      />
+    ))
+    const save = previewBar().getByRole("button", {
+      name: "Save workbook to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Keep me" } })
+    await fireEvent.blur(formula)
+    await waitFor(() => expect(screen.getByText("Saved locally")).toBeVisible())
+
+    setFile({ revision: 4, name: "Budget.xlsx" })
+    flush()
+    expect(previewBar().getByText("Budget.xlsx")).toBeVisible()
+    expect(screen.queryByText(/Library version changed/i)).toBeNull()
+    expect(
+      firstRow().getByRole("button", { name: "A1: Keep me" })
+    ).toBeVisible()
+    expect(
+      toolbar().getByRole("button", { name: "Undo workbook changes" })
+    ).toBeEnabled()
+
+    await fireEvent.click(save)
+    await waitFor(() => expect(mocks.update).toHaveBeenCalledOnce())
+    expect(mocks.update).toHaveBeenCalledWith(
+      expect.objectContaining({ baseRevision: 4, title: "Budget.xlsx" })
+    )
+  })
+  it("holds unsaved edits back when a rename skipped a revision", async () => {
+    const [revision, setRevision] = createSignal(3)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={revision()}
+        initialFilename="QA.xlsx"
+        initialContent="# QA.xlsx"
+      />
+    ))
+    const save = previewBar().getByRole("button", {
+      name: "Save workbook to Library",
+    })
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = screen.getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "Mine" } })
+    await fireEvent.blur(formula)
+    // Revision 4 was someone else's edit, and this response has no body.
+    setRevision(5)
+    flush()
+    expect(screen.getByText(/Library version changed/i)).toBeVisible()
+    expect(save).toBeDisabled()
+  })
+  it("shows the file's title and actions, but names an unsaved copy itself", async () => {
+    await seedDraft(3, true, {
+      isCopy: true,
+      sourceIdentity: JSON.stringify(["artifact", "main", "qa-workbook"]),
+    })
+    const [renaming, setRenaming] = createSignal(false)
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId="qa-workbook"
+        artifactRevision={3}
+        initialFilename="Library.xlsx"
+        fileTitle={() => <button>Rename Library.xlsx</button>}
+        fileActions={() => <button>More</button>}
+        renamingFile={renaming()}
+      />
+    ))
+    expect(previewBar().getByRole("button", { name: "More" })).toBeVisible()
+    await waitFor(() => expect(previewBar().getByText("QA.xlsx")).toBeVisible())
+    expect(previewBar().queryByText("Rename Library.xlsx")).toBeNull()
+    // Renaming the original from the actions menu still needs its field.
+    setRenaming(true)
+    flush()
+    expect(previewBar().getByText("Rename Library.xlsx")).toBeVisible()
+  })
   it("holds a dirty open workbook when another revision arrives", async () => {
     const [remoteRevision, setRemoteRevision] = createSignal(3)
     render(() => (

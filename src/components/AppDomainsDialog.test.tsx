@@ -76,6 +76,9 @@ describe("AppDomainsDialog", () => {
 
     const live = await screen.findByRole("link", { name: "live.example.com" })
     expect(live).toHaveAttribute("href", "https://live.example.com")
+    expect(
+      screen.getByText(/doesn't show visitors your name or handle/)
+    ).toBeVisible()
     expect(screen.getByText("dns.example.com")).toBeVisible()
     expect(screen.getByText("tls.example.com")).toBeVisible()
     expect(screen.queryByRole("link", { name: "dns.example.com" })).toBeNull()

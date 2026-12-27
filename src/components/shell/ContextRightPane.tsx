@@ -1,4 +1,11 @@
-import { createEffect, lazy, Loading, onCleanup, Show } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  lazy,
+  Loading,
+  onCleanup,
+  Show,
+} from "solid-js"
 import { Dynamic } from "@solidjs/web"
 import { ConversationMemories } from "./ConversationContext"
 import { AppWindow, Maximize2, Minimize2, X } from "lucide-solid"
@@ -32,8 +39,13 @@ import {
 } from "@/desktop/threadWindow"
 import { toast } from "@/lib/toast"
 import { useThreads } from "@/hooks/useThreads"
+import type { ChatAgent } from "@/api/chatAgents"
+import { agentAccent } from "./AgentAvatar"
 import "./ConversationContext.css"
 
+const AgentMemoryView = lazy(
+  () => import("@/components/memories/agentMemory/AgentMemoryView")
+)
 const ChatContactsSidebar = lazy(() => import("./ChatContactsSidebar"))
 
 export default function ContextRightPane(
@@ -50,6 +62,21 @@ export default function ContextRightPane(
   }
   const t = useT()
   const contact = useActiveChatContact()
+  // The agent whose memory covers the overview, while its chat is open.
+  const [memoryTarget, setMemoryTarget] = createSignal<{
+    agent: ChatAgent
+    contactId?: string
+  }>()
+  const memoryAgent = () => {
+    const target = memoryTarget()
+    return target && !chatPreview() && target.contactId === contact()?.id
+      ? target.agent
+      : undefined
+  }
+  const closeMemory = (): void => {
+    setMemoryTarget(undefined)
+    queueMicrotask(() => restoreOverviewFocus(6))
+  }
   const directPreview = () => !!chatPreview() && rightSidebarDirectPreview()
   let paneRef: HTMLElement | undefined
   let closeRef: HTMLButtonElement | undefined
@@ -267,11 +294,17 @@ export default function ContextRightPane(
         },
       ]}
       id={props.headerDrawer ? undefined : "v2-context-right-pane"}
-      aria-label={props.headerDrawer ? undefined : t(msg("Chat details"))}
+      aria-label={
+        props.headerDrawer
+          ? undefined
+          : directPreview()
+            ? t(msg("File preview"))
+            : t(msg("Chat details"))
+      }
       role={props.headerDrawer ? undefined : "complementary"}
       data-testid="v2-context-right-pane"
     >
-      <Show when={!directPreview()}>
+      <Show when={!directPreview() && !memoryAgent()}>
         <header class="context-pane__header">
           <div class="context-pane__title-row">
             <h2>
@@ -362,8 +395,8 @@ export default function ContextRightPane(
           if (!chatPreview() && event.target instanceof HTMLElement)
             overviewFocus = event.target
         }}
-        hidden={!!chatPreview()}
-        inert={!!chatPreview()}
+        hidden={!!chatPreview() || !!memoryAgent()}
+        inert={!!chatPreview() || !!memoryAgent()}
       >
         <ChatSearchMedia
           threadId={activeThreadId() ?? "main"}
@@ -386,11 +419,39 @@ export default function ContextRightPane(
             detailContactId={contact()?.id}
             embeddedDetails
             onNavigate={handleContactNavigate}
+            onOpenAgentMemory={(agent) =>
+              setMemoryTarget({ agent, contactId: contact()?.id })
+            }
             contextContent={<ChatMemorySavingToggle />}
             contextFooter={<ConversationMemories />}
           />
         </Loading>
       </section>
+      <Show when={memoryAgent()}>
+        {(agent) => (
+          <Loading
+            fallback={
+              <p role="status">
+                <T>Loading chat details…</T>
+              </p>
+            }
+          >
+            <AgentMemoryView
+              agentId={agent().id}
+              name={agent().name}
+              color={agentAccent(agent())}
+              expanded={rightSidebarFullscreen()}
+              onToggleExpanded={
+                props.headerDrawer
+                  ? () => setRightSidebarFullscreen(!rightSidebarFullscreen())
+                  : undefined
+              }
+              onBack={closeMemory}
+              onClose={closePane}
+            />
+          </Loading>
+        )}
+      </Show>
       <Show when={chatPreview()}>
         <div
           id="v2-context-panel-files"

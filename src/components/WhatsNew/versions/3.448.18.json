@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard access in modal menus",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep focus on the highlighted menu item",
+          "description": "Modal menus now keep keyboard focus on the highlighted item when frames are slow, so Enter and Space can activate the selected choice."
+        }
+      ]
+    }
+  ]
+}

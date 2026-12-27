@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep account navigation and switch errors visible",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay oriented while managing your account",
+          "description": "Account navigation now remains available as you move between account views. If switching accounts fails, the error stays visible so you know the change did not complete."
+        }
+      ]
+    }
+  ]
+}

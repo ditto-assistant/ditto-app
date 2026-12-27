@@ -364,6 +364,22 @@ export function teleportMirrorLabel(target: string): string {
   }
 }
 
+/**
+ * Label for a mirror target. The API's label for Ditto's own stores names the
+ * storage vendor, so those use Ditto's names; a user's bucket keeps its own.
+ */
+export function teleportTargetLabel(
+  target: Pick<TeleportTarget, "target" | "label">
+): string {
+  switch (target.target) {
+    case "ditto-primary":
+    case "ditto-secondary":
+      return teleportMirrorLabel(target.target)
+    default:
+      return target.label || teleportMirrorLabel(target.target)
+  }
+}
+
 export function formatTeleportBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B"
   const units = ["B", "KB", "MB", "GB", "TB"]
@@ -378,8 +394,12 @@ export function formatTeleportBytes(bytes: number): string {
 
 /** CLI snippets shown in the empty state; the CLI is the push side of teleport. */
 export const TELEPORT_CLI_SNIPPETS = [
-  "npx -y @heyditto/cli teleport            # pick a session, push it to Ditto Cloud",
-  "npx -y @heyditto/cli teleport push .     # snapshot this repo or folder of repos",
+  "# pick a session, push it to Ditto Cloud",
+  "npx -y @heyditto/cli teleport",
+  "# snapshot this repo or folder of repos",
+  "npx -y @heyditto/cli teleport push .",
+  "# restore a capsule on this machine",
   "npx -y @heyditto/cli teleport pull <capsule> ~/code/project --resume",
-  "npx -y @heyditto/cli offload .           # verify every mirror, then free the disk",
+  "# verify every mirror, then free the disk",
+  "npx -y @heyditto/cli offload .",
 ] as const

@@ -591,6 +591,26 @@ html
   display: none;
 }
 
+/* Cues on a Discord event's row: the agent was mentioned, or it replied. */
+.agent-activity-note-chip {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--muted);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 18px;
+}
+
+.agent-activity-note-chip-short {
+  display: none;
+}
+
+.agent-activity-note-chip[data-tone="mention"] {
+  background: color-mix(in srgb, #5865f2 20%, transparent);
+}
+
 /* DITTO-2489: the whole row is the control, no link or eye icon. A pointer,
    a hover highlight, a pressed state and a focus ring say so on every input;
    the chevron says where it goes (opens, or turns when a group is open). */
@@ -996,6 +1016,22 @@ html
     max-width: none;
     flex: 1 1 auto;
   }
+  /* A Discord row's channel is short and its message is the point, so both
+     stay; the mention cue shrinks to make room. */
+  .agent-activity-note-chip-full {
+    display: none;
+  }
+  .agent-activity-note-chip-short {
+    display: inline;
+  }
+  .agent-activity-note[data-integration="discord"]
+    .agent-activity-note-preview {
+    display: block;
+  }
+  .agent-activity-note[data-integration="discord"] .agent-activity-note-label {
+    max-width: 50%;
+    flex: 0 1 auto;
+  }
 }
 
 /* The modal body reuses chat bubbles. The top drawer is translucent, so the
@@ -1033,6 +1069,21 @@ html
   .chat-message-bubble {
   width: 100%;
   min-width: 0;
+}
+
+/* An audit read always says when, not only on hover (DITTO-4349). */
+.agent-activity-dialog-body
+  .chat-message-row
+  .chat-message-meta
+  .chat-message-timestamp {
+  opacity: 1;
+}
+
+/* A saved memory reads from the left, so its actions follow their tab order. */
+.agent-activity-dialog-body
+  .chat-message-row.is-agent-memory
+  .response-actions.is-user {
+  flex-direction: row;
 }
 
 .message-pair {
@@ -1568,22 +1619,10 @@ body.platform-native .settings-apps-content {
   background: var(--files-surface-canvas);
 }
 
-/* Tuck the floating Pixel mascot away whenever Jump to latest is visible so
-   it never covers scrolled transcript text, bubbles near the composer or
-   their action buttons. Phones always did this; web now matches
-   (DITTO-3713). */
-.chat-feed-container:has(.chat-jump-latest) .pixel-companion-clip,
-.chat-feed-container:has(.chat-jump-latest) .pixel-companion-ledge {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-}
-
 @media (max-width: 767px) {
-  /* Keep the latest message cleanly above the floating Pixel mascot even when
-     a multiline draft grows the mobile composer upward over the feed. */
+  /* Keep the latest message cleanly above the composer even when a multiline draft grows the mobile composer upward over the feed. */
   .product-shell.studio-shell .messages-container .messages-list {
-    --chat-feed-mobile-base-padding: 124px;
+    --chat-feed-mobile-base-padding: 88px;
     --chat-feed-list-bottom-padding: max(
       calc(var(--chat-feed-mobile-base-padding) + var(--composer-growth, 0px)),
       var(--app-mobile-bottom-clearance, 0px),

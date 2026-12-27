@@ -16,6 +16,7 @@ import {
   autoOpenBrowser,
   browserMinimized,
   browserOpen,
+  browserUserControl,
   closeBrowser,
   filesReturnSurface,
   getLastSettingsTab,
@@ -998,6 +999,28 @@ describe("useHomeScreen requested browser session lifecycle", () => {
     flush()
     expect(browserOpen()).toBe(true)
     expect(requestedBrowserSession()).toBeUndefined()
+
+    closeBrowser()
+    flush()
+  })
+
+  it("keeps control for the same computer, but not for one Ditto opens next", () => {
+    const desktop = (id: string) => ({
+      id,
+      viewUrl: `/api/v5/browser/sessions/${id}/view/?ticket=t1`,
+      mode: "desktop" as const,
+      page: { title: "Desktop", url: "https://example.com" },
+    })
+    rearmBrowserAutoOpen()
+    requestBrowser(desktop("ditto-c-one"), { control: true })
+    flush()
+    autoOpenBrowser(desktop("ditto-c-one"))
+    flush()
+    expect(browserUserControl()).toBe(true)
+
+    autoOpenBrowser(desktop("ditto-c-two"))
+    flush()
+    expect(browserUserControl()).toBe(false)
 
     closeBrowser()
     flush()

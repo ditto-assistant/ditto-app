@@ -697,7 +697,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         icon: GoogleWorkspaceIcon,
         connected: isGoogleWorkspaceConnected(workspace.summary()),
         status: workspaceStatus(),
-        attentionCountedInCatalog: true,
+        groupsServices: true,
         onManage: () => setOpenAppId(GOOGLE_WORKSPACE_APP_ID),
       })
     if (googleStatusData()?.youtubeAvailable || youtubeAccounts().length > 0)

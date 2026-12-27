@@ -159,7 +159,12 @@ vi.mock("@/components/modals/Settings/FeedbackTabContent", () => ({
 }))
 
 vi.mock("@/components/sovereign/VaultSecrets", () => ({
-  VaultSecrets: (props: { children: JSX.Element }) => <>{props.children}</>,
+  VaultSecrets: (props: { children: JSX.Element; onSecurity: () => void }) => (
+    <>
+      {props.children}
+      <button onClick={props.onSecurity}>Set up your vault</button>
+    </>
+  ),
 }))
 
 vi.mock("@/components/modals/Settings/SecretsTabContent", () => ({
@@ -711,6 +716,27 @@ describe("SettingsSurfaceContent", () => {
 
     expect(screen.getByText("Secrets settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
+  })
+
+  it("moves focus to the Encryption tab when Secrets opens vault setup", async () => {
+    const [activeTab, setActiveTab] =
+      createSignal<SettingsSurfaceTab>("secrets")
+    render(() => (
+      <SettingsSurfaceContent
+        activeTab={activeTab}
+        onTabChange={setActiveTab}
+        showDesktopSidebar={false}
+      />
+    ))
+
+    const setup = screen.getByRole("button", { name: "Set up your vault" })
+    setup.focus()
+    await fireEvent.click(setup)
+
+    expect(setup).not.toBeInTheDocument()
+    const encryption = screen.getByRole("tab", { name: "Encryption" })
+    expect(encryption).toHaveAttribute("aria-selected", "true")
+    expect(encryption).toHaveFocus()
   })
 
   it("renders the Keyboard tab content when the keyboard tab is active", () => {

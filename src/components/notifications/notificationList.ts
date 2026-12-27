@@ -147,6 +147,13 @@ export type Notification = {
   read?: boolean
   /** Live decision state, independent of the alert's read or dismiss state. */
   actionable?: boolean
+  /**
+   * Shared by entries about one ongoing thing (a workflow's runs). The list
+   * shows the newest of them only.
+   */
+  groupKey?: string
+  /** A workflow run that failed: something to read, not a question. */
+  workflowFailed?: boolean
   /** Set only for a live ask matched to the exact waiting step by the inbox. */
   workflowQuestion?: {
     recipeId: string
@@ -279,6 +286,18 @@ export function errorDetailFromMetadata(
     reportable: str("reportable") === "true",
     retryable: str("retryable") === "true",
   }
+}
+
+/** Failures and questions share a server kind; the metadata tells them apart. */
+export function isWorkflowFailure(data: {
+  kind?: string
+  type?: string
+  metadata?: Record<string, unknown>
+}): boolean {
+  return (
+    (data.kind || data.type) === "workflow_needs_you" &&
+    data.metadata?.status === "failed"
+  )
 }
 
 export function fileSuggestionTargetFromNotification(data: {
@@ -877,6 +896,19 @@ function upsertNotificationImpl(entry: Notification): void {
     return next
   })
   persistLocalHistory()
+  if (entry.groupKey && !entry.read) {
+    // The newer entry replaces the ones still waiting to be shown.
+    const earlier = new Set(
+      groupedNotifications(entry)
+        .filter((old) => old.timestamp <= entry.timestamp)
+        .map((old) => old.id)
+    )
+    if (latestPeekQueue().some((id) => earlier.has(id))) {
+      const previousPeek = latestPeekQueue()[0]
+      setPeekQueue((queue) => queue.filter((id) => !earlier.has(id)))
+      if (previousPeek !== latestPeekQueue()[0]) startPeekTimer(true)
+    }
+  }
   if (
     shouldPresent &&
     entry.presentation !== "inbox" &&
@@ -922,13 +954,73 @@ function removeNotificationImpl(id: string): void {
   if (wasActive) startPeekTimer(true)
 }
 
-/** The bell and history contain durable notifications only. Transient
- * receipts exist exclusively in the peek queue, including while visible. */
-export const notificationList = createMemo<Notification[]>(() =>
-  [...entries().values()]
+const newestFirst = (a: Notification, b: Notification): number =>
+  b.timestamp - a.timestamp
+
+/**
+ * Whether an entry can share a row with the rest of its group. A decision that
+ * is open, or that a socket frame has not settled yet, never can.
+ */
+const isGroupable = (entry: Notification): boolean =>
+  !!entry.groupKey &&
+  !!entry.serverId &&
+  !needsYou(entry) &&
+  !(
+    entry.serverKind === "workflow_needs_you" &&
+    entry.actionable === undefined &&
+    !entry.done
+  )
+
+/**
+ * The bell and history contain durable notifications only. Transient
+ * receipts exist exclusively in the peek queue, including while visible.
+ *
+ * A workflow that runs every hour is one row: its newest unread run, or its
+ * newest when all are read. `others` is how many more loaded entries each row
+ * stands for.
+ */
+const groupedList = createMemo(() => {
+  const all = [...entries().values()]
     .filter((entry) => entry.feedback?.retention !== "transient")
-    .sort((a, b) => b.timestamp - a.timestamp)
+    .sort(newestFirst)
+  const groups = new Map<string, Notification[]>()
+  for (const entry of all) {
+    if (!isGroupable(entry)) continue
+    const group = groups.get(entry.groupKey!)
+    if (group) group.push(entry)
+    else groups.set(entry.groupKey!, [entry])
+  }
+  const others = new Map<string, number>()
+  const hidden = new Set<string>()
+  for (const group of groups.values()) {
+    if (group.length < 2) continue
+    const lead =
+      group.find((entry) => isNotificationUnread(entry.id)) ?? group[0]
+    others.set(lead.id, group.length - 1)
+    for (const entry of group) if (entry !== lead) hidden.add(entry.id)
+  }
+  return { rows: all.filter((entry) => !hidden.has(entry.id)), others }
+})
+
+export const notificationList = createMemo<Notification[]>(
+  () => groupedList().rows
 )
+
+/** How many more entries the list shows as this one. */
+export function othersInGroup(id: string): number {
+  return groupedList().others.get(id) ?? 0
+}
+
+/** The other entries of this one's group. */
+export function groupedNotifications(entry: Notification): Notification[] {
+  if (!isGroupable(entry)) return []
+  return [...latestEntries().values()].filter(
+    (other) =>
+      other.id !== entry.id &&
+      other.groupKey === entry.groupKey &&
+      isGroupable(other)
+  )
+}
 
 /** Never infer a decision from warning severity, unread state, or a link. */
 export function needsYou(entry: Notification): boolean {
@@ -958,6 +1050,27 @@ export function canDismissNotification(entry: Notification): boolean {
     !!(entry.serverId || entry.error || entry.feedback) &&
     entry.feedback?.dismissible !== false
   )
+}
+
+const isClearable = (entry: Notification): boolean =>
+  entry.feedback?.retention !== "transient" && canDismissNotification(entry)
+
+/** Whether Clear all has anything to remove, collapsed group rows included. */
+export const hasClearableNotifications = createMemo(() =>
+  [...entries().values()].some(isClearable)
+)
+
+/**
+ * Take every dismissible entry out of the list and return what was removed.
+ * Open decisions stay. The unread count past the loaded pages goes too: the
+ * server clears those rows with these.
+ */
+export function removeClearableNotifications(): Notification[] {
+  const cleared = [...latestEntries().values()].filter(isClearable)
+  for (const entry of cleared) removeNotification(entry.id)
+  setOlderUnread(0)
+  olderUnreadClearedAt = Date.now()
+  return cleared
 }
 
 /** Whether one entry still counts as new. Mirrors the badge's own rule. */
@@ -1170,6 +1283,8 @@ export function ingestSocketNotification(
       kgId?: string
       resourceType?: string
       resourceId?: string
+      groupKey?: string
+      quiet?: boolean
       metadata?: Record<string, unknown>
     }
     if (!data.title) return
@@ -1187,6 +1302,21 @@ export function ingestSocketNotification(
     )
       return
     const graphId = notificationGraphId(data.kgId ?? "", taskScope?.userId)
+    const workflowFailed = isWorkflowFailure(data)
+    // As the server does: a quiet run never hides a result that popped up and
+    // was not read yet.
+    const behindUnread =
+      !!data.quiet &&
+      serverKind === "workflow_run_finished" &&
+      [...latestEntries().values()].some(
+        (other) =>
+          !!data.groupKey &&
+          other.groupKey === data.groupKey &&
+          other.serverKind === serverKind &&
+          other.presentation !== "inbox" &&
+          !other.read &&
+          !latestSeenIds().has(other.id)
+      )
     upsertNotification({
       id: `srv:${serverId || data.refId || data.refID || event.eventID || event.id || data.title}`,
       kind: kindFromServerKind(serverKind),
@@ -1207,6 +1337,13 @@ export function ingestSocketNotification(
             }
           : undefined,
       fileSuggestionTarget: fileSuggestionTargetFromNotification(data),
+      groupKey: data.groupKey || undefined,
+      workflowFailed: workflowFailed || undefined,
+      // A failure waits for nobody, so there is no decision to look up.
+      actionable: workflowFailed ? false : undefined,
+      // The person asked not to be interrupted for this one.
+      presentation: data.quiet ? "inbox" : undefined,
+      read: behindUnread || undefined,
       severity:
         data.severity === "warning" || data.severity === "critical"
           ? data.severity

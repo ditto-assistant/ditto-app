@@ -385,6 +385,9 @@ export default function PeerTalk() {
                             content={m().body}
                             timestamp={m().sent_at}
                             isUser={m().direction === "sent"}
+                            isLatestReply={
+                              m().message_id === messages().at(-1)?.message_id
+                            }
                             userAvatarSrc={avatar()}
                             actorUID={user()?.uid}
                             respondingAgent={responder()}

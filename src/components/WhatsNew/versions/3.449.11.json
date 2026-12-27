@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand memory export issues",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See a clear reason when an export fails",
+          "description": "The Export & backup page now explains export failures in plain language instead of showing internal error text. If an import loses its connection, the notification also avoids displaying raw request details."
+        }
+      ]
+    }
+  ]
+}

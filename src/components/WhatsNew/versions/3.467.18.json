@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save agent details without unrelated validation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep email and publishing settings separate",
+          "description": "When available for your account, agent email and publishing fields no longer trigger validation in the main agent editor. Save your agent details without unrelated settings blocking the update."
+        }
+      ]
+    }
+  ]
+}

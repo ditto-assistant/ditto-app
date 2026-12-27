@@ -14,6 +14,7 @@ import { WorkflowEditor } from "./WorkflowEditor"
 import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
+import { setErrorActionHandlers } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
@@ -36,10 +37,16 @@ const state = vi.hoisted(() => ({
   synthesizeFromThread: vi.fn(),
   uid: "workflow-user",
   copied: [] as string[],
+  // Credits left to draft with (undefined: not known).
+  draftCredits: undefined as number | undefined,
   graph: { alias: "main", kgID: "", ready: true, canWrite: true },
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
+}))
+vi.mock("@/hooks/useDraftCredits", () => ({
+  LOW_DRAFT_CREDITS: 300_000_000,
+  useDraftCredits: () => () => state.draftCredits,
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => state.graph,
@@ -47,6 +54,7 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgents", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useChatAgents")>()),
   useChatAgents: () => ({ isSuccess: true, data: { agents: [] } }),
+  useArtifactOwnerAgents: () => ({ isSuccess: true, data: [] }),
 }))
 vi.mock("@tanstack/solid-query", () => ({
   useQueryClient: () => ({ invalidateQueries: vi.fn() }),
@@ -76,6 +84,7 @@ vi.mock("@/hooks/useWorkflowRehearsal", () => ({
   }),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useCreateRecipe: (opts: unknown) => {
     state.saveHookOptions.push(opts)
     return { isPending: false, mutate: state.promote }
@@ -143,6 +152,7 @@ vi.mock("@/i18n", () => ({
 
 beforeEach(() => {
   state.uid = "workflow-user"
+  state.draftCredits = undefined
   state.create.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
@@ -387,6 +397,121 @@ describe("describing a workflow", () => {
       ],
     })
     expect(screen.queryByTestId("workflow-question")).toBeNull()
+  })
+
+  it("says how many credits a draft used, and only for that draft", async () => {
+    state.synthesize
+      .mockResolvedValueOnce(
+        draftReply({
+          chargedCredits: 153_400_000,
+          steps: [{ key: "a", kind: "agentic", goal: "Say hello" }],
+        })
+      )
+      .mockResolvedValueOnce(
+        draftReply({
+          steps: [{ key: "a", kind: "agentic", goal: "Say goodbye" }],
+        })
+      )
+    renderBlankEditor()
+    expect(screen.getByTestId("workflow-draft-cost")).toHaveTextContent(
+      "Drafting can use credits."
+    )
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Say hello")
+    expect(await screen.findByDisplayValue("Say hello")).toBeVisible()
+    expect(
+      await screen.findByText("Ditto used 153.4M credits to draft this.")
+    ).toBeVisible()
+    describeIt(
+      "Describe a change, and Ditto makes it",
+      "Change it",
+      "Say goodbye"
+    )
+    expect(await screen.findByDisplayValue("Say goodbye")).toBeVisible()
+    expect(await screen.findByText("Drafting can use credits.")).toBeVisible()
+  })
+
+  it("warns before drafting when one draft can take the balance below zero", () => {
+    state.draftCredits = 119_400_000
+    renderBlankEditor()
+    expect(screen.getByTestId("workflow-draft-low")).toHaveTextContent(
+      "You have 119.4M credits left. A draft can cost more than that and take your balance below zero."
+    )
+    expect(screen.getByRole("button", { name: "Draft it" })).toBeVisible()
+  })
+
+  it("says so before drafting when there are no credits left", () => {
+    state.draftCredits = -34_600_000
+    renderBlankEditor()
+    const note = screen.getByTestId("workflow-draft-low")
+    expect(note).toHaveTextContent("You're out of credits")
+    expect(note).not.toHaveTextContent("-34.6M")
+  })
+
+  it("says nothing about the balance when it covers a draft or isn't known", () => {
+    state.draftCredits = 300_000_000
+    renderBlankEditor()
+    expect(screen.queryByTestId("workflow-draft-low")).toBeNull()
+    cleanup()
+    state.draftCredits = undefined
+    renderBlankEditor()
+    expect(screen.queryByTestId("workflow-draft-low")).toBeNull()
+  })
+
+  it("offers credits, not rewording, when a draft is refused for lack of them", async () => {
+    const addCredits = vi.fn()
+    const unregister = setErrorActionHandlers({ add_credits: addCredits })
+    state.synthesize.mockResolvedValueOnce({
+      err: new DittoHTTPError(402, "You're out of credits.", {
+        payload: { code: "wallet_funds_exhausted", action: "add_credits" },
+      }),
+    })
+    renderBlankEditor()
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "Say hello")
+    expect(
+      await screen.findByText(
+        "You're out of credits. Add credits, then try drafting again."
+      )
+    ).toBeVisible()
+    expect(screen.queryByText(/try rephrasing/)).toBeNull()
+    // The request stays in the box for after they have added some.
+    expect(screen.getByDisplayValue("Say hello")).toBeVisible()
+    fireEvent.click(screen.getByRole("button", { name: "Add credits" }))
+    expect(addCredits).toHaveBeenCalledOnce()
+    unregister()
+  })
+
+  it("saves no draft for a name only the plan filled in when the draft is refused", async () => {
+    const steps = deferred<{ err: Error }>()
+    state.brief.mockResolvedValueOnce(
+      planReply({ name: "Lighthouse haiku", task: "Write a haiku." })
+    )
+    state.synthesize.mockReturnValueOnce(steps.promise)
+    renderBlankEditor()
+    describeIt("Describe it, and Ditto drafts it", "Draft it", "A haiku")
+    await waitFor(() => expect(state.synthesize).toHaveBeenCalledOnce())
+    expect(screen.getByDisplayValue("Lighthouse haiku")).toBeInTheDocument()
+    // Longer than autosave waits.
+    await new Promise((done) => setTimeout(done, 1000))
+    steps.resolve({
+      err: new DittoHTTPError(402, "You're out of credits.", {
+        payload: { code: "wallet_funds_exhausted", action: "add_credits" },
+      }),
+    })
+    await screen.findByText(/You're out of credits/)
+    expect(screen.queryByDisplayValue("Lighthouse haiku")).toBeNull()
+    await new Promise((done) => setTimeout(done, 1000))
+    expect(state.create).not.toHaveBeenCalled()
+    expect(screen.queryByText("Draft saved.")).toBeNull()
+
+    // A name the person types is still saved.
+    fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "My haiku" },
+    })
+    flush()
+    await waitFor(() => expect(state.create).toHaveBeenCalledOnce(), {
+      timeout: 2000,
+    })
+    expect(state.create.mock.calls[0][1]).toMatchObject({ name: "My haiku" })
   })
 
   it("says what is missing instead of drafting, and keeps the request to reword", async () => {
@@ -2166,6 +2291,41 @@ describe("the editor opened on a draft from a chat", () => {
       ).getByLabelText("Name")
     ).toHaveValue("Repo")
   })
+
+  it.each([
+    { key: "Enter", isComposing: true, keyCode: 13 },
+    { key: "Escape", isComposing: true, keyCode: 27 },
+    { key: "Enter", isComposing: false, keyCode: 229 },
+    { key: "Escape", isComposing: false, keyCode: 229 },
+  ])(
+    "keeps the workflow title editable on IME $key ($keyCode)",
+    async (keys) => {
+      renderFromChat()
+      fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+      flush()
+      await Promise.resolve()
+      const field = screen.getByLabelText("Workflow name")
+      fireEvent.input(field, { target: { value: "週報" } })
+      flush()
+      // Reproduce the Settings Escape shortcut outside the editor.
+      const blurOnEscape = (event: KeyboardEvent) => {
+        if (event.key === "Escape" && !event.defaultPrevented) field.blur()
+      }
+      window.addEventListener("keydown", blurOnEscape)
+      try {
+        expect(fireEvent.keyDown(field, keys)).toBe(true)
+      } finally {
+        window.removeEventListener("keydown", blurOnEscape)
+      }
+      flush()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue("週報")
+      fireEvent.keyDown(field, { key: keys.key })
+      flush()
+      const name = keys.key === "Enter" ? "週報" : "Weekly PR digest"
+      expect(screen.getByRole("heading", { name })).toBeVisible()
+    }
+  )
 
   it("renames the workflow from its title", async () => {
     renderFromChat()

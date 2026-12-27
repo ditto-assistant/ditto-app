@@ -211,7 +211,9 @@ describe("ImageViewer PDF link expiry recovery", () => {
       },
     }
     mocks.fetchAgentArtifactContent.mockResolvedValueOnce(
-      new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }))
+      new Response("%PDF-1.4", {
+        headers: { "Content-Type": "application/pdf" },
+      })
     )
 
     render(() => (
@@ -250,7 +252,9 @@ describe("ImageViewer PDF link expiry recovery", () => {
       },
     }
     mocks.fetchAgentArtifactContent.mockResolvedValueOnce(
-      new Response(new Blob(["%PDF-1.4"], { type: "application/pdf" }))
+      new Response("%PDF-1.4", {
+        headers: { "Content-Type": "application/pdf" },
+      })
     )
 
     render(() => (

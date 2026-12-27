@@ -175,8 +175,11 @@ export type NativeCatalogApp = {
   logoUrl?: string
   connected: boolean
   status?: SettingsAppStatus
-  /** Bundle issues are counted by their individual catalog services. */
-  attentionCountedInCatalog?: boolean
+  /**
+   * This row groups services that also have their own rows. Its issue is fixed
+   * by reviewing those services, not by reconnecting this row.
+   */
+  groupsServices?: boolean
   /** The app's own icon image. */
   iconUrl?: string
   /** A drawn icon. A component, so refreshing the list keeps the row's icon. */
@@ -801,9 +804,9 @@ export const AppCatalog: Component<{
     return (
       (attentionData()?.pages[0]?.total ?? 0) +
       extraAbandonedReconnects +
-      allNativeApps().filter(
-        (app) => app.status === "attention" && !app.attentionCountedInCatalog
-      ).length
+      // Count every row the filter lists, including a group such as Google
+      // Workspace whose services are listed too, so the two always agree.
+      allNativeApps().filter((app) => app.status === "attention").length
     )
   }
   const punctuationOnlyQuery = () => isPunctuationOnlyCatalogQuery(query())
@@ -1044,17 +1047,6 @@ export const AppCatalog: Component<{
       // A discovery-only entry must not count as connected, an issue, or an
       // available connector when a status filter is active.
       if (app.status === "coming-soon" && status()) return false
-      // Bundle aggregates whose individual broken services are already in the
-      // catalog's Needs attention lane would otherwise duplicate them and make
-      // the header count exceed the pill count by 1 (DITTO-2839).
-      if (
-        props.connectionDirectory &&
-        status() === "needs_attention" &&
-        app.attentionCountedInCatalog &&
-        !catalogError()
-      ) {
-        return false
-      }
       // Same name-first rule as the server's catalog search (DITTO-1888).
       if (catalogSearchRank(app, query()) === CATALOG_SEARCH_MISS) return false
       if (status()) {
@@ -2864,7 +2856,7 @@ export const AppCatalog: Component<{
                                   {app.manageOnly
                                     ? t(msg("Manage"))
                                     : app.status === "attention"
-                                      ? app.attentionCountedInCatalog
+                                      ? app.groupsServices
                                         ? t(msg("Review connection"))
                                         : t(msg("Reconnect"))
                                       : app.connected
@@ -2881,7 +2873,7 @@ export const AppCatalog: Component<{
                               app.manageOnly
                                 ? t(msg("Manage {{name}}"), { name: app.name })
                                 : app.status === "attention"
-                                  ? app.attentionCountedInCatalog
+                                  ? app.groupsServices
                                     ? t(msg("Review {{name}} connection"), {
                                         name: app.name,
                                       })

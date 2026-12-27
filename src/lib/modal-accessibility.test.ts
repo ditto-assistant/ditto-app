@@ -77,6 +77,38 @@ describe("modal-accessibility", () => {
     expect(document.activeElement).toBe(logo)
   })
 
+  it.each([
+    { isComposing: true, keyCode: 27 },
+    { isComposing: false, keyCode: 229 },
+  ])("leaves Escape to the input method ($keyCode)", (keys) => {
+    const modal = document.createElement("div")
+    modal.dataset.modalRoot = "true"
+    const input = document.createElement("input")
+    modal.appendChild(input)
+    document.body.appendChild(modal)
+    const close = vi.fn()
+    const release = activateModalFocusTrap({
+      modalElement: modal,
+      onClose: close,
+    })
+    try {
+      input.focus()
+      const escape = { key: "Escape", bubbles: true, cancelable: true }
+      const composing = new KeyboardEvent("keydown", { ...escape, ...keys })
+      input.dispatchEvent(composing)
+      expect(composing.defaultPrevented).toBe(false)
+      expect(close).not.toHaveBeenCalled()
+      expect(document.activeElement).toBe(input)
+
+      const plain = new KeyboardEvent("keydown", escape)
+      input.dispatchEvent(plain)
+      expect(plain.defaultPrevented).toBe(true)
+      expect(close).toHaveBeenCalledOnce()
+    } finally {
+      release()
+    }
+  })
+
   it("respects an Escape already handled by a child overlay", () => {
     const modal = document.createElement("div")
     modal.dataset.modalRoot = "true"

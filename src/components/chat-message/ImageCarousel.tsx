@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight } from "@/components/shell/AppIcons"
 import {
   Component,
   createEffect,
+  createMemo,
   createSignal,
   For,
   onCleanup,
@@ -13,6 +14,7 @@ import { useAndroidRenderingStability } from "@/lib/androidRenderingStability"
 import { msg, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { ChatImageSlot } from "./ChatImageSlot"
+import { chatImageNames } from "./chatImageNames"
 import {
   CHAT_ATTACHMENT_IMAGE_FRAME_STYLE,
   CHAT_IMAGE_BUTTON_CLASS,
@@ -21,7 +23,6 @@ import {
 
 interface ImageCarouselProps {
   images: ContentV2[]
-  keyPrefix: string
   kgID?: string
   agentId?: string
   /** Receives the part, not just its URL: an image backed by an artifact
@@ -33,6 +34,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
   const t = useT()
   const androidRenderingStability = useAndroidRenderingStability()
   const [currentIndex, setCurrentIndex] = createSignal(0)
+  const names = createMemo(() => chatImageNames(props.images, t))
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let containerRef: HTMLDivElement | undefined
 
@@ -153,14 +155,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                     type="button"
                     tabindex={currentIndex() === index() ? 0 : -1}
                     class={CHAT_IMAGE_BUTTON_CLASS}
-                    aria-label={t(msg("Open image: {{name}}"), {
-                      name:
-                        image.alt ||
-                        t(msg("{{prefix}} image {{index}}"), {
-                          prefix: props.keyPrefix,
-                          index: index() + 1,
-                        }),
-                    })}
+                    aria-label={names()[index()]?.openLabel}
                     onClick={(e) => {
                       e.stopPropagation()
                       props.onImageClick(image)
@@ -168,13 +163,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
                   >
                     <img
                       src={image.content}
-                      alt={
-                        image.alt ||
-                        t(msg("{{prefix}} image {{index}}"), {
-                          prefix: props.keyPrefix,
-                          index: index() + 1,
-                        })
-                      }
+                      alt={names()[index()]?.alt}
                       loading="lazy"
                       draggable={false}
                       class={cn("rounded-sm", CHAT_IMAGE_OBJECT_CLASS)}
@@ -184,13 +173,7 @@ export const ImageCarousel: Component<ImageCarouselProps> = (props) => {
               >
                 <ChatImageSlot
                   image={image}
-                  alt={
-                    image.alt ||
-                    t(msg("{{prefix}} image {{index}}"), {
-                      prefix: props.keyPrefix,
-                      index: index() + 1,
-                    })
-                  }
+                  alt={names()[index()]?.alt ?? ""}
                   kgID={props.kgID}
                   agentId={props.agentId}
                   tabIndex={currentIndex() === index() ? 0 : -1}

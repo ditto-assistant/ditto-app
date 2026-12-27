@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Choose when workflows interrupt",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set how each workflow gets your attention",
+          "description": "Use the new “Interrupt me” setting to choose when a workflow should interrupt you, and review its recent runs in a replay. The bell groups activity by workflow, and finished runs show their headline and what changed."
+        },
+        {
+          "type": "improved",
+          "title": "Catch up on workflows that ran while you were away",
+          "description": "A “While you were away” card now lists workflow activity since your last visit, so you can catch up on what ran."
+        }
+      ]
+    }
+  ]
+}

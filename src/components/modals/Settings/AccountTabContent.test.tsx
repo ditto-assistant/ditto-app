@@ -608,6 +608,66 @@ describe("AccountTabContent", () => {
       profileLinks: [{ title: "Website", url: "https://example.com" }],
     })
   })
+
+  it("keeps edits made during a profile save for a second submission", async () => {
+    const save = Promise.withResolvers<{ ok: User }>()
+    mocks.updateUserName.mockReturnValueOnce(save.promise)
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("First name")
+    await fireEvent.input(field, { target: { value: "First" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() => expect(mocks.updateUserName).toHaveBeenCalledOnce())
+    await fireEvent.input(field, { target: { value: "Second" } })
+    save.resolve({ ok: makeUser({ firstName: "First" }) })
+    await waitFor(() =>
+      expect(queryClient.getQueryData(["user", "user-123"])).toMatchObject({
+        firstName: "First",
+      })
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Saving" })).toBeNull()
+    )
+    expect(screen.getByLabelText("First name")).toHaveValue("Second")
+    const retry = screen.getByRole("button", { name: "Save Profile" })
+    expect(retry).not.toBeDisabled()
+    await fireEvent.click(retry)
+    await screen.findByRole("button", { name: "Edit profile" })
+    expect(mocks.updateUserName).toHaveBeenLastCalledWith({
+      firstName: "Second",
+      lastName: "User",
+    })
+  })
+
+  it("ignores a delayed handle refusal after the field changes", async () => {
+    const save = Promise.withResolvers<{ handle: string }>()
+    mocks.setDittoHandle.mockReturnValueOnce(save.promise)
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle")
+    await fireEvent.input(field, { target: { value: "admin" } })
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() =>
+      expect(mocks.setDittoHandle).toHaveBeenCalledWith("admin")
+    )
+    await fireEvent.input(field, { target: { value: "updated_user" } })
+    save.reject(
+      new DittoBackendError({
+        status: 400,
+        code: "username_reserved",
+        action: "fix_input",
+        message: "username is reserved",
+      })
+    )
+    const retry = await screen.findByRole("button", { name: "Save Profile" })
+    expect(field).toHaveValue("updated_user")
+    expect(field).not.toHaveAttribute("aria-invalid")
+    expect(screen.queryByTestId("settings-handle-error")).toBeNull()
+    await fireEvent.click(retry)
+    await screen.findByRole("button", { name: "Edit profile" })
+    expect(mocks.setDittoHandle).toHaveBeenLastCalledWith("updated_user")
+  })
+
   it("shows a reserved handle inline in the app's words, never the raw HTTP error", async () => {
     const { toast } = await import("@/lib/toast")
     vi.mocked(toast.error).mockClear()
@@ -834,6 +894,62 @@ describe("AccountTabContent", () => {
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 
+  it("focuses each new profile link title from the keyboard, including the last slot", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const add = screen.getByRole("button", { name: "Add" })
+    for (let n = 2; n <= 8; n++) {
+      add.focus()
+      await fireEvent.click(add, { detail: 0 })
+      expect(screen.getByLabelText(`Link ${n} title`)).toHaveFocus()
+    }
+    expect(add).toBeDisabled()
+  })
+
+  it("moves focus to the next link, previous link, then Add after keyboard removal", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const add = screen.getByRole("button", { name: "Add" })
+    await fireEvent.click(add)
+    await fireEvent.click(add)
+    const first = screen.getByLabelText("Link 1 title")
+    const third = screen.getByLabelText("Link 3 title")
+    const remove = async (n: number) => {
+      const button = screen.getByRole("button", { name: `Remove link ${n}` })
+      button.focus()
+      await fireEvent.click(button, { detail: 0 })
+    }
+    await remove(2)
+    expect(third).toHaveFocus()
+    await remove(2)
+    expect(first).toHaveFocus()
+    await remove(1)
+    expect(add).toHaveFocus()
+  })
+
+  it("does not open the software keyboard when tapping a profile link action", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }), {
+      detail: 1,
+    })
+    expect(screen.getByLabelText("Link 2 title")).not.toHaveFocus()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove link 2" }),
+      { detail: 1 }
+    )
+    expect(screen.getByLabelText("Link 1 title")).not.toHaveFocus()
+  })
+
   it("moves focus to the first profile field after Reset changes (DITTO-3864)", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
@@ -976,6 +1092,62 @@ describe("AccountTabContent", () => {
       })
     )
   })
+
+  it("keeps a saved first-name-only profile on a description-only edit", async () => {
+    mocks.userQuery.data = makeUser({ firstName: "River", lastName: "" })
+    renderAccount()
+    const identity = screen.getByRole("region", {
+      name: "Identity and sign-in",
+    })
+    expect.soft(within(identity).queryByText("River")).toBeInTheDocument()
+
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    expect(screen.getByLabelText("First name")).toHaveValue("River")
+    expect.soft(screen.getByLabelText("Last name")).toHaveValue("")
+    const save = screen.getByRole("button", { name: "Save Profile" })
+    expect.soft(save).toBeDisabled()
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Description" }),
+      {
+        target: { value: "Updated description." },
+      }
+    )
+    await fireEvent.click(save)
+    await waitFor(() =>
+      expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
+    )
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, "", "  "])(
+    "prefills a missing first name (%j) without replacing a saved last name",
+    async (firstName) => {
+      mocks.userQuery.data = makeUser({ firstName, lastName: "Rivera" })
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AccountProfileEditor embedded />
+        </QueryClientProvider>
+      ))
+      expect(screen.getByLabelText("First name")).toHaveValue("Test")
+      expect(screen.getByLabelText("Last name")).toHaveValue("Rivera")
+      expect(
+        screen.getByRole("button", { name: "Reset changes" })
+      ).toBeDisabled()
+      await fireEvent.input(screen.getByLabelText("Description"), {
+        target: { value: "Updated description." },
+      })
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Save Profile" })
+      )
+      await waitFor(() =>
+        expect(mocks.updateProfileDetails).toHaveBeenCalledOnce()
+      )
+      expect(mocks.updateUserName).toHaveBeenCalledWith({
+        firstName: "Test",
+        lastName: "Rivera",
+      })
+    }
+  )
 
   it("persists an auth displayName when the backend profile name is still empty", async () => {
     mocks.authUser.displayName = "Peyton Spencer"

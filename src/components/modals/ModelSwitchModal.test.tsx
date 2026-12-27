@@ -422,6 +422,33 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     vi.restoreAllMocks()
   })
 
+  it("falls back to the current Ditto Picks when the API returns none", () => {
+    const pick = (id: string, displayName: string): LLMModel => ({
+      ...model(id, displayName, 1),
+      name: id,
+      openrouterName: id,
+    })
+    mocks.promptModels = [
+      model("model-alpha", "Model Alpha", 2),
+      pick("anthropic/claude-opus-5.6", "Claude Opus 5.6"),
+      pick("google/gemini-helium", "Gemini Helium"),
+      pick("anthropic/claude-haiku-5.5", "Claude Haiku 5.5"),
+    ]
+    render(() => <ModelSwitchModal isOpen onClose={vi.fn()} />)
+
+    const names = screen
+      .getAllByRole("button", { name: /^Select / })
+      .map((row) => row.getAttribute("aria-label"))
+    expect(screen.getByText("Ditto Picks")).toBeTruthy()
+    expect(names).toEqual([
+      "Select Claude Haiku 5.5",
+      "Select Gemini Helium",
+      "Select Claude Opus 5.6",
+      "Select Model Alpha",
+    ])
+    expect(screen.getAllByText("Recommended")).toHaveLength(1)
+  })
+
   it("blocks Auto and model writes in an entitled read-only company workspace", () => {
     Object.assign(mocks.graph, {
       companyID: "org",

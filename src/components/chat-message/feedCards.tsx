@@ -48,11 +48,15 @@ export function CardUnavailable(props: { onRetry: () => void }) {
   )
 }
 
+/** The usage line is one row, not a card. */
+const UsageLineLoading = () => <div class="mt-1.5 h-5" aria-hidden="true" />
+
 const preloads: Array<() => Promise<unknown>> = []
 
 function feedCard<P extends object>(
   name: string,
-  Card: Component<P> & { preload: () => Promise<unknown> }
+  Card: Component<P> & { preload: () => Promise<unknown> },
+  Placeholder: Component = CardLoading
 ): Component<P> {
   preloads.push(Card.preload)
   return (props) => (
@@ -60,7 +64,7 @@ function feedCard<P extends object>(
       name={name}
       fallback={(retry) => <CardUnavailable onRetry={retry} />}
     >
-      <Loading fallback={<CardLoading />}>
+      <Loading fallback={<Placeholder />}>
         <Card {...props} />
       </Loading>
     </OptionalLazyBoundary>
@@ -206,6 +210,11 @@ export const SkillImportCard = feedCard(
 export const ToolApprovalCard = feedCard(
   "ToolApprovalCard",
   lazy(() => import("./ToolApprovalCard"), { export: "ToolApprovalCard" })
+)
+export const TokenUsageDisplay = feedCard(
+  "TokenUsageDisplay",
+  lazy(() => import("./TokenUsageDisplay"), { export: "TokenUsageDisplay" }),
+  UsageLineLoading
 )
 export const TweetDraftCard = feedCard(
   "TweetDraftCard",

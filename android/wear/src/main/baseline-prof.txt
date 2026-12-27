@@ -1,0 +1,4 @@
+# Compiles the whole app at install time instead of while it is being used.
+# Compose and the other libraries bring their own profiles.
+HSPLai/omniaura/ditto/wear/**->**(**)**
+Lai/omniaura/ditto/wear/**;

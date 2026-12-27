@@ -17,6 +17,33 @@ const state = vi.hoisted(() => ({
   revision: (() => 0) as () => number,
   fetch: vi.fn<() => Promise<unknown>>(),
   openInstructionScope: vi.fn(),
+  setSettingsSurfaceTab: vi.fn(),
+  openProviderKeys: vi.fn(),
+  refetchPromptModels: vi.fn(),
+  manualModels: true as boolean | undefined,
+  billingError: false,
+  models: [] as object[],
+  modelsError: false,
+}))
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    query: { isError: state.billingError },
+    snapshot: () =>
+      state.manualModels === undefined
+        ? undefined
+        : {
+            billingModel: "flexible_credits",
+            status: "active",
+            features: { manualModels: state.manualModels },
+          },
+  }),
+}))
+vi.mock("@/hooks/useHomeScreen", async (original) => ({
+  ...(await original<object>()),
+  setSettingsSurfaceTab: state.setSettingsSurfaceTab,
+}))
+vi.mock("@/lib/providerKeys", () => ({
+  openProviderKeys: state.openProviderKeys,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -52,23 +79,14 @@ vi.mock("@/hooks/useAllServices", () => ({
       search: "",
       catalogProvider: "openrouter",
     })
-    const models = [
-      {
-        name: "test-model",
-        displayName: "Test model",
-        catalogProvider: "openrouter",
-        provider: "Test",
-        supportsTools: true,
-        costPerMillionInputTokens: 1,
-        costPerMillionOutputTokens: 2,
-      },
-    ]
     return {
       promptFilters: filters,
       setPromptFilters: setFilters,
-      promptModels: () => models,
-      filteredPromptModels: () => models,
+      promptModels: () => state.models,
+      filteredPromptModels: () => state.models,
       isLoadingPromptModels: () => false,
+      isErrorPromptModels: () => state.modelsError,
+      refetchPromptModels: state.refetchPromptModels,
       hasNextPromptModels: () => false,
     }
   },
@@ -79,6 +97,15 @@ vi.mock("@/lib/settingsDeepLinks", async (original) => ({
   ...(await original<object>()),
   openInstructionScope: state.openInstructionScope,
 }))
+const testModel = {
+  name: "test-model",
+  displayName: "Test model",
+  catalogProvider: "openrouter",
+  provider: "Test",
+  supportsTools: true,
+  costPerMillionInputTokens: 1,
+  costPerMillionOutputTokens: 2,
+}
 const profile = {
   preferences: {
     dittoCode: {
@@ -99,6 +126,13 @@ beforeEach(() => {
   setRevision = update
   state.fetch.mockReset()
   state.openInstructionScope.mockReset()
+  state.setSettingsSurfaceTab.mockReset()
+  state.openProviderKeys.mockReset()
+  state.refetchPromptModels.mockReset()
+  state.manualModels = true
+  state.billingError = false
+  state.models = [testModel]
+  state.modelsError = false
   state.fetch.mockImplementation(() => new Promise(() => {}))
   client.setQueryData(["user", "a"], structuredClone(profile))
   client.setQueryData(["keyStorage", "a"], structuredClone(keys))
@@ -223,7 +257,7 @@ describe("Ditto Code settings query resets", () => {
     await waitFor(() =>
       expect(screen.getByText("Other user")).toBeInTheDocument()
     )
-    expect(screen.getByText("openai/gpt-6-sol (default)")).toBeInTheDocument()
+    expect(screen.getByText("GPT-6.1 Sol (default)")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
     client.setQueryData(
       ["keyStorage", "b"],
@@ -241,5 +275,100 @@ describe("Ditto Code settings query resets", () => {
     expect(
       screen.getByRole("heading", { name: "Default coding agent" })
     ).toBeInTheDocument()
+  })
+})
+
+describe("Ditto Code model picker without models to pick", () => {
+  const noMatch = "No tool-capable models match your search."
+  const planNote = /Picking a model needs Pro or your own provider key/
+  const setKeys = (next: object[]) =>
+    client.setQueryData(["keyStorage", "a"], { keys: next })
+  const openAIKey = {
+    provider: "openai",
+    label: "",
+    configured: true,
+    enabled: true,
+  }
+  beforeEach(() => {
+    state.models = []
+  })
+
+  it("explains the plan limit and links to plans and keys", () => {
+    state.manualModels = false
+    setKeys([])
+    mount()
+    expect(screen.getByText(planNote)).toBeInTheDocument()
+    expect(screen.queryByText(noMatch)).toBeNull()
+    expect(
+      screen.queryByPlaceholderText(/Search tool-capable models/)
+    ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    expect(state.setSettingsSurfaceTab).toHaveBeenCalledWith("usage")
+    fireEvent.click(screen.getByRole("button", { name: "Add a provider key" }))
+    expect(state.openProviderKeys).toHaveBeenCalledOnce()
+  })
+
+  // An Instant key runs models too, though chat's own check leaves it out.
+  it.each(["openai", "instant"])(
+    "keeps the picker for a plan-limited account with its own %s key",
+    (provider) => {
+      state.manualModels = false
+      setKeys([{ ...openAIKey, provider }])
+      mount()
+      expect(screen.queryByText(planNote)).toBeNull()
+      expect(
+        screen.getByText("Your provider keys don't run any OpenRouter models.")
+      ).toBeInTheDocument()
+    }
+  )
+
+  it("blames the search only when something was searched", () => {
+    mount()
+    expect(screen.queryByText(noMatch)).toBeNull()
+    expect(
+      screen.getByText(
+        "No tool-capable OpenRouter models are available right now."
+      )
+    ).toBeInTheDocument()
+    fireEvent.input(screen.getByPlaceholderText(/Search tool-capable models/), {
+      target: { value: "zzz" },
+    })
+    flush()
+    expect(screen.getByText(noMatch)).toBeInTheDocument()
+  })
+
+  it("waits for the plan before saying anything about it", () => {
+    state.manualModels = undefined
+    setKeys([])
+    mount()
+    expect(screen.getByText("Loading models…")).toBeInTheDocument()
+    expect(screen.queryByText(planNote)).toBeNull()
+  })
+
+  it("does not claim a plan limit when the plan could not be read", () => {
+    state.manualModels = undefined
+    state.billingError = true
+    setKeys([])
+    mount()
+    expect(screen.queryByText("Loading models…")).toBeNull()
+    expect(screen.queryByText(planNote)).toBeNull()
+  })
+
+  it("offers a retry when the models could not be loaded", () => {
+    state.modelsError = true
+    mount()
+    expect(screen.getByRole("alert")).toHaveTextContent(/Couldn't load models/)
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }))
+    expect(state.refetchPromptModels).toHaveBeenCalledOnce()
+  })
+
+  it("names a saved model that is no longer listed", () => {
+    client.setQueryData(["user", "a"], {
+      preferences: {
+        dittoCode: { model: "openrouter::anthropic/claude-opus-5-5" },
+      },
+    })
+    mount()
+    expect(screen.getByText("OpenRouter: Claude Opus 5.5")).toBeInTheDocument()
   })
 })

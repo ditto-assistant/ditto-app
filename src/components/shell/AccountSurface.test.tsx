@@ -18,6 +18,7 @@ import { TranslationProvider } from "solid-translate"
 import { createMemo, createSignal, flush, Loading } from "solid-js"
 import { SettingsSurfaceContent } from "@/components/modals/Settings/Settings"
 import { preloadSettingsPage } from "@/components/modals/Settings/settingsPages"
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import AccountSurface from "./AccountSurface"
 import { ShellNavigationContext } from "./ShellNavigationContext"
 
@@ -471,6 +472,33 @@ describe("AccountSurface", () => {
           screen.getByRole("button", { name: "Account settings" })
         ).toHaveFocus()
       )
+    }
+  )
+
+  it.each([true, false])(
+    "backs out of Account settings on Escape before leaving Settings (desktop=%s)",
+    async (desktop) => {
+      mocks.isDesktop = desktop
+      const { unmount } = renderAccountLanding()
+      expect(runSettingsEscapeStep()).toBe(false)
+      const openDetail = () =>
+        fireEvent.click(
+          screen.getByRole("button", { name: "Account settings" })
+        )
+      await openDetail()
+      expect(screen.getByTestId("account-settings-hub")).toBeVisible()
+      expect(runSettingsEscapeStep()).toBe(true)
+      flush()
+      await waitFor(() =>
+        expect(
+          screen.getByRole("button", { name: "Account settings" })
+        ).toHaveFocus()
+      )
+      expect(runSettingsEscapeStep()).toBe(false)
+
+      await openDetail()
+      unmount()
+      expect(runSettingsEscapeStep()).toBe(false)
     }
   )
 
@@ -1360,6 +1388,37 @@ describe("AccountSurface", () => {
     )
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     consoleError.mockRestore()
+  })
+
+  it("reports a late switch failure after the account chooser closes", async () => {
+    const pending = Promise.withResolvers<void>()
+    mocks.switchAccount.mockReturnValueOnce(pending.promise)
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    try {
+      renderAccountLanding()
+      const trigger = screen.getByRole("button", { name: /switch account/i })
+      await fireEvent.click(trigger)
+      await fireEvent.click(
+        screen.getByRole("menuitem", { name: /switch to work account/i })
+      )
+      await fireEvent.click(trigger)
+      expect(trigger).toHaveAttribute("aria-expanded", "false")
+      const next = screen.getByRole("button", { name: "Account settings" })
+      next.focus()
+      pending.reject(new Error("offline"))
+      await Promise.resolve()
+      flush()
+      expect(screen.queryByRole("alert")).toHaveTextContent(
+        "Couldn’t switch accounts. Please try again."
+      )
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(next).toHaveFocus()
+      await fireEvent.click(trigger)
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(screen.getByRole("menu")).toBeVisible()
+    } finally {
+      consoleError.mockRestore()
+    }
   })
 
   it("keeps all account actions disabled while a switch is pending", async () => {

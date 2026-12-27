@@ -187,6 +187,37 @@ describe("hasUnansweredToolCall", () => {
   })
 })
 
+describe("a Discord gateway turn", () => {
+  const messageContext: Memory["messageContext"] = {
+    discordEvent: { kind: "subnet_webhook", totalCount: 0, messages: [] },
+  }
+
+  it("rests as an exchange unless the person has to act", () => {
+    expect(
+      agentActivityNoteKind(
+        pair({ messageOrigin: "mcp", messageContext }),
+        saved
+      )
+    ).toBe("exchange")
+    expect(
+      agentActivityNoteKind(
+        pair({
+          messageOrigin: "mcp",
+          messageContext,
+          output: [
+            {
+              type: "tool_call",
+              content: "",
+              toolCall: { id: "a", name: "subnet_discord_post", args: "{}" },
+            },
+          ],
+        }),
+        saved
+      )
+    ).toBeNull()
+  })
+})
+
 describe("agentActivityPreview", () => {
   it("folds whitespace and clips long prompts", () => {
     expect(agentActivityPreview("  a\n\n b  ")).toBe("a b")
@@ -194,6 +225,18 @@ describe("agentActivityPreview", () => {
     const preview = agentActivityPreview(long)
     expect(preview.endsWith("…")).toBe(true)
     expect(preview.length).toBeLessThanOrEqual(121)
+  })
+
+  it("reads markdown as plain text, from any source (DITTO-4461)", () => {
+    expect(
+      agentActivityPreview(
+        "**Digest — Failed**\n\nYou're out of credits.\n\n[View run details](/ai/workflows?r=1&run=2)"
+      )
+    ).toBe("Digest — Failed You're out of credits. View run details")
+    // Marks that are part of the words stay.
+    expect(agentActivityPreview("rename my_var_name, 2 * 3 * 4")).toBe(
+      "rename my_var_name, 2 * 3 * 4"
+    )
   })
 })
 

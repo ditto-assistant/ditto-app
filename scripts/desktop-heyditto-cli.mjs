@@ -19,8 +19,20 @@ import { dirname, join, relative, resolve } from "node:path"
 
 export const HEYDITTO_CLI_PACKAGE = "@heyditto/cli"
 
-/** Files a staged package does not need at run time. */
-const SKIPPED = /(\.d\.ts|\.d\.mts|\.d\.cts|\.map|\.tsbuildinfo)$/
+/**
+ * Files a staged package does not need at run time: TypeScript sources and
+ * declarations, source maps and documentation. Notices are copied separately.
+ */
+const SKIPPED = /\.([cm]?ts|map|tsbuildinfo|md)$/i
+
+/**
+ * Packages in the closure that the CLI never loads.
+ * - `@polkadot/types-support`: chain metadata fixtures, imported only by the
+ *   `@polkadot/rpc-provider/mock` test entry (64 MB installed).
+ * - `@substrate/connect`: an embedded light client the caller would have to
+ *   pass to `ScProvider`; the CLI talks to a node over WebSocket.
+ */
+const UNUSED = new Set(["@polkadot/types-support", "@substrate/connect"])
 
 /** Locates `name` the way Node does from `fromDir`, without following exports. */
 function findPackageDir(name, fromDir, root) {
@@ -72,6 +84,7 @@ export function heydittoCliClosure(root) {
       ...peers.filter((name) => peerMeta[name]?.optional),
     ]
     for (const name of [...new Set([...required, ...optional])]) {
+      if (UNUSED.has(name)) continue
       const found = findPackageDir(name, dir, resolve(root))
       if (!found) {
         if (required.includes(name) && !optional.includes(name))

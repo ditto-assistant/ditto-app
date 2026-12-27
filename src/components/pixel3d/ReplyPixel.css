@@ -1,0 +1,64 @@
+/* Pixel as the profile picture of a reply. On wide screens it has a column of
+   its own to the left; on phones it stands in the name line, so the reply
+   keeps the full width. Pixel comes and goes as replies are selected, so
+   neither place may change the height or the width of the text. */
+.reply-pixel {
+  flex: none;
+  line-height: 0;
+}
+
+.chat-assistant-who:has(> .reply-pixel) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+@media (max-width: 767px) {
+  /* Taller than the name, so it reaches into the space above and below. */
+  .chat-assistant-who > .reply-pixel {
+    margin: -16px 0 -7px -4px;
+  }
+
+  .chat-assistant-who > .reply-pixel.is-empty,
+  .chat-message-meta > .reply-pixel {
+    display: none;
+  }
+}
+
+@media (min-width: 768px) {
+  :has(> .chat-assistant-who > .reply-pixel) {
+    position: relative;
+    padding-left: 50px;
+  }
+
+  .chat-assistant-who > .reply-pixel {
+    position: absolute;
+    top: -4px;
+    left: 0;
+    width: 40px;
+    height: 40px;
+  }
+
+  /* In the same column, level with the buttons under the reply. */
+  .chat-message-meta:has(> .reply-pixel) {
+    position: relative;
+  }
+
+  .chat-message-meta > .reply-pixel {
+    position: absolute;
+    top: 50%;
+    left: -50px;
+    width: 40px;
+    height: 40px;
+    margin-top: -22px;
+  }
+
+  /* Ditto Desktop's local chats keep these buttons outside the reply. */
+  .desktop-local-message-actions:has(> .reply-pixel) {
+    padding-left: 50px;
+  }
+
+  .chat-message-meta.desktop-local-message-actions > .reply-pixel {
+    left: 0;
+  }
+}

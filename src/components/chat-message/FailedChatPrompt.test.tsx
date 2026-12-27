@@ -18,6 +18,11 @@ import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import { onErrorFeedbackRequest } from "@/lib/errors/errorFeedback"
 import FailedChatPrompt from "./FailedChatPrompt"
 
+const retried = vi.hoisted(() => ({ again: false }))
+vi.mock("@/lib/retryFailedTurn", () => ({
+  failedAgainAfterRetry: () => retried.again,
+}))
+
 const toast = vi.hoisted(() => ({
   error: vi.fn(),
   success: vi.fn(),
@@ -46,6 +51,22 @@ vi.mock("@/lib/providerKeys", async (importOriginal) => ({
   openProviderKeys: settingsNav.openProviderKeys,
 }))
 
+const workflowNav = vi.hoisted(() => ({ open: vi.fn() }))
+vi.mock(
+  "@/components/workflows/workflowNavigation",
+  async (importOriginal) => ({
+    ...(await importOriginal<
+      typeof import("@/components/workflows/workflowNavigation")
+    >()),
+    openWorkflowTarget: workflowNav.open,
+  })
+)
+
+const spendLink = vi.hoisted(() => ({ allowed: true }))
+vi.mock("@/hooks/useOrgSpendLimitsLink", () => ({
+  useOrgSpendLimitsLink: () => () => spendLink.allowed,
+}))
+
 // The Ditto Fallback offer reads the profile and writes the setting.
 const fallbackHooks = vi.hoisted(() => ({
   setting: undefined as
@@ -66,6 +87,7 @@ vi.mock("@/hooks/useUser", async (importOriginal) => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  retried.again = false
   resetNotificationsForTest()
   resetErrorInboxForTest()
 })
@@ -161,6 +183,22 @@ describe("FailedChatPrompt", () => {
     expect(screen.queryByText("Not sent")).not.toBeInTheDocument()
   })
 
+  it("says a repeated failure may not be temporary and still offers Retry", () => {
+    retried.again = true
+    render(() => (
+      <FailedChatPrompt
+        message={failedMessage()}
+        retryAvailable
+        onRetry={vi.fn()}
+        onDismiss={vi.fn()}
+      />
+    ))
+    expect(screen.getByText(/It failed again/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Retry failed message" })
+    ).toBeEnabled()
+  })
+
   it("offers a provider-key recovery for 401 without rendering the raw provider payload", () => {
     render(() => (
       <FailedChatPrompt
@@ -253,10 +291,14 @@ describe("FailedChatPrompt", () => {
     }
   )
 
-  it("sends a reached spending limit to Usage settings instead of feedback", async () => {
+  it("links a reached spending limit to that organization in the Admin console", async () => {
     render(() => (
       <FailedChatPrompt
-        message={{ ...failedMessage(), code: "resource_spend_limit_reached" }}
+        message={{
+          ...failedMessage(),
+          code: "resource_spend_limit_reached",
+          spendLimitCompanyId: "org-1",
+        }}
         retryAvailable
         onRetry={vi.fn()}
         onDismiss={vi.fn()}
@@ -273,10 +315,32 @@ describe("FailedChatPrompt", () => {
     expect(
       screen.getByRole("button", { name: "Retry failed message" })
     ).toBeEnabled()
-    await fireEvent.click(
-      screen.getByRole("button", { name: /Review spending limits/ })
+    const link = screen.getByRole("link", { name: /Review spending limits/ })
+    expect(link).toHaveAttribute(
+      "href",
+      "https://admin.heyditto.ai/spend?company=org-1#spending-limits"
     )
-    expect(settingsNav.requestSettings).toHaveBeenCalledWith("usage")
+    expect(link).toHaveAttribute("target", "_blank")
+  })
+
+  it("explains a spending limit without a link where the store forbids one", () => {
+    spendLink.allowed = false
+    try {
+      render(() => (
+        <FailedChatPrompt
+          message={{ ...failedMessage(), code: "resource_spend_limit_reached" }}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+      expect(
+        screen.getByText(/Only the owner who funds the organization/)
+      ).toBeInTheDocument()
+      expect(screen.queryByText("Review spending limits")).toBeNull()
+    } finally {
+      spendLink.allowed = true
+    }
   })
 
   it("keeps a spend-limit failure retryable when the row omits retryable", () => {
@@ -395,6 +459,60 @@ describe("FailedChatPrompt", () => {
     ).toBeInTheDocument()
   })
 
+  describe("Ditto's own turn about a workflow run", () => {
+    const wake = (over: Partial<ChatSocketEvent> = {}): ChatSocketEvent => ({
+      ...failedMessage(),
+      clientMessageID: "workflow-run:0a1b:failed",
+      content: "Hello note failed",
+      code: "wallet_funds_exhausted",
+      metadata: { href: "/settings/recipes?r=r1&run=run-1" },
+      ...over,
+    })
+    const show = (message: ChatSocketEvent) =>
+      render(() => (
+        <FailedChatPrompt
+          message={message}
+          retryAvailable
+          onRetry={vi.fn()}
+          onDismiss={vi.fn()}
+        />
+      ))
+
+    it("claims no message of the person's, and opens the run", () => {
+      const { container } = show(wake())
+      expect(
+        screen.getByText("Ditto couldn't respond to a workflow")
+      ).toBeInTheDocument()
+      expect(screen.getByText("Hello note failed")).toBeInTheDocument()
+      expect(container.textContent).toContain("You're out of credits.")
+      expect(container.textContent).not.toMatch(/your message|retry/i)
+      expect(screen.queryByRole("button", { name: /retry/i })).toBeNull()
+      expect(screen.getByRole("button", { name: "Dismiss" })).toBeVisible()
+      expect(screen.getByRole("button", { name: "Add credits" })).toBeVisible()
+
+      fireEvent.click(screen.getByRole("button", { name: "Open run" }))
+      flush()
+      expect(workflowNav.open).toHaveBeenCalledWith({
+        recipeId: "r1",
+        runId: "run-1",
+      })
+    })
+
+    it.each([
+      "generation_failed",
+      "provider_insufficient_credits",
+      "provider_authentication_failed",
+    ])("says nothing about a saved message for %s", (code) => {
+      const { container } = show(wake({ code }))
+      expect(container.textContent).not.toMatch(/your message|try again/i)
+    })
+
+    it("offers no run without a link to one", () => {
+      show(wake({ metadata: {} }))
+      expect(screen.queryByRole("button", { name: "Open run" })).toBeNull()
+    })
+  })
+
   it("shows the saved prompt, detailed failure, attachment, and retry action", async () => {
     const onRetry = vi.fn(async () => undefined)
     const onDismiss = vi.fn(async () => undefined)
@@ -412,7 +530,7 @@ describe("FailedChatPrompt", () => {
     // output on rows written before the backend sanitized it) never renders.
     expect(
       screen.getByText(
-        "Your message is saved. Try again, or send feedback if it keeps happening."
+        "This may be temporary. Your message is saved, so you can try again."
       )
     ).toBeInTheDocument()
     expect(

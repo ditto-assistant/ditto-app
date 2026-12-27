@@ -1,4 +1,4 @@
-import { DOCX_WORKER_TIMEOUT_MS, DocxValidationError } from "./docx"
+import { DOCX_WORKER_TIMEOUT_MS, DocxValidationError } from "./docxFile"
 
 type WorkerResult =
   | { ok: true; contentBase64: string }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage organization spending limits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Go straight to the organization’s limit controls",
+          "description": "When an organization reaches its spending limit, the related card, toast, and notification now take you to that organization’s limits in the Admin console. Settings → Usage also links to the organization’s controls."
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@ import {
   decisionOutcome,
   FAILURE_APP_RECONNECT,
   FAILURE_DECISION_INVALID,
+  FAILURE_INSUFFICIENT_BALANCE,
   FAILURE_OUTPUT_FORMAT,
   FAILURE_WALLET_RESERVED,
   foundNothing,
@@ -13,6 +14,7 @@ import {
   type RecipeStepRun,
 } from "@/api/recipes"
 import { msg, type TranslateFn } from "@/i18n"
+import { isOutOfCreditsErrorCode } from "@/lib/errors/userFacingError"
 import { plainText } from "@/lib/plainText"
 
 /**
@@ -824,12 +826,20 @@ export function runFailure(
     : named
       ? { number: Number(named[1]) + 1, name: named[2] }
       : null
+  const code = run.failureCode || failed?.failureCode || ""
+  const reason = (run.failureReason || failed?.failureReason || "").trim()
   return {
-    reason: (run.failureReason || failed?.failureReason || "").trim(),
-    code: run.failureCode || failed?.failureCode || "",
+    reason,
+    code,
     step,
-    // The step is already named above it, in the editor's numbering.
-    detail: named && step ? raw.slice(named[0].length) : raw,
+    // A refused balance check has nothing technical to add to its reason.
+    // Otherwise the step is already named above it, in the editor's numbering.
+    detail:
+      code === FAILURE_INSUFFICIENT_BALANCE && reason
+        ? ""
+        : named && step
+          ? raw.slice(named[0].length)
+          : raw,
   }
 }
 
@@ -841,6 +851,14 @@ export const runAgainFixes = (failure: Pick<RunFailure, "code">): boolean =>
   failure.code === FAILURE_OUTPUT_FORMAT ||
   failure.code === FAILURE_WALLET_RESERVED ||
   failure.code === FAILURE_DECISION_INVALID
+
+/**
+ * Whether adding credits is the remedy. The workflow is fine, so the person is
+ * sent to billing rather than to its steps.
+ */
+export const addCreditsFixes = (failure: Pick<RunFailure, "code">): boolean =>
+  failure.code === FAILURE_INSUFFICIENT_BALANCE ||
+  isOutOfCreditsErrorCode(failure.code)
 
 // --- A run whose decision step decided what happened ------------------------
 

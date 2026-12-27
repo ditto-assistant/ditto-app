@@ -1,7 +1,9 @@
 import { createUniqueId, Show } from "solid-js"
 import { Monitor } from "lucide-solid"
 import { FLAG_LOCAL_COMPUTERS } from "@/api/features"
+import { CloudComputerPrice } from "@/components/computers/CloudComputerPrice"
 import { ComputerPickerSection } from "@/components/computers/ComputerPickerSection"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useFeature } from "@/hooks/useFeatures"
 import { browserOpen, requestBrowser } from "@/hooks/useHomeScreen"
 import { msg, useT } from "@/i18n"
@@ -17,6 +19,7 @@ import { msg, useT } from "@/i18n"
  */
 export default function CloudComputerRow(props: { onOpen?: () => void }) {
   const localComputersEnabled = useFeature(FLAG_LOCAL_COMPUTERS)
+  const kgId = useActiveGraphKgID()
   const t = useT()
   const titleId = createUniqueId()
   const hintId = createUniqueId()
@@ -40,6 +43,7 @@ export default function CloudComputerRow(props: { onOpen?: () => void }) {
                 ? t(msg("Open in a window"))
                 : t(msg("Watch Ditto work, or take control"))}
             </small>
+            <CloudComputerPrice kgId={kgId()} />
           </span>
           <button
             type="button"

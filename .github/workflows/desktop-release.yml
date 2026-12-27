@@ -250,6 +250,8 @@ jobs:
           cd release/desktop
           dmg="$(ls Ditto-*-mac-arm64.dmg)"
           hdiutil verify "$dmg"
+          # Installed apps read this to download only the parts that changed.
+          test -s "Ditto-$VERSION-mac-arm64.zip.blockmap"
           app="mac-arm64/Ditto.app"
           ats="$(/usr/libexec/PlistBuddy -c 'Print :NSAppTransportSecurity:NSAllowsArbitraryLoads' "$app/Contents/Info.plist")"
           [ "$ats" = false ] || { echo "::error::Desktop app allows arbitrary network loads"; exit 1; }
@@ -306,6 +308,7 @@ jobs:
           path: |
             release/desktop/Ditto-*-mac-arm64.dmg
             release/desktop/Ditto-*-mac-arm64.zip
+            release/desktop/Ditto-*-mac-arm64.zip.blockmap
             release/desktop/SHA256SUMS.txt
             release/desktop/latest-mac.yml
           compression-level: 0 # DMG, ZIP and NSIS are already compressed
@@ -340,7 +343,7 @@ jobs:
           # The tag is created on the host repo's main when the draft is published.
           flags=(--draft --target main --title "Ditto $VERSION" --notes-file "$notes")
           [ "$PRERELEASE" = "true" ] && flags+=(--prerelease)
-          assets=(release/desktop/Ditto-*-mac-arm64.dmg release/desktop/Ditto-*-mac-arm64.zip release/desktop/SHA256SUMS.txt)
+          assets=(release/desktop/Ditto-*-mac-arm64.dmg release/desktop/Ditto-*-mac-arm64.zip release/desktop/Ditto-*-mac-arm64.zip.blockmap release/desktop/SHA256SUMS.txt)
           if [ "$SIGNED" = "true" ] && [ "$PRERELEASE" = "false" ]; then
             assets+=(release/desktop/latest-mac.yml)
           fi

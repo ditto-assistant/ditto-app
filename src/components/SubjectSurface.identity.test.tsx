@@ -13,8 +13,16 @@ import {
   subjectsFilter,
 } from "@/hooks/useHomeScreen"
 
+const edits = vi.hoisted(() => ({
+  save: vi.fn(),
+  cache: vi.fn(),
+  writable: false,
+  graph: "",
+}))
+vi.mock("@/api/kg", () => ({ patchSubject: edits.save }))
 vi.mock("@/hooks/useTopSubjects", () => ({
   useTopSubjects: () => ({
+    updateSubjectInCache: edits.cache,
     subjects: () => [subject("Library subject", 2)],
     error: () => null,
     isPending: () => false,
@@ -163,10 +171,10 @@ vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => undefined }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => "",
+  useActiveGraphKgID: () => () => edits.graph,
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useSelectedKgWritable: () => () => false,
+  useSelectedKgWritable: () => () => edits.writable,
 }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({ viewMemory: vi.fn(), isLoading: () => false }),
@@ -393,4 +401,89 @@ it("describes each subject row with its visible count and description", () => {
     name: "View memory subject: Library subject",
   })
   expect(row).toHaveAccessibleDescription("2 memories · description-2")
+})
+
+describe("subject edit ownership", () => {
+  afterEach(() => {
+    edits.writable = false
+    edits.graph = ""
+    edits.save.mockReset()
+    edits.cache.mockReset()
+    setActiveSubject(null)
+    flush()
+  })
+
+  const start = async () => {
+    browserHost.desktop = true
+    edits.writable = true
+    setActiveSubject({ id: "a", name: "Alpha", description: "Original" })
+    flush()
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <SubjectBrowser onBack={() => setActiveSubject(null)} />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByLabelText("Edit subject name"))
+    await fireEvent.input(screen.getByLabelText("Subject name"), {
+      target: { value: "Edited" },
+    })
+    flush()
+  }
+  const saved = {
+    ok: {
+      subject: { id: "a", subjectText: "Edited", description: "Original" },
+    },
+  }
+
+  it("drops the previous editor when selecting another subject", async () => {
+    await start()
+    await fireEvent.click(
+      screen.getByLabelText("View memory subject: Library subject")
+    )
+    flush()
+    expect(screen.queryByLabelText("Subject name")).toBeNull()
+    expect(
+      screen.getByRole("heading", { name: "Library subject" })
+    ).toBeVisible()
+  })
+
+  it.each(["switch", "back", "graph"])(
+    "ignores a late save after %s",
+    async (step) => {
+      await start()
+      const reply = Promise.withResolvers<typeof saved>()
+      edits.save.mockReturnValueOnce(reply.promise)
+      await fireEvent.click(screen.getByLabelText("Save name"))
+      expect(edits.save).toHaveBeenCalledOnce()
+      if (step === "switch") setActiveSubject({ id: "b", name: "Beta" })
+      if (step === "back")
+        await fireEvent.click(screen.getByText("All memories"))
+      if (step === "graph") edits.graph = "other"
+      flush()
+      const selected = activeSubjectData()
+      reply.resolve(saved)
+      await reply.promise
+      flush()
+      expect(activeSubjectData()).toEqual(selected)
+      if (step === "graph") expect(edits.cache).not.toHaveBeenCalled()
+    }
+  )
+
+  it("keeps failed edits for retry and leaves the other draft alone", async () => {
+    await start()
+    await fireEvent.click(screen.getByLabelText("Edit description"))
+    await fireEvent.input(screen.getByLabelText("Subject description"), {
+      target: { value: "Draft" },
+    })
+    edits.save
+      .mockResolvedValueOnce({ err: new Error("offline") })
+      .mockResolvedValueOnce(saved)
+    await fireEvent.click(screen.getByLabelText("Save name"))
+    flush()
+    expect(screen.getByLabelText("Subject name")).toHaveValue("Edited")
+    await fireEvent.click(screen.getByLabelText("Save name"))
+    flush()
+    expect(screen.getByRole("heading", { name: "Edited" })).toBeVisible()
+    expect(screen.getByLabelText("Subject description")).toHaveValue("Draft")
+  })
 })

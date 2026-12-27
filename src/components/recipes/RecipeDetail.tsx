@@ -898,7 +898,7 @@ export const RecipeDetail: Component<{
                           </span>
                         </div>
                         <p class={cn("mt-1", helperText)}>
-                          {fmtCost(r().costMillicents)} ·{" "}
+                          {fmtCost(r().costMillicents, t)} ·{" "}
                           <T>
                             <Var>
                               {(

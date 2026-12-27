@@ -195,13 +195,13 @@ const MemoryInsightsView: Component = () => {
                         setMemoriesTab("subjects")
                       }}
                     />
-
-                    <InsightHistoryList
-                      activeId={report().id}
-                      onSelect={(r) => setSelected(snapshot(r))}
-                    />
                   </Match>
                 </Switch>
+
+                <InsightHistoryList
+                  activeId={report().id}
+                  onSelect={(r) => setSelected(snapshot(r))}
+                />
               </div>
             )}
           </Show>

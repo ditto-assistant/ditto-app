@@ -246,6 +246,26 @@ describe("MessageActions - More menu", () => {
     expect(within(dialog).getByText("Total tokens")).toBeInTheDocument()
   })
 
+  it("explains high token use from an info button, not in the feed", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} highInputTokens={84_000} />
+    ))
+    expect(screen.queryByText(/Long chats can cost more/)).toBeNull()
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Understand long-chat costs" })
+    )
+    const note = await screen.findByRole("dialog")
+    expect(note).toHaveTextContent(
+      `This reply used ${(84_000).toLocaleString()} input tokens. Long chats can cost more`
+    )
+  })
+
+  it("has no info button when token use is ordinary", () => {
+    render(() => <MessageActions {...baseProps} isUser={false} />)
+    expect(screen.queryByTestId("message-usage-hint")).toBeNull()
+  })
+
   it("says in More how Ditto tuned an Auto reply", async () => {
     render(() => (
       <MessageActions
@@ -281,6 +301,71 @@ describe("MessageActions - More menu", () => {
     expect(within(menu).getByTestId("message-usage-tuned")).toHaveTextContent(
       "Tuned by Auto · Fast · Low reasoning"
     )
+  })
+
+  const autoUsage = (finalModel: string, mode = "auto") => ({
+    model: "anthropic/claude-haiku-5.5",
+    agentTurns: 1,
+    inputTokens: 1_000,
+    outputTokens: 200,
+    costCredits: 300_000,
+    billed: true,
+    costAvailable: true,
+    execution: {
+      routing: {
+        mode,
+        model: "anthropic/claude-haiku-5.5",
+        effort: "low",
+        level: "balanced",
+        tier: "fast",
+        reason: "simple",
+        decisionMs: 120,
+      },
+      requestedModel: "ditto/auto-balanced",
+      finalModel,
+      totalAttempts: 1,
+      attempts: [],
+    },
+  })
+
+  it("names the model that answered an Auto reply, without a cost, and opens its usage", async () => {
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        showAutoModel
+        // A fallback answered: the reply names it, not the model Auto chose.
+        usage={autoUsage("z-ai/glm-5.3-flash")}
+      />
+    ))
+    const model = screen.getByTestId("message-auto-model")
+    expect(model).toHaveAccessibleName(/^GLM[- ]5\.3[- ]Flash Usage details$/i)
+    expect(screen.queryByText(/\$0\.0/)).toBeNull()
+
+    model.focus()
+    fireEvent.click(model)
+    const dialog = await screen.findByTestId("usage-details-dialog")
+    fireEvent.keyDown(dialog, { key: "Escape" })
+    await waitFor(() => expect(model).toHaveFocus())
+  })
+
+  it("names no model on a reply whose model the user picked, or where the row does not ask", () => {
+    render(() => (
+      <>
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          showAutoModel
+          usage={autoUsage("anthropic/claude-haiku-5.5", "manual")}
+        />
+        <MessageActions
+          {...baseProps}
+          isUser={false}
+          usage={autoUsage("anthropic/claude-haiku-5.5")}
+        />
+      </>
+    ))
+    expect(screen.queryByTestId("message-auto-model")).toBeNull()
   })
 
   it("keeps primary actions inline on non-compact rows and offers Report response in More", async () => {
@@ -465,6 +550,30 @@ describe("MessageActions - More menu", () => {
     ).toBeInTheDocument()
   })
 
+  it("offers Report response on an unsaved reply that brings its own report handler", async () => {
+    const submit = vi.fn().mockResolvedValue(true)
+    render(() => (
+      <MessageActions
+        {...baseProps}
+        isUser={false}
+        hideActions={{ delete: true, feedback: true }}
+        reportHandler={{ note: "Shared with the team.", submit }}
+      />
+    ))
+    const menu = await openMoreMenu()
+    const report = within(menu).getByRole("menuitem", {
+      name: "Report response",
+    })
+    report.focus()
+    fireEvent.keyDown(report, { key: "Enter" })
+    flush()
+    expect(await screen.findByText(/Shared with the team/)).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Submit report" }))
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith("inappropriate", "")
+    )
+  })
+
   it("does not offer Report response on the user's own message", async () => {
     render(() => <MessageActions {...baseProps} isUser />)
     const menu = await openMoreMenu()
@@ -494,6 +603,44 @@ describe("MessageActions - More menu", () => {
     expect(
       within(readOnly).queryByRole("menuitem", { name: "Report response" })
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps report details for retry but clears them on Cancel", async () => {
+    render(() => (
+      <MessageActions {...baseProps} isUser={false} compact kgID="app_1_user" />
+    ))
+    const openReport = async () => {
+      const menu = await openMoreMenu()
+      const report = within(menu).getByRole("menuitem", {
+        name: "Report response",
+      })
+      report.focus()
+      fireEvent.keyDown(report, { key: "Enter" })
+      flush()
+      return within(await screen.findByRole("dialog"))
+    }
+    const dialog = await openReport()
+    const harmful = dialog.getByRole("button", { name: "Harmful" })
+    const details = dialog.getByRole("textbox")
+    fireEvent.click(harmful)
+    fireEvent.input(details, { target: { value: "Synthetic draft" } })
+    flush()
+    submitFlagMock.mockResolvedValueOnce(false)
+    fireEvent.click(dialog.getByRole("button", { name: "Submit report" }))
+    await dialog.findByRole("alert")
+    expect(details).toHaveValue("Synthetic draft")
+    expect(harmful).toHaveAttribute("aria-pressed", "true")
+
+    fireEvent.click(dialog.getByRole("button", { name: "Cancel" }))
+    flush()
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    const reopened = await openReport()
+    expect(reopened.queryByRole("alert")).toBeNull()
+    expect.soft(reopened.getByRole("textbox")).toHaveValue("")
+    expect(
+      reopened.getByRole("button", { name: "Inappropriate" })
+    ).toHaveAttribute("aria-pressed", "true")
+    expect(submitFlagMock).toHaveBeenCalledTimes(1)
   })
 
   it("submits the chosen reason through the existing flag path", async () => {

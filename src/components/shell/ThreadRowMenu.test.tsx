@@ -130,6 +130,26 @@ describe("ThreadRowMenu", () => {
     return screen.findByRole("menuitem", { name: "Archive" })
   }
 
+  it.each(["Main thread", "Weekly build"])(
+    "uses the visible Router Main title %s for the protected menu",
+    async (mainLabel) => {
+      render(() => (
+        <ThreadRowMenu session={session} isMain mainLabel={mainLabel} />
+      ))
+      const button = screen.getByRole("button", {
+        name: `Chat actions for ${mainLabel}`,
+      })
+      button.focus()
+      fireEvent.keyDown(button, { key: "Enter" })
+      flush()
+      expect(
+        await screen.findByRole("menuitem", { name: "Unpin" })
+      ).toBeVisible()
+      expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+      expect(screen.queryByRole("menuitem", { name: "Archive" })).toBeNull()
+    }
+  )
+
   // Retiring the legacy shell (#2178) deleted TopBar and MenuPanelContent and
   // left ThreadSidebarContent unrendered, which quietly took rename and pin
   // with it: `updateThread(..., { title })` lost every caller, and nothing

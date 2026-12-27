@@ -133,6 +133,37 @@ describe("surfaceFailedMessageEvent", () => {
     ])
   })
 
+  it("doesn't call Ditto's report on a workflow run an unsent message", () => {
+    const retryTurn = vi.fn(async () => undefined)
+    for (const code of ["wallet_funds_exhausted", "generation_failed"]) {
+      toastErrorMock.mockReset()
+      fileErrorNotificationMock.mockReset()
+      surfaceFailedMessageEvent(
+        failedFrame({
+          code,
+          retryable: true,
+          clientMessageID: "workflow-run:0a1b:failed",
+        }),
+        uid,
+        new Set<string>(),
+        t,
+        retryTurn
+      )
+      const [title, options] = toastErrorMock.mock.calls[0] as [
+        string,
+        { description?: string },
+      ]
+      expect(title).toBe("Ditto couldn't respond to a workflow")
+      expect(options.description).not.toMatch(/message|try again/i)
+      const [notice, context] = fileErrorNotificationMock.mock.calls[0] as [
+        { message: string },
+        { actions?: Array<{ id: string }> },
+      ]
+      expect(notice.message).toBe(options.description)
+      expect(context.actions?.map((a) => a.id) ?? []).not.toContain("retry")
+    }
+  })
+
   it("dedupes duplicate deliveries and ignores replayed user-topic or thread-topic progress frames", () => {
     const seen = new Set<string>()
     const attemptOne = failedFrame({
@@ -233,5 +264,59 @@ describe("surfaceFailedMessageEvent", () => {
     ]
     expect(filedError.message).toBe(expected)
     expect(notifOpts.actions?.map((a) => a.id)).toEqual(["manage_keys"])
+  })
+
+  it("files one notice with Try again and Send feedback for a retryable failure", () => {
+    const retry = vi.fn(async () => undefined)
+    const event = failedFrame({ code: "generation_failed", retryable: true })
+    surfaceFailedMessageEvent(event, uid, new Set<string>(), t, retry)
+
+    expect(toastErrorMock).not.toHaveBeenCalled()
+    expect(fileErrorNotificationMock).toHaveBeenCalledTimes(1)
+    const [notice, filed] = fileErrorNotificationMock.mock.calls[0] as [
+      { title: string; message: string },
+      {
+        actions: Array<{ id: string; label: string }>
+        runtime: { actions: Record<string, () => void> }
+      },
+    ]
+    expect(notice.title).toBe("Ditto couldn't respond")
+    expect(notice.message).toContain("may be temporary")
+    expect(filed.actions.map((a) => a.label)).toEqual([
+      "Try again",
+      "Send feedback",
+    ])
+    filed.runtime.actions.retry()
+    expect(retry).toHaveBeenCalledWith(event)
+  })
+
+  it("keeps a plan failure's own fix even when the turn is retryable", () => {
+    surfaceFailedMessageEvent(
+      failedFrame({ code: "wallet_funds_exhausted", retryable: true }),
+      uid,
+      new Set<string>(),
+      t,
+      vi.fn(async () => undefined)
+    )
+    const [, options] = toastErrorMock.mock.calls[0] as [
+      string,
+      { action?: { label: string } },
+    ]
+    expect(options.action?.label).toBe("Add credits")
+  })
+
+  it("offers no retry for a failure the server says cannot be retried", () => {
+    surfaceFailedMessageEvent(
+      failedFrame({ code: "generation_failed", retryable: false }),
+      uid,
+      new Set<string>(),
+      t,
+      vi.fn(async () => undefined)
+    )
+    const [, options] = toastErrorMock.mock.calls[0] as [
+      string,
+      { action?: unknown },
+    ]
+    expect(options.action).toBeUndefined()
   })
 })

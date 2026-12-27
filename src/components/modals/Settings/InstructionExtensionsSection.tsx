@@ -24,6 +24,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useT } from "@/i18n"
+import { sameInstructionSettings } from "@/lib/instructionDraft"
 import {
   lastRunText,
   nextCheckText,
@@ -100,6 +101,9 @@ export default function InstructionExtensionsSection() {
   let loadedScope = ""
   let editRevision = 0
   let activeAccount = ""
+  // The settings the server last confirmed for the loaded scope. A draft that
+  // is back to these has nothing to save (DITTO-4380).
+  let saved: InstructionView["settings"] | null = null
   createEffect(
     () => [
       auth.user()?.uid,
@@ -119,6 +123,7 @@ export default function InstructionExtensionsSection() {
         setDirty(false)
         setMessage("")
         loadedScope = ""
+        saved = null
         editRevision++
         try {
           for (let i = localStorage.length - 1; i >= 0; i--) {
@@ -140,6 +145,7 @@ export default function InstructionExtensionsSection() {
           state.view = null
         })
         loadedScope = ""
+        saved = null
       }
       void query.dataUpdatedAt
       void query.status
@@ -176,8 +182,14 @@ export default function InstructionExtensionsSection() {
                 parsed.success &&
                 parsed.data.scope.userId === data.scope.userId &&
                 (parsed.data.scope.agentId ?? "") === scope
-              )
-                restored = parsed.data
+              ) {
+                // A draft that matches the server is no draft.
+                if (
+                  sameInstructionSettings(parsed.data.settings, data.settings)
+                )
+                  localStorage.removeItem(storageKey())
+                else restored = parsed.data
+              }
             }
           } catch {
             /* Invalid drafts are ignored. */
@@ -187,6 +199,7 @@ export default function InstructionExtensionsSection() {
           state.view = JSON.parse(JSON.stringify(restored ?? data))
         })
         loadedScope = key
+        saved = JSON.parse(JSON.stringify(data.settings))
         setDirty(restored !== null)
       }
     }
@@ -215,6 +228,7 @@ export default function InstructionExtensionsSection() {
       const { view, revision, key } = await save.mutate()
 
       if (key !== storageKey()) return
+      saved = JSON.parse(JSON.stringify(view.settings))
       if (revision === editRevision) {
         setDraft((state) => {
           state.view = view
@@ -244,11 +258,34 @@ export default function InstructionExtensionsSection() {
       )
     }
   }
+  // Whether the last edit put the form back to what the server has. Not while
+  // a save is on its way: the server is about to hold something else. Not when
+  // a newer revision arrived during the edits either: this draft is behind it.
+  const backToSaved = () => {
+    const view = draft.view
+    if (!view || !saved || untrack(() => save.isPending)) return false
+    const latest = untrack(() =>
+      query.isPending || query.isError ? undefined : query.data?.revision
+    )
+    return (
+      (latest === undefined || latest <= view.revision) &&
+      sameInstructionSettings(view.settings, saved)
+    )
+  }
   const changed = () => {
     flush()
     editRevision++
-    setDirty(true)
     setMessage("")
+    if (backToSaved()) {
+      setDirty(false)
+      try {
+        localStorage.removeItem(storageKey())
+      } catch {
+        /* Nothing to keep. */
+      }
+      return
+    }
+    setDirty(true)
     try {
       localStorage.setItem(storageKey(), JSON.stringify(draft.view))
     } catch {
@@ -270,13 +307,44 @@ export default function InstructionExtensionsSection() {
     const shared = rows.filter((i) => title(i) === name).length > 1
     return shared ? `${name} ${rows.indexOf(index) + 1}` : name
   }
+  // Buttons that remove themselves or their row hand focus on, so a keyboard
+  // user keeps their place (DITTO-4331).
+  let section: HTMLElement | undefined
+  let heading: HTMLHeadingElement | undefined
+  let addButton: HTMLButtonElement | undefined
+  const rows = () => [
+    ...(section?.querySelectorAll<HTMLElement>("[data-instruction-row]") ?? []),
+  ]
+  // Add is disabled at the entry cap and can't take focus then.
+  const focusAdd = () => {
+    const target = addButton?.disabled ? heading : addButton
+    target?.focus({ preventScroll: true })
+  }
+  const focusRowAt = (index: number) => {
+    const remaining = rows()
+    const row = remaining[index] ?? remaining[index - 1]
+    const control = row?.querySelector<HTMLElement>('[role="switch"]')
+    if (control) control.focus()
+    else focusAdd()
+  }
   return (
     <section
+      ref={(element) => {
+        section = element
+      }}
       class="instructions-editor space-y-4"
       data-testid="instruction-extensions"
     >
       <div>
-        <h2 class="sr-only">Instructions and style</h2>
+        <h2
+          ref={(element) => {
+            heading = element
+          }}
+          tabindex={-1}
+          class="sr-only"
+        >
+          Instructions and style
+        </h2>
         <p class="mt-1 text-sm text-muted-foreground">
           Tell Ditto how you want it to respond. Changes apply to your next
           message.
@@ -445,7 +513,10 @@ export default function InstructionExtensionsSection() {
               <For each={view().settings.extensions}>
                 {(extension, index) => (
                   <Show when={!isControlledResponseStyle(extension)}>
-                    <div class="space-y-2 border-t pt-4">
+                    <div
+                      class="space-y-2 border-t pt-4"
+                      data-instruction-row={extension.key}
+                    >
                       <div class="flex items-center justify-between gap-3">
                         <label class="flex min-h-11 items-center gap-2 text-sm font-medium">
                           <SettingsSwitch
@@ -585,13 +656,18 @@ export default function InstructionExtensionsSection() {
                         <Button
                           variant="ghost"
                           onClick={() => {
+                            const key = extension.key
+                            const at = rows().findIndex(
+                              (row) => row.dataset.instructionRow === key
+                            )
                             setDraft((state) => {
                               state.view!.settings.extensions = ((items) =>
-                                items.filter(
-                                  (item) => item.key !== extension.key
-                                ))(state.view!.settings.extensions)
+                                items.filter((item) => item.key !== key))(
+                                state.view!.settings.extensions
+                              )
                             })
                             changed()
+                            focusRowAt(at)
                           }}
                         >
                           Remove instruction
@@ -620,14 +696,18 @@ export default function InstructionExtensionsSection() {
               </For>
               <div class="instructions-save-bar flex flex-wrap items-center gap-3">
                 <Button
+                  ref={(element: HTMLButtonElement) => {
+                    addButton = element
+                  }}
                   variant="outline"
                   disabled={view().settings.extensions.length >= 16}
                   onClick={() => {
+                    const key = "custom." + crypto.randomUUID()
                     setDraft((state) => {
                       state.view!.settings.extensions = ((items) => [
                         ...items,
                         {
-                          key: "custom." + crypto.randomUUID(),
+                          key,
                           title: "Custom instruction",
                           text: "",
                           enabled: true,
@@ -638,6 +718,10 @@ export default function InstructionExtensionsSection() {
                       ])(state.view!.settings.extensions)
                     })
                     changed()
+                    rows()
+                      .find((row) => row.dataset.instructionRow === key)
+                      ?.querySelector("textarea")
+                      ?.focus()
                   }}
                 >
                   Add instruction
@@ -657,6 +741,7 @@ export default function InstructionExtensionsSection() {
                     variant="ghost"
                     disabled={save.isPending}
                     onClick={() => {
+                      focusAdd()
                       editRevision++
                       try {
                         localStorage.removeItem(storageKey())

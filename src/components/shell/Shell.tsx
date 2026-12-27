@@ -9,6 +9,7 @@ import {
 } from "@/api/features"
 import { detachBrowserChat } from "@/components/desktop/browserChat"
 import { useFloatingChatDrag } from "./useFloatingChatDrag"
+import { computerDock } from "@/lib/computerDock"
 import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { afterNextPaint, createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
@@ -83,6 +84,7 @@ import { settingsHeadingForTab } from "@/components/modals/Settings/settingsNav"
 import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { installDesktopCommandHandler } from "@/lib/desktopCommands"
 import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
@@ -117,6 +119,7 @@ import {
 import { setSidebarDrill, sidebarDrill, type SidebarDrill } from "./agentPane"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
+import { isFilePreviewReturnFocusAvailable } from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "../files/FilesDirectory"
 import {
   rightSidebarDirectPreview,
@@ -126,6 +129,7 @@ import {
   setRightSidebarDirectPreview,
   setRightSidebarFullscreen,
   setRightSidebarOpen,
+  takeDirectPreviewOpener,
 } from "@/hooks/useArtifactViewer"
 import { floatingChatYielded } from "./floatingChatYield"
 import { msg, T, useT } from "@/i18n"
@@ -556,6 +560,14 @@ export default function Shell(props: ShellProps) {
     enabled: () => floating() && !nativeChat() && !chatYielded(),
   })
   const docked = () => stageWidth() >= 720 && !floating()
+  // Room given up on the right: the local browser, then the live computer.
+  const stageRightInset = () => {
+    const dock = computerDock()
+    return (
+      (showDockedLocalBrowser() && !fullBrowser() ? dockedBrowserWidth() : 0) +
+      (dock?.side === "right" ? dock.size : 0)
+    )
+  }
   // Notifications share the docked column on desktop, at the same width.
   createEffect(
     () =>
@@ -1190,17 +1202,24 @@ export default function Shell(props: ShellProps) {
     },
     { ignoreInputs: false }
   )
+  const openNewChat = (entry: "keyboard_shortcut" | "desktop_menu") => {
+    // One chat per agent under fold_threads (DITTO-2110).
+    if (threadsFolded()) return
+    // A new chat leaves Ditto's onboarding chat: navigation, held with it.
+    if (!chrome.shows("navigation")) return
+    track("threads", { action: "new_chat", entry })
+    shellSurfaces.openNewChat()
+  }
   createHotkey(
     () => registerableKeyboardShortcut("new-chat"),
-    () => {
-      // One chat per agent under fold_threads (DITTO-2110).
-      if (threadsFolded()) return
-      // A new chat leaves Ditto's onboarding chat: navigation, held with it.
-      if (!chrome.shows("navigation")) return
-      track("threads", { action: "new_chat", entry: "keyboard_shortcut" })
-      shellSurfaces.openNewChat()
-    },
+    () => openNewChat("keyboard_shortcut"),
     { ignoreInputs: false }
+  )
+  onSettled(() =>
+    installDesktopCommandHandler({
+      openNewChat: () => openNewChat("desktop_menu"),
+      openSettings: shellSurfaces.openSettings,
+    })
   )
   const androidRenderingStability = useFeature(FLAG_ANDROID_RENDERING_STABILITY)
   createEffect(androidRenderingStability, (enabled) => {
@@ -1462,10 +1481,14 @@ export default function Shell(props: ShellProps) {
             floating() ? (minimized() ? "mini" : "open") : undefined
           }
           data-chat-yielded={chatYielded() ? "true" : undefined}
+          data-computer-dock={computerDock()?.side}
           style={{
-            "padding-right":
-              showDockedLocalBrowser() && !fullBrowser()
-                ? `${dockedBrowserWidth()}px`
+            "padding-right": stageRightInset()
+              ? `${stageRightInset()}px`
+              : undefined,
+            "--computer-dock-height":
+              computerDock()?.side === "top"
+                ? `${computerDock()?.size}px`
                 : undefined,
             "--details-size": panelWidth() ? `${panelWidth()}px` : undefined,
             "--app-mobile-sidebar-drag-offset": `${sidebarDragOffset()}px`,
@@ -1478,6 +1501,7 @@ export default function Shell(props: ShellProps) {
             available={stageWidth()}
             resizePanel={setPanelWidth}
             isDesktop={isDesktop()}
+            stageInert={sidebarMounted()}
             showSidebarTrigger={!isDesktop() && sidebarShown()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
@@ -1619,6 +1643,7 @@ function ShellHeader(props: {
   available: number
   resizePanel: (width: number | undefined) => void
   isDesktop: boolean
+  stageInert: boolean
   showSidebarTrigger: boolean
   onToggleDesktopSidebar: () => void
   quickSearchOpen: boolean
@@ -1692,6 +1717,7 @@ function ShellHeader(props: {
     } else {
       setRightSidebarFullscreen(false)
       setRightSidebarDirectPreview(false)
+      const previewOpener = takeDirectPreviewOpener()
       // Only a drawer that was open has focus to give back. This also runs once
       // at startup, where it would put a focus ring on the title.
       const hadFocus =
@@ -1714,13 +1740,16 @@ function ShellHeader(props: {
         )
           return
         const target =
-          contextReturnFocus === contextTrigger && contextTrigger?.isConnected
-            ? contextTrigger
-            : compactAgentHeader() && agentMenuTrigger?.isConnected
-              ? agentMenuTrigger
-              : contextTrigger?.isConnected
-                ? contextTrigger
-                : contextReturnFocus
+          previewOpener && isFilePreviewReturnFocusAvailable(previewOpener)
+            ? previewOpener
+            : contextReturnFocus === contextTrigger &&
+                contextTrigger?.isConnected
+              ? contextTrigger
+              : compactAgentHeader() && agentMenuTrigger?.isConnected
+                ? agentMenuTrigger
+                : contextTrigger?.isConnected
+                  ? contextTrigger
+                  : contextReturnFocus
         if (target?.isConnected) target.focus({ preventScroll: true })
       })
       if (!interfaceSpatialMotionAllowed()) setContextMounted(false)
@@ -1868,7 +1897,10 @@ function ShellHeader(props: {
         headerRef?.contains(target)
       )
         return
-      if (target.closest(OWNED_OVERLAY_SELECTOR)) return
+      if (
+        target.closest(`[data-clipboard-fallback], ${OWNED_OVERLAY_SELECTOR}`)
+      )
+        return
       closeContextDrawer()
     }
     document.addEventListener("pointerdown", outside)
@@ -2072,7 +2104,7 @@ function ShellHeader(props: {
     () => registerableKeyboardShortcut("search-this-chat"),
     () => openChatSearch(),
     () => ({
-      enabled: isThread() && chrome.shows("chat-tools"),
+      enabled: !props.stageInert && isThread() && chrome.shows("chat-tools"),
       ignoreInputs: false,
     })
   )
@@ -2547,7 +2579,12 @@ function ShellHeader(props: {
           data-file-preview={directory.previewTarget() ? "true" : undefined}
           data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
           role="region"
-          aria-label="Chat details"
+          aria-label={
+            rightSidebarDirectPreview() &&
+            directory.previewTarget()?.inChatDetails
+              ? t(msg("File preview"))
+              : t(msg("Chat details"))
+          }
           tabindex="-1"
           data-active={contextDrawerOpen() ? "true" : "false"}
           inert={!contextDrawerOpen()}
@@ -2655,7 +2692,9 @@ function MobileSidebar(props: {
         role="dialog"
         aria-modal="true"
         data-modal-root="true"
-        data-modal-z-index="120"
+        // The lowest layer: dialogs number themselves from 1, and any dialog
+        // opened from here takes Escape and Tab first.
+        data-modal-z-index="0"
         data-sidebar-state="app-menu"
         aria-label={t(msg("App menu"))}
         tabindex="-1"
