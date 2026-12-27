@@ -1,0 +1,162 @@
+"use strict";
+
+/**
+ * Runs Ditto Browser inside a real Electron process, on pages that have broken
+ * it before, and prints one JSON result per case. Started by
+ * `browser-real-electron.node-test.cjs`.
+ */
+const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
+const fs = require("node:fs");
+const { app } = require("electron");
+const { ElectronBrowserRuntime } = require("../../src/electron-browser-runtime.cjs");
+const { LocalBrowserDriver } = require("../../src/local-browser-driver.cjs");
+
+const RESULT_PREFIX = "DITTO_CASE ";
+const CASE_TIMEOUT_MS = 20_000;
+
+const PAGES = {
+  "/": "<title>Home</title><h1>Home</h1>",
+  "/alert": `<title>Alert</title><button onclick="alert('Saved');document.title='After alert'">Save</button>`,
+  "/confirm": `<title>Confirm</title><button onclick="document.title='Deleted: '+confirm('Delete it?')">Delete</button>`,
+  "/late-alert": `<title>Late</title><button onclick="setTimeout(()=>alert('Late'),600)">Later</button>`,
+  "/unsaved": `<title>Unsaved</title><button>Edit</button><script>addEventListener("beforeunload",(e)=>{e.preventDefault();e.returnValue="x"})</script>`,
+  "/never-done": `<title>Never done</title><p>Readable</p><img src="/no-answer">`,
+};
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-real-electron-"));
+app.setPath("userData", userData);
+app.on("window-all-closed", () => {});
+
+const server = http.createServer((req, res) => {
+  if (req.url === "/no-answer") return;
+  if (req.url === "/file") {
+    res.setHeader("Content-Disposition", 'attachment; filename="report.txt"');
+    res.end("report");
+    return;
+  }
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.end(PAGES[req.url] || "<title>Missing</title>");
+});
+
+const cases = {
+  async alert({ call, open }) {
+    await open("/alert");
+    const click = await call({ action: "click", target: "Save" });
+    const after = await call({ action: "snapshot" });
+    return { dialogs: click.dialogs, title: after.title };
+  },
+  async confirm({ call, open }) {
+    await open("/confirm");
+    const click = await call({ action: "click", target: "Delete" });
+    const after = await call({ action: "snapshot" });
+    return { dialogs: click.dialogs, title: after.title };
+  },
+  async lateAlert({ call, open }) {
+    await open("/late-alert");
+    await call({ action: "click", target: "Later" });
+    await wait(1_200);
+    const after = await call({ action: "snapshot" });
+    return { dialogs: after.dialogs, title: after.title };
+  },
+  async unsaved({ call, open }) {
+    await open("/unsaved");
+    await call({ action: "click", target: "Edit" });
+    return { title: (await open("/")).title };
+  },
+  async neverDone({ call, open }) {
+    await open("/");
+    const tab = await call({ action: "tabs", tab_action: "new", url: `${base}/never-done` });
+    const page = await call({ action: "snapshot" });
+    return { ok: tab.ok, text: page.text };
+  },
+  async failedTab({ call, open }) {
+    await open("/");
+    const tab = await call({
+      action: "tabs",
+      tab_action: "new",
+      url: `http://127.0.0.1:${closedPort}/`,
+    });
+    const { tabs } = await call({ action: "tabs" });
+    return { ok: tab.ok, error: tab.error, tabs: tabs.length };
+  },
+  async download({ call, open }) {
+    await open("/");
+    const file = await open("/file");
+    const after = await call({ action: "snapshot" });
+    return { ok: file.ok, download: file.download, title: after.title };
+  },
+  async crash({ call, open, runtime }) {
+    await open("/");
+    const [tab] = runtime.targets.values();
+    const gone = new Promise((resolve) => tab.webContents.once("render-process-gone", resolve));
+    tab.webContents.forcefullyCrashRenderer();
+    await gone;
+    const crashed = await call({ action: "snapshot" });
+    const recovered = await open("/");
+    return { ok: crashed.ok, error: crashed.error, title: recovered.title };
+  },
+  async busyPage({ call, open, runtime }) {
+    await open("/");
+    const [tab] = runtime.targets.values();
+    void tab.webContents
+      .executeJavaScript("{const end=Date.now()+6000;while(Date.now()<end);}")
+      .catch(() => {});
+    await wait(200);
+    const busy = await call({ action: "screenshot" });
+    await wait(5_000);
+    const after = await call({ action: "snapshot" });
+    return { ok: busy.ok, title: after.title };
+  },
+};
+
+let base = "";
+let closedPort = 0;
+
+async function listen(srv) {
+  await new Promise((resolve) => srv.listen(0, "127.0.0.1", resolve));
+  return srv.address().port;
+}
+
+async function runCase(name) {
+  let driver;
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir: userData,
+    profileDir: path.join(userData, "profile"),
+    initialLoadTimeoutMs: 1_500,
+    cdpTimeoutMs: 1_500,
+    isAutomationDriving: () => driver?._activeDriveCount > 0,
+  });
+  driver = new LocalBrowserDriver({ runtime });
+  const call = async (args) =>
+    (await driver.call("computer_browser", args)).structuredContent;
+  const open = (page) => call({ action: "open", url: `${base}${page}` });
+  let timer;
+  try {
+    const result = await Promise.race([
+      cases[name]({ call, open, runtime }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("The browser froze.")), CASE_TIMEOUT_MS);
+      }),
+    ]);
+    console.log(RESULT_PREFIX + JSON.stringify({ name, result }));
+  } catch (err) {
+    console.log(RESULT_PREFIX + JSON.stringify({ name, error: err.message }));
+  } finally {
+    clearTimeout(timer);
+    await runtime.close();
+  }
+}
+
+app.whenReady().then(async () => {
+  base = `http://127.0.0.1:${await listen(server)}`;
+  const closed = http.createServer();
+  closedPort = await listen(closed);
+  await new Promise((resolve) => closed.close(resolve));
+  for (const name of Object.keys(cases)) await runCase(name);
+  fs.rmSync(userData, { recursive: true, force: true });
+  app.exit(0);
+});

@@ -203,6 +203,10 @@ test("LocalBrowserDriver enforces real CDP origin, TOCTOU expectedOrigin, local 
 
 test("LocalBrowserDriver registers browser CDP screencast source on ComputerLiveStreamManager", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-stream-"));
+  // The stream's own timer is unref'd. Without this, Node exits while the test
+  // waits for a frame and cancels every later test in this file.
+  const keepAlive = setInterval(() => {}, 1_000);
+  t.after(() => clearInterval(keepAlive));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
 
   const policy = new ComputerLocalPolicy({ userDataDir: tmpDir });

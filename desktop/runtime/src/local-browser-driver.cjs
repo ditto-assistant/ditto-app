@@ -481,6 +481,9 @@ class LocalBrowserDriver {
     this._lastTaskLabel = "";
     this.snapshotGen = 0;
     this.sessions = new Map(); // targetId -> sessionId
+    this.dialogUnsubs = new Map(); // targetId -> unsubscribe
+    this.openDialogs = new Map(); // sessionId -> dialog that is blocking the page
+    this.answeredDialogs = []; // dialogs answered during the current call
     this.isolatedWorlds = new Map(); // "${sessionId}:${frameId}" -> executionContextId
     this.tabOwnership = new Map(); // targetId -> "agent_ephemeral" | "user" | "deliverable" | "kept_for_next_turn"
     this.lastAxLinesByTarget = new Map(); // targetId -> string[]
@@ -674,9 +677,95 @@ class LocalBrowserDriver {
       throw new Error("Failed to attach CDP session to browser target.");
     }
     this.sessions.set(targetId, sessionId);
+    this._watchDialogs(targetId, sessionId);
     await this.runtime.sendCdp("Page.enable", {}, { sessionId }).catch(() => {});
     await this.runtime.sendCdp("Runtime.enable", {}, { sessionId }).catch(() => {});
     return sessionId;
+  }
+
+  /**
+   * A page's alert(), confirm() or prompt() blocks its scripts until someone
+   * answers. While the agent drives, answer at once. When a person has control,
+   * leave the dialog on screen for them.
+   */
+  _watchDialogs(targetId, sessionId) {
+    this._unwatchDialogs(targetId);
+    if (typeof this.runtime.onCdpEvent !== "function") return;
+    const offOpen = this.runtime.onCdpEvent(
+      "Page.javascriptDialogOpening",
+      (params, eventSessionId) => {
+        if (eventSessionId !== sessionId) return;
+        this.openDialogs.set(sessionId, params || {});
+        if (this._activeDriveCount > 0 && !this.humanControlActive) {
+          void this._answerDialog(sessionId);
+        }
+      },
+    );
+    const offClosed = this.runtime.onCdpEvent(
+      "Page.javascriptDialogClosed",
+      (_params, eventSessionId) => {
+        if (eventSessionId === sessionId) this.openDialogs.delete(sessionId);
+      },
+    );
+    this.dialogUnsubs.set(targetId, () => {
+      offOpen();
+      offClosed();
+      this.openDialogs.delete(sessionId);
+    });
+  }
+
+  _unwatchDialogs(targetId) {
+    this.dialogUnsubs.get(targetId)?.();
+    this.dialogUnsubs.delete(targetId);
+  }
+
+  /**
+   * Answers with the choice that commits to nothing: OK on an alert, Cancel on
+   * a confirm or prompt. "Leave page?" is accepted only when the agent's own
+   * navigation raised it.
+   */
+  async _answerDialog(sessionId) {
+    const dialog = this.openDialogs.get(sessionId);
+    if (!dialog) return;
+    this.openDialogs.delete(sessionId);
+    const type = typeof dialog.type === "string" ? dialog.type : "alert";
+    const accept = type === "alert" || (type === "beforeunload" && this._activeDriveCount > 0);
+    try {
+      await this.runtime.sendCdp("Page.handleJavaScriptDialog", { accept }, { sessionId });
+    } catch (err) {
+      this.logError("Failed to answer a page dialog", err);
+      return;
+    }
+    this.answeredDialogs.push({
+      type,
+      message: String(dialog.message || "").slice(0, 300),
+      answer: accept ? "ok" : "cancel",
+      origin: normalizeWebOrigin(dialog.url || ""),
+    });
+  }
+
+  /** Adds the dialogs answered during this call to its result, so the agent knows. */
+  _withAnsweredDialogs(result, authorizedOrigin) {
+    const answered = this.answeredDialogs;
+    this.answeredDialogs = [];
+    if (answered.length === 0 || !result?.structuredContent) return result;
+    const dialogs = answered.map(({ type, message, answer, origin }) => ({
+      type,
+      answer,
+      // Text from a site this call was not approved for stays out of the result.
+      ...(origin && origin === authorizedOrigin ? { message } : {}),
+    }));
+    result.structuredContent.dialogs = dialogs;
+    for (const { type, answer, message } of dialogs) {
+      const said = message ? ` saying "${message}"` : "";
+      const next =
+        answer === "cancel" ? " To choose OK, ask the person to take over the browser." : "";
+      result.content.push({
+        type: "text",
+        text: `The page showed a ${type} dialog${said}. Ditto answered ${answer === "ok" ? "OK" : "Cancel"}.${next}`,
+      });
+    }
+    return result;
   }
 
   async _evalInTarget(sessionId, expression, { returnByValue = true, awaitPromise = false } = {}) {
@@ -812,7 +901,8 @@ class LocalBrowserDriver {
     try {
       const tree = frameTree || (await this.runtime.sendCdp("Page.getFrameTree", {}, { sessionId }));
       frameId = typeof tree?.frameTree?.frame?.id === "string" ? tree.frameTree.frame.id : "";
-    } catch {
+    } catch (err) {
+      if (err?.code === "page_crashed") throw err;
       frameId = "";
     }
 
@@ -1066,6 +1156,8 @@ class LocalBrowserDriver {
         ? pages[tabIndex]
         : pages.find((p) => p.targetId === this.activeTargetId) || pages[0];
     const sessionId = await this._ensureSession(target.targetId);
+    // A dialog that opened between calls would block every probe below.
+    if (!this.humanControlActive) await this._answerDialog(sessionId);
 
     // Read real target URL & origin strictly from CDP (never from page JS or model args).
     const cdpInfo = await this._readCdpTargetInfo(target);
@@ -1740,7 +1832,7 @@ class LocalBrowserDriver {
         isSecureField: redactTyped,
         args,
       });
-      return result;
+      return this._withAnsweredDialogs(result, normalizeWebOrigin(destUrl) || realOrigin);
     } catch (err) {
       if (err && typeof err === "object" && err.code === "human_control_active") {
         const reason = err.message;
@@ -1766,7 +1858,10 @@ class LocalBrowserDriver {
         isSecureField: Boolean(currentTarget.isSecureField || action === "type"),
         args,
       });
-      return makeMcpResult({ ok: false, error: msg }, msg, { isError: true });
+      return this._withAnsweredDialogs(
+        makeMcpResult({ ok: false, error: msg }, msg, { isError: true }),
+        normalizeWebOrigin(destUrl) || realOrigin,
+      );
     } finally {
       if (reportedDriving) {
         this._activeDriveCount = Math.max(0, this._activeDriveCount - 1);
@@ -1872,6 +1967,7 @@ class LocalBrowserDriver {
       this._throwIfHumanControlActive();
       await this.runtime.sendCdp("Target.closeTarget", { targetId: victim.targetId });
       this.sessions.delete(victim.targetId);
+      this._unwatchDialogs(victim.targetId);
       this.tabOwnership.delete(victim.targetId);
       this.lastAxLinesByTarget.delete(victim.targetId);
       if (this.activeTargetId === victim.targetId) {
@@ -1965,6 +2061,12 @@ class LocalBrowserDriver {
     const sessionId = await this._ensureSession(target.targetId);
     this._throwIfHumanControlActive();
     const navRes = await this.runtime.sendCdp("Page.navigate", { url }, { sessionId });
+    if (navRes?.isDownload) {
+      return makeMcpResult(
+        { ok: true, download: true, url: redactTabUrl(url), origin: destOrigin },
+        "That link is a file download, so the tab stayed on its current page.",
+      );
+    }
     if (navRes?.errorText) {
       throw new Error(`Navigation failed: ${navRes.errorText}`);
     }
@@ -3149,6 +3251,7 @@ class LocalBrowserDriver {
   async stopAutomation(reason = "stopped", opts = {}) {
     await this.stopScreencast().catch(() => {});
     this.sessions.clear();
+    for (const targetId of Array.from(this.dialogUnsubs.keys())) this._unwatchDialogs(targetId);
     this.activeTargetId = "";
     this._emitActivity({ driving: false, activeTabIndices: [], taskLabel: "" });
     await this.runtime.stopAutomation(reason, opts);
