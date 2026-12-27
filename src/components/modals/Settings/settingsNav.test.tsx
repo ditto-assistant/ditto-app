@@ -78,13 +78,13 @@ describe("settingsNavTitleForTab", () => {
     expect(settingsNavTitleForTab("usage")).toBe("Plans & usage")
     expect(settingsNavTitleForTab("friends")).toBe("Friends")
     expect(settingsNavTitleForTab("groups")).toBe("Spaces & sharing")
-    expect(settingsNavTitleForTab("storage")).toBe("Private Storage")
+    expect(settingsNavTitleForTab("storage")).toBe("Private storage")
     expect(settingsNavTitleForTab("mcp")).toBe("Custom tools (MCP)")
     expect(settingsNavTitleForTab("ditto-mcp")).toBe("Use Ditto in other apps")
     expect(settingsNavTitleForTab("consoles")).toBe(
       "Admin & developer consoles"
     )
-    expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard Shortcuts")
+    expect(settingsNavTitleForTab("keyboard")).toBe("Keyboard shortcuts")
   })
 })
 
@@ -245,7 +245,7 @@ describe("settingsNavItems", () => {
     })
     expect(items.find((item) => item.id === "storage")).toMatchObject({
       label: "Private storage",
-      pageTitle: "Private Storage",
+      pageTitle: "Private storage",
     })
     expect(items.find((item) => item.id === "mcp")).toMatchObject({
       label: "Custom tools (MCP)",

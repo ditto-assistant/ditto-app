@@ -216,7 +216,7 @@ describe("MCPKeysTabContent query resets", () => {
     flush()
     await screen.findByText("Other key")
     expect(screen.queryByDisplayValue("private draft")).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: "Create Key" }))
+    fireEvent.click(screen.getByRole("button", { name: "Create key" }))
     flush()
     expect(screen.getByLabelText("API key name")).toHaveValue("")
     setUID(undefined)

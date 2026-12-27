@@ -2899,7 +2899,7 @@
         "Open Settings → Connectors → Use Ditto in other apps",
         "Pick your app (ChatGPT, Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
         "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
-        "To revoke a key or create a custom-named one, open Manage API Keys"
+        "To revoke a key or create a custom-named one, open Manage API keys"
       ],
       "keywords": [
         "use ditto in other apps",
@@ -3229,7 +3229,7 @@
     },
     {
       "id": "settings.keyboard",
-      "title": "Keyboard Shortcuts",
+      "title": "Keyboard shortcuts",
       "summary": "View and customize Ditto's app-wide keyboard shortcuts with platform- and browser-aware key bindings on Apple, Windows, and Linux.",
       "availability": "shipped",
       "constraints": [],
@@ -3821,7 +3821,7 @@
     },
     {
       "id": "settings.storage",
-      "title": "Private Storage",
+      "title": "Private storage",
       "summary": "Connect your own Hippius S3 bucket so new Ditto uploads and generated files are stored in private storage you control.",
       "availability": "shipped",
       "constraints": [],

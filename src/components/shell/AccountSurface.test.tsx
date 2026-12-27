@@ -575,7 +575,7 @@ describe("AccountSurface", () => {
 
     expect(screen.getByText("Storage settings")).toBeInTheDocument()
     expect(
-      screen.queryByRole("heading", { name: "Private Storage" })
+      screen.queryByRole("heading", { name: "Private storage" })
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
   })
@@ -948,7 +948,7 @@ describe("AccountSurface", () => {
       screen.queryByRole("button", { name: "Back to Settings" })
     ).toBeNull()
     expect(
-      screen.queryByRole("heading", { name: "Private Storage" })
+      screen.queryByRole("heading", { name: "Private storage" })
     ).toBeNull()
     expect(
       screen.queryByRole("button", { name: "Open settings navigation" })

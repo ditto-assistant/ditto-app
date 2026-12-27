@@ -1347,7 +1347,7 @@ const StorageTabContent: Component = () => {
                       >
                         <X class="h-4 w-4" />
                         <Show when={isEditing()} fallback={<T>Cancel</T>}>
-                          <T>Cancel Edit</T>
+                          <T>Cancel edit</T>
                         </Show>
                       </Button>
                       <Button

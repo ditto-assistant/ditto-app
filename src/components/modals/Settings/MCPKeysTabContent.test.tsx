@@ -119,7 +119,7 @@ describe("MCPKeysTabContent", () => {
     const urlCode = screen.getByTestId("mcp-server-url")
     const copyButton = screen.getByTestId("mcp-copy-url-button")
     const setupRegion = screen.getByRole("region", {
-      name: "Setup Instructions",
+      name: "Setup instructions",
     })
     const claudeButton = screen.getByRole("button", { name: "Claude" })
 
@@ -128,7 +128,7 @@ describe("MCPKeysTabContent", () => {
     expect(urlCode).toHaveTextContent("https://api.heyditto.ai/mcp")
     expect(copyButton).toHaveTextContent("Copy URL")
 
-    // The MCP URL hero must precede Setup Instructions and every provider tab.
+    // The MCP URL hero must precede Setup instructions and every provider tab.
     expect(
       urlHero.compareDocumentPosition(setupRegion) &
         Node.DOCUMENT_POSITION_FOLLOWING
@@ -177,7 +177,7 @@ describe("MCPKeysTabContent", () => {
     renderTab()
 
     // Setup instructions are visible without being toggled open.
-    expect(screen.getByText("Setup Instructions")).toBeInTheDocument()
+    expect(screen.getByText("Setup instructions")).toBeInTheDocument()
 
     // The Claude provider is selected by default, defaulting to its first
     // surface (Web) in the surface tab strip.
@@ -208,10 +208,10 @@ describe("MCPKeysTabContent", () => {
     expect(claudeCodeBlocks.length).toBeGreaterThan(0)
   })
 
-  it("collapses the API Keys card by default", () => {
+  it("collapses the API keys card by default", () => {
     renderTab()
 
-    expect(screen.getByText("Manage API Keys")).toBeInTheDocument()
+    expect(screen.getByText("Manage API keys")).toBeInTheDocument()
     // Collapsed: "No API keys yet" empty state should not be rendered.
     expect(screen.queryByText(/No API keys yet/)).not.toBeInTheDocument()
   })
@@ -220,7 +220,7 @@ describe("MCPKeysTabContent", () => {
     const { container } = renderTab()
 
     expect(
-      screen.getByRole("region", { name: "Setup Instructions" })
+      screen.getByRole("region", { name: "Setup instructions" })
     ).toBeInTheDocument()
     const disclosure = screen.getByRole("button", {
       name: "Toggle API key management",
@@ -249,7 +249,7 @@ describe("MCPKeysTabContent", () => {
     expect(screen.getByText(/No API keys yet/)).toBeInTheDocument()
   })
 
-  it("auto-expands the API Keys card when autoOpenCreate is true", () => {
+  it("auto-expands the API keys card when autoOpenCreate is true", () => {
     renderTab({ autoOpenCreate: true })
 
     // Create form should be open with its input visible.
@@ -351,7 +351,7 @@ describe("MCPKeysTabContent", () => {
     expect(mocks.createKey).toHaveBeenCalledWith("codex-app")
   })
 
-  it("shows the new key confirmation inside the Manage API Keys card on manual create (#1509)", async () => {
+  it("shows the new key confirmation inside the Manage API keys card on manual create (#1509)", async () => {
     renderTab({ autoOpenCreate: true })
 
     // Submit the manual create form (input is auto-focused/open).
@@ -362,18 +362,18 @@ describe("MCPKeysTabContent", () => {
     flush()
 
     // Confirmation banner renders with the freshly created key.
-    const banner = await screen.findByText("New API Key Created")
+    const banner = await screen.findByText("New API key created")
     expect(banner).toBeInTheDocument()
     expect(screen.getByText("ditto_mcp_test_key")).toBeInTheDocument()
 
-    // It lives in the Manage API Keys card — the container the user acted in —
-    // not the Setup Instructions card.
+    // It lives in the Manage API keys card — the container the user acted in —
+    // not the Setup instructions card.
     let node: HTMLElement | null = banner.parentElement
-    while (node && !node.textContent?.includes("Manage API Keys")) {
+    while (node && !node.textContent?.includes("Manage API keys")) {
       node = node.parentElement
     }
     expect(node).not.toBeNull()
-    expect(node?.textContent).not.toContain("Setup Instructions")
+    expect(node?.textContent).not.toContain("Setup instructions")
   })
 
   it("places provider tabs in OAuth-first order", () => {

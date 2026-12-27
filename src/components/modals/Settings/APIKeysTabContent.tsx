@@ -552,7 +552,7 @@ const APIKeysTabContent: Component<{
       title={
         <span class="flex items-center gap-2">
           <KeyRound class="h-4 w-4 text-muted-foreground" />
-          <T>API Keys</T>
+          <T>API keys</T>
         </span>
       }
       description={
@@ -738,7 +738,7 @@ const APIKeysTabContent: Component<{
                         for="provider-api-key-input"
                         class="mb-2 block text-xs font-medium uppercase tracking-wide text-muted-foreground"
                       >
-                        <T>API Key</T>
+                        <T>API key</T>
                       </label>
                       <div class="flex flex-col gap-2 sm:flex-row sm:items-start">
                         <Input

@@ -308,7 +308,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "keyboard",
     label: msg("Keyboard"),
-    pageTitle: msg("Keyboard Shortcuts"),
+    pageTitle: msg("Keyboard shortcuts"),
     get icon() {
       return <Keyboard size={16} />
     },
@@ -678,7 +678,7 @@ export const settingsNavItems = (): SettingsNavItem[] => [
   {
     id: "storage",
     label: msg("Private storage"),
-    pageTitle: msg("Private Storage"),
+    pageTitle: msg("Private storage"),
     get icon() {
       return <HardDrive size={16} />
     },

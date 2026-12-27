@@ -567,7 +567,7 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
       "Open Settings → Connectors → Use Ditto in other apps",
       "Pick your app (ChatGPT, Claude, Codex, Grok, OpenCode, Cursor or Antigravity) and the surface you use",
       "Follow its steps: most sign in with OAuth using the Ditto MCP URL; others take an API key",
-      "To revoke a key or create a custom-named one, open Manage API Keys",
+      "To revoke a key or create a custom-named one, open Manage API keys",
     ],
     keywords: [
       "model context protocol",

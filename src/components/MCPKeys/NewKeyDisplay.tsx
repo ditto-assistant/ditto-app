@@ -28,7 +28,7 @@ const NewKeyDisplay: Component<{
     <div class="bg-primary/5 border border-primary/20 rounded-lg p-4 space-y-3">
       <div class="flex items-center justify-between">
         <span class="text-sm font-medium text-primary">
-          <T>New API Key Created</T>
+          <T>New API key created</T>
         </span>
         <Button
           variant="ghost"
