@@ -116,17 +116,28 @@ function renderTurn(initial: ContentV2[]) {
 }
 
 async function editDraft(text: string) {
-  const field = await waitFor(() => {
-    flush()
-    const found = draftField()
-    if (!found) throw new Error("the draft field has not rendered")
-    return found
-  })
+  // The first card also loads its code, which can pass the default second.
+  const field = await waitFor(
+    () => {
+      flush()
+      const found = draftField()
+      if (!found) throw new Error("the draft field has not rendered")
+      return found
+    },
+    { timeout: 4_000 }
+  )
   field.focus()
   field.value = text
   field.dispatchEvent(new InputEvent("input", { bubbles: true }))
   flush()
   return field
+}
+
+/** A replaced card can stay on screen while the new one loads. */
+async function settle() {
+  flush()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  flush()
 }
 
 beforeEach(() => {
@@ -170,6 +181,74 @@ describe("a send draft being edited in the chat feed", () => {
     expect(draftField()).toBe(field)
     expect(document.activeElement).toBe(field)
     expect(field.value).toBe("Cut v2.4 at 3:30pm ET")
+  })
+
+  // The saved copy of a finished reply is not equal to the streamed one: the
+  // server adds each part's row id, and the feed adds its place in the stored
+  // reply and leaves activity out, so the parts sit elsewhere too (DITTO-2531).
+  const savedTurn = (turn: ContentV2[]): ContentV2[] =>
+    structuredClone(turn).map((part, index) => ({
+      ...part,
+      id: `row-${index}`,
+      index,
+    }))
+  const search: ContentV2[] = [
+    {
+      type: "tool_call",
+      content: "",
+      toolCall: { id: "call-search", name: "search_memories", args: "{}" },
+    },
+    {
+      type: "tool_result",
+      content: "",
+      toolCallResponse: { id: "call-search", output: '{"results":[]}' },
+    },
+  ]
+
+  it("keeps its focused field when the finished reply is saved", async () => {
+    const setParts = renderTurn(draftTurn())
+    const field = await editDraft("Cut v2.4 at 3pm ET")
+
+    setParts(savedTurn(draftTurn()))
+    await settle()
+
+    expect(draftField()).toBe(field)
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe("Cut v2.4 at 3pm ET")
+  })
+
+  it("keeps its focused field when the saved reply leaves activity out", async () => {
+    const setParts = renderTurn([...search, ...draftTurn()])
+    const field = await editDraft("Cut v2.4 at 3pm ET")
+
+    const [, , , card, text] = savedTurn([...search, ...draftTurn()])
+    setParts([
+      { ...card, callName: "discord_send_message", callIndex: 2 },
+      text,
+    ])
+    await settle()
+
+    expect(draftField()).toBe(field)
+    expect(document.activeElement).toBe(field)
+    expect(field.value).toBe("Cut v2.4 at 3pm ET")
+  })
+
+  it("updates a saved card whose result changed", async () => {
+    const setParts = renderTurn(draftTurn())
+    const field = await editDraft("Cut v2.4 at 3pm ET")
+    const next = savedTurn(draftTurn("approval-2", "Ship the hotfix"))
+    // The same call, now answered with a different draft.
+    next[1].toolCallResponse!.id = "call-approval-1"
+
+    setParts(next)
+    flush()
+
+    await waitFor(() => {
+      flush()
+      const found = draftField()
+      if (!found || found === field) throw new Error("still the old draft")
+      expect(found.value).toBe("Ship the hotfix")
+    })
   })
 
   it("still draws a different draft when the part really changed", async () => {

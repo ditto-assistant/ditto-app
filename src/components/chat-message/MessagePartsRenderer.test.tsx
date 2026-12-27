@@ -228,7 +228,8 @@ vi.mock("@/contexts/ComposeContext", async (importOriginal) => ({
   useComposeContext: () => ({ setMessage: vi.fn(), focusMainInput: vi.fn() }),
 }))
 
-vi.mock("@/lib/platform", () => ({
+vi.mock("@/lib/platform", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/platform")>()),
   getPlatformInfo: () => platformMock.info,
   isNativePlatform: () => platformMock.isNativePlatform,
   isDesktopApp: () => false,
