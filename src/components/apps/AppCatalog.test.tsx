@@ -1324,6 +1324,28 @@ describe("AppCatalog", () => {
       )
     })
 
+    it("says a resumed sign-in failed beside that sign-in", async () => {
+      vi.spyOn(window, "open").mockImplementation(popup)
+      vi.spyOn(composioApi, "completeComposioConnection").mockResolvedValue({
+        ok: { connectedAccountId: "ca-1", status: "finished", reused: false },
+      })
+      mocks.connect.mockRejectedValueOnce(refusal("connect_unavailable"))
+      const dialog = openManager("gmail", "Gmail", {
+        status: "INITIATED",
+        label: undefined,
+        identity: undefined,
+      })
+      press(dialog, "Resume sign-in")
+      const alert = await dialog.findByRole("alert")
+      expect(alert).toHaveTextContent("Couldn't start the Gmail connection.")
+      const adding = dialog.getByRole("heading", {
+        name: "Add another account",
+      })
+      expect(
+        alert.compareDocumentPosition(adding) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
+    })
+
     it("says pop-ups are blocked when adding an account", async () => {
       vi.spyOn(window, "open").mockReturnValue(null)
       const toastError = vi.spyOn(toast, "error")

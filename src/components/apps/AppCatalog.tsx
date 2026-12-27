@@ -1783,7 +1783,9 @@ export const AppCatalog: Component<{
       bindReturnedId: (connectionId: string) => void
     },
     alias = "",
-    connection?: ComposioConnection
+    connection?: ComposioConnection,
+    /** The account a failure is shown beside. */
+    failedOn = connection
   ) => {
     const { popup, bindReturnedId } = opened
     const initiatingUID = authUser()?.uid
@@ -1899,7 +1901,7 @@ export const AppCatalog: Component<{
         }
         tellFailure(
           app,
-          undefined,
+          failedOn,
           t(msg("Couldn't start the {{name}} connection."), {
             name: app.name,
           })
@@ -1957,7 +1959,7 @@ export const AppCatalog: Component<{
           )
           return
         }
-        startConnectInPopup(app, opened)
+        startConnectInPopup(app, opened, "", undefined, connection)
         return
       }
       if (uid) {
@@ -2012,7 +2014,7 @@ export const AppCatalog: Component<{
           }
         }
       }
-      startConnectInPopup(app, opened)
+      startConnectInPopup(app, opened, "", undefined, connection)
     })()
   }
 
