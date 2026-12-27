@@ -802,6 +802,25 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(input)
   })
 
+  it("blocks implicit form submission on modified Enter in the agent name", async () => {
+    render(() => <NewThreadModal />)
+    const name = screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ })
+    fireEvent.input(name, { target: { value: "Draft agent" } })
+    flush()
+    for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) {
+      const event = new KeyboardEvent("keydown", {
+        bubbles: true,
+        cancelable: true,
+        key: "Enter",
+        [modifier]: true,
+      })
+      name.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(true)
+    }
+    await Promise.resolve()
+    expect(mockCreateThread).not.toHaveBeenCalled()
+  })
+
   it.each([{ isComposing: true }, { keyCode: 229 }])(
     "keeps IME confirmation from saving or adding a note (%o)",
     async (composition) => {

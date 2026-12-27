@@ -1164,17 +1164,17 @@ export function NewThreadModal() {
                 value={title()}
                 onInput={(e) => setTitle(e.currentTarget.value)}
                 onKeyDown={(event) => {
+                  if (event.key !== "Enter" || event.isComposing) return
+                  // Modified Enter can still submit the form through the browser.
+                  event.preventDefault()
                   if (
-                    event.key === "Enter" &&
-                    !event.isComposing &&
+                    event.keyCode !== 229 &&
                     !event.shiftKey &&
                     !event.altKey &&
                     !event.ctrlKey &&
                     !event.metaKey
                   ) {
-                    // Block native submission even if the IME just ended.
-                    event.preventDefault()
-                    if (event.keyCode !== 229) void handleSave()
+                    void handleSave()
                   }
                 }}
                 aria-invalid={nameMissing() ? "true" : undefined}
