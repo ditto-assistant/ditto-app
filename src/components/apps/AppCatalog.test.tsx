@@ -3469,6 +3469,42 @@ describe("AppCatalog", () => {
     }
   )
 
+  it("leads with why sign-in stopped, before any account", () => {
+    mocks.catalogApps = [issueApp("EXPIRED")]
+    render(() => <AppCatalog connectionDirectory />)
+    const summary = screen
+      .getByRole("button", { name: "Review Slack connection" })
+      .closest(".connection-row")!
+      .querySelector(".connection-summary")!
+    // The row is one clipped line, so only what comes first is sure to show.
+    expect(summary.textContent).toMatch(/^Sign-in expired\./)
+    expect(summary).not.toHaveTextContent("Needs attention")
+  })
+
+  it.each([
+    [["", "", ""], "3 accounts"],
+    [[""], "Connected account"],
+    [["Work", "", ""], "Work · 2 more"],
+    [["Work", "Home"], "Work · Home"],
+  ])("sums up accounts named %j as %s", (labels, expected) => {
+    const app = issueApp("EXPIRED")
+    mocks.catalogApps = [
+      {
+        ...app,
+        connections: labels.map((label, index) => ({
+          id: `ca_${index}`,
+          status: "EXPIRED" as const,
+          label,
+          alias: "",
+        })),
+      },
+    ]
+    const { container } = render(() => <AppCatalog connectionDirectory />)
+    expect(
+      container.querySelector(".connection-account-summary")
+    ).toHaveTextContent(new RegExp(`^${expected}$`))
+  })
+
   it("counts and lists a native group next to the service that needs review", () => {
     mocks.catalogApps = [issueApp()]
     render(() => (
