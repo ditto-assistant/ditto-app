@@ -133,6 +133,7 @@ export function supportedDocumentFormats(
   return [
     "PDF",
     "Markdown",
+    "TXT",
     "CSV",
     ...(capabilities.docxEnabled ? ["DOCX"] : []),
     ...(capabilities.jsonInspected ? ["JSON"] : []),
