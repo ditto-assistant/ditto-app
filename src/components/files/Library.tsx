@@ -73,6 +73,7 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import {
   holdFocusWhileDropped,
   moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
 
 import "./Library.css"
@@ -93,6 +94,23 @@ export default function Library(props: {
 }) {
   const t = useT()
   const directory = useFilesDirectory()
+  let library: HTMLElement | undefined
+  const openFolder = (id: FileCategory) => {
+    directory.selectCategory(id)
+    scheduleRestoreFocusIfDropped(() =>
+      library?.querySelector<HTMLButtonElement>(".library-breadcrumb button")
+    )
+  }
+  const returnToFolders = (id: FileCategory) => {
+    directory.selectCategory("folders")
+    scheduleRestoreFocusIfDropped(
+      () =>
+        library?.querySelector<HTMLButtonElement>(`.library-folder.is-${id}`) ??
+        library?.querySelector<HTMLButtonElement>(
+          '[data-library-tab-id="folders"][aria-selected="true"]'
+        )
+    )
+  }
   let searchInput: HTMLInputElement | undefined
   const searchField = () => searchInput
   const folderCategory = (): FileCategory | null => {
@@ -106,6 +124,9 @@ export default function Library(props: {
 
   return (
     <section
+      ref={(el) => {
+        library = el
+      }}
       class="library"
       aria-labelledby="v2-library-title"
       data-library-tab={directory.libraryTab()}
@@ -141,6 +162,7 @@ export default function Library(props: {
         <Switch fallback={<LibraryEntries searchField={searchField} />}>
           <Match when={directory.category() === "folders"}>
             <LibraryFolders
+              openFolder={openFolder}
               onOpenMemories={props.onOpenMemories}
               searchField={searchField}
             />
@@ -154,7 +176,7 @@ export default function Library(props: {
                 >
                   <button
                     type="button"
-                    onClick={() => directory.selectCategory("folders")}
+                    onClick={() => returnToFolders(category())}
                   >
                     {t(msg("Folders"))}
                   </button>
@@ -596,6 +618,7 @@ function LibrarySettings() {
 
 /** The Folders tab: Ditto's folders, Memories and Tasks, plus Google Drive. */
 function LibraryFolders(props: {
+  openFolder: (id: FileCategory) => void
   onOpenMemories: () => void
   searchField: SearchField
 }) {
@@ -622,21 +645,21 @@ function LibraryFolders(props: {
         label: msg("Docs"),
         detail: msg("Notes and documents"),
         icon: "docs-folder",
-        open: () => directory.selectCategory("docs"),
+        open: () => props.openFolder("docs"),
       },
       {
         id: "projects",
         label: msg("Projects"),
         detail: msg("Apps and sites"),
         icon: "projects-folder",
-        open: () => directory.selectCategory("projects"),
+        open: () => props.openFolder("projects"),
       },
       {
         id: "audio",
         label: msg("Audio"),
         detail: msg("Recordings and clips"),
         icon: "mic",
-        open: () => directory.selectCategory("audio"),
+        open: () => props.openFolder("audio"),
       },
       {
         id: "memories",
