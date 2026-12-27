@@ -38,6 +38,7 @@ import {
 import {
   accessModeDescription,
   accessModeLabel,
+  isSecretScope,
   looksLikeDiscordBotToken,
   normalizeDiscordBotToken,
   parseList,
@@ -45,6 +46,7 @@ import {
   tierDescription,
   tierLabel,
 } from "./secretsFormat"
+import SecretProjectField from "./SecretProjectField"
 import WalletUnlockPrompt from "./WalletUnlockPrompt"
 
 interface SecretFormDialogProps {
@@ -352,6 +354,17 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
         t(
           msg(
             "Use a name like BLOCKMACHINE_API_KEY: start with a letter, then use letters, numbers, or underscores (up to 64 characters)."
+          )
+        )
+      )
+      return false
+    }
+    // An existing secret's project can't be changed here, so don't judge it.
+    if (!props.secret && scope().trim() && !isSecretScope(scope().trim())) {
+      showProblem(
+        t(
+          msg(
+            "Enter the project's folder name: letters, numbers, dots, dashes, or underscores (up to 64 characters)."
           )
         )
       )
@@ -691,18 +704,12 @@ export default function SecretFormDialog(props: SecretFormDialogProps) {
                 </T>
               </p>
             </div>
-            <div class="space-y-1.5">
-              <label for="secret-scope" class="text-sm font-medium">
-                <T>Project</T>
-              </label>
-              <Input
-                id="secret-scope"
-                placeholder={t(msg("Leave empty for all projects"))}
-                value={scope()}
-                onInput={(e) => setScope(e.currentTarget.value)}
-                disabled={isEdit() || rotating() || pending()}
-              />
-            </div>
+            <SecretProjectField
+              value={scope()}
+              onChange={setScope}
+              choose={props.open && !props.secret && !isBot()}
+              disabled={isEdit() || rotating() || pending()}
+            />
           </div>
 
           <Show when={!isEdit() && isBot()}>
