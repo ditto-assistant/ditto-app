@@ -99,3 +99,52 @@ function cleanStyle(element: HTMLElement): boolean {
   else element.removeAttribute("style")
   return true
 }
+
+const PLAIN_FUNCTIONS =
+  /(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\([\w\s.,%/+-]*\)|var\(--[\w-]+\)/gi
+
+/** A color, a size, a font or a word, and nothing that could end the value. */
+const isPlainValue = (value: string) =>
+  /^[^();:\\{}!@<>/]+$/.test(value.replace(PLAIN_FUNCTIONS, "x"))
+
+const isPlainStyle = (text: string) =>
+  text.split(";").every((declaration) => {
+    if (!declaration.trim()) return true
+    const colon = declaration.indexOf(":")
+    return (
+      /^\s*[a-z-]+\s*$/i.test(declaration.slice(0, Math.max(0, colon))) &&
+      isPlainValue(declaration.slice(colon + 1))
+    )
+  })
+
+/**
+ * Leaves only styles that read the same to everyone. The document editor reads
+ * style attributes as text, drops the quotes in a value and writes it into a
+ * new attribute, so a quoted text could become a style of its own.
+ *
+ * An attribute that is plain already stays as it was written. Reports whether
+ * all styles could be kept.
+ */
+export function keepPlainStyles(root: ParentNode): boolean {
+  let all = true
+  for (const element of root.querySelectorAll<HTMLElement>("[style]")) {
+    if (isPlainStyle(element.getAttribute("style") ?? "")) continue
+    const { style } = element
+    for (const property of Array.from(style ?? []))
+      if (
+        property.startsWith("--") ||
+        !isPlainValue(style.getPropertyValue(property))
+      ) {
+        style.removeProperty(property)
+        all = false
+      }
+    const text = style?.cssText ?? ""
+    if (text && isPlainStyle(text)) {
+      element.setAttribute("style", text)
+      continue
+    }
+    if (text) all = false
+    element.removeAttribute("style")
+  }
+  return all
+}

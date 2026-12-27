@@ -1169,6 +1169,27 @@ it.each([true, false])(
     )
   }
 )
+it("turns no quoted style value into a style of its own", () => {
+  const style = (address: string) =>
+    `/*x*/color: var(--x, '); background-image: ${address}; --y: (')`
+  for (const address of ["u\\72l(https://a.test/x)", "url(https://a.test/x)"]) {
+    const html = `<p>Hi<span style="${style(address)}">&#8203;</span>there</p>`
+    expect(() => mount(html)).toThrow(DocumentEditorCompatibilityError)
+    const editor = mount("Start")
+    editor.view.pasteHTML(
+      `<span style="${style(address)}">Pasted</span>`,
+      new Event("paste") as ClipboardEvent
+    )
+    expect(editor.view.dom.textContent).toContain("Pasted")
+    expect(editor.view.dom.innerHTML).not.toContain("a.test")
+    editor.view.pasteText(html, new Event("paste") as ClipboardEvent)
+    expect(editor.view.dom.querySelector("[style*='a.test']")).toBeNull()
+  }
+  const colored = mount(
+    '<p><span style="color: #FF0000">red</span> <span style="color: var(--primary)">own</span></p>'
+  )
+  expect(colored.view.dom.querySelectorAll("span[style]")).toHaveLength(2)
+})
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
     { length: 1000 },

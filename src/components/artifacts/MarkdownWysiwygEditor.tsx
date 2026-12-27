@@ -2074,11 +2074,11 @@ export const MarkdownWysiwygEditor: Component<{
 
   // Moving the editor's own text stays with the browser. Anything else that is
   // dropped goes in like a formatted paste.
-  let draggingOwnText = false
+  let dragged: Node | null = null
   const handleDrop = (event: DragEvent) => {
     const html = event.dataTransfer?.getData("text/html") ?? ""
-    const own = draggingOwnText
-    draggingOwnText = false
+    const own = !!dragged && !!editorRef?.contains(dragged)
+    dragged = null
     if (own || !html) return
     event.preventDefault()
     if (!editorRef || !props.canEdit) return
@@ -2117,11 +2117,11 @@ export const MarkdownWysiwygEditor: Component<{
           aria-multiline="true"
           spellcheck="true"
           onPaste={handleMarkdownPaste}
-          onDragStart={() => {
-            draggingOwnText = true
+          onDragStart={(event) => {
+            dragged = event.target instanceof Node ? event.target : null
           }}
           onDragEnd={() => {
-            draggingOwnText = false
+            dragged = null
           }}
           onDrop={handleDrop}
           onInput={() => {

@@ -19,6 +19,7 @@ import { lexer, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { keepPlainStyles } from "@/lib/inertHtml"
 import {
   externalImageLabel,
   isFirstPartyAutoLoadImageSrc,
@@ -575,6 +576,8 @@ function documentEditorHTMLFromInput(
     }
   }
   if (root.querySelector("mark")) throw new DocumentEditorCompatibilityError()
+  // The editor reads style attributes as text: only plain ones may reach it.
+  if (!keepPlainStyles(root)) throw new DocumentEditorCompatibilityError()
   return root.innerHTML
 }
 
@@ -1199,8 +1202,13 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
         "aria-multiline": "true",
         spellcheck: "true",
       },
-      transformPastedHTML: (pasted) =>
-        DOMPurify.sanitize(pasted, { USE_PROFILES: { html: true } }),
+      transformPastedHTML: (pasted) => {
+        const root = container(
+          DOMPurify.sanitize(pasted, { USE_PROFILES: { html: true } })
+        )
+        keepPlainStyles(root)
+        return root.innerHTML
+      },
       clipboardTextParser: (text, context, _plain, view) => {
         const plain = inertDocument.createElement("div")
         text.split(/(?:\r\n?|\n)+/).forEach((block) => {

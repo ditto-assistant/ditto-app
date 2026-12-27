@@ -82,6 +82,8 @@ try {
     "Hard  \nbreak ![Broken](https://img-h.example/h.png)",
     "- item ![Listed](https://img-i.example/i.png)",
     "&#60;img src=https://img-j.example/j.png&#62;",
+    `<p>Hi<span style="/*x*/color: var(--x, '); background-image: u\\72l(https://img-s.example/s.png); --y: (')">&#8203;</span>there</p>`,
+    `<p>Hi<span style="/*x*/background-color: var(--x, '); background-image: url(https://img-t.example/t.png); --y: (')"> </span>there</p>`,
     '<?>\n\\<div style="background-image:url(https://img-q.example/q.png)">hi\\</div>\n?>',
     '<?>\n\\<table background="https://img-r.example/r.png">\\<tr>\\<td>x\\</td>\\</tr>\\</table>\n?>',
   ]

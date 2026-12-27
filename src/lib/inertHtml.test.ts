@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { withoutOutsideLoads } from "./inertHtml"
+import { keepPlainStyles, withoutOutsideLoads } from "./inertHtml"
 
 describe("withoutOutsideLoads", () => {
   it("leaves nothing that loads by itself", () => {
@@ -43,5 +43,44 @@ describe("withoutOutsideLoads", () => {
     expect(
       withoutOutsideLoads(image, () => "https://files.example/x?sig=1")
     ).toBe(image)
+  })
+})
+
+describe("keepPlainStyles", () => {
+  const clean = (style: string) => {
+    const root = document.createElement("div")
+    const span = document.createElement("span")
+    span.setAttribute("style", style)
+    root.append(span)
+    const all = keepPlainStyles(root)
+    return [span.getAttribute("style"), all]
+  }
+
+  it("keeps plain styles as they were written", () => {
+    for (const style of [
+      "color: #FF0000",
+      "color:rgb(1, 2, 3);background-color: hsl(120deg 10% 20% / 0.5)",
+      `font-family: "Courier New", Arial, 'X'; font-size: 12.5px;`,
+      "color: var(--primary); text-align:center",
+    ])
+      expect(clean(style)).toEqual([style, true])
+  })
+
+  it("lets no quoted text or hidden declaration through", () => {
+    for (const style of [
+      `/*x*/color: var(--x, '); background-image: u\\72l(https://a.test/x); --y: (')`,
+      `/*x*/background-color: var(--x, "); background-image: url(//a.test/x); --y: (")`,
+      `color: '; background-image: url(//a.test/x)'`,
+      `font-family: "a; background: url(//a.test/x)"`,
+      `color: red; --a: '; background: url(//a.test/x)'`,
+      "background: url(//a.test/x)",
+    ]) {
+      const [text] = clean(style)
+      // What the editor makes of it: any part of it, without quotes.
+      expect(String(text ?? "").replace(/['"]/g, "")).not.toMatch(
+        /a\.test|url|\(\W*\)/
+      )
+    }
+    expect(clean("/* note */ color: red")).toEqual(["color: red;", true])
   })
 })
