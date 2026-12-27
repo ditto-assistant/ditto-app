@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse suggested apps while the catalog loads",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See suggested apps independently",
+          "description": "Suggested apps now remain available even when the full app catalog is still loading or unavailable, so you can browse recommendations without waiting for every catalog result."
+        }
+      ]
+    }
+  ]
+}
