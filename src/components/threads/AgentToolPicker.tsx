@@ -198,10 +198,20 @@ export function AgentToolPicker(props: {
   const available = createMemo(
     () => props.catalog?.tools.filter((tool) => tool.available) ?? []
   )
+  // Keep the source groups mounted when a toggle changes only the selection.
+  const missingNames = createMemo(
+    () => {
+      const known = new Set(props.catalog?.tools.map((tool) => tool.name))
+      return props.selected.filter((name) => !known.has(name))
+    },
+    {
+      equals: (a, b) =>
+        a.length === b.length && a.every((name, i) => name === b[i]),
+    }
+  )
   const listedTools = createMemo<AgentTool[]>(() => {
     const catalog = props.catalog?.tools ?? []
-    const known = new Set(catalog.map((tool) => tool.name))
-    const unavailableNames = props.selected.filter((name) => !known.has(name))
+    const unavailableNames = missingNames()
     const redactedCount = unavailableNames.filter((name) =>
       partnerToolNames.has(name)
     ).length
@@ -295,6 +305,7 @@ export function AgentToolPicker(props: {
   let allTools: HTMLButtonElement | undefined
   let limitedTools: HTMLButtonElement | undefined
   const onModeKeyDown = (event: KeyboardEvent) => {
+    if (event.isComposing || event.keyCode === 229) return
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     let next: AgentToolMode
     switch (event.key) {
