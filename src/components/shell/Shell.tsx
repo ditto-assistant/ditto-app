@@ -195,6 +195,7 @@ const sidebarOpenGestureIntent = (
 // Always mounted below, so this loads as soon as the shell has rendered. Its
 // field is then there to take focus inside the tap that opens search.
 const QuickSearch = lazy(() => import("@/components/QuickSearch"))
+const GraphSwitcher = lazy(() => import("@/components/GraphSwitcher"))
 const AgentActionModalHost = lazy(
   () => import("@/components/agents/AgentActionModalHost")
 )
@@ -353,6 +354,7 @@ export default function Shell(props: ShellProps) {
   // Search shares the persistent header on every viewport.
   const [quickSearchOpen, setQuickSearchOpen] = createSignal(false)
   const [quickSearchChatsOnly, setQuickSearchChatsOnly] = createSignal(false)
+  const [spacePaletteOpen, setSpacePaletteOpen] = createSignal(false)
   const openQuickSearch = (
     entry: "keyboard_shortcut" | "sidebar" | "header",
     chatsOnly = false,
@@ -1161,8 +1163,8 @@ export default function Shell(props: ShellProps) {
   // when it retired the legacy shell (#2178). #2210 made every shortcut
   // user-editable from Settings and enumerates every shortcut there — so
   // without these, the Keyboard Shortcuts tab would list them as rebindable
-  // while nothing on V2 listened for them. Switch model, Focus chat input, and
-  // Switch workspace live on in SendMessage and GraphSwitcher.
+  // while nothing on V2 listened for them. Switch model and Focus chat input
+  // live on in SendMessage.
   //
   // Registered here because Shell is what replaced TopBar: it is mounted for
   // the whole authenticated session, so these stay live on every surface.
@@ -1203,6 +1205,18 @@ export default function Shell(props: ShellProps) {
     () => {
       track("settings", { action: "view", entry: "keyboard_shortcut" })
       shellSurfaces.openSettings()
+    },
+    { ignoreInputs: false }
+  )
+  // An open Space palette, from here or from a settings page, closes itself on
+  // the same keys (GraphSwitcher).
+  createHotkey(
+    () => registerableKeyboardShortcut("switch-workspace"),
+    (event: KeyboardEvent) => {
+      if (event.repeat || document.querySelector("[data-space-palette]")) return
+      if (!chrome.shows("workspace")) return
+      setQuickSearchOpen(false)
+      setSpacePaletteOpen(true)
     },
     { ignoreInputs: false }
   )
@@ -1395,6 +1409,35 @@ export default function Shell(props: ShellProps) {
           </a>
         </Show>
 
+        <Show when={isDesktop() && sidebarShown()}>
+          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
+              and never moves. It folds the pane to an icon rail, which
+              carries Search, New chat, the launcher and the agents.
+              It comes before the sidebar so that Tab reaches it first, as
+              it looks on screen (DITTO-4084). */}
+          <div class="shell-sidebar-controls">
+            <button
+              type="button"
+              class="studio-icon-button shell-sidebar-toggle"
+              aria-label={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              title={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              aria-expanded={!desktopSidebarCollapsed() ? "true" : "false"}
+              aria-controls="desktop-context-pane"
+              onClick={toggleDesktopSidebar}
+            >
+              <BrandIcon name="sidebar" />
+            </button>
+          </div>
+        </Show>
+
         <Show when={isDesktop()}>
           <aside
             ref={observeDesktopSidebarBounds}
@@ -1434,33 +1477,6 @@ export default function Shell(props: ShellProps) {
               />
             </Show>
           </aside>
-        </Show>
-
-        <Show when={isDesktop() && sidebarShown()}>
-          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
-              and never moves. It folds the pane to an icon rail, which
-              carries Search, New chat, the launcher and the agents. */}
-          <div class="shell-sidebar-controls">
-            <button
-              type="button"
-              class="studio-icon-button shell-sidebar-toggle"
-              aria-label={
-                desktopSidebarCollapsed()
-                  ? t(msg("Expand sidebar"))
-                  : t(msg("Collapse sidebar"))
-              }
-              title={
-                desktopSidebarCollapsed()
-                  ? t(msg("Expand sidebar"))
-                  : t(msg("Collapse sidebar"))
-              }
-              aria-expanded={!desktopSidebarCollapsed() ? "true" : "false"}
-              aria-controls="desktop-context-pane"
-              onClick={toggleDesktopSidebar}
-            >
-              <BrandIcon name="sidebar" />
-            </button>
-          </div>
         </Show>
 
         <Show when={sidebarMounted()}>
@@ -1594,6 +1610,13 @@ export default function Shell(props: ShellProps) {
         </Show>
       </div>
       <FileSuggestionsReviewDialog />
+      <Show when={spacePaletteOpen()}>
+        <OptionalLazyBoundary name="GraphSwitcher">
+          <Loading fallback={null}>
+            <GraphSwitcher onPaletteClose={() => setSpacePaletteOpen(false)} />
+          </Loading>
+        </OptionalLazyBoundary>
+      </Show>
       <Show when={customizeAgentTarget()}>
         <CustomizeAgentModal />
       </Show>

@@ -1,3 +1,4 @@
+import { formatFileSize } from "@/components/files/fileSize"
 import {
   type Accessor,
   createEffect,
@@ -2278,7 +2279,7 @@ export default function FilePreview(props: {
     if (file.totalLines)
       fields.push({ label: "Lines", value: String(file.totalLines) })
     if (file.sizeBytes)
-      fields.push({ label: "Size", value: `${file.sizeBytes} bytes` })
+      fields.push({ label: "Size", value: formatFileSize(file.sizeBytes) })
     if (file.updatedAt)
       fields.push({ label: "Updated", value: formatTimestamp(file.updatedAt) })
     if (file.createdAt)

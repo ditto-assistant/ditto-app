@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Pick up where you left off",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep unsent file instructions when you navigate",
+          "description": "Instructions typed for Edit with Ditto stay available if you open Settings or switch Spaces before sending. Each file keeps its own draft, so switching files will not mix up your instructions."
+        }
+      ]
+    },
+    {
+      "title": "A clearer experience in shared Spaces",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Only show starter prompts where you can chat",
+          "description": "Suggested prompts no longer appear in Spaces where you cannot chat, because the chat composer is unavailable there."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep notification changes in sync",
+          "description": "Redacted push notifications now stay linked to their inbox entries, so the notification list updates when you mark one as read or dismiss it on another device."
+        }
+      ]
+    }
+  ]
+}

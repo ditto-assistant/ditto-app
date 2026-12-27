@@ -3,9 +3,10 @@ import {
   parsePhoneNumberFromString,
 } from "libphonenumber-js/min"
 import { ChevronDown } from "lucide-solid"
-import { Component, createSignal, For } from "solid-js"
+import { Component, createSignal, createUniqueId, For, Show } from "solid-js"
 
 import { Input } from "@/components/ui/input"
+import { msg, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 
 // International phone input: a country selector (flag + dial code) alongside a
@@ -299,7 +300,8 @@ export function isLikelyE164(value: string): boolean {
   // NANP numbers have exactly ten national digits. The generic length check
   // accepted a doubled country code (+11...) and incomplete numbers.
   if (value.startsWith("+1")) return /^\+1[2-9]\d{2}[2-9]\d{6}$/.test(value)
-  return true
+  // Elsewhere, the length has to be one that country uses (DITTO-3977).
+  return parsePhoneNumberFromString(value)?.isPossible() ?? false
 }
 
 /**
@@ -312,11 +314,23 @@ export const PhoneInput: Component<{
 }> = (props) => {
   const [country, setCountry] = createSignal<Country>(localeCountry())
   const [national, setNational] = createSignal("")
-
-  const emit = (c: Country, nat: string) => {
-    const digits = nat.replace(/\D/g, "")
-    props.onChange(digits ? `+${c.dial}${digits}` : "")
+  const t = useT()
+  const errorId = createUniqueId()
+  // Judge the number only once the person has left the field, then keep the
+  // message in step with what they type until it is right.
+  const [leftField, setLeftField] = createSignal(false)
+  const invalid = () => {
+    if (!leftField() || !national().trim()) return false
+    // An unrecognized international number stays in the field as typed.
+    if (/^(\+|00)/.test(national().trim())) return true
+    return !isLikelyE164(compose(country(), national()))
   }
+
+  const compose = (c: Country, nat: string) => {
+    const digits = nat.replace(/\D/g, "")
+    return digits ? `+${c.dial}${digits}` : ""
+  }
+  const emit = (c: Country, nat: string) => props.onChange(compose(c, nat))
 
   const onNationalInput = (value: string) => {
     // A full international number (typed, pasted, or autofilled) re-derives
@@ -354,62 +368,73 @@ export const PhoneInput: Component<{
   }
 
   return (
-    <div class="flex gap-2">
-      <div
-        class={cn(
-          "border-input dark:bg-input/30 relative flex h-9 shrink-0 items-center gap-1.5 rounded-md border bg-transparent px-2.5 shadow-xs transition-[color,box-shadow]",
-          "focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
-          props.disabled && "pointer-events-none opacity-50"
-        )}
-      >
-        <span aria-hidden="true" class="text-base leading-none">
-          {flagEmoji(country().iso)}
-        </span>
-        <span class="text-sm tabular-nums">+{country().dial}</span>
-        <ChevronDown
-          class="text-muted-foreground h-3.5 w-3.5"
-          aria-hidden="true"
-        />
-        {/* Real <select> stretched invisibly over the trigger: native picker
-            UX on mobile, full keyboard/screen-reader support for free. */}
-        <select
-          class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-          aria-label="Country"
-          disabled={props.disabled}
-          onChange={(e) => {
-            const next = findCountry(e.currentTarget.value)
-            if (!next) return
-            setCountry(next)
-            // Rejected international input stays rejected when the selector
-            // changes; emit() would otherwise turn it into a national number.
-            const currentNational = national().trim()
-            if (
-              currentNational.startsWith("+") ||
-              currentNational.startsWith("00")
-            ) {
-              props.onChange("")
-              return
-            }
-            emit(next, national())
-          }}
+    <div class="flex flex-col gap-1">
+      <div class="flex gap-2">
+        <div
+          class={cn(
+            "border-input dark:bg-input/30 relative flex h-9 shrink-0 items-center gap-1.5 rounded-md border bg-transparent px-2.5 shadow-xs transition-[color,box-shadow]",
+            "focus-within:border-ring focus-within:ring-ring/50 focus-within:ring-[3px]",
+            props.disabled && "pointer-events-none opacity-50"
+          )}
         >
-          <For each={COUNTRIES}>
-            {(c) => (
-              <option value={c.iso} selected={c.iso === country().iso}>
-                {c.name} (+{c.dial})
-              </option>
-            )}
-          </For>
-        </select>
+          <span aria-hidden="true" class="text-base leading-none">
+            {flagEmoji(country().iso)}
+          </span>
+          <span class="text-sm tabular-nums">+{country().dial}</span>
+          <ChevronDown
+            class="text-muted-foreground h-3.5 w-3.5"
+            aria-hidden="true"
+          />
+          {/* Real <select> stretched invisibly over the trigger: native picker
+            UX on mobile, full keyboard/screen-reader support for free. */}
+          <select
+            class="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            aria-label="Country"
+            disabled={props.disabled}
+            onChange={(e) => {
+              const next = findCountry(e.currentTarget.value)
+              if (!next) return
+              setCountry(next)
+              // Rejected international input stays rejected when the selector
+              // changes; emit() would otherwise turn it into a national number.
+              const currentNational = national().trim()
+              if (
+                currentNational.startsWith("+") ||
+                currentNational.startsWith("00")
+              ) {
+                props.onChange("")
+                return
+              }
+              emit(next, national())
+            }}
+          >
+            <For each={COUNTRIES}>
+              {(c) => (
+                <option value={c.iso} selected={c.iso === country().iso}>
+                  {c.name} (+{c.dial})
+                </option>
+              )}
+            </For>
+          </select>
+        </div>
+        <Input
+          type="tel"
+          value={national()}
+          onInput={(e) => onNationalInput(e.currentTarget.value)}
+          placeholder="555 123 4567"
+          autocomplete="tel-national"
+          disabled={props.disabled}
+          onBlur={() => setLeftField(true)}
+          aria-label={t(msg("Phone number"))}
+          aria-invalid={invalid() ? "true" : undefined}
+          aria-describedby={invalid() ? errorId : undefined}
+        />
       </div>
-      <Input
-        type="tel"
-        value={national()}
-        onInput={(e) => onNationalInput(e.currentTarget.value)}
-        placeholder="555 123 4567"
-        autocomplete="tel-national"
-        disabled={props.disabled}
-      />
+      <Show when={invalid()}>
+        <p id={errorId} role="alert" class="text-xs text-destructive">
+          <T>Enter a complete phone number.</T>
+        </p>
+      </Show>
     </div>
   )
 }

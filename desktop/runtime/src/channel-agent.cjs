@@ -1,10 +1,10 @@
 const http = require("node:http")
 const crypto = require("node:crypto")
+const { serviceCapability } = require("./account-mux.cjs")
 const {
-  normalizeAccounts,
-  resolveTargetAccount,
-  serviceCapability,
-} = require("./account-mux.cjs")
+  agentAccounts,
+  resolveAgentAccount,
+} = require("./google-messages-web-channel.cjs")
 
 function normalizeSizeBytes(record) {
   const raw = record.size !== undefined ? record.size : record.sizeBytes
@@ -133,7 +133,7 @@ async function startChannelAgent({
       switch (input.action) {
         case "list_accounts": {
           const status = await channelRuntime.call("status", service)
-          const accounts = normalizeAccounts(service, status).map((acct) => ({
+          const accounts = agentAccounts(service, status).map((acct) => ({
             service: acct.service,
             accountId: acct.accountId,
             displayName: acct.displayName,
@@ -149,7 +149,7 @@ async function startChannelAgent({
         }
         case "list_conversations": {
           const status = await channelRuntime.call("status", service)
-          const target = resolveTargetAccount(service, input.accountId, status)
+          const target = resolveAgentAccount(channelRuntime, service, input.accountId, status)
           const all = await channelRuntime.call("conversations", service, target.accountId)
           const query =
             typeof input.query === "string" ? input.query.trim().toLowerCase() : ""
@@ -190,7 +190,7 @@ async function startChannelAgent({
             throw new Error("channelId is required.")
           }
           const status = await channelRuntime.call("status", service)
-          const target = resolveTargetAccount(service, input.accountId, status)
+          const target = resolveAgentAccount(channelRuntime, service, input.accountId, status)
           const limit =
             Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100
               ? input.limit
@@ -240,7 +240,7 @@ async function startChannelAgent({
           const query = typeof input.query === "string" ? input.query.trim() : ""
           if (!query) throw new Error("query is required.")
           const status = await channelRuntime.call("status", service)
-          const target = resolveTargetAccount(service, input.accountId, status)
+          const target = resolveAgentAccount(channelRuntime, service, input.accountId, status)
           const limit =
             Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 100
               ? input.limit
@@ -283,7 +283,7 @@ async function startChannelAgent({
             throw new Error(`Local file listing is not supported for ${service}.`)
           }
           const status = await channelRuntime.call("status", service)
-          const target = resolveTargetAccount(service, input.accountId, status)
+          const target = resolveAgentAccount(channelRuntime, service, input.accountId, status)
           const limit =
             Number.isSafeInteger(input.limit) && input.limit >= 1 && input.limit <= 200
               ? input.limit
@@ -331,7 +331,7 @@ async function startChannelAgent({
           const guildId = typeof input.guildId === "string" ? input.guildId.trim() : ""
           const status = await channelRuntime.call("status", service)
           // Resolve and enforce explicit accountId BEFORE asking for approval.
-          const target = resolveTargetAccount(service, input.accountId, status)
+          const target = resolveAgentAccount(channelRuntime, service, input.accountId, status)
           await requireApproval({
             action: isReply ? `${service}.reply` : `${service}.send`,
             service,

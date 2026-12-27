@@ -18,6 +18,7 @@ import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
 import {
   DISCORD_NATIVE_HTTPS_CALLBACK_URL,
   DISCORD_OAUTH_CALLBACK_MESSAGE_TYPE,
@@ -57,6 +58,25 @@ export function useDiscordOAuth() {
 
   const invalidateDiscordQueries = (uid: string) => {
     queryClient.invalidateQueries({ queryKey: ["discord-status", uid] })
+  }
+
+  const notifyConnectFailed = (error: unknown) =>
+    notifyError(error, t, {
+      operation: t(msg("Couldn't connect {{provider}}"), {
+        provider: "Discord",
+      }),
+      where: "Apps › Discord",
+      id: "discord-connect",
+    })
+
+  // Discord sends a code here instead of an authorization. Pressing Cancel on
+  // its page is the common one, and is not a failure.
+  const notifyDeclined = (code: string) => {
+    if (code === "access_denied") {
+      toast.info(t(msg("Authorization was cancelled.")))
+      return
+    }
+    notifyConnectFailed(new Error(`Discord OAuth returned ${code}`))
   }
 
   const removeNativeListener = async (
@@ -112,11 +132,7 @@ export function useDiscordOAuth() {
       await closeNativeBrowser()
 
       if (callback.error) {
-        toast.error(
-          t(msg("Discord sign-in failed: {{error}}"), {
-            error: callback.error,
-          })
-        )
+        notifyDeclined(callback.error)
         await finish()
         return
       }
@@ -140,11 +156,7 @@ export function useDiscordOAuth() {
         invalidateDiscordQueries(uid)
         toast.success(t(msg("Discord connected!")))
       } catch (err) {
-        toast.error(
-          err instanceof Error
-            ? err.message
-            : t(msg("Failed to connect Discord"))
-        )
+        notifyConnectFailed(err)
       }
 
       await finish()
@@ -220,7 +232,7 @@ export function useDiscordOAuth() {
 
       const { code, error, state: callbackState } = event.data
       if (error) {
-        toast.error(t(msg("Discord sign-in failed: {{error}}"), { error }))
+        notifyDeclined(error)
         setIsConnecting(false)
         return
       }
@@ -235,11 +247,9 @@ export function useDiscordOAuth() {
         try {
           await exchangeDiscordCode(uid, code, state, redirectUri)
           invalidateDiscordQueries(uid)
-          toast.success("Discord connected!")
+          toast.success(t(msg("Discord connected!")))
         } catch (err) {
-          toast.error(
-            err instanceof Error ? err.message : "Failed to connect Discord"
-          )
+          notifyConnectFailed(err)
         }
       } else {
         // Neither a code nor an error came back (malformed callback). Say so
@@ -333,9 +343,7 @@ export function useDiscordOAuth() {
       return
     }
     if (callback.error) {
-      toast.error(
-        t(msg("Discord sign-in failed: {{error}}"), { error: callback.error })
-      )
+      notifyDeclined(callback.error)
       setIsConnecting(false)
       return
     }
@@ -355,9 +363,7 @@ export function useDiscordOAuth() {
       invalidateDiscordQueries(uid)
       toast.success(t(msg("Discord connected!")))
     } catch (err) {
-      toast.error(
-        err instanceof Error ? err.message : t(msg("Failed to connect Discord"))
-      )
+      notifyConnectFailed(err)
     }
     setIsConnecting(false)
   }
@@ -384,11 +390,7 @@ export function useDiscordOAuth() {
       if (cleanupFlow) {
         await cleanupFlow()
       }
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to start Discord sign-in"))
-      )
+      notifyConnectFailed(err)
       setIsConnecting(false)
     }
   }
@@ -403,11 +405,11 @@ export function useDiscordOAuth() {
       invalidateDiscordQueries(uid)
       toast.success(t(msg("Discord server removed")))
     } catch (err) {
-      toast.error(
-        err instanceof Error
-          ? err.message
-          : t(msg("Failed to remove Discord server"))
-      )
+      notifyError(err, t, {
+        operation: t(msg("Couldn't remove {{name}}"), { name: "Discord" }),
+        where: "Apps › Discord",
+        id: `discord-disconnect:${installId}`,
+      })
     }
   }
 

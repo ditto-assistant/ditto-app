@@ -44,8 +44,17 @@ vi.mock("electron", () => ({
     })
     setTitle = vi.fn()
     focus = vi.fn()
-    show = vi.fn()
-    hide = vi.fn()
+    visible = false
+    show = vi.fn(() => {
+      this.visible = true
+    })
+    showInactive = vi.fn(() => {
+      this.visible = true
+    })
+    hide = vi.fn(() => {
+      this.visible = false
+    })
+    isVisible = () => this.visible
     isMinimized = () => false
     isDestroyed = () => this.destroyed
     destroyed = false
@@ -62,16 +71,19 @@ vi.mock("electron", () => ({
 
 let dir: string
 let owner: string | null
+let computerUse: boolean
 function host() {
   return new GoogleMessagesWeb(
     () => owner,
     () => dir,
-    vi.fn()
+    vi.fn(),
+    () => computerUse
   )
 }
 beforeEach(() => {
   vi.clearAllMocks()
   owner = "first"
+  computerUse = true
   dir = mkdtempSync(join(tmpdir(), "gm-test-"))
   fake.url = "https://messages.google.com/web/conversations"
   fake.windows.length = 0
@@ -355,3 +367,45 @@ it.each(["sign-in page", "other account"])(
     expect(fake.clear).toHaveBeenCalled()
   }
 )
+
+it("shows agents an unreadable page once, without taking focus or the pairing", async () => {
+  vi.useFakeTimers()
+  const { connector, id } = await pairedHost()
+  const win = fake.windows[0]
+  win.focus.mockClear()
+  // Nothing to show while the page is readable, or for another pairing.
+  expect(connector.showUnreadable(id)).toBe(false)
+  expect(() => connector.showUnreadable("gm-web-other")).toThrow()
+
+  const breakPage = async () => {
+    fake.probe.mockResolvedValue(unreadable)
+    await connector.status()
+    vi.advanceTimersByTime(46_000)
+    expect(await connector.status()).toMatchObject({ pairedAccountId: id })
+  }
+  await breakPage()
+  computerUse = false
+  expect(connector.showUnreadable(id)).toBe(false)
+  expect(win.showInactive).not.toHaveBeenCalled()
+
+  computerUse = true
+  expect(connector.showUnreadable(id)).toBe(true)
+  expect(connector.showUnreadable(id)).toBe(true)
+  expect(win.showInactive).toHaveBeenCalledTimes(1)
+  expect(win.focus).not.toHaveBeenCalled()
+
+  // Once the popup is gone the window hides itself and reading resumes.
+  fake.probe.mockResolvedValue({ connected: true })
+  expect((await connector.status()).connected).toBe(true)
+  expect(win.visible).toBe(false)
+
+  // A person who closes it keeps it closed until the page has recovered.
+  await breakPage()
+  expect(connector.showUnreadable(id)).toBe(true)
+  win.destroy()
+  await connector.status()
+  expect(connector.showUnreadable(id)).toBe(false)
+  expect(fake.windows[1].showInactive).not.toHaveBeenCalled()
+  expect(connector.activeAccountId()).toBe(id)
+  expect(fake.clear).not.toHaveBeenCalled()
+})

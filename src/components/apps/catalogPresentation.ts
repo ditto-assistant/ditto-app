@@ -106,13 +106,18 @@ const literalCatalogSearchRank = (
 }
 
 /**
- * True when the user typed a non-empty query that collapses to no searchable
- * alphanumeric tokens (e.g. "@#$%", "---", "..."). Unlike an empty query, this
- * must render the empty state instead of the unfiltered catalog (DITTO-4021).
+ * True when no app can match a non-empty query, so it shows the empty state
+ * without asking the server. Either it has no letters or digits (e.g. "@#$%",
+ * "---"), where the server would return the unfiltered catalog (DITTO-4021), or
+ * it has angle brackets, which no app name has. Text like "<script>" is refused
+ * before it reaches the server, which looked like a catalog outage (DITTO-4469).
  */
-export const isPunctuationOnlyCatalogQuery = (query: string): boolean => {
+export const isUnmatchableCatalogQuery = (query: string): boolean => {
   const trimmed = query.trim()
-  return trimmed.length > 0 && normalizeCatalogText(trimmed).length === 0
+  return (
+    trimmed.length > 0 &&
+    (/[<>]/.test(trimmed) || normalizeCatalogText(trimmed).length === 0)
+  )
 }
 
 /**

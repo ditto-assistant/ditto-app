@@ -6,7 +6,12 @@ const os = require("node:os")
 const path = require("node:path")
 const { ChannelRelay } = require("../src/channel-relay.cjs")
 const { ChannelRuntime } = require("../channel-host.cjs")
-const { GoogleMessagesWebChannel } = require("../src/google-messages-web-channel.cjs")
+const {
+  GoogleMessagesWebChannel,
+  WINDOW_CLOSED,
+  WINDOW_OPEN,
+} = require("../src/google-messages-web-channel.cjs")
+const { startChannelAgent } = require("../src/channel-agent.cjs")
 
 function fixture(t, restored = false) {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-web-channel-"))
@@ -239,4 +244,46 @@ test("transient status rejection keeps the pairing poll active", async t => {
   await Promise.resolve()
   assert.ok(events.some(event => event.event === "login.completed"))
   assert.ok(!events.some(event => event.event === "login.failed"))
+})
+
+test("a paired page that can't be read hands agents its window and never reads or sends", async t => {
+  const { runtime, webConnector, sends } = fixture(t, true)
+  let ready = true
+  const shown = []
+  webConnector.status = () => ({ connected: false, configured: true, loginPending: false,
+    unreadable: true, pairedAccountId: "gm-web-1" })
+  webConnector.showUnreadable = id => { shown.push(id); return ready }
+  webConnector.conversations = webConnector.messages = () => assert.fail("read an unreadable page")
+  const relay = new ChannelRelay({ channelRuntime: runtime, canUseService: () => true })
+  const rpc = (action, params = {}) =>
+    relay.dispatch("googlemessages", action, params, randomUUID(), Date.now()/1000 + 30)
+  const message = { channelId: "conv-1", accountId: "gm-web-1", content: "test", actionId: randomUUID() }
+
+  // The account stays listed, so agents keep the tools that explain the problem.
+  assert.deepEqual((await relay.readSanitizedAccounts()).map(a => [a.accountId, a.connected]), [["gm-web-1", true]])
+  assert.equal((await rpc("list_accounts")).accounts[0].accountId, "gm-web-1")
+  assert.deepEqual(shown, [])
+
+  await assert.rejects(rpc("list_conversations"), { message: WINDOW_OPEN })
+  await assert.rejects(rpc("read_messages", message), { message: WINDOW_OPEN })
+  await assert.rejects(rpc("send_message", message), { message: WINDOW_OPEN })
+  assert.equal(shown.length, 3)
+  // Cloud sync runs unattended and another account's request is not ours.
+  await assert.rejects(rpc("read_messages", { ...message, forCloudSync: true }), { message: WINDOW_CLOSED })
+  await assert.rejects(rpc("read_messages", { ...message, accountId: "gm-web-2" }))
+  assert.equal(shown.length, 3)
+  ready = false
+  await assert.rejects(rpc("list_conversations"), { message: WINDOW_CLOSED })
+  assert.deepEqual(sends, [])
+  // The relay truncates errors, and the backend matches them exactly.
+  assert.ok(WINDOW_OPEN.length <= 800 && WINDOW_CLOSED.length <= 800)
+
+  const agent = await startChannelAgent({ channelRuntime: runtime, services: ["googlemessages"] })
+  t.after(() => agent.close())
+  const response = await fetch(`http://127.0.0.1:${agent.port}/channel`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${agent.token}` },
+    body: JSON.stringify({ service: "googlemessages", action: "list_conversations" }),
+  })
+  assert.deepEqual([response.status, await response.json()], [400, { error: WINDOW_CLOSED }])
 })

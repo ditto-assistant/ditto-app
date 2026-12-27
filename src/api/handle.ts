@@ -21,8 +21,8 @@ export type HandleResponse = {
 }
 
 // The backend's handle rule (usernameRegex in backend pkg/api/v4/username.go):
-// 3-20 ASCII letters, digits or underscores. Every handle input reads these, so
-// the field's maxlength, the inline message and the check agree with the server.
+// 3-20 ASCII letters, digits or underscores. Validate after normalization so
+// a native maxlength never clips the pasted handle before whitespace and @ are removed.
 export const HANDLE_MIN_LENGTH = 3
 export const HANDLE_MAX_LENGTH = 20
 const HANDLE_CHARACTERS = /^[a-zA-Z0-9_]*$/

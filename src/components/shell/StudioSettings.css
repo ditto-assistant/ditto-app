@@ -2011,12 +2011,20 @@ html
 }
 .instructions-save-bar {
   position: sticky;
-  bottom: 0;
+  /* Sticky offsets start inside the scroll area's padding. Cancel it so the bar
+     rests on the screen edge, not over the fields above that empty space. */
+  bottom: calc(-1 * var(--settings-scroll-end-space, 0px));
   z-index: 2;
   min-height: 64px;
-  padding-block: 10px;
+  padding-block: 10px max(10px, env(safe-area-inset-bottom));
   border-top: 1px solid var(--app-line);
   background: var(--app-surface);
+}
+.settings-surface-scroll:has(.instructions-save-bar) {
+  /* Keep a field reached by keyboard clear of the bar. */
+  scroll-padding-bottom: calc(
+    80px + var(--native-bottom-reachability-space, 0px)
+  );
 }
 .notification-category + .notification-category {
   margin-top: 24px;

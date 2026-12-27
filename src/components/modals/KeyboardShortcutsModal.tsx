@@ -5,8 +5,10 @@ import { msg, T, useT } from "@/i18n"
 import { ModalId } from "@/hooks/useModal"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { getPlatformInfo } from "@/lib/platform"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import {
-  KEYBOARD_SHORTCUT_DEFINITIONS,
+  availableKeyboardShortcuts,
   keyboardShortcut,
   shortcutDisplayParts,
 } from "@/lib/keyboardShortcuts"
@@ -25,6 +27,9 @@ const KeyboardShortcutsModal: Component = () => {
   const t = useT()
   const { enterKeyBehavior } = useEnterKeyBehavior()
   const { isMac } = getPlatformInfo()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
+  const appShortcuts = () =>
+    availableKeyboardShortcuts({ threadsFolded: threadsFolded() })
 
   const messagingShortcuts = (): Shortcut[] => {
     const sendsBehavior = enterKeyBehavior() === "newline"
@@ -41,24 +46,24 @@ const KeyboardShortcutsModal: Component = () => {
         binding: "Shift+ArrowUp",
         description: t(msg("Open compose (expand editor)")),
       },
-      ...KEYBOARD_SHORTCUT_DEFINITIONS.filter(
-        (shortcut) => shortcut.group === "Chat"
-      ).map((shortcut) => ({
-        binding: keyboardShortcut(shortcut.id),
-        description: shortcut.label,
-      })),
+      ...appShortcuts()
+        .filter((shortcut) => shortcut.group === "Chat")
+        .map((shortcut) => ({
+          binding: keyboardShortcut(shortcut.id),
+          description: shortcut.label,
+        })),
     ]
   }
 
   const sections = (): ShortcutSection[] => [
     {
       title: t(msg("Navigation")),
-      shortcuts: KEYBOARD_SHORTCUT_DEFINITIONS.filter(
-        (shortcut) => shortcut.group === "Navigation"
-      ).map((shortcut) => ({
-        binding: keyboardShortcut(shortcut.id),
-        description: shortcut.label,
-      })),
+      shortcuts: appShortcuts()
+        .filter((shortcut) => shortcut.group === "Navigation")
+        .map((shortcut) => ({
+          binding: keyboardShortcut(shortcut.id),
+          description: shortcut.label,
+        })),
     },
     {
       title: t(msg("Messaging")),
@@ -124,8 +129,8 @@ const KeyboardShortcutsModal: Component = () => {
         </For>
         <p class="text-xs text-muted-foreground pt-1 border-t border-border">
           <T>
-            Customize app shortcuts in Settings → Keyboard. Enter key behavior
-            lives in Settings → Interface.
+            Customize app shortcuts in Settings → General → Keyboard. Enter key
+            behavior is in Settings → General → Appearance.
           </T>
         </p>
       </div>

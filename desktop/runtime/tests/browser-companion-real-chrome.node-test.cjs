@@ -222,6 +222,8 @@ test(
       userDataDir,
       execPath: process.execPath,
       isElectron: false,
+      // The published ID outranks a custom one, so status() would look for the wrong origin.
+      publishedExtensionId: "",
       onControlAction: async (action, params) => {
         const res = await fetch(
           `${backendBase}/api/v5/computers/host%3Aaaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/control/${action}`,

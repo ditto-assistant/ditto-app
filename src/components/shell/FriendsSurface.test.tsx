@@ -427,6 +427,21 @@ describe("FriendsSurface", () => {
     expect(mocks.openFriendSearch).toHaveBeenCalled()
   })
 
+  it("hides stale Connect actions as soon as the search changes", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [{ uid: "sam", username: "sampatel" }]
+    render(() => <FriendsSurface />)
+    const input = screen.getByRole("searchbox")
+    const connect = () => screen.queryByRole("button", { name: /Connect with/ })
+    expect(connect()).toBeVisible()
+    await fireEvent.input(input, { target: { value: "jo" } })
+    expect(connect()).toBeNull()
+    expect(screen.getByText("Searching profiles…")).toBeVisible()
+    await fireEvent.input(input, { target: { value: " j " } })
+    expect(screen.getByText(/Enter at least two characters/)).toBeVisible()
+  })
+
   it("identifies each profile in the Add friend dialog", async () => {
     mocks.friendSearchOpen = true
     mocks.friendsSearchQuery = "sam"

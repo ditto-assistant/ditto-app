@@ -6,6 +6,7 @@ import type {
 } from "@/api/library"
 import type { IconName } from "@/components/shell/Brand"
 import { artifactIcon } from "@/components/files/fileIcons"
+import { formatFileSize } from "@/components/files/fileSize"
 import { msg, type TranslateFn } from "@/i18n"
 import { fileIdentity } from "@/lib/filePreferences"
 
@@ -149,6 +150,16 @@ export function driveLibraryEntry(item: LibraryItem): LibraryEntry {
 
 export type LibrarySort = "date" | "name" | "size"
 
+/** Zero when unknown: Google Drive files come without a size. */
+export const entrySizeBytes = (entry: LibraryEntry): number =>
+  entry.source === "ditto" ? (entry.artifact.sizeBytes ?? 0) : 0
+
+/** What a row shows beside the name while the Library is sorted by size. */
+export function formatLibrarySize(entry: LibraryEntry): string {
+  const size = entrySizeBytes(entry)
+  return size > 0 ? formatFileSize(size) : "—"
+}
+
 /** Newest activity first; name/size sorts keep Ditto's existing semantics. */
 export function sortLibraryEntries(
   entries: readonly LibraryEntry[],
@@ -161,9 +172,7 @@ export function sortLibraryEntries(
         sensitivity: "base",
       })
     if (sort === "size") {
-      const size = (entry: LibraryEntry) =>
-        entry.source === "ditto" ? entry.artifact.sizeBytes : 0
-      const bySize = size(right) - size(left)
+      const bySize = entrySizeBytes(right) - entrySizeBytes(left)
       if (bySize) return bySize
     }
     return (

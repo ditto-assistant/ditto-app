@@ -67,6 +67,7 @@ import {
   liveDockObstacles,
   registerComposerLiveEntry,
 } from "@/lib/liveDockObstacles"
+import { returnFocusAfterLiveEnd } from "@/lib/liveEndFocus"
 import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import PixelFigure from "@/components/pixel3d/PixelFigure"
 import type { PixelSeat } from "@/components/pixel3d/studio"
@@ -751,7 +752,10 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
         <button
           type="button"
           class="live-dock-control live-dock-end"
-          onClick={props.onEnd}
+          onClick={(event) => {
+            returnFocusAfterLiveEnd(event)
+            props.onEnd()
+          }}
           aria-label={t(msg("End live mode"))}
         >
           <PhoneOff class="h-5 w-5" aria-hidden="true" />
@@ -1214,11 +1218,12 @@ export function LiveModeDock(): JSX.Element {
   // Start or end live mode from anywhere, including while typing.
   createHotkey(
     () => registerableKeyboardShortcut("toggle-live-mode"),
-    () => {
+    (event) => {
       // A dock preview stands in for the session; like the orb's controls,
       // the hotkey must not start or end the real one underneath it.
       if (!auth.user() || preview()) return
       if (live.isActive()) {
+        returnFocusAfterLiveEnd(event)
         live.stopLiveMode()
         return
       }

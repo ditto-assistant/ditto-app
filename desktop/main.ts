@@ -309,7 +309,10 @@ let messagesOwner: string | null = null
 const messagesWeb = new GoogleMessagesWeb(
   () => (messagesOwner === activeDesktopUid ? messagesOwner : null),
   getLocalChannelsDir,
-  (contents) => googleMessagesSignInWebContents.add(contents)
+  (contents) => googleMessagesSignInWebContents.add(contents),
+  () =>
+    (sharedComputerService as { enabled?: boolean } | undefined)?.enabled ===
+      true && !getSharedComputerLocalPolicy().status().localStopped
 )
 
 function endMessagesSession() {

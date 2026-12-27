@@ -40,7 +40,6 @@
   "src/hooks/useArtifactFileDownload.ts": 1,
   "src/hooks/useAutomations.ts": 1,
   "src/hooks/useCodeThreadState.ts": 2,
-  "src/hooks/useDiscord.tsx": 5,
   "src/hooks/useFeedbackReports.ts": 6,
   "src/hooks/useFriends.ts": 3,
   "src/hooks/useGitHub.tsx": 6,

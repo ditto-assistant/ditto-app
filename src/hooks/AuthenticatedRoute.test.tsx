@@ -1,6 +1,8 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import AuthenticatedRoute from "./AuthenticatedRoute"
+import AuthenticatedRoute, {
+  resetSignedInSincePageLoad,
+} from "./AuthenticatedRoute"
 
 const mocks = vi.hoisted(() => ({
   isLoading: false,
@@ -9,7 +11,7 @@ const mocks = vi.hoisted(() => ({
     search: "",
   },
   navigate: vi.fn(),
-  user: null,
+  user: null as { uid: string; emailVerified: boolean } | null,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -33,7 +35,60 @@ describe("AuthenticatedRoute", () => {
     }
     mocks.navigate.mockReset()
     mocks.user = null
+    resetSignedInSincePageLoad()
   })
+
+  /** Someone was signed in on this page, then signed out. */
+  function signInThenOut() {
+    mocks.user = { uid: "u1", emailVerified: true }
+    const view = render(() => (
+      <AuthenticatedRoute preserveRedirect={false}>
+        <div>App</div>
+      </AuthenticatedRoute>
+    ))
+    view.unmount()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    mocks.user = null
+  }
+
+  it.each([
+    ["/settings/usage", ""],
+    ["/chat/01a1c200-c449", ""],
+    ["/chat/thread-1", "?graph=acme%2Feng&artifact=a1"],
+    ["/chat", "?thread=t1"],
+  ])(
+    "returns to %s%s when it was opened signed out",
+    async (pathname, search) => {
+      mocks.location = { pathname, search }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>App</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          `/login?authReason=signed-out&redirect=${encodeURIComponent(pathname + search)}`
+        )
+      )
+    }
+  )
+
+  it.each(["/", "/chat", "//example.com"])(
+    "adds no destination for %s",
+    async (pathname) => {
+      mocks.location = { pathname, search: "" }
+      render(() => (
+        <AuthenticatedRoute preserveRedirect={false}>
+          <div>App</div>
+        </AuthenticatedRoute>
+      ))
+      await waitFor(() =>
+        expect(mocks.navigate).toHaveBeenCalledWith(
+          "/login?authReason=signed-out"
+        )
+      )
+    }
+  )
 
   afterEach(() => {
     cleanup()
@@ -59,6 +114,7 @@ describe("AuthenticatedRoute", () => {
   })
 
   it("can skip stale app-surface redirects after logout", async () => {
+    signInThenOut()
     render(() => (
       <AuthenticatedRoute preserveRedirect={false}>
         <div>Protected</div>
@@ -151,6 +207,7 @@ describe("AuthenticatedRoute", () => {
   // FB-114: a Space link keeps its Space, and only its Space, through
   // sign-in; the stale path (a thread id) is still dropped.
   it("keeps a Space link's Space through sign-in after logout", async () => {
+    signInThenOut()
     mocks.location = {
       pathname: "/chat/thread-1",
       search: "?graph=acme%2Feng&artifact=a1",

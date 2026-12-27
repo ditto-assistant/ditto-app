@@ -3041,6 +3041,33 @@ describe("AppCatalog", () => {
     expect(runSettingsEscapeStep()).toBe(false)
   })
 
+  // DITTO-3107: "Continue to Notion" stayed above another app's results.
+  it("puts an app's details away when the search moves to another app", async () => {
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect Notion" })
+    )
+    flush()
+    const region = { name: "Review Notion connection" }
+    await screen.findByRole("region", region)
+    const search = screen.getByRole("searchbox", { name: "Search connections" })
+    const searchFor = async (value: string) => {
+      search.focus()
+      fireEvent.input(search, { target: { value } })
+      flush()
+      await waitFor(() => expect(mocks.options?.().query).toBe(value))
+    }
+
+    await searchFor("not")
+    expect(screen.getByRole("region", region)).toBeVisible()
+    await searchFor("")
+    expect(screen.getByRole("region", region)).toBeVisible()
+
+    await searchFor("dropbox")
+    expect(screen.queryByRole("region", region)).toBeNull()
+    expect(document.activeElement).toBe(search)
+  })
+
   it("opens a ?connect= app by slug before the search results show it", async () => {
     // Between the debounced search changing and its fetch starting, the
     // results still describe the previous search. The panel must not depend

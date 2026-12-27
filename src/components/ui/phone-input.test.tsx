@@ -111,4 +111,30 @@ describe("PhoneInput", () => {
     expect(input.value).toBe("336123456")
     expect(onChange).toHaveBeenLastCalledWith("+33336123456")
   })
+
+  it("accepts only lengths the country uses (DITTO-3977)", () => {
+    for (const value of ["+4416555", "+3312345", "+447911123456789"])
+      expect(isLikelyE164(value)).toBe(false)
+    for (const value of ["+447911123456", "+4930123456", "+6531234567"])
+      expect(isLikelyE164(value)).toBe(true)
+  })
+
+  it("explains an incomplete number after leaving the field, until it is fixed", () => {
+    render(() => <PhoneInput onChange={vi.fn()} />)
+    const input = screen.getByRole("textbox", { name: "Phone number" })
+
+    fireEvent.input(input, { target: { value: "+4416555" } })
+    flush()
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    fireEvent.blur(input)
+    flush()
+    expect(input).toHaveAttribute("aria-invalid", "true")
+    expect(input).toHaveAccessibleDescription("Enter a complete phone number.")
+
+    fireEvent.input(input, { target: { value: "+447911123456" } })
+    flush()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(input).not.toHaveAttribute("aria-invalid")
+  })
 })
