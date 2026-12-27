@@ -497,7 +497,7 @@ class Studio {
   rest(wish: PixelWish, ease: AtEase, open: number, canvas: HTMLCanvasElement) {
     const { model, stage } = this.extra()
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(moodAtEase(wish, ease)), open)
+    model.setFace(faceFor(moodAtEase(wish, ease)), open, canvas.width)
     model.settle()
     stage.frame(undefined, ease.frame.x)
     stage.play(undefined, 0, 0, { base: ease.frame })
@@ -790,7 +790,7 @@ class Player {
       ? 0
       : Math.max(0, 1 - Math.abs((now % 5.3) - 3.1) / 0.09)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap))
+    model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap), canvas.width)
 
     const base = activity?.at(t) ?? ease!.frame
     stage.frame(activity?.scene, base.x, k)

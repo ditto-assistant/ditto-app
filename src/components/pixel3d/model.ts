@@ -920,6 +920,12 @@ function paintFace(
   }
 }
 
+/**
+ * Enough for a picture of Pixel up to this wide, as the face only covers part
+ * of it. A 512px face holds 1 MB here and as much again on the graphics card,
+ * for every Pixel that has blinked or changed its expression.
+ */
+const SMALL_FACE = 256
 function faceTexture(px: number) {
   const canvas = document.createElement("canvas")
   canvas.width = px
@@ -1539,7 +1545,8 @@ export class PixelModel {
     }
   }
 
-  setFace(vals: PixelRenderVals, open: number) {
+  /** `shownPx` is how wide the picture of Pixel is, if that is known. */
+  setFace(vals: PixelRenderVals, open: number, shownPx = Infinity) {
     const eyes = vals.fxFace[0]?.fill ?? ""
     if (eyes !== this.eyes) {
       this.eyes = eyes
@@ -1548,11 +1555,17 @@ export class PixelModel {
     const o = Math.round(open * 6) / 6
     const room: Room = this.made ?? {}
     const key = roomKey(room)
+    const px = shownPx <= SMALL_FACE ? SMALL_FACE : this.facePx
     if (o === 1) {
-      this.faceMap.value = openFace(vals, this.facePx, room)
+      this.faceMap.value = openFace(vals, px, room)
       return
     }
-    const { ctx, map } = (this.face ??= faceTexture(this.facePx))
+    if (this.face && this.face.ctx.canvas.width !== px) {
+      this.face.map.dispose()
+      this.face = undefined
+      this.painted = { open: -1 }
+    }
+    const { ctx, map } = (this.face ??= faceTexture(px))
     this.faceMap.value = map
     const { painted } = this
     if (painted.vals === vals && painted.open === o && painted.key === key)
