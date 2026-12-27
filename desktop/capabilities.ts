@@ -130,6 +130,8 @@ interface CapabilityRuntime {
 }
 
 interface Registration {
+  /** Features an update must fix first (featurePause.ts). */
+  pausedFeatures?: () => readonly string[]
   /** The no-sign-in gamma engine's signer (gammaWallet.ts). */
   gamma?: {
     chatTarget(): Promise<{ baseUrl: string; model: string }>
@@ -216,6 +218,9 @@ export function registerDesktopCapabilities(options: Registration): void {
             ),
         emit,
         gammaTransport: options.gamma ?? null,
+        cloudPaused: () =>
+          options.pausedFeatures?.().includes("local-chat-cloud-engines") ??
+          false,
         externalBusy: options.busy,
         getChannelRuntime: options.getChannelRuntime,
         approveChannelAction: options.approveChannelAction,
@@ -414,6 +419,14 @@ export function registerDesktopCapabilities(options: Registration): void {
               ),
             }
           }
+          case "localChat.env":
+            return {
+              ok: true,
+              value: {
+                ...((await local.call(method, uid, ...args)) as object),
+                pausedFeatures: options.pausedFeatures?.() ?? [],
+              },
+            }
           case "memory.export": {
             const result = (await local.call("memory.export", uid)) as {
               folder: string
@@ -460,6 +473,8 @@ export function registerDesktopCapabilities(options: Registration): void {
           return { ok: false, code: "invalid-operation" }
         return { ok: true, value: await local.call(method, uid, ...args) }
       } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === "feature-paused")
+          return { ok: false, code: "feature-paused" }
         options.logError("Local capability operation failed", error)
         // Detail stays in the desktop log; the renderer shows its own copy.
         return { ok: false, code: "local-operation-failed" }

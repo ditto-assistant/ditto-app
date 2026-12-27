@@ -70,6 +70,7 @@ import type {
 } from "./local-chat-model"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
+import { CloudEnginesPausedNotice } from "./CloudEnginesPausedNotice"
 import { LocalChatDataNotice } from "./LocalChatDataNotice"
 import {
   GAMMA_ENGINE_ID,
@@ -238,8 +239,10 @@ export default function DesktopLocalShell() {
   let copiedResetTimer: ReturnType<typeof setTimeout> | undefined
   let slackSearchTimer: ReturnType<typeof setTimeout> | undefined
   let signInRunId = 0
+  let disposed = false
 
   onCleanup(() => {
+    disposed = true
     unsubscribeCapabilities?.()
     unsubscribeCapabilities = undefined
     if (copiedResetTimer !== undefined) clearTimeout(copiedResetTimer)
@@ -298,6 +301,10 @@ export default function DesktopLocalShell() {
   }
   const sharesExcerpts = (engineId: string) =>
     excerptEngines().includes(engineId)
+  // The main process refuses these sends itself. This only says why.
+  const cloudPaused = () =>
+    env()?.pausedFeatures?.includes("local-chat-cloud-engines") ?? false
+  const engineIsPaused = () => cloudPaused() && !activeEngine()?.onDevice
   const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
   const showGammaPanel = () =>
     Boolean(gammaWallet()) &&
@@ -819,12 +826,46 @@ export default function DesktopLocalShell() {
     return fresh
   }
 
+  let recheckingPause = false
   const handleSend = async (e?: Event) => {
     e?.preventDefault()
     const text = prompt().trim()
     const engine = activeEngine()
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
+    if (engineIsPaused()) {
+      // The pause may have ended since.
+      if (recheckingPause) return
+      recheckingPause = true
+      const session = activeSessionId()
+      let latest: DesktopLocalEnvironment | null = null
+      try {
+        const result = await bridge.localChatEnv?.(LOCAL_UID)
+        if (result?.ok) latest = result.value
+      } catch {
+        // Unknown, so the message goes on to the main process, which decides.
+      } finally {
+        recheckingPause = false
+      }
+      // Whatever the person changed while waiting wins over this click.
+      const unchanged =
+        !disposed &&
+        !isSending() &&
+        prompt().trim() === text &&
+        activeSessionId() === session &&
+        activeEngine()?.id === engine.id
+      const offered =
+        !latest ||
+        engine.id === GAMMA_ENGINE_ID ||
+        latest.engines.some((item) => item.id === engine.id)
+      if (latest && !disposed) setEnv(latest)
+      if (
+        !unchanged ||
+        !offered ||
+        latest?.pausedFeatures?.includes("local-chat-cloud-engines")
+      )
+        return
+    }
 
     setErrorText(null)
     setPrompt("")
@@ -915,11 +956,13 @@ export default function DesktopLocalShell() {
       if (result.ok && result.value.memorySaved === false)
         toast.info(t(msg("This chat was saved, but not added to memory.")))
       if (!result.ok) {
+        const paused = result.code === "feature-paused"
+        if (paused) void refreshEnvironment()
         if (sendSeq === activeSendSeq) {
           activeSendRunId = null
           setSendingSessionId(null)
           rollbackOptimistic()
-          if (!errorText()) {
+          if (!paused && !errorText()) {
             setErrorText(
               t(
                 msg(
@@ -2201,7 +2244,10 @@ export default function DesktopLocalShell() {
                         onSubmit={handleSend}
                         class="desktop-local-composer-form"
                       >
-                        <Show when={activeEngine()}>
+                        <Show when={cloudPaused()}>
+                          <CloudEnginesPausedNotice />
+                        </Show>
+                        <Show when={!engineIsPaused() && activeEngine()}>
                           {(engine) => (
                             <LocalChatDataNotice
                               engine={engine()}

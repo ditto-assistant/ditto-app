@@ -3978,6 +3978,7 @@
   "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": "사용량에 따라 과금되는 클라우드 컴퓨터의 시간당 요금이 이제 컴퓨터 선택기와 사이드바에 표시되므로 연결하기 전에 비용을 비교할 수 있습니다.",
   "Cloud egress": "클라우드 송신",
   "Cloud encryption for this Space": "이 스페이스의 클라우드 암호화",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "Ditto를 업데이트할 때까지 오프라인 채팅의 클라우드 엔진이 일시 중지됩니다. 이 컴퓨터의 모델과 저장된 채팅은 계속 사용할 수 있습니다.",
   "Cloud Headless Sync": "클라우드 헤드리스 동기화",
   "Cloud Run reported the run failed.": "Cloud Run에서 실행 실패를 보고했습니다.",
   "Cloud Run reported the run was cancelled.": "Cloud Run에서 실행 취소를 보고했습니다.",

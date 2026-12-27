@@ -3978,6 +3978,7 @@
   "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": "従量課金のクラウドコンピューターでは、コンピューター選択画面とサイドバーに時間単価が表示されるようになったため、接続前に料金を比較できます。",
   "Cloud egress": "クラウド送信",
   "Cloud encryption for this Space": "このスペースのクラウド暗号化",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "オフラインチャットのクラウドエンジンは、Dittoを更新するまで一時停止されています。このコンピューター上のモデルと保存済みのチャットは引き続き使えます。",
   "Cloud Headless Sync": "クラウドヘッドレス同期",
   "Cloud Run reported the run failed.": "Cloud Runは実行が失敗したと報告しました。",
   "Cloud Run reported the run was cancelled.": "Cloud Runは実行がキャンセルされたと報告しました。",

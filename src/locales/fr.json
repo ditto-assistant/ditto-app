@@ -3978,6 +3978,7 @@
   "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": "Les ordinateurs cloud affichent désormais leur tarif horaire dans le sélecteur d’ordinateurs et la barre latérale lorsqu’ils sont facturés à l’usage, afin que vous puissiez comparer les coûts avant de vous connecter.",
   "Cloud egress": "Trafic sortant du cloud",
   "Cloud encryption for this Space": "Chiffrement cloud pour cet Espace",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "Les moteurs cloud du chat hors ligne sont en pause jusqu’à ce que vous mettiez Ditto à jour. Les modèles sur cet ordinateur et vos conversations enregistrées fonctionnent toujours.",
   "Cloud Headless Sync": "Synchronisation cloud sans interface",
   "Cloud Run reported the run failed.": "Cloud Run a signalé que l'exécution a échoué.",
   "Cloud Run reported the run was cancelled.": "Cloud Run a signalé que l'exécution a été annulée.",

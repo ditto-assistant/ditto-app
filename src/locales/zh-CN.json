@@ -3978,6 +3978,7 @@
   "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": "云端计算机按使用量计费时，现在会在计算机选择器和侧边栏中显示每小时价格，方便你在连接前比较费用。",
   "Cloud egress": "云端出口流量",
   "Cloud encryption for this Space": "此空间的云端加密",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "在您更新 Ditto 之前，离线聊天中的云端引擎已暂停。此电脑上的模型和已保存的聊天仍可使用。",
   "Cloud Headless Sync": "云无头同步",
   "Cloud Run reported the run failed.": "Cloud Run 报告运行失败。",
   "Cloud Run reported the run was cancelled.": "Cloud Run 报告运行已取消。",

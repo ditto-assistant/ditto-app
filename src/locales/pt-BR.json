@@ -3978,6 +3978,7 @@
   "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": "Os computadores na nuvem agora exibem o preço por hora no seletor de computadores e na barra lateral quando são cobrados conforme o uso, para que você possa comparar os custos antes de se conectar.",
   "Cloud egress": "Saída de dados da nuvem",
   "Cloud encryption for this Space": "Criptografia na nuvem para este Espaço",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "Os mecanismos na nuvem do chat offline estão pausados até você atualizar o Ditto. Os modelos neste computador e seus chats salvos continuam funcionando.",
   "Cloud Headless Sync": "Sincronização headless na nuvem",
   "Cloud Run reported the run failed.": "O Cloud Run informou que a execução falhou.",
   "Cloud Run reported the run was cancelled.": "O Cloud Run informou que a execução foi cancelada.",

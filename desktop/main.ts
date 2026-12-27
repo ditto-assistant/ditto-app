@@ -139,6 +139,7 @@ import {
   stopOAuthLoopback,
 } from "./oauthLoopback"
 import { installUnloadConfirmation } from "./unloadConfirmation"
+import { installFeaturePauses } from "./installFeaturePauses"
 import { type DesktopUpdaterHandle, installDesktopUpdater } from "./update"
 import { isClosingForRestart } from "./updateRestart"
 import {
@@ -811,7 +812,9 @@ const gammaTransport = registerGammaWallet({
   allowLoopback: areSmokeHooksEnabled(),
 })
 
+let featurePauses: ReturnType<typeof installFeaturePauses>
 registerDesktopCapabilities({
+  pausedFeatures: () => featurePauses?.paused() ?? [],
   gamma: gammaTransport,
   getVideoService: getSharedVideoService,
   getVideoAgent: getSharedVideoAgent,
@@ -2843,8 +2846,7 @@ if (hasSingleInstanceLock) {
     await legacyImport.runPending()
     installBundledRendererProtocol()
     installSessionGuards()
-    const updater = installDesktopUpdater({
-      nativeRequire,
+    const releaseBuild = {
       releaseChannel:
         typeof __DITTO_DESKTOP_RELEASE_CHANNEL__ === "string"
           ? __DITTO_DESKTOP_RELEASE_CHANNEL__
@@ -2854,6 +2856,11 @@ if (hasSingleInstanceLock) {
         __DITTO_DESKTOP_SIGNED_RELEASE__,
       appOrigin: desktopAppOrigin,
       logError: logDesktopError,
+    }
+    featurePauses = installFeaturePauses(releaseBuild)
+    const updater = installDesktopUpdater({
+      nativeRequire,
+      ...releaseBuild,
       activityRegistry: localActivityRegistry,
       getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
       onRestoreAfterIdleAbort: () => {

@@ -224,6 +224,7 @@ class CapabilityRuntime {
     approveChannelAction,
     externalBusy = () => false,
     gammaTransport = null,
+    cloudPaused = () => false,
     localHarnessOptions = null,
     resolveBinary = binaryFor,
     writeCommand = (file, text) => fsp.writeFile(file, text, { mode: 0o700 }),
@@ -268,6 +269,7 @@ class CapabilityRuntime {
       })
     this.localChat = new LocalChatController({
       gammaTransport,
+      cloudPaused,
       emit: (event) => {
         if (event.accountKey && event.accountKey !== this.active?.key) return
         const { accountKey: _acct, ...publicEvent } = event

@@ -558,3 +558,102 @@ test("turning excerpts off while a message is being prepared keeps them out", as
     assert.doesNotMatch(body + JSON.stringify(cliRuns), /synthetic lighthouse secret/, engineId)
   }
 })
+
+test("a feature pause stops cloud engines right before sending, and only those", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-chat-paused-"))
+  const store = new MemoryStore(dir)
+  const requests = []
+  const errors = []
+  let paused = false
+  let pauseDuring = null
+  const tags = {
+    models: [
+      { name: "small", size: 10, digest: "a" },
+      { name: "big:120b-cloud", size: 10, digest: "b" },
+    ],
+  }
+  const reply = () =>
+    new Response('data: {"choices":[{"delta":{"content":"Hi"}}]}\n\ndata: [DONE]\n\n')
+  const controller = new LocalChatController({
+    env: { OPENAI_API_KEY: "sk-synthetic" },
+    cloudPaused: () => paused,
+    emit: (event) => event.type === "error" && errors.push(event),
+    detectProxy: async () => {
+      requests.push("proxy")
+      return null
+    },
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/api/tags")) {
+        if (pauseDuring === "tags") paused = true
+        return Response.json(tags)
+      }
+      requests.push(String(url))
+      return reply()
+    },
+    gammaTransport: {
+      chatTarget: async () => {
+        if (pauseDuring === "target") paused = true
+        return { baseUrl: "https://router.heyditto.ai/v1", model: "m" }
+      },
+      signedFetch: async (url) => {
+        requests.push(String(url))
+        return reply()
+      },
+    },
+  })
+  const harness = {
+    async searchMemories() {
+      if (pauseDuring === "recall") paused = true
+      return []
+    },
+    async saveMemory() {},
+  }
+  const send = (engineId) =>
+    controller.send({
+      store,
+      harness,
+      workspace: dir,
+      stateDir: dir,
+      prompt: "Hello",
+      engineId,
+      mayIncludeExcerpts: () => true,
+    })
+  const saved = () => listLocalChatHistory(store).messages.length
+  try {
+    paused = true
+    for (const engine of [
+      "env:OPENAI_API_KEY",
+      "ollama:big:120b-cloud",
+      "gamma",
+      "cli:claude",
+    ])
+      await assert.rejects(send(engine), { code: "feature-paused" })
+    assert.deepEqual(requests, [])
+    // The refused message is not left in the chat.
+    assert.equal(saved(), 0)
+
+    // A pause that arrives while the message is being prepared counts too.
+    for (const [moment, engine] of [
+      ["tags", "ollama:big:120b-cloud"],
+      ["recall", "env:OPENAI_API_KEY"],
+      ["target", "gamma"],
+    ]) {
+      paused = false
+      pauseDuring = moment
+      await assert.rejects(send(engine), { code: "feature-paused" }, moment)
+    }
+    assert.deepEqual(requests, [])
+
+    // The app says why from the refused call, not from an error event.
+    assert.deepEqual(errors, [])
+
+    pauseDuring = null
+    paused = true
+    await send("ollama:small")
+    paused = false
+    await send("env:OPENAI_API_KEY")
+    assert.equal(requests.length, 2)
+  } finally {
+    store.close()
+  }
+})

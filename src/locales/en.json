@@ -3978,6 +3978,7 @@
   "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.": "Cloud computers now show their hourly price in the computer picker and sidebar when they’re billed by usage, so you can compare costs before connecting.",
   "Cloud egress": "Cloud egress",
   "Cloud encryption for this Space": "Cloud encryption for this Space",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.",
   "Cloud Headless Sync": "Cloud Headless Sync",
   "Cloud Run reported the run failed.": "Cloud Run reported the run failed.",
   "Cloud Run reported the run was cancelled.": "Cloud Run reported the run was cancelled.",
