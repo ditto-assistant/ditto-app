@@ -100,12 +100,34 @@ describe("connectedAppResults", () => {
         ],
         servers: [
           server("s1", {
-            oauth_status: "not_connected" as MCPServer["oauth_status"],
+            oauth_status: "not_connected",
             connector: { id: "linear", name: "Linear" } as never,
           }),
+          server("s2", { oauth_status: "not_connected" }),
+          server("s3", { oauth_status: undefined }),
         ],
       })
     ).toEqual([])
+  })
+
+  it("flags a custom server that is off or needs a new sign-in", () => {
+    const rows = results({
+      servers: [
+        server("off", { enabled: false }),
+        server("expired", { oauth_status: "expired" }),
+        server("headers", {
+          config: { auth_type: "headers" } as MCPServer["config"],
+          oauth_status: undefined,
+        }),
+      ],
+    })
+    expect(
+      rows.map(({ name, needsAttention }) => [name, needsAttention])
+    ).toEqual([
+      ["off", true],
+      ["expired", true],
+      ["headers", false],
+    ])
   })
 
   it("lists an app once and says when it needs attention", () => {

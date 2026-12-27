@@ -107,11 +107,18 @@ export function connectedAppResults(
       })
       continue
     }
+    // Added, but never signed in to.
+    if (
+      server.config.auth_type === "oauth" &&
+      server.oauth_status !== "connected" &&
+      server.oauth_status !== "expired"
+    )
+      continue
     add({
       key: `quick-search-app-mcp-${server.id}`,
       name: server.name,
       description: server.description?.trim() || t(msg("MCP server")),
-      needsAttention: server.oauth_status === "expired",
+      needsAttention: !server.enabled || server.oauth_status === "expired",
       // The link a "reconnect this server" notice uses: it opens that row.
       target: {
         path: `/connections/mcp?reconnect=${encodeURIComponent(server.id)}`,
