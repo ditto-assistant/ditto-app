@@ -267,6 +267,14 @@ function CardBody(props: {
       return attempt.verifying ? "connecting" : "needs_attention"
     }
     if (untrackedReconnect(app)) return "needs_attention"
+    // The server says "connecting" until the provider gives up on the attempt.
+    // Someone who closed the window must not wait that out to try again.
+    if (
+      uid &&
+      current === "connecting" &&
+      pendingComposioAppConnect(uid, app.slug)?.notFinished
+    )
+      return "not_finished"
     return current
   }
   const connected = createMemo(() =>
