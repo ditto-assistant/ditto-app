@@ -86769,6 +86769,18 @@
     "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access.": {
       "hash": "db156131eba09abf",
       "source": "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access."
+    },
+    "Choose agent destinations while composing text": {
+      "hash": "f8f420c537c68084",
+      "source": "Choose agent destinations while composing text"
+    },
+    "Keep IME arrow keys in the text field": {
+      "hash": "c764a75d3807554c",
+      "source": "Keep IME arrow keys in the text field"
+    },
+    "When you use an input method editor in the move-agent dialog, its arrow keys no longer change the selected destination while you compose text.": {
+      "hash": "0cd797ec1b9ac518",
+      "source": "When you use an input method editor in the move-agent dialog, its arrow keys no longer change the selected destination while you compose text."
     }
   }
 }
