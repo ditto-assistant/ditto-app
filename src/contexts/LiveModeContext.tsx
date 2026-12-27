@@ -2274,6 +2274,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       try {
         captureMode = await audio.startCapture({
           onAudioChunk: (base64) => {
+            // One long stretch of speech starts only once. Open-mic capture
+            // sends silence too, so sound alone is not a sign of anyone.
+            if (isCurrentSession() && speechActivityOpen) quietCall.heard()
             if (
               isCurrentSession() &&
               !recoveryAwaitingSpeech &&
@@ -2314,6 +2317,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           },
           onActivityEnd: () => {
             if (!isCurrentSession()) return
+            quietCall.heard()
             speechActivityOpen = false
             if (recoveryAwaitingSpeech) {
               recoverySpeechCanStart = true

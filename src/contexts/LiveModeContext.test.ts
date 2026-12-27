@@ -1714,6 +1714,23 @@ describe("LiveModeProvider websocket setup", () => {
       }
     })
 
+    it("counts one long stretch of speech, but not silence from an open mic", async () => {
+      await quietCall()
+      const capture = mocks.audio.startCapture.mock.lastCall![0]
+      capture.onActivityStart()
+      for (let minute = 0; minute < 30; minute++) {
+        pass(60_000)
+        capture.onAudioChunk("speech")
+      }
+      capture.onActivityEnd()
+      expect(asked()).toHaveLength(0)
+      for (let minute = 0; minute < 10; minute++) {
+        pass(60_000)
+        capture.onAudioChunk("silence")
+      }
+      expect(asked()).toHaveLength(1)
+    })
+
     it("never asks during a conversation, or after the call is over", async () => {
       const { live, socket } = await quietCall()
       for (let minute = 0; minute < 30; minute += 9) {
