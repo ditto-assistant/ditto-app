@@ -10,6 +10,7 @@ import {
   type InfiniteData,
   useInfiniteQuery,
   useMutation,
+  useQuery,
   useQueryClient,
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
@@ -36,7 +37,13 @@ import { withCachedQueryData } from "@/lib/untrackedQueryData"
 
 export const COMPOSIO_APPS_QUERY_KEY = "composio-apps"
 
+/** Not under COMPOSIO_APPS_QUERY_KEY: cache writers there expect app pages. */
+const COMPOSIO_CONNECTING_QUERY_KEY = "composio-connecting-apps"
+
 const DEFAULT_PAGE_SIZE = 50
+const CONNECTING_POLL_MS = 3_000
+/** The most slugs the server accepts in one request. */
+const MAX_SLUG_FILTER = 25
 const EMPTY_COMPOSIO_APPS_PAGE: InfiniteData<ComposioAppsResponse> = {
   pages: [{ apps: [], total: 0, categories: [] }],
   pageParams: [""],
@@ -45,6 +52,25 @@ const EMPTY_COMPOSIO_APPS_PAGE: InfiniteData<ComposioAppsResponse> = {
 function unwrap<T>(result: { ok?: T; err?: Error }): T {
   if (result.err) throw result.err
   return result.ok as T
+}
+
+/** The apps a list shows as connecting, without sign-ins that were given up. */
+function connectingSlugs(
+  userId: string,
+  data: InfiniteData<ComposioAppsResponse> | undefined
+): string[] {
+  const slugs = (data?.pages ?? [])
+    .flatMap((page) => page.apps)
+    .filter(
+      (app) =>
+        app.connectionStatus === "connecting" &&
+        !(
+          typeof isComposioAppAbandoned === "function" &&
+          isComposioAppAbandoned(userId, app.slug)
+        )
+    )
+    .map((app) => app.slug)
+  return [...new Set(slugs)].sort().slice(0, MAX_SLUG_FILTER)
 }
 
 export interface UseComposioAppsOptions extends Omit<
@@ -115,19 +141,14 @@ export function useComposioApps(
       // fetch time. Connection state changes in another window, so a restored
       // copy older than this is revalidated rather than shown as current.
       staleTime: 30_000,
+      // A refetch reads every loaded page, so a list that has been scrolled
+      // asks about its connecting apps alone (below).
       refetchInterval: (catalogQuery) => {
-        if (!userId) return false
-        return catalogQuery.state.data?.pages.some((page) =>
-          page.apps.some(
-            (app) =>
-              app.connectionStatus === "connecting" &&
-              !(
-                typeof isComposioAppAbandoned === "function" &&
-                isComposioAppAbandoned(userId, app.slug)
-              )
-          )
-        )
-          ? 3_000
+        const data = catalogQuery.state.data
+        return userId &&
+          data?.pages.length === 1 &&
+          connectingSlugs(userId, data).length > 0
+          ? CONNECTING_POLL_MS
           : false
       },
       // Returning from Composio's hosted connection flow is the primary status
@@ -136,6 +157,44 @@ export function useComposioApps(
       // "always": a fresh-looking copy is exactly what the hosted window made
       // stale.
       refetchOnWindowFocus: "always",
+    }
+  })
+
+  const queryClient = useQueryClient()
+  useQuery(() => {
+    void query.dataUpdatedAt
+    const userId = user()?.uid
+    const listKey = queryKey()
+    const listed = () =>
+      queryClient.getQueryData<InfiniteData<ComposioAppsResponse>>(listKey)
+    const data = listed()
+    const slugs =
+      userId && options().enabled !== false && (data?.pages.length ?? 0) > 1
+        ? connectingSlugs(userId, data)
+        : []
+    return {
+      queryKey: [COMPOSIO_CONNECTING_QUERY_KEY, userId, slugs.join(",")],
+      queryFn: async () => {
+        const { apps } = unwrap(
+          await listComposioApps(userId as string, {
+            slugs,
+            limit: slugs.length,
+          })
+        )
+        // One of them settled: every list can now show or hold it differently.
+        if (apps.some((app) => app.connectionStatus !== "connecting"))
+          void queryClient.invalidateQueries({
+            queryKey: [COMPOSIO_APPS_QUERY_KEY, userId],
+          })
+        return apps.length
+      },
+      enabled: slugs.length > 0,
+      gcTime: 0,
+      retry: false,
+      refetchInterval: () =>
+        userId && connectingSlugs(userId, listed()).length > 0
+          ? CONNECTING_POLL_MS
+          : false,
     }
   })
 
