@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More control over browser access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish sign-in and review site permissions",
+          "description": "Sign-in flows that open a browser popup can now finish, and Ditto asks before a website uses your camera or location. Pages without a web address cannot receive these permissions."
+        }
+      ]
+    }
+  ]
+}

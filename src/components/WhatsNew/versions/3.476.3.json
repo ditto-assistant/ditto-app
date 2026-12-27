@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable browser interactions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Wait for pages before interacting",
+          "description": "Browser control now waits for a page to finish drawing before clicking, including after a cold start. Checking for an element and clicking it use the same method, helping actions reach the intended control."
+        }
+      ]
+    }
+  ]
+}

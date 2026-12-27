@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More dependable browser control",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep browser tasks moving through page dialogs",
+          "description": "Browser control now handles common page dialogs and recovers when a page crashes, stops loading, or closes, instead of waiting indefinitely. Ditto also reports whether you have allowed it to control this Mac's browser."
+        }
+      ]
+    }
+  ]
+}
