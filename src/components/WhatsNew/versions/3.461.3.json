@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find token cost details when you need them",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open the cost note from an info button",
+          "description": "The token cost note is now tucked behind an info button in the message actions, keeping the reply itself less cluttered while leaving the details easy to find."
+        }
+      ]
+    }
+  ]
+}

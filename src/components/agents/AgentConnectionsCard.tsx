@@ -46,6 +46,7 @@ import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
 import { queryData } from "@/lib/queryData"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 
 function retainedRows<T, D>(
   query: { isSuccess: boolean; data?: D; error?: unknown },
@@ -174,6 +175,14 @@ const AgentConnectionsCard: Component = () => {
     untitled: t(msg("Untitled agent")),
   })
 
+  // Edit and its name field replace each other. Keep focus in the same row
+  // without opening the software keyboard on a touch activation.
+  const rowFocus = new WeakMap<ConnectionRow, HTMLElement>()
+  const handOffFocus = (event: MouseEvent, row: ConnectionRow) => {
+    if (event.detail === 0)
+      scheduleRestoreFocusIfDropped(() => rowFocus.get(row))
+  }
+
   const [rows, setRows] = createStore<ConnectionRow[]>([])
   createEffect(
     () => {
@@ -245,11 +254,13 @@ const AgentConnectionsCard: Component = () => {
   const [editName, setEditName] = createSignal("")
   const [editAgent, setEditAgent] = createSignal<string>(MAIN_AGENT_ID)
   const [editNewAgentName, setEditNewAgentName] = createSignal("")
+  let editRevision = 0
   let editorUserID = untrack(() => user()?.uid)
   createEffect(
     () => user()?.uid,
     (userID) => {
       if (editorUserID === userID) return
+      editRevision++
       editorUserID = userID
       setEditing(null)
       setEditName("")
@@ -259,26 +270,58 @@ const AgentConnectionsCard: Component = () => {
   )
 
   const startEdit = (row: ConnectionRow) => {
+    editRevision++
     setEditing(row.id)
     setEditName(row.name)
     setEditAgent(row.agentId ?? MAIN_AGENT_ID)
     setEditNewAgentName("")
   }
 
-  const saveEdit = async (row: ConnectionRow) => {
+  const saveEdit = async (event: MouseEvent, row: ConnectionRow) => {
     if (!row.grant) return
-    let agentId = editAgent()
+    // Creating the agent can outlive this editor, even when reopening the same row.
+    const revision = editRevision
+    const grantId = row.grant.id
+    const connectionName = editName().trim()
+    const owner = user()?.uid
+    const selection = editAgent()
+    const newAgentName = editNewAgentName().trim()
+    let agentId = selection
     if (agentId === NEW_AGENT_ID) {
-      const name = editNewAgentName().trim()
-      if (!name) return
-      const created = await createAgent.mutate({ name })
-      agentId = created.id
+      if (!newAgentName) return
+      try {
+        const created = await createAgent.mutate({ name: newAgentName })
+        if (user()?.uid !== owner) return
+        agentId = created.id
+      } catch {
+        // The mutation hook reports the error. Keep the draft for retry.
+        return
+      }
     }
     track("agent_connections", { action: "update", context: row.kind })
-    await updateGrant.mutate({
-      grantId: row.grant.id,
-      input: { name: editName().trim(), agentId },
-    })
+    let saved = false
+    try {
+      await updateGrant.mutate({
+        grantId,
+        input: { name: connectionName, agentId },
+      })
+      saved = true
+    } catch {
+      // Creation already succeeded. Retrying this draft only needs the update.
+    }
+    if (revision !== editRevision || editing() !== row.id) return
+    // Keep edits made while this same row was saving.
+    if (selection !== editAgent()) return
+    if (
+      selection === NEW_AGENT_ID &&
+      newAgentName !== editNewAgentName().trim()
+    )
+      return
+    if (!saved || connectionName !== editName().trim()) {
+      if (selection === NEW_AGENT_ID) setEditAgent(agentId)
+      return
+    }
+    handOffFocus(event, row)
     setEditing(null)
   }
 
@@ -470,6 +513,9 @@ const AgentConnectionsCard: Component = () => {
                   >
                     <div class="space-y-2">
                       <Input
+                        ref={(el) => {
+                          rowFocus.set(row, el)
+                        }}
                         aria-label={t(msg("Connection name"))}
                         value={editName()}
                         onInput={(e) => setEditName(e.currentTarget.value)}
@@ -484,7 +530,7 @@ const AgentConnectionsCard: Component = () => {
                       <div class="flex gap-2">
                         <Button
                           size="sm"
-                          onClick={() => void saveEdit(row)}
+                          onClick={(event) => void saveEdit(event, row)}
                           disabled={
                             updateGrant.isPending || createAgent.isPending
                           }
@@ -494,7 +540,10 @@ const AgentConnectionsCard: Component = () => {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => setEditing(null)}
+                          onClick={(event) => {
+                            handOffFocus(event, row)
+                            setEditing(null)
+                          }}
                         >
                           <T>Cancel</T>
                         </Button>
@@ -525,7 +574,13 @@ const AgentConnectionsCard: Component = () => {
                       size="icon"
                       variant="ghost"
                       class="h-8 w-8"
-                      onClick={() => startEdit(row)}
+                      ref={(el) => {
+                        rowFocus.set(row, el)
+                      }}
+                      onClick={(event) => {
+                        handOffFocus(event, row)
+                        startEdit(row)
+                      }}
                       aria-label={t(msg("Edit {{name}}"), { name: row.name })}
                       title={t(msg("Edit"))}
                     >

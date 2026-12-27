@@ -442,8 +442,8 @@ describe("AppCatalog query resets", () => {
   })
 
   // DITTO-2839: switching Needs attention -> All apps restores the full catalog
-  // immediately without leaving the filtered list behind, and Needs attention
-  // matches the pill count without double-counting Google Workspace.
+  // immediately without leaving the filtered list behind. The Needs attention
+  // pill counts every row its list shows, Google Workspace included.
   it("switches Needs attention back to All apps immediately and matches pill count (DITTO-2839)", async () => {
     const expiredGmail = {
       ...googleDrive,
@@ -481,7 +481,7 @@ describe("AppCatalog query resets", () => {
               categories: ["Productivity"],
               connected: true,
               status: "attention",
-              attentionCountedInCatalog: true,
+              groupsServices: true,
               onManage: vi.fn(),
             },
           ]}
@@ -491,21 +491,21 @@ describe("AppCatalog query resets", () => {
 
     await screen.findByRole("button", { name: "Open Google Drive" })
     const attentionPill = await screen.findByRole("button", {
-      name: "Needs attention (1)",
+      name: "Needs attention (2)",
     })
     expect(screen.getByText("3 apps")).toBeInTheDocument()
 
     fireEvent.click(attentionPill)
     flush()
-    await waitFor(() => expect(screen.getByText("1 app")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("2 apps")).toBeInTheDocument())
     expect(
       screen.getByRole("button", { name: "Review Gmail connection" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", {
+      screen.getByRole("button", {
         name: "Review Google Workspace connection",
       })
-    ).toBeNull()
+    ).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "All apps" }))
     flush()

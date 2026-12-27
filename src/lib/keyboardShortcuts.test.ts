@@ -13,15 +13,19 @@ import {
   shortcutDisplayParts,
 } from "./keyboardShortcuts"
 
-const platformMock = vi.hoisted(() => ({ isSafari: false }))
+const platformMock = vi.hoisted(() => ({ isSafari: false, isMac: false }))
 
 vi.mock("@/lib/platform", () => ({
-  getPlatformInfo: () => ({ isMac: false, isSafari: platformMock.isSafari }),
+  getPlatformInfo: () => ({
+    isMac: platformMock.isMac,
+    isSafari: platformMock.isSafari,
+  }),
 }))
 
 describe("keyboard shortcuts", () => {
   beforeEach(() => {
     platformMock.isSafari = false
+    platformMock.isMac = false
     resetAllKeyboardShortcuts()
     flush()
   })
@@ -43,6 +47,48 @@ describe("keyboard shortcuts", () => {
     flush()
     expect(keyboardShortcut("quick-search")).toBe("Mod+K")
     expect(localStorage.getItem("ditto:keyboard-shortcuts:v1")).toBeNull()
+  })
+
+  it.each([
+    [false, "Control+[Comma]"],
+    [true, "Alt+[Comma]"],
+  ] as const)(
+    "protects a reassigned settings default (Safari=%s)",
+    (safari, binding) => {
+      platformMock.isSafari = safari
+      setKeyboardShortcut("open-settings", "Alt+[KeyJ]")
+      flush()
+      setKeyboardShortcut("quick-search", binding)
+      flush()
+      resetKeyboardShortcut("open-settings")
+      flush()
+      expect(keyboardShortcut("open-settings")).toBe("Alt+[KeyJ]")
+      expect(keyboardShortcut("quick-search")).toBe(binding)
+      expect(
+        JSON.parse(localStorage.getItem("ditto:keyboard-shortcuts:v1") ?? "{}")
+      ).toEqual({
+        "open-settings": "Alt+[KeyJ]",
+        "quick-search": binding,
+      })
+      resetKeyboardShortcut("quick-search")
+      flush()
+      resetKeyboardShortcut("open-settings")
+      flush()
+      expect(keyboardShortcut("open-settings")).toBe(
+        safari ? "Alt+Comma" : "Mod+Comma"
+      )
+    }
+  )
+
+  it("matches explicit Command even when Shift precedes it", () => {
+    platformMock.isMac = true
+    setKeyboardShortcut("switch-workspace", "Alt+[KeyJ]")
+    flush()
+    setKeyboardShortcut("quick-search", "Meta+Shift+[KeyK]")
+    flush()
+    resetKeyboardShortcut("switch-workspace")
+    flush()
+    expect(keyboardShortcut("switch-workspace")).toBe("Alt+[KeyJ]")
   })
 
   it("renders Command on Apple and Ctrl on Windows", () => {

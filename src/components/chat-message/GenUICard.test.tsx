@@ -1,8 +1,10 @@
 import { flush } from "solid-js"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { createWaiting, WaitingContext } from "@/components/pixel3d/waiting"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
-import { onGenUIResponse } from "@/lib/genUIEvents"
+import { clearGenUIAnswers, registerGenUIAnswer } from "@/lib/genUIAnswers"
+import { clearAllGenUIDrafts, saveGenUIDraft } from "@/lib/genUIDrafts"
+import { type GenUIResponseRequest, onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard, type GenUICardValue } from "./GenUICard"
 
 const copied = vi.hoisted(() => vi.fn(async () => true))
@@ -1226,4 +1228,142 @@ it("shows a ready reply, reveals its earlier source and asks in one tap", async 
   } finally {
     stop()
   }
+})
+
+describe("waiting for the person", () => {
+  const waits = (value: GenUICardValue) => {
+    const cards = createWaiting()
+    render(() => (
+      <WaitingContext value={cards.join}>
+        <GenUICard value={value} />
+      </WaitingContext>
+    ))
+    flush()
+    return cards.waiting()
+  }
+
+  it("counts a card that only has buttons to answer with", () => {
+    expect(waits(reviewCard)).toBe(true)
+  })
+
+  it("leaves out decided cards and ones that only inform", () => {
+    expect(waits({ ...reviewCard, state: "complete" })).toBe(false)
+    expect(waits({ ...reviewCard, actions: [] })).toBe(false)
+  })
+})
+
+describe("skipping a question", () => {
+  const watcherCard: GenUICardValue = {
+    ...reviewCard,
+    uiId: "ui_watcher",
+    state: "attention",
+    title: "Set up the SN118 watcher",
+    actions: [
+      {
+        id: "save",
+        label: "Save",
+        kind: "respond",
+        response: "Save the watcher.",
+        style: "primary",
+      },
+    ],
+    inputs: ["Signal", "Frequency"].map((label) => ({
+      id: label.toLowerCase(),
+      label,
+      kind: "text" as const,
+      placeholder: "",
+      help: "",
+      required: true,
+      value: "",
+      options: [],
+      group: "",
+      allowOther: false,
+    })),
+  }
+  afterEach(() => clearGenUIAnswers())
+
+  it("sends no answers and ignores empty required fields", async () => {
+    saveGenUIDraft("ui_watcher", { fields: { signal: ["price"] } })
+    const submitted = vi.fn()
+    const requests: GenUIResponseRequest[] = []
+    const stop = onGenUIResponse(async (request) => {
+      requests.push(request)
+      return { status: "queued", turnID: "turn_skip" }
+    })
+    const view = render(() => (
+      <GenUICard value={watcherCard} onSubmitted={submitted} />
+    ))
+    await fireEvent.click(view.getByRole("button", { name: "Skip" }))
+    await waitFor(() => expect(submitted).toHaveBeenCalledOnce())
+    stop()
+
+    expect(requests).toHaveLength(1)
+    expect(requests[0].actionId).toBe("skip_question")
+    expect(requests[0].a2uiAction.action.context.actionId).toBe("skip_question")
+    expect(requests[0].response).not.toContain("price")
+    expect(requests[0].response).not.toContain("Save the watcher")
+    expect(view.queryByRole("button", { name: "Skip" })).toBeNull()
+  })
+
+  it("keeps the form usable when the skip could not be sent", async () => {
+    const stop = onGenUIResponse(async () => ({
+      status: "blocked",
+      reason: "The account is still switching.",
+    }))
+    const view = render(() => <GenUICard value={watcherCard} />)
+    await fireEvent.click(view.getByRole("button", { name: "Skip" }))
+    await waitFor(() =>
+      expect(view.getByRole("alert")).toHaveTextContent("still switching")
+    )
+    stop()
+    expect(view.getByRole("button", { name: "Skip" })).toBeEnabled()
+    expect(view.getByRole("button", { name: "Save" })).toBeEnabled()
+  })
+
+  it("says it skips every question on a paged form", () => {
+    const view = render(() => <GenUICard value={watcherCard} pageQuestions />)
+    expect(
+      view.getByRole("button", { name: "Skip all questions" })
+    ).toBeTruthy()
+  })
+
+  it("remembers a skipped card as skipped, not answered", () => {
+    registerGenUIAnswer("ui_watcher", {
+      label: "Skip",
+      response: "I'm skipping this question.",
+      actionId: "skip_question",
+    })
+    const view = render(() => <GenUICard value={watcherCard} />)
+    expect(view.getByText("You skipped this")).toBeTruthy()
+    expect(view.queryByText(/You answered/)).toBeNull()
+    expect(view.queryByRole("button", { name: /skip/i })).toBeNull()
+  })
+
+  it("offers Skip on a question asked in prose, but not where nothing is asked", () => {
+    const prose = { ...watcherCard, inputs: [], actions: [] }
+    const skipOn = (value: GenUICardValue) => {
+      const view = render(() => <GenUICard value={value} />)
+      const found = view.queryByRole("button", { name: "Skip" }) !== null
+      view.unmount()
+      return found
+    }
+    expect(skipOn(prose)).toBe(true)
+    expect(skipOn({ ...prose, state: "working" })).toBe(false)
+    expect(skipOn({ ...watcherCard, state: "complete" })).toBe(false)
+    expect(
+      skipOn({
+        ...prose,
+        actions: [
+          {
+            id: "cancel",
+            label: "Stop task",
+            kind: "invoke",
+            action: "cancelTask",
+            args: {},
+            style: "destructive",
+          },
+        ],
+      })
+    ).toBe(false)
+  })
 })

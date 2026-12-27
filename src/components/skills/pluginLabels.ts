@@ -37,6 +37,19 @@ export function licenseBadgeVariant(status: string): PluginBadgeVariant {
   }
 }
 
+/**
+ * The accessible name of a control that repeats once per item, such as
+ * "Show SKILL.md for weekly". The visible text stays whole inside it, so voice
+ * control still matches what is on screen.
+ */
+export function controlNameFor(
+  control: string,
+  name: string,
+  t: TranslateFn
+): string {
+  return t(msg("{{control}} for {{name}}"), { control, name })
+}
+
 /** The store a manifest flavour belongs to. Product names stay as they are. */
 export function formatLabel(format: string, t: TranslateFn): string {
   switch (format) {

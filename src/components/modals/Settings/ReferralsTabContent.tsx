@@ -175,10 +175,7 @@ const ReferralsProgramme: Component<{ me: ReferralsMe }> = (props) => {
         />
       </SettingsGroup>
 
-      <SettingsGroup
-        title={t(msg("Rewards"))}
-        description={t(msg("Your invite counts when they actually use it."))}
-      >
+      <SettingsGroup title={t(msg("Rewards"))}>
         <Show when={props.me.rewards.length > 0}>
           <RewardTable rewards={props.me.rewards} />
           <p class="px-4 pb-3 text-xs text-muted-foreground">

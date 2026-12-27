@@ -100,6 +100,26 @@ describe("web push service worker", () => {
     expect(worker.navigator.setAppBadge).toHaveBeenCalledWith(3)
   })
 
+  it("lets a workflow's newer result replace its last one, and alerts", async () => {
+    const { worker, dispatch } = loadWorker(CHROME)
+    await dispatch(
+      "push",
+      fcmPush({
+        ...payload,
+        data: { ...payload.data, groupKey: "workflow:r1" },
+      })
+    )
+    expect(worker.registration.showNotification).toHaveBeenCalledWith(
+      "Task failed",
+      expect.objectContaining({
+        tag: "workflow:r1",
+        renotify: true,
+        // A tap still opens this entry.
+        data: expect.objectContaining({ id: "n-1" }),
+      })
+    )
+  })
+
   // Chrome on Android flagged app.heyditto.ai as possible spam after a push
   // whose body was a workflow's raw result object (2026-11-30).
   it("never shows a JSON document as the notification text", async () => {

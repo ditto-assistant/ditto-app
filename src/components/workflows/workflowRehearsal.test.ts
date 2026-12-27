@@ -208,7 +208,7 @@ describe("the rehearsal answer", () => {
       failureReason:
         "Ditto finished the work but couldn't format the result. Run it again.",
     })
-    // Today's backend sends the first try as a status and a summary alone.
+    // An older backend sends the first try as a status and a summary alone.
     const today = RecipeRehearsalSchema.parse({
       id: "r2",
       status: "partial",
@@ -218,6 +218,8 @@ describe("the rehearsal answer", () => {
       status: "failed",
       summary: "Read none of the notes",
       steps: [],
+      held: [],
+      limits: [],
     })
   })
 
@@ -383,6 +385,35 @@ describe("a fix never widens what a workflow may do", () => {
         ]
       )
     ).toBe(false)
+  })
+
+  it("lets an AI step name tools when the draft had a step free to use any", () => {
+    const open = { kind: "agentic", allowedTools: [] }
+    expect(
+      repairWidensAuthority(
+        [open],
+        [{ kind: "agentic", allowedTools: ["search_memories"] }]
+      )
+    ).toBe(false)
+    // Still refused: skipping an approval, and a script calling a new tool.
+    expect(
+      repairWidensAuthority(
+        [open],
+        [
+          {
+            kind: "agentic",
+            allowedTools: ["read_links"],
+            autoApproveTools: ["read_links"],
+          },
+        ]
+      )
+    ).toBe(true)
+    expect(
+      repairWidensAuthority(
+        [open],
+        [{ kind: "script", script: "return tools.gmail_send({})" }]
+      )
+    ).toBe(true)
   })
 
   it("refuses a tool, an approval, or a free-for-all step the draft didn't have", () => {

@@ -1,4 +1,12 @@
-import { createMemo, createSignal, For, onSettled, Show } from "solid-js"
+import {
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
@@ -6,12 +14,14 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
   APP_LABELS,
+  followAppHistory,
   isOtherAppsContainer,
   MESSAGING_APPS,
   setSidebarDrill,
@@ -81,10 +91,28 @@ export default function MobileHomeSearch(props: {
   const threads = useThreads()
   const navigation = useShellNavigation()
   const pane = useAgentPaneDirectory()
+  const { directory } = pane
   const [query, setQuery] = createSignal("")
   const [filter, setFilter] = createSignal<MobileHomeSearchFilter>("all")
   let sheetRef: HTMLDivElement | undefined
   let inputRef: HTMLInputElement | undefined
+
+  let requesting = false
+  const requestDirectory = async (event: MouseEvent, nextPage: boolean) => {
+    if (requesting || directory.isFetching()) return
+    if (nextPage && !directory.hasNextPage()) return
+    const keyboard =
+      event.detail === 0 && document.activeElement === event.currentTarget
+    // A second activation can arrive before the query publishes its busy state.
+    requesting = true
+    try {
+      if (nextPage) await directory.fetchNextPage()
+      else await directory.retry()
+    } finally {
+      requesting = false
+      if (keyboard) scheduleRestoreFocusIfDropped(() => inputRef)
+    }
+  }
 
   onSettled(() => {
     if (!sheetRef) return
@@ -168,7 +196,7 @@ export default function MobileHomeSearch(props: {
     () => filterMobileHomeResults(rows(), "", "unread").length
   )
 
-  const open = (row: MobileHomeSearchResult): void => {
+  const open = (row: MobileHomeSearchResult, event: MouseEvent): void => {
     if (row.kind === "app") {
       if (row.threadId) {
         surfaces.openThread(row.threadId)
@@ -182,10 +210,11 @@ export default function MobileHomeSearch(props: {
         ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
       )
       if (scroller) scroller.scrollTop = 0
+      if (!row.appAgent) followAppHistory(event, row.provider)
       setSidebarDrill(
         row.appAgent
           ? { kind: "agent", agent: row.appAgent }
-          : { kind: "app", provider: row.provider }
+          : { kind: "app", provider: row.provider, fromSearch: true }
       )
       props.onClose()
       return
@@ -242,6 +271,7 @@ export default function MobileHomeSearch(props: {
               value={query()}
               onInput={(event) => setQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
+                if (event.isComposing || event.keyCode === 229) return
                 if (event.key === "Enter" && query().trim()) searchEverything()
               }}
             />
@@ -284,7 +314,7 @@ export default function MobileHomeSearch(props: {
                 <button
                   type="button"
                   class="mobile-home-search__row"
-                  onClick={() => open(row())}
+                  onClick={(event) => open(row(), event)}
                 >
                   <Show
                     when={
@@ -313,7 +343,18 @@ export default function MobileHomeSearch(props: {
                     </Show>
                   </span>
                   <Show when={row().unread > 0}>
-                    <span class="bot-row__count" aria-hidden="true">
+                    {" "}
+                    <span
+                      class="bot-row__count"
+                      role="img"
+                      aria-label={
+                        row().unread === 1
+                          ? t(msg("1 unread message"))
+                          : t(msg("{{count}} unread messages"), {
+                              count: row().unread,
+                            })
+                      }
+                    >
                       {row().unread > 99 ? "99+" : row().unread}
                     </span>
                   </Show>
@@ -322,16 +363,47 @@ export default function MobileHomeSearch(props: {
             )}
           </For>
         </ul>
-        <Show when={results().length === 0}>
-          <p class="mobile-home-search__empty" role="status">
-            <Show
-              when={filter() === "unread" && !query().trim()}
-              fallback={<T>No agents or apps match.</T>}
+        <Switch>
+          <Match when={directory.isError()}>
+            <div class="mobile-home-search__empty" role="status">
+              <T>Couldn’t load your agents.</T>{" "}
+              <button
+                type="button"
+                class="min-h-11 min-w-11 px-2 underline"
+                onClick={(event) => void requestDirectory(event, false)}
+              >
+                <T>Try again</T>
+              </button>
+            </div>
+          </Match>
+          <Match
+            when={
+              directory.hasNextPage() &&
+              !directory.isFetching() &&
+              !directory.isPending()
+            }
+          >
+            <button
+              type="button"
+              class="min-h-11 px-2 underline"
+              onClick={(event) => void requestDirectory(event, true)}
             >
-              <T>You're all caught up.</T>
-            </Show>
-          </p>
-        </Show>
+              <T>Load more agents</T>
+            </button>
+          </Match>
+          <Match when={results().length === 0}>
+            <p class="mobile-home-search__empty" role="status">
+              <Switch fallback={<T>No agents or apps match.</T>}>
+                <Match when={directory.isPending() || directory.isFetching()}>
+                  <T>Loading agents…</T>
+                </Match>
+                <Match when={filter() === "unread" && !query().trim()}>
+                  <T>You're all caught up.</T>
+                </Match>
+              </Switch>
+            </p>
+          </Match>
+        </Switch>
         <Show when={query().trim()}>
           <button
             type="button"

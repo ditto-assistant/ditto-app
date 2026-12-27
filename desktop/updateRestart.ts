@@ -2,6 +2,13 @@ import type { BrowserWindow } from "electron"
 
 export type RestartCloseResult = "closed" | "declined" | "timeout"
 
+const restartingWindows = new WeakSet<BrowserWindow>()
+
+/** Whether an update restart is closing this window and owns its guard. */
+export function isClosingForRestart(window: BrowserWindow): boolean {
+  return restartingWindows.has(window)
+}
+
 /**
  * Closes every window before an update restart, so a page's `beforeunload`
  * guard (an active call, an unsaved file, a draft that exists only in memory)
@@ -36,6 +43,14 @@ export function closeWindowsForRestart(options: {
   return new Promise<RestartCloseResult>((resolve, reject) => {
     const remaining = new Set(open)
     const cleanups: Array<() => void> = []
+    for (const window of open) {
+      restartingWindows.add(window)
+      // After the event that settled this attempt, so that a listener running
+      // later in the same event still sees the restart as the owner.
+      cleanups.push(() =>
+        queueMicrotask(() => restartingWindows.delete(window))
+      )
+    }
     let consent: boolean | undefined
     let settled = false
     let timer: ReturnType<typeof setTimeout> | undefined

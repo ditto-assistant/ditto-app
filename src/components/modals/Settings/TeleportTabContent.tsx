@@ -34,6 +34,7 @@ import {
   type TeleportMirror,
   teleportMirrorLabel,
   teleportSessionGraphAlias,
+  teleportTargetLabel,
 } from "@/api/teleport"
 import { FLAG_TELEPORT_SESSION_HANDOFF } from "@/api/features"
 import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
@@ -362,6 +363,10 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
     }
     return userQuery.isSuccess && userTier() < TELEPORT_TIER
   })
+  // How to push a first capsule only helps someone whose plan allows it, so an
+  // empty list stays hidden while locked. Capsules pushed before leaving the
+  // plan still show.
+  const showCapsules = createMemo(() => capsules().length > 0 || !locked())
   const targets = createMemo(() =>
     targetsQuery.isSuccess ? (queryData(targetsQuery)?.targets ?? []) : []
   )
@@ -548,77 +553,83 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
         </p>
       </Show>
 
-      <section class="space-y-3">
-        <Show
-          when={!capsulesQuery.isPending}
-          fallback={
-            <div class="flex items-center gap-2 text-sm text-muted-foreground">
-              <Loader2 class="h-4 w-4 animate-spin" />
-              <T>Loading capsules…</T>
-            </div>
-          }
-        >
+      <Show when={showCapsules()}>
+        <section class="space-y-3">
           <Show
-            when={capsules().length > 0}
+            when={
+              capsules().length > 0 ||
+              (!capsulesQuery.isPending && !targetsQuery.isPending)
+            }
             fallback={
-              <div
-                class="rounded-lg border border-dashed border-border/70 p-4"
-                data-testid="teleport-empty"
-              >
-                <p class="text-sm font-medium">
-                  <T>No capsules yet</T>
-                </p>
-                <p class="mt-1 text-sm text-muted-foreground">
-                  <T>
-                    Push your first one from the terminal. The CLI snapshots the
-                    repo (or every repo in a folder), your uncommitted work, and
-                    the Claude Code or Codex session, then it shows up here.
-                  </T>
-                </p>
-                <pre class="mt-3 overflow-x-auto rounded-md bg-muted/50 p-3 text-xs leading-5">
-                  {TELEPORT_CLI_SNIPPETS.join("\n")}
-                </pre>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  class="mt-2"
-                  onClick={copySnippets}
-                  aria-label={t(msg("Copy commands"))}
-                >
-                  <Show
-                    when={copied()}
-                    fallback={<ClipboardCopy class="h-3.5 w-3.5" />}
-                  >
-                    <Check class="h-3.5 w-3.5" />
-                  </Show>
-                  <T>Copy commands</T>
-                </Button>
+              <div class="flex items-center gap-2 text-sm text-muted-foreground">
+                <Loader2 class="h-4 w-4 animate-spin" />
+                <T>Loading capsules…</T>
               </div>
             }
           >
-            <For each={capsules().slice(0, pageSize())}>
-              {(capsule) => (
-                <CapsuleCard
-                  capsule={capsule}
-                  locked={locked()}
-                  busy={busy()}
-                  onOpenCloud={() => openCloudDialog(capsule)}
-                  onVerify={() => verifyMutation.mutate(capsule.id)}
-                  onDelete={() => confirmDelete(capsule)}
-                />
-              )}
-            </For>
-            <Show when={capsules().length > pageSize()}>
-              <Button
-                variant="outline"
-                onClick={() => setPageSize((n) => n + 8)}
-              >
-                <T>Show more capsules</T>
-              </Button>
+            <Show
+              when={capsules().length > 0}
+              fallback={
+                <div
+                  class="rounded-lg border border-dashed border-border/70 p-4"
+                  data-testid="teleport-empty"
+                >
+                  <p class="text-sm font-medium">
+                    <T>No capsules yet</T>
+                  </p>
+                  <p class="mt-1 text-sm text-muted-foreground">
+                    <T>
+                      Push your first one from the terminal. The CLI snapshots
+                      the repo (or every repo in a folder), your uncommitted
+                      work, and the Claude Code or Codex session, then it shows
+                      up here.
+                    </T>
+                  </p>
+                  <pre class="mt-3 whitespace-pre-wrap wrap-anywhere rounded-md bg-muted/50 p-3 text-xs leading-5">
+                    {TELEPORT_CLI_SNIPPETS.join("\n")}
+                  </pre>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    class="mt-2"
+                    onClick={copySnippets}
+                    aria-label={t(msg("Copy commands"))}
+                  >
+                    <Show
+                      when={copied()}
+                      fallback={<ClipboardCopy class="h-3.5 w-3.5" />}
+                    >
+                      <Check class="h-3.5 w-3.5" />
+                    </Show>
+                    <T>Copy commands</T>
+                  </Button>
+                </div>
+              }
+            >
+              <For each={capsules().slice(0, pageSize())}>
+                {(capsule) => (
+                  <CapsuleCard
+                    capsule={capsule}
+                    locked={locked()}
+                    busy={busy()}
+                    onOpenCloud={() => openCloudDialog(capsule)}
+                    onVerify={() => verifyMutation.mutate(capsule.id)}
+                    onDelete={() => confirmDelete(capsule)}
+                  />
+                )}
+              </For>
+              <Show when={capsules().length > pageSize()}>
+                <Button
+                  variant="outline"
+                  onClick={() => setPageSize((n) => n + 8)}
+                >
+                  <T>Show more capsules</T>
+                </Button>
+              </Show>
             </Show>
           </Show>
-        </Show>
-      </section>
+        </section>
+      </Show>
 
       <section class="space-y-2">
         <h3 class="text-sm font-semibold">
@@ -654,7 +665,7 @@ const TeleportTabContent: Component<{ embedded?: boolean }> = (props) => {
                         : t(msg("Not reachable right now"))
                     }
                   >
-                    {target.label || teleportMirrorLabel(target.target)}
+                    {teleportTargetLabel(target)}
                     <Show when={target.required}>
                       {" · "}
                       <T>required</T>

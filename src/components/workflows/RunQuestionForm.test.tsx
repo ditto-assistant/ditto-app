@@ -35,6 +35,52 @@ const form = AskFormSchema.parse({
 })
 
 describe("RunQuestionForm", () => {
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "leaves combobox keys to the input method during composition (%o)",
+    (composition) => {
+      const onAnswer = vi.fn()
+      const question = AskFormSchema.parse({
+        prompt: "Choose a city",
+        questions: [
+          {
+            name: "city",
+            label: "City",
+            kind: "combobox",
+            required: true,
+            options: [{ value: "tokyo", label: "東京" }],
+          },
+        ],
+      })
+      render(() => (
+        <RunQuestionForm form={question} pending={false} onAnswer={onAnswer} />
+      ))
+      const box = screen.getByRole("combobox", { name: /City/ })
+      const send = screen.getByRole("button", { name: "Send answer" })
+      fireEvent.input(box, { target: { value: "東" } })
+      flush()
+      for (const key of ["Enter", "ArrowDown", "ArrowUp", "Escape"]) {
+        const event = new KeyboardEvent("keydown", {
+          key,
+          bubbles: true,
+          cancelable: true,
+          ...composition,
+        })
+        fireEvent(box, event)
+        flush()
+        expect.soft(event.defaultPrevented).toBe(false)
+      }
+      expect.soft(box).toHaveValue("東")
+      expect.soft(box).toHaveAttribute("aria-expanded", "true")
+      expect(send).toBeDisabled()
+
+      fireEvent.keyDown(box, { key: "Enter" })
+      flush()
+      fireEvent.click(send)
+      flush()
+      expect(onAnswer).toHaveBeenCalledExactlyOnceWith({ city: "tokyo" })
+    }
+  )
+
   it("shows the question and what was found, and sends the answer by type", () => {
     const onAnswer = vi.fn()
     render(() => (

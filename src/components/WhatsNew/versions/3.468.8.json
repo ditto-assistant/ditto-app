@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Make dialogs and file renaming easier",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Close the topmost dialog with Escape",
+          "description": "In narrow windows, pressing Escape now acts on the open dialog instead of the agent list behind it."
+        },
+        {
+          "type": "fixed",
+          "title": "Rename files while composing text",
+          "description": "File renaming now remains active while you compose text with an input method, so you can finish entering the name without interrupting the edit."
+        }
+      ]
+    }
+  ]
+}

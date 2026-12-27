@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Give agent names room beside sidebar actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Give agent names room beside sidebar actions",
+          "description": "Agent names in the sidebar stay visible when approvals and menus appear alongside them."
+        }
+      ]
+    }
+  ]
+}

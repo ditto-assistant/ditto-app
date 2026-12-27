@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in app history",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when opening or leaving app history",
+          "description": "Keyboard focus now stays in the sidebar when you open app history or return to your apps, so you can continue navigating."
+        }
+      ]
+    }
+  ]
+}

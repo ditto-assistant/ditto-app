@@ -141,6 +141,15 @@ describe("artifactDisplayKind", () => {
     expect(artifactSourceKind(file, options)).toBe("video")
   })
 
+  it.each([
+    { metadata: { workbookFormat: "xlsx" }, path: "workbooks/1b2f.md" },
+    { path: "Budget.xlsx", fileType: "xlsx", artifactType: "attachment" },
+  ])("labels an Excel workbook as a spreadsheet: %j", (overrides) => {
+    expect(getArtifactKindLabel(artifact("sheet", overrides))).toBe(
+      "Spreadsheet"
+    )
+  })
+
   it("routes editable Markdown artifacts to the Markdown viewer", () => {
     expect(artifactDisplayKind(artifact("doc"))).toBe("markdown")
   })

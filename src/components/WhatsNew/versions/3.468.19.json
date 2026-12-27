@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in notifications",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus in the notifications panel",
+          "description": "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing."
+        }
+      ]
+    }
+  ]
+}

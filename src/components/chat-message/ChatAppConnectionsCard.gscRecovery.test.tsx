@@ -357,6 +357,7 @@ describe("Google Search Console connector recovery in ChatAppConnectionsCard", (
     )
     expect(mocks.open).toHaveBeenCalledWith("google_search_console", {
       closeButtonText: "Cancel",
+      onReturn: expect.any(Function),
     })
     expect(
       screen.queryByRole("button", {
@@ -432,6 +433,7 @@ describe("Google Search Console connector recovery in ChatAppConnectionsCard", (
     )
     expect(mocks.open).toHaveBeenCalledWith("airtable", {
       closeButtonText: "Cancel",
+      onReturn: expect.any(Function),
     })
     expect(
       screen.queryByRole("button", { name: /Cancel connecting/i })

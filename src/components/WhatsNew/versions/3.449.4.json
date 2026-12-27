@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what Library search finds",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear search and filter results",
+          "description": "Library search and filters now announce the number of matches, or when nothing matches. Clearing a search or filter also keeps keyboard focus in the Library so you can continue browsing."
+        }
+      ]
+    }
+  ]
+}

@@ -59,6 +59,11 @@ const LOCAL_PIN_ERROR_CLEAR_MS = 8_000
 
 export default function ThreadRowMenu(props: {
   session: Session
+  /** Agent history knows the canonical Main ID even on a fallback Space. */
+  isMain?: boolean
+  /** Keep the accessible name aligned with host-specific Main labels. */
+  mainLabel?: string
+  beforeArchive?: () => () => void
   onArchived?: () => void
   /** Extra entries a host adds after Pin (the rail's "Move to section"). */
   extraItems?: JSX.Element
@@ -175,7 +180,10 @@ export default function ThreadRowMenu(props: {
     if (event.key === "Enter" || event.key === " ") event.preventDefault()
   }
 
-  const title = () => props.session.title?.trim() || t(msg("this chat"))
+  const title = () =>
+    props.isMain
+      ? (props.mainLabel ?? t(msg("Main chat")))
+      : props.session.title?.trim() || t(msg("this chat"))
 
   const unarchive = async (restorePinned: boolean): Promise<void> => {
     try {
@@ -193,6 +201,7 @@ export default function ThreadRowMenu(props: {
   const archive = async (): Promise<void> => {
     if (archiving()) return
     setArchiving(true)
+    const onUndo = props.beforeArchive?.()
     const wasPinned = props.session.pinned
     try {
       await updateThread(props.session.id, {
@@ -208,7 +217,10 @@ export default function ThreadRowMenu(props: {
         duration: 8_000,
         action: {
           label: t(msg("Undo")),
-          onClick: () => void unarchive(Boolean(wasPinned)),
+          onClick: () => {
+            onUndo?.()
+            void unarchive(Boolean(wasPinned))
+          },
         },
       })
     } catch {
@@ -241,9 +253,14 @@ export default function ThreadRowMenu(props: {
             if (props.keepFocusOnClose?.()) event.preventDefault()
           }}
         >
-          <DropdownMenuItem onSelect={rename} onKeyDown={preventDialogKeyClick}>
-            <T>Rename</T>
-          </DropdownMenuItem>
+          <Show when={!props.isMain}>
+            <DropdownMenuItem
+              onSelect={rename}
+              onKeyDown={preventDialogKeyClick}
+            >
+              <T>Rename</T>
+            </DropdownMenuItem>
+          </Show>
           <DropdownMenuItem onSelect={() => void togglePinned()}>
             <Show when={props.session.pinned} fallback={<T>Pin</T>}>
               <T>Unpin</T>
@@ -257,12 +274,14 @@ export default function ThreadRowMenu(props: {
           <Show
             when={props.session.status === "archived"}
             fallback={
-              <DropdownMenuItem
-                disabled={archiving()}
-                onSelect={() => void archive()}
-              >
-                <T>Archive</T>
-              </DropdownMenuItem>
+              <Show when={!props.isMain}>
+                <DropdownMenuItem
+                  disabled={archiving()}
+                  onSelect={() => void archive()}
+                >
+                  <T>Archive</T>
+                </DropdownMenuItem>
+              </Show>
             }
           >
             <DropdownMenuItem

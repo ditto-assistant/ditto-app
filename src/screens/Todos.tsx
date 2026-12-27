@@ -1,21 +1,10 @@
-import {
-  CodeHandoff,
-  ImportedEvent,
-  SourceBadge,
-  SourceBody,
-} from "./TodoSource"
-import {
-  parseScreenshot,
-  ScreenshotPreview,
-  ScreenshotUpload,
-} from "./TodoScreenshot"
+import { CodeHandoff, SourceBadge, SourceBody } from "./TodoSource"
+import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
-import {
-  PRIORITY_LABELS,
-  todoEventActor,
-  todoEventText,
-  todoEventTime,
-} from "./todoEvent"
+import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
+import { pressedControl, useFocusHold } from "./todoFocus"
+import { useAddQueue } from "./todoAddQueue"
+import { PRIORITY_LABELS } from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useSearchParams } from "@solidjs/router"
 import { TodoAction, TodoGlyph } from "./TodoGlyph"
@@ -23,6 +12,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onCleanup,
   Show,
@@ -45,8 +35,8 @@ import { Input } from "@/components/ui/input"
 import {
   useAddTodoLink,
   useCommentTodo,
-  useCreateTodo,
   useDeleteTodo,
+  useDeleteTodoComment,
   useRemoveTodoLink,
   useTodoHistory,
   useTodoIssue,
@@ -63,7 +53,6 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
-import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
 
@@ -79,6 +68,11 @@ const SECTIONS: { status: TodoStatus; label: string }[] = [
   { status: "doing", label: msg("In Progress") },
   { status: "done", label: msg("Done") },
 ]
+// Not a column: the board keeps these folded away underneath (DITTO-4341).
+const WONT_DO: (typeof SECTIONS)[number] = {
+  status: "dropped",
+  label: msg("Won’t do"),
+}
 
 /** Files each to-do under its column, highest priority first, newest next. */
 export function groupTodos(items: readonly Todo[]): Record<TodoStatus, Todo[]> {
@@ -108,30 +102,6 @@ function dueLabel(dueAt: string | undefined): string {
   // Formatting it in UTC put it on the previous day east of Greenwich.
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" })
 }
-
-/**
- * Adding, moving, saving or deleting disables or removes the control that was
- * pressed, which drops focus to the page. This puts it on `target` instead,
- * unless the person has already moved on (DITTO-4311).
- */
-function useFocusHold() {
-  let cancel: (() => void) | undefined
-  let disposed = false
-  onCleanup(() => {
-    disposed = true
-    cancel?.()
-  })
-  return (
-    target: () => HTMLElement | null | undefined,
-    options: { preventScroll?: boolean } = { preventScroll: true }
-  ) => {
-    cancel?.()
-    if (!disposed) cancel = holdFocusWhileDropped(target, options)
-  }
-}
-
-const pressedControl = () =>
-  document.activeElement instanceof HTMLElement ? document.activeElement : null
 
 const cardId = (id: string) => `todo-card-${id}`
 const cardCheckbox = (id: string) =>
@@ -173,7 +143,11 @@ export default function Todos() {
     { defer: true }
   )
   const issue = () => String(params.issue || "").toUpperCase()
+  // A new account gets a new board, without what the last one was typing.
+  const { user } = useAuth()
+  const uid = createMemo(() => user()?.uid)
   const route = createMemo(() => ({
+    uid: uid(),
     id: graph(),
     issue: issue(),
     pull:
@@ -339,7 +313,11 @@ function Board(props: {
         : todos.isSuccess && total() === 0))
   const editable = () => props.writable && todos.isSuccess && !todos.isError
   const parentItem = () => parents().find((i) => i.id === parent())
-  const create = useCreateTodo()
+  // Stays true while another page loads, so the add form isn't redrawn under
+  // someone typing in it.
+  const opened = createMemo<boolean>((was) => !!was || todos.isSuccess)
+  const canAdd = () =>
+    props.writable && !props.issue && opened() && !todos.isError
   const update = useUpdateTodo()
   // Its own page has nothing left to show once it is deleted.
   const remove = useDeleteTodo(() => {
@@ -364,9 +342,14 @@ function Board(props: {
   )
 
   const grouped = createMemo(() => groupTodos(visible()))
-  const total = createMemo(
+  const wontDo = () => grouped().dropped
+  const active = createMemo(
     () => grouped().open.length + grouped().doing.length + grouped().done.length
   )
+  const total = () => active() + wontDo().length
+  // Folded until opened, except that a search shows what it found there.
+  const [wontDoToggled, setWontDoToggled] = createSignal<boolean>()
+  const wontDoOpen = () => wontDoToggled() ?? !!filter().trim()
 
   // "+" is the new project form, which doesn't filter the board.
   const filtering = () =>
@@ -378,42 +361,42 @@ function Board(props: {
     setNewKey("")
     setOffset(offset() + delta)
   }
-  const add = async (event: SubmitEvent) => {
-    event.preventDefault()
-    const title = draft()
-    if (
-      !title.trim() ||
-      !editable() ||
-      !valid() ||
-      create.isPending ||
-      (parent() && !parentItem())
-    )
-      return
-    // The Add button is disabled while this runs.
-    newTodo?.focus()
-    try {
-      const projectKey = key() || parentItem()?.projectKey
-      await create.mutate({
-        title,
-        ...(pull() ? { notes: pull() } : {}),
-        ...(projectKey ? { projectKey } : {}),
-        ...(props.graph === "main" ? {} : { graph: props.graph }),
-        ...(parent() ? { parentId: parent() } : {}),
-      })
+  const adds = useAddQueue({
+    onAdded: ({ projectKey }) => {
       if (project() === "+" && projectKey) setProject(projectKey)
       if (offset() > 0) {
         setParent("")
         if (project() !== "+" && projectKey) setProject(projectKey)
       }
       setOffset(0)
-      setPull(undefined)
-      setFilter("")
-      setDraft("")
-      // Returning to the first page remounts the form.
-      holdFocus(() => newTodo)
-    } catch {
-      // notifyError in the hook shows the reason; the draft is kept.
-    }
+    },
+    // Back in the box to correct or send again, unless the next one is there.
+    onFailed: ({ title, notes }) => {
+      if (draft().trim()) return false
+      setDraft(title)
+      setPull(notes)
+      return true
+    },
+  })
+  const add = (event: SubmitEvent) => {
+    event.preventDefault()
+    const title = draft()
+    if (!title.trim() || !canAdd() || !valid() || (parent() && !parentItem()))
+      return
+    const projectKey = key() || parentItem()?.projectKey
+    const notes = pull()
+    // The box is ready for the next to-do while this one saves (DITTO-4462).
+    newTodo?.focus()
+    setDraft("")
+    setPull(undefined)
+    setFilter("")
+    adds.add({
+      title,
+      ...(notes ? { notes } : {}),
+      ...(projectKey ? { projectKey } : {}),
+      ...(props.graph === "main" ? {} : { graph: props.graph }),
+      ...(parent() ? { parentId: parent() } : {}),
+    })
   }
 
   // The cards to focus once this one is gone: the next in its column, then the
@@ -447,7 +430,7 @@ function Board(props: {
       return // notifyError in the hook shows the reason.
     }
     // The card is drawn again in its new column.
-    holdFocusOnCard(status === "dropped" ? near : [id, ...near])
+    holdFocusOnCard(status === "dropped" && !props.issue ? near : [id, ...near])
   }
 
   // Deleting is permanent and takes the to-dos under an epic with it. The
@@ -478,6 +461,32 @@ function Board(props: {
       },
     })
   }
+
+  const card = (item: () => Todo) => (
+    <TodoCard
+      graph={props.graph}
+      alias={props.alias}
+      detail={!!props.issue}
+      item={item()}
+      writable={editable()}
+      childrenCount={children().get(item().id) ?? 0}
+      parentKey={
+        item().parentId
+          ? items().find((p) => p.id === item().parentId)?.key
+          : undefined
+      }
+      openingSource={
+        !!item().sourcePairId &&
+        memoryViewer.isSourcePairLoading(item().sourcePairId ?? "")
+      }
+      onViewSource={() => {
+        const id = item().sourcePairId
+        if (id) void memoryViewer.viewMemoryBySourcePairID(id)
+      }}
+      onStatus={(s) => void setStatus(item(), s)}
+      onDelete={() => confirmDelete(item())}
+    />
+  )
 
   return (
     <div class="flex justify-center">
@@ -553,7 +562,7 @@ function Board(props: {
                   setProject(e.currentTarget.value)
                   setParent("")
                 }}
-                disabled={create.isPending}
+                disabled={adds.saving()}
               >
                 <option value="">
                   <T>All projects</T>
@@ -582,12 +591,12 @@ function Board(props: {
                   value={newKey()}
                   onInput={(e) => setNewKey(e.currentTarget.value)}
                   maxlength={10}
-                  disabled={create.isPending}
+                  disabled={adds.saving()}
                 />
                 <p class="text-xs text-muted-foreground">
                   <T>
                     Use 2–10 letters or digits, starting with a letter. Add the
-                    first issue to create the project.
+                    first to-do to create the project.
                   </T>
                 </p>
               </Show>
@@ -595,9 +604,13 @@ function Board(props: {
                 class="min-w-36 flex-1"
                 type="search"
                 aria-label={t(msg("Search to-dos"))}
-                placeholder={t(msg("Search issues, people or sources"))}
+                placeholder={t(msg("Search to-dos, people or sources"))}
                 value={filter()}
-                onInput={(e) => setFilter(e.currentTarget.value)}
+                onInput={(e) => {
+                  setFilter(e.currentTarget.value)
+                  // Folding it hides one search's matches, not the next one's.
+                  if (wontDoToggled() === false) setWontDoToggled(undefined)
+                }}
               />
             </div>
             {/* Stays mounted so a changed count is announced. */}
@@ -611,7 +624,7 @@ function Board(props: {
                 <T>Read only</T>
               </Badge>
             </Show>
-            <Show when={editable()}>
+            <Show when={canAdd()}>
               <Show when={pull()}>
                 <div class="flex items-center gap-2 text-sm">
                   <a
@@ -637,7 +650,7 @@ function Board(props: {
                   value={parent()}
                   aria-label={t(msg("Parent epic"))}
                   onChange={(e) => setParent(e.currentTarget.value)}
-                  disabled={create.isPending}
+                  disabled={adds.saving()}
                 >
                   <option value="">
                     <T>No parent epic</T>
@@ -659,8 +672,6 @@ function Board(props: {
                     newTodo = el
                   }}
                   class="min-w-36 flex-1"
-                  // Not disabled, which would drop focus between to-dos.
-                  readonly={create.isPending}
                   placeholder={t(msg("Add a to-do"))}
                   value={draft()}
                   onInput={(e) => {
@@ -670,21 +681,72 @@ function Board(props: {
                 <Button
                   type="submit"
                   disabled={
-                    !draft().trim() ||
-                    create.isPending ||
-                    !valid() ||
-                    (!!parent() && !parentItem())
+                    !draft().trim() || !valid() || (!!parent() && !parentItem())
                   }
                 >
-                  <T>Add</T>
+                  <Show
+                    when={adds.saving() && !draft().trim()}
+                    fallback={<T>Add</T>}
+                  >
+                    <T>Adding…</T>
+                  </Show>
                 </Button>
               </form>
+              <Show when={adds.failed().length > 0}>
+                <section
+                  aria-labelledby="todos-not-added"
+                  class="space-y-2 rounded-xl bg-muted/60 p-4"
+                >
+                  <h2 id="todos-not-added" class="text-sm font-medium">
+                    <T>Not added</T>
+                  </h2>
+                  <ul class="space-y-2">
+                    <For each={adds.failed()} keyed={(entry) => entry.id}>
+                      {(entry) => (
+                        <li class="flex flex-wrap items-center gap-2 text-sm">
+                          <span
+                            id={`todo-not-added-${entry().id}`}
+                            class="min-w-36 flex-1 wrap-anywhere"
+                          >
+                            {entry().todo.title}
+                          </span>
+                          <Button
+                            id={`todo-retry-${entry().id}`}
+                            variant="outline"
+                            size="sm"
+                            aria-labelledby={`todo-retry-${entry().id} todo-not-added-${entry().id}`}
+                            onClick={() => {
+                              newTodo?.focus()
+                              adds.retry(entry().id)
+                            }}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t(msg("Remove “{{name}}”"), {
+                              name: entry().todo.title,
+                            })}
+                            onClick={() => {
+                              newTodo?.focus()
+                              adds.discard(entry().id)
+                            }}
+                          >
+                            <T>Remove</T>
+                          </Button>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </section>
+              </Show>
             </Show>
             <Show when={offset() > 0 || items().length >= todoPageSize}>
               <div class="flex flex-wrap items-center gap-2 text-sm">
                 <Button
                   variant="outline"
-                  disabled={!offset() || todos.isPending || create.isPending}
+                  disabled={!offset() || todos.isPending || adds.saving()}
                   onClick={() => changePage(-todoPageSize)}
                 >
                   <T>Previous</T>
@@ -699,7 +761,7 @@ function Board(props: {
                   disabled={
                     items().length < todoPageSize ||
                     todos.isPending ||
-                    create.isPending
+                    adds.saving()
                   }
                   onClick={() => changePage(todoPageSize)}
                 >
@@ -740,7 +802,15 @@ function Board(props: {
             </p>
           </Show>
 
-          <Show when={todos.isSuccess && !props.issue && total() === 0}>
+          <Show
+            when={
+              todos.isSuccess &&
+              !props.issue &&
+              active() === 0 &&
+              // "No matches" would be wrong above a match in Won't do.
+              (total() === 0 || !(filter() || project()))
+            }
+          >
             <p class="text-sm text-muted-foreground" data-testid="todos-empty">
               <Show
                 when={filter() || project()}
@@ -751,7 +821,7 @@ function Board(props: {
             </p>
           </Show>
 
-          <Show when={total() > 0}>
+          <Show when={props.issue ? total() > 0 : active() > 0}>
             <div
               class={
                 props.issue
@@ -762,7 +832,7 @@ function Board(props: {
               <For
                 each={
                   props.issue
-                    ? SECTIONS.filter(
+                    ? [...SECTIONS, WONT_DO].filter(
                         (section) => grouped()[section.status].length
                       )
                     : SECTIONS
@@ -796,41 +866,43 @@ function Board(props: {
                         each={grouped()[section.status]}
                         keyed={(item) => item.id}
                       >
-                        {(item) => (
-                          <TodoCard
-                            graph={props.graph}
-                            alias={props.alias}
-                            detail={!!props.issue}
-                            item={item()}
-                            writable={editable()}
-                            childrenCount={children().get(item().id) ?? 0}
-                            parentKey={
-                              item().parentId
-                                ? items().find((p) => p.id === item().parentId)
-                                    ?.key
-                                : undefined
-                            }
-                            openingSource={
-                              !!item().sourcePairId &&
-                              memoryViewer.isSourcePairLoading(
-                                item().sourcePairId ?? ""
-                              )
-                            }
-                            onViewSource={() => {
-                              const id = item().sourcePairId
-                              if (id)
-                                void memoryViewer.viewMemoryBySourcePairID(id)
-                            }}
-                            onStatus={(s) => void setStatus(item(), s)}
-                            onDelete={() => confirmDelete(item())}
-                          />
-                        )}
+                        {card}
                       </For>
                     </ul>
                   </section>
                 )}
               </For>
             </div>
+          </Show>
+
+          <Show when={!props.issue && wontDo().length > 0}>
+            <section
+              aria-labelledby="todos-dropped"
+              data-testid="todos-section-dropped"
+              class="rounded-2xl bg-muted/50 p-3"
+            >
+              <h2 id="todos-dropped" class="text-sm font-semibold">
+                <button
+                  type="button"
+                  aria-expanded={wontDoOpen() ? "true" : "false"}
+                  class="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+                  onClick={() => setWontDoToggled(!wontDoOpen())}
+                >
+                  <TodoGlyph
+                    name={wontDoOpen() ? "collapse" : "expand"}
+                    class="size-4 text-muted-foreground"
+                  />
+                  {t(WONT_DO.label)} ({wontDo().length})
+                </button>
+              </h2>
+              <Show when={wontDoOpen()}>
+                <ul class="mt-2 grid items-start gap-2 md:grid-cols-3">
+                  <For each={wontDo()} keyed={(item) => item.id}>
+                    {card}
+                  </For>
+                </ul>
+              </Show>
+            </section>
           </Show>
         </CardContent>
       </Card>
@@ -888,6 +960,7 @@ function TodoCard(props: {
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
   const [expanded, setExpanded] = createSignal(props.detail)
+  const [editing, setEditing] = createSignal(false)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
   const [linkProblem, setLinkProblem] = createSignal<string>()
@@ -896,6 +969,19 @@ function TodoCard(props: {
   let linkAction: HTMLElement | undefined
   const done = () => todoColumn(props.item.status) === "done"
   const doing = () => todoColumn(props.item.status) === "doing"
+  const dropped = () => todoColumn(props.item.status) === "dropped"
+  const openLinkForm = () => {
+    setLinkProblem(undefined)
+    setLinking(true)
+    // Mount the field now: iOS opens its keyboard only for a focus made
+    // during the tap itself.
+    flush()
+    linkField?.focus()
+  }
+  const closeLinkForm = () => {
+    linkAction?.focus({ preventScroll: true })
+    setLinking(false)
+  }
   const submitLink = async (event: SubmitEvent) => {
     event.preventDefault()
     const value = url().trim()
@@ -966,11 +1052,26 @@ function TodoCard(props: {
             <p
               class={[
                 "flex-1 min-w-0 pt-0.5 text-sm font-medium wrap-anywhere",
-                { "text-muted-foreground line-through": done() },
+                {
+                  "text-muted-foreground line-through": done() || dropped(),
+                },
               ]}
             >
               {props.item.title}
             </p>
+            {/* On the card itself, so a mistaken press is quick to take back. */}
+            <Show when={dropped() && props.writable}>
+              <div class="-mt-1.5 -mr-1.5">
+                <TodoAction
+                  icon="back"
+                  label={t(msg("Move {{title}} back to To Do"), {
+                    title: props.item.title,
+                  })}
+                  hint={t(msg("Move back to To Do"))}
+                  onClick={() => props.onStatus("open")}
+                />
+              </div>
+            </Show>
             <Show when={!props.detail}>
               <div class="-mt-1.5 -mr-1.5">
                 <TodoAction
@@ -1111,8 +1212,49 @@ function TodoCard(props: {
                 </Show>
               </div>
             </Show>
-            <Show when={props.writable && linking()}>
-              <form class="mt-2 flex flex-wrap gap-1" onSubmit={submitLink}>
+          </Show>
+        </div>
+      </div>
+      {/* Keep the draft, conflict baseline and in-flight save together across
+          collapse. Activity and its history query remain expansion-only. */}
+      <Show when={expanded() || editing()}>
+        <Show when={props.writable}>
+          <div
+            hidden={!expanded()}
+            class={
+              expanded()
+                ? "mt-3 flex flex-wrap items-center gap-1 border-t pt-2"
+                : "hidden"
+            }
+          >
+            <IssueEditor
+              item={props.item}
+              editing={editing()}
+              onEditingChange={setEditing}
+            />
+            <TodoAction
+              ref={(el) => {
+                linkAction = el
+              }}
+              icon="link"
+              label={t(msg("Add link to {{title}}"), {
+                title: props.item.title,
+              })}
+              hint={t(msg("Add link"))}
+              expanded={linking()}
+              onClick={() => (linking() ? closeLinkForm() : openLinkForm())}
+            />
+            <Show when={linking()}>
+              <form
+                class="order-last mt-2 flex w-full flex-wrap gap-2"
+                onSubmit={submitLink}
+                onKeyDown={(event) => {
+                  if (event.key !== "Escape" || event.isComposing) return
+                  event.preventDefault()
+                  event.stopPropagation()
+                  if (!addLink.isPending) closeLinkForm()
+                }}
+              >
                 <label class="sr-only" for={`todo-link-${props.item.id}`}>
                   <T>Link URL</T>
                 </label>
@@ -1121,7 +1263,8 @@ function TodoCard(props: {
                     linkField = el
                   }}
                   id={`todo-link-${props.item.id}`}
-                  class="h-8 w-0 flex-1 text-xs"
+                  // Below 12rem the button wraps, leaving the field a full row.
+                  class="h-8 min-w-0 flex-[1_1_12rem] text-xs"
                   type="url"
                   aria-invalid={linkProblem() ? "true" : undefined}
                   aria-describedby={`todo-link-problem-${props.item.id}`}
@@ -1149,29 +1292,7 @@ function TodoCard(props: {
                 </p>
               </form>
             </Show>
-          </Show>
-        </div>
-      </div>
-      <Show when={expanded()}>
-        <Show when={props.writable}>
-          <div class="mt-3 flex flex-wrap items-center gap-1 border-t pt-2">
-            <IssueEditor item={props.item} />
-            <TodoAction
-              ref={(el) => {
-                linkAction = el
-              }}
-              icon="link"
-              label={t(msg("Link {{title}} to an issue"), {
-                title: props.item.title,
-              })}
-              hint={t(msg("Add link"))}
-              expanded={linking()}
-              onClick={() => {
-                setLinkProblem(undefined)
-                setLinking(!linking())
-              }}
-            />
-            <Show when={!done()}>
+            <Show when={!done() && !dropped()}>
               <TodoAction
                 icon={doing() ? "back" : "start"}
                 label={
@@ -1199,12 +1320,14 @@ function TodoCard(props: {
               <TodoAction
                 icon="trash"
                 label={t(msg("Delete {{title}}"), { title: props.item.title })}
-                hint={t(msg("Delete issue"))}
+                hint={t(msg("Delete to-do"))}
                 onClick={props.onDelete}
               />
             </div>
           </div>
         </Show>
+      </Show>
+      <Show when={expanded()}>
         <Show when={props.writable && props.item.key}>
           <CodeHandoff
             graph={props.graph}
@@ -1228,8 +1351,42 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
   const expectedUserID = user()?.uid
   const comment = useCommentTodo()
   const [draft, setDraft] = createSignal("")
+  const remove = useDeleteTodoComment()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const holdFocus = useFocusHold()
   let commentField: HTMLTextAreaElement | undefined
+  let list: HTMLOListElement | undefined
   const t = useT()
+  // Newest first. A comment keeps its row across refetches, so an edit being
+  // typed isn't lost to one.
+  const entries = createMemo(() =>
+    (queryData(history)?.events ?? [])
+      .map((event, index) => ({ key: event.commentId ?? `${index}`, event }))
+      .reverse()
+  )
+  const confirmDelete = (commentId: string) =>
+    showConfirmationDialog({
+      title: t(msg("Delete this comment?")),
+      content: t(
+        msg(
+          "It will be permanently deleted for everyone who can see this to-do. This can't be undone."
+        )
+      ),
+      confirmLabel: t(msg("Delete")),
+      variant: "destructive",
+      onConfirm: async () => {
+        if (!expectedUserID || user()?.uid !== expectedUserID) return
+        try {
+          await remove.mutate({ id: props.id, commentId, expectedUserID })
+        } catch {
+          // The mutation reports the error; the comment is kept.
+          return
+        }
+        toast.success(t(msg("Comment deleted")))
+        // Applies once the dialog has closed.
+        holdFocus(() => list)
+      },
+    })
   const post = async (e: SubmitEvent) => {
     e.preventDefault()
     if (
@@ -1265,64 +1422,23 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
         <T>Loading…</T>
       </Show>
       <Show when={history.isSuccess}>
-        <ol class="max-h-96 space-y-3 overflow-y-auto">
-          <For each={[...(queryData(history)?.events ?? [])].reverse()}>
-            {(event) => (
-              <li class="wrap-anywhere">
-                <Show
-                  when={event.source}
-                  fallback={
-                    <>
-                      <div class="text-muted-foreground">
-                        <Show when={todoEventActor(event, user()?.uid, t)}>
-                          {(actor) => (
-                            <>
-                              <span class="font-medium text-foreground">
-                                {actor()}
-                              </span>{" "}
-                              ·{" "}
-                            </>
-                          )}
-                        </Show>
-                        <time datetime={event.at}>
-                          {todoEventTime(event.at)}
-                        </time>
-                      </div>
-                      <Show
-                        keyed
-                        when={
-                          event.field === "comment" &&
-                          props.graph.startsWith("app_") &&
-                          parseScreenshot(event.to)
-                        }
-                        fallback={
-                          <p class="whitespace-pre-wrap">
-                            {event.field === "comment"
-                              ? event.to
-                              : todoEventText(event, t)}
-                          </p>
-                        }
-                      >
-                        {(artifactId) => (
-                          <ScreenshotPreview
-                            graph={props.graph}
-                            artifactId={artifactId}
-                          />
-                        )}
-                      </Show>
-                    </>
-                  }
-                >
-                  {(source) => (
-                    <ImportedEvent
-                      graph={props.graph}
-                      source={source()}
-                      body={event.to ?? ""}
-                      at={event.at}
-                    />
-                  )}
-                </Show>
-              </li>
+        <ol
+          ref={(el) => {
+            list = el
+          }}
+          tabindex="-1"
+          aria-label={t(msg("Activity"))}
+          class="-mx-1 max-h-96 space-y-3 overflow-y-auto p-1 focus:outline-hidden"
+        >
+          <For each={entries()} keyed={(entry) => entry.key}>
+            {(entry) => (
+              <TodoActivityEntry
+                graph={props.graph}
+                todoId={props.id}
+                event={entry().event}
+                writable={props.writable}
+                onDelete={confirmDelete}
+              />
             )}
           </For>
         </ol>
@@ -1340,6 +1456,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
               aria-label={t(msg("Comment"))}
               value={draft()}
               onInput={(e) => setDraft(e.currentTarget.value)}
+              onKeyDown={submitOnModEnter}
               readonly={comment.isPending}
             />
             <Button
@@ -1356,12 +1473,16 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
   )
 }
 
-function IssueEditor(props: { item: Todo }) {
+function IssueEditor(props: {
+  item: Todo
+  editing: boolean
+  onEditingChange: (editing: boolean) => void
+}) {
   const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const update = useUpdateTodo()
-  const [editing, setEditing] = createSignal(false)
+  onCleanup(() => props.onEditingChange(false))
   const [title, setTitle] = createSignal("")
   const [notes, setNotes] = createSignal("")
   const [base, setBase] = createSignal({ id: "", title: "", notes: "" })
@@ -1373,11 +1494,11 @@ function IssueEditor(props: { item: Todo }) {
     setBase({ id, title, notes })
     setTitle(title)
     setNotes(notes)
-    setEditing(true)
+    props.onEditingChange(true)
     holdFocus(() => titleField, {})
   }
   const close = () => {
-    setEditing(false)
+    props.onEditingChange(false)
     holdFocus(() => editAction)
   }
   // While saving, the refreshed issue is this edit, not someone else's.
@@ -1416,11 +1537,12 @@ function IssueEditor(props: { item: Todo }) {
   }
   return (
     <Show
-      when={editing()}
+      when={props.editing}
       fallback={
         <TodoAction
           icon="pencil"
-          label={t(msg("Edit details"))}
+          label={t(msg("Edit {{name}}"), { name: props.item.title })}
+          hint={t(msg("Edit details"))}
           ref={(el) => {
             editAction = el
           }}
@@ -1430,7 +1552,7 @@ function IssueEditor(props: { item: Todo }) {
     >
       <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
         <label class="block">
-          <T>Issue title</T>
+          <T>To-do title</T>
           <textarea
             ref={(el) => {
               titleField = el
@@ -1454,7 +1576,7 @@ function IssueEditor(props: { item: Todo }) {
         </label>
         <Show when={conflict()}>
           <p role="alert">
-            <T>This issue changed. Copy your edits before reopening it.</T>
+            <T>This to-do changed. Copy your edits before reopening it.</T>
           </p>
         </Show>
         <div class="flex flex-wrap gap-2">

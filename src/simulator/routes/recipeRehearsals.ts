@@ -195,7 +195,11 @@ function settled(t: Try) {
     createdAt: new Date(t.startedAt).toISOString(),
     finishedAt: new Date(t.startedAt + REHEARSAL_RUNNING_MS).toISOString(),
   }
-  const stepRows = (spec: RecipeWriteSpec, short: boolean) =>
+  const stepRows = (
+    spec: RecipeWriteSpec,
+    short: boolean,
+    answer = "A short write-up of what it found."
+  ) =>
     spec.steps.map((step, i) => {
       const last = i === spec.steps.length - 1
       return {
@@ -210,14 +214,14 @@ function settled(t: Try) {
               "A digest of Features, Fixes and Dependencies, 180 words.",
             ][Math.min(i, 2)]
           : last
-            ? "A short write-up of what it found."
+            ? answer
             : short
               ? "Found 2 of 3 things it looks for."
               : "Found everything it looks for.",
         // What the step came back with, for the outline: a count per fetch
         // on the first step, the first words of the answer on the last.
         facts: last
-          ? [{ key: "", text: "A short write-up of what it found." }]
+          ? [{ key: "", text: answer }]
           : [
               { key: "", text: short ? "2 found" : "7 found" },
               { key: "updates", text: short ? "2 found" : "7 found" },
@@ -267,6 +271,8 @@ function settled(t: Try) {
   const repaired = repairedSpec(t.spec)
   return {
     ...base,
+    held: held(repaired),
+    limits: limits(repaired),
     status: "partial",
     summary: digest
       ? "Found all 5 pull requests, but read only 2 of 4 release notes"
@@ -285,6 +291,9 @@ function settled(t: Try) {
       summary: digest
         ? "Found the pull requests, but read none of their release notes"
         : "Found 1 of 3 things it looks for",
+      steps: stepRows(t.spec, true, "Only part of it."),
+      held: held(t.spec),
+      limits: limits(t.spec),
     },
   }
 }

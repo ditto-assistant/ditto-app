@@ -1105,14 +1105,18 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
   return (
     <div
       class="flex min-h-0 flex-1 flex-col bg-black text-white"
-      style={{ display: props.minimized ? "none" : undefined }}
       data-testid="local-computer-live-view"
       data-computer-id={props.computerId}
       data-control-state={controlState()}
       data-stream-state={streamState()}
     >
       {/* Control arbitration bar */}
-      <div class="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-zinc-950/95 px-2.5 py-1.5 text-xs">
+      <div
+        class={[
+          "shrink-0 flex-wrap items-center justify-between gap-2 border-b border-white/10 bg-zinc-950/95 px-2.5 py-1.5 text-xs",
+          props.minimized ? "hidden" : "flex",
+        ]}
+      >
         <div class="flex min-w-0 items-center gap-2">
           <span
             class={[
@@ -1220,7 +1224,10 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
       {/* Optional hand-back note popover row */}
       <Show
         when={
-          canChangeControl() && showHandbackNote() && controlState() === "human"
+          !props.minimized &&
+          canChangeControl() &&
+          showHandbackNote() &&
+          controlState() === "human"
         }
       >
         <div class="flex shrink-0 items-center gap-2 border-b border-white/10 bg-zinc-900 px-2.5 py-1.5">
@@ -1312,7 +1319,7 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
           )}
         </Show>
 
-        <Show when={hasLiveFrame() && view().scale > 1}>
+        <Show when={!props.minimized && hasLiveFrame() && view().scale > 1}>
           <button
             type="button"
             aria-label={t(msg("Zoom out"))}
@@ -1441,7 +1448,12 @@ export function LocalComputerLiveView(props: LocalComputerLiveViewProps) {
 
       {/* Phone keyboard bar during human takeover */}
       <Show
-        when={hasLiveFrame() && keyboardOpen() && controlState() === "human"}
+        when={
+          !props.minimized &&
+          hasLiveFrame() &&
+          keyboardOpen() &&
+          controlState() === "human"
+        }
       >
         <div
           class="flex shrink-0 flex-col gap-1.5 border-t border-white/10 bg-zinc-950 px-2.5 py-2"

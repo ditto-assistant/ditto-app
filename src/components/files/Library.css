@@ -812,6 +812,9 @@
 .library-menu-glyph.is-document {
   color: var(--app-library-doc, oklch(62% 0.17 256));
 }
+.library-menu-glyph.is-app {
+  color: oklch(62% 0.17 300);
+}
 .library-menu-glyph .brand-icon {
   width: 16px;
   height: 16px;

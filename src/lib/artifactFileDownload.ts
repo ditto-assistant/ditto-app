@@ -4,6 +4,7 @@ import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { dittoAPIRequestURL, isDittoAPIURL } from "@/lib/pdfPreview"
 import { isDesktopApp } from "@/lib/platform"
 import { extensionForMimeType } from "@/lib/utils"
+import { mayBeWorkbookRecord } from "@/lib/workbookArtifact"
 
 /** The fields `downloadArtifactFile` needs; a full `AgentArtifact` satisfies it. */
 export type ArtifactFileDownloadSource = {
@@ -14,9 +15,11 @@ export type ArtifactFileDownloadSource = {
   fileType?: string
   contentType?: string
   originalFilename?: string
+  metadata?: Record<string, unknown>
 }
 
 export type ArtifactFileDownloadDeps = {
+  readWorkbook: typeof import("@/components/workbook/workbookFile").readWorkbookFile
   fetchContent: typeof fetchAgentArtifactContent
   save: (blob: Blob, filename: string) => void
 }
@@ -53,10 +56,27 @@ const extensionForArtifact = (
   return extensionForMimeType(artifact.contentType ?? "") ?? ""
 }
 
+// Plain-text files become editable documents when they are uploaded, and a
+// document's path must end in its own type: "notes.txt" is stored as
+// "notes.txt.md". CSV and HTML are left out, because ".csv.md" and ".html.md"
+// are documents that wrap that content rather than the file itself.
+const importedTextName =
+  /^(.+(\.(?:css|ini|js|json|jsx|log|py|sh|sql|srt|toml|ts|tsx|txt|vtt|xml|ya?ml)))\.md$/i
+
+/** The extension an imported text file had (".txt"), or "" for other names. */
+export const importedTextExtension = (storedName: string): string =>
+  importedTextName.exec(storedName)?.[2] ?? ""
+
+// A new document's path carries a random ID, so that two of them don't collide
+// ("Untitled document 5641c4ac-….md"). It isn't part of the name people see.
+const generatedPathID =
+  / (?:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|[0-9a-f]{32})(?= |\.|$)/i
+
 /**
  * The name a browser should save an artifact under: the uploaded filename,
- * else the last path segment, else the title — with the extension implied by
- * the file/content type when the name has none. Empty when the artifact
+ * else the last path segment (without the suffix an imported text file is
+ * stored with, or a new document's random ID), else the title — with the
+ * extension implied by the file/content type when the name has none. Empty when the artifact
  * carries no usable name at all, so callers can fall back to the server's.
  */
 export const artifactFileDownloadName = (
@@ -67,7 +87,11 @@ export const artifactFileDownloadName = (
 ): string => {
   const candidates = [
     artifact.originalFilename,
-    artifact.path?.split("/").pop(),
+    artifact.path
+      ?.split("/")
+      .pop()
+      ?.replace(importedTextName, "$1")
+      .replace(generatedPathID, ""),
     artifact.title,
   ]
   let name = ""
@@ -101,6 +125,12 @@ export const filenameFromDisposition = (header: string): string => {
 }
 
 const defaultDeps = (): ArtifactFileDownloadDeps => ({
+  // Loaded only for a spreadsheet: it brings the whole Excel library.
+  readWorkbook: async (artifact, kg) =>
+    (await import("@/components/workbook/workbookFile")).readWorkbookFile(
+      artifact,
+      kg
+    ),
   fetchContent: fetchAgentArtifactContent,
   save: downloadBlob,
 })
@@ -123,6 +153,14 @@ export async function downloadArtifactFile(
   deps: Partial<ArtifactFileDownloadDeps> = {}
 ): Promise<string> {
   const io = { ...defaultDeps(), ...deps }
+  if (mayBeWorkbookRecord(artifact)) {
+    const workbook = await io.readWorkbook(artifact, options.kg)
+    if (workbook) {
+      const name = normalizeFilename(workbook.filename, "Untitled.xlsx")
+      io.save(workbook.blob, name)
+      return name
+    }
+  }
   const response = await io.fetchContent(
     artifact.agentId || "main",
     artifact.id,

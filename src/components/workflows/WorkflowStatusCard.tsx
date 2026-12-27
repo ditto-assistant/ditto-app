@@ -9,6 +9,7 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestThread } from "@/hooks/useHomeScreen"
 import { useWorkflowStatus } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { cn } from "@/lib/utils"
 import {
   cardBox,
@@ -55,11 +56,19 @@ export const WorkflowStatusCard: Component<{
     <Show when={statusQuery.isSuccess && statusQuery.data}>
       {(status) => {
         const s = () => status()
-        const ownerName = () => s().owner.name?.trim() || t(msg("Main Agent"))
+        const ownerName = () => {
+          const { agentId, name } = s().owner
+          return isMainAgentID(agentId)
+            ? mainAgentVisibleName(name, t(msg("Ditto")))
+            : name.trim() || agentId
+        }
         const ownerThreadId = () => s().owner.mainThreadId?.trim() || "main"
         const destLabel = () =>
-          s().routing.destination.label?.trim() ||
-          destinationKindLabel(s().routing.destination.kind, t)
+          // The server labels the owner's chat with its raw name.
+          s().routing.destination.kind === "owner_thread"
+            ? ownerName()
+            : s().routing.destination.label?.trim() ||
+              destinationKindLabel(s().routing.destination.kind, t)
 
         const openLastRun = () => {
           const lr = s().lastRun

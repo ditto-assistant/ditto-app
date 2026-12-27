@@ -63,6 +63,7 @@ import {
   resumeAgentJob,
   sendAgentJobMessage,
 } from "@/api/agentJobs"
+import { createAgentShare, deleteAgentShare } from "@/api/agentShares"
 import {
   approveAgentWorkflow,
   cancelAgentWorkflow,
@@ -583,6 +584,13 @@ describe("chat agent routes", () => {
       (await mergeChatAgents("sim-chat-agent", { sourceAgentIds: ["main"] }))
         .err
     ).toBeTruthy()
+  })
+
+  it("sends the share target as an object to the agent shares endpoint", async () => {
+    const agent = "sim-chat-agent-ops"
+    const { share } = await createAgentShare(agent, " @fixture ")
+    expect(share?.username).toBe("fixture")
+    if (share) await deleteAgentShare(agent, share.id)
   })
 
   it("offers, reads and cancels an outgoing transfer", async () => {

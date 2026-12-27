@@ -18,10 +18,19 @@ import { useChatQueueSnapshot } from "@/lib/chatQueueSnapshot"
 import { localSelection } from "@/desktop/local-chat-state"
 import { LocalChatSurface } from "@/desktop/lazy-local-chats"
 import { registerGenUIDeckCard } from "@/components/shell/genUIDeckIndex"
-import { genUIAnswerFor, registerGenUIAnswer } from "@/lib/genUIAnswers"
+import {
+  type GenUIAnswer,
+  genUIAnswerFor,
+  registerGenUIAnswer,
+} from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
+import {
+  resolvePixelLookForThread,
+  threadOfAgent,
+} from "@/components/live/livePixelLook"
+import { TypingPixelLookContext } from "@/components/pixel3d/PixelTyping"
 import {
   type Component,
   createEffect,
@@ -33,6 +42,7 @@ import {
   Loading,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -61,6 +71,7 @@ const WorkflowQuestionCard = lazy(
   () => import("@/components/workflows/WorkflowQuestionCard"),
   { export: "WorkflowQuestionCard" }
 )
+const DiscordEventView = lazy(() => import("./chat-message/DiscordEventView"))
 const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
 const AccountSurface = lazy(() => import("@/components/shell/AccountSurface"))
@@ -146,6 +157,7 @@ import { useHeldConversationMove } from "@/hooks/useHeldConversationMove"
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import {
   agentTasksView,
+  browserMinimized,
   browserOpen,
   mainSurface,
   requestedThread,
@@ -184,6 +196,7 @@ import {
   agentSaveSourceLabel,
   getMemoryText,
   isAgentSavedMemoryPair,
+  isDittoNotice,
 } from "@/lib/memory-utils"
 import {
   type AgentActivityNoteKind,
@@ -207,6 +220,20 @@ import {
   agentActivityMemberHidden,
 } from "@/lib/agentActivityGroups"
 import { mcpSenderName } from "@/lib/mcpHarness"
+import { hasAndroidExplicitContentSafety } from "@/lib/androidModeration"
+import {
+  discordEventMentionsAgent,
+  discordEventOf,
+  discordEventOutcome,
+} from "@/lib/discordEvent"
+import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import {
+  discordEventDescription,
+  discordEventPreview,
+  discordEventTitle,
+  discordGroupSource,
+} from "./chat-message/discordEventCopy"
+import { FeedTextTail } from "./chat-message/FeedLazy"
 import {
   APP_CONNECTED_ORIGIN,
   appConnectedMarker,
@@ -272,7 +299,10 @@ import {
   agentHistoryWindow,
   type AgentHistoryWindow,
   hasHiddenReply,
+  SETTLED_ROWS_MAX,
+  settledTrimTarget,
 } from "@/lib/chat/agentHistoryWindow"
+import { skipRowWhenFar } from "@/lib/chat/farRows"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -298,7 +328,7 @@ import {
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
-import { retryChatQueueMessage } from "@/lib/chatQueueTransport"
+import { retryFailedTurn } from "@/lib/retryFailedTurn"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
@@ -1137,32 +1167,16 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (!topic || !messageID) {
       throw new Error(t(msg("This saved message couldn't be identified.")))
     }
-    // Retry re-runs the same turn in place. Reset its live row (keeping the
-    // prompt) so the new attempt streams into it, not after the previous
-    // attempt's error text. Done before sending: the `queued` frame can remove
-    // the failed card before the ack resolves, and while the turn is still
-    // failed the timeline hides this row anyway.
-    const promptText = row.content.replaceAll("\u200b", "").trim()
-    conversationHistory.restartCommandMessage(
-      promptText ? [{ type: "text", content: promptText }] : [],
-      activeThreadId() ?? null,
-      graph.kgID,
-      messageID
-    )
-    const result = await retryChatQueueMessage({
+    await retryFailedTurn({
+      event: row,
       client: chatSocket.client(),
+      queryClient,
+      conversation: conversationHistory,
       topic,
       agentID,
+      sessionID: activeThreadId() ?? null,
       graphID: graph.kgID,
-      messageID,
-      allowRestFallback: true,
     })
-    if (result.event) {
-      queryClient.setQueryData<ChatQueueState>(
-        chatQueueKey(graph.kgID, agentID),
-        (state) => applyQueueMessageEvent(state, agentID, result.event!)
-      )
-    }
   }
 
   // Persistent card selection is account + graph scoped, while action receipts
@@ -1966,7 +1980,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   const collectedAttentionCards = createMemo<{
     cards: AttentionCard[]
     freshCardIDs: string[]
-    answers: { uiId: string; label: string; response: string }[]
+    answers: (GenUIAnswer & { uiId: string })[]
     /** Notification writes for newly seen cards, applied by an effect. */
     notices: AttentionNotice[]
   }>(() => {
@@ -2063,7 +2077,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       })
     }
 
-    const answers: { uiId: string; label: string; response: string }[] = []
+    const answers: (GenUIAnswer & { uiId: string })[] = []
     const mountedAt = cardCollectorMountedAt
     for (const message of chatDisplayMessages()) {
       // "Fresh" = the turn landed after this surface mounted. History
@@ -2084,6 +2098,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
             uiId: part.a2ui.uiId,
             label: part.a2ui.actionLabel ?? "",
             response: part.content,
+            actionId: part.a2ui.actionId,
           })
         }
       }
@@ -2120,8 +2135,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       const answers = JSON.parse(serialized) as ReturnType<
         typeof collectedAttentionCards
       >["answers"]
-      for (const { uiId, label, response } of answers) {
-        registerGenUIAnswer(uiId, { label, response })
+      for (const { uiId, ...answer } of answers) {
+        registerGenUIAnswer(uiId, answer)
         // A cached card has no new notice batch when its answer arrives.
         const id = `genui:${uiId}`
         if (getNotification(id)) removeNotification(id)
@@ -2219,6 +2234,37 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     const rows = chatDisplayMessages()
     return start ? rows.slice(start) : rows
   })
+  // Turns sent and received by a reader who stays near the latest one never
+  // pass through scheduleHistoryRelease. A long reply leaves its prompt at the
+  // top of the view, short of "at the latest", so nearness is what counts.
+  // Rows leave from the far end, above the view, and nothing on screen moves.
+  const grownChatRelease = createReleaseScheduler(HISTORY_RELEASE_DELAY_MS)
+  const trimGrownChat = () => {
+    const scope = feedKey()
+    grownChatRelease.schedule(() => {
+      const view = feedScroll?.element
+      if (feedKey() !== scope || !view?.isConnected) return "done"
+      const { fromLatest, clientHeight } = feedScroll!.metrics()
+      if (fromLatest > clientHeight * 2) return "done"
+      const oldest = oldestVisibleMessageId(view)
+      const trimTo =
+        oldest &&
+        settledTrimTarget(chatDisplayMessages(), renderWindow().start, oldest)
+      if (trimTo) revealLocalHistory(trimTo)
+      return "done"
+    })
+  }
+  createEffect(
+    () =>
+      activeThreadId() && !conversationHistory.releaseBlocked()
+        ? renderedMessages().length
+        : 0,
+    (drawn) => {
+      if (drawn > SETTLED_ROWS_MAX) trimGrownChat()
+      else grownChatRelease.cancel()
+    }
+  )
+  onCleanup(grownChatRelease.cancel)
   const hasLocalHistory = () => renderWindow().start > 0
   const hasEarlierTurns = () =>
     renderedMessages().length > 0 &&
@@ -3059,6 +3105,15 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
               >
                 {(task) => <BackgroundTaskIndicator label={task().label} />}
               </Show>
+              {/* Room for the minimized live computer, so it never covers the
+                  chat or the message box. BrowserSurface draws over it. */}
+              <Show when={showBrowser() && browserMinimized()}>
+                <div
+                  class="computer-strip-slot"
+                  data-computer-strip-slot=""
+                  aria-hidden="true"
+                />
+              </Show>
               <Loading
                 fallback={
                   <div class="h-[68px] w-full animate-pulse rounded-xl bg-muted/40" />
@@ -3135,6 +3190,19 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
       activeKgID()
     )
   )
+  const lookFor = (threadId: string | null | undefined) =>
+    resolvePixelLookForThread(
+      threadId,
+      sessions(),
+      sidebarAgents(),
+      activeKgID()
+    )
+  const chatLook = createMemo(() => lookFor(activeThreadId()))
+  const typingLook = (agentId?: string) => {
+    if (!agentId) return chatLook()
+    const thread = threadOfAgent(agentId, sidebarAgents())
+    return thread ? lookFor(thread) : chatLook()
+  }
   // A Ditto Code task is a chat thread that reads as one document, so its
   // replies stay flat; every other chat frames Ditto's replies as bubbles
   // (DITTO-2635). Same test as the surface's activeCodeTask, minus the job id:
@@ -3156,81 +3224,83 @@ const ChatFeed: Component<ChatFeedProps> = (props) => {
   })
   return (
     <ThinkingAgentNameContext value={thinkingName}>
-      <AssistantFrameContext value={assistantFrame}>
-        <Show
-          when={
-            !privacyPending() &&
-            (!personal() ||
-              (privateStatus.isSuccess &&
-                queryData(privateStatus)?.privateRecall !== true))
-          }
-          fallback={
-            <Show
-              when={
-                personal() &&
-                privateStatus.isSuccess &&
-                queryData(privateStatus)?.privateRecall === true
-              }
-              fallback={
-                <Show
-                  when={personal() && privateStatus.isError}
-                  fallback={
-                    <p role="status" class="p-4">
-                      <Show
-                        when={
-                          privacyPending() &&
-                          privacyGraph().status === "missing"
-                        }
-                        fallback={
+      <TypingPixelLookContext value={typingLook}>
+        <AssistantFrameContext value={assistantFrame}>
+          <Show
+            when={
+              !privacyPending() &&
+              (!personal() ||
+                (privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall !== true))
+            }
+            fallback={
+              <Show
+                when={
+                  personal() &&
+                  privateStatus.isSuccess &&
+                  queryData(privateStatus)?.privateRecall === true
+                }
+                fallback={
+                  <Show
+                    when={personal() && privateStatus.isError}
+                    fallback={
+                      <p role="status" class="p-4">
+                        <Show
+                          when={
+                            privacyPending() &&
+                            privacyGraph().status === "missing"
+                          }
+                          fallback={
+                            <T>
+                              Checking memory privacy. Chat is paused until
+                              Ditto can verify your settings.
+                            </T>
+                          }
+                        >
                           <T>
-                            Checking memory privacy. Chat is paused until Ditto
-                            can verify your settings.
+                            This Space is unavailable. Select another Space in
+                            the sidebar to continue.
                           </T>
-                        }
+                        </Show>
+                      </p>
+                    }
+                  >
+                    <div role="alert" class="p-4">
+                      <T>
+                        Chat is paused because Ditto could not verify memory
+                        privacy.
+                      </T>
+                      <RetryPrivacyButton
+                        onClick={() => void privateStatus.refetch()}
                       >
-                        <T>
-                          This Space is unavailable. Select another Space in the
-                          sidebar to continue.
-                        </T>
-                      </Show>
-                    </p>
-                  }
-                >
-                  <div role="alert" class="p-4">
-                    <T>
-                      Chat is paused because Ditto could not verify memory
-                      privacy.
-                    </T>
-                    <RetryPrivacyButton
-                      onClick={() => void privateStatus.refetch()}
-                    >
-                      <T>Try again</T>
-                    </RetryPrivacyButton>
-                  </div>
-                </Show>
-              }
-            >
-              <Loading>
-                <Show
-                  when={props.canSendSovereign}
-                  fallback={
-                    <p role="status">
-                      <T>Finish account setup before sending a message.</T>
-                    </p>
-                  }
-                >
-                  <PrivateChat
-                    thread={activeThreadId() || MAIN_SESSION_ID}
-                    uid={authUser()?.uid ?? ""}
-                  />
-                </Show>
-              </Loading>
-            </Show>
-          }
-        >
-          <ChatFeedSurface {...props} />
-        </Show>
-      </AssistantFrameContext>
+                        <T>Try again</T>
+                      </RetryPrivacyButton>
+                    </div>
+                  </Show>
+                }
+              >
+                <Loading>
+                  <Show
+                    when={props.canSendSovereign}
+                    fallback={
+                      <p role="status">
+                        <T>Finish account setup before sending a message.</T>
+                      </p>
+                    }
+                  >
+                    <PrivateChat
+                      thread={activeThreadId() || MAIN_SESSION_ID}
+                      uid={authUser()?.uid ?? ""}
+                    />
+                  </Show>
+                </Loading>
+              </Show>
+            }
+          >
+            <ChatFeedSurface {...props} />
+          </Show>
+        </AssistantFrameContext>
+      </TypingPixelLookContext>
     </ThinkingAgentNameContext>
   )
 }
@@ -3990,8 +4060,80 @@ const MessageRow: Component<MessageRowProps> = (props) => {
         { pending: isPending(), dialogOpen: noteDialogOpen() }
       )
   )
+  // A Bittensor Discord webhook batch or watch alert.
+  const discordEvent = () => discordEventOf(props.message)
+  const discordOutcome = createMemo(() =>
+    discordEvent()
+      ? discordEventOutcome(props.message, {
+          pending: isPending(),
+          output: live()?.output,
+        })
+      : "unknown"
+  )
+  // Android's placeholder for explicit content stands in for the event too.
+  const visibleDiscordEvent = () =>
+    isNativePlatform() &&
+    getPlatformInfo().isAndroid &&
+    hasAndroidExplicitContentSafety(props.message.input)
+      ? undefined
+      : discordEvent()
+  const discordNote = () => {
+    const event = discordEvent()
+    return (
+      event && {
+        description: discordEventDescription(t, event),
+        mentioned: discordEventMentionsAgent(event),
+        replied:
+          discordOutcome() === "replied" || discordOutcome() === "partial",
+      }
+    )
+  }
+  const notePreview = () => {
+    const event = visibleDiscordEvent()
+    if (event) return discordEventPreview(t, event)
+    return discordEvent() ? "" : getMemoryText(props.message).prompt
+  }
+  const feedAddress = () => {
+    const feed = props.message.feed
+    return (
+      feed && {
+        pairId: props.message.id,
+        graph: feed.graph,
+        session: feed.session,
+        revision: feed.revision,
+      }
+    )
+  }
+  // The prompt behind a Discord event, for audit. The bounded feed cuts a long
+  // one; the rest is read when it is on screen, and kept here so redrawing the
+  // prompt does not lose it.
+  const [discordPromptTail, setDiscordPromptTail] = createSignal("")
+  const discordPromptCut = () => {
+    const part = props.message.input?.findLast((item) => item.type === "text")
+    const address = feedAddress()
+    return part?.truncated && address ? { part, address } : undefined
+  }
+  const discordPrompt = () => (
+    <>
+      {getMemoryText(props.message).prompt +
+        (discordPromptCut() ? discordPromptTail() : "")}
+      <Show when={discordPromptCut()}>
+        {(cut) => (
+          <FeedTextTail
+            address={cut().address}
+            part={cut().part}
+            side="input"
+            onText={setDiscordPromptTail}
+          />
+        )}
+      </Show>
+    </>
+  )
   const noteLabel = () => {
+    const event = discordEvent()
+    if (event) return discordEventTitle(t, event)
     if (noteKind() === "saved") {
+      if (isDittoNotice(props.message)) return t(msg("Notification from Ditto"))
       return t(msg("Saved to memory by {{agent}}"), {
         agent: agentSaveSourceLabel(props.message, t(msg("an agent"))),
       })
@@ -4009,6 +4151,10 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return t(msg("Agent message via MCP"))
   }
 
+  // A conditional written in the JSX makes a new reactive node on every read of
+  // the prop, and a reply reads its source about 45 times.
+  const settledSource = () => (isPending() ? undefined : props.message.source)
+
   const assistantMessage = () => (
     <ChatMessage
       outputParts={
@@ -4018,6 +4164,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       pendingModerationText={live()?.pendingModerationText}
       timestamp={props.message.timestamp}
       isUser={false}
+      isLatestReply={isPending() || props.message.id === props.latestMessageId}
       appConnectedLabel={appConnected() ?? undefined}
       isOptimistic={isPending()}
       isStreaming={isLiveStreaming()}
@@ -4026,7 +4173,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       // Ditto tuning the request shows only while the reply starts; a
       // finished reply keeps the details in its ⋯ menu instead.
       autoDecision={live()?.autoDecision}
-      source={isPending() ? undefined : props.message.source}
+      source={settledSource()}
       inference={isPending() ? undefined : inferenceContext()}
       feedbackType={isPending() ? undefined : props.message.feedbackType}
       feedbackComment={isPending() ? undefined : props.message.feedbackComment}
@@ -4093,6 +4240,63 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       (!props.message.authorUID ||
         props.message.authorUID === props.actorUID) &&
       hasResendablePrompt(props.message)
+  )
+
+  // User message - always from cache (stable DOM).
+  const userMessage = () => (
+    <ChatMessage
+      inputParts={props.message.input}
+      timestamp={props.message.timestamp}
+      isUser={true}
+      source={props.message.source}
+      memoryMetadata={props.message.metadata}
+      messageOrigin={props.message.messageOrigin}
+      messageContext={props.message.messageContext}
+      isAgentSaved={isAgentSavedMemory()}
+      inference={inferenceContext()}
+      userAvatarSrc={props.userAvatarSrc}
+      senderTag={senderTag()}
+      authorUID={props.message.authorUID}
+      actorUID={props.actorUID}
+      kgID={props.kgID}
+      sessionId={props.sessionId}
+      canModerate={props.canModerate}
+      genUIEnabled
+      isLatestMessagePair={isLatestEditablePair()}
+      canForwardToAgent
+      canReplyToMessage
+      replySpeakerLabel={replySpeakerLabel()}
+      onJumpToReplyTarget={props.onJumpToReplyTarget}
+      feed={props.message.feed}
+      menuProps={{
+        id: props.message.id,
+      }}
+    />
+  )
+  // Assistant message: one instance whether streaming or finished.
+  const replyMessage = () => (
+    <Show
+      when={
+        showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
+      }
+    >
+      <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
+        <CrossAgentReplyPreview
+          agentName={respondingAgent()?.name || assistantDisplayName()}
+          triggeredByAgentName={mentionChain()?.triggeredByAgentName}
+          preview={crossAgentPreview()}
+          hopCapNotice={mentionHopCapNotice()}
+          pairId={props.message.id}
+          live={isLiveStreaming()}
+          expanded={crossAgentExpanded()}
+          onToggle={() =>
+            setCrossAgentUserExpanded((current) => !(current === true))
+          }
+        >
+          {assistantMessage}
+        </CrossAgentReplyPreview>
+      </Show>
+    </Show>
   )
 
   // The pair as it reads in the feed; an agent activity note mounts the same
@@ -4178,60 +4382,45 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
-      {/* User message - always from cache (stable DOM) */}
-      <Show when={showsUserMessage()}>
-        <ChatMessage
-          inputParts={props.message.input}
-          timestamp={props.message.timestamp}
-          isUser={true}
-          source={props.message.source}
-          memoryMetadata={props.message.metadata}
-          messageOrigin={props.message.messageOrigin}
-          messageContext={props.message.messageContext}
-          isAgentSaved={isAgentSavedMemory()}
-          inference={inferenceContext()}
-          userAvatarSrc={props.userAvatarSrc}
-          senderTag={senderTag()}
-          authorUID={props.message.authorUID}
-          actorUID={props.actorUID}
-          kgID={props.kgID}
-          sessionId={props.sessionId}
-          canModerate={props.canModerate}
-          genUIEnabled
-          isLatestMessagePair={isLatestEditablePair()}
-          canForwardToAgent
-          canReplyToMessage
-          replySpeakerLabel={replySpeakerLabel()}
-          onJumpToReplyTarget={props.onJumpToReplyTarget}
-          feed={props.message.feed}
-          menuProps={{
-            id: props.message.id,
-          }}
-        />
-      </Show>
-
-      {/* Assistant message: one instance whether streaming or finished. */}
       <Show
-        when={
-          showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
+        when={showsUserMessage() && visibleDiscordEvent()}
+        fallback={
+          <>
+            <Show when={showsUserMessage()}>{userMessage()}</Show>
+            {replyMessage()}
+          </>
         }
       >
-        <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
-          <CrossAgentReplyPreview
-            agentName={respondingAgent()?.name || assistantDisplayName()}
-            triggeredByAgentName={mentionChain()?.triggeredByAgentName}
-            preview={crossAgentPreview()}
-            hopCapNotice={mentionHopCapNotice()}
-            pairId={props.message.id}
-            live={isLiveStreaming()}
-            expanded={crossAgentExpanded()}
-            onToggle={() =>
-              setCrossAgentUserExpanded((current) => !(current === true))
-            }
+        {(event) => (
+          <OptionalLazyBoundary
+            name="DiscordEventView"
+            fallback={(retry) => (
+              <>
+                <CardUnavailable onRetry={retry} />
+                {userMessage()}
+                {replyMessage()}
+              </>
+            )}
           >
-            {assistantMessage}
-          </CrossAgentReplyPreview>
-        </Show>
+            <Loading
+              fallback={
+                <p class="text-sm text-muted-foreground" role="status">
+                  {t(msg("Loading…"))}
+                </p>
+              }
+            >
+              <DiscordEventView
+                event={event()}
+                pair={feedAddress()}
+                outcome={discordOutcome()}
+                showHeading={!noteKind()}
+                prompt={discordPrompt}
+                hasResponse={showReply()}
+                response={replyMessage}
+              />
+            </Loading>
+          </OptionalLazyBoundary>
+        )}
       </Show>
       <Show when={snapshot()}>
         {(value) => (
@@ -4297,7 +4486,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           <AgentActivityNote
             kind={kind()}
             label={noteLabel()}
-            preview={agentActivityPreview(getMemoryText(props.message).prompt)}
+            preview={agentActivityPreview(notePreview())}
+            notice={kind() === "saved" && isDittoNotice(props.message)}
+            discord={discordNote()}
             pairId={props.message.id}
             live={isLiveStreaming()}
             open={noteDialogOpen()}
@@ -4360,8 +4551,13 @@ const TurnRow: Component<TurnRowProps> = (props) => {
     const time = new Date(props.memory.timestamp).getTime()
     return Number.isFinite(time) ? time : undefined
   }
+  // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
+  let rowRef!: HTMLDivElement
+  // onSettled runs the returned cleanup when the row goes away.
+  onSettled(() => skipRowWhenFar(rowRef))
   return (
     <div
+      ref={rowRef}
       class="message-pair"
       data-message-id={messageId()}
       data-turn-key={props.rowKey}
@@ -4412,6 +4608,10 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
       isNote: (message) =>
         agentActivityNoteKind(message, { pending: false }) !== null,
       senderOf: (message) => agentActivitySender(message),
+      discordSourceOf: (message) => {
+        const event = discordEventOf(message)
+        return event ? discordGroupSource(event) : null
+      },
       isPinned: (message) =>
         message.id === props.latestMessageId ||
         message.id === props.streamingAssistant?.pendingMessageId ||
@@ -4649,7 +4849,9 @@ const ServerMessages: Component<ServerMessagesProps> = (props) => {
 function agentActivitySender(message: Memory): string {
   const peer = message.messageContext?.peerMessage
   if (peer) return peer.sender.name || peer.sender.address
+  if (discordEventOf(message)) return "Discord"
   if (message.messageOrigin === "mcp")
     return mcpSenderName(message.metadata) ?? ""
+  if (isDittoNotice(message)) return "Ditto"
   return agentSaveSourceLabel(message, "")
 }

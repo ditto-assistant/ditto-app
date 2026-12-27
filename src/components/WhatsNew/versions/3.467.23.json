@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep focus during preference saves",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay focused while preferences save",
+          "description": "Changing a preference no longer moves keyboard focus while the save is in progress. Ditto also announces when a Remote Control preference is still saving."
+        }
+      ]
+    }
+  ]
+}

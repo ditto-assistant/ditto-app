@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add links to to-dos more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Focus the link field with room to type",
+          "description": "When adding a link to a to-do, the link field now receives keyboard focus and has a readable width, making it easier to enter and review the URL."
+        }
+      ]
+    }
+  ]
+}

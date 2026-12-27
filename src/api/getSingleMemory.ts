@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { ContentV2Schema } from "@/api/memories"
+import { MessageContextSchema } from "@/types/messageContext"
 
 // Schema for single memory response from GET /api/v2/users/{user_id}/conversations/{pair_id}
 const SingleMemorySchema = z.object({
@@ -11,6 +12,7 @@ const SingleMemorySchema = z.object({
   source: z.string().optional(),
   sourceContext: z.string().optional(),
   agentSaved: z.boolean().optional(),
+  messageContext: MessageContextSchema.optional().catch(undefined),
   input: z.array(ContentV2Schema).optional(),
   output: z.array(ContentV2Schema).optional(),
   seedMemories: z

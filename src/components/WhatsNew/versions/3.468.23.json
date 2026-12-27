@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the Library",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after hiding a Drive file",
+          "description": "After you hide a file from Drive, keyboard focus stays in the file list so you can continue navigating."
+        }
+      ]
+    }
+  ]
+}

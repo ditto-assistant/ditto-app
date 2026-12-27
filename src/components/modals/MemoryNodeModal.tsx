@@ -125,6 +125,7 @@ export default function MemoryNodeModal() {
                             source={data().source}
                             sourceContext={data().sourceContext}
                             isUser={false}
+                            isLatestReply
                             menuProps={{
                               id: data().id,
                             }}

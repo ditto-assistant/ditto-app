@@ -1180,6 +1180,10 @@ const WebResourcePlanCard: Component<{
                       )}
                     >
                       {(plan, index) => {
+                        const currentId = createUniqueId()
+                        const priceId = createUniqueId()
+                        const usageId = createUniqueId()
+                        const detailsId = createUniqueId()
                         const deposit = () => plan.purchaseType === "deposit"
                         const displayName = () =>
                           deposit() ? paygTierName() : plan.name
@@ -1215,15 +1219,15 @@ const WebResourcePlanCard: Component<{
                           <button
                             type="button"
                             disabled={busy()}
-                            aria-label={
-                              isCurrent()
-                                ? t(msg("Manage {{plan}}"), {
-                                    plan: displayName(),
-                                  })
-                                : t(msg("Choose {{plan}}"), {
-                                    plan: displayName(),
-                                  })
-                            }
+                            aria-label={displayName()}
+                            aria-describedby={[
+                              isCurrent() && currentId,
+                              priceId,
+                              usageId,
+                              detailsId,
+                            ]
+                              .filter(Boolean)
+                              .join(" ")}
                             role="radio"
                             aria-checked={lastReviewed() ? "true" : "false"}
                             tabindex={
@@ -1303,14 +1307,22 @@ const WebResourcePlanCard: Component<{
                             }}
                           >
                             <div class="flex w-full items-center justify-between gap-2">
-                              <strong class="text-base">{displayName()}</strong>
+                              <strong class="min-w-0 text-base">
+                                {displayName()}
+                              </strong>
                               <Show when={isCurrent()}>
-                                <span class="rounded-full border border-border px-2 py-0.5 text-[11px] font-medium text-foreground">
+                                <span class="shrink-0 rounded-full border border-border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap text-foreground">
                                   <T>Current</T>
+                                </span>
+                                <span id={currentId} hidden>
+                                  <T>Current plan</T>
                                 </span>
                               </Show>
                             </div>
-                            <span class="text-lg font-semibold tracking-tight tabular-nums sm:text-xl">
+                            <span
+                              id={priceId}
+                              class="text-lg font-semibold tracking-tight tabular-nums sm:text-xl"
+                            >
                               {planPrice(
                                 deposit() ? 0 : plan.monthlyAmountCents
                               )}
@@ -1318,7 +1330,10 @@ const WebResourcePlanCard: Component<{
                                 <T>/ month</T>
                               </span>
                             </span>
-                            <span class="text-xs font-semibold text-foreground tabular-nums">
+                            <span
+                              id={usageId}
+                              class="text-xs font-semibold text-foreground tabular-nums"
+                            >
                               {deposit()
                                 ? plan.depositAmountCents === undefined
                                   ? t(msg("Start free · add credits anytime"))
@@ -1338,7 +1353,10 @@ const WebResourcePlanCard: Component<{
                                     )
                                 : includedUsage(plan, plans().plans, t)}
                             </span>
-                            <span class="text-xs text-muted-foreground">
+                            <span
+                              id={detailsId}
+                              class="text-xs text-muted-foreground"
+                            >
                               {deposit()
                                 ? t(
                                     msg(

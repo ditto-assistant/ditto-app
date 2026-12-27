@@ -943,6 +943,51 @@ tester.run("no-loading-disabled-button", rule("no-loading-disabled-button"), {
   ],
 })
 
+tester.run("no-raw-error-message", rule("no-raw-error-message"), {
+  valid: [
+    {
+      filename: "src/hooks/useMCPServers.ts",
+      code: `notifyError(error, t, { operation: t(msg("Failed to create MCP server")) })`,
+    },
+    {
+      filename: "src/hooks/useRecipes.ts",
+      code: `toast.error(t(msg("Server name is required")))`,
+    },
+  ],
+  invalid: [
+    {
+      filename: "src/hooks/PastMCPServers.ts",
+      code: `toast.error(error.message || t(msg("Failed to create MCP server")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastAppStore.ts",
+      code: `toast.error(e.message || t(msg("Failed to create Space")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastChatAgents.ts",
+      code: `toast.error(err instanceof Error ? err.message : t(msg("Accept failed")))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastKnowledgeGraphs.ts",
+      code: `toast.error(getErrorMessage(error))`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastMemoryDeletion.ts",
+      code: `toast.error(result.message, { id: toastId })`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+    {
+      filename: "src/hooks/PastComputedMessage.ts",
+      code: `toast.error(caught["message"])`,
+      errors: [{ messageId: "rawErrorMessage" }],
+    },
+  ],
+})
+
 it("keeps the old pending-guard rule name as a compatibility alias", () => {
   expect(plugin.rules["require-pending-guarded-query-data"]).toBe(
     plugin.rules["require-guarded-query-data"]

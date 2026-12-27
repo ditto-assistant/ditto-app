@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer document downloads",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Download new documents by name",
+          "description": "New documents now download using their document name instead of an internal identifier."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in archived agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restore keyboard focus after an agent change",
+          "description": "After deleting or restoring an archived agent, keyboard focus now moves to the same control on a nearby row, or to the list if no rows remain. A key held during the change won’t accidentally activate a control on another row."
+        }
+      ]
+    }
+  ]
+}

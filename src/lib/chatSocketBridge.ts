@@ -1053,7 +1053,7 @@ export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
     case "course_coach_billing_refused":
       return "**This course's coach billing changed.** Send your message again."
     case "resource_spend_limit_reached":
-      return "**Monthly spending limit reached.** An owner or admin can raise it in Settings → Usage."
+      return "**Monthly spending limit reached.** Only the owner who funds the organization can raise it, in the Admin console on the web."
     case "wallet_funds_exhausted":
     case "payment_required":
     case "resource_funds_exhausted":

@@ -1640,6 +1640,92 @@ describe("opening a workflow the list doesn't hold", () => {
   })
 })
 
+// A deleted workflow whose copy is still cached: the lookup answers 404, but
+// the query keeps its old data. That copy must not open as a live page.
+describe("opening a deleted workflow that is still cached", () => {
+  const client = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const notFound = () => new DittoHTTPError(404, "Workflow not found")
+  const goneMessage = "This workflow was deleted, or it isn't in this account."
+
+  it("says it is gone after Back to workflow from its deleted run", async () => {
+    state.recipeDetail.mockRejectedValue(notFound())
+    const qc = client()
+    qc.setQueryData(["recipe", "recipe-edit", "workflow-user"], recipe, {
+      updatedAt: 1,
+    })
+    params.reset({ r: "recipe-edit", run: "run-9" })
+    renderSurface(qc)
+
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Back to workflow" })
+    )
+    flush()
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(goneMessage)
+    expect(screen.queryByTestId("recipe-page")).toBeNull()
+  })
+
+  it("says it is gone, and drops the row, when only the list is out of date", async () => {
+    state.recipeDetail.mockRejectedValue(notFound())
+    state.showRecipes = true
+    const qc = client()
+    renderSurface(qc)
+
+    flush()
+    const row = await screen.findByRole("button", { name: /Research workflow/ })
+    state.showRecipes = false
+    fireEvent.click(row)
+    flush()
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(goneMessage)
+    expect(screen.queryByTestId("recipe-page")).toBeNull()
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /Research workflow/ })
+      ).toBeNull()
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent(goneMessage)
+  })
+
+  it("keeps the page when a refresh fails for another reason", async () => {
+    state.recipeDetail.mockRejectedValue(new DittoHTTPError(500, "oops"))
+    const qc = client()
+    qc.setQueryData(["recipe", "recipe-edit", "workflow-user"], recipe, {
+      updatedAt: 1,
+    })
+    params.reset({ r: "recipe-edit" })
+    renderSurface(qc)
+
+    flush()
+    await waitFor(() => expect(state.recipeDetail).toHaveBeenCalled())
+    expect(await screen.findByTestId("recipe-page")).toBeVisible()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("says a scheduled workflow is gone too", async () => {
+    const rest = state.fetch.getMockImplementation()!
+    state.fetch.mockImplementation((url) =>
+      url === "/api/v2/users/workflow-user/automations/automation-9"
+        ? Promise.reject(notFound())
+        : rest(url)
+    )
+    const qc = client()
+    qc.setQueryData(
+      ["automations", "one", "automation-9", "workflow-user"],
+      { ...automation, id: "automation-9", name: "Team brief" },
+      { updatedAt: 1 }
+    )
+    params.reset({ a: "automation-9" })
+    renderSurface(qc)
+
+    flush()
+    expect(await screen.findByRole("alert")).toHaveTextContent(goneMessage)
+    expect(screen.queryByTestId("automation-page")).toBeNull()
+  })
+})
+
 // DITTO-4238: the same for a scheduled workflow's link (?a=).
 describe("opening a scheduled workflow the list doesn't hold", () => {
   const unlistedUrl = "/api/v2/users/workflow-user/automations/automation-9"

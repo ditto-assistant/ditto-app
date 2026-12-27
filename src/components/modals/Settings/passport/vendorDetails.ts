@@ -1,5 +1,5 @@
 import type { PassportVendor, PassportVendorID } from "@/api/passport"
-import { NOTE_EXTENSIONS } from "@/lib/zipFolder"
+import { NOTE_EXTENSIONS } from "@/lib/noteExtensions"
 
 const pasteExample =
   'Use this format. {"vendor":"paste","memories":[{"prompt":"Hello","response":"Hi","timestamp":"2026-01-01T12:00:00Z"}]}'

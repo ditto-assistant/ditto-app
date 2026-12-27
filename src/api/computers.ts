@@ -233,6 +233,19 @@ export function buildComputersListUrl(scope?: ComputerScope): string {
   return `/api/v5/computers?${params.toString()}`
 }
 
+/** Hourly price in micro-USD for whoever pays in a graph; 0 when nobody is charged. */
+export const CloudComputerPriceSchema = z.object({
+  minHourMicroUsd: z.number(),
+  maxHourMicroUsd: z.number(),
+})
+
+export function buildCloudComputerPriceUrl(kgId?: string): string {
+  const kg = kgId?.trim()
+  return kg
+    ? `/api/v5/computers/price?${new URLSearchParams({ kgId: kg })}`
+    : "/api/v5/computers/price"
+}
+
 export async function selectChatComputer(params: {
   threadId?: string
   kgId?: string

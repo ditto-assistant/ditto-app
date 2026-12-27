@@ -24,6 +24,7 @@ import {
   revealElement,
 } from "@/lib/chat/scrollController"
 import { queryData } from "@/lib/queryData"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { formatChatTimestamp } from "@/lib/time"
 import ConversationContext from "./ConversationContext"
 import { conversationContext } from "./conversationContextData"
@@ -150,6 +151,21 @@ export default function ChatSearchMedia(props: {
       </label>
       <div class="chat-search-media__body">
         <Show when={typing()}>
+          <Show when={history.isError()}>
+            <p class="context-note" role="alert">
+              <T>Chat details could not load.</T>{" "}
+              <button
+                type="button"
+                onClick={(event) => {
+                  if (document.activeElement === event.currentTarget)
+                    moveFocusFromPressed(event, { field: input })
+                  void history.refetch()
+                }}
+              >
+                <T>Try again</T>
+              </button>
+            </p>
+          </Show>
           <Show
             when={searching()}
             fallback={
@@ -161,9 +177,16 @@ export default function ChatSearchMedia(props: {
             <Show
               when={hits().length > 0}
               fallback={
-                <p class="chat-search-media__hint" role="status">
-                  <T>No messages match.</T>
-                </p>
+                <Show when={!history.isError()}>
+                  <p class="chat-search-media__hint" role="status">
+                    <Show
+                      when={history.isLoading() || history.isFetching()}
+                      fallback={<T>No messages match.</T>}
+                    >
+                      <T>Loading chat details…</T>
+                    </Show>
+                  </p>
+                </Show>
               }
             >
               <p class="chat-search-media__hint" role="status">

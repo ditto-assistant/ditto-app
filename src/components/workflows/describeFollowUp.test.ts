@@ -37,6 +37,7 @@ const reply = (over: Partial<RecipeSynthesis>): RecipeSynthesis => ({
   assembled: false,
   review: null,
   repaired: false,
+  chargedCredits: 0,
   outline: [],
   ...over,
 })

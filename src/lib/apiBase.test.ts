@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest"
 import {
   DEV_API_BASE_LOCAL_STORAGE_KEY,
   DEV_API_BASE_OPTIONS,
+  getAPIBaseURL,
   getBuildAPIBaseURL,
+  getConfiguredDevAPIBaseURL,
   getDefaultAPIBaseURL,
   getDevAPIBaseOptionByURL,
   getShareBaseURL,
@@ -455,5 +457,65 @@ describe("link-supplied API bases", () => {
     expect(
       mayCarryDittoCredentials("http://localhost:9/x", "development")
     ).toBe(true)
+  })
+})
+
+// The live build is unpinned so that QA can point staging-app.heyditto.ai at
+// a preview backend. The same build serves the hosts customers use, where a
+// link must not be able to move a signed-in customer to another backend
+// (DITTO-4371).
+describe("apiBase on the production app hosts", () => {
+  const preview = "https://be-2443-api.heyditto.ai"
+  const production = "app.heyditto.ai"
+  const staging = "staging-app.heyditto.ai"
+
+  it("turns the backend override off there and nowhere else", () => {
+    for (const host of [
+      production,
+      "assistant.heyditto.ai",
+      "APP.heyditto.ai",
+    ]) {
+      expect(isDevAPIBaseSelectionEnabled("production", undefined, host)).toBe(
+        false
+      )
+      expect(isDevAPIBaseSelectionEnabled("staging", undefined, host)).toBe(
+        false
+      )
+    }
+    for (const host of [staging, "localhost", "app.heyditto.ai.evil.test"]) {
+      expect(isDevAPIBaseSelectionEnabled("production", undefined, host)).toBe(
+        true
+      )
+    }
+  })
+
+  it("ignores ?apiBase= and stores nothing", () => {
+    window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+    window.history.replaceState({}, "", "/?apiBase=" + preview)
+    try {
+      expect(hydrateDevAPIBaseURLFromQuery(production)).toBeNull()
+      expect(
+        window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      ).toBeNull()
+      expect(hydrateDevAPIBaseURLFromQuery(staging)).toBe(preview)
+      expect(window.localStorage.getItem(DEV_API_BASE_LOCAL_STORAGE_KEY)).toBe(
+        preview
+      )
+    } finally {
+      window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+      window.history.replaceState({}, "", "/")
+    }
+  })
+
+  it("ignores an override already stored in the browser", () => {
+    window.localStorage.setItem(DEV_API_BASE_LOCAL_STORAGE_KEY, preview)
+    try {
+      expect(getConfiguredDevAPIBaseURL(production)).toBeNull()
+      expect(getAPIBaseURL(production)).toBe("https://api.heyditto.ai")
+      expect(getConfiguredDevAPIBaseURL(staging)).toBe(preview)
+      expect(getAPIBaseURL(staging)).toBe(preview)
+    } finally {
+      window.localStorage.removeItem(DEV_API_BASE_LOCAL_STORAGE_KEY)
+    }
   })
 })

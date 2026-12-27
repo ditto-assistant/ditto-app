@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in Instructions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus while editing instructions",
+          "description": "Discarding changes or removing an instruction no longer sends keyboard focus to the page. Focus moves to a control that remains available, and adding an instruction puts focus in the new one so you can keep editing."
+        }
+      ]
+    }
+  ]
+}

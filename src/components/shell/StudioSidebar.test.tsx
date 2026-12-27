@@ -16,7 +16,7 @@ import {
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Session } from "@/api/sessions"
-import type { ChatAgent } from "@/api/chatAgents"
+import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { FLAG_REFERRALS } from "@/api/features"
 import {
@@ -144,6 +144,10 @@ const mocks = vi.hoisted(() => ({
   avatarPaths: [] as string[],
   avatarUrls: new WeakMap<Blob, string>(),
   agents: [] as ChatAgent[],
+  directoryState: (): string => "ready",
+  retryDirectory: vi.fn(),
+  directoryMore: (): boolean => false,
+  loadDirectory: vi.fn(),
   rows: (() => []) as () => Session[],
   surface: "chat",
   readSurface: undefined as (() => string) | undefined,
@@ -276,11 +280,12 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
   useChatAgentDirectory: () => ({
     agents: () => mocks.agents,
-    isPending: () => false,
-    isFetching: () => false,
-    isError: () => false,
-    hasNextPage: () => false,
-    fetchNextPage: vi.fn(),
+    isPending: () => mocks.directoryState() === "pending",
+    isFetching: () => mocks.directoryState() === "refresh",
+    isError: () => mocks.directoryState() === "failed",
+    retry: mocks.retryDirectory,
+    hasNextPage: () => mocks.directoryMore(),
+    fetchNextPage: mocks.loadDirectory,
     refetch: vi.fn(),
   }),
 }))
@@ -395,6 +400,10 @@ beforeEach(() => {
   mocks.scopedHasMore = new Set()
   mocks.fetchScoped.mockReset()
   mocks.avatarPaths = []
+  mocks.directoryState = () => "ready"
+  mocks.retryDirectory.mockReset()
+  mocks.directoryMore = () => false
+  mocks.loadDirectory.mockReset()
   mocks.agents = []
   mocks.rows = () => [
     session("pinned", { pinned: true }),
@@ -435,15 +444,9 @@ describe("Studio sidebar: the agents pane", () => {
         await fireEvent.click(
           screen.getByRole("button", { name: "Apps and tools" })
         )
-      else
-        await fireEvent.pointerDown(
-          screen.getByRole("button", { name: "Tools" }),
-          { pointerType: "mouse", button: 0 }
-        )
+      else await fireEvent.click(screen.getByRole("button", { name: "Tools" }))
       flush()
-      const item = await screen.findByRole(mobile ? "button" : "menuitem", {
-        name: "To-dos",
-      })
+      const item = await screen.findByRole("button", { name: "To-dos" })
       await fireEvent.pointerDown(item, { pointerType: "mouse", button: 0 })
       await fireEvent.pointerUp(item, { pointerType: "mouse", button: 0 })
       await fireEvent.click(item)
@@ -609,6 +612,8 @@ describe("Studio sidebar: the agents pane", () => {
         screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
       )
       expect(screen.queryByText("Sign out of all accounts")).toBeNull()
+      // Its own row is right below the menu, so the menu doesn't repeat it.
+      expect(screen.queryByRole("menuitemradio")).toBeNull()
       await choose(await screen.findByRole("menuitem", { name: /2.5B top-up/ }))
       expect(mocks.openSettings).toHaveBeenCalledWith("usage")
     } finally {
@@ -627,14 +632,71 @@ describe("Studio sidebar: the agents pane", () => {
   })
   it("keeps navigation tools separate from Chat, Code and the account", async () => {
     render(() => <StudioSidebar />)
-    await openMenu(screen.getByRole("button", { name: "Tools" }))
-    const menu = await screen.findByRole("menu")
+    await fireEvent.click(screen.getByRole("button", { name: "Tools" }))
+    flush()
+    const tools = await screen.findByRole("group", { name: "Tools" })
     for (const name of ["Library", "Temporary chat", "Memories", "Archive"])
-      expect(within(menu).getByRole("menuitem", { name })).toBeVisible()
+      expect(within(tools).getByRole("button", { name })).toBeVisible()
     for (const name of ["Ditto Code", "Settings", "Customize", "Connect apps"])
-      expect(within(menu).queryByRole("menuitem", { name })).toBeNull()
-    await choose(within(menu).getByRole("menuitem", { name: "Library" }))
+      expect(within(tools).queryByRole("button", { name })).toBeNull()
+    await choose(within(tools).getByRole("button", { name: "Library" }))
     expect(mocks.openPrimary).toHaveBeenCalledWith("files")
+    expect(screen.queryByRole("group", { name: "Tools" })).toBeNull()
+  })
+  it("opens Tools inside the pane, above the agents, and closes it from the button or Escape", async () => {
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    const trigger = within(pane).getByRole("button", { name: "Tools" })
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+
+    await fireEvent.click(trigger)
+    flush()
+    const tools = within(pane).getByRole("group", { name: "Tools" })
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(screen.queryByRole("menu")).toBeNull()
+    expect(
+      tools.compareDocumentPosition(
+        within(pane).getByRole("navigation", { name: "Bots" })
+      ) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.click(trigger)
+    flush()
+    expect(within(pane).queryByRole("group", { name: "Tools" })).toBeNull()
+
+    await fireEvent.click(trigger)
+    flush()
+    const library = within(pane).getByRole("button", { name: "Library" })
+    library.focus()
+    await fireEvent.keyDown(library, { key: "Escape" })
+    flush()
+    expect(within(pane).queryByRole("group", { name: "Tools" })).toBeNull()
+    expect(trigger).toHaveFocus()
+  })
+  it("opens the account menu inside the pane, keeps it open on an outside press, and swaps it for Tools", async () => {
+    render(() => <StudioSidebar />)
+    const pane = document.getElementById("desktop-context-pane")!
+    const account = within(pane).getByRole("button", {
+      name: "Account menu for Rowan Ellis",
+    })
+    await openMenu(account)
+    const menu = await within(pane).findByRole("menu")
+    expect(
+      menu.compareDocumentPosition(account) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
+
+    await fireEvent.pointerDown(document.body, {
+      pointerType: "mouse",
+      button: 0,
+    })
+    flush()
+    expect(within(pane).getByRole("menu")).toBeVisible()
+
+    // One inline menu at a time.
+    await fireEvent.click(within(pane).getByRole("button", { name: "Tools" }))
+    flush()
+    expect(within(pane).getByRole("group", { name: "Tools" })).toBeVisible()
+    await vi.waitFor(() => expect(within(pane).queryByRole("menu")).toBeNull())
   })
   it("heads the agents with the space, but keeps the Friends title on Friends", () => {
     render(() => <StudioSidebar />)
@@ -979,6 +1041,139 @@ describe("mobile pane omits deprecated Home row", () => {
     expect(screen.queryByRole("button", { name: "Back to agents" })).toBeNull()
   })
 
+  async function openPhoneSearch() {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Search agents and chats" })
+    )
+    flush()
+    return within(
+      await screen.findByRole("dialog", { name: "Search agents and chats" })
+    )
+  }
+
+  it.each([
+    [0, "Ops", null],
+    [1, "Ops 1 unread message", "1"],
+    [120, "Ops 120 unread messages", "99+"],
+  ] as const)(
+    "announces the full unread count in phone search (%i)",
+    async (unreadMessages, name, badge) => {
+      mocks.agents = [
+        ChatAgentSchema.parse({
+          id: "ops",
+          kind: "chat",
+          name: "Ops",
+          unreadMessages,
+        }),
+      ]
+      const sheet = await openPhoneSearch()
+      const result = sheet.getByRole("button", { name })
+      if (badge) expect(within(result).getByText(badge)).toBeVisible()
+      else expect(result).toHaveTextContent(/^Ops$/)
+    }
+  )
+
+  it.each([false, true])(
+    "pages phone search before claiming empty or caught up (moved=%s)",
+    async (moved) => {
+      const [more, setMore] = createSignal(true)
+      mocks.directoryMore = more
+      // Enough listable rows to leave the underlying pane idle.
+      mocks.agents = Array.from({ length: 25 }, (_, index) =>
+        ChatAgentSchema.parse({
+          id: "bot-" + index,
+          kind: "chat",
+          name: "Bot " + index,
+        })
+      )
+      const page = Promise.withResolvers<void>()
+      mocks.loadDirectory.mockReturnValue(page.promise)
+      const sheet = await openPhoneSearch()
+      const input = sheet.getByRole("searchbox")
+      fireEvent.click(sheet.getByRole("button", { name: "Unread" }))
+      flush()
+      expect.soft(sheet.queryByText("You're all caught up.")).toBeNull()
+      fireEvent.input(input, { target: { value: "missing" } })
+      flush()
+      expect.soft(sheet.queryByText("No agents or apps match.")).toBeNull()
+      const load = sheet.getByRole("button", { name: "Load more agents" })
+      load.focus()
+      fireEvent.click(load, { detail: 0 })
+      fireEvent.click(load, { detail: 0 })
+      expect(mocks.loadDirectory).toHaveBeenCalledOnce()
+      const cancel = sheet.getByRole("button", { name: "Cancel" })
+      if (moved) cancel.focus()
+      setMore(false)
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(input).toHaveValue("missing")
+      expect(load).not.toBeInTheDocument()
+      expect(moved ? cancel : input).toHaveFocus()
+      expect(sheet.getByText("No agents or apps match.")).toBeVisible()
+    }
+  )
+
+  it.each(["pending", "refresh", "failed", "ready"])(
+    "reports phone search directory state before claiming empty results (%s)",
+    async (state) => {
+      mocks.directoryState = () => state
+      const sheet = await openPhoneSearch()
+      fireEvent.input(sheet.getByRole("searchbox"), {
+        target: { value: "missing" },
+      })
+      flush()
+      if (state === "ready")
+        expect(sheet.getByText("No agents or apps match.")).toBeVisible()
+      else expect.soft(sheet.queryByText("No agents or apps match.")).toBeNull()
+      fireEvent.input(sheet.getByRole("searchbox"), { target: { value: "" } })
+      fireEvent.click(sheet.getByRole("button", { name: "Unread" }))
+      flush()
+      if (state === "ready")
+        expect(sheet.getByText("You're all caught up.")).toBeVisible()
+      else {
+        expect.soft(sheet.queryByText("You're all caught up.")).toBeNull()
+        expect(
+          sheet.getByText(
+            state === "failed" ? /Couldn’t load your agents/ : /Loading agents/
+          )
+        ).toBeVisible()
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "keeps matches and the query while retrying phone search (moved=%s)",
+    async (moved) => {
+      const [state, setState] = createSignal("failed")
+      mocks.directoryState = state
+      const page = Promise.withResolvers<void>()
+      mocks.retryDirectory.mockReturnValueOnce(page.promise)
+      const sheet = await openPhoneSearch()
+      const input = sheet.getByRole("searchbox")
+      fireEvent.input(input, { target: { value: "Ditto" } })
+      flush()
+      expect(sheet.getByRole("button", { name: "Ditto" })).toBeVisible()
+      const retry = sheet.getByRole("button", { name: "Try again" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      expect(mocks.retryDirectory).toHaveBeenCalledOnce()
+      const cancel = sheet.getByRole("button", { name: "Cancel" })
+      if (moved) cancel.focus()
+      setState("ready")
+      flush()
+      page.resolve()
+      await page.promise
+      await new Promise(requestAnimationFrame)
+      expect(input).toHaveValue("Ditto")
+      expect(retry).not.toBeInTheDocument()
+      expect(moved ? cancel : input).toHaveFocus()
+    }
+  )
+
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"
     render(() => <StudioSidebar mobile />)
@@ -1005,6 +1200,33 @@ describe("mobile pane omits deprecated Home row", () => {
       screen.queryByRole("dialog", { name: "Search agents and chats" })
     ).toBeNull()
   })
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps phone search open while confirming composed text (%o)",
+    async (composition) => {
+      mocks.surface = "chat"
+      render(() => <StudioSidebar mobile />)
+      const name = "Search agents and chats"
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+      const sheet = await screen.findByRole("dialog", { name })
+      const search = within(sheet).getByRole("searchbox", { name })
+      fireEvent.input(search, { target: { value: "東" } })
+      flush()
+      fireEvent.keyDown(search, { key: "Enter", ...composition })
+      flush()
+      expect(mocks.search).not.toHaveBeenCalled()
+      expect(sheet).toBeVisible()
+      expect(search).toHaveValue("東")
+
+      fireEvent.input(search, { target: { value: "東京" } })
+      flush()
+      fireEvent.keyDown(search, { key: "Enter" })
+      flush()
+      expect(mocks.search).toHaveBeenCalledExactlyOnceWith("東京")
+      expect(sheet).not.toBeInTheDocument()
+    }
+  )
 
   it("shows the space switcher in the desktop Settings sidebar and collapsed rail", () => {
     mocks.surface = "settings"

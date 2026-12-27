@@ -38,7 +38,7 @@ import { AgentJobArtifacts } from "./AgentJobArtifacts"
 import { JobTranscript } from "./JobTranscript"
 import { jobTokenUsage } from "./jobTranscriptModel"
 import { harnessLabel } from "@/lib/harness"
-import { usageCostLabel } from "@/components/chat-message/TokenUsageDisplay"
+import { usageCostLabel } from "@/components/chat-message/usageCostLabel"
 
 interface AgentJobDetailProps {
   job: AgentJob

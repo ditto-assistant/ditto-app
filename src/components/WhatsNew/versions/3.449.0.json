@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your to-do comments",
+      "features": [
+        {
+          "type": "new",
+          "title": "Edit or delete your comments",
+          "description": "Comments with available actions can now be edited or deleted by their author from to-do activity. Use Cmd/Ctrl+Enter to post a comment or save an edit."
+        }
+      ]
+    }
+  ]
+}
