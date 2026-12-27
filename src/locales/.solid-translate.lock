@@ -86629,6 +86629,18 @@
     "Smoother Todo editing": {
       "hash": "76110771b1d679f2",
       "source": "Smoother Todo editing"
+    },
+    "Get clear feedback from model search": {
+      "hash": "89b5d2f28428507f",
+      "source": "Get clear feedback from model search"
+    },
+    "Know when a model search has no matches": {
+      "hash": "d07193e169b379cb",
+      "source": "Know when a model search has no matches"
+    },
+    "When your search doesn't match any models, Ditto now displays a message instead of leaving the results area blank.": {
+      "hash": "8ca72b6e37c658d6",
+      "source": "When your search doesn't match any models, Ditto now displays a message instead of leaving the results area blank."
     }
   }
 }
