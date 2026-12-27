@@ -67,6 +67,7 @@ import {
   liveDockObstacles,
   registerComposerLiveEntry,
 } from "@/lib/liveDockObstacles"
+import { returnFocusAfterLiveEnd } from "@/lib/liveEndFocus"
 import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import PixelFigure from "@/components/pixel3d/PixelFigure"
 import type { PixelSeat } from "@/components/pixel3d/studio"
@@ -751,7 +752,10 @@ export function LiveOrbView(props: LiveOrbViewProps): JSX.Element {
         <button
           type="button"
           class="live-dock-control live-dock-end"
-          onClick={props.onEnd}
+          onClick={(event) => {
+            returnFocusAfterLiveEnd(event)
+            props.onEnd()
+          }}
           aria-label={t(msg("End live mode"))}
         >
           <PhoneOff class="h-5 w-5" aria-hidden="true" />
