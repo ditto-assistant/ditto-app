@@ -268,6 +268,7 @@ class MemoryStore {
     this.db = new DatabaseSync(path.join(dataDir, "local-memory.sqlite"));
     this.db.exec(`
       PRAGMA journal_mode=WAL;
+      PRAGMA secure_delete=ON;
       CREATE TABLE IF NOT EXISTS docs (
         id INTEGER PRIMARY KEY,
         source TEXT NOT NULL,
@@ -604,6 +605,13 @@ class MemoryStore {
       this.db.exec("ROLLBACK");
       throw error;
     }
+    // Deleted text otherwise stays readable in the search index, in free pages
+    // from before secure_delete, and in the write-ahead log.
+    this.db.exec(`
+      INSERT INTO docs_fts(docs_fts) VALUES('rebuild');
+      VACUUM;
+      PRAGMA wal_checkpoint(TRUNCATE);
+    `);
   }
 
   stats() {

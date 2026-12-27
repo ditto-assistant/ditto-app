@@ -8,7 +8,6 @@ describe("DesktopLocalShell", () => {
   afterEach(() => {
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
     window.localStorage.removeItem("ditto.desktop.localSidebarCollapsed")
-    window.localStorage.removeItem("ditto:local-chat-excerpt-engines")
     document.getElementById("toast-root")?.remove()
     vi.restoreAllMocks()
   })
@@ -137,6 +136,9 @@ describe("DesktopLocalShell", () => {
         })
     )
     const localChatCancel = vi.fn().mockResolvedValue({ ok: true, value: true })
+    const localChatSetExcerpts = vi
+      .fn()
+      .mockResolvedValue({ ok: true, value: ["cli:claude"] })
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
       platform: "electron",
       auth: {
@@ -197,6 +199,7 @@ describe("DesktopLocalShell", () => {
         }),
         localChatSend,
         localChatCancel,
+        localChatSetExcerpts,
         memoryStatus: vi.fn().mockResolvedValue({
           ok: true,
           value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
@@ -228,6 +231,15 @@ describe("DesktopLocalShell", () => {
     })
 
     await fireEvent.click(getByRole("switch", { name: "Include excerpts" }))
+    await waitFor(() =>
+      expect(localChatSetExcerpts).toHaveBeenCalledWith("local", {
+        engineId: "cli:claude",
+        allowed: true,
+      })
+    )
+    await waitFor(() =>
+      expect(getByText(/up to 4 excerpts from files/)).toBeTruthy()
+    )
     const textarea = getByPlaceholderText("Ask Ditto anything locally…")
     await fireEvent.input(textarea, { target: { value: "Hello" } })
     await fireEvent.click(getByLabelText("Send message"))
@@ -236,11 +248,8 @@ describe("DesktopLocalShell", () => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
 
-    // What the switch showed when Send was pressed reaches the main process.
-    expect(localChatSend.mock.calls[0]).toMatchObject([
-      "local",
-      { engineId: "cli:claude", includeExcerpts: true },
-    ])
+    // The main process applies the choice, so the request does not carry one.
+    expect(JSON.stringify(localChatSend.mock.calls[0])).not.toContain("xcerpts")
 
     // Thinking indicator shows for the sending session before the first delta.
     expect(queryByLabelText("Ditto is thinking")).toBeTruthy()
@@ -594,10 +603,7 @@ describe("DesktopLocalShell", () => {
     await waitFor(() => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
-    expect(localChatSend.mock.calls[0][1]).toMatchObject({
-      engineId: "gamma",
-      includeExcerpts: false,
-    })
+    expect(localChatSend.mock.calls[0][1]).toMatchObject({ engineId: "gamma" })
     expect("trialSession" in localChatSend.mock.calls[0][1]).toBe(false)
 
     await waitFor(() => {

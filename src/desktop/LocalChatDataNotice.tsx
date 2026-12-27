@@ -1,59 +1,19 @@
-import { createSignal, createUniqueId, onCleanup, Show } from "solid-js"
+import { createUniqueId, Show } from "solid-js"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT } from "@/i18n"
 import type { DesktopLocalEngine } from "@/types/desktopCapabilities"
 import { GAMMA_ENGINE_ID } from "./desktopGamma"
 import "./LocalChatDataNotice.css"
 
-const STORAGE_KEY = "ditto:local-chat-excerpt-engines"
-
-function readEngines(): string[] {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]")
-    return Array.isArray(saved)
-      ? saved.filter((id): id is string => typeof id === "string")
-      : []
-  } catch {
-    return []
-  }
-}
-
-/**
- * The engines that may get excerpts from this computer. Each one is a separate
- * choice, so switching engines never carries permission to a new company.
- */
-export function createExcerptConsent() {
-  const [engines, setEngines] = createSignal(readEngines())
-  // Another window may have turned one off.
-  const sync = (event: StorageEvent) => {
-    if (event.key === STORAGE_KEY || event.key === null)
-      setEngines(readEngines())
-  }
-  window.addEventListener("storage", sync)
-  onCleanup(() => window.removeEventListener("storage", sync))
-  return {
-    allowed: (engineId: string) => engines().includes(engineId),
-    set(engineId: string, allow: boolean) {
-      const rest = readEngines().filter((id) => id !== engineId)
-      const next = allow ? [...rest, engineId] : rest
-      setEngines(next)
-      try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
-      } catch {
-        // Kept for this window only, and off again next time.
-      }
-    },
-  }
-}
-
 /** Says what leaves this computer with the next message, before it is sent. */
 export function LocalChatDataNotice(props: {
   engine: DesktopLocalEngine
-  consent: ReturnType<typeof createExcerptConsent>
+  /** Whether the main process may add excerpts for this engine. */
+  allowed: boolean
+  onChange: (allow: boolean) => void
 }) {
   const t = useT()
   const noticeId = createUniqueId()
-  const allowed = () => props.consent.allowed(props.engine.id)
   // The Router keeps its own memory for a hotkey and never gets excerpts.
   const canInclude = () => props.engine.id !== GAMMA_ENGINE_ID
   const text = () => {
@@ -65,24 +25,24 @@ export function LocalChatDataNotice(props: {
         ),
         { engine }
       )
-    if (allowed())
-      return props.engine.kind === "cli"
+    if (props.engine.kind === "cli")
+      return props.allowed
         ? t(
             msg(
-              "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself."
+              "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself."
             ),
             { engine }
           )
         : t(
             msg(
-              "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}."
+              "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself."
             ),
             { engine }
           )
-    return props.engine.kind === "cli"
+    return props.allowed
       ? t(
           msg(
-            "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself."
+            "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}."
           ),
           { engine }
         )
@@ -110,8 +70,8 @@ export function LocalChatDataNotice(props: {
             <Switch
               aria-label={t(msg("Include excerpts"))}
               aria-describedby={noticeId}
-              checked={allowed()}
-              onChange={(on) => props.consent.set(props.engine.id, on)}
+              checked={props.allowed}
+              onChange={(on) => props.onChange(on)}
             />
           </label>
         </Show>

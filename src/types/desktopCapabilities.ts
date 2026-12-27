@@ -7,8 +7,10 @@ export type DesktopCapabilityResult<T> =
 export interface DesktopMemoryStatus {
   stats: Record<string, number>
   roots: string[]
-  /** Codex and Cursor chats were added. Absent from older desktop builds. */
+  /** Scans may read Codex and Cursor chats. Absent from older builds. */
   codingChats?: boolean
+  /** Some are in the index, perhaps from an older version. */
+  hasCodingChats?: boolean
   scanning: boolean
   memoryEngine: boolean
 }
@@ -129,6 +131,8 @@ export interface DesktopLocalEnvironment {
   btcliDetected: boolean
   t3Detected: boolean
   harnessAvailable: boolean
+  /** Engines the person allowed excerpts for, kept by the main process. */
+  excerptEngines?: string[]
 }
 
 export interface DesktopLocalChatMessage {
@@ -381,7 +385,9 @@ type Bounds = { x: number; y: number; width: number; height: number }
 
 export interface DesktopCapabilitiesBridge {
   memoryStatus(uid: string): Call<DesktopMemoryStatus>
-  memoryScan(uid: string, request?: { codingChats?: boolean }): Call<unknown>
+  memoryScan(uid: string): Call<unknown>
+  /** Asks in a native dialog. False when the person declines. */
+  memoryAddCodingChats?(uid: string): Call<boolean>
   memoryRemoveCodingChats?(uid: string): Call<boolean>
   memorySearch(
     uid: string,
@@ -399,7 +405,6 @@ export interface DesktopCapabilitiesBridge {
       prompt: string
       engineId: string
       trialSession?: { baseUrl: string; apiKey: string; model: string }
-      includeExcerpts?: boolean
     }
   ): Call<{
     runId: string
@@ -411,6 +416,14 @@ export interface DesktopCapabilitiesBridge {
     memorySaved?: boolean | null
     cancelled?: boolean
   }>
+  /**
+   * Asks in a native dialog before allowing. Returns the engines that may be
+   * given excerpts, or null when the person declines.
+   */
+  localChatSetExcerpts?(
+    uid: string,
+    request: { engineId: string; allowed: boolean }
+  ): Call<string[] | null>
   localChatCancel?(uid?: string, sessionId?: string): Call<boolean>
   localChatSaveMemory?(
     uid: string,

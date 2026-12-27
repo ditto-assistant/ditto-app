@@ -281,7 +281,16 @@ export default function DesktopLocalShell() {
     )
   })
 
-  const excerptConsent = createExcerptConsent()
+  // The main process keeps this choice and applies it. This only shows it.
+  const [excerptChange, setExcerptChange] = createSignal<string[] | null>(null)
+  const excerptEngines = () => excerptChange() ?? env()?.excerptEngines ?? []
+  const handleExcerptsChange = async (engineId: string, allowed: boolean) => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.localChatSetExcerpts?.(LOCAL_UID, { engineId, allowed })
+      .catch(() => null)
+    if (!result?.ok) toast.error(t(msg("Couldn't change that. Try again.")))
+    else if (result.value) setExcerptChange(result.value)
+  }
   const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
   const showGammaPanel = () =>
     Boolean(gammaWallet()) &&
@@ -810,8 +819,6 @@ export default function DesktopLocalShell() {
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
 
-    // What the notice said when Send was pressed, whatever changes meanwhile.
-    const includeExcerpts = excerptConsent.allowed(engine.id)
     setErrorText(null)
     setPrompt("")
     // The engine a turn ran on stays chosen, so a balance change (a funded
@@ -897,7 +904,6 @@ export default function DesktopLocalShell() {
         prompt: text,
         engineId: engine.id,
         ...(trialSession ? { trialSession } : {}),
-        includeExcerpts,
       })
       if (result.ok && result.value.memorySaved === false)
         toast.info(t(msg("This chat was saved, but not added to memory.")))
@@ -1027,12 +1033,9 @@ export default function DesktopLocalShell() {
   }
 
   const handleAddCodingChats = async () => {
-    const scan = window.dittoDesktop?.capabilities?.memoryScan?.(LOCAL_UID, {
-      codingChats: true,
-    })
-    // The choice is stored when the scan starts, which can take a while.
-    void refreshMemories()
-    const result = await scan?.catch(() => null)
+    const result = await window.dittoDesktop?.capabilities
+      ?.memoryAddCodingChats?.(LOCAL_UID)
+      .catch(() => null)
     if (!result?.ok) toast.error(t(msg("The scan stopped. Try again.")))
     void refreshMemories()
   }
@@ -2198,7 +2201,10 @@ export default function DesktopLocalShell() {
                           {(engine) => (
                             <LocalChatDataNotice
                               engine={engine()}
-                              consent={excerptConsent}
+                              allowed={excerptEngines().includes(engine().id)}
+                              onChange={(on) =>
+                                void handleExcerptsChange(engine().id, on)
+                              }
                             />
                           )}
                         </Show>
@@ -2367,7 +2373,10 @@ export default function DesktopLocalShell() {
                                   </DropdownMenuItem>
                                 </Show>
                                 <Show
-                                  when={memoryStatus()?.codingChats === true}
+                                  when={
+ memoryStatus()?.codingChats ||
+ memoryStatus()?.hasCodingChats
+}
                                 >
                                   <DropdownMenuItem
                                     class="composer-context-menu-item"

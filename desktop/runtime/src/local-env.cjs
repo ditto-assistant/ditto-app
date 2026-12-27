@@ -166,13 +166,16 @@ function detectEnvApiKeys(env = process.env) {
 }
 
 /**
- * Ollama lists models that run on its own servers beside local ones: their
- * names carry a "cloud" tag, and a renamed copy still carries a remote host.
+ * Ollama lists models that run on its own servers beside local ones. Only an
+ * entry that shows weights on this disk, and nothing remote, counts as local.
  */
 function isRemoteOllamaModel(item) {
+  const names = [item?.name, item?.model].map((name) => String(name || ""))
   return (
-    /(?:^|[:-])cloud(?=$|[:-])/i.test(String(item?.name || "").trim()) ||
-    Boolean(item?.remote_host || item?.remote_model)
+    names.some((name) => /(?:^|[:/_.-])cloud(?=$|[:/_.-])/i.test(name)) ||
+    Object.keys(item || {}).some((key) => key.startsWith("remote_")) ||
+    !(item?.size > 0) ||
+    !item?.digest
   )
 }
 
@@ -181,10 +184,10 @@ async function engineRunsOnDevice(engineId, fetchImpl = fetch) {
   if (typeof engineId !== "string" || !engineId.startsWith("ollama:"))
     return false
   const name = engineId.slice(7).trim()
-  if (isRemoteOllamaModel({ name })) return false
   try {
     const response = await fetchImpl("http://127.0.0.1:11434/api/tags", {
       signal: AbortSignal.timeout(600),
+      redirect: "error",
     })
     if (!response.ok) return false
     const data = await response.json()
@@ -199,6 +202,7 @@ async function detectOllamaModels(fetchImpl = fetch) {
   try {
     const response = await fetchImpl("http://127.0.0.1:11434/api/tags", {
       signal: AbortSignal.timeout(600),
+      redirect: "error",
     })
     if (!response.ok) return []
     const data = await response.json()
@@ -303,10 +307,24 @@ async function detectLocalEnvironment({
   }
 }
 
+/** What to call an engine that may be given excerpts, or null if none may. */
+function excerptEngineLabel(engineId) {
+  if (engineId === "cli:claude") return "Claude Code"
+  if (engineId === "cli:codex") return "Codex"
+  if (engineId === "free-trial") return "Ditto Router"
+  if (typeof engineId !== "string" || engineId.length > 160) return null
+  if (engineId.startsWith("env:"))
+    return ENV_KEY_MAP.get(engineId.slice(4))?.label ?? null
+  if (/^ollama:[\w./:@-]+$/.test(engineId))
+    return `Ollama (${engineId.slice(7)})`
+  return null
+}
+
 module.exports = {
   ENV_KEY_SPECS,
   ENV_KEY_MAP,
   engineRunsOnDevice,
+  excerptEngineLabel,
   findExecutable,
   detectLocalCLIs,
   detectEnvApiKeys,

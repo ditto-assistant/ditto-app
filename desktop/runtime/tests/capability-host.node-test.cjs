@@ -136,7 +136,7 @@ test("coding chats are indexed only when added, and can be removed", async (t) =
   await new Promise(setImmediate)
   assert.equal(await status(), false)
   // Added while a folder scan runs: remembered at once, read right after it.
-  const chats = host.call("memory.scan", "account-a", { codingChats: true })
+  const chats = host.call("memory.add-coding-chats", "account-a")
   await new Promise(setImmediate)
   assert.equal(await status(), true)
   await assert.rejects(host.call("memory.remove-coding-chats", "account-a"), /scan to finish/)
@@ -155,10 +155,79 @@ test("coding chats are indexed only when added, and can be removed", async (t) =
   assert.deepEqual(matches.map((match) => match.source), ["code"])
 })
 
-test("chats indexed by an older version show as added", async (t) => {
+test("chats indexed by an older version can be removed, and no more are read", async (t) => {
   const { host } = runtime(t)
-  host.account("account-a").store.addDoc("cursor", "old", 0, "user", "old", "synthetic old chat", "2026-01-01T00:00:00Z")
-  assert.equal((await host.call("memory.status", "account-a")).codingChats, true)
+  const { store } = host.account("account-a")
+  store.addDoc("cursor", "old", 0, "user", "old", "synthetic old chat", "2026-01-01T00:00:00Z")
+  const { codingChats, hasCodingChats } = await host.call("memory.status", "account-a")
+  assert.deepEqual([codingChats, hasCodingChats], [false, true])
+  let roots
+  store.scan = async (options) => {
+    roots = options.trajectoryRoots
+    return {}
+  }
+  // The renderer can only ask for a plain scan, whatever it adds.
+  await host.call("memory.scan", "account-a", { codingChats: true })
+  assert.deepEqual(roots, [])
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.equal((await host.call("memory.status", "account-a")).hasCodingChats, false)
+})
+
+test("removing chats creates nothing for an account that has nothing", async (t) => {
+  const { host } = runtime(t)
+  assert.equal(await host.call("memory.remove-coding-chats", "account-a"), true)
+  assert.equal(host.account("account-a").exists, false)
+})
+
+test("removed chats leave no readable text on disk", async (t) => {
+  const { host } = runtime(t)
+  const context = host.account("account-a")
+  for (let i = 0; i < 200; i++)
+    context.store.addDoc("codex", `r${i}`, 0, "user", "synthetic", `REMOVEDMARKER${i} private words`, "2026-01-01T00:00:00Z")
+  context.store.addDoc("code", "/kept.ts", 0, "", "kept", "KEPTMARKER", "2026-01-01T00:00:00Z")
+  const onDisk = () =>
+    fs.readdirSync(context.dir).filter((name) => name.startsWith("local-memory.sqlite"))
+      .map((name) => fs.readFileSync(path.join(context.dir, name)).toString("latin1").toLowerCase()).join("")
+  assert.match(onDisk(), /removedmarker/)
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.doesNotMatch(onDisk(), /removedmarker/)
+  assert.equal((await host.call("memory.search", "account-a", "KEPTMARKER")).matches.length, 1)
+})
+
+test("only an allowed engine is given excerpts, whatever the request says", async (t) => {
+  const { host } = runtime(t)
+  const sent = []
+  host.localChat.send = async (request) => sent.push(request.includeExcerpts)
+  const send = (engineId) =>
+    host.call("localChat.send", "account-a", { engineId, prompt: "hi", includeExcerpts: true })
+  await send("env:OPENAI_API_KEY")
+  assert.deepEqual(
+    await host.call("localChat.set-excerpts", "account-a", { engineId: "env:OPENAI_API_KEY", allowed: true }),
+    ["env:OPENAI_API_KEY"]
+  )
+  await send("env:OPENAI_API_KEY")
+  await send("env:ANTHROPIC_API_KEY")
+  await host.call("localChat.set-excerpts", "account-a", { engineId: "env:OPENAI_API_KEY", allowed: false })
+  await send("env:OPENAI_API_KEY")
+  assert.deepEqual(sent, [false, true, false, false])
+  for (const engineId of ["gamma", "env:PATH", "", null, "ollama:"])
+    await assert.rejects(host.call("localChat.set-excerpts", "account-a", { engineId, allowed: true }), /cannot be given/)
+})
+
+test("a chat waiting to start is dropped when the account changes", async (t) => {
+  const { host } = runtime(t)
+  let sent = false
+  let ready
+  host.localChat.send = async () => {
+    sent = true
+  }
+  host.harness = () => new Promise((resolve) => (ready = resolve))
+  const waiting = host.call("localChat.send", "account-a", { engineId: "env:OPENAI_API_KEY", prompt: "hi" })
+  await new Promise(setImmediate)
+  await host.call("memory.status", "account-b").catch(() => {})
+  ready(null)
+  await assert.rejects(waiting, /no longer active/)
+  assert.equal(sent, false)
 })
 
 test("a queued chat scan does not start while the app is closing", async (t) => {
@@ -174,7 +243,7 @@ test("a queued chat scan does not start while the app is closing", async (t) => 
     return {}
   }
   void host.call("memory.scan", "account-a")
-  void host.call("memory.scan", "account-a", { codingChats: true })
+  void host.call("memory.add-coding-chats", "account-a")
   await new Promise(setImmediate)
   const closed = host.close()
   finish()

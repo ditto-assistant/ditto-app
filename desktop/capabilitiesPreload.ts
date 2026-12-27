@@ -8,8 +8,8 @@ const call = (method: string, uid: string, ...args: unknown[]) =>
 
 export const capabilitiesBridge = {
   memoryStatus: (uid: string) => call("memory.status", uid),
-  memoryScan: (uid: string, request?: { codingChats?: boolean }) =>
-    call("memory.scan", uid, request),
+  memoryScan: (uid: string) => call("memory.scan", uid),
+  memoryAddCodingChats: (uid: string) => call("memory.add-coding-chats", uid),
   memoryRemoveCodingChats: (uid: string) =>
     call("memory.remove-coding-chats", uid),
   memorySearch: (uid: string, query: string) =>
@@ -125,9 +125,12 @@ export const capabilitiesBridge = {
       prompt: string
       engineId: string
       trialSession?: { baseUrl: string; apiKey: string; model: string }
-      includeExcerpts?: boolean
     }
   ) => call("localChat.send", uid, request),
+  localChatSetExcerpts: (
+    uid: string,
+    request: { engineId: string; allowed: boolean }
+  ) => call("localChat.set-excerpts", uid, request),
   localChatCancel: (uid: string, sessionId?: string) =>
     call("localChat.cancel", uid, sessionId),
   localChatSaveMemory: (
