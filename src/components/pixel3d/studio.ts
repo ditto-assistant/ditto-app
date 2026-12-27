@@ -103,8 +103,16 @@ const NEVER: Next = Infinity
 
 let house: Studio | undefined
 
-/** Resolves to false when this device can't draw Pixels well in 3D. */
-export async function openStudio(): Promise<boolean> {
+/**
+ * Resolves to false when this device can't draw Pixels well in 3D.
+ *
+ * Phones take the graphics card away from pages when memory runs low, and may
+ * not give it back. `onGraphics` says when that happens to an open studio, and
+ * when it can draw again.
+ */
+export async function openStudio(
+  onGraphics?: (usable: boolean) => void
+): Promise<boolean> {
   if (house) return true
   let renderer: THREE.WebGLRenderer
   try {
@@ -119,9 +127,10 @@ export async function openStudio(): Promise<boolean> {
   } catch {
     return false
   }
-  const studio = new Studio(renderer)
+  const studio = new Studio(renderer, onGraphics)
   try {
     await studio.warmUp()
+    if (studio.lost) throw new Error("The graphics card was taken away")
   } catch {
     studio.close()
     return false
@@ -185,7 +194,10 @@ class Studio {
     this.redraw()
   })
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  constructor(
+    private readonly renderer: THREE.WebGLRenderer,
+    onGraphics?: (usable: boolean) => void
+  ) {
     renderer.shadowMap.enabled = true
     renderer.shadowMap.autoUpdate = false
     renderer.setPixelRatio(1)
@@ -226,9 +238,20 @@ class Studio {
     this.nowhere.lookAt(0, 2e5, 1)
     this.theme.observe(document.documentElement, { attributeFilter: ["class"] })
     calm?.addEventListener?.("change", this.redrawAll)
-    renderer.domElement.addEventListener("webglcontextrestored", () =>
+    const sheet = renderer.domElement
+    sheet.addEventListener("webglcontextlost", () => onGraphics?.(false))
+    sheet.addEventListener("webglcontextrestored", () => {
+      // Pictures kept on the graphics card went with it.
+      this.stills.clear()
+      for (const seat of this.seats) seat.forget()
       this.redraw()
-    )
+      onGraphics?.(true)
+    })
+  }
+
+  /** Nothing can be drawn now, and trying would wipe the pictures there are. */
+  get lost() {
+    return this.renderer.getContext().isContextLost()
   }
 
   /** Gives everything back, for a studio that never opened. */
@@ -266,9 +289,11 @@ class Studio {
   seat(canvas: HTMLCanvasElement, wish: PixelWish): PixelSeat {
     const seat = new Seat(this, canvas, wish)
     this.seats.add(seat)
-    seat.step(this.now(), 0)
-    this.handOver()
-    this.wake()
+    if (!this.lost) {
+      seat.step(this.now(), 0)
+      this.handOver()
+      this.wake()
+    }
     return {
       set: (next) => {
         seat.set(next, this.now())
@@ -311,6 +336,8 @@ class Studio {
   }
   private readonly tick = () => {
     this.frame = 0
+    // `redraw` starts this again once there is something to draw with.
+    if (this.lost) return
     const now = this.now()
     const rest = this.pause()
     if (now - this.last < rest) return this.wake()
@@ -561,6 +588,11 @@ class Seat {
       this.until = now + BLEND
       this.player.play(undefined, now)
     }
+  }
+
+  /** The picture on the page may be gone, so draw it again. */
+  forget() {
+    this.shown = undefined
   }
 
   play(motion: ChatEmoteMotion | "squash") {
