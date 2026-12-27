@@ -960,6 +960,8 @@ function TodoCard(props: {
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
   const [expanded, setExpanded] = createSignal(props.detail)
+  const [hasCommentDraft, setHasCommentDraft] = createSignal(false)
+  const [commentEditors, setCommentEditors] = createSignal(0)
   const [editing, setEditing] = createSignal(false)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
@@ -1340,7 +1342,20 @@ function TodoCard(props: {
             issue={props.item.key}
           />
         </Show>
+      </Show>
+      {/* Keep unsent comments and in-flight saves, but release idle history. */}
+      <Show
+        when={
+          expanded() ||
+          (props.writable && (hasCommentDraft() || commentEditors() > 0))
+        }
+      >
         <Activity
+          hidden={!expanded()}
+          onDraftChange={setHasCommentDraft}
+          onEditingChange={(active) =>
+            setCommentEditors((n) => n + (active ? 1 : -1))
+          }
           graph={props.graph}
           id={props.item.id}
           writable={props.writable}
@@ -1350,12 +1365,27 @@ function TodoCard(props: {
   )
 }
 
-function Activity(props: { graph: string; id: string; writable: boolean }) {
+function Activity(props: {
+  graph: string
+  id: string
+  writable: boolean
+  hidden: boolean
+  onDraftChange: (active: boolean) => void
+  onEditingChange: (active: boolean) => void
+}) {
   const history = useTodoHistory(props.id)
   const { user } = useAuth()
   const expectedUserID = user()?.uid
   const comment = useCommentTodo()
   const [draft, setDraft] = createSignal("")
+  createEffect(
+    () => !!draft(),
+    (active) => {
+      props.onDraftChange(active)
+    }
+  )
+  onCleanup(() => props.onDraftChange(false))
+
   const remove = useDeleteTodoComment()
   const { showConfirmationDialog } = useConfirmationDialog()
   const holdFocus = useFocusHold()
@@ -1412,7 +1442,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
     }
   }
   return (
-    <div class="mt-2 space-y-2 border-t pt-2 text-xs">
+    <div hidden={props.hidden} class="mt-2 space-y-2 border-t pt-2 text-xs">
       <Show when={history.isError}>
         <Button
           variant="outline"
@@ -1443,6 +1473,7 @@ function Activity(props: { graph: string; id: string; writable: boolean }) {
                 event={entry().event}
                 writable={props.writable}
                 onDelete={confirmDelete}
+                onEditingChange={props.onEditingChange}
               />
             )}
           </For>
