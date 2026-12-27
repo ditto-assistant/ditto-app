@@ -86641,6 +86641,18 @@
     "When your search doesn't match any models, Ditto now displays a message instead of leaving the results area blank.": {
       "hash": "8ca72b6e37c658d6",
       "source": "When your search doesn't match any models, Ditto now displays a message instead of leaving the results area blank."
+    },
+    "Browse suggested apps while the catalog loads": {
+      "hash": "d9b0e551d252d861",
+      "source": "Browse suggested apps while the catalog loads"
+    },
+    "See suggested apps independently": {
+      "hash": "a7a088c4e4f09d31",
+      "source": "See suggested apps independently"
+    },
+    "Suggested apps now remain available even when the full app catalog is still loading or unavailable, so you can browse recommendations without waiting for every catalog result.": {
+      "hash": "b6d254053159d68a",
+      "source": "Suggested apps now remain available even when the full app catalog is still loading or unavailable, so you can browse recommendations without waiting for every catalog result."
     }
   }
 }
