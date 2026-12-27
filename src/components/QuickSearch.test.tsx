@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ConnectedAppResult } from "@/lib/connectedAppSearch"
 import type { Memory } from "@/types/memory"
 
 const fileMocks = vi.hoisted(() => ({
@@ -106,6 +107,32 @@ vi.mock("@/hooks/useRecipes", () => ({
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: (...args: unknown[]) =>
     workflowMocks.openWorkflowTarget(...args),
+}))
+const appMocks = vi.hoisted(() => ({
+  apps: [] as ConnectedAppResult[],
+  failed: false,
+  enabled: undefined as (() => boolean) | undefined,
+  retry: vi.fn(),
+  navigate: vi.fn(),
+  requestManager: vi.fn(),
+}))
+vi.mock("@/hooks/useConnectedAppSearch", () => ({
+  useConnectedAppSearch: (enabled: () => boolean) => {
+    appMocks.enabled = enabled
+    return {
+      apps: () => appMocks.apps,
+      isLoading: () => false,
+      isError: () => enabled() && appMocks.failed,
+      retry: appMocks.retry,
+    }
+  },
+}))
+vi.mock("@solidjs/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@solidjs/router")>()),
+  useNavigate: () => appMocks.navigate,
+}))
+vi.mock("@/components/apps/connectorManagerRequest", () => ({
+  requestConnectorManager: appMocks.requestManager,
 }))
 const motionPolicy = vi.hoisted(() => ({ spatial: true }))
 vi.mock("@/lib/interfaceMotion", () => ({
@@ -551,6 +578,11 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.refetch.mockReset()
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
+    appMocks.apps = []
+    appMocks.failed = false
+    appMocks.retry.mockReset()
+    appMocks.navigate.mockReset()
+    appMocks.requestManager.mockReset()
     workflowMocks.openWorkflowTarget.mockReset()
     workflowMocks.setAutomationsStatus("success")
     workflowMocks.setRecipesStatus("success")
@@ -915,6 +947,70 @@ describe("QuickSearch keyboard navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry workflows" }))
     expect(workflowMocks.refetchRecipes).toHaveBeenCalledOnce()
     expect(workflowMocks.refetchAutomations).not.toHaveBeenCalled()
+  })
+
+  it("finds a connected app by name and opens its manager (DITTO-3540)", async () => {
+    const path = "/settings/apps?connect=notion&connectSource=composio"
+    appMocks.apps = [
+      {
+        key: "quick-search-app-composio-notion",
+        name: "Notion",
+        description: "Pages and databases",
+        needsAttention: false,
+        target: { path },
+      },
+      {
+        key: "quick-search-app-branded-linear",
+        name: "Linear",
+        description: "Issues",
+        needsAttention: true,
+        target: { connectorId: "linear" },
+      },
+    ]
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    const input = searchInput()
+    expect(appMocks.enabled?.()).toBe(false)
+
+    fireEvent.input(input, { target: { value: "notion" } })
+    flush()
+    expect(appMocks.enabled?.()).toBe(true)
+    expect(screen.getByRole("option", { name: /Notion/ })).toHaveTextContent(
+      "Pages and databases"
+    )
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(appMocks.navigate).toHaveBeenCalledWith(path)
+    expect(mockOnClose).toHaveBeenCalledOnce()
+
+    fireEvent.input(input, { target: { value: "linear" } })
+    flush()
+    const linear = screen.getByRole("option", { name: /Linear/ })
+    expect(linear).toHaveTextContent("Needs attention")
+    fireEvent.click(linear)
+    expect(appMocks.requestManager).toHaveBeenCalledWith({
+      connectorId: "linear",
+    })
+  })
+
+  it("offers a retry when connected apps fail to load", async () => {
+    appMocks.failed = true
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "zzz" } })
+    flush()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry apps" }))
+    expect(appMocks.retry).toHaveBeenCalledOnce()
+  })
+
+  it("leaves connected apps out of chat-scoped search", async () => {
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    flush()
+    expect(appMocks.enabled?.()).toBe(false)
   })
 
   it("leaves workflows out of chat-scoped search", async () => {

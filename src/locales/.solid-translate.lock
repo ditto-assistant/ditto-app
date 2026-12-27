@@ -13302,6 +13302,10 @@
       "hash": "c023d120dd17bd62",
       "source": "Connected apps"
     },
+    "Connected apps ({0})": {
+      "hash": "5b940c15345f9298",
+      "source": "Connected apps ({0})"
+    },
     "Connected MCP servers": {
       "hash": "9345051a788b012b",
       "source": "Connected MCP servers"
@@ -23281,6 +23285,10 @@
     "Couldn't schedule the workflow": {
       "hash": "c4e9226459670e93",
       "source": "Couldn't schedule the workflow"
+    },
+    "Couldn't search connected apps.": {
+      "hash": "b6816e421d189a72",
+      "source": "Couldn't search connected apps."
     },
     "Couldn't start {{count}} of your Google connections.": {
       "hash": "56520470ad084878",
@@ -38538,6 +38546,10 @@
       "hash": "1a1e1a7aae791ffe",
       "source": "Searching concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow. This can't be turned off from the app once it's on."
     },
+    "Searching connected apps…": {
+      "hash": "80a93bc794173bcb",
+      "source": "Searching connected apps…"
+    },
     "Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow.": {
       "hash": "9f591ab070a72e7b",
       "source": "Searching this graph's concepts for part of a word stops using an index. On a large graph that search is turned off rather than made slow."
@@ -41465,6 +41477,10 @@
     "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations.": {
       "hash": "f31ff57ae277421c",
       "source": "No chats, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+    },
+    "No chats, workflows, apps, settings, or features match. Press Enter or choose Search memories to look inside saved conversations.": {
+      "hash": "120004b7e7053736",
+      "source": "No chats, workflows, apps, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
     },
     "Not included: {{names}}": {
       "hash": "884778925c55e58e",
@@ -86717,6 +86733,10 @@
     "Retry app sign-in from chat": {
       "source": "Retry app sign-in from chat",
       "hash": "fe00241cd929708a"
+    },
+    "Retry apps": {
+      "hash": "1db06a3cfb91aa91",
+      "source": "Retry apps"
     },
     "See which Google service needs attention": {
       "source": "See which Google service needs attention",

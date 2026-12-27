@@ -1,4 +1,5 @@
 import { queryData } from "@/lib/queryData"
+import { useNavigate } from "@solidjs/router"
 import { FileText, Loader2 } from "lucide-solid"
 import {
   Bot,
@@ -21,6 +22,14 @@ import {
   Show,
 } from "solid-js"
 import { createHotkeys } from "@/lib/hotkeys"
+import { AppIcon } from "@/components/apps/AppIcon"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { requestConnectorManager } from "@/components/apps/connectorManagerRequest"
+import { useConnectedAppSearch } from "@/hooks/useConnectedAppSearch"
+import {
+  type ConnectedAppResult,
+  searchConnectedApps,
+} from "@/lib/connectedAppSearch"
 import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useComposeContext } from "@/contexts/ComposeContext"
@@ -107,6 +116,7 @@ const loadCapabilitySearch = (): Promise<CapabilitySearch> =>
 // (the new-chat center tap) passes sections={["agents", "settings"]}.
 export type QuickSearchSection =
   | "agents"
+  | "apps"
   | "workflows"
   | "settings"
   | "subjects"
@@ -114,6 +124,7 @@ export type QuickSearchSection =
   | "files"
 const ALL_SECTIONS: QuickSearchSection[] = [
   "agents",
+  "apps",
   "workflows",
   "settings",
   "subjects",
@@ -174,6 +185,11 @@ type QuickSearchNavigationResult =
     }
   | {
       key: string
+      type: "app"
+      app: ConnectedAppResult
+    }
+  | {
+      key: string
       type: "settings"
       setting: SettingsNavItem
     }
@@ -222,6 +238,7 @@ const CHIP_BASE =
 
 const QuickSearch: Component<QuickSearchProps> = (props) => {
   const t = useT()
+  const navigate = useNavigate()
   const isSurface = () => props.presentation === "surface"
   const isHeader = () => props.presentation === "header"
   const isDialog = () => !isSurface() && !isHeader()
@@ -525,6 +542,24 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const featureOn = useCachedFeatureLookup()
+  // Connected apps by name (DITTO-3540). Like workflows, the lists load only
+  // once a term is typed and the names are matched here.
+  const connectedApps = useConnectedAppSearch(
+    () => props.isOpen && hasSection("apps") && !!inputValue().trim()
+  )
+  const appResults = displayed(() =>
+    presentedOpen() && hasSection("apps") && inputValue().trim()
+      ? searchConnectedApps(connectedApps.apps(), inputValue())
+      : []
+  )
+  const visibleAppResults = createMemo(() => appResults().slice(0, 5))
+  const appsLoading = displayed(
+    () => presentedOpen() && connectedApps.isLoading()
+  )
+  const appsFailed = displayed(
+    () => presentedOpen() && !appsLoading() && connectedApps.isError()
+  )
+
   const settingsResults = displayed(() => {
     if (!hasSection("settings")) return []
     const term = inputValue().trim().toLowerCase()
@@ -588,13 +623,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   )
 
   // Settings is always synchronous and local, so keeping it ahead of debounced
-  // server sections (Agents, Workflows, Files) stops async arrivals from
+  // server sections (Apps, Agents, Workflows, Files) stops async arrivals from
   // shifting Settings rows down or hijacking Enter.
   const navigationResults = createMemo<QuickSearchNavigationResult[]>(() => [
     ...visibleSettingsResults().map((setting) => ({
       key: getSettingsResultKey(setting),
       type: "settings" as const,
       setting,
+    })),
+    ...visibleAppResults().map((app) => ({
+      key: app.key,
+      type: "app" as const,
+      app,
     })),
     ...visibleThreadResults().map((thread) => ({
       key: getThreadResultKey(thread),
@@ -874,6 +914,14 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     openWorkflowTarget(workflow.target)
   }
 
+  const handleAppClick = (app: ConnectedAppResult) => {
+    track("quick_search", { action: "app_click" })
+    props.onClose()
+    if ("connectorId" in app.target)
+      requestConnectorManager({ connectorId: app.target.connectorId })
+    else navigate(app.target.path)
+  }
+
   const handleSettingsClick = (setting: SettingsNavItem) => {
     track("quick_search", { action: "settings_click", context: setting.id })
     props.onClose()
@@ -933,7 +981,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     !unifiedSearch.isSearching &&
     !threadsLoading() &&
     !filesLoading() &&
-    !workflowsLoading()
+    !workflowsLoading() &&
+    !appsLoading()
 
   const isSelectedResult = (key: string) =>
     navigationResults()[selectedResultIndex()]?.key === key
@@ -972,6 +1021,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     if (selectedResult.type === "workflow") {
       handleWorkflowClick(selectedResult.workflow)
+      return
+    }
+
+    if (selectedResult.type === "app") {
+      handleAppClick(selectedResult.app)
       return
     }
 
@@ -1200,6 +1254,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 resultsSettled() &&
                 !filesFailed() &&
                 !workflowsFailed() &&
+                !appsFailed() &&
                 !hasResults()
               }
             >
@@ -1217,7 +1272,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 >
                   {t(
                     msg(
-                      "No chats, workflows, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
+                      "No chats, workflows, apps, settings, or features match. Press Enter or choose Search memories to look inside saved conversations."
                     )
                   )}
                 </Show>
@@ -1289,6 +1344,114 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   </For>
                 </div>
               </div>
+            </Show>
+
+            {/* Connected apps */}
+            <Show when={appsLoading()}>
+              <p class="px-4 py-3 text-xs text-muted-foreground" role="status">
+                <T>Searching connected apps…</T>
+              </p>
+            </Show>
+            <Show when={appsFailed()}>
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <T>Couldn't search connected apps.</T>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  onClick={(event) => {
+                    // Retrying removes this button as soon as the request starts.
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    connectedApps.retry()
+                  }}
+                >
+                  <T>Retry apps</T>
+                </button>
+              </div>
+            </Show>
+            <Show when={visibleAppResults().length > 0}>
+              <section
+                class="px-3 pt-3 pb-1"
+                aria-label={t(msg("Connected apps"))}
+              >
+                <div
+                  id={resultHeadingId("app")}
+                  class={cn(SECTION_HEADER_BASE, ACCENTS.gold.header)}
+                >
+                  <T>
+                    Connected apps (<Var>{appResults().length}</Var>)
+                  </T>
+                </div>
+                <div
+                  id={resultListId("app")}
+                  role="listbox"
+                  aria-labelledby={resultHeadingId("app")}
+                  class="space-y-0.5"
+                >
+                  <For each={visibleAppResults()} keyed={(app) => app.key}>
+                    {(app) => {
+                      const selected = () => isSelectedResult(app().key)
+                      return (
+                        <button
+                          type="button"
+                          id={app().key}
+                          role="option"
+                          aria-selected={selected() ? "true" : "false"}
+                          data-quick-search-result="true"
+                          data-selected={selected() ? "true" : undefined}
+                          onClick={() => handleAppClick(app())}
+                          onMouseMove={() => selectResultByKey(app().key)}
+                          class={cn(
+                            ROW_BASE,
+                            selected()
+                              ? ACCENTS.gold.rowSelected
+                              : ACCENTS.gold.rowHover
+                          )}
+                        >
+                          <Show
+                            when={app().logoKey}
+                            fallback={
+                              <AppIcon
+                                url={app().iconUrl}
+                                alt=""
+                                fallbackLabel={app().name}
+                                loading="eager"
+                                class="h-6 w-6"
+                              />
+                            }
+                          >
+                            {(logoKey) => (
+                              <span
+                                class={cn(CHIP_BASE, ACCENTS.gold.chip)}
+                                aria-hidden="true"
+                              >
+                                <ConnectorLogo logoKey={logoKey()} size={20} />
+                              </span>
+                            )}
+                          </Show>
+                          <div class="flex-1 min-w-0">
+                            <div
+                              class={cn(
+                                "text-sm truncate",
+                                selected()
+                                  ? ACCENTS.gold.titleSelected
+                                  : "text-foreground"
+                              )}
+                            >
+                              {app().name}
+                            </div>
+                            <div class="quick-search-result-detail text-[10px] text-muted-foreground mt-0.5 line-clamp-1">
+                              {app().needsAttention
+                                ? t(msg("Needs attention"))
+                                : app().description}
+                            </div>
+                          </div>
+                        </button>
+                      )
+                    }}
+                  </For>
+                </div>
+              </section>
             </Show>
 
             {/* Agents */}
