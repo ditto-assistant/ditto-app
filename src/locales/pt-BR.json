@@ -21601,5 +21601,16 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Workflows paused": "Fluxos de trabalho pausados",
+  "Workflows paused, by email": "Fluxos de trabalho pausados, por e-mail",
+  "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": "Quando seus fluxos de trabalho e gatilhos de eventos são pausados porque os créditos acabaram ou um limite de gastos foi atingido.",
+  "An email with the steps to get your workflows running again.": "Um e-mail com as etapas para reativar seus fluxos de trabalho.",
+  "paused · out of credits": "pausado · sem créditos",
+  "paused · spending limit": "pausado · limite de gastos",
+  "can't run · low credits": "não é possível executar · créditos insuficientes",
+  "Spending limits": "Limites de gastos",
+  "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": "Pausado porque os créditos que o custeiam acabaram. Ele é reativado automaticamente, geralmente poucos minutos após a adição de créditos.",
+  "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": "Pausado porque um limite de gastos da organização foi atingido. Ele é reativado automaticamente quando o proprietário aumenta o limite ou o limite é redefinido.",
+  "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "As execuções estão sendo ignoradas porque seus créditos não cobrem este fluxo de trabalho. Ele permanece agendado e é executado novamente automaticamente assim que você adicionar créditos."
 }

@@ -86413,6 +86413,50 @@
     "When a profile link is invalid, saving now moves focus to that field so you can correct it right away.": {
       "hash": "b7a48d8a58320c56",
       "source": "When a profile link is invalid, saving now moves focus to that field so you can correct it right away."
+    },
+    "Workflows paused": {
+      "hash": "b06ed21be2ab394b",
+      "source": "Workflows paused"
+    },
+    "Workflows paused, by email": {
+      "hash": "252d9f7e71825414",
+      "source": "Workflows paused, by email"
+    },
+    "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": {
+      "hash": "7492ff60abe80c0f",
+      "source": "When your workflows and event hooks pause because credits ran out or a spending limit was reached."
+    },
+    "An email with the steps to get your workflows running again.": {
+      "hash": "e94a4a7f90554add",
+      "source": "An email with the steps to get your workflows running again."
+    },
+    "paused · out of credits": {
+      "hash": "3ae8196a6856a6ca",
+      "source": "paused · out of credits"
+    },
+    "paused · spending limit": {
+      "hash": "a1a5d6d8b3c3961b",
+      "source": "paused · spending limit"
+    },
+    "can't run · low credits": {
+      "hash": "d2774b0b491d4085",
+      "source": "can't run · low credits"
+    },
+    "Spending limits": {
+      "hash": "af81759a28cdc9c6",
+      "source": "Spending limits"
+    },
+    "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": {
+      "hash": "9dc0a687440ce633",
+      "source": "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added."
+    },
+    "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": {
+      "hash": "bcf08d3b846178a4",
+      "source": "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets."
+    },
+    "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": {
+      "hash": "1559fedb28fe2a61",
+      "source": "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits."
     }
   }
 }

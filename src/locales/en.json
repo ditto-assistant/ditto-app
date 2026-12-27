@@ -21601,5 +21601,16 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Workflows paused": "Workflows paused",
+  "Workflows paused, by email": "Workflows paused, by email",
+  "When your workflows and event hooks pause because credits ran out or a spending limit was reached.": "When your workflows and event hooks pause because credits ran out or a spending limit was reached.",
+  "An email with the steps to get your workflows running again.": "An email with the steps to get your workflows running again.",
+  "paused · out of credits": "paused · out of credits",
+  "paused · spending limit": "paused · spending limit",
+  "can't run · low credits": "can't run · low credits",
+  "Spending limits": "Spending limits",
+  "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.": "Paused because the credits that pay for it ran out. It turns back on by itself, usually within a couple of minutes of credits being added.",
+  "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.": "Paused because an organization spending limit was reached. It turns back on by itself when the owner raises the limit or the limit resets.",
+  "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits."
 }
