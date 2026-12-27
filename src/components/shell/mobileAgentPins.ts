@@ -105,6 +105,8 @@ export function createMobileAgentPins(options: {
           open(trigger)
           return
         }
+        // Keyboard input can clear the pending press during an active drag.
+        const dragPointer = pointer
         const target = trigger.returnFocusTo
         const scroller = target.closest<HTMLElement>(".studio-sidebar-scroll")
         const grid = scroller?.querySelector<HTMLElement>(".home-pins")
@@ -169,7 +171,7 @@ export function createMobileAgentPins(options: {
         window.addEventListener(
           "pointermove",
           (e) => {
-            if (e.pointerId !== pointer) return
+            if (e.pointerId !== dragPointer) return
             x = e.clientX
             y = e.clientY
             if (!drag() && Math.hypot(x - trigger.x, y - trigger.y) < 6) return
@@ -181,7 +183,7 @@ export function createMobileAgentPins(options: {
         window.addEventListener(
           "pointerup",
           (e) => {
-            if (e.pointerId !== pointer) return
+            if (e.pointerId !== dragPointer) return
             x = e.clientX
             y = e.clientY
             const moved = !!drag()

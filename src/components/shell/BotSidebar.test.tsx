@@ -3423,6 +3423,37 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("releases a mobile pin drag after a modifier key is pressed", () => {
+    vi.useFakeTimers()
+    try {
+      mocks.agents = () => [agent("ops", { name: "Ops", pinned: true })]
+      render(() => (
+        <div class="studio-sidebar-scroll">
+          <BotSidebar mobile />
+        </div>
+      ))
+      const pin = screen.getByRole("button", { name: /^Ops/ })
+      pin.focus()
+      pin.dispatchEvent(makeTouchPointer("pointerdown"))
+      vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+      window.dispatchEvent(makeTouchPointer("pointermove", { clientX: 160 }))
+      flush()
+      expect(pin).toHaveAttribute("data-lifted")
+      const scroll = () =>
+        pin.dispatchEvent(
+          new Event("touchmove", { bubbles: true, cancelable: true })
+        )
+      expect(scroll()).toBe(false)
+      fireEvent.keyDown(pin, { key: "Shift" })
+      window.dispatchEvent(makeTouchPointer("pointerup", { clientX: 160 }))
+      flush()
+      expect(pin).not.toHaveAttribute("data-lifted")
+      expect(scroll()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("puts Ditto first and shows pinned agents only once on mobile", () => {
     mocks.agents = () => [
       agent("ops", { name: "Ops", pinned: true }),
