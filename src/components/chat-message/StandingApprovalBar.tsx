@@ -220,7 +220,8 @@ export const StandingApprovalBar: Component<{
     const s = props.standing()
     return Boolean(
       s?.excluded &&
-      (multiLevelActive() || (s.excludedReason?.trim() && !isActive()))
+      !isActive() &&
+      (multiLevelActive() || s.excludedReason?.trim())
     )
   }
 

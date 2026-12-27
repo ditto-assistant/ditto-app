@@ -840,6 +840,27 @@ describe("StandingApprovalBar on a collapsed card", () => {
     expect(onGrant).not.toHaveBeenCalled()
   })
 
+  it.each([false, true])(
+    "keeps Revoke on a paused active grant, collapsed and open (multi-level %s)",
+    async (multiLevel) => {
+      api.multiLevelFlag = multiLevel
+      renderCard({
+        ...status,
+        eligible: false,
+        active: true,
+        grantId: "grant-jira",
+        excluded: true,
+        excludedReason: "This action always requires a tap.",
+        multiLevelEnabled: multiLevel,
+      })
+
+      expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument()
+      fireEvent.click(screen.getByRole("button", { name: /show details/i }))
+      expect(await screen.findByText("Card details")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Revoke" })).toBeInTheDocument()
+    }
+  )
+
   it("draws no strip when the action can't be always approved", () => {
     const { container } = renderCard({
       ...status,
