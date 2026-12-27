@@ -86653,6 +86653,30 @@
     "Suggested apps now remain available even when the full app catalog is still loading or unavailable, so you can browse recommendations without waiting for every catalog result.": {
       "hash": "b6d254053159d68a",
       "source": "Suggested apps now remain available even when the full app catalog is still loading or unavailable, so you can browse recommendations without waiting for every catalog result."
+    },
+    "Dismiss buttons now stay associated with the notification preview they appear beside, so you can dismiss the intended notification when the panel shows multiple items.": {
+      "hash": "ea5ddeb04bf4306b",
+      "source": "Dismiss buttons now stay associated with the notification preview they appear beside, so you can dismiss the intended notification when the panel shows multiple items."
+    },
+    "Dismiss the right notification": {
+      "hash": "fbaa97f529dc227c",
+      "source": "Dismiss the right notification"
+    },
+    "Hear which model is selected": {
+      "hash": "3e2dd6be9a989454",
+      "source": "Hear which model is selected"
+    },
+    "Make model selection easier to navigate": {
+      "hash": "d65278c51232d994",
+      "source": "Make model selection easier to navigate"
+    },
+    "Match dismiss buttons to notification previews": {
+      "hash": "6ec072cbc711841f",
+      "source": "Match dismiss buttons to notification previews"
+    },
+    "The model picker now makes the selected model clear to assistive technology, helping you confirm your choice while navigating with a screen reader.": {
+      "hash": "4dd814e32176b14b",
+      "source": "The model picker now makes the selected model clear to assistive technology, helping you confirm your choice while navigating with a screen reader."
     }
   }
 }
