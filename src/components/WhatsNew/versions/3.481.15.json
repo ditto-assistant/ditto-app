@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep pinned agents in place",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish moving pinned agents after keyboard input",
+          "description": "If you use the keyboard while dragging a pinned agent on mobile, the drag now finishes cleanly instead of leaving the agent stuck in place."
+        }
+      ]
+    }
+  ]
+}

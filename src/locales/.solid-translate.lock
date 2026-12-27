@@ -44154,6 +44154,62 @@
       "hash": "7eee1c6b03399193",
       "source": "Chat now spends less time updating the page as a reply streams, so the first words appear sooner."
     },
+    "This chat was saved, but not added to memory.": {
+      "source": "This chat was saved, but not added to memory.",
+      "hash": "5eb6c29919c10262"
+    },
+    "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": {
+      "source": "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.",
+      "hash": "59ee7cd3397f31db"
+    },
+    "This version doesn't turn them into memories yet.": {
+      "source": "This version doesn't turn them into memories yet.",
+      "hash": "ad0f0963b0ac814f"
+    },
+    "Index Codex and Cursor chats": {
+      "source": "Index Codex and Cursor chats",
+      "hash": "896222b4986b478c"
+    },
+    "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": {
+      "source": "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.",
+      "hash": "334779ed98d27369"
+    },
+    "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": {
+      "source": "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.",
+      "hash": "6d57cf294d34c059"
+    },
+    "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": {
+      "source": "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.",
+      "hash": "16f9cb870ea961c4"
+    },
+    "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": {
+      "source": "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.",
+      "hash": "50d2bcd224762bbc"
+    },
+    "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.": {
+      "source": "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.",
+      "hash": "fccc6c00b49d201a"
+    },
+    "Couldn't change that. Try again.": {
+      "source": "Couldn't change that. Try again.",
+      "hash": "06890f12bd67a08d"
+    },
+    "Remove Codex and Cursor chats": {
+      "source": "Remove Codex and Cursor chats",
+      "hash": "c77fd1f0c7d9c4a6"
+    },
+    "Removed Codex and Cursor chats.": {
+      "source": "Removed Codex and Cursor chats.",
+      "hash": "c7877924aae23698"
+    },
+    "Couldn't finish removing those chats. Try again.": {
+      "source": "Couldn't finish removing those chats. Try again.",
+      "hash": "ba4e33934560cd10"
+    },
+    "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": {
+      "source": "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.",
+      "hash": "285c798a6f081ffc"
+    },
     "Chat with Ditto": {
       "hash": "0a8367c7aebb1866",
       "source": "Chat with Ditto"
@@ -88286,61 +88342,29 @@
       "hash": "f31600da43ec31cc",
       "source": "You can now select text in connector category search without disrupting your selection."
     },
-    "This chat was saved, but not added to memory.": {
-      "source": "This chat was saved, but not added to memory.",
-      "hash": "5eb6c29919c10262"
+    "Choose what you share": {
+      "source": "Choose what you share",
+      "hash": "7a05f963f3989315"
     },
-    "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": {
-      "source": "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.",
-      "hash": "59ee7cd3397f31db"
+    "Review file excerpts before cloud use": {
+      "source": "Review file excerpts before cloud use",
+      "hash": "8b96322cc5dc550a"
     },
-    "This version doesn't turn them into memories yet.": {
-      "source": "This version doesn't turn them into memories yet.",
-      "hash": "ad0f0963b0ac814f"
+    "When an engine that runs in the cloud needs excerpts from a file on your computer, Ditto asks for your permission before sending them.": {
+      "source": "When an engine that runs in the cloud needs excerpts from a file on your computer, Ditto asks for your permission before sending them.",
+      "hash": "20da71a7462cbf13"
     },
-    "Index Codex and Cursor chats": {
-      "source": "Index Codex and Cursor chats",
-      "hash": "896222b4986b478c"
+    "Finish moving pinned agents after keyboard input": {
+      "hash": "3ad3ab11aacb3776",
+      "source": "Finish moving pinned agents after keyboard input"
     },
-    "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": {
-      "source": "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.",
-      "hash": "334779ed98d27369"
+    "If you use the keyboard while dragging a pinned agent on mobile, the drag now finishes cleanly instead of leaving the agent stuck in place.": {
+      "hash": "0310872e1e4ec808",
+      "source": "If you use the keyboard while dragging a pinned agent on mobile, the drag now finishes cleanly instead of leaving the agent stuck in place."
     },
-    "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": {
-      "source": "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.",
-      "hash": "6d57cf294d34c059"
-    },
-    "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": {
-      "source": "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.",
-      "hash": "16f9cb870ea961c4"
-    },
-    "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": {
-      "source": "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.",
-      "hash": "50d2bcd224762bbc"
-    },
-    "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.": {
-      "source": "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.",
-      "hash": "fccc6c00b49d201a"
-    },
-    "Couldn't change that. Try again.": {
-      "source": "Couldn't change that. Try again.",
-      "hash": "06890f12bd67a08d"
-    },
-    "Remove Codex and Cursor chats": {
-      "source": "Remove Codex and Cursor chats",
-      "hash": "c77fd1f0c7d9c4a6"
-    },
-    "Removed Codex and Cursor chats.": {
-      "source": "Removed Codex and Cursor chats.",
-      "hash": "c7877924aae23698"
-    },
-    "Couldn't finish removing those chats. Try again.": {
-      "source": "Couldn't finish removing those chats. Try again.",
-      "hash": "ba4e33934560cd10"
-    },
-    "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": {
-      "source": "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.",
-      "hash": "285c798a6f081ffc"
+    "Keep pinned agents in place": {
+      "hash": "009746c7723c7ea3",
+      "source": "Keep pinned agents in place"
     }
   }
 }
