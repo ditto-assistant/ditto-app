@@ -86845,6 +86845,18 @@
     "When you confirm a mention with an input method editor on mobile, the mention search stays open while the editor finishes composing your text.": {
       "hash": "b8b7496424e6f9a3",
       "source": "When you confirm a mention with an input method editor on mobile, the mention search stays open while the editor finishes composing your text."
+    },
+    "If loading context for a new thread fails, retrying now returns keyboard focus to where you were working, so you can continue without refocusing the dialog.": {
+      "hash": "2eed64d468f4941a",
+      "source": "If loading context for a new thread fails, retrying now returns keyboard focus to where you were working, so you can continue without refocusing the dialog."
+    },
+    "Keep your place when loading context again": {
+      "hash": "8e3399bec3126a2b",
+      "source": "Keep your place when loading context again"
+    },
+    "Restore keyboard focus after retrying context": {
+      "hash": "c3bbd22d01ca6ec5",
+      "source": "Restore keyboard focus after retrying context"
     }
   }
 }
