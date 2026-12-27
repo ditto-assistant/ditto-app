@@ -87266,6 +87266,10 @@
       "source": "Choose new Pixel shapes and hairstyles",
       "hash": "f14566b2def769d7"
     },
+    "Choose New task above, or ask Ditto in chat to run a coding, research, or multi-agent task.": {
+      "hash": "42854edcd1280943",
+      "source": "Choose New task above, or ask Ditto in chat to run a coding, research, or multi-agent task."
+    },
     "Choose which tools a workflow can use": {
       "source": "Choose which tools a workflow can use",
       "hash": "2084f37dc1950b69"
