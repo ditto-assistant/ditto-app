@@ -236,6 +236,7 @@ export function preserveScrollAcrossWrite(): void {
     if (scrollTop !== clamped) {
       scrollTop = clamped
       lastProgrammaticScrollTop = scrollTop
+      pendingStaleScrollTop = scrollTop
     }
   }
   inProgrammaticWrite = false
