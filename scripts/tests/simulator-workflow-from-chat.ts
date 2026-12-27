@@ -1740,7 +1740,7 @@ async function outcomes(
   await shot(page, `${label}-01-list-row`)
 
   // Its page: the second step's goal names the first step, not `news.results`.
-  await row.getByRole("button", { name: /Weekly AI news/ }).click()
+  await row.getByRole("button", { name: /^Weekly AI news/ }).click()
   const token = main(page).locator("[data-step-token]").first()
   await token.waitFor({ timeout: 10_000 })
   assert.equal(await token.innerText(), "Find this week's AI news")
@@ -1989,7 +1989,7 @@ async function failedRun(
     })
     .first()
   await row.waitFor({ timeout: 20_000 })
-  await row.getByRole("button", { name: /Pricing comparison/ }).click()
+  await row.getByRole("button", { name: /^Pricing comparison/ }).click()
 
   // Its first run can't format the first step's answer.
   await main(page).getByRole("button", { name: "Run now" }).first().click()
