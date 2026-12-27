@@ -49,6 +49,7 @@ vi.mock("electron", () => ({
       isDestroyed: () => false,
     }),
   },
+  dialog: {},
   ipcMain: {
     handle: (
       channel: string,

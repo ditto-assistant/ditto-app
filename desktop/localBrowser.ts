@@ -622,6 +622,7 @@ export function registerLocalBrowser(
             app,
             BrowserWindow,
             WebContentsView,
+            dialog,
             ipcMain,
             session,
           },
