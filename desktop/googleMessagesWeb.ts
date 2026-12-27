@@ -29,6 +29,8 @@ type Profile = {
   queue: Promise<void>
   // Still paired as far as Ditto can tell, but the page can't be read.
   unreadableSince?: number
+  // The window was already shown to an agent since the page was last readable.
+  shownUnreadable?: boolean
   // The person is looking at a saved pairing. Closing the window keeps it.
   review?: { slot?: string; signInChanged: boolean }
   // Which of Google's signed-in accounts the pairing uses, from the page URL.
@@ -85,7 +87,8 @@ export class GoogleMessagesWeb {
   constructor(
     private owner: () => string | null,
     private root: () => string,
-    private register: (contents: WebContents) => void
+    private register: (contents: WebContents) => void,
+    private computerUseReady: () => boolean = () => false
   ) {}
 
   private marker(owner: string) {
@@ -254,12 +257,17 @@ export class GoogleMessagesWeb {
     }
   }
 
-  private state(profile: Profile) {
-    const unreadable =
+  private unreadable(profile: Profile) {
+    return (
       !profile.connected &&
       !profile.pending &&
       profile.unreadableSince !== undefined &&
       profile.restoringUntil <= Date.now()
+    )
+  }
+
+  private state(profile: Profile) {
+    const unreadable = this.unreadable(profile)
     return {
       configured: true,
       readOnly: false,
@@ -267,7 +275,13 @@ export class GoogleMessagesWeb {
       sendInDitto: profile.connected && this.allowed(profile),
       restoring: profile.restoringUntil > Date.now(),
       loginPending: profile.pending || Boolean(profile.review),
-      ...(unreadable ? { unreadable: true, detail: UNREADABLE_DETAIL } : {}),
+      ...(unreadable
+        ? {
+            unreadable: true,
+            detail: UNREADABLE_DETAIL,
+            pairedAccountId: profile.id,
+          }
+        : {}),
       pairingMethod: "web",
       user: profile.connected
         ? { id: profile.id, displayName: "Google Messages" }
@@ -302,15 +316,35 @@ export class GoogleMessagesWeb {
   // Show the saved session instead of deleting it. The person can close
   // whatever Google is showing, and the next readable status hides it again.
   private reviewPairing(profile: Profile) {
+    const win = this.beginReview(profile)
+    if (win.isMinimized()) win.restore()
+    win.show()
+    win.focus()
+    return this.state(profile)
+  }
+
+  private beginReview(profile: Profile) {
     const win = this.open(profile)
     profile.review ??= {
       slot: profile.slot ?? accountSlot(win.webContents.getURL()),
       signInChanged: false,
     }
-    if (win.isMinimized()) win.restore()
-    win.show()
-    win.focus()
-    return this.state(profile)
+    return win
+  }
+
+  // Lets an agent with Computer Use see the page that Ditto can't read. The
+  // window opens behind the person's work, and only once until the page is
+  // readable again, so closing it keeps it closed. True while it is on screen.
+  showUnreadable(accountId: string) {
+    const profile = this.current()
+    if (profile.id !== accountId) throw changed()
+    if (!this.unreadable(profile) || !this.computerUseReady()) return false
+    if (!profile.shownUnreadable) {
+      profile.shownUnreadable = true
+      const win = this.beginReview(profile)
+      if (!win.isVisible()) win.showInactive()
+    }
+    return Boolean(profile.win?.isVisible() && !profile.win.isMinimized())
   }
 
   async status() {
@@ -355,7 +389,10 @@ export class GoogleMessagesWeb {
       return this.state(profile)
     }
     const readable = connected && onMessages(contents)
-    if (readable) profile.slot = slot
+    if (readable) {
+      profile.slot = slot
+      profile.shownUnreadable = false
+    }
     if (readable || gone) profile.unreadableSince = undefined
     else if (!profile.pending) profile.unreadableSince ??= Date.now()
     profile.connected =
