@@ -88193,6 +88193,30 @@
     "Privacy details follow provider data policies": {
       "hash": "5638c700bc7b9516",
       "source": "Privacy details follow provider data policies"
+    },
+    "Keep keyboard focus when loading older chats": {
+      "source": "Keep keyboard focus when loading older chats",
+      "hash": "c88592f65d02b9b1"
+    },
+    "Keep your place in chat history": {
+      "source": "Keep your place in chat history",
+      "hash": "84b88cf4f8d95b07"
+    },
+    "When you load older chats in the sidebar, keyboard focus now stays with the chat list so you can continue navigating without losing your place.": {
+      "source": "When you load older chats in the sidebar, keyboard focus now stays with the chat list so you can continue navigating without losing your place.",
+      "hash": "b5eb545e3588b24e"
+    },
+    "Avoid keyboard flicker after a long press": {
+      "hash": "88609dc1d4ed38dd",
+      "source": "Avoid keyboard flicker after a long press"
+    },
+    "Keep your iPhone keyboard open": {
+      "hash": "90aa0095adf6d926",
+      "source": "Keep your iPhone keyboard open"
+    },
+    "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it.": {
+      "hash": "b1bf1f76c96a7de7",
+      "source": "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it."
     }
   }
 }
