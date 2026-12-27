@@ -44,6 +44,10 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
+.decisions__share {
+  display: flex;
+  justify-content: flex-end;
+}
 .decisions__list {
   padding: 0;
   list-style: none;

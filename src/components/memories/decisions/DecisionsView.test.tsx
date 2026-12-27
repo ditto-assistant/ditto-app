@@ -1,4 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -9,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   view: vi.fn(),
   kgId: "app_acme_u1" as string | undefined,
   missing: false,
+  admin: false,
   setKgId: undefined as undefined | ((id: string) => void),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.fetch }))
@@ -23,6 +30,8 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   },
   useActiveGraphState: () => () => ({
     status: mocks.missing ? "missing" : "ready",
+    canAdminister: mocks.admin,
+    canWrite: true,
   }),
 }))
 vi.mock("@/components/files/UnavailableSpaceState", () => ({
@@ -64,6 +73,7 @@ beforeEach(() => {
   memories = [report, rule]
   mocks.kgId = "app_acme_u1"
   mocks.missing = false
+  mocks.admin = false
   mocks.view.mockReset()
   mocks.fetch.mockReset()
   mocks.fetch.mockImplementation(
@@ -119,6 +129,18 @@ describe("DecisionsView", () => {
     expect(screen.getByRole("button", { name: "Show only o/app" })).toBeTruthy()
     fireEvent.click(open)
     expect(mocks.view).toHaveBeenCalledWith("m1")
+  })
+
+  it("offers sharing by repository to a space admin only", async () => {
+    mount()
+    await screen.findByText("Keep the Report message button")
+    const name = { name: "Share by repository" }
+    expect(screen.queryByRole("button", name)).toBeNull()
+    cleanup()
+    mocks.admin = true
+    mount()
+    fireEvent.click(await screen.findByRole("button", name))
+    await screen.findByRole("dialog", name)
   })
 
   it("filters by kind and by a repository tag", async () => {

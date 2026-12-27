@@ -2,6 +2,66 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Each page is shared on its own. Changing pages clears your ticks.": {
+      "source": "Each page is shared on its own. Changing pages clears your ticks.",
+      "hash": "6a2dd40afbb65967"
+    },
+    "Share by repository": {
+      "source": "Share by repository",
+      "hash": "1bbf75d695622a40"
+    },
+    "Open public link": {
+      "source": "Open public link",
+      "hash": "d9f56c8a48823ed8"
+    },
+    "Can't be shared.": {
+      "source": "Can't be shared.",
+      "hash": "0a754b29f589428a"
+    },
+    "Couldn't share the memories": {
+      "source": "Couldn't share the memories",
+      "hash": "3657c6897e07004d"
+    },
+    "Couldn't check what can be shared": {
+      "source": "Couldn't check what can be shared",
+      "hash": "852f43ae57db2f19"
+    },
+    "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.": {
+      "source": "Choose repositories to see the memories tagged with those and no others. Nothing is shared until you approve it.",
+      "hash": "49a6e0ef784d9870"
+    },
+    "No memories are about only these repositories.": {
+      "source": "No memories are about only these repositories.",
+      "hash": "541153bd219474a4"
+    },
+    "{{from}} to {{to}} of {{total}}": {
+      "source": "{{from}} to {{to}} of {{total}}",
+      "hash": "58f1ca541b928255"
+    },
+    "This space has more labeled memories than can be checked at once, so some may be missing.": {
+      "source": "This space has more labeled memories than can be checked at once, so some may be missing.",
+      "hash": "aca37fd6e66925fe"
+    },
+    "Anyone on the internet can read a shared memory. You can turn its link off from the memory.": {
+      "source": "Anyone on the internet can read a shared memory. You can turn its link off from the memory.",
+      "hash": "9c2c4da78c686cd4"
+    },
+    "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": {
+      "source": "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.",
+      "hash": "5832c611a7788b8e"
+    },
+    "Share publicly ({{count}})": {
+      "source": "Share publicly ({{count}})",
+      "hash": "504c9f61ed46be1a"
+    },
+    "Not shared, because it may contain a secret.": {
+      "source": "Not shared, because it may contain a secret.",
+      "hash": "5cd8fa47fa84588d"
+    },
+    "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": {
+      "source": "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.",
+      "hash": "1811435f089c59bb"
+    },
     "All repositories": {
       "source": "All repositories",
       "hash": "77fe4eba38d81f4b"
