@@ -14,6 +14,7 @@ import {
   ACCOUNT_SESSIONS_STORAGE_KEY,
   ACTIVE_ACCOUNT_STORAGE_KEY,
 } from "@/lib/authStorageKeys"
+import { restoreSessionInstantly } from "@/lib/instantAuthRestore"
 import { makePopupOriginValidationRetryable } from "@/lib/popupOriginValidation"
 
 export const DEFAULT_ACCOUNT_ID = "default"
@@ -178,13 +179,16 @@ function getOrCreateAuthForAccount(accountID: string): Auth {
   if (!Capacitor.isNativePlatform()) {
     const webAuth = getAuth(app)
     makePopupOriginValidationRetryable(webAuth)
+    restoreSessionInstantly(webAuth)
     return webAuth
   }
 
   try {
-    return initializeAuth(app, {
+    const nativeAuth = initializeAuth(app, {
       persistence: browserLocalPersistence,
     })
+    restoreSessionInstantly(nativeAuth)
+    return nativeAuth
   } catch {
     return getAuth(app)
   }
