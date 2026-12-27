@@ -1,4 +1,3 @@
-import { queryData } from "@/lib/queryData"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import {
   type Component,
@@ -12,7 +11,6 @@ import {
   Switch,
   untrack,
 } from "solid-js"
-import { useQuery } from "@tanstack/solid-query"
 import { Check, FileText, Loader2, Pencil, X } from "lucide-solid"
 import { toast } from "@/lib/toast"
 import { Button } from "@/components/ui/button"
@@ -20,10 +18,7 @@ import ErrorState from "@/components/ui/ErrorState"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { BrandIcon } from "@/components/shell/Brand"
 import { patchSubject } from "@/api/kg"
-import {
-  fetchSubjectWithMemories,
-  type SubjectFilePreview,
-} from "@/api/getSubjectWithMemories"
+import type { SubjectFilePreview } from "@/api/getSubjectWithMemories"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
@@ -31,6 +26,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { useSubjectMemories } from "@/hooks/useSubjectMemories"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { notifyError } from "@/lib/errors"
 import {
@@ -43,6 +39,7 @@ import {
 } from "@/hooks/useHomeScreen"
 import { Subject } from "@/types/common"
 import { useSubjectPrivacy } from "@/hooks/useSubjectPrivacy"
+import { SubjectMemoriesLoadMore } from "@/components/subjects/SubjectMemoriesLoadMore"
 import { SubjectPrivacyControl } from "@/components/subjects/SubjectPrivacyControl"
 import { SubjectUnlockDialog } from "@/components/subjects/SubjectUnlockDialog"
 import { Switch as Toggle } from "@/components/ui/switch"
@@ -59,56 +56,8 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { displaySubjectDescription } from "@/lib/subjectDescription"
 import type { JSX } from "@solidjs/web"
 
-const FIVE_MINUTES_MS = 5 * 60 * 1000
-const MEMORY_LIMIT = 25
-const HEADLINE_MAX_LEN = 100
 // Past this a subject description is clamped to a few lines with Show more.
 const LONG_DESCRIPTION_CHARS = 600
-const TITLE_FALLBACK = "Memory Pair"
-
-interface SubjectMemoryItem {
-  pairId: string
-  headline: string
-  description: string
-  timestamp: string | null
-  timestampFormatted: string
-}
-
-/**
- * One v5 subject read carries both halves of a subject's provenance. They ride
- * in a single query because they come from a single request — splitting them
- * into two queries would double the round-trips and let the two halves render
- * out of sync.
- */
-interface SubjectViewData {
-  memories: SubjectMemoryItem[]
-  files: SubjectFilePreview[]
-}
-
-function truncate(text: string, max = HEADLINE_MAX_LEN): string {
-  const trimmed = text.trim()
-  return trimmed.length > max ? trimmed.slice(0, max) + "…" : trimmed
-}
-
-function formatTimestamp(iso: string): string {
-  if (!iso) return ""
-  const d = new Date(iso)
-  return isNaN(d.getTime()) ? "" : d.toLocaleString()
-}
-
-// Build the headline from the carved v5 fields (title, else preview, else
-// description).
-function getMemoryHeadline(detail: {
-  title: string
-  description: string
-  preview: string
-}): string {
-  const title = detail.title.trim()
-  if (title && title !== TITLE_FALLBACK) return title
-  if (detail.preview.trim()) return truncate(detail.preview)
-  if (detail.description.trim()) return truncate(detail.description)
-  return "Untitled memory"
-}
 
 // Opening a subject from the Library tray swaps the tray out for the Memories
 // subject browser, which mounts a beat later behind a Loading boundary and can
@@ -740,58 +689,14 @@ const SubjectDetailContent: Component<{
     }
   }
 
-  // KG-aware single-subject read: one v5 call returns the subject's memories with
-  // firestore_pair_ids that open without a 404 in subscribed/ACL graphs (replaces
-  // the deprecated v4 getPairIdsBySubjectId + getComprehensivePairDetails chain).
-  // Keyed by the concrete kg_id (matching the ?graph viewMemory uses).
-  const memoriesQuery = useQuery<SubjectViewData>(() => ({
-    queryKey: [
-      "subject-memories",
-      user()?.uid ?? "anon",
-      activeKgID(),
-      props.subject.id,
-      subjectsUnlocked(),
-    ],
-    // 423 means the subject is locked: asking again will not change that.
-    retry: (count: number, error: unknown) =>
-      getErrorStatus(error) !== 423 && count < 3,
-    queryFn: async () => {
-      const kg = activeKgID()
-      if (kg === undefined) return { memories: [], files: [] }
-      const res = await fetchSubjectWithMemories(props.subject.id, kg)
-      return {
-        memories: res.memories.slice(0, MEMORY_LIMIT).map((m) => {
-          const headline = getMemoryHeadline(m)
-          const description = m.description.trim()
-          return {
-            pairId: m.pairId,
-            headline,
-            description: description === headline ? "" : description,
-            timestamp: m.timestamp || null,
-            timestampFormatted: formatTimestamp(m.timestamp),
-          }
-        }),
-        files: res.files,
-      }
-    },
-    enabled: activeKgID() !== undefined && !!user()?.uid && !!props.subject.id,
-    staleTime: FIVE_MINUTES_MS,
-  }))
-
-  // Guard .data access with isPending to prevent Suspense from
-  // blocking the entire layout (data-guard-suspense)
-  const memories = createMemo((): SubjectMemoryItem[] => {
-    if (memoriesQuery.isPending) return []
-    return queryData(memoriesQuery)?.memories ?? []
-  })
-
-  // Files that produced this subject. A subject extracted only from a document
-  // has no memory pairs, so this is the only thing that explains where it came
-  // from — without it the viewer just says "no memories" and looks broken.
-  const files = createMemo((): SubjectFilePreview[] => {
-    if (memoriesQuery.isPending) return []
-    return queryData(memoriesQuery)?.files ?? []
-  })
+  const subjectMemories = useSubjectMemories(() => props.subject.id)
+  const {
+    query: memoriesQuery,
+    memories,
+    files,
+    unloadedTotal,
+  } = subjectMemories
+  const [memoryList, setMemoryList] = createSignal<HTMLUListElement>()
   const fileKey = (file: SubjectFilePreview) =>
     `${file.agentId || "main"}:${file.artifactId}`
 
@@ -1029,11 +934,21 @@ const SubjectDetailContent: Component<{
         </Show>
       </Show>
 
-      <div class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+      <div
+        data-testid="subject-memories-heading"
+        class="mb-3 mt-4 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground"
+      >
         <T>Memories</T>
         <Show when={!memoriesQuery.isPending && memories().length > 0}>
           {" "}
-          ({memories().length})
+          (
+          {unloadedTotal() === undefined
+            ? memories().length
+            : t(msg("{{current}} of {{count}}"), {
+                current: memories().length,
+                count: unloadedTotal() ?? 0,
+              })}
+          )
         </Show>
       </div>
 
@@ -1075,7 +990,7 @@ const SubjectDetailContent: Component<{
             </Show>
           }
         >
-          <ul class="space-y-2" role="list">
+          <ul ref={setMemoryList} class="space-y-2" role="list">
             <For each={memories()} keyed={(memory) => memory.pairId}>
               {(memory) => {
                 return (
@@ -1134,6 +1049,10 @@ const SubjectDetailContent: Component<{
               }}
             </For>
           </ul>
+          <SubjectMemoriesLoadMore
+            subject={subjectMemories}
+            list={memoryList}
+          />
         </Show>
       </Show>
 

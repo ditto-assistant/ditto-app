@@ -4498,6 +4498,10 @@
       "hash": "ac8991ef01019cf5",
       "source": "Load more"
     },
+    "Load more memories": {
+      "hash": "b21aadfd80be1a1a",
+      "source": "Load more memories"
+    },
     "Load more models": {
       "hash": "370633ebc6c1353b",
       "source": "Load more models"
@@ -26953,6 +26957,10 @@
     "Retry loading context": {
       "hash": "60361a4f65589abd",
       "source": "Retry loading context"
+    },
+    "Retry loading memories": {
+      "hash": "c732a882d7a47d18",
+      "source": "Retry loading memories"
     },
     "Retry loading models": {
       "hash": "066ef814c0b57d7a",
