@@ -126,6 +126,15 @@ const editSession: Session = {
   updatedAt: "2026-09-16T12:00:00Z",
 }
 
+const editChatSession: Session = {
+  ...editSession,
+  id: "child-chat",
+  agentId: "research",
+  threadKind: "normal",
+  title: "Latency",
+  metadata: {},
+}
+
 describe("NewThreadModal discard confirmation with real Modal and focus management (DITTO-4030)", () => {
   const originalRect = HTMLElement.prototype.getBoundingClientRect
 
@@ -191,23 +200,20 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
     return opener
   }
 
-  it("starts a new agent in its name field, but not an existing one", async () => {
-    mockEditingSession = null
-    mountWithOpener()
-    await screen.findByRole("dialog", { name: "New agent" })
-    const name = screen.getByRole("textbox", { name: "Agent name" })
-    await waitFor(() => expect(name).toHaveFocus())
-
-    setModalOpen(false)
-    flush()
-    mockEditingSession = editSession
-    setModalOpen(true)
-    flush()
-    await screen.findByRole("dialog", { name: "Edit agent" })
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus()
-    )
-  })
+  it.each([
+    { form: "New agent", session: null, field: "Agent name" },
+    { form: "Edit agent", session: editSession, field: "Agent name" },
+    { form: "Edit chat", session: editChatSession, field: "Chat name" },
+  ])(
+    "starts $form in its name field (DITTO-4477)",
+    async ({ form, session, field }) => {
+      mockEditingSession = session
+      mountWithOpener()
+      await screen.findByRole("dialog", { name: form })
+      const name = screen.getByRole("textbox", { name: field })
+      await waitFor(() => expect(name).toHaveFocus())
+    }
+  )
 
   it("closes immediately on Escape when clean and returns focus to opener", async () => {
     const opener = mountWithOpener()

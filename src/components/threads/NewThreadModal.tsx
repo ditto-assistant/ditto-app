@@ -1074,10 +1074,8 @@ export function NewThreadModal() {
       initialSize={{ width: 680, height: isEditingChat() ? 260 : 780 }}
       fixedCentered={isWidescreen()}
       onRequestClose={handleRequestClose}
-      // The name is the only required field of a new agent.
-      initialFocus={() =>
-        isEditing() ? null : document.getElementById("thread-editor-name")
-      }
+      // The name is the first field of every form here, and the only required one.
+      initialFocus={() => document.getElementById("thread-editor-name")}
     >
       <form
         class="flex h-full min-h-0 min-w-0 flex-col"
