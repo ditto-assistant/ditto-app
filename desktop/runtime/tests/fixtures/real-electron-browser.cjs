@@ -22,6 +22,10 @@ const PAGES = {
   "/confirm": `<title>Confirm</title><button onclick="document.title='Deleted: '+confirm('Delete it?')">Delete</button>`,
   "/late-alert": `<title>Late</title><button onclick="setTimeout(()=>alert('Late'),600)">Later</button>`,
   "/unsaved": `<title>Unsaved</title><button>Edit</button><script>addEventListener("beforeunload",(e)=>{e.preventDefault();e.returnValue="x"})</script>`,
+  "/sign-in": `<title>Signed out</title><button onclick="open('/popup','signin','width=400,height=400')">Sign in</button><script>onmessage=(e)=>{document.title="Signed in: "+e.data}</script>`,
+  "/popup": `<title>Popup</title><script>opener.postMessage("ok","*");close()</script>`,
+  "/link": `<title>Link</title><button onclick="window.open('/')">Open</button>`,
+  "/permissions": `<title>Permissions</title><script>(async()=>{const states=[];for(const name of ["camera","microphone","geolocation","notifications"])states.push(name+"="+(await navigator.permissions.query({name})).state);const asked=await Notification.requestPermission();document.body.innerText=states.join(" ")+" asked="+asked})()</script><body></body>`,
   "/never-done": `<title>Never done</title><p>Readable</p><img src="/no-answer">`,
 };
 
@@ -66,6 +70,42 @@ const cases = {
     await open("/unsaved");
     await call({ action: "click", target: "Edit" });
     return { title: (await open("/")).title };
+  },
+  async popupSignIn({ call, open }) {
+    await open("/sign-in");
+    await call({ action: "click", target: "Sign in" });
+    await wait(1_000);
+    const after = await call({ action: "snapshot" });
+    return { title: after.title, tabs: after.tabs.length };
+  },
+  async popupKept({ call, open, runtime }) {
+    await open("/link");
+    const [opener] = runtime.targets.values();
+    await call({ action: "click", target: "Open" });
+    await wait(500);
+    opener.webContents.close();
+    await wait(500);
+    const { tabs } = await call({ action: "tabs" });
+    return { titles: tabs.map((tab) => tab.title) };
+  },
+  async permissionsRefused({ call, open }) {
+    await open("/permissions");
+    await wait(500);
+    return { text: (await call({ action: "snapshot" })).text };
+  },
+  async permissionGranted({ call, open, runtime }) {
+    const questions = [];
+    runtime.confirmSitePermission = async ({ permission }) => {
+      questions.push(permission);
+      return true;
+    };
+    await open("/");
+    // The page loads by itself, as when a person browses.
+    const [tab] = runtime.targets.values();
+    await tab.webContents.loadURL(`${base}/permissions`);
+    await wait(500);
+    const { text } = await call({ action: "snapshot" });
+    return { questions, asked: text.split(" ").pop() };
   },
   async neverDone({ call, open }) {
     await open("/");

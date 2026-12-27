@@ -41,6 +41,27 @@ const CDP_TIMEOUT_MS_BY_METHOD = Object.freeze({
   "Page.captureScreenshot": 10_000,
   "Page.navigate": 60_000,
 });
+const TAB_WEB_PREFERENCES = Object.freeze({
+  contextIsolation: true,
+  nodeIntegration: false,
+  sandbox: true,
+  spellcheck: true,
+});
+/** Permissions Chrome grants without a prompt. Every other one needs the person. */
+const PROMPT_FREE_PERMISSIONS = Object.freeze(
+  new Set([
+    "clipboard-sanitized-write",
+    "fullscreen",
+    "mediaKeySystem",
+    "pointerLock",
+    "storage-access",
+    "top-level-storage-access",
+  ]),
+);
+/** Permissions a person can grant to a site. Anything unlisted is refused. */
+const ASKABLE_PERMISSIONS = Object.freeze(
+  new Set(["clipboard-read", "geolocation", "media", "notifications"]),
+);
 /** Commands the browser process answers, so they still work on a crashed page. */
 const CRASH_SAFE_CDP_METHODS = Object.freeze(
   new Set([
@@ -256,6 +277,7 @@ class ElectronBrowserRuntime {
     installManualPasskeys = null,
     confirmDownload = null,
     confirmExtensionInstall = null,
+    confirmSitePermission = null,
     isAutomationDriving = null,
     waitForWidevineReady = null,
     initialLoadTimeoutMs = INITIAL_LOAD_TIMEOUT_MS,
@@ -295,6 +317,12 @@ class ElectronBrowserRuntime {
       typeof confirmDownload === "function" ? confirmDownload : null;
     this.confirmExtensionInstall =
       typeof confirmExtensionInstall === "function" ? confirmExtensionInstall : null;
+    this.confirmSitePermission =
+      typeof confirmSitePermission === "function" ? confirmSitePermission : null;
+    /** @type {Map<string, Promise<boolean>>} "origin permission" -> the person's answer, until Ditto quits */
+    this.sitePermissionAnswers = new Map();
+    /** @type {Set<string>} the same keys, once granted, for the synchronous check */
+    this.grantedSitePermissions = new Set();
     this.isAutomationDriving =
       typeof isAutomationDriving === "function" ? isAutomationDriving : () => false;
     this.waitForWidevineReady =
@@ -883,8 +911,73 @@ class ElectronBrowserRuntime {
     }
 
     this._setupExtensionSupport(electron, sess);
+    this._setupSitePermissions(sess);
 
     return sess;
+  }
+
+  /** Without these handlers Electron grants every permission to every site. */
+  _setupSitePermissions(sess) {
+    sess.setPermissionRequestHandler?.((wc, permission, callback, details) => {
+      const url = details?.securityOrigin || details?.requestingUrl || wc?.getURL?.() || "";
+      const kinds = permission === "media" ? details?.mediaTypes || [] : [];
+      this._decideSitePermission(url, permission, kinds).then(callback, (err) => {
+        this.logError("Failed to ask about a site permission", err);
+        callback(false);
+      });
+    });
+    sess.setPermissionCheckHandler?.((_wc, permission, requestingOrigin, details) => {
+      if (PROMPT_FREE_PERMISSIONS.has(permission)) return true;
+      if (this._isLoadedExtensionUrl(requestingOrigin)) return true;
+      const kinds = permission === "media" && details?.mediaType ? [details.mediaType] : [];
+      return this._hasSitePermissions(this._sitePermissionKeys(requestingOrigin, permission, kinds));
+    });
+  }
+
+  /**
+   * Camera and microphone are separate answers, although Electron calls both
+   * "media". Empty when the page has no web address of its own, such as a
+   * `data:` page: every such page would share one answer, so none gets any.
+   */
+  _sitePermissionKeys(url, permission, kinds) {
+    let origin;
+    try {
+      const parsed = new URL(url);
+      if (!/^https?:$/.test(parsed.protocol)) return [];
+      origin = parsed.origin;
+    } catch {
+      return [];
+    }
+    const names = permission === "media" ? (kinds.length > 0 ? kinds : ["video", "audio"]) : [permission];
+    return names.map((name) => `${origin} ${name}`);
+  }
+
+  _hasSitePermissions(keys) {
+    return keys.length > 0 && keys.every((key) => this.grantedSitePermissions.has(key));
+  }
+
+  async _decideSitePermission(url, permission, kinds) {
+    if (PROMPT_FREE_PERMISSIONS.has(permission)) return true;
+    if (this._isLoadedExtensionUrl(url)) return true;
+    if (!ASKABLE_PERMISSIONS.has(permission) || !this.confirmSitePermission) return false;
+    const keys = this._sitePermissionKeys(url, permission, kinds);
+    if (keys.length === 0) return false;
+    if (this._hasSitePermissions(keys)) return true;
+    // Nobody may be watching while the agent drives, and it must not decide this.
+    if (this.isAutomationDriving()) return false;
+    const answerKey = keys.join(",");
+    let answer = this.sitePermissionAnswers.get(answerKey);
+    if (!answer) {
+      const [origin] = keys[0].split(" ");
+      answer = Promise.resolve(this.confirmSitePermission({ origin, permission, kinds })).then(
+        (allowed) => allowed === true,
+      );
+      this.sitePermissionAnswers.set(answerKey, answer);
+      answer.catch(() => this.sitePermissionAnswers.delete(answerKey));
+    }
+    const allowed = await answer;
+    if (allowed) for (const key of keys) this.grantedSitePermissions.add(key);
+    return allowed;
   }
 
   _supportsSharedShell(electron) {
@@ -1200,13 +1293,7 @@ class ElectronBrowserRuntime {
         throw new Error("Browser launch cancelled.");
       }
       view = new electron.WebContentsView({
-        webPreferences: {
-          partition: this.partition,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-          spellcheck: true,
-        },
+        webPreferences: { partition: this.partition, ...TAB_WEB_PREFERENCES },
       });
       wc = view.webContents;
       win.contentView?.addChildView?.(view);
@@ -1218,23 +1305,72 @@ class ElectronBrowserRuntime {
         ...(geometry.left !== undefined ? { x: geometry.left } : {}),
         ...(geometry.top !== undefined ? { y: geometry.top } : {}),
         show: Boolean(show),
-        webPreferences: {
-          partition: this.partition,
-          contextIsolation: true,
-          nodeIntegration: false,
-          sandbox: true,
-          spellcheck: true,
-        },
+        webPreferences: { partition: this.partition, ...TAB_WEB_PREFERENCES },
       };
       win = new electron.BrowserWindow(winOpts);
       wc = win.webContents;
     }
 
+    const entry = this._registerTarget(electron, { win, view, wc, activate });
+
+    const loader = useSharedShell ? wc : win;
+    entry.loadError = await this._loadInitialUrl(loader, safeUrl);
+    // Cancellation guard: if stopAutomation() or close() bumped generation while
+    // loadURL() was awaiting, never attach the debugger afterwards.
+    if (createGen !== this.generation) {
+      if (!this.automationPaused) {
+        this._closeTargetEntry(entry);
+      }
+      throw new Error("Browser launch cancelled.");
+    }
+    await this._ensureDebuggerAttached(entry);
+    if (useSharedShell) {
+      this._layoutShellViews();
+      this._broadcastChromeState();
+    }
+    this._emitCdpEvent("Target.targetInfoChanged", { targetInfo: this._targetInfo(entry) }, "");
+    return entry;
+  }
+
+  /**
+   * Opens a page's popup as a tab and keeps its link to the page that opened it.
+   * Popup sign-in needs `window.opener` to hand its result back.
+   */
+  _adoptPopup(electron, opener, options, activate) {
+    const view = new electron.WebContentsView({
+      ...(options.webContents ? { webContents: options.webContents } : {}),
+      webPreferences: {
+        ...options.webPreferences,
+        partition: this.partition,
+        ...TAB_WEB_PREFERENCES,
+      },
+    });
+    const wc = view.webContents;
+    opener.win.contentView?.addChildView?.(view);
+    const entry = this._registerTarget(electron, {
+      win: opener.win,
+      view,
+      wc,
+      activate,
+      openerTargetId: opener.targetId,
+    });
+    if (this.isRunning()) {
+      this._ensureDebuggerAttached(entry).catch((err) => {
+        this.logError("Failed to attach to a popup in Ditto Browser", err);
+      });
+    }
+    return wc;
+  }
+
+  /** Adds a page to Ditto's tabs and wires its events. The caller loads it. */
+  _registerTarget(electron, { win, view, wc, activate = true, openerTargetId = "" }) {
+    const useSharedShell = Boolean(view);
     const targetId = `ditto-tab-${this.nextTargetSeq++}`;
     const windowId = typeof win.id === "number" ? win.id : this.nextWindowId++;
 
     const entry = {
       targetId,
+      openerTargetId,
       windowId,
       win,
       view,
@@ -1292,9 +1428,18 @@ class ElectronBrowserRuntime {
       wc.on("did-stop-loading", notifyTabChange);
     }
     if (typeof wc.setWindowOpenHandler === "function") {
-      wc.setWindowOpenHandler(({ url }) => {
+      wc.setWindowOpenHandler(({ url, disposition }) => {
         if (!isAllowedBrowserUrl(url)) {
           return { action: "deny" };
+        }
+        if (useSharedShell) {
+          return {
+            action: "allow",
+            // Otherwise Electron closes this tab along with the page that opened it.
+            outlivesOpener: true,
+            createWindow: (options) =>
+              this._adoptPopup(electron, entry, options, disposition !== "background-tab"),
+          };
         }
         if (this.automationPaused || this.state !== "running") {
           return { action: "deny" };
@@ -1310,6 +1455,12 @@ class ElectronBrowserRuntime {
       });
     }
 
+    if (useSharedShell) {
+      // The page closed itself, as sign-in popups do.
+      wc.once?.("destroyed", () => {
+        if (this.targets.get(targetId) === entry) this._closeTargetEntry(entry);
+      });
+    }
     if (!useSharedShell && typeof win.on === "function") {
       win.on("closed", () => {
         this._removeTargetEntry(targetId);
@@ -1329,23 +1480,6 @@ class ElectronBrowserRuntime {
       this._broadcastChromeState();
     }
     this._emitCdpEvent("Target.targetCreated", { targetInfo: this._targetInfo(entry) }, "");
-
-    const loader = useSharedShell ? wc : win;
-    entry.loadError = await this._loadInitialUrl(loader, safeUrl);
-    // Cancellation guard: if stopAutomation() or close() bumped generation while
-    // loadURL() was awaiting, never attach the debugger afterwards.
-    if (createGen !== this.generation) {
-      if (!this.automationPaused) {
-        this._closeTargetEntry(entry);
-      }
-      throw new Error("Browser launch cancelled.");
-    }
-    await this._ensureDebuggerAttached(entry);
-    if (useSharedShell) {
-      this._layoutShellViews();
-      this._broadcastChromeState();
-    }
-    this._emitCdpEvent("Target.targetInfoChanged", { targetInfo: this._targetInfo(entry) }, "");
     return entry;
   }
 
@@ -1471,7 +1605,9 @@ class ElectronBrowserRuntime {
     const entry = this.targets.get(targetId);
     if (!entry) return;
     this._rejectPendingCdp(entry, new Error("This browser tab was closed."));
-    if (entry.webContents?.debugger) {
+    // A destroyed page throws on `.debugger`, and the extension library throws if given one.
+    const alive = !entry.webContents?.isDestroyed?.();
+    if (alive && entry.webContents?.debugger) {
       try {
         this._clearDebuggerListeners(entry);
         if (entry.webContents.debugger.isAttached?.()) {
@@ -1481,7 +1617,7 @@ class ElectronBrowserRuntime {
         // Ignore teardown failures on destroyed WebContents.
       }
     }
-    this._chromeExtensions?.removeTab?.(entry.webContents);
+    if (alive) this._chromeExtensions?.removeTab?.(entry.webContents);
     this.targets.delete(targetId);
     if (this.targets.size === 0) {
       this.removeManualPasskeys?.();
@@ -1495,7 +1631,11 @@ class ElectronBrowserRuntime {
     }
     if (this.activeTargetId === targetId) {
       const first = this.targets.keys().next();
-      this.activeTargetId = first.done ? "" : first.value;
+      this.activeTargetId = this.targets.has(entry.openerTargetId)
+        ? entry.openerTargetId
+        : first.done
+          ? ""
+          : first.value;
       if (this.activeTargetId) {
         const nextActive = this.targets.get(this.activeTargetId);
         this._chromeExtensions?.selectTab?.(nextActive?.webContents);
@@ -2111,6 +2251,8 @@ class ElectronBrowserRuntime {
       await this.sessionRef.clearCache().catch(() => {});
     }
     this.recentDownloads = [];
+    this.sitePermissionAnswers.clear();
+    this.grantedSitePermissions.clear();
     this.inFlightDownloadPaths.clear();
     const resolved = path.resolve(this.profileDir);
     await this._safeRemoveDir(resolved);
