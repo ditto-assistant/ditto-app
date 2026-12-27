@@ -47,6 +47,43 @@ describe("full catalog category picker", () => {
     expect(screen.getByRole("button", { name: "Sales" })).toHaveFocus()
   })
 
+  it("leaves modified arrows to text selection and shortcuts", async () => {
+    const change = vi.fn()
+    render(() => (
+      <CatalogCategoryPicker
+        value=""
+        options={[
+          { value: "", label: "All categories" },
+          { value: "sales", label: "Sales" },
+        ]}
+        onChange={change}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /App category/ }))
+    const search = await screen.findByRole("searchbox", {
+      name: "Find category",
+    })
+    await waitFor(() => expect(search).toHaveFocus())
+    fireEvent.input(search, { target: { value: "Sal" } })
+    flush()
+    expect
+      .soft(fireEvent.keyDown(search, { key: "ArrowUp", shiftKey: true }))
+      .toBe(true)
+    expect.soft(search).toHaveFocus()
+    fireEvent.input(search, { target: { value: "" } })
+    flush()
+    fireEvent.keyDown(search, { key: "ArrowDown" })
+    const first = screen.getByRole("button", { name: "All categories" })
+    expect(first).toHaveFocus()
+    expect
+      .soft(fireEvent.keyDown(first, { key: "ArrowDown", metaKey: true }))
+      .toBe(true)
+    expect.soft(first).toHaveFocus()
+    fireEvent.keyDown(first, { key: "ArrowDown" })
+    expect(screen.getByRole("button", { name: "Sales" })).toHaveFocus()
+    expect(change).not.toHaveBeenCalled()
+  })
+
   it("lets the IME cancel before Escape closes the picker, including after reopening", async () => {
     const change = vi.fn()
     render(() => (
