@@ -121,18 +121,29 @@ export const MIN_SUMMARIZABLE_TRANSCRIPT_CHARS = 12
 export const MAX_PENDING_CLIENT_MESSAGES = 240
 export const LIVE_MODE_MIN_RECONNECT_DELAY_MS = 250
 export const LIVE_MODE_MAX_RECONNECT_DELAY_MS = 30_000
+/** Tries before a call that never started is reported as failed. */
 export const LIVE_MODE_MAX_RECONNECT_ATTEMPTS = 5
+/** How long the server keeps an interrupted call for its caller to return. */
+export const LIVE_MODE_RESUME_WINDOW_MS = 5 * 60_000
+/** Longest wait between tries for a call that was already running. */
+export const LIVE_MODE_MAX_RESUME_DELAY_MS = 8_000
+/** A reconnect that has not brought the call back by now is tried again. */
+export const LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS = 20_000
+export const LIVE_MODE_HEARTBEAT_INTERVAL_MS = 10_000
+/** Silence from the server after a ping before the connection counts as dead. */
+export const LIVE_MODE_HEARTBEAT_TIMEOUT_MS = 25_000
 export const LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS = 3000
 const LIVE_MODE_STOP_ACK_TIMEOUT_MS = 60_000
 const QUIET_CALL_TOAST_ID = "live-quiet-call"
 
 export function liveModeReconnectDelayMs(
   attempt: number,
-  random: () => number = Math.random
+  random: () => number = Math.random,
+  maxDelayMs: number = LIVE_MODE_MAX_RECONNECT_DELAY_MS
 ): number {
   const exponent = Math.min(Math.max(attempt, 0), 31)
   const base = Math.min(
-    LIVE_MODE_MAX_RECONNECT_DELAY_MS,
+    maxDelayMs,
     LIVE_MODE_MIN_RECONNECT_DELAY_MS * 2 ** exponent
   )
   if (attempt <= 0) return base
@@ -1010,7 +1021,12 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   let connectionGeneration = 0
   let connectingGeneration: number | null = null
   let reconnectAttempts = 0
+  // When the running call lost its connection; 0 while it is connected.
+  let connectionLostAt = 0
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null
+  let dialTimer: ReturnType<typeof setTimeout> | null = null
+  let heartbeatTimer: ReturnType<typeof setInterval> | null = null
+  let lastServerMessageAt = 0
   const pendingClientMessages: LiveClientMessage[] = []
 
   // Track last audio received time to detect silence after tool responses
@@ -1180,6 +1196,71 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     reconnectTimer = null
   }
 
+  function clearConnectionWatch(): void {
+    if (dialTimer) clearTimeout(dialTimer)
+    dialTimer = null
+    if (heartbeatTimer) clearInterval(heartbeatTimer)
+    heartbeatTimer = null
+  }
+
+  /**
+   * A phone that changes networks can keep a socket that looks open but
+   * reaches nobody, and no close event follows. Drop it and dial again.
+   */
+  function abandonSocket(
+    socket: LiveSocket,
+    reason: "dial_timeout" | "heartbeat_timeout"
+  ): void {
+    if (ws !== socket || !isActive()) return
+    track("Live Mode Connection Abandoned", { reason })
+    const onclose = socket.onclose
+    socket.onopen = null
+    socket.onmessage = null
+    socket.onerror = null
+    socket.onclose = null
+    socket.close()
+    // The browser reports the close of a dead socket only after its own long
+    // timeout, so run the same handler now.
+    onclose?.(new CloseEvent("close", { code: 1006 }))
+  }
+
+  function startHeartbeat(socket: LiveSocket): void {
+    clearConnectionWatch()
+    lastServerMessageAt = Date.now()
+    let lastTickAt = Date.now()
+    let pingSentAt = 0
+    heartbeatTimer = setInterval(() => {
+      if (ws !== socket || socket.readyState !== WebSocket.OPEN) return
+      const now = Date.now()
+      // A page that was asleep has not read its messages yet. Ask again
+      // instead of blaming the connection for the sleep.
+      const slept = now - lastTickAt > LIVE_MODE_HEARTBEAT_INTERVAL_MS * 2
+      lastTickAt = now
+      if (slept || lastServerMessageAt >= pingSentAt) pingSentAt = 0
+      if (pingSentAt === 0) {
+        pingSentAt = now
+        socket.send(JSON.stringify({ type: "ping" }))
+        return
+      }
+      if (now - pingSentAt >= LIVE_MODE_HEARTBEAT_TIMEOUT_MS)
+        abandonSocket(socket, "heartbeat_timeout")
+    }, LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+  }
+
+  /**
+   * A call that never started gives up after a few tries. A running call keeps
+   * trying for as long as the server holds it, so a tunnel or a dead zone does
+   * not end the conversation.
+   */
+  function reconnectExhausted(): boolean {
+    if (!sessionEstablished)
+      return reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS
+    return (
+      connectionLostAt !== 0 &&
+      Date.now() - connectionLostAt >= LIVE_MODE_RESUME_WINDOW_MS
+    )
+  }
+
   function sendLiveMessage(message: LiveClientMessage) {
     if (ws && ws.readyState === WebSocket.OPEN) {
       ws.send(JSON.stringify(message))
@@ -1286,7 +1367,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
 
   function scheduleLiveModeReconnect(): void {
     if (!currentConnection || !isActive()) return
-    if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+    clearConnectionWatch()
+    if (sessionEstablished) connectionLostAt ||= Date.now()
+    if (reconnectExhausted()) {
       failConnection({ code: "live_connection_failed" }, "retry_limit")
       return
     }
@@ -1300,7 +1383,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     const attempt = reconnectAttempts
-    const delayMs = liveModeReconnectDelayMs(attempt)
+    const delayMs = liveModeReconnectDelayMs(
+      attempt,
+      undefined,
+      sessionEstablished ? LIVE_MODE_MAX_RESUME_DELAY_MS : undefined
+    )
 
     clearReconnectTimer()
     reconnectTimer = setTimeout(() => {
@@ -1331,8 +1418,10 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
     // Count dials here so online/foreground events cannot bypass the limit.
     // Only session_started resets it; opening a socket is not admission.
+    // A running call always gets the dial: after a long time offline the
+    // server knows whether it still holds the call.
     if (isReconnect) {
-      if (reconnectAttempts >= LIVE_MODE_MAX_RECONNECT_ATTEMPTS) {
+      if (!sessionEstablished && reconnectExhausted()) {
         failConnection({ code: "live_connection_failed" }, "retry_limit")
         return
       }
@@ -1435,6 +1524,13 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
         return
       }
       ws = socket
+      if (isReconnect) {
+        clearConnectionWatch()
+        dialTimer = setTimeout(
+          () => abandonSocket(socket, "dial_timeout"),
+          LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS
+        )
+      }
       if (attachDesktopComputer && desktopBridge) {
         stopDesktopExtension("Socket replaced", false)
         desktopExt = createDesktopLiveSessionExtension({
@@ -1550,6 +1646,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     stopDesktopExtension("resume_unavailable", true)
     quietCall.stop()
     clearReconnectTimer()
+    clearConnectionWatch()
     connectionGeneration += 1
     if (ws) {
       ws.onopen = null
@@ -1597,8 +1694,11 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     }
 
     const type = data.type as string
+    lastServerMessageAt = Date.now()
 
     switch (type) {
+      case "pong":
+        break
       case "desktop_offer":
         void handleVoiceOffer(socket, false, step)
         break
@@ -1680,6 +1780,9 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           flushPendingClientMessages(socket)
         if (!restoredRecovery) setState("listening")
         reconnectAttempts = 0
+        connectionLostAt = 0
+        clearConnectionWatch()
+        if (data.heartbeat === true) startHeartbeat(socket)
         contextSocket = socket
         clientActions.sessionStarted()
         if (
@@ -2260,6 +2363,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       resumeReady = false
       sessionEstablished = false
       reconnectAttempts = 0
+      connectionLostAt = 0
       connectionGeneration += 1
 
       // Prime web audio keepalive early in the start gesture before async
@@ -2485,6 +2589,8 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
   function handleOffline(): void {
     if (!isActive() || state() === "resume_unavailable") return
     clearReconnectTimer()
+    clearConnectionWatch()
+    if (sessionEstablished) connectionLostAt ||= Date.now()
     resetInterruptedPlayback()
     setState("reconnecting")
     if (!ws) return
@@ -2657,6 +2763,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     resetSilenceTimer()
     resetToolResultGraceTimer()
     clearReconnectTimer()
+    clearConnectionWatch()
     pendingClientMessages.length = 0
     camera.stopCamera()
     audio.stopCapture()
@@ -2728,6 +2835,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     connectingGeneration = null
     connectionGeneration += 1
     reconnectAttempts = 0
+    connectionLostAt = 0
   }
 
   function sendText(text: string) {
@@ -2932,6 +3040,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
     resumeReady = false
     sessionEstablished = false
     reconnectAttempts = 0
+    connectionLostAt = 0
     if (ws) {
       const previous = ws
       ws = null
