@@ -119,6 +119,9 @@ vi.mock("@/lib/platform", () => ({ isNativePlatform: () => false }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
 vi.mock("@/components/CodeThreadStatusBar", () => ({ default: () => null }))
 vi.mock("@/components/PendingOnboardingSetups", () => ({ default: () => null }))
+vi.mock("@/components/files/LibraryImageRoute", () => ({
+  LibraryImageRoute: () => null,
+}))
 vi.mock("@/components/files/FilesDirectory", () => ({
   FilesDirectoryProvider: (props: { children: unknown }) =>
     props.children as never,

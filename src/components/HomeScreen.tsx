@@ -40,6 +40,7 @@ import SendMessage from "@/components/SendMessage"
 import CodeThreadStatusBar from "@/components/CodeThreadStatusBar"
 import { Eye } from "@/components/shell/AppIcons"
 import { FilesDirectoryProvider } from "@/components/files/FilesDirectory"
+import { LibraryImageRoute } from "@/components/files/LibraryImageRoute"
 import Shell from "@/components/shell/Shell"
 import { activeGraphCanChat, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { isKnownPersonalPRThread } from "@/lib/codeThreads"
@@ -359,6 +360,7 @@ export default function HomeScreen() {
       <Switch fallback={<PageLoader />}>
         <Match when={shellGate() === "open"}>
           <FilesDirectoryProvider>
+            <LibraryImageRoute />
             <Shell
               landOnMobileHome={!readerKey()}
               readerKey={readerKey()?.kg}

@@ -68,6 +68,7 @@ import {
   connectedLocalAccounts,
   type LocalService,
 } from "@/desktop/local-chat-model"
+import { LIBRARY_IMAGE_PARAM } from "@/lib/libraryImageRoute"
 import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
@@ -840,6 +841,8 @@ export default function ViewUrlSync() {
         query.delete("artifact")
         query.delete("owner")
       }
+      if (surfaces.surface() !== "files" || filesMemoryView() !== "closed")
+        query.delete(LIBRARY_IMAGE_PARAM)
       if (surfaces.surface() !== "todos")
         for (const param of TODO_ROUTE_PARAMS) query.delete(param)
       const search = query.toString()

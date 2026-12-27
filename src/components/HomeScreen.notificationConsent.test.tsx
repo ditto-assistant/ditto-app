@@ -77,6 +77,9 @@ vi.mock("@/hooks/useWhatsNew", () => ({
 vi.mock("@/lib/platform", () => ({ isNativePlatform: () => true }))
 vi.mock("@/lib/prefetchModals", () => ({ prefetchModals: vi.fn() }))
 vi.mock("@/lib/updateService", () => ({ getUpdateState: () => ({}) }))
+vi.mock("@/components/files/LibraryImageRoute", () => ({
+  LibraryImageRoute: () => null,
+}))
 vi.mock("@/components/files/FilesDirectory", () => ({
   FilesDirectoryProvider: (props: any) => props.children,
 }))

@@ -2,6 +2,7 @@ import {
   applyApprovedSurfaceNavigation,
   deferSurfaceLeave,
 } from "@/lib/surfaceLeaveGuard"
+import { LIBRARY_IMAGE_PARAM } from "@/lib/libraryImageRoute"
 import { TODO_ROUTE_PARAMS } from "@/lib/todoRoute"
 import { useLocation, useNavigate, useSearchParams } from "@solidjs/router"
 import {
@@ -165,6 +166,7 @@ export function buildGraphSwitchLocation(args: {
   }
   params.delete("artifact")
   params.delete("owner")
+  params.delete(LIBRARY_IMAGE_PARAM)
   // A to-do board follows the Space just picked.
   for (const param of TODO_ROUTE_PARAMS) params.delete(param)
   const search = params.toString()
