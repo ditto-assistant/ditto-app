@@ -73,14 +73,10 @@ describe("LocalChatDataNotice", () => {
 
   it("never says files stay out of a coding CLI, which can open them", async () => {
     mount(engine({}))
-    expect(await notice()).toContain(
-      "open files on this computer by itself"
-    )
+    expect(await notice()).toContain("open files on this computer by itself")
     expect(await notice()).not.toContain("not included")
     await toggle()
-    expect(await notice()).toContain(
-      "open files on this computer by itself"
-    )
+    expect(await notice()).toContain("open files on this computer by itself")
   })
 
   it("follows a choice made in another window and does not undo it", async () => {
