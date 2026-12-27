@@ -69,7 +69,7 @@ describe("Sign in with ChatGPT round trip", () => {
     })
     await beginChatGPTSignIn("/")
     expect(takeChatGPTReturn(callback("error=server_error"))).toEqual({
-      kind: "invalid",
+      kind: "failed",
     })
   })
 

@@ -14,6 +14,8 @@ const TTL_MS = 10 * 60_000
 export type ChatGPTReturn =
   | { kind: "approved"; code: string; state: string; browserToken: string }
   | { kind: "cancelled" }
+  /** OpenAI itself could not finish. */
+  | { kind: "failed" }
   /** Expired, or not started in this tab: never finish it. */
   | { kind: "invalid" }
 
@@ -76,8 +78,9 @@ export function takeChatGPTReturn(url: URL): ChatGPTReturn | null {
   const browserToken = read(SIGN_IN_KEY)?.browserToken
   clear(SIGN_IN_KEY)
   if (typeof browserToken !== "string") return { kind: "invalid" }
-  if (url.searchParams.get("error") === "access_denied") {
-    return { kind: "cancelled" }
+  const refusal = url.searchParams.get("error")
+  if (refusal) {
+    return { kind: refusal === "access_denied" ? "cancelled" : "failed" }
   }
   const code = url.searchParams.get("code")
   const state = url.searchParams.get("state")

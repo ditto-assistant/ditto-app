@@ -1163,6 +1163,8 @@ const LoginForm = (props: LoginFormProps) => {
     navigate("/login", { replace: true })
     if (chatGPTReturn.kind === "approved") {
       void finishChatGPTSignIn(chatGPTReturn)
+    } else if (chatGPTReturn.kind === "failed") {
+      notifyChatGPTError(new Error("OpenAI could not complete the sign-in"))
     } else if (chatGPTReturn.kind === "invalid") {
       toast.error(
         t(

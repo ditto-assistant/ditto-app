@@ -26,7 +26,7 @@ const ChatGPTCallbackSchema = z.discriminatedUnion("status", [
   z.object({
     status: z.enum(["signed_in", "created_and_linked"]),
     customToken: z.string().min(1),
-    userId: z.string().optional(),
+    userId: z.string().min(1),
   }),
   z.object({
     status: z.literal("merge_confirmation_required"),
