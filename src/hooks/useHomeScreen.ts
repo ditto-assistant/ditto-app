@@ -822,7 +822,12 @@ const setSettingsSurfaceTab = (tab: SettingsSurfaceTab) => {
 }
 
 // --- Memories surface subtabs ("Map" graph + "Subjects" browser + "Insights") ---
-export type MemoriesTab = "map" | "subjects" | "insights" | "facts"
+export type MemoriesTab =
+  | "map"
+  | "subjects"
+  | "insights"
+  | "facts"
+  | "decisions"
 
 const normalizeMemoriesTab = (
   value: string | null | undefined
@@ -830,7 +835,8 @@ const normalizeMemoriesTab = (
   value === "map" ||
   value === "subjects" ||
   value === "insights" ||
-  value === "facts"
+  value === "facts" ||
+  value === "decisions"
     ? value
     : null
 

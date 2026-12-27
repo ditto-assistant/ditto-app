@@ -432,6 +432,7 @@ describe("V2 primary destination routes", () => {
     ["/files/graph", "map"],
     ["/files/insights", "insights"],
     ["/files/about-you", "facts"],
+    ["/files/decisions", "decisions"],
   ] as const)("parses %s inside Files", (path, memoriesTab) => {
     expect(parsePathToView(path)).toMatchObject({
       surface: "memories",
@@ -444,6 +445,7 @@ describe("V2 primary destination routes", () => {
     ["map", "/files/graph"],
     ["insights", "/files/insights"],
     ["facts", "/files/about-you"],
+    ["decisions", "/files/decisions"],
   ] as const)("builds the nested Files path for %s", (memoriesTab, path) => {
     expect(
       buildViewPath({
