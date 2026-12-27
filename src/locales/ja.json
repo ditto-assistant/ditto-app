@@ -22057,11 +22057,11 @@
   "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "あなたのメッセージと最近のチャットが{{engine}}に送信されます。このコンピューター上のファイルと、それらを使った以前の返信は含まれません。",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "あなたのメッセージ、最近のチャット、このコンピューター上のファイル、チャット、保存した記憶からの抜粋（最大4件）が{{engine}}に送信されます。",
   "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "あなたのメッセージと最近のチャットが{{engine}}に送信され、送信先にもこのチャットの記憶が保持されます。このコンピューター上のファイルと、それらを使った以前の返信は含まれません。",
-  "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": "あなたのメッセージとこのチャットの{{engine}}の履歴が、{{engine}}が使用するプロバイダーに送信されます。抜粋は追加されませんが、{{engine}}はこのコンピューター上のファイルを自分で開いて編集できます。",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "あなたのメッセージ、このチャットの{{engine}}の履歴、このコンピューター上のファイル、チャット、保存した記憶からの抜粋（最大4件）が、{{engine}}が使用するプロバイダーに送信されます。{{engine}}はファイルを自分で開いて編集することもできます。",
   "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.": "このアカウント用に、このコンピューター上のコードフォルダーとコーディングエージェントの履歴をインデックス化します。エクスポートするか、チャットエンジンに抜粋の受け取りを許可しない限り、インデックスはここに残ります。",
   "Couldn't change that. Try again.": "変更できませんでした。もう一度お試しください。",
   "Remove Codex and Cursor chats": "CodexとCursorのチャットを削除",
   "Removed Codex and Cursor chats.": "CodexとCursorのチャットを削除しました。",
-  "Couldn't finish removing those chats. Try again.": "これらのチャットの削除を完了できませんでした。もう一度お試しください。"
+  "Couldn't finish removing those chats. Try again.": "これらのチャットの削除を完了できませんでした。もう一度お試しください。",
+  "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": "あなたのメッセージと、このチャットで抜粋なしに送信された{{engine}}とのやり取りが、{{engine}}が使用するプロバイダーに送信されます。抜粋は追加されませんが、{{engine}}はこのコンピューター上のファイルを自分で開いて編集できます。"
 }

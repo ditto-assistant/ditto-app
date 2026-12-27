@@ -50,6 +50,12 @@ describe("LocalChatDataNotice", () => {
     }
   )
 
+  it("says only the turns without excerpts go to a coding CLI once they are off", async () => {
+    mount(claude)
+    expect(await notice()).toContain("sent without excerpts")
+    expect(await notice()).toContain("No excerpts are added")
+  })
+
   it("shows nothing for a model on this computer", () => {
     mount(engine({ id: "ollama:llama3", kind: "ollama", onDevice: true }))
     expect(screen.queryByTestId("local-chat-data-notice")).toBeNull()

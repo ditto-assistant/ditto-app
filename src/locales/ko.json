@@ -22057,11 +22057,11 @@
   "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송됩니다. 이 컴퓨터의 파일과 해당 파일을 사용한 이전 답변은 포함되지 않습니다.",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "메시지, 최근 채팅, 이 컴퓨터의 파일, 채팅, 저장된 기억에서 가져온 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다.",
   "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송되며, 그곳에서도 이 채팅을 자체적으로 기억합니다. 이 컴퓨터의 파일과 해당 파일을 사용한 이전 답변은 포함되지 않습니다.",
-  "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": "메시지와 이 채팅의 {{engine}} 기록이 {{engine}}에서 사용하는 제공업체로 전송됩니다. 발췌문은 추가되지 않지만 {{engine}}에서 이 컴퓨터의 파일을 스스로 열고 편집할 수 있습니다.",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "메시지, 이 채팅의 {{engine}} 기록, 이 컴퓨터의 파일, 채팅, 저장된 기억에서 가져온 발췌문 최대 4개가 {{engine}}에서 사용하는 제공업체로 전송됩니다. {{engine}}에서 파일을 스스로 열고 편집할 수도 있습니다.",
   "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.": "이 계정을 위해 이 컴퓨터의 코드 폴더와 코딩 에이전트 기록의 색인을 생성합니다. 내보내거나 채팅 엔진이 발췌문을 받도록 허용하지 않는 한 색인은 이곳에 남습니다.",
   "Couldn't change that. Try again.": "변경할 수 없습니다. 다시 시도해 주세요.",
   "Remove Codex and Cursor chats": "Codex 및 Cursor 채팅 제거",
   "Removed Codex and Cursor chats.": "Codex 및 Cursor 채팅을 제거했습니다.",
-  "Couldn't finish removing those chats. Try again.": "해당 채팅을 완전히 제거하지 못했습니다. 다시 시도하세요."
+  "Couldn't finish removing those chats. Try again.": "해당 채팅을 완전히 제거하지 못했습니다. 다시 시도하세요.",
+  "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": "메시지와 이 채팅에서 발췌문 없이 전송된 {{engine}} 대화가 {{engine}}에서 사용하는 제공업체로 전송됩니다. 발췌문은 추가되지 않지만 {{engine}}에서 이 컴퓨터의 파일을 스스로 열고 편집할 수 있습니다."
 }

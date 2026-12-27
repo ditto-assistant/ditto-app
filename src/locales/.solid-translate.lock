@@ -88234,10 +88234,6 @@
       "source": "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.",
       "hash": "16f9cb870ea961c4"
     },
-    "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": {
-      "source": "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.",
-      "hash": "df397591f1e04a51"
-    },
     "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": {
       "source": "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.",
       "hash": "50d2bcd224762bbc"
@@ -88261,6 +88257,10 @@
     "Couldn't finish removing those chats. Try again.": {
       "source": "Couldn't finish removing those chats. Try again.",
       "hash": "ba4e33934560cd10"
+    },
+    "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": {
+      "source": "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.",
+      "hash": "285c798a6f081ffc"
     }
   }
 }

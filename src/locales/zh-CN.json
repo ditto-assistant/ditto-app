@@ -22057,11 +22057,11 @@
   "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "你的消息和最近的聊天内容会发送给 {{engine}}。不包括此电脑上的文件，以及使用过这些文件的早期回复。",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "你的消息、最近的聊天内容，以及此电脑上文件、聊天和已保存记忆中的最多 4 段摘录会发送给 {{engine}}。",
   "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "你的消息和最近的聊天内容会发送给 {{engine}}，它会保留自己对此聊天的记忆。不包括此电脑上的文件，以及使用过这些文件的早期回复。",
-  "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": "你的消息和此聊天的 {{engine}} 历史记录会发送给 {{engine}} 使用的提供商。不会添加摘录，但 {{engine}} 可以自行打开和编辑此电脑上的文件。",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "你的消息、此聊天的 {{engine}} 历史记录，以及此电脑上文件、聊天和已保存记忆中的最多 4 段摘录会发送给 {{engine}} 使用的提供商。{{engine}} 还可以自行打开和编辑文件。",
   "Index code folders and coding-agent history on this computer for this account. The index stays here unless you export it or allow a chat engine to receive excerpts.": "为此账户索引此电脑上的代码文件夹和编程智能体历史记录。索引会保留在此处，除非你将其导出或允许聊天引擎接收摘录。",
   "Couldn't change that. Try again.": "无法更改。请重试。",
   "Remove Codex and Cursor chats": "移除 Codex 和 Cursor 聊天",
   "Removed Codex and Cursor chats.": "已移除 Codex 和 Cursor 聊天。",
-  "Couldn't finish removing those chats. Try again.": "未能完全移除这些聊天。请重试。"
+  "Couldn't finish removing those chats. Try again.": "未能完全移除这些聊天。请重试。",
+  "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself.": "你的消息，以及此聊天中未附带摘录发送的 {{engine}} 对话，会发送给 {{engine}} 使用的提供商。不会添加摘录，但 {{engine}} 可以自行打开和编辑此电脑上的文件。"
 }

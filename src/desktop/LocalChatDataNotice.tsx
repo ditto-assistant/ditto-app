@@ -32,7 +32,7 @@ export function LocalChatDataNotice(props: {
           )
         : t(
             msg(
-              "Your message and this chat's {{engine}} history go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself."
+              "Your message and the {{engine}} turns of this chat that were sent without excerpts go to the provider {{engine}} uses. No excerpts are added, but {{engine}} can open and edit files on this computer by itself."
             ),
             { engine }
           )
