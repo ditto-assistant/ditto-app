@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat search in view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid opening Find behind Agents Home",
+          "description": "In-chat Find is unavailable while Agents Home covers the chat, preventing search from opening out of view."
+        }
+      ]
+    }
+  ]
+}

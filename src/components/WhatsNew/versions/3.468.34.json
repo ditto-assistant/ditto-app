@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get reliable chat history search updates",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See when a history search has no results",
+          "description": "Chat history search now keeps the empty state visible while results refresh, then announces when the search finds no results."
+        }
+      ]
+    }
+  ]
+}

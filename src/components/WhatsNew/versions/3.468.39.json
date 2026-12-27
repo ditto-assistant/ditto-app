@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Insert line breaks where you’re editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use Ctrl or Command + Enter at the cursor",
+          "description": "In the message composer, Ctrl + Enter or Command + Enter now inserts a line break at your current selection instead of moving it."
+        }
+      ]
+    }
+  ]
+}

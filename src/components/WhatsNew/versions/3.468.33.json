@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start a fresh response report",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear canceled reports before reopening",
+          "description": "When you cancel a response report and open it again, Ditto clears the canceled report so you can start fresh."
+        }
+      ]
+    }
+  ]
+}

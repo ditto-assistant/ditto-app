@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use file menus with a keyboard or tap",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Activate menu items with Enter or Space",
+          "description": "File menu actions now work when selected with Enter or Space. Tapping an action also runs it only once, even when the menu closes."
+        }
+      ]
+    }
+  ]
+}
