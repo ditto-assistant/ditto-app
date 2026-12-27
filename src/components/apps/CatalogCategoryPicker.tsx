@@ -16,6 +16,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
 
+const isNavigationArrow = (event: KeyboardEvent) =>
+  (event.key === "ArrowDown" || event.key === "ArrowUp") &&
+  !event.altKey &&
+  !event.ctrlKey &&
+  !event.metaKey &&
+  !event.shiftKey
+
 export default function CatalogCategoryPicker(props: {
   value: string
   options: { value: string; label: string }[]
@@ -74,7 +81,7 @@ export default function CatalogCategoryPicker(props: {
       if (event.key === "Escape") event.stopPropagation()
       return
     }
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    if (isNavigationArrow(event)) {
       event.preventDefault()
       move(undefined, event.key === "ArrowDown" ? 1 : -1)
     }
@@ -156,7 +163,7 @@ export default function CatalogCategoryPicker(props: {
                     setOpen(false)
                   }}
                   onKeyDown={(event) => {
-                    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+                    if (isNavigationArrow(event)) {
                       event.preventDefault()
                       move(
                         event.currentTarget,

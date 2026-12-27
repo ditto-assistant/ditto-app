@@ -7,7 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { flush, For, Show } from "solid-js"
+import { createEffect, flush, For, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   appDetailRouteState,
@@ -293,6 +293,24 @@ afterEach(() => {
 })
 
 describe("AppsTabContent app-detail URL synchronization", () => {
+  it("allows catalog queries to read the route from an effect callback", () => {
+    const readRoute = vi.fn()
+    renderAppsTab()
+    flush()
+    // Catalog query options can be evaluated outside the render owner.
+    render(() => {
+      createEffect(appDetailRouteState, () => {
+        readRoute(mockState.lastCatalogProps!.routeAppId)
+      })
+      return null
+    })
+    flush()
+    expect(readRoute).toHaveBeenCalledWith(undefined)
+    setAppDetailRouteState({ appId: "slack", connectionId: null })
+    flush()
+    expect(readRoute).toHaveBeenLastCalledWith("slack")
+  })
+
   it("syncs opening an app detail to appDetailRouteState and hydrates on reload", () => {
     const view = renderAppsTab()
     flush()
