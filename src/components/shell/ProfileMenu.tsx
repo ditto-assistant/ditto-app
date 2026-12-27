@@ -59,8 +59,16 @@ export function useProfileIdentity() {
     return accounts.find((account) => account.id === activeID)
   })
 
+  // After an account switch the profile query still holds the last account's
+  // data as a placeholder, which must not name or picture this one.
+  const loading = () =>
+    Boolean(auth.isLoading?.()) ||
+    profile.isPending ||
+    profile.isLoading ||
+    profile.isPlaceholderData
+
   const name = createMemo(() => {
-    if (Boolean(auth.isLoading?.()) || profile.isPending || profile.isLoading) {
+    if (loading()) {
       const saved = remembered()
       if (saved?.profile?.name) return saved.profile.name
       return identityDisplayName(
@@ -88,7 +96,7 @@ export function useProfileIdentity() {
   // account email, which put every new (handle-less) user's address on
   // screen in the sidebar (DITTO-1795).
   const detail = createMemo(() => {
-    if (Boolean(auth.isLoading?.()) || profile.isPending || profile.isLoading) {
+    if (loading()) {
       const savedHandle = remembered()?.profile?.handle
       return savedHandle ? `@${savedHandle.replace(/^@+/, "")}` : ""
     }
@@ -103,10 +111,9 @@ export function useProfileIdentity() {
   // profile is still loading so removing an avatar takes effect once settled.
   const avatarURL = createMemo(() => {
     const saved = remembered()
-    const stillLoading =
-      Boolean(auth.isLoading?.()) || profile.isPending || profile.isLoading
+    const stillLoading = loading()
     return userAvatarSrc(
-      queryData(profile)?.avatarURL ??
+      (profile.isPlaceholderData ? undefined : queryData(profile)?.avatarURL) ??
         (stillLoading ? saved?.profile?.avatarURL : undefined),
       user()?.photoURL ?? (stillLoading ? saved?.photoURL : undefined)
     )

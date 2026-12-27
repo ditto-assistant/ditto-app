@@ -22,6 +22,7 @@ import {
   type SendFriendRequestInput,
 } from "@/api/friends"
 import { BrandIcon } from "@/components/shell/Brand"
+import { useProfileIdentity } from "@/components/shell/ProfileMenu"
 import {
   Dialog,
   DialogContent,
@@ -42,11 +43,7 @@ import {
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
-import { useUser } from "@/hooks/useUser"
-import {
-  identityDisplayName,
-  identityInitials,
-} from "@/components/shell/displayIdentity"
+import { identityInitials } from "@/components/shell/displayIdentity"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { toast } from "@/lib/toast"
@@ -204,7 +201,9 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
   const t = useT()
   const surfaces = useSurfaceCoordinator()
   const { user } = useAuth()
-  const profile = useUser()
+  // The account menu's own name and photo, so one person is not shown two ways
+  // on one screen (DITTO-4114).
+  const identity = useProfileIdentity()
   const directoryId = createUniqueId()
   let addFriendTrigger: HTMLButtonElement | undefined
   const [sortDirection, setSortDirection] =
@@ -237,27 +236,6 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
       groups.set(key, [...(groups.get(key) ?? []), friendship])
     }
     return [...groups.entries()]
-  })
-  // The same sources, in the same order, as the account menu, so one person
-  // is not named two ways on one screen (DITTO-4114).
-  const myName = createMemo(() => {
-    const saved =
-      profile.isPending || profile.isLoading ? undefined : queryData(profile)
-    return identityDisplayName(
-      {
-        displayName: user()?.displayName,
-        firstName: saved?.firstName,
-        lastName: saved?.lastName,
-        username: saved?.handle || saved?.username,
-        email: user()?.email,
-      },
-      "Your profile"
-    )
-  })
-  const myAvatarURL = createMemo(() => {
-    if (profile.isPending || profile.isLoading)
-      return userAvatarSrc(user()?.photoURL) || ""
-    return userAvatarSrc(queryData(profile)?.avatarURL, user()?.photoURL) || ""
   })
 
   return (
@@ -311,9 +289,9 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
       <div class="depth-scroll">
         <ContactsView
           headingIdPrefix={directoryId}
-          myName={myName()}
+          myName={identity.name()}
           myEmail={user()?.email ?? null}
-          myAvatarURL={myAvatarURL()}
+          myAvatarURL={identity.avatarURL() || ""}
           friends={groupedFriends()}
           requests={requests()}
           isLoading={friendsQuery.isPending || friendsQuery.isLoading}
