@@ -22132,5 +22132,6 @@
   "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "此空间已加密。分享后，该记忆及其文件的可读副本会保存在加密范围之外，直到链接被关闭。",
   "Share publicly ({{count}})": "公开分享（{{count}}）",
   "Not shared, because it may contain a secret.": "未分享，因为其中可能包含机密信息。",
-  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "附件：{{count}}。请先查看附件，因为系统不会检查图片和其他非文本文件中是否有机密信息。"
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "附件：{{count}}。请先查看附件，因为系统不会检查图片和其他非文本文件中是否有机密信息。",
+  "Each page is shared on its own. Changing pages clears your ticks.": "每页单独分享。切换页面会清除您的选择。"
 }

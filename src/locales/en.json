@@ -22132,5 +22132,6 @@
   "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.",
   "Share publicly ({{count}})": "Share publicly ({{count}})",
   "Not shared, because it may contain a secret.": "Not shared, because it may contain a secret.",
-  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets."
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.",
+  "Each page is shared on its own. Changing pages clears your ticks.": "Each page is shared on its own. Changing pages clears your ticks."
 }

@@ -22132,5 +22132,6 @@
   "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "Este espacio está cifrado. Al compartir, se guarda una copia legible del recuerdo y sus archivos fuera del cifrado hasta que se desactive el enlace.",
   "Share publicly ({{count}})": "Compartir públicamente ({{count}})",
   "Not shared, because it may contain a secret.": "No se comparte porque puede contener un secreto.",
-  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Archivos adjuntos: {{count}}. Revísalos primero, porque en las imágenes y otros archivos que no son de texto no se buscan secretos."
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "Archivos adjuntos: {{count}}. Revísalos primero, porque en las imágenes y otros archivos que no son de texto no se buscan secretos.",
+  "Each page is shared on its own. Changing pages clears your ticks.": "Cada página se comparte por separado. Al cambiar de página se borra tu selección."
 }

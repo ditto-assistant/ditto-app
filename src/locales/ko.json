@@ -22132,5 +22132,6 @@
   "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "이 스페이스는 암호화되어 있습니다. 공유하면 링크를 끌 때까지 기억과 파일의 읽을 수 있는 사본이 암호화되지 않은 상태로 보관됩니다.",
   "Share publicly ({{count}})": "공개로 공유({{count}})",
   "Not shared, because it may contain a secret.": "비밀 정보가 포함되어 있을 수 있어 공유되지 않습니다.",
-  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "첨부 파일: {{count}}. 이미지와 기타 텍스트가 아닌 파일은 비밀 정보 검사를 하지 않으므로 먼저 확인하세요."
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "첨부 파일: {{count}}. 이미지와 기타 텍스트가 아닌 파일은 비밀 정보 검사를 하지 않으므로 먼저 확인하세요.",
+  "Each page is shared on its own. Changing pages clears your ticks.": "각 페이지는 따로 공유됩니다. 페이지를 바꾸면 선택이 해제됩니다."
 }

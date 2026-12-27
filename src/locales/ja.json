@@ -22132,5 +22132,6 @@
   "This space is encrypted. Sharing keeps a readable copy of the memory and its files outside encryption until its link is turned off.": "このスペースは暗号化されています。共有すると、リンクを無効にするまで、記憶とそのファイルの読み取り可能なコピーが暗号化の対象外で保存されます。",
   "Share publicly ({{count}})": "公開で共有（{{count}}）",
   "Not shared, because it may contain a secret.": "シークレットが含まれている可能性があるため、共有されません。",
-  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "添付ファイル：{{count}}。画像などテキスト以外のファイルはシークレットの有無を確認しないため、先に内容をご確認ください。"
+  "Attached files: {{count}}. Look at them first, because images and other non-text files aren't checked for secrets.": "添付ファイル：{{count}}。画像などテキスト以外のファイルはシークレットの有無を確認しないため、先に内容をご確認ください。",
+  "Each page is shared on its own. Changing pages clears your ticks.": "ページごとに共有されます。ページを切り替えると選択が解除されます。"
 }

@@ -53,7 +53,12 @@ beforeEach(() => {
       }
       const params = new URL(url, "https://x.test").searchParams
       if (url.includes("/share"))
-        return schema.parse(previews[params.getAll("repo").join("+")])
+        return schema.parse(
+          previews[
+            params.getAll("repo").join("+") +
+              (params.has("offset") ? `@${params.get("offset")}` : "")
+          ]
+        )
       return schema.parse({
         repos: [
           { name: "o/app", count: 5 },
@@ -144,6 +149,27 @@ describe("ShareByRepositoryDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "o/api" }))
     await screen.findByText("No memories are about only these repositories.")
     expect(submit()).toBeDisabled()
+  })
+
+  it("shares one page at a time and says so", async () => {
+    previews["o/app"] = { memories: [memory("plain", "ready")], total: 51 }
+    previews["o/app@50"] = { memories: [memory("last", "ready")], total: 51 }
+    results = [{ id: "last", status: "shared" }]
+    open("o/app")
+    await screen.findByText("Title plain")
+    expect(screen.getByText(/Each page is shared on its own/)).toBeTruthy()
+    fireEvent.click(box("plain"))
+    fireEvent.click(screen.getByRole("button", { name: "Next" }))
+    await screen.findByText("Title last")
+    expect(submit()).toHaveTextContent("(1)")
+    fireEvent.click(submit())
+    await waitFor(() => expect(posts).toHaveLength(1))
+    expect(posts[0].body).toEqual({ repos: ["o/app"], memoryIds: ["last"] })
+    const previous = screen.getByRole("button", { name: "Previous" })
+    await waitFor(() => expect(previous).toBeEnabled())
+    fireEvent.click(previous)
+    await screen.findByText("Title plain")
+    expect(box("plain")).toBeChecked()
   })
 
   it("says an encrypted space keeps a readable copy", async () => {

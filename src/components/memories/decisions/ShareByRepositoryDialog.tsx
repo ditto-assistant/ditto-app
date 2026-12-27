@@ -70,10 +70,14 @@ export default function ShareByRepositoryDialog(props: {
     (choices()[memory.id] ?? memory.files === 0)
   const approved = createMemo(() => (preview()?.memories ?? []).filter(chosen))
 
+  // Only what is on screen can be approved, so ticks do not outlive their page.
+  const goTo = (next: number) => {
+    setOffset(next)
+    setChoices({})
+  }
   const toggleRepo = (name: string) => {
     if (sharing()) return
-    setOffset(0)
-    setChoices({})
+    goTo(0)
     setOutcomes({})
     setRepos((current) =>
       current.includes(name)
@@ -183,7 +187,7 @@ export default function ShareByRepositoryDialog(props: {
               <Button
                 variant="ghost"
                 disabled={sharing() || offset() === 0}
-                onClick={() => setOffset(offset() - SHARE_PAGE)}
+                onClick={() => goTo(offset() - SHARE_PAGE)}
               >
                 {t(msg("Previous"))}
               </Button>
@@ -199,11 +203,18 @@ export default function ShareByRepositoryDialog(props: {
                 disabled={
                   sharing() || offset() + SHARE_PAGE >= (preview()?.total ?? 0)
                 }
-                onClick={() => setOffset(offset() + SHARE_PAGE)}
+                onClick={() => goTo(offset() + SHARE_PAGE)}
               >
                 {t(msg("Next"))}
               </Button>
             </div>
+            <p class="share-repos__note">
+              {t(
+                msg(
+                  "Each page is shared on its own. Changing pages clears your ticks."
+                )
+              )}
+            </p>
           </Show>
           <Show when={preview()?.partial}>
             <p class="share-repos__note">
@@ -259,7 +270,8 @@ function ShareRow(props: {
   onCheck: (checked: boolean) => void
 }) {
   const t = useT()
-  const reasons = () => props.outcome.reasons.join("; ")
+  const reasons = () =>
+    props.outcome.reasons.length ? `(${props.outcome.reasons.join("; ")})` : ""
   return (
     <li>
       <label>

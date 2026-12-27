@@ -56,6 +56,9 @@
   line-height: 20px;
   overflow-wrap: anywhere;
 }
+.share-repos__text span {
+  font-weight: 400;
+}
 .share-repos__text strong {
   font-weight: 600;
 }

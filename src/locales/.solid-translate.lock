@@ -2,6 +2,10 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Each page is shared on its own. Changing pages clears your ticks.": {
+      "source": "Each page is shared on its own. Changing pages clears your ticks.",
+      "hash": "6a2dd40afbb65967"
+    },
     "Share by repository": {
       "source": "Share by repository",
       "hash": "1bbf75d695622a40"
