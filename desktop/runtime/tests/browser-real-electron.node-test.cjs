@@ -43,6 +43,12 @@ const EXPECTED = {
   },
   lateAlert: { dialogs: [{ type: "alert", answer: "ok", message: "Late" }], title: "Late" },
   unsaved: { title: "Home" },
+  popupSignIn: { title: "Signed in: ok", tabs: 1 },
+  popupKept: { titles: ["Home"] },
+  permissionsRefused: {
+    text: "camera=denied microphone=denied geolocation=denied notifications=denied asked=denied",
+  },
+  permissionGranted: { questions: ["notifications"], asked: "asked=granted" },
   neverDone: { ok: true, text: "Readable" },
   failedTab: { ok: false, error: "Navigation failed: ERR_CONNECTION_REFUSED", tabs: 1 },
   download: { ok: true, download: true, title: "Home" },
@@ -54,7 +60,7 @@ const EXPECTED = {
   busyPage: { ok: false, title: "Home" },
 };
 
-test("Ditto Browser keeps working on pages that used to freeze it", { skip }, async (t) => {
+test("Ditto Browser handles pages that used to break it", { skip }, async (t) => {
   const args = process.platform === "linux" ? ["--no-sandbox", FIXTURE] : [FIXTURE];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;

@@ -194,6 +194,23 @@ export function resolveLocalBrowserEngine(
   )
 }
 
+function describeSitePermission(permission: string, kinds: string[]): string {
+  switch (permission) {
+    case "geolocation":
+      return "use your location"
+    case "notifications":
+      return "send you notifications"
+    case "clipboard-read":
+      return "read your clipboard"
+    default:
+      if (kinds.length === 1 && kinds[0] === "audio") {
+        return "use your microphone"
+      }
+      if (kinds.length === 1 && kinds[0] === "video") return "use your camera"
+      return "use your camera and microphone"
+  }
+}
+
 interface RegisterLocalBrowserOptions {
   desktopMainDir: string
   nativeRequire: (id: string) => unknown
@@ -602,6 +619,24 @@ export function registerLocalBrowser(
                 "Extensions run inside Ditto Browser's isolated profile and can read pages you visit.",
             })
             if (revoking || closed || automationDriving) return false
+            return result.response === 1
+          },
+          confirmSitePermission: async (req: {
+            origin: string
+            permission: string
+            kinds: string[]
+          }) => {
+            if (revoking || closed) return false
+            const result = await dialog.showMessageBox({
+              type: "question",
+              buttons: ["Don't allow", "Allow"],
+              defaultId: 0,
+              cancelId: 0,
+              title: "Allow site access?",
+              message: `Allow ${req.origin} to ${describeSitePermission(req.permission, req.kinds)}?`,
+              detail: "Ditto remembers your answer until it restarts.",
+            })
+            if (revoking || closed) return false
             return result.response === 1
           },
           onDownloadComplete: (record: Record<string, unknown>) => {
