@@ -35406,6 +35406,10 @@
       "hash": "7e6136f34121536e",
       "source": "Couldn't reconnect {{appName}}. Try again."
     },
+    "Couldn't reconnect {{name}}": {
+      "hash": "d048ed93bfe08a4a",
+      "source": "Couldn't reconnect {{name}}"
+    },
     "Couldn't save prompt autocomplete setting. Try again.": {
       "hash": "e4b254e072a8895f",
       "source": "Couldn't save prompt autocomplete setting. Try again."

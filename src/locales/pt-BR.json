@@ -5324,6 +5324,7 @@
   "Couldn't read the local memory index.": "Não foi possível ler o índice de memória local.",
   "Couldn't read this computer's coding tools. Select Refresh to try again.": "Não foi possível ler as ferramentas de programação deste computador. Selecione Atualizar para tentar novamente.",
   "Couldn't reconnect {{appName}}. Try again.": "Não foi possível reconectar {{appName}}. Tente novamente.",
+  "Couldn't reconnect {{name}}": "Não foi possível reconectar {{name}}",
   "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.": "Não foi possível reconectar {{name}}. Desconecte esta conta e conecte-a novamente para tentar outra vez.",
   "Couldn't reconnect Slack. Try again.": "Não foi possível reconectar ao Slack. Tente novamente.",
   "Couldn't refresh notifications.": "Não foi possível atualizar as notificações.",

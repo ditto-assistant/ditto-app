@@ -1231,6 +1231,126 @@ describe("AppCatalog", () => {
     }
   )
 
+  // Notices wait while a dialog is open, so each of these looked like the
+  // button had done nothing (DITTO-4093, DITTO-3910).
+  describe("failures in the account manager", () => {
+    const index = apps.findIndex((app) => app.slug === "gmail")
+    const previous = apps[index]
+    const popup = () =>
+      ({
+        closed: false,
+        close: vi.fn(),
+        location: { href: "about:blank" },
+      }) as unknown as Window
+    const refusal = (code: string) =>
+      new DittoBackendError({
+        status: 503,
+        code,
+        action: "retry",
+        message: "composio 10.0.4.17: EOF",
+        ref: "req-composio-4093",
+      })
+    const openManager = (
+      slug: string,
+      name: string,
+      connection: Partial<ComposioApp["connections"][number]>
+    ) => {
+      apps[index] = {
+        ...previous,
+        slug,
+        name,
+        connectionStatus: "needs_attention",
+        connections: [
+          { ...previous.connections[0], ...connection },
+          { ...previous.connections[0], id: "ca-other", label: "Other" },
+        ],
+      }
+      render(() => <AppCatalog />)
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      return within(screen.getByRole("dialog"))
+    }
+    const press = (dialog: ReturnType<typeof within>, name: string) => {
+      fireEvent.click(dialog.getAllByRole("button", { name })[0])
+      flush()
+    }
+
+    beforeEach(() => {
+      resetNotificationsForTest()
+      resetErrorInboxForTest()
+    })
+    afterEach(() => {
+      apps[index] = previous
+      vi.restoreAllMocks()
+    })
+
+    it("says a reconnect failed, beside its account, and clears it on the next try", async () => {
+      vi.spyOn(window, "open").mockImplementation(popup)
+      mocks.connect.mockRejectedValueOnce(
+        refusal("connection_reconnect_unavailable")
+      )
+      const dialog = openManager("gmail", "Gmail", { status: "EXPIRED" })
+      press(dialog, "Reconnect Gmail")
+
+      const alert = await dialog.findByRole("alert")
+      expect(alert).toHaveTextContent("Couldn't reconnect Gmail")
+      expect(alert).toHaveTextContent("Try again in a moment.")
+      // The panel says to reconnect in place; the failure must not say to
+      // disconnect first.
+      expect(alert).not.toHaveTextContent(/disconnect/i)
+      expect(alert).not.toHaveTextContent(/10\.0\.4\.17|EOF/)
+      expect(
+        within(alert).getByRole("button", { name: "Send feedback" })
+      ).toBeInTheDocument()
+      expect(getNotification("err:composio-reconnect:ca-1")?.error?.ref).toBe(
+        "req-composio-4093"
+      )
+
+      mocks.connect.mockReturnValueOnce(new Promise(() => {}))
+      press(dialog, "Reconnect Gmail")
+      expect(dialog.queryByRole("alert")).not.toBeInTheDocument()
+    })
+
+    it("says a connection check failed", async () => {
+      mocks.checkConnection.mockRejectedValueOnce(
+        refusal("connection_check_unavailable")
+      )
+      const dialog = openManager("confluence", "Confluence", {
+        needsReconnect: true,
+      })
+      press(dialog, "Check connection")
+      expect(await dialog.findByRole("alert")).toHaveTextContent(
+        "Couldn't check the connection"
+      )
+    })
+
+    it("says pop-ups are blocked when adding an account", async () => {
+      vi.spyOn(window, "open").mockReturnValue(null)
+      const toastError = vi.spyOn(toast, "error")
+      const dialog = openManager("gmail", "Gmail", {})
+      press(dialog, "Connect another account")
+      expect(await dialog.findByRole("alert")).toHaveTextContent(
+        "Allow pop-ups to connect Gmail."
+      )
+      expect(toastError).not.toHaveBeenCalled()
+    })
+
+    it("starts clean when the manager is opened again", async () => {
+      vi.spyOn(window, "open").mockReturnValue(null)
+      const dialog = openManager("gmail", "Gmail", { status: "EXPIRED" })
+      press(dialog, "Reconnect Gmail")
+      await dialog.findByRole("alert")
+      fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" })
+      flush()
+      await waitFor(() =>
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+      flush()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    })
+  })
+
   it("retains reconnect tracking after apparent popup closure and ignores another account's completion", async () => {
     const index = apps.findIndex((app) => app.slug === "gmail")
     const previous = apps[index]

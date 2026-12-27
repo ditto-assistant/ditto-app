@@ -5324,6 +5324,7 @@
   "Couldn't read the local memory index.": "ローカルメモリのインデックスを読み取れませんでした。",
   "Couldn't read this computer's coding tools. Select Refresh to try again.": "このコンピューターのコーディングツールを読み取れませんでした。「更新」を選択してもう一度お試しください。",
   "Couldn't reconnect {{appName}}. Try again.": "{{appName}}に再接続できませんでした。もう一度お試しください。",
+  "Couldn't reconnect {{name}}": "{{name}}に再接続できませんでした",
   "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.": "{{name}}に再接続できませんでした。このアカウントを切断してから、もう一度接続してお試しください。",
   "Couldn't reconnect Slack. Try again.": "Slackに再接続できませんでした。もう一度お試しください。",
   "Couldn't refresh notifications.": "通知を更新できませんでした。",
