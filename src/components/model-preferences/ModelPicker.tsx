@@ -40,6 +40,7 @@ const ModelPickRow: Component<{
 }> = (props) => (
   <button
     type="button"
+    aria-pressed={props.selected ? "true" : "false"}
     onClick={props.onSelect}
     class={cn(
       "flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-colors",

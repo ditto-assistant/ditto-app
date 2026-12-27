@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { ModelPicker } from "./ModelPicker"
@@ -92,6 +92,22 @@ describe("ModelPicker", () => {
   })
 
   afterEach(cleanup)
+
+  it("exposes the selected model and clears it on reset to account default", () => {
+    mocks.syncModels = [nonTeeModel, teeModel]
+    const [value, setValue] = createSignal(nonTeeModel.name)
+    render(() => <ModelPicker value={value()} onSelect={setValue} />)
+
+    expect(screen.getByRole("button", { pressed: true })).toHaveTextContent(
+      "GPT-6 Luna"
+    )
+    expect(screen.getByRole("button", { pressed: false })).toHaveTextContent(
+      "DeepSeek"
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Default" }))
+    flush()
+    expect(screen.getAllByRole("button", { pressed: false })).toHaveLength(2)
+  })
 
   it("keeps Enter in model search from submitting the surrounding form", () => {
     const submit = vi.fn()
