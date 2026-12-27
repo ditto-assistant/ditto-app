@@ -86745,6 +86745,18 @@
     "Use the arrow keys, Home, or End to move through file sort options and select a sort order.": {
       "hash": "fab05962946812d5",
       "source": "Use the arrow keys, Home, or End to move through file sort options and select a sort order."
+    },
+    "Changing an agent’s tools now keeps keyboard focus in the tool picker. While you’re composing text, navigation keys won’t unexpectedly move through the options.": {
+      "hash": "028ee32f6702840d",
+      "source": "Changing an agent’s tools now keeps keyboard focus in the tool picker. While you’re composing text, navigation keys won’t unexpectedly move through the options."
+    },
+    "Keep agent tool selection focused": {
+      "hash": "ac89663cd7f3ce1a",
+      "source": "Keep agent tool selection focused"
+    },
+    "Navigate tool options without losing your place": {
+      "hash": "a9d7cc8af2247d01",
+      "source": "Navigate tool options without losing your place"
     }
   }
 }
