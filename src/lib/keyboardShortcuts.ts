@@ -102,6 +102,16 @@ export const KEYBOARD_SHORTCUT_DEFINITIONS: KeyboardShortcutDefinition[] = [
   },
 ]
 
+/** The shortcuts that do something now, for the lists people read. */
+export function availableKeyboardShortcuts(options: {
+  /** One chat per agent (DITTO-2110): there is no new chat to start. */
+  threadsFolded: boolean
+}): KeyboardShortcutDefinition[] {
+  return KEYBOARD_SHORTCUT_DEFINITIONS.filter(
+    ({ id }) => id !== "new-chat" || !options.threadsFolded
+  )
+}
+
 const STORAGE_KEY = "ditto:keyboard-shortcuts:v1"
 const shortcutActions = new Set<KeyboardShortcutAction>(
   KEYBOARD_SHORTCUT_DEFINITIONS.map((shortcut) => shortcut.id)

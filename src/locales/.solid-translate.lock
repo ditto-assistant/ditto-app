@@ -77606,6 +77606,10 @@
       "hash": "d1d481380ece5a3c",
       "source": "Customize agents with confidence"
     },
+    "Customize app shortcuts in Settings → General → Keyboard. Enter key behavior is in Settings → General → Appearance.": {
+      "hash": "35a016b3ffffbcc6",
+      "source": "Customize app shortcuts in Settings → General → Keyboard. Enter key behavior is in Settings → General → Appearance."
+    },
     "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save.": {
       "hash": "1d97da149da42e4c",
       "source": "In Customize agent, you can save only after changing the name or avatar. Agents with a name still need a non-empty name, so it’s clear when your changes are ready to save."

@@ -165,6 +165,13 @@ const setMainSurface = (value: string): void => {
   flush()
 }
 
+vi.mock("@/components/GraphSwitcher", () => ({
+  default: (props: { onPaletteClose: () => void }) => (
+    <button data-space-palette onClick={() => props.onPaletteClose()}>
+      Space palette
+    </button>
+  ),
+}))
 // Shell registers global shortcuts. the hotkeys adapter pulls in
 // solid-store, whose dist ships raw .jsx that vitest externalises and Node
 // cannot load — so every test whose subject imports it mocks the module, the
@@ -666,6 +673,23 @@ describe("Shell desktop sidebar", () => {
     const runChatSearch = chatSearchHotkey?.[1] as () => void
     runChatSearch()
   }
+
+  it("opens the Space palette with the Switch workspace shortcut (DITTO-3396)", async () => {
+    render(() => <Shell chatFeed={<div>Chat</div>} />)
+    const run = mocks.createHotkey.mock.calls.find(([binding]) => {
+      const shortcut = (
+        binding as () => { key: string; mod?: boolean; shift?: boolean }
+      )()
+      return shortcut.key === "K" && shortcut.mod && shortcut.shift
+    })?.[1] as (event: KeyboardEvent) => void
+    expect(screen.queryByText("Space palette")).toBeNull()
+
+    run(new KeyboardEvent("keydown"))
+    flush()
+    fireEvent.click(await screen.findByText("Space palette"))
+    flush()
+    expect(screen.queryByText("Space palette")).toBeNull()
+  })
 
   // DITTO-1753: no icon rail. The destinations live in the launcher ("Apps,
   // code and tools") in the panel header, and the sidebar names none of them.
