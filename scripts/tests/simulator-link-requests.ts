@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * Showing a reply with links makes no outside connections.
+ * Showing a reply with links and an outside image makes no outside connections.
  *
  * SIMULATOR_URL=http://127.0.0.1:5173/ node --experimental-strip-types \
  *   scripts/tests/simulator-link-requests.ts
@@ -43,6 +43,9 @@ try {
   await composer.fill("show me link previews")
   await page.keyboard.press("Enter")
   await page.getByTestId("link-preview-card").waitFor({ timeout: 30_000 })
+  const image = page.locator("button.markdown-load-external-image")
+  await image.waitFor({ timeout: 30_000 })
+  await image.scrollIntoViewIfNeeded()
   await page.waitForTimeout(3000)
   const links = await page.locator("a.chat-inline-link").count()
   const whileShown = connections - before
@@ -50,19 +53,14 @@ try {
   if (whileShown > 0)
     throw new Error(`showing the reply made ${whileShown} connections`)
 
-  // The check can fail: an outside image does reach the listener.
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const image = new Image()
-        image.onerror = () => resolve()
-        image.onload = () => resolve()
-        image.src = "https://control.example.test/favicon.ico"
-      })
-  )
+  // The listener does see the image once the person asks for it.
+  await image.click()
+  await page.waitForTimeout(1500)
   if (connections === before + whileShown)
-    throw new Error("the listener does not see outside images")
-  console.log(`ok: ${links} links shown, no connections`)
+    throw new Error("a click on the image did not load it")
+  console.log(
+    `ok: ${links} links and an image shown, no connections until a click`
+  )
 } finally {
   await browser.close()
   listener.close()

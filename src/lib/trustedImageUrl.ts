@@ -4,6 +4,7 @@ const TRUSTED_IMAGE_HOSTS = new Set([
   "assets.heyditto.ai",
   "cdn.heyditto.ai",
 ])
+const RELATIVE_BASE = "https://relative.invalid"
 const TRUSTED_FIREBASE_PATH = "/v0/b/ditto-app-dev.appspot.com/"
 
 /**
@@ -17,9 +18,15 @@ const TRUSTED_FIREBASE_PATH = "/v0/b/ditto-app-dev.appspot.com/"
 export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
   const src = rawSrc.trim()
   if (!src) return false
-  // Relative URLs stay on the current app origin.
-  if (src.startsWith("/") && !src.startsWith("//")) return true
-  if (src.startsWith("./") || src.startsWith("../")) return true
+  // Relative URLs stay on the current app origin. Resolve them as a browser
+  // does: it reads a backslash as a slash and drops tabs and line ends.
+  if (/^\.{0,2}[/\\]/.test(src)) {
+    try {
+      return new URL(src, RELATIVE_BASE).origin === RELATIVE_BASE
+    } catch {
+      return false
+    }
+  }
 
   let parsed: URL
   try {

@@ -693,7 +693,9 @@
   z-index: 0;
 }
 
-.image-container:has(.loaded)::before {
+/* The shimmer would cover the button that loads an outside image. */
+.image-container:has(.loaded)::before,
+.markdown-external-image-gate::before {
   display: none;
 }
 

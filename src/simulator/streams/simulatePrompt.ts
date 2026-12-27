@@ -305,7 +305,7 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   }
 
   // "show me link previews": links inside prose, and a link alone in
-  // its paragraph as a full preview card.
+  // its paragraph as a full preview card, and an outside image to load.
   if (inputText.trim().toLowerCase() === "show me link previews") {
     const text = [
       "These are the ones I'd try first:",
@@ -316,6 +316,8 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
       "The full review:",
       "",
       "https://www.theverge.com/ai-agents-week",
+      "",
+      "![Usage chart](https://images.example.test/usage.png)",
     ].join("\n")
     for (const chunk of streamChunks(text)) {
       await new Promise((resolve) => setTimeout(resolve, 30))
