@@ -1682,6 +1682,10 @@
       "hash": "d575efc679720d90",
       "source": "Available levels match this model's routing provider. More effort is slower, more thorough, and costs more."
     },
+    "Available tools:": {
+      "hash": "dd54cc227fb4cd0e",
+      "source": "Available tools:"
+    },
     "Available Tools:": {
       "hash": "36aa4821defda7e5",
       "source": "Available Tools:"
@@ -2029,6 +2033,10 @@
     "Confirm": {
       "hash": "eebdd24a77d9ad32",
       "source": "Confirm"
+    },
+    "Confirm account deletion": {
+      "hash": "61e3fb9ff07a0de4",
+      "source": "Confirm account deletion"
     },
     "Confirm Account Deletion": {
       "hash": "bb3fc7e5e02a2aba",
@@ -4518,6 +4526,10 @@
       "hash": "0ef86dde82c41903",
       "source": "Last used {0}"
     },
+    "Last used:": {
+      "hash": "e64c97b0b7f560a6",
+      "source": "Last used:"
+    },
     "Last Used:": {
       "hash": "85e2e1462aab2e0c",
       "source": "Last Used:"
@@ -5253,6 +5265,10 @@
     "New Agent": {
       "hash": "c548aab130f7e7dd",
       "source": "New Agent"
+    },
+    "New API key created": {
+      "hash": "4f4dee5245e5bbb8",
+      "source": "New API key created"
     },
     "New API Key Created": {
       "hash": "d280170bad1f065b",
@@ -6658,6 +6674,10 @@
       "hash": "9929425e0f4db9f8",
       "source": "Revoke agent"
     },
+    "Revoke API key": {
+      "hash": "d173e8009618a0f8",
+      "source": "Revoke API key"
+    },
     "Revoke API Key": {
       "hash": "3ada427d65202b90",
       "source": "Revoke API Key"
@@ -6909,6 +6929,10 @@
     "Save new memories to your main memory": {
       "hash": "ca874d51acb552ec",
       "source": "Save new memories to your main memory"
+    },
+    "Save profile": {
+      "hash": "0c8209e72ec87d9d",
+      "source": "Save profile"
     },
     "Save Profile": {
       "hash": "a4212f1e2fb0f506",
@@ -7257,6 +7281,10 @@
     "Setup guide": {
       "hash": "f91058b1dfbde985",
       "source": "Setup guide"
+    },
+    "Setup instructions": {
+      "hash": "a28acb2d087c6fe8",
+      "source": "Setup instructions"
     },
     "Setup Instructions": {
       "hash": "9c23b8d3214f6cf7",
@@ -13630,6 +13658,10 @@
       "hash": "7a6521733d247b1d",
       "source": "Disconnect GitHub from this Ditto account? Other Ditto accounts using the same GitHub login will stay connected."
     },
+    "Disconnect Google account": {
+      "hash": "2473d7b4711a3a38",
+      "source": "Disconnect Google account"
+    },
     "Disconnect Google Account": {
       "hash": "b7603008eb8e0a2f",
       "source": "Disconnect Google Account"
@@ -15622,6 +15654,10 @@
       "hash": "c21a1d9b52070f1a",
       "source": "Save listing"
     },
+    "Save nickname": {
+      "hash": "113735a2221f22c2",
+      "source": "Save nickname"
+    },
     "Save Nickname": {
       "hash": "240058bb16cd8550",
       "source": "Save Nickname"
@@ -16325,6 +16361,10 @@
     "Use GitHub tools in chat": {
       "hash": "f4c5e3fcb4d0fab2",
       "source": "Use GitHub tools in chat"
+    },
+    "Use this account": {
+      "hash": "cdc5a35adb825acb",
+      "source": "Use this account"
     },
     "Use This Account": {
       "hash": "67c087a8b3ac0338",
@@ -58681,6 +58721,10 @@
     "Too many recipients. Remove some to send.": {
       "hash": "3a03f9099a8c4ba1",
       "source": "Too many recipients. Remove some to send."
+    },
+    "Tools refreshed:": {
+      "hash": "f3be42af2e75761c",
+      "source": "Tools refreshed:"
     },
     "Tools Refreshed:": {
       "hash": "78b5f37dc7e52e69",

@@ -177,7 +177,7 @@ function useSettingsContent(
   const openDeleteDialog = () => {
     if (isSimulator) return gate()
     showConfirmationDialog({
-      title: t(msg("Confirm Account Deletion")),
+      title: t(msg("Confirm account deletion")),
       content: t(
         msg(
           "Are you sure you want to delete your account? This action cannot be undone."

@@ -523,7 +523,7 @@ describe("NewThreadModal", () => {
       expect(screen.queryByTestId("agent-model-field")).not.toBeInTheDocument()
       fireEvent.input(input, { target: { value: "Investigate latency" } })
       flush()
-      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
       flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith("child-chat", {
@@ -700,7 +700,7 @@ describe("NewThreadModal", () => {
         target: { value: "Coding agent v2" },
       })
       flush()
-      fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+      fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
       flush()
       await Promise.resolve()
       expect(mockUpdateThread).toHaveBeenCalledWith("agent-main", {
@@ -872,12 +872,12 @@ describe("NewThreadModal", () => {
     updatedAt: "2026-09-16T12:00:00Z",
   })
 
-  it("enables Save Changes only for a real edit and requires a name the agent already had (DITTO-3726)", async () => {
+  it("enables Save changes only for a real edit and requires a name the agent already had (DITTO-3726)", async () => {
     mockOpeningContext = "agent"
     mockEditingSession = editableAgent({ description: "Finds papers" })
     mockUpdateThread.mockResolvedValue(undefined)
     render(() => <NewThreadModal />)
-    const save = screen.getByRole("button", { name: "Save Changes" })
+    const save = screen.getByRole("button", { name: "Save changes" })
     const name = screen.getByRole("textbox", { name: "Agent name" })
     expect(save).toBeDisabled()
 
@@ -957,7 +957,7 @@ describe("NewThreadModal", () => {
   it("does not count picking an avatar and then the original back as an edit", () => {
     mockEditingSession = { ...editableAgent(), agentId: "main" }
     render(() => <NewThreadModal />)
-    const save = screen.getByRole("button", { name: "Save Changes" })
+    const save = screen.getByRole("button", { name: "Save changes" })
     const colors = within(
       screen.getByRole("radiogroup", { name: "Avatar color" })
     ).getAllByRole("radio")
@@ -981,7 +981,7 @@ describe("NewThreadModal", () => {
       title: "New Thread",
     }
     render(() => <NewThreadModal />)
-    const save = screen.getByRole("button", { name: "Save Changes" })
+    const save = screen.getByRole("button", { name: "Save changes" })
     const name = screen.getByRole("textbox", { name: "Chat name" })
     expect(name).toHaveValue("")
     expect(save).toBeDisabled()
@@ -1054,7 +1054,7 @@ describe("NewThreadModal", () => {
       )
     )
     render(() => <NewThreadModal />)
-    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     await vi.waitFor(() =>
       expect(screen.getByText("Always cite sources")).toBeInTheDocument()
     )
@@ -1065,7 +1065,7 @@ describe("NewThreadModal", () => {
       target: { value: "Review primary sources" },
     })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
     await vi.waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
@@ -1096,7 +1096,7 @@ describe("NewThreadModal", () => {
         "Ditto context could not be loaded"
       )
     )
-    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     expect(mockUpdateThread).not.toHaveBeenCalled()
     mockFetch.mockResolvedValueOnce(
       new Response(
@@ -1119,7 +1119,7 @@ describe("NewThreadModal", () => {
     flush()
     await vi.waitFor(() =>
       expect(
-        screen.getByRole("button", { name: "Save Changes" })
+        screen.getByRole("button", { name: "Save changes" })
       ).not.toBeDisabled()
     )
   })
@@ -1153,7 +1153,7 @@ describe("NewThreadModal", () => {
     await vi.waitFor(() =>
       expect(screen.getByRole("alert")).toBeInTheDocument()
     )
-    expect(screen.getByRole("button", { name: "Save Changes" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled()
     expect(mockFetch).toHaveBeenCalledTimes(1)
     expect(mockUpdateThread).not.toHaveBeenCalled()
   })
@@ -1166,7 +1166,7 @@ describe("NewThreadModal", () => {
     })
     flush()
     mockKgID = "app_other_space"
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(mockFetch).not.toHaveBeenCalled()
@@ -1191,7 +1191,7 @@ describe("NewThreadModal", () => {
       target: { value: "Shared research" },
     })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
     await vi.waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
@@ -1224,7 +1224,7 @@ describe("NewThreadModal", () => {
       target: { value: "Edited before save" },
     })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
     expect(screen.getByRole("textbox", { name: "Ditto name" })).toBeDisabled()
     expect(screen.getByRole("textbox", { name: "Description" })).toBeDisabled()
@@ -1258,13 +1258,13 @@ describe("NewThreadModal", () => {
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Add note" }))
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalled())
     expect(mockUpdateThread).not.toHaveBeenCalled()
     expect(toast.success).not.toHaveBeenCalled()
     expect(mockCreateCloseHandler).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole("button", { name: "Save Changes" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
     flush()
     await vi.waitFor(() =>
       expect(mockUpdateThread).toHaveBeenCalledExactlyOnceWith(
@@ -1365,7 +1365,7 @@ describe("NewThreadModal", () => {
       fireEvent.input(note, { target: { value: draft } })
       flush()
       const submit = screen.getByRole("button", {
-        name: mode === "create" ? "Create agent" : "Save Changes",
+        name: mode === "create" ? "Create agent" : "Save changes",
       })
       expect(submit).toBeEnabled()
       fireEvent.click(submit)
@@ -1465,7 +1465,7 @@ describe("NewThreadModal", () => {
     mockEditingSession = editableAgent({ allowed_tools: ["search_web"] })
     mockUpdateThread.mockResolvedValue(undefined)
     const editor = render(() => <NewThreadModal />)
-    const save = screen.getByRole("button", { name: "Save Changes" })
+    const save = screen.getByRole("button", { name: "Save changes" })
     const choose = (name: RegExp) => {
       fireEvent.click(screen.getByRole("radio", { name }))
       flush()

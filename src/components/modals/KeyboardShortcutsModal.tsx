@@ -80,7 +80,7 @@ const KeyboardShortcutsModal: Component = () => {
   return (
     <Modal
       id={ModalId.keyboardShortcuts}
-      title={t(msg("Keyboard Shortcuts"))}
+      title={t(msg("Keyboard shortcuts"))}
       icon={<Keyboard class="h-5 w-5 text-primary" />}
       fixedCentered
       initialSize={{ width: 440, height: 400 }}
