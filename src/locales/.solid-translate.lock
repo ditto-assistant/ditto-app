@@ -64306,6 +64306,10 @@
       "source": "Enter a command name, or keep /ditto.",
       "hash": "edfb2170d4455feb"
     },
+    "Enter a complete phone number.": {
+      "hash": "8da2b008cbe1cb67",
+      "source": "Enter a complete phone number."
+    },
     "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).": {
       "source": "Enter a valid 32-character Chrome extension ID (lowercase letters a–p).",
       "hash": "0bfc70920192e46b"
@@ -75305,6 +75309,10 @@
     "Personalize your team during signup": {
       "hash": "8f7fd08b0cd8265a",
       "source": "Personalize your team during signup"
+    },
+    "Phone number": {
+      "hash": "306f1bb20677a622",
+      "source": "Phone number"
     },
     "Preview and keep your team’s looks": {
       "hash": "40073df8f027a023",
