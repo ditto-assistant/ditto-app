@@ -9,6 +9,11 @@ import {
   type AuthHealthFetch,
   productionConsentConfig,
 } from "../auth/configure-hosting-redirects"
+import {
+  emulatorOutput,
+  type ProbeReport,
+  readProbeReport,
+} from "./authHostingProbeReport"
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..")
 const marker = "DITTO_LEGACY_PWA_FIXTURE"
@@ -18,18 +23,6 @@ const paths = [
   "/apps/consent/req_AZ-09?state=first%2Bsecond%26tail&client_id=app_1",
   "/apps/consent/req_2?state=one&state=two&nonce=%E2%9C%93",
 ]
-
-type ProbeReport = {
-  passed: boolean
-  redirects: Array<{
-    path: string
-    status: number
-    location: string | null
-    legacyShell: boolean
-  }>
-  unchanged: string[]
-  error?: string
-}
 
 async function probe(): Promise<void> {
   const base = process.env.AUTH_HOSTING_BASE_URL!
@@ -137,6 +130,9 @@ async function main(): Promise<void> {
     const config = JSON.parse(
       await productionConsentConfig(original, control === "generated", healthy)
     )
+    // npx applies the nearest package.json, and this repository's dependency
+    // overrides stop it from installing firebase-tools.
+    writeFileSync(join(fixture, "package.json"), "{}\n")
     const [hostingPort, hubPort, loggingPort] = await unusedPorts()
     config.emulators = {
       hosting: { host: "127.0.0.1", port: hostingPort },
@@ -167,7 +163,7 @@ async function main(): Promise<void> {
           "' --probe",
       ],
       {
-        cwd: repoRoot,
+        cwd: fixture,
         env: {
           ...process.env,
           CI: "1",
@@ -180,14 +176,16 @@ async function main(): Promise<void> {
         maxBuffer: 4 * 1024 * 1024,
       }
     )
-    writeFileSync(join(fixture, "emulator.log"), result.stdout + result.stderr)
-    const report = JSON.parse(readFileSync(reportPath, "utf8")) as ProbeReport
+    const logPath = join(fixture, "emulator.log")
+    writeFileSync(logPath, emulatorOutput(result))
+    const report = readProbeReport(reportPath, result, logPath)
     if (control === "baseline") {
       assert.notEqual(
         result.status,
         0,
         "positive redirect oracle must fail on unchanged preview config"
       )
+      assert.ok(report.redirects[0], `${report.error}\nFull log: ${logPath}`)
       assert.equal(report.redirects[0].status, 200)
       assert.equal(report.redirects[0].legacyShell, true)
       assert.match(report.error!, /legacy consent must redirect/)
