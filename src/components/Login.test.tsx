@@ -884,6 +884,8 @@ describe("Login", () => {
       )
     )
     expect(mocks.navigate).not.toHaveBeenCalledWith("/onboarding")
+    // Used once: the next sign-in on this device doesn't go there (DITTO-3981).
+    expect(getPendingRedirect()).toBe("")
   })
 
   it("preserves password value and exposes visibility state accessibly", () => {
