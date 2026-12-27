@@ -284,9 +284,15 @@ export function useFeature(key: string): Accessor<boolean> {
 }
 
 export function useCachedFeature(key: string): Accessor<boolean> {
+  const featureOn = useCachedFeatureLookup()
+  return createMemo(() => featureOn(key))
+}
+
+/** Reads any flag from the cache, for a surface that checks several. */
+export function useCachedFeatureLookup(): (key: string) => boolean {
   try {
     const flags = useFlagMap(true)
-    return createMemo(() => flags()?.[key] === true)
+    return (key) => flags()?.[key] === true
   } catch {
     // Lightweight surfaces without auth or a query client fail closed.
     return () => false
