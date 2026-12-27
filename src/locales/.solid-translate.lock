@@ -88313,6 +88313,30 @@
     "You can now select text in connector category search without disrupting your selection.": {
       "hash": "f31600da43ec31cc",
       "source": "You can now select text in connector category search without disrupting your selection."
+    },
+    "Choose what you share": {
+      "source": "Choose what you share",
+      "hash": "7a05f963f3989315"
+    },
+    "Review file excerpts before cloud use": {
+      "source": "Review file excerpts before cloud use",
+      "hash": "8b96322cc5dc550a"
+    },
+    "When an engine that runs in the cloud needs excerpts from a file on your computer, Ditto asks for your permission before sending them.": {
+      "source": "When an engine that runs in the cloud needs excerpts from a file on your computer, Ditto asks for your permission before sending them.",
+      "hash": "20da71a7462cbf13"
+    },
+    "Finish moving pinned agents after keyboard input": {
+      "hash": "3ad3ab11aacb3776",
+      "source": "Finish moving pinned agents after keyboard input"
+    },
+    "If you use the keyboard while dragging a pinned agent on mobile, the drag now finishes cleanly instead of leaving the agent stuck in place.": {
+      "hash": "0310872e1e4ec808",
+      "source": "If you use the keyboard while dragging a pinned agent on mobile, the drag now finishes cleanly instead of leaving the agent stuck in place."
+    },
+    "Keep pinned agents in place": {
+      "hash": "009746c7723c7ea3",
+      "source": "Keep pinned agents in place"
     }
   }
 }
