@@ -152,10 +152,12 @@ describe("ToolApprovalCard post-approval Always approve", () => {
 
     // Approve once first.
     fireEvent.click(sendBtn)
-    // Resolved card collapses by default; expand to access the Always approve panel.
+    // The collapsed card still offers Always approve; an outbound action opens
+    // the card with the full warning first.
     fireEvent.click(
-      await screen.findByRole("button", { name: /show details/i })
+      await screen.findByRole("button", { name: /always approve/i })
     )
+    expect(api.grantStanding).not.toHaveBeenCalled()
     await waitFor(() =>
       expect(
         screen.getByText(
