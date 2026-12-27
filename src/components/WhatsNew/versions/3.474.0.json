@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Make your agent's Pixel your own",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose new Pixel shapes and hairstyles",
+          "description": "Pick from twelve new Pixel shapes and four hairstyles when customizing an agent. Existing agents keep their current look until you change it."
+        }
+      ]
+    },
+    {
+      "title": "Meet Pixel alongside replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See each agent's Pixel in chat",
+          "description": "Pixel appears beside an agent's latest or selected reply, with expressions that follow the conversation. When a reply needs your attention, Pixel can hold up a question sign."
+        }
+      ]
+    }
+  ]
+}

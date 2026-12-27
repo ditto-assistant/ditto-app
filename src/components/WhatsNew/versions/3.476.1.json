@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More control while browsing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish sign-in popups and review site access",
+          "description": "Browser sign-in can now finish in a popup, and Ditto asks before a site uses your camera or location. Review each request as you browse."
+        }
+      ]
+    }
+  ]
+}

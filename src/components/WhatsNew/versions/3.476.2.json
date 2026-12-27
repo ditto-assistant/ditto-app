@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand failed tasks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See readable reasons when tasks fail",
+          "description": "Failed tasks now show a clear heading instead of a raw error code. If Ditto encounters an unfamiliar failure, it uses a general heading to keep the message readable."
+        }
+      ]
+    }
+  ]
+}
