@@ -1,6 +1,6 @@
 /** A space's decisions and other labeled memories, for /files/decisions. */
 import type { MemoryLabelsPatch } from "@/api/structuredMemories"
-import { route, type SimulatorRoute } from "./router"
+import { failure, route, type SimulatorRoute } from "./router"
 
 const APP = "acme/mobile-app"
 const API = "acme/api"
@@ -114,11 +114,14 @@ export const structuredMemoryRoutes: SimulatorRoute[] = [
   route("PATCH", "/api/v5/structured-memories/:pairId", ({ params, body }) => {
     const memory = memories.find((entry) => entry.id === params.pairId)
     const patch = body as MemoryLabelsPatch
-    if (memory) {
-      memory.importance = patch.importance ?? memory.importance
-      memory.kind = patch.kind ?? memory.kind
-      memory.repos = patch.repos ?? memory.repos
+    if (!memory) return failure(404, "That memory isn't available.")
+    memory.importance = patch.importance ?? memory.importance
+    memory.kind = patch.kind ?? memory.kind
+    memory.repos = patch.repos ?? memory.repos
+    return {
+      importance: memory.importance,
+      kind: memory.kind,
+      repos: memory.repos,
     }
-    return { importance: memory?.importance, kind: memory?.kind }
   }),
 ]

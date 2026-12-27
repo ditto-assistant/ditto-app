@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { Loading } from "solid-js"
+import { createSignal, Loading } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import DecisionsView from "./DecisionsView"
 
@@ -8,13 +8,25 @@ const mocks = vi.hoisted(() => ({
   fetch: vi.fn(),
   view: vi.fn(),
   kgId: "app_acme_u1" as string | undefined,
+  missing: false,
+  setKgId: undefined as undefined | ((id: string) => void),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.fetch }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }), isLoading: () => false }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
-  useActiveGraphKgID: () => () => mocks.kgId,
+  useActiveGraphKgID: () => {
+    const [id, setId] = createSignal(mocks.kgId)
+    mocks.setKgId = (next) => setId(next)
+    return id
+  },
+  useActiveGraphState: () => () => ({
+    status: mocks.missing ? "missing" : "ready",
+  }),
+}))
+vi.mock("@/components/files/UnavailableSpaceState", () => ({
+  default: () => <div>Unavailable Space</div>,
 }))
 vi.mock("@/hooks/useMemoryViewer", () => ({
   useMemoryViewer: () => ({ viewMemory: mocks.view, isLoading: () => false }),
@@ -51,6 +63,7 @@ beforeEach(() => {
   requests = []
   memories = [report, rule]
   mocks.kgId = "app_acme_u1"
+  mocks.missing = false
   mocks.view.mockReset()
   mocks.fetch.mockReset()
   mocks.fetch.mockImplementation(
@@ -179,6 +192,26 @@ describe("DecisionsView", () => {
       expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
     )
     expect(requests.some((r) => r.method === "PATCH")).toBe(false)
+  })
+
+  it("starts the filters over in another space", async () => {
+    mount()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show only o/app" })
+    )
+    await waitFor(() => expect(lastUrl()).toContain("repo="))
+    mocks.setKgId?.("app_other_u1")
+    await waitFor(() =>
+      expect(lastUrl()).toBe("/api/v5/structured-memories?graph=app_other_u1")
+    )
+  })
+
+  it("says when the space is not available", async () => {
+    mocks.kgId = undefined
+    mocks.missing = true
+    mount()
+    expect(await screen.findByText("Unavailable Space")).toBeTruthy()
+    expect(requests).toHaveLength(0)
   })
 
   it("does not ask before the space is known", () => {

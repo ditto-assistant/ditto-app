@@ -12,8 +12,9 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { ThemedSelect } from "@/components/ui/themed-select"
+import UnavailableSpaceState from "@/components/files/UnavailableSpaceState"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
-import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import {
   STRUCTURED_MEMORIES_KEY,
@@ -59,8 +60,24 @@ function authorLabel(t: TranslateFn, memory: StructuredMemory): string {
  * first. Everything an agent saves without a label stays out of here.
  */
 export default function DecisionsView() {
-  const t = useT()
+  const graph = useActiveGraphState()
   const kgId = useActiveGraphKgID()
+  return (
+    <Show
+      when={graph().status !== "missing"}
+      fallback={<UnavailableSpaceState />}
+    >
+      {/* Another space has other people and repositories, so its filters and
+      open editor start over. */}
+      <Show when={kgId()} keyed fallback={<SurfaceSkeleton />}>
+        {(id) => <SpaceDecisions kgId={id} />}
+      </Show>
+    </Show>
+  )
+}
+
+function SpaceDecisions(props: { kgId: string }) {
+  const t = useT()
   const [kind, setKind] = createSignal<MemoryKind | typeof ANY>(ANY)
   const [repo, setRepo] = createSignal(ANY)
   const [author, setAuthor] = createSignal(ANY)
@@ -68,12 +85,15 @@ export default function DecisionsView() {
   const [authorName, setAuthorName] = createSignal("")
   const [importance, setImportance] = createSignal(ANY)
   const [editing, setEditing] = createSignal<string | null>(null)
-  const query = useStructuredMemories(kgId, () => ({
-    kind: kind() || undefined,
-    repo: repo() || undefined,
-    author: author() || undefined,
-    minImportance: Number(importance()) || undefined,
-  }))
+  const query = useStructuredMemories(
+    () => props.kgId,
+    () => ({
+      kind: kind() || undefined,
+      repo: repo() || undefined,
+      author: author() || undefined,
+      minImportance: Number(importance()) || undefined,
+    })
+  )
   const list = () => latestQueryData(query)
   const filtered = () => !!(kind() || repo() || author() || importance())
   const clear = () => {
@@ -158,7 +178,7 @@ export default function DecisionsView() {
             value={importance()}
             options={[
               { value: ANY, label: t(msg("Any importance")) },
-              ...IMPORTANCE_LEVELS.slice(0, -1).map((level) => ({
+              ...IMPORTANCE_LEVELS.map((level) => ({
                 value: String(level),
                 label:
                   level === 10
@@ -210,7 +230,7 @@ export default function DecisionsView() {
                   {(memory) => (
                     <DecisionRow
                       memory={memory()}
-                      kgId={kgId() ?? ""}
+                      kgId={props.kgId}
                       editing={editing() === memory().id}
                       onEdit={(open) => setEditing(open ? memory().id : null)}
                       onRepo={setRepo}
