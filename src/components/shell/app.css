@@ -11886,7 +11886,8 @@ html.dark .mobile-sidebar-wave {
 
 @media (max-width: 1023px) {
   .settings-surface .settings-surface-scroll {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom)) !important;
+    --settings-scroll-end-space: calc(96px + env(safe-area-inset-bottom));
+    padding-bottom: var(--settings-scroll-end-space) !important;
   }
 
   .settings-panel-system
