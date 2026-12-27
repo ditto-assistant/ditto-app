@@ -64,7 +64,13 @@ import {
 } from "@/components/shell/ExternalChatAvatar"
 import type { Subject } from "@/types/common"
 import { useRecentArtifactsInfinite } from "@/hooks/useAgentArtifacts"
-import { useArtifactViewer } from "@/hooks/useArtifactViewer"
+import {
+  requestArtifactWorkspaceMode,
+  useArtifactViewer,
+} from "@/hooks/useArtifactViewer"
+import { ModalId, useModal } from "@/hooks/useModal"
+import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { parsePathToView } from "@/lib/viewRoutes"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { memorySearchDisplay } from "@/lib/memory-display"
 import { useAutomationsList } from "@/hooks/useAutomations"
@@ -226,6 +232,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
   const unifiedSearch = useUnifiedMemorySearch()
   const { focusMainInput, message, setMessage } = useComposeContext()
+  const surfaces = useSurfaceCoordinator()
+  const modal = useModal()
   const {
     activeThreadId,
     setActiveThreadId,
@@ -881,10 +889,23 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         return
       }
     }
+    if (target?.type === "view") {
+      surfaces.applyView(parsePathToView(target.path), { announce: true })
+      return
+    }
+    // Saved messages have no page of their own; they open over the app.
+    if (feature.id === "action.bookmarks") {
+      requestArtifactWorkspaceMode("bookmarks")
+      modal.createOpenHandler(ModalId.artifacts, "bookmarks")()
+      return
+    }
 
     // Otherwise it's something Ditto does in chat (image gen, web search, code
-    // tasks…) — prefill an example so the user can just hit send and try it.
+    // tasks…) — go to the chat if another page is open, and prefill an example
+    // so the user can just hit send and try it.
     // Only when the composer is empty, so we never clobber an in-progress draft.
+    const surface = surfaces.surface()
+    if (surface !== "chat" && surface !== "new-chat") requestThreadView()
     const example = feature.exampleQueries[0]
     if (example && !message().trim()) setMessage(example)
     focusMainInput({ allowStealFromEditable: true })
