@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep mobile mention search open while composing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Confirm mobile mentions without closing search",
+          "description": "When you confirm a mention with an input method editor on mobile, the mention search stays open while the editor finishes composing your text."
+        }
+      ]
+    }
+  ]
+}
