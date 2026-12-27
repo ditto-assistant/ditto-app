@@ -142,16 +142,19 @@ type sidecar struct {
 	connectionErr  string
 	rateLimits     rateLimitTracker
 	authGeneration uint64
-	sendMu         sync.Mutex
-	receipts       map[string]sendReceipt
-	nonceMu        sync.RWMutex
-	nonceToKey     map[string]string
-	nonceOrder     []string
-	receiptPath    string
-	readStates     map[string]readStateEntry
-	guildOrder     map[string]int
-	relationships  map[string]*discordgo.Relationship
-	readyUsers     map[string]*discordgo.User
+	// channelSends holds one *sync.Mutex per channel, see lockChannelSends.
+	channelSends sync.Map
+	// receiptMu guards receipts and their file. Never hold it over a request.
+	receiptMu     sync.Mutex
+	receipts      map[string]sendReceipt
+	nonceMu       sync.RWMutex
+	nonceToKey    map[string]string
+	nonceOrder    []string
+	receiptPath   string
+	readStates    map[string]readStateEntry
+	guildOrder    map[string]int
+	relationships map[string]*discordgo.Relationship
+	readyUsers    map[string]*discordgo.User
 	// Test seams (nil in production).
 	remoteAuthFactory func() (*remoteAuthClient, error)
 	sessionOpener     func(token string) (*discordgo.Session, *discordgo.User, error)
@@ -2336,23 +2339,19 @@ func (s *sidecar) resolveTransportNonce(raw string) string {
 }
 
 func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, guildID, content, replyToID, nonce string, inputs []sendAttachmentInput) (wireMessage, error) {
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	defer s.lockChannelSends(channelID)()
 	acct, err := s.resolveAccount(accountID)
 	if err != nil {
 		return wireMessage{}, err
 	}
 	resolvedID := acct.accountID()
-	if receipt, ok := s.lookupReceiptLocked(resolvedID, nonce); ok {
+	if receipt, ok := s.lookupReceipt(resolvedID, nonce); ok {
 		receiptReqToken := s.accountTokenSnapshot(acct)
 		message, fetchErr := acct.session.ChannelMessage(receipt.ChannelID, receipt.MessageID)
 		if fetchErr == nil {
 			if receipt.AccountID == "" && resolvedID != "" {
 				if message != nil && message.Author != nil && message.Author.ID == resolvedID {
-					receipt.AccountID = resolvedID
-					s.receipts[receiptStorageKey(resolvedID, nonce)] = receipt
-					delete(s.receipts, nonce)
-					_ = s.saveReceipts()
+					s.adoptLegacyReceipt(resolvedID, nonce, receipt)
 					wire := s.messageForAccount(acct, message)
 					if wire.Nonce == "" {
 						wire.Nonce = nonce
@@ -2394,18 +2393,7 @@ func (s *sidecar) sendMessageWithAttachmentsForAccount(accountID, channelID, gui
 		s.handleUnauthorizedAccount(acct, sendReqToken, err)
 		return wireMessage{}, fmt.Errorf("send Discord message: %w", err)
 	}
-	if s.receipts == nil {
-		s.receipts = make(map[string]sendReceipt)
-	}
-	if len(s.receipts) >= 1024 {
-		for key := range s.receipts {
-			delete(s.receipts, key)
-			break
-		}
-	}
-	storageKey := receiptStorageKey(resolvedID, nonce)
-	s.receipts[storageKey] = sendReceipt{AccountID: resolvedID, ChannelID: message.ChannelID, MessageID: message.ID}
-	if err := s.saveReceipts(); err != nil {
+	if err := s.recordReceipt(resolvedID, nonce, sendReceipt{AccountID: resolvedID, ChannelID: message.ChannelID, MessageID: message.ID}); err != nil {
 		s.emit(event{Event: "receipt.persistence_failed", AccountID: resolvedID, Data: map[string]string{"message": "The delivery receipt could not be saved across restarts."}})
 	}
 	wire := s.messageForAccount(acct, message)
@@ -2642,12 +2630,12 @@ func (s *sidecar) loadReceipts() {
 	if err != nil {
 		return
 	}
-	s.sendMu.Lock()
-	defer s.sendMu.Unlock()
+	s.receiptMu.Lock()
+	defer s.receiptMu.Unlock()
 	_ = json.Unmarshal(data, &s.receipts)
 }
 
-func (s *sidecar) saveReceipts() error {
+func (s *sidecar) saveReceiptsLocked() error {
 	if s.receiptPath == "" {
 		return nil
 	}
