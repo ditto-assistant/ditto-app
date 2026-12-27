@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import older Slack messages",
+      "features": [
+        {
+          "type": "new",
+          "title": "Bring in up to 90 days of Slack history",
+          "description": "If you connected Slack before history import was available, you can now opt in from the Slack settings dialog to import your recent 90 days of messages."
+        }
+      ]
+    }
+  ]
+}

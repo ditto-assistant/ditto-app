@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Manage your profile and friends more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See results from your latest friend search",
+          "description": "Ditto clears previous friend matches while your new search loads, so you can select from results that match your current search."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep pasted handles and profile descriptions intact",
+          "description": "Ditto checks every character of a handle you paste, and profile descriptions now preserve Unicode characters instead of losing part of what you entered."
+        }
+      ]
+    }
+  ]
+}
