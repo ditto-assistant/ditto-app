@@ -138,7 +138,7 @@ import {
   catalogSearchRank,
   catalogVendorKey,
   compareCatalogSearchResults,
-  isPunctuationOnlyCatalogQuery,
+  isUnmatchableCatalogQuery,
   presentComposioApp,
   requiresStrictCatalogSearchFilter,
 } from "./catalogPresentation"
@@ -916,10 +916,10 @@ export const AppCatalog: Component<{
       allNativeApps().filter((app) => app.status === "attention").length
     )
   }
-  const punctuationOnlyQuery = () => isPunctuationOnlyCatalogQuery(query())
+  const unmatchableQuery = () => isUnmatchableCatalogQuery(query())
   const strictQueryFilter = () => requiresStrictCatalogSearchFilter(query())
   const issueStatusPending = () =>
-    !punctuationOnlyQuery() &&
+    !unmatchableQuery() &&
     showingConnectedIssues() &&
     currentIssuesData() === undefined &&
     !connectedIssues.isError
@@ -960,9 +960,9 @@ export const AppCatalog: Component<{
     if (showingConnectedIssues()) void connectedIssues.refetch()
   }
   const catalogHasNextPage = () =>
-    !punctuationOnlyQuery() && !catalogPending() && catalog.hasNextPage
+    !unmatchableQuery() && !catalogPending() && catalog.hasNextPage
   const issuesHaveNextPage = () =>
-    !punctuationOnlyQuery() &&
+    !unmatchableQuery() &&
     showingConnectedIssues() &&
     connectedIssues.hasNextPage
   const hasNextPage = () =>
@@ -1072,7 +1072,7 @@ export const AppCatalog: Component<{
   const [appsStore] = createStore<ComposioApp[]>(
     () => {
       const currentQuery = query()
-      if (isPunctuationOnlyCatalogQuery(currentQuery)) return []
+      if (isUnmatchableCatalogQuery(currentQuery)) return []
       const uid = authUser()?.uid
       const normalizeAttention = (app: ComposioApp): ComposioApp =>
         hasAbandonedReconnect(uid, app)
@@ -1296,7 +1296,7 @@ export const AppCatalog: Component<{
     ]
   })
   const visibleCount = createMemo(() => {
-    if (punctuationOnlyQuery()) return 0
+    if (unmatchableQuery()) return 0
     if (suggested() || strictQueryFilter()) return directoryEntries().length
     const issueSlugs = new Set(
       issuePages().flatMap((page) => page.apps.map((app) => app.slug))
@@ -1349,13 +1349,11 @@ export const AppCatalog: Component<{
   })
   const searchDebouncing = () => searchInput().trim() !== query()
   const catalogPending = () =>
-    !punctuationOnlyQuery() &&
+    !unmatchableQuery() &&
     currentCatalogData() === undefined &&
     (catalog.isPending || catalog.isPlaceholderData || !!catalog.isFetching)
   const catalogError = () =>
-    !punctuationOnlyQuery() &&
-    currentCatalogData() === undefined &&
-    catalog.isError
+    !unmatchableQuery() && currentCatalogData() === undefined && catalog.isError
   const initialDirectoryCatalogLoading = () =>
     !!props.connectionDirectory &&
     !suggested() &&
@@ -2830,7 +2828,12 @@ export const AppCatalog: Component<{
               role="alert"
             >
               <p class="text-sm font-medium text-foreground">
-                <T>We couldn't load the app catalog.</T>
+                <Show
+                  when={query()}
+                  fallback={<T>We couldn't load the app catalog.</T>}
+                >
+                  <T>That search didn't go through. Try different words.</T>
+                </Show>
               </p>
               <Button
                 variant="outline"

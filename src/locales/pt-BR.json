@@ -18201,6 +18201,7 @@
   "That repository is too large": "Esse repositório é grande demais",
   "That request didn't go through": "Essa solicitação não foi concluída",
   "That saved login isn't for this site": "Esse login salvo não é para este site",
+  "That search didn't go through. Try different words.": "Não foi possível fazer essa busca. Tente outras palavras.",
   "That sign-in didn't match the verified account. Try again with the email above.": "Esse login não correspondeu à conta verificada. Tente novamente usando o e-mail acima.",
   "That Space is shared": "Esse Espaço é compartilhado",
   "That step already leads here, so a forward connection would create a loop. Add a": "Esse passo já leva aqui, então uma conexão para frente criaria um loop. Adicione um",

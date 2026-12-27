@@ -18201,6 +18201,7 @@
   "That repository is too large": "해당 저장소가 너무 큽니다",
   "That request didn't go through": "요청이 처리되지 않았습니다",
   "That saved login isn't for this site": "해당 저장된 로그인은 이 사이트용이 아닙니다",
+  "That search didn't go through. Try different words.": "검색하지 못했습니다. 다른 단어로 시도해 보세요.",
   "That sign-in didn't match the verified account. Try again with the email above.": "해당 로그인은 인증된 계정과 일치하지 않습니다. 위의 이메일을 사용하여 다시 시도하세요.",
   "That Space is shared": "해당 스페이스는 공유된 상태입니다",
   "That step already leads here, so a forward connection would create a loop. Add a": "해당 단계는 이미 여기로 연결되어 있으므로, 순방향 연결은 루프를 생성합니다. 다음을 추가하세요.",

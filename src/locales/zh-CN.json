@@ -18201,6 +18201,7 @@
   "That repository is too large": "该代码仓库过大",
   "That request didn't go through": "该请求未能完成",
   "That saved login isn't for this site": "该已保存的登录信息不适用于此网站",
+  "That search didn't go through. Try different words.": "搜索未成功。请换个词试试。",
   "That sign-in didn't match the verified account. Try again with the email above.": "该登录方式与已验证的帐户不匹配。请使用上面的电子邮件地址重试。",
   "That Space is shared": "该空间已共享",
   "That step already leads here, so a forward connection would create a loop. Add a": "该步骤已指向此处，因此前向连接将创建循环。添加一个",
