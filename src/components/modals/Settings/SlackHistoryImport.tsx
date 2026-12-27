@@ -86,7 +86,7 @@ const SlackHistoryImport: Component<{
           <Loader2 class="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
         </Show>
         <Show when={importing()} fallback={<T>Import 90 days</T>}>
-          <T>Importing</T>
+          <T>Importing…</T>
         </Show>
       </Button>
     </div>

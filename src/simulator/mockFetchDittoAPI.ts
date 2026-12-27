@@ -5501,6 +5501,12 @@ const handleSimulatorRequest = (
     simulatorConnections = simulatorConnections.map((entry) =>
       entry.id === id ? connection : entry
     )
+    // Finishes on its own so the finished state can be exercised too.
+    setTimeout(() => {
+      simulatorConnections = simulatorConnections.map((entry) =>
+        entry.id === id ? { ...entry, isCatchingUp: false } : entry
+      )
+    }, 15_000)
     const started = !existing.isCatchingUp
     return { handled: true, status: 200, body: { started, connection } }
   }

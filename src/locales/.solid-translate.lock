@@ -12702,6 +12702,10 @@
       "hash": "f5f19226b67b6ede",
       "source": "Add bucket"
     },
+    "Add channel and direct messages from the last 90 days.": {
+      "hash": "7650b9f7b615a1e6",
+      "source": "Add channel and direct messages from the last 90 days."
+    },
     "Add comment": {
       "hash": "c4d891e9a87e535f",
       "source": "Add comment"
@@ -15989,6 +15993,10 @@
     "The import destination was lost. Start the preview again.": {
       "hash": "696f558932ff197c",
       "source": "The import destination was lost. Start the preview again."
+    },
+    "The import finished, but Slack no longer lets Ditto read some conversations.": {
+      "hash": "ba359c46e5d79b5f",
+      "source": "The import finished, but Slack no longer lets Ditto read some conversations."
     },
     "The instructions for this task were updated after this card was posted. You're approving the latest version shown above.": {
       "hash": "45f0efc55f17a64d",
@@ -28426,6 +28434,10 @@
       "hash": "645d47984ae8d768",
       "source": "The last {{count}} runs failed. It stays on schedule; if it keeps failing it pauses itself."
     },
+    "The last 90 days are already imported.": {
+      "hash": "4b79da05cf7835eb",
+      "source": "The last 90 days are already imported."
+    },
     "The last run failed. It stays on schedule; if it keeps failing it pauses itself.": {
       "hash": "a0a5683d56cefc09",
       "source": "The last run failed. It stays on schedule; if it keeps failing it pauses itself."
@@ -31741,6 +31753,10 @@
     "Couldn't import the skill": {
       "hash": "b44b13e22ffe8358",
       "source": "Couldn't import the skill"
+    },
+    "Couldn't import your Slack history": {
+      "hash": "73877f59a74394e4",
+      "source": "Couldn't import your Slack history"
     },
     "Couldn't load organization billing status": {
       "hash": "a1e9335ef8579410",
@@ -60246,6 +60262,10 @@
       "hash": "b31360ec1af45ee2",
       "source": "Older MCP connections are now recognized and shown with your other MCP containers, making them easier to find when setting up a coding client."
     },
+    "Older messages": {
+      "hash": "de55a2029e9c2bb3",
+      "source": "Older messages"
+    },
     "On mobile, Sign in with TAO can continue through a browser approval step for your wallet. Review the request and approve or cancel it to return to Ditto.": {
       "hash": "0525aaea2494f243",
       "source": "On mobile, Sign in with TAO can continue through a browser approval step for your wallet. Review the request and approve or cancel it to return to Ditto."
@@ -69650,6 +69670,10 @@
       "hash": "d13ced04605e8be2",
       "source": "Import 1 memory"
     },
+    "Import 90 days": {
+      "hash": "0de98b89e4154296",
+      "source": "Import 90 days"
+    },
     "Import cancelled": {
       "hash": "d71af6839ae91dbf",
       "source": "Import cancelled"
@@ -69689,6 +69713,10 @@
     "Importing memories…": {
       "hash": "089f53e210b8b4a9",
       "source": "Importing memories…"
+    },
+    "Importing the last 90 days. Slack limits the speed, so this can take hours. You can close this window.": {
+      "hash": "7d08e13e82cf017a",
+      "source": "Importing the last 90 days. Slack limits the speed, so this can take hours. You can close this window."
     },
     "Inbox": {
       "hash": "94835ea2fcf775cd",
