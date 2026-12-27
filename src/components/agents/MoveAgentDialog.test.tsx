@@ -5,6 +5,7 @@ import type { AccessibleKnowledgeGraph } from "@/api/accessibleKnowledgeGraphs"
 import type { ChatAgent } from "@/api/chatAgents"
 
 const mocks = vi.hoisted(() => ({
+  refetch: vi.fn(),
   mutate: vi.fn(),
   setActiveGraphAlias: vi.fn(),
   openMainAgent: vi.fn(),
@@ -16,11 +17,23 @@ const mocks = vi.hoisted(() => ({
   graphs: [] as AccessibleKnowledgeGraph[],
 }))
 
+const [graphError, setGraphError] = createSignal<"initial" | "refetch" | null>(
+  null
+)
+
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
   useAccessibleKnowledgeGraphs: () => ({
     isPending: false,
-    isSuccess: true,
-    isRefetchError: false,
+    get isSuccess() {
+      return !graphError()
+    },
+    get isError() {
+      return !!graphError()
+    },
+    get isRefetchError() {
+      return graphError() === "refetch"
+    },
+    refetch: mocks.refetch,
     data: { knowledgeGraphs: mocks.graphs },
   }),
 }))
@@ -136,6 +149,8 @@ const nestedCompanySpace: AccessibleKnowledgeGraph = {
 
 describe("MoveAgentDialog & MoveAgentModalHost", () => {
   beforeEach(() => {
+    setGraphError(null)
+    mocks.refetch.mockReset()
     mocks.graphs = [personalSpace, workSpace, readOnlySpace]
     mocks.mutate.mockReset()
     mocks.mutate.mockResolvedValue({
@@ -161,6 +176,61 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
 
   afterEach(() => {
     closeMoveAgentModal()
+  })
+
+  it("offers retry instead of access advice when Spaces fail to load", async () => {
+    setGraphError("initial")
+    mocks.refetch.mockImplementation(async () => setGraphError(null))
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={vi.fn()}
+      />
+    ))
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Could not load your Spaces."
+    )
+    expect(screen.queryByText(/There is no other Space/)).toBeNull()
+    expect(screen.getByTestId("move-agent-confirm")).toBeDisabled()
+    const retry = screen.getByRole("button", { name: "Retry" })
+    retry.focus()
+    fireEvent.click(retry)
+    flush()
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    const work = await screen.findByTestId("move-agent-destination-work")
+    await waitFor(() => expect(work).toHaveFocus())
+    expect(work).not.toBeChecked()
+    expect(mocks.mutate).not.toHaveBeenCalled()
+  })
+
+  it("keeps cached destinations on a failed refresh", () => {
+    setGraphError("refetch")
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={vi.fn()}
+      />
+    ))
+    expect(screen.getByTestId("move-agent-destination-work")).toBeVisible()
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("shows access advice after a successful empty result", () => {
+    mocks.graphs = [personalSpace, readOnlySpace]
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={vi.fn()}
+      />
+    ))
+    expect(screen.getByText(/There is no other Space/)).toBeVisible()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("navigates across destination groups with one tab stop and cancels without moving", () => {
