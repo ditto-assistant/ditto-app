@@ -1570,26 +1570,6 @@ function FileCreate(props: {
               <small>{t(msg("Documents, images, audio, or video"))}</small>
             </span>
           </button>
-          <button type="button" disabled>
-            <span>
-              <BrandIcon name="camera" />
-            </span>
-            <span class="person-copy">
-              <strong>{t(msg("Scan document"))}</strong>
-              <small>{t(msg("Unavailable in this local web build"))}</small>
-            </span>
-          </button>
-          <button type="button" disabled>
-            <span>
-              <BrandIcon name="folder" />
-            </span>
-            <span class="person-copy">
-              <strong>{t(msg("Import from connection"))}</strong>
-              <small>
-                {t(msg("Unavailable until a provider is connected"))}
-              </small>
-            </span>
-          </button>
         </div>
       </div>
     </>
