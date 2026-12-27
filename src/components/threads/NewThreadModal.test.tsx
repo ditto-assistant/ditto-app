@@ -710,6 +710,30 @@ describe("NewThreadModal", () => {
     }
   )
 
+  it("keeps the query and restores keyboard focus on context search retry", () => {
+    const initial = { ...mockSearchState }
+    try {
+      Object.assign(mockSearchState, {
+        error: "Search failed. Please try again.",
+        subjects: [],
+        memories: [],
+      })
+      render(() => <NewThreadModal />)
+      const input = screen.getByLabelText("Search subjects or memories")
+      fireEvent.input(input, { target: { value: "Research" } })
+      flush()
+      const retry = screen.getByRole("button", { name: "Retry" })
+      retry.focus()
+      fireEvent.click(retry, { detail: 0 })
+      flush()
+      expect(mockSearchState.search).toHaveBeenCalledWith("Research")
+      expect(input).toHaveValue("Research")
+      expect(input).toHaveFocus()
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
   it("keeps the search text after adding a subject from search results", async () => {
     render(() => <NewThreadModal />)
 
