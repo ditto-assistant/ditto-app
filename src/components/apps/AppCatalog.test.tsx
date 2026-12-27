@@ -1481,6 +1481,34 @@ describe("AppCatalog", () => {
     }
   })
 
+  // DITTO-3798: a label could be changed but never taken off.
+  it("removes an account label when its field is emptied", async () => {
+    render(() => <AppCatalog />)
+    fireEvent.click(screen.getByRole("button", { name: "Manage" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Edit label" }))
+    flush()
+    expect(screen.getByRole("button", { name: "Save label" })).toBeDisabled()
+    fireEvent.input(
+      screen.getByRole("textbox", { name: "Label for Gmail account" }),
+      { target: { value: "  " } }
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Remove label" }))
+    flush()
+    const gmail = apps.find((app) => app.slug === "gmail")!
+    expect(mocks.updateAlias).toHaveBeenCalledWith({
+      slug: "gmail",
+      connectionId: gmail.connections[0].id,
+      alias: "",
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledWith(
+        "Account label removed for Gmail."
+      )
+    )
+  })
+
   it("marks the default account and lets another become default", () => {
     const gmailIndex = apps.findIndex((app) => app.slug === "gmail")
     const previous = apps[gmailIndex]

@@ -12666,6 +12666,10 @@
       "hash": "52fda7e6af6a3e61",
       "source": "Account Identifier (optional)"
     },
+    "Account label removed for {{name}}.": {
+      "hash": "8d1dc72270988f45",
+      "source": "Account label removed for {{name}}."
+    },
     "Acme Inc": {
       "hash": "42cf7a26a3123b9e",
       "source": "Acme Inc"
@@ -30305,6 +30309,10 @@
     "Remove input": {
       "hash": "95e788ac82936873",
       "source": "Remove input"
+    },
+    "Remove label": {
+      "hash": "d2c6d89109d319ec",
+      "source": "Remove label"
     },
     "Remove step": {
       "hash": "d4c76f463480c865",

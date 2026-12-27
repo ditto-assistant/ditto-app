@@ -3166,9 +3166,13 @@ export const AppCatalog: Component<{
                 .then(
                   () =>
                     toast.success(
-                      t(msg("Account label saved for {{name}}."), {
-                        name: app.name,
-                      })
+                      alias
+                        ? t(msg("Account label saved for {{name}}."), {
+                            name: app.name,
+                          })
+                        : t(msg("Account label removed for {{name}}."), {
+                            name: app.name,
+                          })
                     ),
                   () =>
                     tellFailure(
@@ -4091,7 +4095,7 @@ const ConnectionAccountRow: Component<{
               variant="outline"
               size="sm"
               class="h-auto min-h-11 max-w-full whitespace-normal py-2"
-              disabled={!normalizedAlias() || !changed() || props.updating}
+              disabled={!changed() || props.updating}
               onClick={() => {
                 props.onSave(normalizedAlias())
                 setEditing(false)
@@ -4101,7 +4105,14 @@ const ConnectionAccountRow: Component<{
                 when={!props.updating}
                 fallback={<Loader2 class="h-4 w-4 animate-spin" />}
               >
-                <T>Save label</T>
+                {/* An empty label removes it: the account goes back to its
+                    own name (DITTO-3798). */}
+                <Show
+                  when={props.connection.label?.trim() && !normalizedAlias()}
+                  fallback={<T>Save label</T>}
+                >
+                  <T>Remove label</T>
+                </Show>
               </Show>
             </Button>
           </Show>
