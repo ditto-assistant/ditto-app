@@ -139,8 +139,7 @@ const CLASS_OVERRIDES: Record<string, string> = {
   // `.icon` and `.glyph` are already styled elsewhere.
   "v2-icon": "brand-icon",
   "v2-glyph": "brand-glyph",
-  // `.skeleton-pulse` is a ChatFeed class, and tailwind.config.ts declares a
-  // skeleton-pulse animation with different keyframes.
+  // `.skeleton-pulse` is a ChatFeed class with different keyframes.
   "v2-skeleton-pulse": "shell-skeleton-pulse",
 }
 
@@ -479,7 +478,7 @@ for (const [from, to] of classMap) {
 
 async function tailwindCollisions(names: string[]): Promise<string[]> {
   const { compile } = await import("@tailwindcss/node")
-  const css = `@import "tailwindcss";\n@config "./tailwind.config.ts";\n@plugin "@tailwindcss/typography";\n`
+  const css = `@import "tailwindcss";\n`
   const compiler = await compile(css, { base: ROOT, onDependency: () => {} })
   const out = compiler.build(names)
   return names.filter((n) =>
