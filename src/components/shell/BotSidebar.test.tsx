@@ -1108,9 +1108,28 @@ describe("BotSidebar", () => {
     expect(screen.queryByRole("button", { name: /Telegram/ })).toBeNull()
   })
 
-  it.each(["desktop", "search", "launcher", "pointer", "moved"])(
+  const testClient = agent("ai-test", {
+    name: "Claude",
+    metadata: {
+      mcpAutoCreated: true,
+      logoKey: "claude",
+      sidebarApp: {
+        placement: "apps",
+        category: "ai",
+        slug: "claude",
+        logoKey: "claude",
+      },
+    },
+  })
+
+  const messagingPaths = ["desktop", "search", "launcher", "pointer", "moved"]
+  const clientPaths = ["client desktop", "client search", "client launcher"]
+  it.each([...messagingPaths, ...clientPaths])(
     "restores chat app history focus (%s)",
-    async (scenario) => {
+    async (path) => {
+      const scenario = path.replace("client ", "")
+      const client = path.startsWith("client ")
+      if (client) mocks.agents = () => [testClient]
       mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
       const mobile = scenario === "search" || scenario === "launcher"
       const [open, setOpen] = createSignal(mobile)
@@ -1139,11 +1158,12 @@ describe("BotSidebar", () => {
       if (scenario === "search") {
         fireEvent.click(screen.getByRole("button", { name: "Apps" }))
         fireEvent.input(screen.getByRole("searchbox"), {
-          target: { value: "Telegram" },
+          target: { value: client ? "Claude" : "Telegram" },
         })
         flush()
       }
-      const tile = () => screen.getByRole("button", { name: /^Telegram/ })
+      const tile = () =>
+        screen.getByRole("button", { name: client ? /^Claude/ : /^Telegram/ })
       const activate = (button: HTMLElement) => {
         button.focus()
         fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
@@ -2208,14 +2228,18 @@ describe("BotSidebar", () => {
     ))
   }
 
-  it.each(["keyboard", "pointer"])(
+  it.each(["keyboard", "pointer", "client"])(
     "follows app history from the collapsed rail and back (%s)",
     async (scenario) => {
       mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+      if (scenario === "client") mocks.agents = () => [testClient]
       renderCollapsedSidebar()
-      const tile = () => screen.getByRole("button", { name: /^Telegram/ })
+      const tile = () =>
+        screen.getByRole("button", {
+          name: scenario === "client" ? /^Claude/ : /^Telegram/,
+        })
       tile().focus()
-      fireEvent.click(tile(), { detail: scenario === "keyboard" ? 0 : 1 })
+      fireEvent.click(tile(), { detail: scenario === "pointer" ? 1 : 0 })
       flush()
       await new Promise(requestAnimationFrame)
       const back = screen.getByRole("button", { name: "Back to agents" })

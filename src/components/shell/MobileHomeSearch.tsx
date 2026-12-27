@@ -210,10 +210,10 @@ export default function MobileHomeSearch(props: {
         ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
       )
       if (scroller) scroller.scrollTop = 0
-      if (!row.appAgent) followAppHistory(event, row.provider)
+      followAppHistory(event, row.appAgent ?? row.provider)
       setSidebarDrill(
         row.appAgent
-          ? { kind: "agent", agent: row.appAgent }
+          ? { kind: "agent", agent: row.appAgent, appOrigin: "search" }
           : { kind: "app", provider: row.provider, fromSearch: true }
       )
       props.onClose()

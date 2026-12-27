@@ -491,9 +491,9 @@ function RailAgents(props: {
     navigation.openSidebar()
   }
 
-  const openAgentHistory = (agent: ChatAgent): void => {
+  const openAgentHistory = (agent: ChatAgent, appOrigin?: "tile"): void => {
     ensureChatsPrimarySurface()
-    setSidebarDrill({ kind: "agent", agent })
+    setSidebarDrill({ kind: "agent", agent, appOrigin })
     navigation.openSidebar()
   }
 
@@ -571,10 +571,13 @@ function RailAgents(props: {
                     label={aiAppName(agent())}
                     current={isAIAppActive(agent())}
                     badge={unreadBadge(agent().unreadMessages ?? 0)}
-                    onClick={() => openAgentHistory(agent())}
+                    onClick={(event) => {
+                      followAppHistory(event, agent())
+                      openAgentHistory(agent(), "tile")
+                    }}
                     onContextMenu={(event) =>
                       contextMenus.openAgentContextMenu(event, agent(), {
-                        onShowHistory: () => openAgentHistory(agent()),
+                        onShowHistory: () => openAgentHistory(agent(), "tile"),
                         onHide: () => hideChatApp(aiAppKey(agent().id)),
                         onNavigate: navigateToChats,
                       })
