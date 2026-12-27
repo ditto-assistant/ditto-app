@@ -11,6 +11,7 @@ import { BrandIcon } from "@/components/shell/Brand"
 import { createPinWriteGuard } from "@/components/shell/pinWriteGuard"
 import { useSaveAsWorkflow } from "@/components/chat-message/useSaveAsWorkflow"
 import { FLAG_WORKFLOW_FROM_CHAT } from "@/api/features"
+import { isConnectedChatSession } from "@/hooks/useChatMemorySaving"
 import { useFeature } from "@/hooks/useFeatures"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
@@ -253,7 +254,7 @@ export default function ThreadRowMenu(props: {
             if (props.keepFocusOnClose?.()) event.preventDefault()
           }}
         >
-          <Show when={!props.isMain}>
+          <Show when={!props.isMain && !isConnectedChatSession(props.session)}>
             <DropdownMenuItem
               onSelect={rename}
               onKeyDown={preventDialogKeyClick}

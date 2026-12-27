@@ -163,6 +163,19 @@ describe("ThreadRowMenu", () => {
     expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeInTheDocument()
   })
 
+  it("keeps pin and archive but omits rename for connected chats", async () => {
+    const connected = {
+      ...session,
+      type: "external" as const,
+      metadata: { provider: "telegram" },
+      pinned: false,
+    }
+    render(() => <ThreadRowMenu session={connected} />)
+    expect(await openMenu()).toBeVisible()
+    expect(screen.getByRole("menuitem", { name: "Pin" })).toBeVisible()
+    expect(screen.queryByRole("menuitem", { name: "Rename" })).toBeNull()
+  })
+
   it("hands the session to the editor when renaming", async () => {
     render(() => <ThreadRowMenu session={session} />)
     await openMenu()
