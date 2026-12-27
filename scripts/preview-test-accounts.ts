@@ -963,6 +963,17 @@ export function deriveAccounts(
 }
 
 /**
+ * The accounts an automated check may sign in as. Signing in accepts the Terms
+ * for a `fresh` account, and the PR comment has already promised people that
+ * account for first-run testing (DITTO-2942).
+ */
+export function routineAccounts<T extends Pick<AccountSpec, "fixtureState">>(
+  accounts: readonly T[]
+): T[] {
+  return accounts.filter((account) => account.fixtureState !== "fresh")
+}
+
+/**
  * The body of `POST /api/v2/users/{uid}/preview-test-account` for one account.
  * `memories` is present only when the roster asks for them: the backend embeds
  * every new seeded pair, so an account without it costs no embedding work.

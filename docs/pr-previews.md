@@ -76,7 +76,10 @@ issue, commit or public log.
 Override the roster for one PR with a body block such as
 `<!-- preview-accounts {"accounts":[{"handle":"qa","planTier":"hero","memories":true}]} -->`
 or disable minting with `<!-- preview-accounts none -->`, then edit the title to
-retrigger the preview. `handle` is lowercase kebab-case; `planTier` is free,
+retrigger the preview. `"fixtureState":"fresh"` mints an account that has not
+accepted the Terms, for first-run testing. The automated preview checks never
+sign in as one, so list at least one other account or those checks are skipped.
+`handle` is lowercase kebab-case; `planTier` is free,
 spark, strong or hero; `balanceTokens` is an absolute balance; `memories` is
 `true` or `{"seed": 101, "count": 24}` (max 200); `orgRole` is `owner`, `admin`
 or `member` of a company the preview backend seeds (`orgSlug` names it, default The backend requires `orgSlug` to start with `<scope>-` and refuses companies created outside the preview, so rosters cannot reach another preview's or a real company.
