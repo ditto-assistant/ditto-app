@@ -3,6 +3,7 @@ import {
   createSignal,
   For,
   Match,
+  onCleanup,
   onSettled,
   Show,
   Switch,
@@ -12,11 +13,20 @@ import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
+import { mainSurface } from "@/hooks/useHomeScreen"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
-import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
+import { notifyError } from "@/lib/errors"
+import {
+  activeGraphIsStudent,
+  beginStudentThreadSelection,
+  ensureStudentPrivateThread,
+  findStudentPrivateSessionForAgent,
+  invalidateStudentPrivateThreadQueries,
+  tryUseQueryClient,
+} from "@/lib/studentPrivateThread"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
@@ -93,6 +103,7 @@ export default function MobileHomeSearch(props: {
   const threads = useThreads()
   const navigation = useShellNavigation()
   const activeGraph = useActiveGraphState()
+  const queryClient = tryUseQueryClient()
   const pane = useAgentPaneDirectory()
   const { directory } = pane
   const [query, setQuery] = createSignal("")
@@ -204,7 +215,54 @@ export default function MobileHomeSearch(props: {
     () => filterMobileHomeResults(rows(), "", "unread").length
   )
 
+  // Keep the current chat and search sheet until the private conversation is
+  // ready. Sidebar selections and dismissal supersede a pending search result.
+  let finishSelection: (() => void) | undefined
+  onCleanup(() => finishSelection?.())
+
+  const openStudentChat = async (agent: ChatAgent, kgID: string) => {
+    const thread = threads.activeThreadId()
+    const surface = mainSurface()
+    const selection = beginStudentThreadSelection(kgID, thread)
+    finishSelection = selection.finish
+    try {
+      let session = findStudentPrivateSessionForAgent(
+        agent.id,
+        threads.sessions(),
+        kgID
+      )
+      if (!session) {
+        const result = await ensureStudentPrivateThread(kgID, agent.id)
+        if (
+          !selection.isCurrent() ||
+          !activeGraphIsStudent(activeGraph()) ||
+          activeGraph().kgID !== kgID
+        )
+          return
+        if (!result.ok) {
+          notifyError(result.err, t, {
+            operation: t(msg("Couldn't open this chat")),
+            where: "Sidebar",
+          })
+          return
+        }
+        // Navigation cancels a late switch, not feedback on the current request.
+        if (mainSurface() !== surface || threads.activeThreadId() !== thread)
+          return
+        session = result.ok
+        invalidateStudentPrivateThreadQueries(queryClient, agent.id)
+      }
+      threads.registerThreadMetadata(session, [agent])
+      surfaces.openThread(session.id)
+      props.onClose()
+      props.onNavigate?.()
+    } finally {
+      selection.finish()
+    }
+  }
+
   const open = (row: MobileHomeSearchResult, event: MouseEvent): void => {
+    finishSelection?.()
     if (row.kind === "app") {
       if (row.threadId) {
         surfaces.openThread(row.threadId)
@@ -228,6 +286,11 @@ export default function MobileHomeSearch(props: {
       return
     }
     const agent = row.agent
+    const graph = activeGraph()
+    if (activeGraphIsStudent(graph) && graph.kgID) {
+      void openStudentChat(agent, graph.kgID)
+      return
+    }
     if (agent.kind === "main") surfaces.openMainAgent()
     else {
       threads.registerThreadMetadata(synthesizeAgentMainThread(agent), [agent])
