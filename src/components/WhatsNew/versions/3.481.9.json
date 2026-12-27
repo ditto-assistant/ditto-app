@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your iPhone keyboard open",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid keyboard flicker after a long press",
+          "description": "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it."
+        }
+      ]
+    }
+  ]
+}
