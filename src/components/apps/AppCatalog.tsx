@@ -2710,13 +2710,15 @@ export const AppCatalog: Component<{
 
       <Show
         when={
-          !initialDirectoryCatalogLoading() &&
-          (!catalogPending() || nativeApps().length > 0 || apps().length > 0)
+          suggested()
+            ? directoryEntries().length > 0
+            : !initialDirectoryCatalogLoading() &&
+              (!catalogPending() || directoryEntries().length > 0)
         }
-        fallback={<CatalogSkeleton view={view()} />}
+        fallback={!suggested() && <CatalogSkeleton view={view()} />}
       >
         <Show
-          when={!catalogError() || nativeApps().length > 0 || apps().length > 0}
+          when={!catalogError() || directoryEntries().length > 0}
           fallback={
             <div
               class="rounded-lg border border-destructive/30 bg-destructive/5 p-4"
@@ -2738,8 +2740,7 @@ export const AppCatalog: Component<{
         >
           <Show
             when={
-              nativeApps().length > 0 ||
-              apps().length > 0 ||
+              directoryEntries().length > 0 ||
               catalogPending() ||
               searchDebouncing() ||
               props.nativePending ||
