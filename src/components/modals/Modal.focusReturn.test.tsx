@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { createMemo, flush, Loading, Show } from "solid-js"
+import { type JSX, Portal } from "@solidjs/web"
+import { createMemo, createSignal, flush, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Modal from "@/components/modals/Modal"
 import { ModalId, ModalProvider, useModal } from "@/hooks/useModal"
@@ -110,7 +111,7 @@ describe("Modal starting focus", () => {
   })
   afterEach(() => vi.restoreAllMocks())
 
-  async function openEditor() {
+  async function openEditor(child?: () => JSX.Element) {
     render(() => (
       <ModalProvider
         registry={{
@@ -123,6 +124,7 @@ describe("Modal starting focus", () => {
               >
                 <input id="editor-name" aria-label="Name" />
                 <input aria-label="Description" />
+                {child?.()}
               </Modal>
             ),
           },
@@ -151,6 +153,34 @@ describe("Modal starting focus", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Close" })).toHaveFocus()
     )
+  })
+
+  it("keeps the editor opener when a portaled question takes focus", async () => {
+    const [open, setOpen] = createSignal(false)
+    const question = createTopDrawerDialogSlot()
+    await openEditor(() => (
+      <Show when={open()}>
+        <Portal>
+          <button>Cancel</button>
+        </Portal>
+      </Show>
+    ))
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveFocus())
+    const opener = screen.getByLabelText("Description")
+    opener.focus()
+    try {
+      question.request(true)
+      setOpen(true)
+      flush()
+      const cancel = screen.getByRole("button", { name: "Cancel" })
+      cancel.focus()
+      expect(cancel).toHaveFocus()
+    } finally {
+      setOpen(false)
+      question.release()
+      flush()
+    }
+    await waitFor(() => expect(opener).toHaveFocus())
   })
 
   it("comes back to the field in use after a question replaced the modal", async () => {

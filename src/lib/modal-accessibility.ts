@@ -29,6 +29,7 @@ let backgroundObserver: MutationObserver | null = null
 let pendingFocusRestoreTimer: number | null = null
 let pendingFocusRestoreToken = 0
 let pendingFocusRestoreExplicit = false
+const activeTrapRoots = new WeakSet<HTMLElement>()
 const isolatedBackgroundRoots = new Map<HTMLElement, () => void>()
 
 // Scroll positions of nested scrollable elements inside background roots.
@@ -412,6 +413,7 @@ export function activateModalFocusTrap({
   onClose,
   returnFocusTo,
 }: ActivateModalFocusTrapOptions) {
+  activeTrapRoots.add(modalElement)
   const previouslyFocusedElement = getActiveElementForFocusRestore()
   let released = false
   let releaseBackgroundLock: (() => void) | null = null
@@ -489,6 +491,7 @@ export function activateModalFocusTrap({
 
   return () => {
     released = true
+    activeTrapRoots.delete(modalElement)
     window.removeEventListener("keydown", handleKeyDown)
     cancelBackgroundLock()
     releaseBackgroundLock?.()
@@ -499,6 +502,9 @@ export function activateModalFocusTrap({
     // immediately after lifting inert on #root.
     scheduleModalFocusRestore(
       () => {
+        // A suspended drawer can resume before its old cleanup runs.
+        // Its new trap owns focus until that trap closes.
+        if (activeTrapRoots.has(modalElement)) return null
         if (returnFocusTo && isElementVisibleForFocus(returnFocusTo)) {
           return returnFocusTo
         }

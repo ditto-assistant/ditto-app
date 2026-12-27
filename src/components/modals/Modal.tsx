@@ -629,7 +629,14 @@ export default function Modal({
             modalRef = el
           }}
           onFocusIn={(event) => {
-            if (event.target instanceof HTMLElement) lastFocused = event.target
+            // Solid also forwards focus from portaled children. Keep the
+            // parent control so it can regain focus when the child closes.
+            if (
+              event.target instanceof HTMLElement &&
+              event.currentTarget.contains(event.target)
+            ) {
+              lastFocused = event.target
+            }
           }}
           data-modal-root="true"
           data-modal-z-index={String(zIndex)}
