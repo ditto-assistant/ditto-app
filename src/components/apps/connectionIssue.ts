@@ -16,7 +16,7 @@ export function connectionIssue(
     case "FAILED":
       return t(msg("Connection failed."))
     default:
-      return connection.needsReconnect ? t(msg("Sign-in was rejected.")) : ""
+      return connection.needsReconnect ? t(msg("Reconnect required")) : ""
   }
 }
 
