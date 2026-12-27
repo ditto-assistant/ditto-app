@@ -1,3 +1,4 @@
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { TestRouter } from "@/test/renderWithRouter"
@@ -2851,6 +2852,23 @@ describe("AppCatalog", () => {
     flush()
     expect(mocks.connect).toHaveBeenCalledWith({ slug: "notion" })
     open.mockRestore()
+  })
+
+  it("closes the connection panel on Escape after focus has left it (DITTO-4458)", async () => {
+    render(() => <AppCatalog connectionDirectory />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Connect Notion" })
+    )
+    flush()
+    await screen.findByRole("region", { name: "Review Notion connection" })
+
+    // Settings runs this when Escape reaches the page, not the panel.
+    expect(runSettingsEscapeStep()).toBe(true)
+    flush()
+    expect(
+      screen.queryByRole("region", { name: "Review Notion connection" })
+    ).toBeNull()
+    expect(runSettingsEscapeStep()).toBe(false)
   })
 
   it("opens a ?connect= app by slug before the search results show it", async () => {

@@ -1,5 +1,6 @@
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { Loader2 } from "lucide-solid"
-import { createSignal, createUniqueId, For, Show } from "solid-js"
+import { createEffect, createSignal, createUniqueId, For, Show } from "solid-js"
 import type { Company } from "@/api/companies"
 import type {
   InstalledPlugin,
@@ -139,8 +140,17 @@ export function PluginImporter(props: {
     setReviewing(undefined)
     setChanged(false)
     setError(null)
-    focusSoon(() => resultHeading)
+    // A source that was a single plugin has no list to go back to.
+    focusSoon(() => (catalog() ? resultHeading : sourceInput))
   }
+  // Escape goes back to the list before it leaves Settings (DITTO-4389).
+  createEffect(
+    () => !!reviewing(),
+    (open) => {
+      if (!open) return
+      return registerSettingsEscapeStep(back)
+    }
+  )
 
   const installed = (install: InstalledPlugin, scope: PluginScope) => {
     const name = install.plugin?.displayName || install.name

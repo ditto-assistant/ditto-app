@@ -1,3 +1,4 @@
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { useSearchParams } from "@solidjs/router"
 import {
@@ -691,6 +692,16 @@ export const AppCatalog: Component<{
     }
     dismissReviewPanel()
   }
+  // The panel handles Escape itself while focus is inside it. Cancelling a
+  // sign-in removes the pressed button, and focus with it, so Escape then
+  // reaches Settings: close the panel there too (DITTO-4458).
+  createEffect(
+    () => !!reviewApp(),
+    (open) => {
+      if (!open) return
+      return registerSettingsEscapeStep(closeReview)
+    }
+  )
   const reviewConnection = (app: ComposioApp) => {
     reviewTrigger =
       document.activeElement instanceof HTMLElement

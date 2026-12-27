@@ -1557,6 +1557,26 @@ describe("a run's page", () => {
     await waitFor(() => expect(screen.queryByTestId("run-page")).toBeNull())
   })
 
+  it("Escape goes from the run to its workflow, then to the list, then to Settings", async () => {
+    state.showRecipes = true
+    params.reset({ r: "recipe-edit", run: "run-9" })
+    renderSurface(client())
+    flush()
+    await screen.findByTestId("run-page")
+
+    expect(runSettingsEscapeStep()).toBe(true)
+    flush()
+    expect(await screen.findByTestId("recipe-page")).toBeVisible()
+
+    expect(runSettingsEscapeStep()).toBe(true)
+    flush()
+    expect(
+      await screen.findByRole("button", { name: "New workflow" })
+    ).toBeVisible()
+    expect(screen.queryByTestId("recipe-page")).toBeNull()
+    expect(runSettingsEscapeStep()).toBe(false)
+  })
+
   it("Fix it opens the workflow's editor asking what should change", async () => {
     state.showRecipes = true
     params.reset({ r: "recipe-edit", run: "run-9" })
