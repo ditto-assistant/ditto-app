@@ -1644,6 +1644,15 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
                 tabindex={tab() === filter ? 0 : -1}
                 onClick={() => setTab(filter)}
                 onKeyDown={(event) => {
+                  if (
+                    event.isComposing ||
+                    event.keyCode === 229 ||
+                    event.altKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    event.shiftKey
+                  )
+                    return
                   const next =
                     event.key === "Home"
                       ? "needs"
