@@ -81,6 +81,7 @@ vi.mock("@/components/modals/Settings/LocalComputersSection", () => ({
   LocalComputersSection: () => (
     <div data-testid="panel-local-computers-section" />
   ),
+  LocalComputersRow: () => <div data-testid="row-local-computers" />,
 }))
 
 vi.mock("@/components/desktop/videoStudio/VideoStudioPanel", () => ({
@@ -218,14 +219,14 @@ describe("LocalComputerTabContent", () => {
     expect(screen.queryByTestId("local-computer-cockpit")).toBeNull()
   })
 
-  it("renders live cockpit summaries, opens Workspace, and triggers memory scan", async () => {
-    const { memoryScan } = installDesktopMock()
+  it("renders live cockpit summaries, and opens Workspace", async () => {
+    installDesktopMock()
     render(() => <LocalComputerTabContent />)
     flush()
 
     await waitFor(() => {
       expect(
-        screen.getByText("/Users/me/heyditto · 2 coding engines installed")
+        screen.getByText("/Users/me/heyditto · 2 coding tools installed")
       ).toBeInTheDocument()
       expect(
         screen.getByText("52 indexed items · 2 folders · Memory engine on")
@@ -246,22 +247,33 @@ describe("LocalComputerTabContent", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Open Workspace/ }))
     expect(mocks.requestCode).toHaveBeenCalledTimes(1)
-
-    fireEvent.click(screen.getByTestId("local-computer-scan-memory"))
-    await waitFor(() => expect(memoryScan).toHaveBeenCalledWith("user-a"))
   })
 
-  it("distinguishes a missing local runner from Code mode", async () => {
+  it("leaves out workspace tasks when this build has no local runner", async () => {
     const { piStatus } = installDesktopMock()
     piStatus.mockResolvedValue({ ok: true, value: { available: false } })
     render(() => <LocalComputerTabContent />)
-    expect(
-      await screen.findByText(/lacks the local runner/)
-    ).toBeInTheDocument()
-    expect(
-      screen.getByRole("button", { name: "Configure local workspace tasks" })
-    ).toBeDisabled()
+    // Every status is read together, so this row's count means pi is known.
+    await screen.findByText(/2 coding tools installed/)
+    expect(screen.queryByTestId("local-computer-open-workspace")).toBeNull()
     expect(screen.getByRole("button", { name: "Open Workspace" })).toBeEnabled()
+  })
+
+  it("lists areas as rows and keeps their controls off the page", async () => {
+    installDesktopMock()
+    mocks.features = {
+      obsidian: true,
+      ditto_edge: true,
+      local_computers: true,
+    }
+    render(() => <LocalComputerTabContent />)
+    await screen.findByTestId("local-computer-open-workspace")
+    expect(
+      screen.getAllByRole("heading").map((heading) => heading.textContent)
+    ).toEqual(["Coding", "Memory and apps", "Computers and network"])
+    expect(screen.getByTestId("row-local-computers")).toBeInTheDocument()
+    expect(screen.queryByTestId("panel-local-computers-section")).toBeNull()
+    expect(screen.queryByRole("textbox")).toBeNull()
   })
 
   it("opens each focused drawer with its matching desktop panels", async () => {
@@ -280,7 +292,7 @@ describe("LocalComputerTabContent", () => {
       expect(screen.getByTestId("panel-local-memory")).toBeInTheDocument()
     )
 
-    fireEvent.click(screen.getByTestId("local-computer-open-workspace"))
+    fireEvent.click(await screen.findByTestId("local-computer-open-workspace"))
     await waitFor(() =>
       expect(screen.getByTestId("panel-workspace-tasks")).toBeInTheDocument()
     )
@@ -301,31 +313,6 @@ describe("LocalComputerTabContent", () => {
       expect(screen.getByTestId("panel-egress")).toBeInTheDocument()
       expect(screen.getByTestId("panel-edge")).toBeInTheDocument()
     })
-  })
-
-  it("surfaces failed and rejected memory scan IPC calls cleanly", async () => {
-    const { memoryScan } = installDesktopMock()
-    render(() => <LocalComputerTabContent />)
-    flush()
-
-    memoryScan.mockResolvedValueOnce({ ok: false, error: "scan_failed" })
-    fireEvent.click(screen.getByTestId("local-computer-scan-memory"))
-    await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "The scan stopped. Try again."
-      )
-    )
-    expect(screen.getByTestId("local-computer-scan-memory")).not.toBeDisabled()
-
-    mocks.toastError.mockReset()
-    memoryScan.mockRejectedValueOnce(new Error("ipc crashed"))
-    fireEvent.click(screen.getByTestId("local-computer-scan-memory"))
-    await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "The scan stopped. Try again."
-      )
-    )
-    expect(screen.getByTestId("local-computer-scan-memory")).not.toBeDisabled()
   })
 
   it("respects feature flags when gating Obsidian and Ditto Edge inside drawers", async () => {
@@ -872,9 +859,7 @@ describe("LocalComputerTabContent", () => {
     const open = await screen.findByTestId("local-computer-open-video-setup")
     await waitFor(() =>
       expect(
-        screen.getByText(
-          "On · 1 checkouts · 1 tools to install · 1 jobs running"
-        )
+        screen.getByText("On · 1 checkout · 1 tool to install · 1 job running")
       ).toBeInTheDocument()
     )
     fireEvent.click(open)

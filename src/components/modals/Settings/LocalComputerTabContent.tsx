@@ -10,14 +10,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import {
-  Clapperboard,
-  ExternalLink,
-  FolderOpen,
-  Globe,
-  HardDrive,
-  Terminal,
-} from "@/components/shell/AppIcons"
+import { ExternalLink, HardDrive } from "@/components/shell/AppIcons"
 import {
   FLAG_DITTO_EDGE,
   FLAG_DITTO_MAC_COMPUTE,
@@ -29,23 +22,19 @@ import {
   createVideoStudioStatus,
   videoStudioBridge,
 } from "@/components/desktop/videoStudio/videoStudioStatus"
-import { LocalComputersSection } from "@/components/modals/Settings/LocalComputersSection"
 import {
+  LocalComputersRow,
+  LocalComputersSection,
+} from "@/components/modals/Settings/LocalComputersSection"
+import SettingsDrawer from "@/components/shell/SettingsDrawer"
+import {
+  SettingsActionRow,
   SettingsEmpty,
   SettingsGroup,
-  SettingsIntro,
   SettingsPage,
-  SettingsRow,
 } from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
 import { Switch as ToggleSwitch } from "@/components/ui/switch"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
 import { useFeature } from "@/hooks/useFeatures"
 import { requestCode } from "@/hooks/useHomeScreen"
@@ -61,7 +50,6 @@ import {
 import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { toast } from "@/lib/toast"
-import { cn } from "@/lib/utils"
 import type {
   DesktopEdgeNodeStatus,
   DesktopEgressTunnelStatus,
@@ -156,10 +144,9 @@ type LocalComputerDrawer =
 /**
  * Desktop-only "On this computer" Settings cockpit.
  *
- * Groups every local-machine capability into two calm sections (coding,
- * memory & workspace; devices, bridges & network) with live status summaries
- * and focused slide-over drawers, keeping heavy runners, terminals, and
- * embedded browsers out of the main Settings scroll column.
+ * A list with one row per area: its name, its current state and, where it
+ * matters, one control (the sessions switch, STOP). Every detail opens in a
+ * side drawer. Add an area as a row here, never as controls on the page.
  */
 const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   props
@@ -184,7 +171,6 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   const [localStatus, setLocalStatus] = createSignal<DesktopLocalStatus>()
   const [engines, setEngines] = createSignal<DesktopEngine[]>([])
   const [memory, setMemory] = createSignal<DesktopMemoryStatus>()
-  const [scanningMemory, setScanningMemory] = createSignal(false)
   const [pi, setPi] = createSignal<DesktopPiStatus>()
   const [identity, setIdentity] = createSignal<DesktopIdentityStatus>()
   const [remote, setRemote] = createSignal<DesktopRemoteStatus>()
@@ -443,7 +429,6 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     if (uid() !== account) return
     if (memRes.status === "fulfilled" && memRes.value?.ok) {
       setMemory(memRes.value.value)
-      setScanningMemory(memRes.value.value.scanning)
     }
     if (piRes.status === "fulfilled" && piRes.value?.ok) {
       setPi(piRes.value.value)
@@ -493,7 +478,6 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   // Account-scoped desktop state resets cleanly when the signed-in uid changes.
   createEffect(uid, (account) => {
     setMemory(undefined)
-    setScanningMemory(false)
     setPi(undefined)
     setEngines([])
     setOmnisynth(undefined)
@@ -580,28 +564,6 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     }
   })
 
-  const scanMemoryNow = async () => {
-    const account = uid()
-    const capApi = desktop()?.capabilities
-    if (!account || !capApi || scanningMemory()) return
-    setScanningMemory(true)
-    try {
-      const result = await capApi.memoryScan(account)
-      if (uid() !== account) return
-      if (!result?.ok) {
-        toast.error(t(msg("The scan stopped. Try again.")))
-        return
-      }
-      void refreshCapabilities(account)
-    } catch {
-      if (uid() === account) {
-        toast.error(t(msg("The scan stopped. Try again.")))
-      }
-    } finally {
-      if (uid() === account) setScanningMemory(false)
-    }
-  }
-
   const projectEngineSummary = createMemo(() => {
     const parts: string[] = []
     const workspace = localStatus()?.workspace
@@ -609,7 +571,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     const installed = engines().filter((engine) => engine.installed)
     if (installed.length > 0) {
       parts.push(
-        t(msg("{{count}} coding engines installed"), {
+        t(msg("{{count}} coding tools installed"), {
           count: installed.length,
         })
       )
@@ -642,7 +604,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
       t(msg("{{count}} indexed items"), { count: indexedItemCount() }),
       t(msg("{{count}} folders"), { count: current.roots.length }),
     ]
-    if (scanningMemory() || current.scanning) parts.push(t(msg("Scanning…")))
+    if (current.scanning) parts.push(t(msg("Scanning…")))
     else if (current.memoryEngine) parts.push(t(msg("Memory engine on")))
     return parts.join(" · ")
   })
@@ -653,13 +615,6 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
       return t(
         msg(
           "Sandboxed Ditto Code tasks backed by local memory, with on-demand terminal and browser."
-        )
-      )
-    }
-    if (!current.available) {
-      return t(
-        msg(
-          "This build lacks the local runner for sandboxed workspace tasks. You can still open Code."
         )
       )
     }
@@ -870,18 +825,22 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
         msg("Make narrated demo videos of your apps, recorded on this Mac.")
       )
     }
-    const parts = [
-      current.enabled ? t(msg("On")) : t(msg("Off")),
-      t(msg("{{count}} checkouts"), { count: current.repos.length }),
-    ]
-    const missing =
-      current.dependencies?.filter((dep) => !dep.installed).length ?? 0
-    if (missing > 0)
-      parts.push(t(msg("{{count}} tools to install"), { count: missing }))
-    if (current.runningJobs > 0)
-      parts.push(
-        t(msg("{{count}} jobs running"), { count: current.runningJobs })
-      )
+    const parts = [current.enabled ? t(msg("On")) : t(msg("Off"))]
+    const count = (value: number, one: string, many: string) => {
+      if (value > 0)
+        parts.push(value === 1 ? t(one) : t(many, { count: value }))
+    }
+    count(current.repos.length, msg("1 checkout"), msg("{{count}} checkouts"))
+    count(
+      current.dependencies?.filter((dep) => !dep.installed).length ?? 0,
+      msg("1 tool to install"),
+      msg("{{count}} tools to install")
+    )
+    count(
+      current.runningJobs,
+      msg("1 job running"),
+      msg("{{count}} jobs running")
+    )
     return parts.join(" · ")
   })
 
@@ -916,7 +875,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
         }
       case "engines":
         return {
-          title: t(msg("Local project & coding engine")),
+          title: t(msg("Projects and coding tools")),
           description: t(
             msg(
               "Choose a local project folder, run installed coding engines, and manage sign-ins or updates."
@@ -925,7 +884,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
         }
       case "memory":
         return {
-          title: t(msg("Local memory indexing & search")),
+          title: t(msg("Local memory")),
           description: t(
             msg(
               "Manage watched folders, scan or export your local index, and search indexed items."
@@ -943,7 +902,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
         }
       case "devices":
         return {
-          title: t(msg("Devices, Remote Control & Tailnet")),
+          title: t(msg("Remote Control and private network")),
           description: t(
             msg(
               "Link this computer, pair other devices, start Remote Control, and configure private tailnet access."
@@ -952,7 +911,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
         }
       case "bridges":
         return {
-          title: t(msg("Local desktop bridges")),
+          title: t(msg("Local app bridges")),
           description: t(
             msg(
               "Control how Ditto Code and chat agents connect to local apps on this computer."
@@ -961,7 +920,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
         }
       case "network":
         return {
-          title: t(msg("Cloud Browser Network & Ditto Edge")),
+          title: t(msg("Cloud browsing and compute")),
           description: t(
             msg(
               "Manage home-network cloud browser routing and optional shadow-test network contribution."
@@ -973,11 +932,10 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     }
   })
 
-  const showDevicesOrNetwork = createMemo(
+  const showComputerControl = createMemo(
     () =>
-      Boolean(identityApi()) ||
-      Boolean(desktop()?.capabilities) ||
-      showNetworkRow()
+      localComputersFlag() &&
+      Boolean(desktop()?.computerPermissions || desktop()?.computerLocalPolicy)
   )
 
   return (
@@ -1008,139 +966,68 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
           </Show>
         }
       >
-        <div class="settings-stack" data-testid="local-computer-cockpit">
-          <SettingsIntro
-            title={t(msg("On this computer"))}
-            description={t(
-              msg(
-                "Configure local coding engines, local memory indexing, workspace tasks, and desktop bridges on this computer."
-              )
-            )}
-            action={
-              <Button variant="outline" size="sm" onClick={() => requestCode()}>
-                <T>Open Workspace</T>
-                <ExternalLink class="ml-1.5 h-3.5 w-3.5" aria-hidden="true" />
-              </Button>
-            }
-          />
-
+        <div
+          class="settings-stack local-computer-list"
+          data-testid="local-computer-cockpit"
+        >
           <Show
             when={
               desktop()?.local ||
               desktop()?.capabilities ||
-              showLocalBrowserRow()
+              desktop()?.sessionStart ||
+              showVideoStudio()
             }
           >
-            <SettingsGroup title={t(msg("Coding, memory & workspace"))}>
+            <SettingsGroup
+              title={t(msg("Coding"))}
+              action={
+                <Button variant="ghost" size="sm" onClick={() => requestCode()}>
+                  <T>Open Workspace</T>
+                </Button>
+              }
+            >
               <Show when={desktop()?.local || desktop()?.capabilities}>
-                <SettingsRow
-                  icon={<Terminal class="h-4 w-4" />}
-                  title={t(msg("Local project & coding engine"))}
+                <SettingsActionRow
+                  title={t(msg("Projects and coding tools"))}
                   description={projectEngineSummary()}
-                  action={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-engines"
-                      aria-label={t(
-                        msg("Configure local project and coding engine")
-                      )}
-                      onClick={() => setOpenDrawer("engines")}
-                    >
-                      <T>Configure</T>
-                    </Button>
-                  }
+                  ariaLabel={t(msg("Projects and coding tools"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-engines"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("engines")}
                 />
               </Show>
-
-              <Show when={desktop()?.capabilities}>
-                <SettingsRow
-                  icon={<HardDrive class="h-4 w-4" />}
-                  title={t(msg("Local memory indexing & search"))}
-                  description={memorySummary()}
-                  action={
-                    <div class="flex flex-wrap items-center gap-2">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        data-testid="local-computer-scan-memory"
-                        disabled={scanningMemory() || memory()?.scanning}
-                        onClick={() => void scanMemoryNow()}
-                      >
-                        {scanningMemory() || memory()?.scanning ? (
-                          <T>Scanning…</T>
-                        ) : (
-                          <T>Scan now</T>
-                        )}
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        data-testid="local-computer-open-memory"
-                        aria-label={t(msg("Manage local memory"))}
-                        onClick={() => setOpenDrawer("memory")}
-                      >
-                        <T>Manage</T>
-                      </Button>
-                    </div>
-                  }
-                />
+              <Show when={desktop()?.sessionStart}>
+                <Loading fallback={null}>
+                  <DesktopSessionStart />
+                </Loading>
               </Show>
-
-              <Show when={desktop()?.capabilities}>
-                <SettingsRow
-                  icon={<FolderOpen class="h-4 w-4" />}
+              {/* A build without the local runner has nothing to set up. */}
+              <Show
+                when={
+                  desktop()?.capabilities &&
+                  pi() !== undefined &&
+                  pi()?.available !== false
+                }
+              >
+                <SettingsActionRow
                   title={t(msg("Ditto workspace tasks"))}
                   description={workspaceSummary()}
-                  action={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-workspace"
-                      aria-label={t(msg("Configure local workspace tasks"))}
-                      disabled={pi()?.available === false}
-                      onClick={() => setOpenDrawer("workspace")}
-                    >
-                      <T>Configure</T>
-                    </Button>
-                  }
+                  ariaLabel={t(msg("Ditto workspace tasks"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-workspace"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("workspace")}
                 />
               </Show>
-              <Show when={showLocalBrowserRow()}>
-                <SettingsRow
-                  icon={<Globe class="h-4 w-4" />}
-                  title={t(msg("Local browser"))}
-                  description={localBrowserSummary()}
+              <Show when={showVideoStudio()}>
+                <SettingsActionRow
+                  title={t(msg("Video Studio"))}
+                  description={videoStudioSummary()}
+                  ariaLabel={t(msg("Video Studio"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-video-studio"
                   action={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-browser"
-                      aria-label={t(msg("Configure local browser"))}
-                      onClick={() => setOpenDrawer("browser")}
-                    >
-                      <T>Configure</T>
-                    </Button>
-                  }
-                />
-              </Show>
-            </SettingsGroup>
-          </Show>
-
-          <Show when={desktop()?.sessionStart}>
-            <Loading fallback={null}>
-              <DesktopSessionStart />
-            </Loading>
-          </Show>
-
-          <Show when={showVideoStudio()}>
-            <SettingsGroup title={t(msg("Video Studio"))}>
-              <SettingsRow
-                icon={<Clapperboard class="h-4 w-4" />}
-                title={t(msg("Video Studio"))}
-                description={videoStudioSummary()}
-                action={
-                  <div class="flex flex-wrap items-center gap-2">
                     <Button
                       variant="ghost"
                       size="sm"
@@ -1149,381 +1036,364 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
                     >
                       <T>Set up</T>
                     </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-video-studio"
-                      onClick={() => setOpenDrawer("video-studio")}
-                    >
-                      <T>Open Studio</T>
-                    </Button>
-                  </div>
-                }
-              />
+                  }
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("video-studio")}
+                />
+              </Show>
             </SettingsGroup>
           </Show>
 
-          <Show when={showDevicesOrNetwork()}>
-            <SettingsGroup title={t(msg("Devices, bridges & network"))}>
-              <Show when={identityApi()}>
-                <SettingsRow
-                  title={t(msg("Account link, Remote Control & Tailnet"))}
-                  description={devicesSummary()}
-                  action={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-devices"
-                      onClick={() => setOpenDrawer("devices")}
-                    >
-                      <T>Devices</T>
-                    </Button>
-                  }
-                />
+          <Show when={showComputerControl()}>
+            <SettingsGroup title={t(msg("Ditto using this Mac"))}>
+              <Show when={desktop()?.computerLocalPolicy}>
+                <Loading fallback={null}>
+                  <DesktopComputerSafety />
+                </Loading>
               </Show>
+              <Show when={desktop()?.computerPermissions}>
+                <Loading fallback={null}>
+                  <DesktopComputerPermissions />
+                </Loading>
+              </Show>
+            </SettingsGroup>
+          </Show>
 
+          <Show when={desktop()?.capabilities || showLocalBrowserRow()}>
+            <SettingsGroup title={t(msg("Memory and apps"))}>
               <Show when={desktop()?.capabilities}>
-                <SettingsRow
-                  title={t(msg("Local bridges"))}
-                  description={bridgesSummary()}
-                  action={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-bridges"
-                      onClick={() => setOpenDrawer("bridges")}
-                    >
-                      <T>Bridges</T>
-                    </Button>
-                  }
+                <SettingsActionRow
+                  title={t(msg("Local memory"))}
+                  description={memorySummary()}
+                  ariaLabel={t(msg("Local memory"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-memory"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("memory")}
                 />
               </Show>
-
-              <Show when={showNetworkRow()}>
-                <SettingsRow
-                  title={t(msg("Cloud Browser Network & Ditto Edge"))}
-                  description={networkSummary()}
-                  action={
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="local-computer-open-network"
-                      onClick={() => setOpenDrawer("network")}
-                    >
-                      <T>Network</T>
-                    </Button>
-                  }
+              <Show when={showLocalBrowserRow()}>
+                <SettingsActionRow
+                  title={t(msg("Local browser"))}
+                  description={localBrowserSummary()}
+                  ariaLabel={t(msg("Local browser"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-browser"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("browser")}
+                />
+              </Show>
+              <Show when={desktop()?.capabilities}>
+                <SettingsActionRow
+                  title={t(msg("Local app bridges"))}
+                  description={bridgesSummary()}
+                  ariaLabel={t(msg("Local app bridges"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-bridges"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("bridges")}
                 />
               </Show>
             </SettingsGroup>
           </Show>
 
-          <Show when={desktop()?.computerPermissions}>
-            <Loading fallback={null}>
-              <DesktopComputerPermissions />
-            </Loading>
+          <Show
+            when={localComputersFlag() || identityApi() || showNetworkRow()}
+          >
+            <SettingsGroup title={t(msg("Computers and network"))}>
+              <LocalComputersRow />
+              <Show when={identityApi()}>
+                <SettingsActionRow
+                  title={t(msg("Remote Control and private network"))}
+                  description={devicesSummary()}
+                  ariaLabel={t(msg("Remote Control and private network"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-devices"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("devices")}
+                />
+              </Show>
+              <Show when={showNetworkRow()}>
+                <SettingsActionRow
+                  title={t(msg("Cloud browsing and compute"))}
+                  description={networkSummary()}
+                  ariaLabel={t(msg("Cloud browsing and compute"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-network"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("network")}
+                />
+              </Show>
+            </SettingsGroup>
           </Show>
-
-          <Show when={desktop()?.computerLocalPolicy}>
-            <Loading fallback={null}>
-              <DesktopComputerSafety />
-            </Loading>
-          </Show>
-
-          <LocalComputersSection />
         </div>
 
-        <Dialog
+        <SettingsDrawer
           open={openDrawer() !== null}
           onOpenChange={(open) => {
             if (!open) setOpenDrawer(null)
           }}
+          title={drawerMeta().title}
+          description={drawerMeta().description}
+          wide={openDrawer() === "video-studio"}
+          data-testid="local-computer-drawer"
         >
-          <DialogContent
-            class={cn(
-              "fixed inset-y-0 left-auto right-0 top-0 flex h-full max-h-none w-full translate-x-0 translate-y-0 flex-col gap-4 overflow-y-auto rounded-none border-l border-border p-6 sm:rounded-l-xl",
-              // The review player needs room for a 16:9 cut.
-              openDrawer() === "video-studio" ? "max-w-2xl" : "max-w-xl"
-            )}
-            data-testid="local-computer-drawer"
-          >
-            <DialogHeader>
-              <DialogTitle>{drawerMeta().title}</DialogTitle>
-              <DialogDescription>{drawerMeta().description}</DialogDescription>
-            </DialogHeader>
-            <div class="settings-stack min-w-0 flex-1">
-              <Loading fallback={null}>
-                <Switch>
-                  <Match when={openDrawer() === "engines"}>
-                    <Show when={desktop()?.local}>
-                      <DesktopLocalTasks />
-                    </Show>
-                    <Show when={desktop()?.capabilities}>
-                      <DesktopCodingEnginesPanel />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "memory"}>
-                    <Show when={desktop()?.capabilities}>
-                      <DesktopLocalMemoryPanel />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "workspace"}>
-                    <Show when={desktop()?.capabilities}>
-                      <DesktopWorkspaceTasksPanel />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "browser"}>
-                    <Show when={desktop()?.localBrowser}>
-                      <div
-                        class="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-card/60 p-3.5"
-                        data-testid="local-browser-dock-setting"
-                      >
-                        <div class="min-w-0 space-y-0.5">
-                          <div class="text-sm font-medium text-foreground">
-                            <T>Dock browser inside Ditto</T>
-                          </div>
-                          <p class="text-xs text-muted-foreground">
-                            <T>
-                              Keep Ditto Browser docked inside the Ditto window
-                              with Ditto&apos;s tab strip and toolbar. Turn off
-                              to open a standalone Chrome window instead.
-                            </T>
-                          </p>
-                        </div>
-                        <ToggleSwitch
-                          checked={dockBrowserEnabled()}
-                          disabled={
-                            isLocalBrowserBusy() ||
-                            !desktop()?.localBrowser?.setDockEnabled
-                          }
-                          aria-label={t(msg("Dock browser inside Ditto"))}
-                          onChange={(checked) =>
-                            void handleToggleDockBrowser(checked)
-                          }
-                        />
+          <Switch>
+            <Match when={openDrawer() === "engines"}>
+              <Show when={desktop()?.local}>
+                <DesktopLocalTasks />
+              </Show>
+              <Show when={desktop()?.capabilities}>
+                <DesktopCodingEnginesPanel />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "memory"}>
+              <Show when={desktop()?.capabilities}>
+                <DesktopLocalMemoryPanel />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "workspace"}>
+              <Show when={desktop()?.capabilities}>
+                <DesktopWorkspaceTasksPanel />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "browser"}>
+              <Show when={desktop()?.localBrowser}>
+                <div
+                  class="flex items-start justify-between gap-3 rounded-xl border border-border/70 bg-card/60 p-3.5"
+                  data-testid="local-browser-dock-setting"
+                >
+                  <div class="min-w-0 space-y-0.5">
+                    <div class="text-sm font-medium text-foreground">
+                      <T>Dock browser inside Ditto</T>
+                    </div>
+                    <p class="text-xs text-muted-foreground">
+                      <T>
+                        Keep Ditto Browser docked inside the Ditto window with
+                        Ditto&apos;s tab strip and toolbar. Turn off to open a
+                        standalone Chrome window instead.
+                      </T>
+                    </p>
+                  </div>
+                  <ToggleSwitch
+                    checked={dockBrowserEnabled()}
+                    disabled={
+                      isLocalBrowserBusy() ||
+                      !desktop()?.localBrowser?.setDockEnabled
+                    }
+                    aria-label={t(msg("Dock browser inside Ditto"))}
+                    onChange={(checked) =>
+                      void handleToggleDockBrowser(checked)
+                    }
+                  />
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={isLocalBrowserBusy()}
+                    data-testid="local-browser-drawer-launch"
+                    onClick={() => void handleLaunchLocalBrowser()}
+                  >
+                    <ExternalLink
+                      class="mr-1.5 h-3.5 w-3.5"
+                      aria-hidden="true"
+                    />
+                    <T>Open Ditto Browser</T>
+                  </Button>
+                  <Show
+                    when={
+                      localBrowserDockStatus()?.docked &&
+                      desktop()?.localBrowser?.dockUndock
+                    }
+                  >
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={isLocalBrowserBusy()}
+                      data-testid="local-browser-drawer-undock"
+                      onClick={() => void handleUndockLocalBrowser()}
+                    >
+                      <T>Undock window</T>
+                    </Button>
+                  </Show>
+                  <Show when={localBrowserStatus()?.running}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isLocalBrowserBusy()}
+                      onClick={() => void handleCloseLocalBrowser()}
+                    >
+                      <T>Close browser</T>
+                    </Button>
+                  </Show>
+                </div>
+                <Show
+                  when={
+                    localComputersFlag() &&
+                    browserLauncherStatus()?.supported &&
+                    browserLauncherStatus()?.bundled
+                  }
+                >
+                  <div
+                    class="rounded-lg border border-border/70 bg-card/60 p-3"
+                    data-testid="local-browser-launcher-card"
+                  >
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                      <div class="min-w-0">
+                        <p class="text-sm font-medium">
+                          <T>Ditto Browser.app</T>
+                        </p>
+                        <p class="text-xs text-muted-foreground">
+                          <T>
+                            Open Ditto&apos;s browser profile from Spotlight,
+                            Dock, or Applications.
+                          </T>
+                        </p>
                       </div>
                       <div class="flex flex-wrap items-center gap-2">
-                        <Button
-                          type="button"
-                          variant="outline"
-                          size="sm"
-                          disabled={isLocalBrowserBusy()}
-                          data-testid="local-browser-drawer-launch"
-                          onClick={() => void handleLaunchLocalBrowser()}
-                        >
-                          <ExternalLink
-                            class="mr-1.5 h-3.5 w-3.5"
-                            aria-hidden="true"
-                          />
-                          <T>Open Ditto Browser</T>
-                        </Button>
                         <Show
                           when={
-                            localBrowserDockStatus()?.docked &&
-                            desktop()?.localBrowser?.dockUndock
+                            !browserLauncherStatus()?.installed ||
+                            browserLauncherStatus()?.needsUpdate
                           }
                         >
                           <Button
                             type="button"
                             variant="outline"
                             size="sm"
-                            disabled={isLocalBrowserBusy()}
-                            data-testid="local-browser-drawer-undock"
-                            onClick={() => void handleUndockLocalBrowser()}
+                            disabled={browserLauncherBusy()}
+                            data-testid="local-browser-launcher-install"
+                            onClick={() => void handleInstallBrowserLauncher()}
                           >
-                            <T>Undock window</T>
+                            {browserLauncherStatus()?.installed ? (
+                              <T>Update Ditto Browser in Applications</T>
+                            ) : (
+                              <T>Add Ditto Browser to Applications</T>
+                            )}
                           </Button>
                         </Show>
-                        <Show when={localBrowserStatus()?.running}>
+                        <Show when={browserLauncherStatus()?.installed}>
+                          <Show when={!browserLauncherStatus()?.needsUpdate}>
+                            <span
+                              class="inline-flex items-center rounded-full border border-border/70 px-2.5 py-0.5 text-xs text-muted-foreground"
+                              data-testid="local-browser-launcher-installed-badge"
+                            >
+                              <T>In Applications</T>
+                            </span>
+                          </Show>
                           <Button
                             type="button"
                             variant="ghost"
                             size="sm"
-                            disabled={isLocalBrowserBusy()}
-                            onClick={() => void handleCloseLocalBrowser()}
+                            disabled={browserLauncherBusy()}
+                            data-testid="local-browser-launcher-uninstall"
+                            onClick={() =>
+                              void handleUninstallBrowserLauncher()
+                            }
                           >
-                            <T>Close browser</T>
+                            <T>Remove from Applications</T>
                           </Button>
                         </Show>
                       </div>
-                      <Show
-                        when={
-                          localComputersFlag() &&
-                          browserLauncherStatus()?.supported &&
-                          browserLauncherStatus()?.bundled
+                    </div>
+                  </div>
+                </Show>
+                <BrowserSettingsSection
+                  onOpenImport={
+                    desktop()?.localBrowser?.discoverImportProfiles &&
+                    props.onOpenImport
+                      ? () => {
+                          setOpenDrawer(null)
+                          props.onOpenImport?.()
                         }
-                      >
-                        <div
-                          class="rounded-lg border border-border/70 bg-card/60 p-3"
-                          data-testid="local-browser-launcher-card"
-                        >
-                          <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="min-w-0">
-                              <p class="text-sm font-medium">
-                                <T>Ditto Browser.app</T>
-                              </p>
-                              <p class="text-xs text-muted-foreground">
-                                <T>
-                                  Open Ditto&apos;s browser profile from
-                                  Spotlight, Dock, or Applications.
-                                </T>
-                              </p>
-                            </div>
-                            <div class="flex flex-wrap items-center gap-2">
-                              <Show
-                                when={
-                                  !browserLauncherStatus()?.installed ||
-                                  browserLauncherStatus()?.needsUpdate
-                                }
-                              >
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  disabled={browserLauncherBusy()}
-                                  data-testid="local-browser-launcher-install"
-                                  onClick={() =>
-                                    void handleInstallBrowserLauncher()
-                                  }
-                                >
-                                  {browserLauncherStatus()?.installed ? (
-                                    <T>Update Ditto Browser in Applications</T>
-                                  ) : (
-                                    <T>Add Ditto Browser to Applications</T>
-                                  )}
-                                </Button>
-                              </Show>
-                              <Show when={browserLauncherStatus()?.installed}>
-                                <Show
-                                  when={!browserLauncherStatus()?.needsUpdate}
-                                >
-                                  <span
-                                    class="inline-flex items-center rounded-full border border-border/70 px-2.5 py-0.5 text-xs text-muted-foreground"
-                                    data-testid="local-browser-launcher-installed-badge"
-                                  >
-                                    <T>In Applications</T>
-                                  </span>
-                                </Show>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  disabled={browserLauncherBusy()}
-                                  data-testid="local-browser-launcher-uninstall"
-                                  onClick={() =>
-                                    void handleUninstallBrowserLauncher()
-                                  }
-                                >
-                                  <T>Remove from Applications</T>
-                                </Button>
-                              </Show>
-                            </div>
-                          </div>
-                        </div>
-                      </Show>
-                      <BrowserSettingsSection
-                        onOpenImport={
-                          desktop()?.localBrowser?.discoverImportProfiles &&
-                          props.onOpenImport
-                            ? () => {
-                                setOpenDrawer(null)
-                                props.onOpenImport?.()
-                              }
-                            : undefined
+                      : undefined
+                  }
+                  browserControlEnabled={Boolean(
+                    localBrowserStatus()?.browserControlEnabled
+                  )}
+                  browserControlBusy={isLocalBrowserBusy()}
+                  onToggleBrowserControl={(enabled) => {
+                    const lb = desktop()?.localBrowser
+                    if (!lb?.setEnabled) return
+                    setLocalBrowserBusy(true)
+                    void lb
+                      .setEnabled(enabled)
+                      .then((res) => {
+                        if (res.ok && res.value) {
+                          setLocalBrowserStatus(res.value)
+                        } else if (!res.ok) {
+                          toast.error(
+                            res.error ||
+                              t(msg("Could not update browser control state."))
+                          )
                         }
-                        browserControlEnabled={Boolean(
-                          localBrowserStatus()?.browserControlEnabled
-                        )}
-                        browserControlBusy={isLocalBrowserBusy()}
-                        onToggleBrowserControl={(enabled) => {
-                          const lb = desktop()?.localBrowser
-                          if (!lb?.setEnabled) return
-                          setLocalBrowserBusy(true)
-                          void lb
-                            .setEnabled(enabled)
-                            .then((res) => {
-                              if (res.ok && res.value) {
-                                setLocalBrowserStatus(res.value)
-                              } else if (!res.ok) {
-                                toast.error(
-                                  res.error ||
-                                    t(
-                                      msg(
-                                        "Could not update browser control state."
-                                      )
-                                    )
-                                )
-                              }
-                            })
-                            .catch((error: unknown) => {
-                              toast.error(
-                                error instanceof Error
-                                  ? error.message
-                                  : t(
-                                      msg(
-                                        "Could not update browser control state."
-                                      )
-                                    )
-                              )
-                              void lb.status?.().then((statusRes) => {
-                                if (statusRes?.ok && statusRes.value) {
-                                  setLocalBrowserStatus(statusRes.value)
-                                }
-                              })
-                            })
-                            .finally(() => setLocalBrowserBusy(false))
-                        }}
-                      />
-                      <DesktopBrowserCompanion />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "devices"}>
-                    <Show when={identityApi()}>
-                      <DesktopDevicesPanel />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "bridges"}>
-                    <Show when={showObsidian()}>
-                      <DesktopObsidianPanel />
-                    </Show>
-                    <Show when={desktop()?.capabilities}>
-                      <DesktopOmniSynthPanel
-                        onAccessChange={() => {
-                          const account = uid()
-                          if (account) void refreshCapabilities(account)
-                        }}
-                      />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "video-studio"}>
-                    <Show when={showVideoStudio()}>
-                      <VideoStudioPanel
-                        studio={videoStudio}
-                        onOpenSetup={() => setOpenDrawer("video-setup")}
-                      />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "video-setup"}>
-                    <Show when={showVideoStudio()}>
-                      <VideoStudioSetupPanel studio={videoStudio} />
-                    </Show>
-                  </Match>
-                  <Match when={openDrawer() === "network"}>
-                    <Show when={desktop()?.egressTunnel}>
-                      <DesktopEgressTunnel />
-                    </Show>
-                    <Show when={showEdge()}>
-                      <DesktopEdgeNode />
-                    </Show>
-                    <Show when={showMacCompute()}>
-                      <DesktopMacRunner />
-                    </Show>
-                  </Match>
-                </Switch>
-              </Loading>
-            </div>
-          </DialogContent>
-        </Dialog>
+                      })
+                      .catch((error: unknown) => {
+                        toast.error(
+                          error instanceof Error
+                            ? error.message
+                            : t(msg("Could not update browser control state."))
+                        )
+                        void lb.status?.().then((statusRes) => {
+                          if (statusRes?.ok && statusRes.value) {
+                            setLocalBrowserStatus(statusRes.value)
+                          }
+                        })
+                      })
+                      .finally(() => setLocalBrowserBusy(false))
+                  }}
+                />
+                <DesktopBrowserCompanion />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "devices"}>
+              <Show when={identityApi()}>
+                <DesktopDevicesPanel />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "bridges"}>
+              <Show when={showObsidian()}>
+                <DesktopObsidianPanel />
+              </Show>
+              <Show when={desktop()?.capabilities}>
+                <DesktopOmniSynthPanel
+                  onAccessChange={() => {
+                    const account = uid()
+                    if (account) void refreshCapabilities(account)
+                  }}
+                />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "video-studio"}>
+              <Show when={showVideoStudio()}>
+                <VideoStudioPanel
+                  studio={videoStudio}
+                  onOpenSetup={() => setOpenDrawer("video-setup")}
+                />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "video-setup"}>
+              <Show when={showVideoStudio()}>
+                <VideoStudioSetupPanel studio={videoStudio} />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "network"}>
+              <Show when={desktop()?.egressTunnel}>
+                <DesktopEgressTunnel />
+              </Show>
+              <Show when={showEdge()}>
+                <DesktopEdgeNode />
+              </Show>
+              <Show when={showMacCompute()}>
+                <DesktopMacRunner />
+              </Show>
+            </Match>
+          </Switch>
+        </SettingsDrawer>
       </Show>
     </SettingsPage>
   )

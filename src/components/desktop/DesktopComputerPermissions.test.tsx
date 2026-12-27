@@ -86,6 +86,10 @@ const mount = (props: DesktopComputerPermissionsProps = {}) =>
     </TranslationProvider>
   ))
 
+/** The page shows one row; its details open in a drawer. */
+const openDetails = () =>
+  fireEvent.click(screen.getByTestId("desktop-computer-permissions-open"))
+
 describe("DesktopComputerPermissions", () => {
   beforeEach(() => setTestFlags({}))
   afterEach(() => {
@@ -114,6 +118,7 @@ describe("DesktopComputerPermissions", () => {
       permStatus({ accessibility: true, screenRecording: false })
     )
     mount({ onPermissionsChange })
+    openDetails()
 
     expect(
       await screen.findByTestId("desktop-computer-permissions")
@@ -191,6 +196,7 @@ describe("DesktopComputerPermissions", () => {
     setTestFlags({ local_computers: true })
     bridge(permStatus({ supported: false, platform: "win32" }))
     mount()
+    openDetails()
     expect(
       await screen.findByTestId("desktop-computer-permissions-unsupported")
     ).toBeTruthy()
@@ -211,6 +217,7 @@ describe("DesktopComputerPermissions", () => {
       }
     })
     const { unmount } = mount()
+    openDetails()
     expect(
       await screen.findByTestId("desktop-computer-permissions")
     ).toBeTruthy()
@@ -255,6 +262,7 @@ describe("DesktopComputerPermissions", () => {
       })
     })
     mount()
+    openDetails()
     expect(
       await screen.findByTestId("desktop-computer-permissions")
     ).toBeTruthy()
@@ -284,10 +292,25 @@ describe("DesktopComputerPermissions", () => {
     )
     raw.setAvailable = vi.fn(() => Promise.reject(new Error("no handler")))
     const { unmount } = mount()
+    openDetails()
     expect(
       (await screen.findByTestId("permission-state-accessibility")).textContent
     ).toBe("Allowed")
     expect(raw.check).toHaveBeenCalledTimes(1)
     unmount()
+  })
+
+  it.each([
+    [{}, "Accessibility and Screen Recording allowed"],
+    [{ screenRecording: false }, "Screen Recording is not allowed yet"],
+    [{ accessibility: false }, "Accessibility is not allowed yet"],
+  ])("sums up the grants on the row: %o", async (grants, summary) => {
+    setTestFlags({ local_computers: true })
+    bridge(
+      permStatus({ accessibility: true, screenRecording: true, ...grants })
+    )
+    mount()
+    expect(await screen.findByText(summary)).toBeInTheDocument()
+    expect(screen.queryByTestId("desktop-computer-permissions")).toBeNull()
   })
 })
