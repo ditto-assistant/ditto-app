@@ -87989,6 +87989,18 @@
     "You can now attach plain text files directly to your messages.": {
       "hash": "e0603ed19119872a",
       "source": "You can now attach plain text files directly to your messages."
+    },
+    "If your account has access to remote coding tasks and T3 Code is available on a connected computer, choose T3 Code as the coding tool when starting a task there.": {
+      "hash": "1f0fe020bd54df78",
+      "source": "If your account has access to remote coding tasks and T3 Code is available on a connected computer, choose T3 Code as the coding tool when starting a task there."
+    },
+    "More ways to code on your computers": {
+      "hash": "61ce5a6667ec3488",
+      "source": "More ways to code on your computers"
+    },
+    "Start tasks with T3 Code": {
+      "hash": "1b43f6384526d8fa",
+      "source": "Start tasks with T3 Code"
     }
   }
 }
