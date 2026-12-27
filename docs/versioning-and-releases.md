@@ -27,12 +27,12 @@ for planning, manual reruns and publication checks.
 - **Android versions are derived, never hand-edited.** `android/app/build.gradle`
   computes `versionName` (the semver string) and `versionCode`
   (`major×1000000 + minor×1000 + patch`) from `DITTO_APP_VERSION` when set (the
-  release workflow passes the release tag on the merge commit it ships),
+  release workflow passes the release tag it ships),
   otherwise from the higher of `package.json` and the newest `vX.Y.Z` tag
   reachable from `HEAD`. Do not reintroduce literal `versionCode` / `versionName` values.
   Read the resolved values with `cd android && ./gradlew -q :app:printVersion`.
-  `.github/workflows/android-release.yml` ships each new release to the Play
-  internal track; see `docs/android-release.md`.
+  `.github/workflows/android-release.yml` ships the newest release to the Play
+  internal track every 6 hours; see `docs/android-release.md`.
 - **iOS versions are derived the same way.** `ios/App/scripts/app-version.sh`
   ports the Gradle logic (same inputs, formula and bounds; overrides
   `DITTO_IOS_VERSION_NAME` / `DITTO_IOS_BUILD_NUMBER`) and a "Stamp app

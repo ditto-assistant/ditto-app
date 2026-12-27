@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.481.15",
+  "version": "3.482.2",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [
@@ -114,6 +114,7 @@
     "test:simulator-native-keyboard-opening": "node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/simulator-native-keyboard-opening.ts",
     "test:simulator-ios-keyboard:ci": "bash scripts/tests/run-simulator-ios-keyboard-ci.sh",
     "test:simulator-stability:ci": "bash scripts/tests/run-simulator-stability-ci.sh",
+    "test:simulator-link-requests": "node --experimental-strip-types scripts/tests/run-browser-test.ts scripts/tests/simulator-link-requests.ts",
     "test:simulator-tool-stream": "bun scripts/tests/simulator-tool-arg-streaming.ts",
     "firebase:auth-domains": "./scripts/sync-firebase-auth-domains.sh",
     "firebase:auth-domains:apply": "./scripts/sync-firebase-auth-domains.sh --apply",

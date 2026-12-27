@@ -101,14 +101,6 @@
   overflow: hidden;
 }
 
-.link-preview-favicon {
-  width: 18px;
-  height: 18px;
-  object-fit: contain;
-  border-radius: 3px;
-  display: block;
-}
-
 .link-preview-globe-icon {
   opacity: 0.75;
 }
@@ -165,14 +157,6 @@
   min-width: 0;
 }
 
-.link-preview-meta-favicon {
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-  object-fit: contain;
-  flex-shrink: 0;
-}
-
 .link-preview-domain-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -219,7 +203,7 @@
   opacity: 0.85;
 }
 
-/* Links in chat prose: the site's favicon before subtle underlined text.
+/* Links in chat prose: a globe before subtle underlined text.
    The full preview card opens on hover, focus or long press. */
 .markdown-content a.chat-inline-link[data-inline-link-url] {
   color: inherit;
@@ -259,18 +243,17 @@
   white-space: nowrap;
 }
 
-.chat-inline-link-favicon {
+.chat-inline-link-icon {
+  --chat-inline-link-globe: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E");
   display: inline-block;
-  width: 1em;
-  height: 1em;
+  width: 0.9em;
+  height: 0.9em;
   margin-right: 0.3em;
-  vertical-align: -0.14em;
-  border-radius: 3px;
-  object-fit: contain;
-}
-
-.chat-inline-link-favicon.is-broken {
-  display: none;
+  vertical-align: -0.1em;
+  background-color: currentColor;
+  opacity: 0.65;
+  -webkit-mask: var(--chat-inline-link-globe) center / contain no-repeat;
+  mask: var(--chat-inline-link-globe) center / contain no-repeat;
 }
 
 .inline-link-preview-popover {

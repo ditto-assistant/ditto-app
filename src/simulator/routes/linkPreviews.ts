@@ -2,7 +2,7 @@
  * Link preview metadata (`/api/v5/links/preview`) for the simulator, so chat
  * links show a real title and description in their preview card instead of
  * falling through to the network. Text only: no Open Graph image, so the card
- * shows the site's favicon.
+ * shows a globe.
  */
 import { isPreviewableLinkUrl } from "@/lib/linkPreview"
 import { failure, reply, route, type SimulatorRoute } from "./router"
@@ -35,7 +35,6 @@ export const linkPreviewRoutes: SimulatorRoute[] = [
       domain: parsed.hostname.replace(/^www\./, ""),
       title: known?.title ?? `${parsed.hostname}${parsed.pathname}`,
       description: known?.description,
-      favicon: `https://${parsed.hostname}/favicon.ico`,
       fetched: true,
     })
   }),

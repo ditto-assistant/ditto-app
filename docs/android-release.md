@@ -84,8 +84,8 @@ and must not be hand-edited, so the native app and the web app cannot drift
 apart. Releases are `v*` tags cut by semantic-release (see
 [`release.config.js`](../release.config.js)). Gradle takes the version from:
 
-1. `DITTO_APP_VERSION`, which the release workflow sets to the release tag on
-   the merge commit it is shipping;
+1. `DITTO_APP_VERSION`, which the release workflow sets to the release tag
+   it is shipping;
 2. otherwise the higher of `package.json` and the newest strict `vX.Y.Z` tag
    reachable from `HEAD`. `package.json` lags the tags until the automated
    release-notes PR merges, so the tag keeps a hand build from producing the
@@ -119,27 +119,27 @@ Override for a one-off build with `DITTO_ANDROID_VERSION_NAME` /
 ## CI
 
 [`.github/workflows/android-release.yml`](../.github/workflows/android-release.yml)
-runs after every "Deploy to Firebase Hosting on merge" run on `main`, whether
-or not the web deploy succeeded (the release job may already have tagged the
-release by the time a web build or Firebase deploy fails):
+runs every 6 hours, not for every release. Play limits how many uploads an app
+can save in a day ("Daily save quota exceeded"), and a release per merge goes
+far past it.
 
-- **merges that produced a new semantic-release version** → a signed AAB is
-  built from exactly the tag on that merge commit (even if later releases
-  already exist), uploaded as a workflow artifact (30-day
-  retention), and promoted to the Play **internal testing** track. Promotion
-  from internal to production stays a deliberate human action in the Play
-  Console.
-- **merges that cut no new tag** → the job exits after the gate step without
-  building (DITTO-843 CI cost pause).
-- **`workflow_dispatch`** → build any ref on demand, versioned as the newest
-  release tag reachable from it, with an opt-in `publish` checkbox. Publishing
-  only happens when the ref is exactly a release tag that has not shipped yet;
-  otherwise the run builds an artifact (named with the commit SHA) only.
+- **Every 6 hours**: if the newest release tag on `main` wasn't sent to Play
+  yet, a signed AAB is built from exactly that tag, uploaded as a workflow
+  artifact (30-day retention), and put on the Play **internal testing** track.
+  Releases in between are skipped. Promotion from internal to production stays
+  a deliberate human action in the Play Console.
+- **Urgent release**: Actions → Android Release → Run workflow, check
+  `publish`, leave the ref at `main`. It ships the newest release right away:
 
-It chains off the deploy workflow rather than triggering on the `v*` tag,
-because the release job pushes that tag with the default `GITHUB_TOKEN` and
-GitHub suppresses workflow triggers for `GITHUB_TOKEN`-created events — a tag
-trigger would never fire.
+  ```bash
+  gh workflow run android-release.yml -f publish=true
+  ```
+
+- **Any other ref**: `workflow_dispatch` with that ref builds it on demand,
+  versioned as the newest release tag reachable from it. With `publish`, it is
+  uploaded only when the ref is exactly a release tag that has not shipped yet
+  and is newer than every shipped one; otherwise the run builds an artifact
+  (named with the commit SHA) only.
 
 Publishing is gated on an `android/v<version>` marker tag. The job pushes it
 _before_ uploading (the push fails if another run claimed the version first),
@@ -151,8 +151,10 @@ The claim is kept even if the upload step fails, because Play may have
 accepted the bundle before the action reported an error, and a retry would
 then be rejected as a duplicate. When an upload fails, the run says so: check
 the internal track, and if the version is missing, delete the tag
-(`git push origin --delete refs/tags/android/v<version>`) and re-run the
-workflow.
+(`git push origin --delete refs/tags/android/v<version>`). The next 6-hour run
+then uploads the newest release, or start one with `-f publish=true`. Until
+the tag is gone or a newer release is cut, scheduled runs upload nothing.
+After "Daily save quota exceeded", wait until the limit resets first.
 
 ### Required secrets
 

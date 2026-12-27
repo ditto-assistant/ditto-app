@@ -31,7 +31,6 @@ describe("fetchLinkPreview", () => {
         title: "Example Post",
         description: "Summary text",
         image: "https://cdn.example.com/og.png",
-        favicon: "https://example.com/favicon.ico",
         siteName: "Example",
         fetched: true,
       },
@@ -113,14 +112,13 @@ describe("fetchLinkPreview", () => {
     expect(res).toBeNull()
   })
 
-  it("drops unsafe non-HTTPS image and favicon URLs from responses", async () => {
+  it("drops unsafe non-HTTPS image URLs from responses", async () => {
     fetchDittoAPIMock.mockResolvedValueOnce({
       ok: {
         url: "https://example.com/unsafe-media",
         domain: "example.com",
         title: "Safe Title",
         image: "http://insecure.example.com/img.png",
-        favicon: "javascript:alert(1)",
         fetched: true,
       },
     })
@@ -128,7 +126,6 @@ describe("fetchLinkPreview", () => {
     const res = await fetchLinkPreview("https://example.com/unsafe-media")
     expect(res?.title).toBe("Safe Title")
     expect(res?.image).toBeUndefined()
-    expect(res?.favicon).toBeUndefined()
   })
 
   it("skips non-HTTP and local URLs without calling the API", async () => {
