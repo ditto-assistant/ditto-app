@@ -97,6 +97,8 @@ export interface DesktopLocalEngine {
   id: string
   kind: "cli" | "env-key" | "ollama" | "free-trial" | "gamma"
   provider: string
+  /** Answers on this computer, so nothing it is sent leaves it. */
+  onDevice?: boolean
   envVar?: string
   model?: string
   label: string
@@ -394,6 +396,8 @@ export interface DesktopCapabilitiesBridge {
       prompt: string
       engineId: string
       trialSession?: { baseUrl: string; apiKey: string; model: string }
+      /** Lets a cloud engine receive excerpts of local files and past chats. */
+      shareLocalExcerpts?: boolean
     }
   ): Call<{
     runId: string

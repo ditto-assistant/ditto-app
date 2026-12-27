@@ -165,6 +165,19 @@ function detectEnvApiKeys(env = process.env) {
   return found
 }
 
+/**
+ * Whether an engine answers on this computer, so nothing it is sent leaves it.
+ * Only Ollama does, and not its cloud models ("gpt-oss:120b-cloud"), which the
+ * local server passes on to ollama.com. Anything unknown counts as remote.
+ */
+function isOnDeviceEngine(engineId) {
+  return (
+    typeof engineId === "string" &&
+    engineId.startsWith("ollama:") &&
+    !/[:-]cloud$/i.test(engineId.trim())
+  )
+}
+
 async function detectOllamaModels(fetchImpl = fetch) {
   try {
     const response = await fetchImpl("http://127.0.0.1:11434/api/tags", {
@@ -209,7 +222,7 @@ async function detectLocalEnvironment({
       provider: "claude",
       label: "Claude Code",
       badge: "Claude Code",
-      detail: "Local Claude Code CLI + local Turso memories",
+      detail: "Uses the Claude Code CLI on this computer",
     })
   }
   if (clis.codex) {
@@ -219,7 +232,7 @@ async function detectLocalEnvironment({
       provider: "codex",
       label: "Codex",
       badge: "Codex",
-      detail: "Local Codex CLI + local Turso memories",
+      detail: "Uses the Codex CLI on this computer",
     })
   }
   for (const key of envKeys) {
@@ -237,6 +250,7 @@ async function detectLocalEnvironment({
   for (const model of ollamaModels.slice(0, 4)) {
     engines.push({
       id: `ollama:${model}`,
+      onDevice: isOnDeviceEngine(`ollama:${model}`),
       kind: "ollama",
       provider: "ollama",
       model,
@@ -270,6 +284,7 @@ module.exports = {
   ENV_KEY_SPECS,
   ENV_KEY_MAP,
   findExecutable,
+  isOnDeviceEngine,
   detectLocalCLIs,
   detectEnvApiKeys,
   detectOllamaModels,

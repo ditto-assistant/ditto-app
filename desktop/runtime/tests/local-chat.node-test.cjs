@@ -110,6 +110,7 @@ test("LocalChatController streams env key reply, recalls and persists local Turs
       stateDir: dir,
       prompt: "What do you remember about my editor?",
       engineId: "env:OPENAI_API_KEY",
+      shareLocalExcerpts: true,
     })
     assert.equal(result.assistantMessage.content, "Hello from local Ditto!")
     assert.equal(result.recalledCount, 1)
@@ -133,6 +134,91 @@ test("LocalChatController streams env key reply, recalls and persists local Turs
       true
     )
     assert.ok(events.some((e) => e.scope === "local-chat" && e.type === "done"))
+  } finally {
+    store.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test("LocalChatController keeps local excerpts from cloud engines unless the person shares them", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-chat-share-"))
+  const store = new MemoryStore(dir)
+  const searched = []
+  const sent = []
+  store.search = (query) => {
+    searched.push(query)
+    return [{ title: "notes.md", source: "file", body: "PRIVATE-EXCERPT" }]
+  }
+  const harness = {
+    async searchMemories(_uid, query) {
+      searched.push(query)
+      return [{ summary: "PRIVATE-MEMORY" }]
+    },
+    async saveMemory() {},
+  }
+  const controller = new LocalChatController({
+    env: { OPENAI_API_KEY: "sk-test", ANTHROPIC_API_KEY: "sk-test" },
+    detectProxy: async () => null,
+    startCliProvider: (_provider, prompt) => {
+      sent.push(prompt)
+      return { child: null, result: Promise.resolve({ text: "ok" }) }
+    },
+    fetchImpl: async (_url, init) => {
+      sent.push(init.body)
+      return { ok: true, status: 200, body: null, json: async () => ({
+        choices: [{ message: { content: "ok" } }],
+        content: [{ text: "ok" }],
+      }) }
+    },
+  })
+  const trialSession = {
+    baseUrl: "https://api.heyditto.ai/v1",
+    apiKey: "ditto_inf_test",
+    model: "auto",
+  }
+  const send = (engineId, extra = {}) =>
+    controller.send({
+      store,
+      harness,
+      workspace: dir,
+      stateDir: dir,
+      prompt: "What did I write?",
+      engineId,
+      trialSession,
+      ...extra,
+    })
+
+  try {
+    for (const engineId of [
+      "cli:claude",
+      "cli:codex",
+      "env:OPENAI_API_KEY",
+      "env:ANTHROPIC_API_KEY",
+      "free-trial",
+      "ollama:gpt-oss:120b-cloud",
+      "ollama:kimi-k2:cloud",
+    ]) {
+      // Only an explicit true shares; a truthy value does not.
+      for (const extra of [{}, { shareLocalExcerpts: "yes" }]) {
+        const result = await send(engineId, extra)
+        assert.equal(result.recalledCount, 0, engineId)
+      }
+    }
+    assert.deepEqual(searched, [])
+    assert.equal(sent.length, 14)
+    assert.doesNotMatch(sent.join("\n"), /PRIVATE/)
+
+    sent.length = 0
+    assert.equal(
+      (await send("cli:claude", { shareLocalExcerpts: true })).recalledCount,
+      1
+    )
+    assert.match(sent[0], /PRIVATE-MEMORY/)
+
+    // An engine on this computer needs no permission: nothing leaves it.
+    sent.length = 0
+    assert.equal((await send("ollama:llama3.3:70b")).recalledCount, 1)
+    assert.match(sent[0], /PRIVATE-MEMORY/)
   } finally {
     store.close()
     fs.rmSync(dir, { recursive: true, force: true })

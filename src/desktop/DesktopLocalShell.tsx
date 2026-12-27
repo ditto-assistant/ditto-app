@@ -36,6 +36,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/toast"
@@ -102,6 +103,33 @@ function persistSidebarCollapsed(collapsed: boolean): void {
   }
 }
 
+/** Cloud engines the person lets receive excerpts of local files and chats. */
+const EXCERPT_ENGINES_STORAGE_KEY = "ditto.desktop.localExcerptEngines"
+
+function loadExcerptEngines(): string[] {
+  try {
+    const saved: unknown = JSON.parse(
+      window.localStorage.getItem(EXCERPT_ENGINES_STORAGE_KEY) ?? "[]"
+    )
+    return Array.isArray(saved)
+      ? saved.filter((id): id is string => typeof id === "string")
+      : []
+  } catch {
+    return []
+  }
+}
+
+function persistExcerptEngines(engineIds: string[]): void {
+  try {
+    window.localStorage.setItem(
+      EXCERPT_ENGINES_STORAGE_KEY,
+      JSON.stringify(engineIds)
+    )
+  } catch {
+    // Ignore storage failures in restricted contexts.
+  }
+}
+
 type CloudFeatureKey = "connectors" | "workflows" | "computers" | "sync"
 
 const CLOUD_FEATURES: {
@@ -162,6 +190,9 @@ function CloudFeatureGlyph(props: { icon: IconName | "cloud"; size?: number }) {
 export default function DesktopLocalShell() {
   onCleanup(markStudioShell())
   const t = useT()
+  const { requestConfirmation } = useConfirmationDialog()
+  const [excerptEngines, setExcerptEngines] =
+    createSignal<string[]>(loadExcerptEngines())
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
     loadSidebarCollapsed()
   )
@@ -283,6 +314,39 @@ export default function DesktopLocalShell() {
     (gammaActive() ||
       isGammaFunded(gammaBalance()) ||
       gammaStatus()?.hasKey === true)
+
+  // Ditto Router (gamma) never receives local excerpts, and an engine on this
+  // computer sends them nowhere, so neither has anything to ask.
+  const excerptChoiceEngine = () => {
+    const engine = activeEngine()
+    return engine && !engine.onDevice && engine.id !== GAMMA_ENGINE_ID
+      ? engine
+      : null
+  }
+  const sharesExcerpts = (engineId: string) =>
+    excerptEngines().includes(engineId)
+
+  const toggleExcerpts = async (engine: DesktopLocalEngine) => {
+    const others = excerptEngines().filter((id) => id !== engine.id)
+    let next = others
+    if (!sharesExcerpts(engine.id)) {
+      const confirmed = await requestConfirmation({
+        title: t(msg("Send local excerpts to {{engine}}?"), {
+          engine: engine.label,
+        }),
+        content: t(
+          msg(
+            "Ditto will look for passages related to your message in your local memories, indexed folders, and past Codex and Cursor chats, and send a few of them with it. They leave this computer. You can turn this off at any time."
+          )
+        ),
+        confirmLabel: t(msg("Send excerpts")),
+      })
+      if (!confirmed) return
+      next = [...others, engine.id]
+    }
+    setExcerptEngines(next)
+    persistExcerptEngines(next)
+  }
 
   let gammaReqSeq = 0
   /** Reads the key status, the service and the public balance. No key is made here. */
@@ -890,6 +954,7 @@ export default function DesktopLocalShell() {
         prompt: text,
         engineId: engine.id,
         ...(trialSession ? { trialSession } : {}),
+        ...(sharesExcerpts(engine.id) ? { shareLocalExcerpts: true } : {}),
       })
       if (!result.ok) {
         if (sendSeq === activeSendSeq) {
@@ -1008,6 +1073,13 @@ export default function DesktopLocalShell() {
     const result = await bridge.memoryChooseRoot(LOCAL_UID)
     if (result.ok && result.value) {
       void bridge.memoryScan?.(LOCAL_UID)
+      toast.info(
+        t(
+          msg(
+            "Indexing this folder and your Codex and Cursor chats. The index stays on this computer."
+          )
+        )
+      )
       void refreshMemories()
     }
   }
@@ -1247,6 +1319,12 @@ export default function DesktopLocalShell() {
                       : t(msg("folders indexed"))}
                   </p>
                 </Show>
+                <p class="desktop-local-meta-note">
+                  <T>
+                    Indexing a folder also indexes the Codex and Cursor chats on
+                    this computer.
+                  </T>
+                </p>
                 <Show when={memoryResults().length > 0}>
                   <div class="desktop-local-memory-results">
                     <For each={memoryResults()}>
@@ -1930,10 +2008,11 @@ export default function DesktopLocalShell() {
                                 </h2>
                                 <p>
                                   <T>
-                                    Chat immediately with your local CLIs,
-                                    environment API keys, or $1 free Bittensor
-                                    inference. Memories stay privately on your
-                                    computer in Turso.
+                                    Chat right away with your local CLIs,
+                                    environment API keys, or $1 of free
+                                    Bittensor inference. Chats are saved on this
+                                    computer, and a cloud engine receives the
+                                    messages you send it.
                                   </T>
                                 </p>
                                 <Show when={env()?.btcliDetected}>
@@ -2263,6 +2342,38 @@ export default function DesktopLocalShell() {
                                       </DropdownMenuGroup>
                                     </DropdownMenuContent>
                                   </DropdownMenu>
+                                )}
+                              </Show>
+
+                              <Show when={excerptChoiceEngine()}>
+                                {(engine) => (
+                                  <button
+                                    type="button"
+                                    data-testid="local-excerpts-toggle"
+                                    class="composer-context-chip"
+                                    role="switch"
+                                    aria-label={t(msg("Local excerpts"))}
+                                    aria-checked={
+                                      sharesExcerpts(engine().id)
+                                        ? "true"
+                                        : "false"
+                                    }
+                                    title={t(
+                                      msg(
+                                        "Whether this engine receives excerpts from your indexed folders and past Codex and Cursor chats"
+                                      )
+                                    )}
+                                    onClick={() =>
+                                      void toggleExcerpts(engine())
+                                    }
+                                  >
+                                    <BrandIcon name="folder" size={16} />
+                                    <span>
+                                      {sharesExcerpts(engine().id)
+                                        ? t(msg("Local excerpts: on"))
+                                        : t(msg("Local excerpts: off"))}
+                                    </span>
+                                  </button>
                                 )}
                               </Show>
 

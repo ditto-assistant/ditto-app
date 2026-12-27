@@ -122,6 +122,8 @@ export const capabilitiesBridge = {
       prompt: string
       engineId: string
       trialSession?: { baseUrl: string; apiKey: string; model: string }
+      /** Lets a cloud engine receive excerpts of local files and past chats. */
+      shareLocalExcerpts?: boolean
     }
   ) => call("localChat.send", uid, request),
   localChatCancel: (uid: string, sessionId?: string) =>
