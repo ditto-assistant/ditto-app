@@ -1,3 +1,5 @@
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { downloadSkill, guideSkill } from "@/lib/skillMarkdown"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
@@ -10,6 +12,7 @@ import { ChevronRight } from "lucide-solid"
 import type { Automation } from "@/api/automations"
 import {
   Component,
+  createEffect,
   createMemo,
   createSignal,
   For,
@@ -319,6 +322,12 @@ export const RecipeDetail: Component<{
       .catch(() => undefined)
     setShowInputs(false)
   }
+
+  // Escape closes the editor as Cancel does, back to this page (DITTO-4480).
+  createEffect(editing, (open) => {
+    if (!open) return
+    return registerSettingsEscapeStep(() => runAfterSurfaceLeave(stopEdit))
+  })
 
   return (
     <Show

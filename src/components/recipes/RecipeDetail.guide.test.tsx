@@ -1,4 +1,5 @@
 /// <reference lib="dom" />
+import { runSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import {
   fireEvent,
   render,
@@ -174,6 +175,23 @@ it("puts focus back on Edit when the editor closes", async () => {
       screen.getByRole("button", { name: "Edit" })
     )
   )
+})
+
+it("closes the editor on Escape, back to the workflow's page (DITTO-4480)", async () => {
+  mocks.detail = loaded("Ask where they want to go.")
+  show()
+  expect(runSettingsEscapeStep()).toBe(false)
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }))
+  await screen.findByTestId("workflow-editor")
+
+  expect(runSettingsEscapeStep()).toBe(true)
+  await waitFor(() =>
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Edit" })
+    )
+  )
+  expect(screen.queryByTestId("workflow-editor")).toBeNull()
+  expect(runSettingsEscapeStep()).toBe(false)
 })
 
 describe("a guide's page", () => {
