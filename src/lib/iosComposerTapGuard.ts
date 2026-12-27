@@ -9,7 +9,9 @@
 // The guard swallows only that one stale pair: the first `mousedown` and
 // `click` after the focusing pointerdown, only while the composer still has
 // focus, and only when they land outside the composer. Any later pointerdown
-// (a real second tap) or the timeout disarms it.
+// (a real second tap) or the timeout disarms it. The timeout runs from the
+// finger lifting, not from the press: WebKit sends the stale pair after
+// `touchend`, however long the finger rested on the composer.
 
 const DEFAULT_TIMEOUT_MS = 800
 
@@ -53,7 +55,11 @@ export function armComposerTapGuard(
 
   const onPointerDown = () => disarm()
 
-  const timer = view.setTimeout(() => disarm(), timeoutMs)
+  let timer: number | undefined
+  const onRelease = () => {
+    view.clearTimeout(timer)
+    timer = view.setTimeout(() => disarm(), timeoutMs)
+  }
 
   function disarm() {
     if (disarmed) return
@@ -62,6 +68,8 @@ export function armComposerTapGuard(
     doc.removeEventListener("mousedown", onMouseDown, true)
     doc.removeEventListener("click", onClick, true)
     doc.removeEventListener("pointerdown", onPointerDown, true)
+    doc.removeEventListener("pointerup", onRelease, true)
+    doc.removeEventListener("pointercancel", onRelease, true)
   }
 
   doc.addEventListener("mousedown", onMouseDown, true)
@@ -69,5 +77,7 @@ export function armComposerTapGuard(
   // The arming pointerdown is already past the document capture phase, so
   // this only sees the next tap.
   doc.addEventListener("pointerdown", onPointerDown, true)
+  doc.addEventListener("pointerup", onRelease, true)
+  doc.addEventListener("pointercancel", onRelease, true)
   return disarm
 }
