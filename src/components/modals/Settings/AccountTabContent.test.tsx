@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
 import { DittoBackendError } from "@/types/errors"
 import AccountTabContent, { AccountProfileEditor } from "./AccountTabContent"
+import { readProfileDraft } from "./profileDraft"
 
 const mocks = vi.hoisted(() => ({
   authUser: {
@@ -215,6 +216,7 @@ describe("AccountTabContent", () => {
   afterEach(() => {
     cleanup()
     queryClient.clear()
+    sessionStorage.clear()
   })
 
   function renderAccount() {
@@ -1024,6 +1026,58 @@ describe("AccountTabContent", () => {
       expect(screen.getByLabelText("First name")).toHaveFocus()
     )
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
+  })
+
+  it("keeps unsaved edits while the person is elsewhere, until they save or reset (DITTO-3383)", async () => {
+    const open = () =>
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AccountProfileEditor embedded />
+        </QueryClientProvider>
+      ))
+    const field = (name: string) => screen.getByRole("textbox", { name })
+    const type = (name: string, value: string) =>
+      fireEvent.input(field(name), { target: { value } })
+
+    let page = open()
+    const lastName = (field("Last name") as HTMLInputElement).value
+    await type("First name", "Renamed")
+    await type("Description", "Half written")
+    await fireEvent.click(screen.getByRole("button", { name: /^Add/ }))
+    await waitFor(() => expect(field("First name")).toHaveValue("Renamed"))
+    page.unmount()
+
+    page = open()
+    expect(field("First name")).toHaveValue("Renamed")
+    expect(field("Last name")).toHaveValue(lastName)
+    expect(field("Description")).toHaveValue("Half written")
+    expect(screen.getByRole("button", { name: "Save Profile" })).toBeEnabled()
+
+    // Another account in this tab never sees them.
+    expect(readProfileDraft("someone-else")).toEqual({})
+
+    await fireEvent.click(screen.getByRole("button", { name: "Reset changes" }))
+    await waitFor(() =>
+      expect(field("Description")).toHaveValue("Building useful tools.")
+    )
+    page.unmount()
+    page = open()
+    expect(field("Description")).toHaveValue("Building useful tools.")
+
+    await type("Description", "Saved text")
+    await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
+    await waitFor(() => expect(mocks.updateProfileDetails).toHaveBeenCalled())
+    await waitFor(() => expect(sessionStorage).toHaveLength(0))
+  })
+
+  it("ignores a stored draft it cannot read", () => {
+    sessionStorage.setItem("ditto.profileDraft:broken", "{not json")
+    sessionStorage.setItem(
+      "ditto.profileDraft:wrong",
+      JSON.stringify({ firstName: 7 })
+    )
+    expect(readProfileDraft("broken")).toEqual({})
+    expect(readProfileDraft("wrong")).toEqual({})
   })
 
   it("keeps Cancel available in the standalone editor while Save waits for an edit", async () => {
