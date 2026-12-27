@@ -690,11 +690,15 @@ export function useSidebarContextMenus() {
 
     const canMoveSpace =
       canCustomize && canMoveChatAgent(agent) && canWriteAgentSpace()
+    // Write access can be revoked while the menu is open, so Move, Merge and
+    // Transfer check it again on click.
+    const confirmStillWritable = () => {
+      if (canWriteAgentSpace()) return true
+      toast.error(t(msg("You no longer have permission to move this agent.")))
+      return false
+    }
     const openMoveSpace = () => {
-      if (!canWriteAgentSpace()) {
-        toast.error(t(msg("You no longer have permission to move this agent.")))
-        return
-      }
+      if (!confirmStillWritable()) return
       openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
         onMoved: options?.onMoved ?? options?.onNavigate,
       })
@@ -715,10 +719,12 @@ export function useSidebarContextMenus() {
                   id: "merge-agent",
                   label: t(msg("Merge into another agent…")),
                   icon: () => <GitMerge class="h-4 w-4" />,
-                  onSelect: () =>
+                  onSelect: () => {
+                    if (!confirmStillWritable()) return
                     openMergeAgentModal(agent, agentKgID, {
                       onMerged: options?.onMoved ?? options?.onNavigate,
-                    }),
+                    })
+                  },
                 },
               ]
             : []),
@@ -727,7 +733,10 @@ export function useSidebarContextMenus() {
             id: "transfer-agent",
             label: t(msg("Transfer to another account…")),
             icon: () => <Send class="h-4 w-4" />,
-            onSelect: () => openTransferAgentModal(agent, agentKgID),
+            onSelect: () => {
+              if (!confirmStillWritable()) return
+              openTransferAgentModal(agent, agentKgID)
+            },
           },
         ]
       : []

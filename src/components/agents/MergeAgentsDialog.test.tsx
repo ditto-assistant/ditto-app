@@ -250,4 +250,22 @@ describe("MergeAgentsDialog", () => {
     expect(mocks.merge).toHaveBeenCalledTimes(2)
     expect(order).toEqual([])
   })
+
+  it("ignores a merge that finishes after the dialog was dismissed", async () => {
+    let finish!: () => void
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve
+    })
+    mocks.merge.mockReturnValueOnce(pending)
+    const { unmount } = renderDialog("")
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge).toHaveBeenCalledTimes(1)
+    unmount()
+
+    finish()
+    // The dialog's handler was attached first, so it has run by now.
+    await pending
+    expect(mocks.onMerged).not.toHaveBeenCalled()
+    expect(mocks.onOpenChange).not.toHaveBeenCalled()
+  })
 })
