@@ -534,6 +534,34 @@ describe("ChatAppsSection", () => {
     ])
   })
 
+  it.each([
+    { key: "ArrowRight", ctrlKey: true },
+    { key: "ArrowLeft", metaKey: true },
+    { key: "ArrowUp", altKey: true },
+    { key: "ArrowDown", shiftKey: true },
+    { key: "ArrowRight", isComposing: true },
+    { key: "ArrowLeft", keyCode: 229 },
+  ])("leaves shortcuts and composition alone in edit mode (%o)", (init) => {
+    render(() => (
+      <ContextMenuProvider>
+        <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
+      </ContextMenuProvider>
+    ))
+    fireEvent.click(screen.getByTestId("apps-edit-toggle"))
+    flush()
+    const list = screen.getByRole("list", { name: "Apps" })
+    const tiles = () =>
+      [...list.querySelectorAll(".bot-app-tile")].map((el) =>
+        el.getAttribute("data-app-key")
+      )
+    const before = tiles()
+    const discord = screen.getByRole("button", { name: "Reorder Discord" })
+    const allowed = fireEvent.keyDown(discord, init)
+    flush()
+    expect(tiles()).toEqual(before)
+    expect(allowed).toBe(true)
+  })
+
   it("supports keyboard reordering in edit mode and cancels in-flight drags on Escape", () => {
     render(() => (
       <ContextMenuProvider>

@@ -871,6 +871,15 @@ export default function ChatAppsSection(props: {
                           }}
                           onKeyDown={(event: KeyboardEvent) => {
                             if (editing()) {
+                              if (event.isComposing || event.keyCode === 229)
+                                return
+                              if (
+                                event.altKey ||
+                                event.ctrlKey ||
+                                event.metaKey ||
+                                event.shiftKey
+                              )
+                                return
                               if (
                                 event.key === "ArrowLeft" ||
                                 event.key === "ArrowUp"
