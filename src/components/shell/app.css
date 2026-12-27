@@ -11692,6 +11692,16 @@ html.dark .mobile-sidebar-wave {
   pointer-events: none;
 }
 
+.settings-row-chevron {
+  width: 8px;
+  height: 8px;
+  margin-inline: 4px;
+  border-top: 1.5px solid currentColor;
+  border-right: 1.5px solid currentColor;
+  color: var(--app-muted);
+  transform: rotate(45deg);
+}
+
 .settings-disclosure-content {
   border-top: 1px solid var(--app-line);
 }
