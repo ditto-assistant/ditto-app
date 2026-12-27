@@ -309,6 +309,23 @@ test("LocalBrowserDriver retries a failed dialog answer, never leaves a page fro
   assert.equal(driver.sessions.has("tab-1"), false);
 });
 
+test("LocalBrowserDriver clicks only once the page has been drawn", async () => {
+  const runtime = createStubBrowserRuntime();
+  const steps = [];
+  const sendCdp = runtime.sendCdp;
+  runtime.sendCdp = async (method, params, options) => {
+    if (String(params?.expression).includes('getEntriesByType("paint")')) {
+      await new Promise((resolve) => setImmediate(resolve));
+      steps.push("drawn");
+    }
+    if (method === "Input.dispatchMouseEvent") steps.push(params.type);
+    return sendCdp(method, params, options);
+  };
+  const driver = new LocalBrowserDriver({ runtime });
+  await driver.call("computer_browser", { action: "click", target: "Continue" });
+  assert.deepEqual(steps, ["drawn", "mouseMoved", "mousePressed", "mouseReleased"]);
+});
+
 test("ComputerRelay routes browser_target + computer_browser and does not suppress physical local input during browser calls (DITTO-3577)", async (t) => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lbd-relay-"));
   t.after(() => fs.rmSync(tmpDir, { recursive: true, force: true }));
