@@ -16,7 +16,6 @@ export const LinkPreviewResponseSchema = z.object({
   title: z.string().optional(),
   description: z.string().optional(),
   image: z.string().optional(),
-  favicon: z.string().optional(),
   siteName: z.string().optional(),
   author: z.string().optional(),
   provider: z.string().optional(),
@@ -42,7 +41,6 @@ function sanitizePreview(data: LinkPreviewData): LinkPreviewData {
   return {
     ...data,
     image: isSafePreviewMediaUrl(data.image) ? data.image : undefined,
-    favicon: isSafePreviewMediaUrl(data.favicon) ? data.favicon : undefined,
   }
 }
 

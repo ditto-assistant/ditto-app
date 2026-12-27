@@ -304,7 +304,7 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
     return aboutMe.text
   }
 
-  // "show me link previews": favicon links inside prose, and a link alone in
+  // "show me link previews": links inside prose, and a link alone in
   // its paragraph as a full preview card.
   if (inputText.trim().toLowerCase() === "show me link previews") {
     const text = [

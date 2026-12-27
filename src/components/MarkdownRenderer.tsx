@@ -55,8 +55,6 @@ import {
   buildCompactLinkFallback,
   isCustomLinkLabel,
   isPreviewableLinkUrl,
-  isSafePreviewMediaUrl,
-  parentDomainFaviconUrl,
 } from "@/lib/linkPreview"
 import "./MarkdownRenderer.css"
 
@@ -674,7 +672,7 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
 }
 
 // Scoped toggle mirroring `withDittoLinksDisabled` so chat messages render
-// public HTTP(S) links as favicon links inline in prose (with a preview on
+// public HTTP(S) links with an icon inline in prose (with a preview on
 // hover or long press) and a link alone in its paragraph as a full preview
 // card, while non-chat surfaces render the exact plain anchor HTML as before.
 let linkPreviewsEnabled = false
@@ -854,29 +852,27 @@ marked.use({
           const placeholderText = escapeHtml(fallback.title || fallback.domain)
           return `<span class="chat-link-preview-slot" data-link-preview-url="${escapedHref}"${labelAttr}><a class="chat-link-preview-placeholder" href="${escapedHref}" target="_blank" rel="noopener noreferrer">${placeholderText}</a></span>`
         }
-        // In prose: the site's favicon and the link text, underlined. The
-        // preview (with Copy) opens on hover, focus or long press. A bare URL
-        // reads as its domain; the full URL is in the preview.
-        const parentFavicon = parentDomainFaviconUrl(href)
-        const favicon = isSafePreviewMediaUrl(fallback.faviconUrl)
-          ? `<img class="chat-inline-link-favicon" src="${escapeHtmlAttribute(fallback.faviconUrl!)}"${parentFavicon ? ` data-fallback-src="${escapeHtmlAttribute(parentFavicon)}"` : ""} alt="" aria-hidden="true" loading="lazy" referrerpolicy="no-referrer" />`
-          : ""
+        // In prose: a globe and the link text, underlined. The preview (with
+        // Copy) opens on hover, focus or long press. A bare URL reads as its
+        // domain; the full URL is in the preview. The globe is drawn by our
+        // own CSS, so showing a reply loads nothing.
+        const icon = `<span class="chat-inline-link-icon" aria-hidden="true"></span>`
         const label = customLabel
           ? renderLinkText(text)
           : escapeHtml(fallback.domain || href)
         const ariaLabel = customLabel
           ? ""
           : ` aria-label="${escapeHtmlAttribute(href)}"`
-        // The favicon stays on the line of the label's first word.
+        // The icon stays on the line of the label's first word.
         const firstSpace = label.indexOf(" ")
         // A label with inline markup is left whole so it can still wrap.
         const plainLabel = !label.includes("<")
         const glued =
-          favicon && plainLabel && firstSpace > 0
-            ? `<span class="chat-inline-link-lead">${favicon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
-            : favicon && plainLabel
-              ? `<span class="chat-inline-link-lead">${favicon}${label}</span>`
-              : `${favicon}${label}`
+          plainLabel && firstSpace > 0
+            ? `<span class="chat-inline-link-lead">${icon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
+            : plainLabel
+              ? `<span class="chat-inline-link-lead">${icon}${label}</span>`
+              : `${icon}${label}`
         return `<a class="chat-inline-link" href="${escapedHref}" target="_blank" rel="noopener noreferrer" data-inline-link-url="${escapedHref}"${labelAttr}${ariaLabel}><span class="chat-inline-link-label">${glued}</span></a>`
       }
       // Regular links - open in new tab
@@ -1180,7 +1176,7 @@ interface MarkdownRendererProps {
    */
   disableDittoLinks?: boolean
   /**
-   * Chat links: public HTTP(S) links render as favicon links in prose, with a
+   * Chat links: public HTTP(S) links render with an icon in prose, with a
    * preview card (and Copy) on hover, focus or long press, and a link alone in
    * its paragraph renders as the full preview card.
    */

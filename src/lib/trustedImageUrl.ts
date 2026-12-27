@@ -1,5 +1,10 @@
-const TRUSTED_IMAGE_HOST_SUFFIXES = [".heyditto.ai", ".omniaura.ai"]
-const TRUSTED_IMAGE_EXACT_HOSTS = new Set(["heyditto.ai", "omniaura.ai"])
+// Hosts that serve only our own static files. List each one exactly.
+const TRUSTED_IMAGE_HOSTS = new Set([
+  "heyditto.ai",
+  "assets.heyditto.ai",
+  "cdn.heyditto.ai",
+])
+const TRUSTED_FIREBASE_PATH = "/v0/b/ditto-app-dev.appspot.com/"
 
 /**
  * Returns true if an image URL may auto-load in model-generated chat/A2UI
@@ -53,13 +58,11 @@ export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
     return false
   }
 
-  if (TRUSTED_IMAGE_EXACT_HOSTS.has(host)) return true
-  if (TRUSTED_IMAGE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
-    return true
-  }
+  if (parsed.port || parsed.username || parsed.password) return false
+  if (TRUSTED_IMAGE_HOSTS.has(host)) return true
   if (
     host === "firebasestorage.googleapis.com" &&
-    parsed.pathname.startsWith("/v0/b/ditto-app-")
+    parsed.pathname.startsWith(TRUSTED_FIREBASE_PATH)
   ) {
     return true
   }
