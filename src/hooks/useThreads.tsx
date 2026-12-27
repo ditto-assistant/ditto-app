@@ -787,13 +787,14 @@ export function ThreadProvider(props: {
       return SessionSchema.parse(await res.json())
     }
     const session = await request().catch((error: unknown) => {
-      if (!signal?.aborted) throw error
-      // The answer never came, but the chat may exist: show it if it does.
+      // A lost or broken answer doesn't mean the chat wasn't made: show it if
+      // it was.
       queryClient.invalidateQueries({
         queryKey: recentSessionsKey(kgID, uid),
         exact: true,
       })
       void refreshAgentDirectoryHeads(queryClient)
+      if (!signal?.aborted) throw error
       // Some browsers reject with a plain AbortError instead of the reason.
       throw signal.reason
     })

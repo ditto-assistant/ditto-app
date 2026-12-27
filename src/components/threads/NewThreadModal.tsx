@@ -758,6 +758,7 @@ export function NewThreadModal() {
             : user()?.uid === uid &&
               activeKgID() === kgID &&
               (auth.accountScopedStateVersion?.() ?? 0) === accountVersion
+        const previousActiveThreadId = activeThreadId()
         const agentCopy = isAgentEditor()
         const trimmedTitle = title().trim()
         const trimmedDetails = details()
@@ -790,149 +791,36 @@ export function NewThreadModal() {
             : msg("Failed to create Ditto")
         )
 
-        // Runs again from the failure notice, with what the person entered.
-        const startCreation = () => {
-          const previousActiveThreadId = activeThreadId()
-          const optimisticId = createOptimisticAgentId()
-          const optimisticName =
-            trimmedTitle || t(agentCopy ? msg("New agent") : msg("New Ditto"))
-          const optimisticAgent = buildOptimisticChatAgent({
-            optimisticId,
-            name: optimisticName,
-            kgId: kgID,
-            metadata: optimisticMetadata,
-          })
-          const optimisticSession = buildOptimisticSession(
-            optimisticAgent,
-            optimisticMetadata
-          )
+        const optimisticId = createOptimisticAgentId()
+        const optimisticName =
+          trimmedTitle || t(agentCopy ? msg("New agent") : msg("New Ditto"))
+        const optimisticAgent = buildOptimisticChatAgent({
+          optimisticId,
+          name: optimisticName,
+          kgId: kgID,
+          metadata: optimisticMetadata,
+        })
+        const optimisticSession = buildOptimisticSession(
+          optimisticAgent,
+          optimisticMetadata
+        )
 
-          // Kick off the server request before mutating local caches so the
-          // HTTP POST leaves immediately while the optimistic UI paints.
-          const creationPromise = createThread(createPayload)
-          registerOptimisticAgentCreation(optimisticId, creationPromise)
+        // Kick off the server request before mutating local caches so the
+        // HTTP POST leaves immediately while the optimistic UI paints.
+        const creationPromise = createThread(createPayload)
+        registerOptimisticAgentCreation(optimisticId, creationPromise)
 
-          // Optimistically insert the new agent into the sidebar/directory cache,
-          // open its chat + composer immediately, and close the dialog without
-          // blocking on the network round trip.
-          insertOptimisticAgentInCache(
-            queryClient,
-            { kgID, uid },
-            optimisticAgent
-          )
-          registerThreadMetadata?.(optimisticSession, [optimisticAgent])
-          setActiveThreadId(optimisticId)
-          if (agentCopy) requestMainAgent()
-
-          void creationPromise.then(
-            (newSession) => {
-              const wasOptimisticActive = activeThreadId() === optimisticId
-              const realAgent = chatAgentFromCreatedSession(
-                newSession,
-                kgID,
-                optimisticMetadata
-              )
-              replaceOptimisticAgentInCache(
-                queryClient,
-                { kgID, uid },
-                optimisticId,
-                realAgent
-              )
-              if (!stillInScope()) {
-                unregisterThreadMetadata?.(optimisticId, optimisticId)
-                discardOptimisticComposerDraft(
-                  accountVersion,
-                  uid,
-                  kgID,
-                  optimisticId
-                )
-                return
-              }
-              registerThreadMetadata?.(newSession, [realAgent])
-              migrateOptimisticComposerDraft(
-                accountVersion,
-                uid,
-                kgID,
-                optimisticId,
-                newSession.id
-              )
-              if (wasOptimisticActive) {
-                const activeEl =
-                  typeof document !== "undefined"
-                    ? document.activeElement
-                    : null
-                const activeTextarea =
-                  activeEl instanceof HTMLTextAreaElement ? activeEl : null
-                const selectionStart = activeTextarea?.selectionStart ?? null
-                const selectionEnd = activeTextarea?.selectionEnd ?? null
-                setActiveThreadId(newSession.id)
-                if (activeTextarea) {
-                  queueMicrotask(() => {
-                    if (!activeTextarea.isConnected) return
-                    if (document.activeElement !== activeTextarea) {
-                      activeTextarea.focus({ preventScroll: true })
-                    }
-                    if (selectionStart !== null && selectionEnd !== null) {
-                      const maxPos = activeTextarea.value.length
-                      activeTextarea.setSelectionRange(
-                        Math.min(selectionStart, maxPos),
-                        Math.min(selectionEnd, maxPos)
-                      )
-                    }
-                  })
-                }
-              }
-              unregisterThreadMetadata?.(optimisticId, optimisticId)
-              track("threads", {
-                action: "create",
-                context: creationContext,
-              })
-              toast.success(successMessage)
-            },
-            (error: unknown) => {
-              const wasOptimisticActive = activeThreadId() === optimisticId
-              removeOptimisticAgentFromCache(
-                queryClient,
-                { kgID, uid },
-                optimisticId
-              )
-              discardOptimisticComposerDraft(
-                accountVersion,
-                uid,
-                kgID,
-                optimisticId
-              )
-              if (stillInScope() && wasOptimisticActive) {
-                setActiveThreadId(previousActiveThreadId)
-              }
-              unregisterThreadMetadata?.(optimisticId, optimisticId)
-              if (isRequestTimeout(error)) {
-                // It may exist already; creating it again could make two.
-                toast.error(
-                  t(
-                    msg(
-                      "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
-                    ),
-                    { name: optimisticName }
-                  ),
-                  { duration: 12_000 }
-                )
-                return
-              }
-              toast.error(errorMessage, {
-                action: {
-                  label: t(msg("Try again")),
-                  onClick: () => {
-                    if (!stillInScope()) return
-                    startCreation()
-                    queueMicrotask(() => focusMainInput())
-                  },
-                },
-              })
-            }
-          )
-        }
-        startCreation()
+        // Optimistically insert the new agent into the sidebar/directory cache,
+        // open its chat + composer immediately, and close the dialog without
+        // blocking on the network round trip.
+        insertOptimisticAgentInCache(
+          queryClient,
+          { kgID, uid },
+          optimisticAgent
+        )
+        registerThreadMetadata?.(optimisticSession, [optimisticAgent])
+        setActiveThreadId(optimisticId)
+        if (agentCopy) requestMainAgent()
 
         handleClose()
         setTitle("")
@@ -949,6 +837,103 @@ export function NewThreadModal() {
         // the composer, without forcing a second synchronous flush inside the
         // click handler.
         queueMicrotask(() => focusMainInput())
+
+        void creationPromise.then(
+          (newSession) => {
+            const wasOptimisticActive = activeThreadId() === optimisticId
+            const realAgent = chatAgentFromCreatedSession(
+              newSession,
+              kgID,
+              optimisticMetadata
+            )
+            replaceOptimisticAgentInCache(
+              queryClient,
+              { kgID, uid },
+              optimisticId,
+              realAgent
+            )
+            if (!stillInScope()) {
+              unregisterThreadMetadata?.(optimisticId, optimisticId)
+              discardOptimisticComposerDraft(
+                accountVersion,
+                uid,
+                kgID,
+                optimisticId
+              )
+              return
+            }
+            registerThreadMetadata?.(newSession, [realAgent])
+            migrateOptimisticComposerDraft(
+              accountVersion,
+              uid,
+              kgID,
+              optimisticId,
+              newSession.id
+            )
+            if (wasOptimisticActive) {
+              const activeEl =
+                typeof document !== "undefined" ? document.activeElement : null
+              const activeTextarea =
+                activeEl instanceof HTMLTextAreaElement ? activeEl : null
+              const selectionStart = activeTextarea?.selectionStart ?? null
+              const selectionEnd = activeTextarea?.selectionEnd ?? null
+              setActiveThreadId(newSession.id)
+              if (activeTextarea) {
+                queueMicrotask(() => {
+                  if (!activeTextarea.isConnected) return
+                  if (document.activeElement !== activeTextarea) {
+                    activeTextarea.focus({ preventScroll: true })
+                  }
+                  if (selectionStart !== null && selectionEnd !== null) {
+                    const maxPos = activeTextarea.value.length
+                    activeTextarea.setSelectionRange(
+                      Math.min(selectionStart, maxPos),
+                      Math.min(selectionEnd, maxPos)
+                    )
+                  }
+                })
+              }
+            }
+            unregisterThreadMetadata?.(optimisticId, optimisticId)
+            track("threads", {
+              action: "create",
+              context: creationContext,
+            })
+            toast.success(successMessage)
+          },
+          (error: unknown) => {
+            const wasOptimisticActive = activeThreadId() === optimisticId
+            removeOptimisticAgentFromCache(
+              queryClient,
+              { kgID, uid },
+              optimisticId
+            )
+            discardOptimisticComposerDraft(
+              accountVersion,
+              uid,
+              kgID,
+              optimisticId
+            )
+            if (stillInScope() && wasOptimisticActive) {
+              setActiveThreadId(previousActiveThreadId)
+            }
+            unregisterThreadMetadata?.(optimisticId, optimisticId)
+            if (isRequestTimeout(error)) {
+              // It may exist already; creating it again could make two.
+              toast.error(
+                t(
+                  msg(
+                    "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
+                  ),
+                  { name: optimisticName }
+                ),
+                { duration: 12_000 }
+              )
+              return
+            }
+            toast.error(errorMessage)
+          }
+        )
         return
       }
       handleClose()

@@ -1903,46 +1903,11 @@ describe("NewThreadModal", () => {
     await Promise.resolve()
 
     expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
-    expect(toast.error).toHaveBeenCalledWith(
-      "Failed to create agent",
-      expect.anything()
-    )
+    expect(toast.error).toHaveBeenCalledWith("Failed to create agent")
     expect(toast.success).not.toHaveBeenCalled()
   })
 
-  it("creates the same agent again from the failure notice", async () => {
-    mockOpeningContext = "agent"
-    mockCreateThread
-      .mockRejectedValueOnce(new Error("boom"))
-      .mockResolvedValueOnce({ id: "server-agent-1", title: "Doomed" })
-
-    render(() => <NewThreadModal />)
-    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
-      target: { value: "Doomed" },
-    })
-    flush()
-    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
-    flush()
-    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
-
-    const options = vi.mocked(toast.error).mock.calls[0]![1] as {
-      action: { label: string; onClick: () => void }
-    }
-    expect(options.action.label).toBe("Try again")
-    options.action.onClick()
-    flush()
-
-    await vi.waitFor(() =>
-      expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("server-agent-1")
-    )
-    expect(mockCreateThread).toHaveBeenCalledTimes(2)
-    expect(mockCreateThread.mock.calls[1]![0]).toEqual(
-      mockCreateThread.mock.calls[0]![0]
-    )
-  })
-
-  // The server doesn't recognise a repeat, so a second try could make two.
-  it("sends a timed-out creation to the agent list without offering a retry (DITTO-4373)", async () => {
+  it("sends a timed-out creation to the agent list (DITTO-4373)", async () => {
     mockOpeningContext = "agent"
     mockActiveThreadId = "existing-thread"
     mockCreateThread.mockRejectedValue(
@@ -1958,9 +1923,9 @@ describe("NewThreadModal", () => {
     flush()
 
     await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
-    const [message, options] = vi.mocked(toast.error).mock.calls[0]!
-    expect(message).toContain("Creating Slowpoke is taking too long")
-    expect(options).not.toHaveProperty("action")
+    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
+      "Creating Slowpoke is taking too long"
+    )
     expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
   })
 
