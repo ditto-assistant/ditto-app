@@ -54,6 +54,13 @@ function ensureLocalChatTable(db) {
     CREATE INDEX IF NOT EXISTS idx_local_chat_session
       ON local_chat_messages (session_id, created_at);
   `)
+  // 1: the reply may quote content from this computer. 0: it cannot. NULL: it
+  // was saved before this was recorded, so it is treated as 1.
+  const columns = db.prepare("PRAGMA table_info(local_chat_messages)").all()
+  if (!columns.some((column) => column.name === "used_local_content"))
+    db.exec(
+      "ALTER TABLE local_chat_messages ADD COLUMN used_local_content INTEGER"
+    )
 }
 
 function listLocalChatHistory(store, sessionId) {
@@ -88,15 +95,26 @@ function listLocalChatHistory(store, sessionId) {
   return { sessions, activeSession, messages }
 }
 
-function insertLocalChatMessage(store, { id, sessionId, role, content, engineId }) {
+function insertLocalChatMessage(
+  store,
+  { id, sessionId, role, content, engineId, usedLocalContent = false }
+) {
   ensureLocalChatTable(store.db)
   const createdAt = new Date().toISOString()
   store.db
     .prepare(
-      `INSERT INTO local_chat_messages (id, session_id, role, content, engine_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      `INSERT INTO local_chat_messages (id, session_id, role, content, engine_id, created_at, used_local_content)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(id, sessionId, role, content, engineId || "", createdAt)
+    .run(
+      id,
+      sessionId,
+      role,
+      content,
+      engineId || "",
+      createdAt,
+      usedLocalContent ? 1 : 0
+    )
   return { id, session_id: sessionId, role, content, engine_id: engineId || "", created_at: createdAt }
 }
 
@@ -508,23 +526,34 @@ class LocalChatController {
         engineId,
       })
 
-      const prior = store.db
+      const onDevice = await engineRunsOnDevice(engineId, this.fetchImpl)
+      const localContentAllowed =
+        onDevice || (engineId !== "gamma" && includeExcerpts === true)
+      const history = store.db
         .prepare(
-          `SELECT role, content FROM local_chat_messages
+          `SELECT role, content, used_local_content FROM local_chat_messages
            WHERE session_id = ?
            ORDER BY created_at DESC, rowid DESC
            LIMIT ?`
         )
         .all(sid, MAX_HISTORY_TURNS * 2)
         .reverse()
+      // Without permission, an earlier reply that may quote a file stays here.
+      const quotesLocalContent = (m) =>
+        m.role === "assistant" && m.used_local_content !== 0
+      const prior = localContentAllowed
+        ? history
+        : history.filter((m) => !quotesLocalContent(m))
 
-      if (engineId !== "gamma") {
-        const onDevice = await engineRunsOnDevice(engineId, this.fetchImpl)
-        if (onDevice || includeExcerpts === true) {
-          const lines = await recallLocalMemories(store, harness, prompt)
-          memoryLines = onDevice ? lines : lines.slice(0, MAX_REMOTE_EXCERPTS)
-        }
+      if (localContentAllowed) {
+        const lines = await recallLocalMemories(store, harness, prompt)
+        memoryLines = onDevice ? lines : lines.slice(0, MAX_REMOTE_EXCERPTS)
       }
+      // A coding CLI can open files itself, so its replies always count.
+      const usedLocalContent =
+        engineId.startsWith("cli:") ||
+        memoryLines.length > 0 ||
+        prior.some(quotesLocalContent)
       if (record.cancelled) {
         this.emit({
           scope: "local-chat",
@@ -562,7 +591,18 @@ class LocalChatController {
         const promptWithMemories = memoryLines.length
           ? `Relevant local memories:\n${memoryLines.join("\n")}\n\nUser: ${prompt.trim()}`
           : prompt.trim()
-        const resumeKey = `local-chat-resume:${sid}:${provider}`
+        // A resumed session still holds every excerpt it was given. One that
+        // may have had any (all of those from before this was tracked) is
+        // resumed only with permission; without it, a separate one is used.
+        const excerptKey = `local-chat-resume:${sid}:${provider}`
+        const cleanKey = `${excerptKey}:no-excerpts`
+        const resumeKey = localContentAllowed ? excerptKey : cleanKey
+        let resumeCursor = store.getSetting(resumeKey, null)
+        if (localContentAllowed && !resumeCursor) {
+          // This turn may add excerpts to it, so it stops being the clean one.
+          resumeCursor = store.getSetting(cleanKey, null)
+          if (resumeCursor) store.setSetting(cleanKey, null)
+        }
         const cliProxy = await this.detectProxy({
           timeoutMs: LAUNCH_TIMEOUT_MS,
         }).catch(() => null)
@@ -591,7 +631,7 @@ class LocalChatController {
           {
             stateDir,
             sessionId: sid,
-            resumeCursor: store.getSetting(resumeKey, null),
+            resumeCursor,
             onResumeCursor: (cursor) => store.setSetting(resumeKey, cursor),
             ...(cliProxy?.state === "ready" ? { cliProxy } : {}),
           }
@@ -727,6 +767,7 @@ class LocalChatController {
         role: "assistant",
         content: assistantContent,
         engineId,
+        usedLocalContent,
       })
       const memorySaved =
         engineId === "gamma"

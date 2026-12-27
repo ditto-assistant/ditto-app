@@ -21996,11 +21996,17 @@
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
   "Zoom Out": "축소",
-  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "메시지, 최근 채팅, 이 컴퓨터의 파일과 코딩 채팅에서 가져온 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다.",
-  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송됩니다. 이 컴퓨터의 파일과 코딩 채팅은 포함되지 않습니다.",
   "Include excerpts": "발췌문 포함",
   "This chat was saved, but not added to memory.": "이 채팅은 저장되었지만 기억에 추가되지 않았습니다.",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "로컬 CLI, 환경의 API 키 또는 1달러 무료 Bittensor 추론으로 바로 채팅하세요. 채팅은 이 컴퓨터에 저장됩니다.",
   "This version doesn't turn them into memories yet.": "이 버전에서는 아직 채팅이 기억으로 전환되지 않습니다.",
-  "Index Codex and Cursor chats": "Codex 및 Cursor 채팅 색인 생성"
+  "Index Codex and Cursor chats": "Codex 및 Cursor 채팅 색인 생성",
+  "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송됩니다. 이 컴퓨터의 파일과 해당 파일을 사용한 이전 답변은 포함되지 않습니다.",
+  "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.": "메시지, 최근 채팅, 이 컴퓨터의 파일과 채팅에서 가져온 이름이 표시된 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다.",
+  "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.": "메시지, 최근 채팅, 이 컴퓨터의 파일과 채팅에서 가져온 이름이 표시된 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다. 이 컴퓨터의 파일을 스스로 열 수도 있습니다.",
+  "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.": "메시지와 최근 채팅이 {{engine}}(으)로 전송됩니다. 발췌문은 추가되지 않지만 이 컴퓨터의 파일을 스스로 열 수 있습니다.",
+  "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송되며, 그곳에서도 이 채팅을 자체적으로 기억합니다. 이 컴퓨터의 파일과 해당 파일을 사용한 이전 답변은 포함되지 않습니다.",
+  "Remove Codex and Cursor chats": "Codex 및 Cursor 채팅 제거",
+  "Removed Codex and Cursor chats.": "Codex 및 Cursor 채팅을 제거했습니다.",
+  "Couldn't remove those chats. Wait for scanning to finish.": "해당 채팅을 제거할 수 없습니다. 스캔이 끝날 때까지 기다려 주세요."
 }

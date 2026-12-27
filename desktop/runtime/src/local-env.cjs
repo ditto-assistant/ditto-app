@@ -167,11 +167,11 @@ function detectEnvApiKeys(env = process.env) {
 
 /**
  * Ollama lists models that run on its own servers beside local ones: their
- * names end in "cloud", and a renamed copy still carries a remote host.
+ * names carry a "cloud" tag, and a renamed copy still carries a remote host.
  */
 function isRemoteOllamaModel(item) {
   return (
-    /(?:^|[:-])cloud$/i.test(String(item?.name || "").trim()) ||
+    /(?:^|[:-])cloud(?=$|[:-])/i.test(String(item?.name || "").trim()) ||
     Boolean(item?.remote_host || item?.remote_model)
   )
 }

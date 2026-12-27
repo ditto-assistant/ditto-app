@@ -1037,6 +1037,19 @@ export default function DesktopLocalShell() {
     void refreshMemories()
   }
 
+  const handleRemoveCodingChats = async () => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.memoryRemoveCodingChats?.(LOCAL_UID)
+      .catch(() => null)
+    if (result?.ok) toast.success(t(msg("Removed Codex and Cursor chats.")))
+    else
+      toast.error(
+        t(msg("Couldn't remove those chats. Wait for scanning to finish."))
+      )
+    void refreshMemories()
+    void handleSearchMemories(memoryQuery())
+  }
+
   const startNewChat = () => {
     setActiveSessionId(null)
     setMessages([])
@@ -1955,7 +1968,9 @@ export default function DesktopLocalShell() {
                                     environment API keys, or $1 free Bittensor
                                     inference. Chats are saved on this computer.
                                   </T>{" "}
-                                  <Show when={!env()?.harnessAvailable}>
+                                  <Show
+                                    when={env()?.harnessAvailable === false}
+                                  >
                                     <T>
                                       This version doesn't turn them into
                                       memories yet.
@@ -2348,6 +2363,21 @@ export default function DesktopLocalShell() {
                                     <BrandIcon name="search" size={16} />
                                     <span>
                                       <T>Index Codex and Cursor chats</T>
+                                    </span>
+                                  </DropdownMenuItem>
+                                </Show>
+                                <Show
+                                  when={memoryStatus()?.codingChats === true}
+                                >
+                                  <DropdownMenuItem
+                                    class="composer-context-menu-item"
+                                    onSelect={() =>
+                                      void handleRemoveCodingChats()
+                                    }
+                                  >
+                                    <BrandIcon name="reset" size={16} />
+                                    <span>
+                                      <T>Remove Codex and Cursor chats</T>
                                     </span>
                                   </DropdownMenuItem>
                                 </Show>

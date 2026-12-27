@@ -382,6 +382,7 @@ type Bounds = { x: number; y: number; width: number; height: number }
 export interface DesktopCapabilitiesBridge {
   memoryStatus(uid: string): Call<DesktopMemoryStatus>
   memoryScan(uid: string, request?: { codingChats?: boolean }): Call<unknown>
+  memoryRemoveCodingChats?(uid: string): Call<boolean>
   memorySearch(
     uid: string,
     query: string

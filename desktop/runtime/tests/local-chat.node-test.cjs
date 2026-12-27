@@ -312,6 +312,8 @@ test("only an Ollama model proven to run here gets excerpts without asking", asy
     ["ollama:llama3:8b", [local], true],
     ["ollama:gpt-oss:120b-cloud", [{ name: "gpt-oss:120b-cloud" }], false],
     ["ollama:glm-5:cloud", [{ name: "glm-5:cloud" }], false],
+    ["ollama:big:120b-cloud-q4", [{ name: "big:120b-cloud-q4" }], false],
+    ["ollama:cloudy:7b", [{ name: "cloudy:7b" }], true],
     ["ollama:renamed", [{ name: "renamed", remote_host: "https://ollama.com:443" }], false],
     ["ollama:missing", [local], false],
   ]
@@ -335,5 +337,112 @@ test("engines say whether they run on this computer", async () => {
       ["ollama:gpt-oss:120b-cloud", false],
       ["free-trial", false],
     ]
+  )
+})
+
+// One chat across engines, with what each was sent. Synthetic content only.
+function chatAcrossEngines(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-history-"))
+  const store = new MemoryStore(dir)
+  t.after(() => {
+    store.close()
+    fs.rmSync(dir, { recursive: true, force: true })
+  })
+  store.addDoc("code", "/synthetic/a.ts", 0, "", "notes", "synthetic lighthouse secret", "2026-01-01T00:00:00Z")
+  const cliRuns = []
+  let body = ""
+  let reply = ""
+  const controller = new LocalChatController({
+    env: { OPENAI_API_KEY: "sk-synthetic" },
+    detectProxy: async () => null,
+    fetchImpl: async (url, init) => {
+      if (String(url).endsWith("/api/tags")) return Response.json({ models: [{ name: "llama3" }] })
+      body = init.body
+      return new Response(`data: ${JSON.stringify({ choices: [{ delta: { content: reply } }] })}\n\n`, {
+        headers: { "Content-Type": "text/event-stream" },
+      })
+    },
+    startCliProvider: (_provider, prompt, _workspace, _onDelta, options) => {
+      cliRuns.push({ prompt, resumed: options.resumeCursor })
+      return {
+        child: null,
+        result: Promise.resolve({
+          text: "cli reply quoting a file",
+          resumeCursor: options.resumeCursor || `cursor-${cliRuns.length}`,
+        }),
+      }
+    },
+  })
+  const send = async (engineId, options = {}) => {
+    reply = options.reply || "plain reply"
+    await controller.send({
+      store,
+      harness: null,
+      workspace: dir,
+      stateDir: dir,
+      sessionId: "synthetic-session",
+      prompt: options.prompt || "What does the lighthouse note say?",
+      engineId,
+      includeExcerpts: options.includeExcerpts,
+    })
+    return body
+  }
+  return { send, store, cliRuns }
+}
+
+test("a reply that used local content stays out of an engine without permission", async (t) => {
+  const { send } = chatAcrossEngines(t)
+  await send("ollama:llama3", { reply: "it says QUOTED-LOCAL" })
+  const refused = await send("env:OPENAI_API_KEY", { reply: "clean reply", prompt: "unrelated question" })
+  assert.doesNotMatch(refused, /QUOTED-LOCAL/)
+  assert.match(refused, /unrelated question/)
+  // A clean reply is ordinary recent chat.
+  const next = await send("env:OPENAI_API_KEY", { prompt: "another question" })
+  assert.match(next, /clean reply/)
+  assert.doesNotMatch(next, /QUOTED-LOCAL/)
+  // With permission the quoted reply goes, and the answer to it counts too.
+  const allowed = await send("env:OPENAI_API_KEY", {
+    includeExcerpts: true,
+    prompt: "zzz",
+    reply: "RESTATED-LOCAL",
+  })
+  assert.match(allowed, /QUOTED-LOCAL/)
+  assert.doesNotMatch(await send("env:OPENAI_API_KEY", { prompt: "last" }), /QUOTED-LOCAL|RESTATED-LOCAL/)
+})
+
+test("replies saved before this was tracked, and CLI replies, count as using local content", async (t) => {
+  const { send, store } = chatAcrossEngines(t)
+  await send("env:OPENAI_API_KEY", { prompt: "first", reply: "OLD-REPLY" })
+  store.db.exec("UPDATE local_chat_messages SET used_local_content = NULL")
+  await send("cli:claude", { prompt: "second" })
+  assert.doesNotMatch(await send("env:OPENAI_API_KEY", { prompt: "third" }), /OLD-REPLY|quoting a file/)
+})
+
+test("turning excerpts off does not resume a CLI session that was given some", async (t) => {
+  const { send, store, cliRuns } = chatAcrossEngines(t)
+  // A session from before this was tracked may hold excerpts.
+  store.setSetting("local-chat-resume:synthetic-session:codex", "cursor-old")
+  await send("cli:codex")
+  await send("cli:codex")
+  await send("cli:codex", { includeExcerpts: true })
+  await send("cli:codex")
+  assert.deepEqual(
+    cliRuns.map(({ resumed }) => resumed),
+    [null, "cursor-1", "cursor-old", "cursor-1"]
+  )
+  assert.deepEqual(
+    cliRuns.map(({ prompt }) => /lighthouse secret/.test(prompt)),
+    [false, false, true, false]
+  )
+})
+
+test("a clean CLI session stops being clean once it is given excerpts", async (t) => {
+  const { send, cliRuns } = chatAcrossEngines(t)
+  await send("cli:codex")
+  await send("cli:codex", { includeExcerpts: true })
+  await send("cli:codex")
+  assert.deepEqual(
+    cliRuns.map(({ resumed }) => resumed),
+    [null, "cursor-1", null]
   )
 })

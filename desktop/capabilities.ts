@@ -15,6 +15,7 @@ const nativeRequire = createRequire(import.meta.url)
 const RENDERER_METHODS = new Set([
   "memory.status",
   "memory.scan",
+  "memory.remove-coding-chats",
   "memory.search",
   "memory.remove-root",
   "pi.status",

@@ -1,0 +1,7 @@
+/* The engine picker is raised over the 61px above the composer
+   (.composer-context-deck in DesktopLocalShell.css). Sit on the same rail and
+   stay clear of it, so neither covers the other. */
+.local-chat-data-notice {
+  width: min(100%, var(--app-message-rail-max, 740px));
+  margin: 0 auto 63px;
+}

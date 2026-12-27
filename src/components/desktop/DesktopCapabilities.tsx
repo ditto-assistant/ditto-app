@@ -178,27 +178,35 @@ export function DesktopLocalMemoryPanel() {
             >
               <T>Scan now</T>
             </Button>
-            <Show when={memory()?.codingChats === false}>
+            <Show when={memory()?.codingChats !== undefined}>
               <Button
                 variant="outline"
                 disabled={memory()?.scanning}
                 onClick={async () => {
-                  setMemory(
-                    (current) =>
-                      current && {
-                        ...current,
-                        codingChats: true,
-                        scanning: true,
-                      }
-                  )
-                  await run(
-                    (id) => api?.memoryScan(id, { codingChats: true }),
-                    t(msg("The scan stopped. Try again."))
-                  )
+                  if (memory()?.codingChats) {
+                    await run(
+                      (id) => api?.memoryRemoveCodingChats?.(id),
+                      t(
+                        msg(
+                          "Couldn't remove those chats. Wait for scanning to finish."
+                        )
+                      )
+                    )
+                  } else {
+                    setMemory(
+                      (current) => current && { ...current, scanning: true }
+                    )
+                    await run(
+                      (id) => api?.memoryScan(id, { codingChats: true }),
+                      t(msg("The scan stopped. Try again."))
+                    )
+                  }
                   void refreshMemory()
                 }}
               >
-                <T>Index Codex and Cursor chats</T>
+                {memory()?.codingChats
+                  ? t(msg("Remove Codex and Cursor chats"))
+                  : t(msg("Index Codex and Cursor chats"))}
               </Button>
             </Show>
             <Button

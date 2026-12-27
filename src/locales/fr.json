@@ -21996,11 +21996,17 @@
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
   "Zoom Out": "Zoom arrière",
-  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "Votre message, la conversation récente et jusqu’à 4 extraits de fichiers et de conversations de code de cet ordinateur sont envoyés à {{engine}}.",
-  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "Votre message et la conversation récente sont envoyés à {{engine}}. Les fichiers et les conversations de code de cet ordinateur ne sont pas inclus.",
   "Include excerpts": "Inclure des extraits",
   "This chat was saved, but not added to memory.": "Cette conversation a été enregistrée, mais n’a pas été ajoutée aux souvenirs.",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "Discutez immédiatement avec vos CLI locales, les clés API de votre environnement ou 1 $ d’inférence Bittensor gratuite. Les conversations sont enregistrées sur cet ordinateur.",
   "This version doesn't turn them into memories yet.": "Cette version ne les transforme pas encore en souvenirs.",
-  "Index Codex and Cursor chats": "Indexer les conversations Codex et Cursor"
+  "Index Codex and Cursor chats": "Indexer les conversations Codex et Cursor",
+  "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "Votre message et la conversation récente sont envoyés à {{engine}}. Les fichiers de cet ordinateur et les réponses précédentes qui les ont utilisés ne sont pas inclus.",
+  "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.": "Votre message, la conversation récente et jusqu’à 4 extraits nommés de fichiers et de conversations de cet ordinateur sont envoyés à {{engine}}.",
+  "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.": "Votre message, la conversation récente et jusqu’à 4 extraits nommés de fichiers et de conversations de cet ordinateur sont envoyés à {{engine}}. Il peut aussi ouvrir lui-même des fichiers sur cet ordinateur.",
+  "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.": "Votre message et la conversation récente sont envoyés à {{engine}}. Aucun extrait n’est ajouté, mais il peut ouvrir lui-même des fichiers sur cet ordinateur.",
+  "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "Votre message et la conversation récente sont envoyés à {{engine}}, qui conserve sa propre mémoire de cette conversation. Les fichiers de cet ordinateur et les réponses précédentes qui les ont utilisés ne sont pas inclus.",
+  "Remove Codex and Cursor chats": "Retirer les conversations Codex et Cursor",
+  "Removed Codex and Cursor chats.": "Conversations Codex et Cursor retirées.",
+  "Couldn't remove those chats. Wait for scanning to finish.": "Impossible de retirer ces conversations. Attendez la fin de l’analyse."
 }

@@ -8,6 +8,7 @@ describe("DesktopLocalShell", () => {
   afterEach(() => {
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
     window.localStorage.removeItem("ditto.desktop.localSidebarCollapsed")
+    window.localStorage.removeItem("ditto:local-chat-excerpt-engines")
     document.getElementById("toast-root")?.remove()
     vi.restoreAllMocks()
   })
@@ -226,6 +227,7 @@ describe("DesktopLocalShell", () => {
       expect(getByRole("button", { name: "Session B" })).toBeTruthy()
     })
 
+    await fireEvent.click(getByRole("switch", { name: "Include excerpts" }))
     const textarea = getByPlaceholderText("Ask Ditto anything locally…")
     await fireEvent.input(textarea, { target: { value: "Hello" } })
     await fireEvent.click(getByLabelText("Send message"))
@@ -234,10 +236,10 @@ describe("DesktopLocalShell", () => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
 
-    // Excerpts from this computer stay out unless this engine was allowed them.
+    // What the switch showed when Send was pressed reaches the main process.
     expect(localChatSend.mock.calls[0]).toMatchObject([
       "local",
-      { engineId: "cli:claude", includeExcerpts: false },
+      { engineId: "cli:claude", includeExcerpts: true },
     ])
 
     // Thinking indicator shows for the sending session before the first delta.
@@ -592,7 +594,10 @@ describe("DesktopLocalShell", () => {
     await waitFor(() => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
-    expect(localChatSend.mock.calls[0][1]).toMatchObject({ engineId: "gamma" })
+    expect(localChatSend.mock.calls[0][1]).toMatchObject({
+      engineId: "gamma",
+      includeExcerpts: false,
+    })
     expect("trialSession" in localChatSend.mock.calls[0][1]).toBe(false)
 
     await waitFor(() => {

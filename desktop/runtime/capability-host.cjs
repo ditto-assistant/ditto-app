@@ -467,8 +467,7 @@ class CapabilityRuntime {
         return {
           stats: context.exists ? store.get().stats() : {},
           roots: this.roots(context),
-          codingChats:
-            this.setting(context, "indexCodingChats", false) === true,
+          codingChats: this.codingChats(context),
           scanning: this.scans.has(context.key),
           memoryEngine: context.exists
             ? Boolean(await this.harness(context))
@@ -478,6 +477,12 @@ class CapabilityRuntime {
         }
       case "memory.scan":
         return this.scan(context, args[0]?.codingChats === true)
+      case "memory.remove-coding-chats":
+        if (this.scans.has(context.key))
+          throw new Error("Wait for the scan to finish first.")
+        store.get().setSetting("indexCodingChats", false)
+        store.get().removeCodingChats()
+        return true
       case "memory.search": {
         const query = args[0]
         if (typeof query !== "string" || query.length > 500)
@@ -1022,16 +1027,27 @@ class CapabilityRuntime {
       throw new Error("Invalid terminal conversation.")
     return `${context.key.slice(0, 12)}:${key}`
   }
-  // Codex and Cursor chats are read only after the person adds them.
+  // Codex and Cursor chats are read only after the person adds them. An index
+  // that already holds some counts as added, so they can see and remove it.
+  codingChats(context) {
+    if (!context.exists) return false
+    return (
+      this.setting(context, "indexCodingChats", null) ??
+      context.store.hasCodingChats()
+    )
+  }
   scan(context, addCodingChats = false) {
-    const running = this.scans.get(context.key)
-    const added = this.setting(context, "indexCodingChats", false) === true
-    if (running) {
-      if (!addCodingChats || added) return running
-      return running.catch(() => {}).then(() => this.scan(context, true))
-    }
+    const added = this.codingChats(context)
     if (addCodingChats && !added)
       context.store.setSetting("indexCodingChats", true)
+    const running = this.scans.get(context.key)
+    if (running) {
+      if (!addCodingChats || added) return running
+      // The running scan started without them.
+      return running
+        .catch(() => {})
+        .then((result) => (this.closing ? result : this.scan(context)))
+    }
     const codingChats = addCodingChats || added
     const scan = (async () => {
       // A scan can outlive an account switch; only the active account hears it.

@@ -87990,14 +87990,6 @@
       "hash": "e0603ed19119872a",
       "source": "You can now attach plain text files directly to your messages."
     },
-    "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": {
-      "source": "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.",
-      "hash": "c98320045af9a866"
-    },
-    "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": {
-      "source": "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.",
-      "hash": "02a91f6689a0f616"
-    },
     "Include excerpts": {
       "source": "Include excerpts",
       "hash": "f883ba409cb93fbe"
@@ -88017,6 +88009,38 @@
     "Index Codex and Cursor chats": {
       "source": "Index Codex and Cursor chats",
       "hash": "896222b4986b478c"
+    },
+    "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": {
+      "source": "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.",
+      "hash": "334779ed98d27369"
+    },
+    "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.": {
+      "source": "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.",
+      "hash": "57335889e2c2f642"
+    },
+    "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.": {
+      "source": "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.",
+      "hash": "57703d7cd666ad00"
+    },
+    "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.": {
+      "source": "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.",
+      "hash": "5598fd764aaab780"
+    },
+    "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": {
+      "source": "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.",
+      "hash": "16f9cb870ea961c4"
+    },
+    "Remove Codex and Cursor chats": {
+      "source": "Remove Codex and Cursor chats",
+      "hash": "c77fd1f0c7d9c4a6"
+    },
+    "Removed Codex and Cursor chats.": {
+      "source": "Removed Codex and Cursor chats.",
+      "hash": "c7877924aae23698"
+    },
+    "Couldn't remove those chats. Wait for scanning to finish.": {
+      "source": "Couldn't remove those chats. Wait for scanning to finish.",
+      "hash": "aeb8a545ec3271e3"
     }
   }
 }

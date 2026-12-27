@@ -10,6 +10,8 @@ export const capabilitiesBridge = {
   memoryStatus: (uid: string) => call("memory.status", uid),
   memoryScan: (uid: string, request?: { codingChats?: boolean }) =>
     call("memory.scan", uid, request),
+  memoryRemoveCodingChats: (uid: string) =>
+    call("memory.remove-coding-chats", uid),
   memorySearch: (uid: string, query: string) =>
     call("memory.search", uid, query),
   memoryChooseRoot: (uid: string) => call("memory.choose-root", uid),

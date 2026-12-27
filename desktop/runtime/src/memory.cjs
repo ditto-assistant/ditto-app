@@ -582,6 +582,30 @@ class MemoryStore {
     this.putScannedFile.run(source, file, Math.trunc(stat.mtimeMs), stat.size);
   }
 
+  hasCodingChats() {
+    return Boolean(
+      this.db.prepare("SELECT 1 FROM docs WHERE source IN ('codex','cursor') LIMIT 1").get(),
+    );
+  }
+
+  // Removes the index only. The Codex and Cursor files are not touched, and
+  // forgetting how far they were read lets them be added again from the start.
+  removeCodingChats() {
+    this.db.exec("BEGIN");
+    try {
+      this.db.exec(`
+        DELETE FROM harness_synced
+          WHERE doc_id IN (SELECT id FROM docs WHERE source IN ('codex','cursor'));
+        DELETE FROM docs WHERE source IN ('codex','cursor');
+        DELETE FROM scan_files WHERE source IN ('codex','cursor');
+      `);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
   stats() {
     const rows = this.db
       .prepare("SELECT source, COUNT(*) AS count FROM docs GROUP BY source")

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { beforeEach, describe, expect, it } from "vitest"
 import { AppTranslationProvider } from "@/i18n"
@@ -17,7 +17,16 @@ const engine = (over: Partial<DesktopLocalEngine>): DesktopLocalEngine => ({
   detail: "",
   ...over,
 })
-const codex = engine({ id: "cli:codex", label: "Codex" })
+const openai = engine({
+  id: "env:OPENAI_API_KEY",
+  kind: "env-key",
+  label: "OpenAI",
+})
+const anthropic = engine({
+  id: "env:ANTHROPIC_API_KEY",
+  kind: "env-key",
+  label: "Anthropic",
+})
 
 function mount(first: DesktopLocalEngine) {
   const [current, setCurrent] = createSignal(first)
@@ -36,37 +45,61 @@ function mount(first: DesktopLocalEngine) {
 describe("LocalChatDataNotice", () => {
   beforeEach(() => localStorage.clear())
 
-  it("starts with excerpts off and names the engine", async () => {
-    const { consent } = mount(engine({}))
-    const notice = await screen.findByTestId("local-chat-data-notice")
-    expect(notice.textContent).toContain(
-      "Your message and recent chat go to Claude Code. Files and coding chats on this computer are not included."
+  const notice = async () =>
+    (await screen.findByTestId("local-chat-data-notice")).textContent
+  const toggle = async () =>
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Include excerpts" })
     )
-    expect(consent.allowed("cli:claude")).toBe(false)
+
+  it("starts with excerpts off and names the engine", async () => {
+    const { consent } = mount(openai)
+    expect(await notice()).toContain(
+      "Your message and recent chat go to OpenAI. Files on this computer, and earlier replies that used them, are not included."
+    )
+    expect(consent.allowed(openai.id)).toBe(false)
   })
 
   it("says what is added when turned on, for that engine only", async () => {
-    const { consent, setCurrent } = mount(engine({}))
-    await fireEvent.click(
-      await screen.findByRole("switch", { name: "Include excerpts" })
-    )
-    expect(consent.allowed("cli:claude")).toBe(true)
-    expect(
-      (await screen.findByTestId("local-chat-data-notice")).textContent
-    ).toContain("up to 4 excerpts")
+    const { consent, setCurrent } = mount(openai)
+    await toggle()
+    expect(consent.allowed(openai.id)).toBe(true)
+    expect(await notice()).toContain("up to 4 named excerpts")
 
-    setCurrent(codex)
-    await screen.findByText(/go to Codex\. .* are not included\./)
-    expect(consent.allowed("cli:codex")).toBe(false)
-    // Kept for the next window, still for that engine alone.
-    const next = createExcerptConsent()
-    expect(next.allowed("cli:claude")).toBe(true)
-    expect(next.allowed("cli:codex")).toBe(false)
+    setCurrent(anthropic)
+    await screen.findByText(/go to Anthropic\. .* are not included\./)
+    expect(consent.allowed(anthropic.id)).toBe(false)
+  })
+
+  it("never says files stay out of a coding CLI, which can open them", async () => {
+    mount(engine({}))
+    expect(await notice()).toContain(
+      "open files on this computer by itself"
+    )
+    expect(await notice()).not.toContain("not included")
+    await toggle()
+    expect(await notice()).toContain(
+      "open files on this computer by itself"
+    )
+  })
+
+  it("follows a choice made in another window and does not undo it", async () => {
+    const { consent } = mount(openai)
+    await toggle()
+    localStorage.setItem("ditto:local-chat-excerpt-engines", "[]")
+    // Before the storage event arrives, a change must not restore the old one.
+    consent.set(anthropic.id, true)
+    await waitFor(() => expect(consent.allowed(openai.id)).toBe(false))
+    localStorage.setItem("ditto:local-chat-excerpt-engines", "[]")
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "ditto:local-chat-excerpt-engines" })
+    )
+    await waitFor(() => expect(consent.allowed(anthropic.id)).toBe(false))
   })
 
   it("treats unreadable saved choices as off", () => {
     localStorage.setItem("ditto:local-chat-excerpt-engines", "{not json")
-    expect(createExcerptConsent().allowed("cli:claude")).toBe(false)
+    expect(mount(openai).consent.allowed(openai.id)).toBe(false)
   })
 
   it("shows nothing for a model on this computer", () => {

@@ -118,25 +118,68 @@ async function settle(host) {
   await host.task?.settled
 }
 
-test("scanning folders reads no coding chats until the person adds them", async (t) => {
+test("coding chats are indexed only when added, and can be removed", async (t) => {
   const { host, root } = runtime(t)
   await host.call("memory.add-root", "account-a", repo(root))
   const store = host.account("account-a").store
+  const status = async () => (await host.call("memory.status", "account-a")).codingChats
   const scans = []
+  let finish = () => {}
   store.scan = async (options) => {
     scans.push("trajectoryRoots" in options ? options.trajectoryRoots : "coding chats")
+    await new Promise((resolve) => {
+      finish = resolve
+    })
     return {}
   }
-  await host.call("memory.scan", "account-a")
-  assert.equal((await host.call("memory.status", "account-a")).codingChats, false)
-  // Asked for while a folder scan is still running.
-  await Promise.all([
-    host.call("memory.scan", "account-a"),
-    host.call("memory.scan", "account-a", { codingChats: true }),
-  ])
+  const folders = host.call("memory.scan", "account-a")
+  await new Promise(setImmediate)
+  assert.equal(await status(), false)
+  // Added while a folder scan runs: remembered at once, read right after it.
+  const chats = host.call("memory.scan", "account-a", { codingChats: true })
+  await new Promise(setImmediate)
+  assert.equal(await status(), true)
+  await assert.rejects(host.call("memory.remove-coding-chats", "account-a"), /scan to finish/)
+  finish()
+  await folders
+  await new Promise(setImmediate)
+  finish()
+  await chats
+  assert.deepEqual(scans, [[], "coding chats"])
+
+  store.addDoc("codex", "rollout", 0, "user", "synthetic", "synthetic beacon words", "2026-01-01T00:00:00Z")
+  store.addDoc("code", "/a.ts", 0, "", "a", "synthetic beacon code", "2026-01-01T00:00:00Z")
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.equal(await status(), false)
+  const { matches } = await host.call("memory.search", "account-a", "synthetic beacon")
+  assert.deepEqual(matches.map((match) => match.source), ["code"])
+})
+
+test("chats indexed by an older version show as added", async (t) => {
+  const { host } = runtime(t)
+  host.account("account-a").store.addDoc("cursor", "old", 0, "user", "old", "synthetic old chat", "2026-01-01T00:00:00Z")
   assert.equal((await host.call("memory.status", "account-a")).codingChats, true)
-  await host.call("memory.scan", "account-a")
-  assert.deepEqual(scans, [[], [], "coding chats", "coding chats"])
+})
+
+test("a queued chat scan does not start while the app is closing", async (t) => {
+  const { host, root } = runtime(t)
+  await host.call("memory.add-root", "account-a", repo(root))
+  let scans = 0
+  let finish = () => {}
+  host.account("account-a").store.scan = async () => {
+    scans++
+    await new Promise((resolve) => {
+      finish = resolve
+    })
+    return {}
+  }
+  void host.call("memory.scan", "account-a")
+  void host.call("memory.scan", "account-a", { codingChats: true })
+  await new Promise(setImmediate)
+  const closed = host.close()
+  finish()
+  await closed
+  assert.equal(scans, 1)
 })
 
 test("memory index, roots and export stay inside the signed-in account", async (t) => {

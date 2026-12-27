@@ -21996,11 +21996,17 @@
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
   "Zoom Out": "Zoom Out",
-  "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.": "Your message, recent chat and up to 4 excerpts from files and coding chats on this computer go to {{engine}}.",
-  "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.": "Your message and recent chat go to {{engine}}. Files and coding chats on this computer are not included.",
   "Include excerpts": "Include excerpts",
   "This chat was saved, but not added to memory.": "This chat was saved, but not added to memory.",
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.",
   "This version doesn't turn them into memories yet.": "This version doesn't turn them into memories yet.",
-  "Index Codex and Cursor chats": "Index Codex and Cursor chats"
+  "Index Codex and Cursor chats": "Index Codex and Cursor chats",
+  "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.",
+  "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.": "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}.",
+  "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.": "Your message, recent chat and up to 4 named excerpts from files and chats on this computer go to {{engine}}. It can also open files on this computer by itself.",
+  "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.": "Your message and recent chat go to {{engine}}. No excerpts are added, but it can open files on this computer by itself.",
+  "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.",
+  "Remove Codex and Cursor chats": "Remove Codex and Cursor chats",
+  "Removed Codex and Cursor chats.": "Removed Codex and Cursor chats.",
+  "Couldn't remove those chats. Wait for scanning to finish.": "Couldn't remove those chats. Wait for scanning to finish."
 }
