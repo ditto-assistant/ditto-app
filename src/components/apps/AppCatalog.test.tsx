@@ -3376,6 +3376,31 @@ describe("AppCatalog", () => {
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
+  it("tells the caller its manager closed when the app leaves the list", () => {
+    mocks.catalogApps = []
+    const onClose = vi.fn()
+    const [app, setApp] = createSignal<ComposioApp | undefined>(issueApp())
+    render(() => (
+      <AppCatalog
+        connectionDirectory
+        manageApp={app()}
+        onCloseManageApp={onClose}
+      />
+    ))
+    flush()
+    expect(
+      screen.getByRole("heading", { name: "Manage Slack accounts" })
+    ).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+
+    setApp(undefined)
+    flush()
+    expect(
+      screen.queryByRole("heading", { name: "Manage Slack accounts" })
+    ).toBeNull()
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     ["EXPIRED", "Sign-in expired."],
     ["REVOKED", "Access was revoked."],

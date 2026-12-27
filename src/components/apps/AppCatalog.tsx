@@ -618,10 +618,20 @@ export const AppCatalog: Component<{
     if (next) untrack(openRouteApp)?.(next)
     else untrack(closeRouteApp)?.()
   }
+  // The caller's app can leave its list while its manager is open. With nothing
+  // left to show, tell the caller it closed, or the app's return reopens it.
+  let openedByCaller = false
   createEffect(
     () => props.manageApp?.slug,
     (slug) => {
-      if (slug) setManagedAppSlug(slug, { syncRoute: false })
+      if (slug) {
+        openedByCaller = true
+        setManagedAppSlug(slug, { syncRoute: false })
+      } else if (openedByCaller) {
+        openedByCaller = false
+        if (untrack(() => managedAppSlug() && !managedApp()))
+          setManagedAppSlug(undefined, { syncRoute: false })
+      }
     }
   )
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
