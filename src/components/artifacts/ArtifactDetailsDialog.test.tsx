@@ -52,6 +52,33 @@ describe("ArtifactDetailsDialog", () => {
     expect(body.contains(screen.getByText("AGENTS.md"))).toBe(false)
   })
 
+  // DITTO-972: a project's address comes from metadata a Space member can set.
+  it("links web addresses only, and shows anything else as text", () => {
+    const script = "javascript:alert(1)"
+    const page = "data:text/html,hi"
+    const site = "https://example.com/app"
+    render(() => (
+      <ArtifactDetailsDialog
+        data={{
+          ...data,
+          fields: [script, page, site].map((href) => ({
+            label: "URL",
+            value: href,
+            href,
+          })),
+        }}
+        onClose={() => {}}
+      />
+    ))
+    expect(screen.getAllByRole("link")).toHaveLength(1)
+    expect(screen.getByRole("link", { name: site })).toHaveAttribute(
+      "href",
+      site
+    )
+    expect(screen.getByText(script)).toBeInTheDocument()
+    expect(screen.getByText(page)).toBeInTheDocument()
+  })
+
   it("omits the subjects section when the descriptor has no ids", () => {
     render(() => (
       <ArtifactDetailsDialog

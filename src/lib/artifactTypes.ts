@@ -305,6 +305,21 @@ export const safeBrowserURL = (value: string | undefined): string => {
 }
 
 /**
+ * A link out of the app: an absolute web address, or "". Metadata such as
+ * `repoUrl` and `serviceUrl` can be set by anyone who can write to the Space,
+ * so it can hold any type and any scheme (DITTO-972).
+ */
+export const safeExternalURL = (value: unknown): string => {
+  if (typeof value !== "string") return ""
+  try {
+    const url = new URL(value)
+    return ["http:", "https:"].includes(url.protocol) ? url.href : ""
+  } catch {
+    return ""
+  }
+}
+
+/**
  * Sandbox that runs artifact HTML in an opaque origin. Use it for inline
  * `srcdoc` content and generic preview URLs; `htmlFrameSandbox` reserves the
  * own-origin exception for recognized Ditto Code deployment URLs. Without it

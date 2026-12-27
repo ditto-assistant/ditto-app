@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { safeExternalURL } from "@/lib/artifactTypes"
 
 export type ArtifactDetailField = {
   label: string
@@ -82,9 +83,12 @@ export const ArtifactDetailsDialog: Component<{
                         : "text-foreground"
                     }
                   >
-                    <Show when={field.href} fallback={field.value}>
+                    <Show
+                      when={safeExternalURL(field.href)}
+                      fallback={field.value}
+                    >
                       <a
-                        href={field.href}
+                        href={safeExternalURL(field.href)}
                         target="_blank"
                         rel="noopener noreferrer"
                         class="break-all text-primary underline-offset-2 underline hover:decoration-2"

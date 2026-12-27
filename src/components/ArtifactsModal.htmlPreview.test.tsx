@@ -348,6 +348,34 @@ describe("legacy ArtifactBody audio loading and error states (DITTO-3138)", () =
     expect(document.querySelector("audio")).toBeNull()
   })
 
+  // DITTO-972: a file's address comes from the server, whatever its scheme.
+  it("offers Open file for a web address only", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    const archive = (downloadURL: string) =>
+      ({
+        ...htmlArtifact(),
+        path: "files/data.bin",
+        title: "data.bin",
+        artifactType: "file",
+        fileType: "bin",
+        contentType: "application/octet-stream",
+        downloadURL,
+      }) as unknown as AgentArtifact
+
+    renderBody(() => archive("javascript:alert(1)"))
+    expect(screen.queryByRole("button", { name: "Open file" })).toBeNull()
+    cleanup()
+
+    renderBody(() => archive("https://files.example.com/data.bin"))
+    await fireEvent.click(screen.getByRole("button", { name: "Open file" }))
+    expect(open).toHaveBeenCalledExactlyOnceWith(
+      "https://files.example.com/data.bin",
+      "_blank",
+      "noopener,noreferrer"
+    )
+    open.mockRestore()
+  })
+
   it("lets the Download button work when stale client canDownloadAudio is false but the server returns canDownload true", async () => {
     mocks.mintStreamToken.mockResolvedValue({
       streamURL: "/api/v5/artifact-streams/admin-modal-tok",
