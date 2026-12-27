@@ -20,6 +20,23 @@ export function agentHue(id: string): number {
   return Math.abs(hash) % 360
 }
 
+function agentPixelLook(agent: ChatAgent) {
+  const description = agent.metadata.description
+  return pixelLookFor({
+    id: agent.id,
+    kind: agent.kind,
+    name: agent.name,
+    description: typeof description === "string" ? description : "",
+    paperLook: storedPaperLook(agent.metadata.avatar),
+    pixelLook: storedPixelLook(agent.metadata.avatar),
+  })
+}
+
+/** The colour an agent's Pixel wears, for surfaces about that agent. */
+export function agentAccent(agent: ChatAgent): string {
+  return PIXEL_PALETTES[agentPixelLook(agent).color].accent
+}
+
 /**
  * One bot's face, used wherever a bot is listed or addressed. External MCP /
  * connector clients keep their brand logo, while Main Ditto and every Ditto
@@ -40,20 +57,12 @@ export default function AgentAvatar(props: {
     const value = props.agent.metadata.logoKey
     return typeof value === "string" ? value : ""
   }
+  const isPixel = () => !logoKey()
+  const pixelLook = () => agentPixelLook(props.agent)
   const description = () => {
     const value = props.agent.metadata.description
     return typeof value === "string" ? value : ""
   }
-  const isPixel = () => !logoKey()
-  const pixelLook = () =>
-    pixelLookFor({
-      id: props.agent.id,
-      kind: props.agent.kind,
-      name: props.agent.name,
-      description: description(),
-      paperLook: storedPaperLook(props.agent.metadata.avatar),
-      pixelLook: storedPixelLook(props.agent.metadata.avatar),
-    })
   const accentColor = () => PIXEL_PALETTES[pixelLook().color].accent
 
   // PixelAvatar pauses itself; an external connector mark that rocks needs its

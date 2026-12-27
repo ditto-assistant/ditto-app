@@ -1,4 +1,8 @@
-import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
+import {
+  type InfiniteData,
+  type QueryClient,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import { type Accessor, createEffect, createSignal } from "solid-js"
 import { offerScan } from "@/lib/connectorScan"
 import { toast } from "@/lib/toast"
@@ -6,6 +10,7 @@ import {
   cancelPendingComposioConnection,
   checkComposioConnection,
   completeComposioConnection,
+  type ComposioAppsResponse,
   type ComposioConnection,
   type ComposioReplyTarget,
 } from "@/api/composio"
@@ -26,6 +31,8 @@ type Pending = {
   id: string
   started: number
   authorizing?: boolean
+  /** When the sign-in window closed, while its outcome is still being checked. */
+  closedAt?: number
   name?: string
   /** `startedAt` of the Google Workspace bundle run that minted this attempt. */
   bundleRun?: number
@@ -43,6 +50,21 @@ const AUTH_RETRY_BACKOFF_MS = 30_000
  * `lifetime`; only the overlap guard lapses.
  */
 export const COMPOSIO_AUTHORIZATION_HOLD_MS = 3 * 60_000
+/**
+ * A window that closes says nothing about how the sign-in went: finishing it
+ * closes the window too, and the provider can take a moment to report the new
+ * account. Keep asking until a check made this long after the close still says
+ * "pending", and only then call the sign-in unfinished (DITTO-4127).
+ */
+const CLOSED_CHECK_SETTLE_MS = 2_500
+/** Give up on an answer (offline, hidden tab) after this long. */
+export const COMPOSIO_CLOSED_CHECK_LIMIT_MS = 12_000
+const isCheckingClosed = (row: Pending) =>
+  !row.reconnect &&
+  row.authorizing === false &&
+  row.closedAt !== undefined &&
+  Date.now() - row.closedAt < COMPOSIO_CLOSED_CHECK_LIMIT_MS
+
 const holdsAuthorization = (row: Pending) =>
   row.authorizing !== false &&
   Date.now() - row.started < COMPOSIO_AUTHORIZATION_HOLD_MS
@@ -98,10 +120,13 @@ function isPollablePending(
 ): boolean {
   if (row.reconnect) return matchesReconnectCallback(row, callback)
   // Explicitly released/abandoned attempts (`authorizing === false`) stop
-  // polling POST .../complete immediately and across reloads (DITTO-3705).
+  // polling POST .../complete, also across reloads (DITTO-3705), once the
+  // short check that follows a closed window has its answer.
   // Unreleased attempts keep verifying for `lifetime`, and a verified callback
   // return (`returned`) also verifies.
-  return row.returned === true || isActivelyAuthorizing(row)
+  return (
+    row.returned === true || isActivelyAuthorizing(row) || isCheckingClosed(row)
+  )
 }
 
 function hasUncheckedStoredCallback(
@@ -345,7 +370,10 @@ export function isComposioAppAbandoned(uid: string, slug: string): boolean {
   const rows = read(uid).filter((row) => row.slug === slug)
   if (rows.length === 0) return false
   return !rows.some(
-    (row) => isActivelyAuthorizing(row) || row.returned === true
+    (row) =>
+      isActivelyAuthorizing(row) ||
+      isCheckingClosed(row) ||
+      row.returned === true
   )
 }
 
@@ -359,7 +387,9 @@ export function pendingComposioAppConnect(uid: string, slug: string) {
     ? {
         id: row.id,
         authorizing: holdsAuthorization(row),
-        notFinished: row.authorizing === false,
+        /** The window closed and the check for its outcome is still running. */
+        checking: isCheckingClosed(row),
+        notFinished: row.authorizing === false && !isCheckingClosed(row),
       }
     : undefined
 }
@@ -469,15 +499,18 @@ export async function withComposioConnectionRequest<T>(
   }
 }
 
-// Closing a popup releases the overlap guard and stops background /complete
-// polling until a hosted callback returns or the user explicitly resumes/retries.
+// Closing a popup releases the overlap guard. Background /complete polling stops
+// after one short check of how the sign-in ended, until a hosted callback returns
+// or the user explicitly resumes/retries.
 export function releaseComposioAuthorization(uid: string, id: string) {
   if (!uid || !id) return
   const rows = read(uid)
   if (!rows.some((row) => row.id === id && row.authorizing !== false)) return
   write(
     uid,
-    rows.map((row) => (row.id === id ? { ...row, authorizing: false } : row))
+    rows.map((row) =>
+      row.id === id ? { ...row, authorizing: false, closedAt: Date.now() } : row
+    )
   )
 }
 
@@ -515,6 +548,75 @@ export function releaseComposioAppAuthorizations(
     uid,
     rows.map((row) => (owned(row) ? { ...row, authorizing: false } : row))
   )
+}
+
+/**
+ * Shows a verified connection in every cached catalog list at once. The refetch
+ * that follows can take seconds, and until it lands the row would still offer
+ * to cancel a sign-in that has just succeeded.
+ */
+function showVerifiedConnection(
+  client: QueryClient,
+  uid: string,
+  pending: Pick<Pending, "slug" | "id">,
+  reused: boolean
+) {
+  client.setQueriesData<InfiniteData<ComposioAppsResponse>>(
+    { queryKey: ["composio-apps", uid] },
+    (data) => {
+      if (
+        !data?.pages.some((page) =>
+          page.apps.some(
+            (app) =>
+              app.slug === pending.slug &&
+              app.connections.some(({ id }) => id === pending.id)
+          )
+        )
+      )
+        return data
+      return {
+        ...data,
+        pages: data.pages.map((page) => ({
+          ...page,
+          apps: page.apps.map((app) => {
+            if (app.slug !== pending.slug) return app
+            const connections = app.connections.flatMap((connection) =>
+              connection.id !== pending.id
+                ? [connection]
+                : // A reused grant duplicated a saved account and was removed.
+                  reused
+                  ? []
+                  : [
+                      {
+                        ...connection,
+                        status: "ACTIVE" as const,
+                        needsReconnect: false,
+                      },
+                    ]
+            )
+            return {
+              ...app,
+              connections,
+              connectionStatus:
+                app.connectionStatus === "connecting"
+                  ? ("connected" as const)
+                  : app.connectionStatus,
+            }
+          }),
+        })),
+      }
+    }
+  )
+}
+
+/** The app's display name when the attempt was started without one. */
+function catalogAppName(client: QueryClient, uid: string, slug: string) {
+  for (const [, data] of client.getQueriesData<
+    InfiniteData<ComposioAppsResponse>
+  >({ queryKey: ["composio-apps", uid] }))
+    for (const page of data?.pages ?? [])
+      for (const app of page.apps) if (app.slug === slug) return app.name
+  return undefined
 }
 
 // Shared by Settings and template setup, including a remounted OAuth callback.
@@ -623,6 +725,11 @@ export function useComposioConnectionCompletion(
         const claim = JSON.stringify([uid, pending.id])
         if (verifying.has(claim)) continue
         verifying.add(claim)
+        const checkStarted = Date.now()
+        const appName =
+          pending.name ??
+          catalogAppName(client, uid, pending.slug) ??
+          pending.slug
         try {
           if (pending.reconnect) {
             // Existing ACTIVE ledger state and popup closure are not OAuth success.
@@ -681,7 +788,7 @@ export function useComposioConnectionCompletion(
                     msg(
                       "Couldn't verify {{appName}} because your session expired. Sign in again to retry."
                     ),
-                    { appName: pending.name ?? pending.slug }
+                    { appName }
                   )
                 )
               }
@@ -700,7 +807,7 @@ export function useComposioConnectionCompletion(
                     msg(
                       "Couldn't verify {{appName}}. Connect it again to retry."
                     ),
-                    { appName: pending.name ?? pending.slug }
+                    { appName }
                   )
                 )
               }
@@ -716,7 +823,23 @@ export function useComposioConnectionCompletion(
             continue
           }
           authRetryAfter = 0
-          if (!result.ok || result.ok.status === "pending") continue
+          if (!result.ok || result.ok.status === "pending") {
+            // Still pending well after the window closed: nobody finished it.
+            const settled = (row: Pending) =>
+              row.id === pending.id &&
+              row.authorizing === false &&
+              row.closedAt !== undefined &&
+              checkStarted - row.closedAt >= CLOSED_CHECK_SETTLE_MS
+            const rows = read(uid)
+            if (result.ok && rows.some(settled))
+              write(
+                uid,
+                rows.map((row) =>
+                  settled(row) ? { ...row, closedAt: undefined } : row
+                )
+              )
+            continue
+          }
           // A cold catalog request can predate this verification. Cancel that
           // read before invalidating so its stale response cannot win the race.
           await client.cancelQueries({ queryKey: ["composio-apps", uid] })
@@ -727,6 +850,8 @@ export function useComposioConnectionCompletion(
             )
           )
             continue
+          if (result.ok.status === "active")
+            showVerifiedConnection(client, uid, pending, result.ok.reused)
           // Observers may leave setup synchronously when the queue empties.
           // Publish the question first so Main sees it on its initial render.
           const offered =
@@ -746,14 +871,14 @@ export function useComposioConnectionCompletion(
             if (!offered)
               toast.success(
                 t(msg("{{appName}} connected."), {
-                  appName: pending.name ?? pending.slug,
+                  appName,
                 }),
                 { id: `composio-connected:${uid}:${pending.id}` }
               )
           } else if (pending.reconnect)
             toast.error(
               t(msg("Couldn't reconnect {{appName}}. Try again."), {
-                appName: pending.name ?? pending.slug,
+                appName,
               })
             )
           else
@@ -765,7 +890,7 @@ export function useComposioConnectionCompletion(
                 msg(
                   "{{appName}} didn't connect because the sign-in wasn't finished. Connect it again to retry."
                 ),
-                { appName: pending.name ?? pending.slug }
+                { appName }
               ),
               { id: `composio-unfinished:${uid}:${pending.id}` }
             )
@@ -818,27 +943,29 @@ export function useComposioConnectionCompletion(
       ) {
         void refresh({ callbackCompletedAt: callback.completedAt })
       }
-      const nextLegacyHoldExpiry = rows.reduce<number | undefined>(
-        (earliest, row) => {
-          if (row.authorizing !== undefined) return earliest
-          const expiresAt = row.started + COMPOSIO_AUTHORIZATION_HOLD_MS
-          if (expiresAt <= Date.now()) return earliest
-          return earliest === undefined
-            ? expiresAt
-            : Math.min(earliest, expiresAt)
-        },
-        undefined
-      )
-      const legacyHoldTimer =
-        nextLegacyHoldExpiry !== undefined
+      // The bound on a closed window's check passes without any write to show it.
+      const nextExpiry = rows.reduce<number | undefined>((earliest, row) => {
+        const expiresAt =
+          row.authorizing === undefined
+            ? row.started + COMPOSIO_AUTHORIZATION_HOLD_MS
+            : isCheckingClosed(row)
+              ? row.closedAt! + COMPOSIO_CLOSED_CHECK_LIMIT_MS
+              : 0
+        if (expiresAt <= Date.now()) return earliest
+        return earliest === undefined
+          ? expiresAt
+          : Math.min(earliest, expiresAt)
+      }, undefined)
+      const expiryTimer =
+        nextExpiry !== undefined
           ? window.setTimeout(
               () => setRevision((n) => n + 1),
-              Math.max(0, nextLegacyHoldExpiry - Date.now()) + 1
+              Math.max(0, nextExpiry - Date.now()) + 1
             )
           : undefined
       if (!rows.some((row) => isPollablePending(row, callback))) {
-        return legacyHoldTimer !== undefined
-          ? () => window.clearTimeout(legacyHoldTimer)
+        return expiryTimer !== undefined
+          ? () => window.clearTimeout(expiryTimer)
           : undefined
       }
       if (authBackoffUid !== uid) {
@@ -874,7 +1001,7 @@ export function useComposioConnectionCompletion(
         document.addEventListener("visibilitychange", onVisibilityChange)
       }
       return () => {
-        if (legacyHoldTimer !== undefined) window.clearTimeout(legacyHoldTimer)
+        if (expiryTimer !== undefined) window.clearTimeout(expiryTimer)
         intervalActive = false
         window.clearInterval(timer)
         window.removeEventListener("focus", wake)

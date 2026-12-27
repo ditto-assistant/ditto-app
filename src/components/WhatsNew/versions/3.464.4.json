@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your drafts when opening an action",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep message drafts when opening an action",
+          "description": "Choosing an action from a workflow’s follow-up list no longer clears text you have already drafted. If the composer contains only whitespace, Ditto won’t carry it over as a message."
+        }
+      ]
+    }
+  ]
+}

@@ -56,6 +56,7 @@ export interface HandleUnavailableData {
 export interface ShareDirectData {
   BaseURL: string
   ShareID: string
+  CardURL: string
   ContentType: string
   Title: string
   ContentData: string
@@ -69,6 +70,7 @@ export interface ShareDirectData {
 export interface ArtifactMarkdownData {
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   ContentHTML: string
@@ -80,6 +82,7 @@ export interface ArtifactMarkdownData {
 export interface ArtifactImageData {
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   ImageURL: string
@@ -91,6 +94,7 @@ export interface ArtifactImageData {
 export interface ArtifactPDFData {
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   PDFURL: string
@@ -101,6 +105,7 @@ export interface ArtifactPDFData {
 export interface ArtifactHTMLData {
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   HTMLURL: string
@@ -111,6 +116,7 @@ export interface ArtifactHTMLData {
 export interface ArtifactDownloadData {
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   DownloadURL: string
@@ -125,6 +131,7 @@ export interface ArtifactCSVData {
   Viewer: Viewer
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   Notice: string
@@ -137,6 +144,7 @@ export interface ArtifactMemoryData {
   Viewer: Viewer
   BaseURL: string
   ShareID: string
+  CardURL: string
   Title: string
   Username: string
   ContentHTML: string

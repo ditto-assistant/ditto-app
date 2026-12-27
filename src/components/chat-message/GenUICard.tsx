@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import {
   ArrowRight,
   Check,
@@ -24,7 +25,11 @@ import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { GmailRecall, recallSource } from "./GmailRecall"
 import { track } from "@/lib/analytics"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
-import { genUIAnswerFor } from "@/lib/genUIAnswers"
+import {
+  GEN_UI_SKIP_ACTION_ID,
+  genUIAnswerFor,
+  isGenUISkip,
+} from "@/lib/genUIAnswers"
 import {
   clearGenUIDraft,
   genUIDraftFor,
@@ -494,6 +499,27 @@ export const GenUICard: Component<{
         Boolean(priorAnswer())) &&
       !props.value.actions.some((action) => action.kind === "invoke")
   )
+  const isOpen = () =>
+    !["complete", "failed"].includes(props.value.state) &&
+    !priorAnswer() &&
+    !sent() &&
+    !props.value.settingControl &&
+    !props.value.billingControl
+  // "Respond" buttons ask something ("Shall I?"). A card with none of these is
+  // only telling the person something.
+  const asksSomething = () =>
+    props.value.inputs.length > 0 ||
+    hasChoiceSection() ||
+    props.value.actions.some((action) => action.kind === "respond")
+  useWaiting(() => isOpen() && asksSomething())
+  // A question can be the wrong question, so every one can be skipped. Cards
+  // that run something locally and ready-made reply suggestions are offers,
+  // not questions: nothing waits on them.
+  const canSkip = () =>
+    isOpen() &&
+    !recallSource(props.value) &&
+    !props.value.actions.some((action) => action.kind === "invoke") &&
+    (asksSomething() || ["attention", "approval"].includes(props.value.state))
   // `invoke` actions (a2ui/actions/registry) run client-side — approve/cancel
   // a task, open a file, connect GitHub — rather than sending a chat message.
   // A client-side card-generation layer (a2ui/providers/*) builds cards that
@@ -547,6 +573,7 @@ export const GenUICard: Component<{
     return props.value.actions.length === 1 ? props.value.actions[0] : undefined
   })
   const [sending, setSending] = createSignal(false)
+  const [skipping, setSkipping] = createSignal(false)
 
   // A sent card keeps its answers ON SCREEN — blanking the form the instant
   // it sends reads as losing it — but must not reopen holding a form that has
@@ -643,6 +670,55 @@ export const GenUICard: Component<{
     setError(receipt.reason ?? "Ditto could not send that response.")
   }
 
+  // Skipping sends no answers and checks no fields: a required field on the
+  // wrong question must not hold the person there. It still tells Ditto, or
+  // the conversation would sit waiting on a card nobody will fill in.
+  const skip = async () => {
+    if (!canSkip() || sending() || sendingReply()) return
+    const action = {
+      id: GEN_UI_SKIP_ACTION_ID,
+      label: t(msg("Skip")),
+      kind: "respond" as const,
+      response: t(
+        msg(
+          "I'm skipping this question. Don't guess my answers or ask it again."
+        )
+      ),
+      style: "secondary" as const,
+    }
+    setSending(true)
+    setSkipping(true)
+    setError("")
+    setFieldErrors({})
+    const receipt = await requestGenUIResponse({
+      uiId: props.value.uiId,
+      actionId: action.id,
+      response: action.response,
+      cardTitle: props.value.title,
+      actionLabel: action.label,
+      a2uiAction: buildA2UIClientAction(props.value, action),
+      ...(props.conversationThreadID
+        ? { sessionId: props.conversationThreadID }
+        : {}),
+    })
+    setSending(false)
+    setSkipping(false)
+    if (
+      receipt.status === "started" ||
+      receipt.status === "queued" ||
+      receipt.status === "completed"
+    ) {
+      setSent(true)
+      props.onSubmitted?.({
+        receipt,
+        actionId: action.id,
+        label: action.label,
+      })
+      return
+    }
+    setError(receipt.reason ?? t(msg("Ditto could not skip this question.")))
+  }
+
   // Cards frequently ask an open question ("which of these?", "what should I
   // call it?") that no preset action answers. Without a way to type, the card
   // is a dead end: the user can read the question and do nothing about it.
@@ -650,7 +726,7 @@ export const GenUICard: Component<{
   // synthetic action so the backend sees the familiar envelope.
   const sendReply = async () => {
     const text = reply().trim()
-    if (!text || sendingReply()) return
+    if (!text || sendingReply() || sending()) return
     setSendingReply(true)
     setError("")
     const syntheticAction = {
@@ -931,14 +1007,14 @@ export const GenUICard: Component<{
                   : confirmationAction() === selectedAction()?.id &&
                       confirmationAction()
                     ? `Confirm ${selectedAction()?.label.toLowerCase()}`
-                    : sending()
+                    : sending() && !skipping()
                       ? "Sending…"
                       : props.value.actions.length === 1
                         ? props.value.actions[0].label
                         : "Submit"}
               </span>
               <Show
-                when={sending()}
+                when={sending() && !skipping()}
                 fallback={<ArrowRight aria-hidden="true" />}
               >
                 <Loader2 aria-hidden="true" />
@@ -974,7 +1050,7 @@ export const GenUICard: Component<{
             rows="1"
             value={reply()}
             placeholder="Type your answer…"
-            disabled={sendingReply()}
+            disabled={sendingReply() || sending()}
             onInput={(event) => setReply(event.currentTarget.value)}
             onKeyDown={(event) => {
               // Enter sends, Shift+Enter breaks the line — same contract as
@@ -993,7 +1069,7 @@ export const GenUICard: Component<{
           <button
             type="submit"
             class="gen-ui-reply-send"
-            disabled={!reply().trim() || sendingReply()}
+            disabled={!reply().trim() || sendingReply() || sending()}
             aria-label="Send reply"
           >
             <Show when={sendingReply()} fallback={<ArrowRight />}>
@@ -1009,15 +1085,42 @@ export const GenUICard: Component<{
         </p>
       </Show>
 
+      <Show when={canSkip()}>
+        <button
+          type="button"
+          class="gen-ui-skip"
+          disabled={sending() || sendingReply()}
+          onClick={() => void skip()}
+        >
+          {/* One page of several: "Skip" alone would read as this page only. */}
+          {skipping()
+            ? t(msg("Skipping…"))
+            : paged()
+              ? t(msg("Skip all questions"))
+              : t(msg("Skip"))}
+        </button>
+      </Show>
+
       {/* The card remembers what the user said — live submits and (via the
           pair's a2ui echo) answers from before this page load. */}
       <Show when={priorAnswer()}>
         {(prior) => (
           <p class="gen-ui-prior-answer">
-            <strong>
-              You answered{prior().label ? ` · ${prior().label}` : ""}
-            </strong>
-            <span>{prior().response}</span>
+            <Show
+              when={isGenUISkip(prior())}
+              fallback={
+                <>
+                  <strong>
+                    You answered{prior().label ? ` · ${prior().label}` : ""}
+                  </strong>
+                  <span>{prior().response}</span>
+                </>
+              }
+            >
+              <strong>
+                <T>You skipped this</T>
+              </strong>
+            </Show>
           </p>
         )}
       </Show>

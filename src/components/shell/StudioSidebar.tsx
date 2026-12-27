@@ -58,6 +58,13 @@ import { sidebarDrill } from "./agentPane"
 import Launcher from "./Launcher"
 import StudioRail from "./StudioRail"
 import { SidebarSpaceSwitcher } from "./WorkspaceStrip"
+import {
+  createInlineMenus,
+  foldInlineMenu,
+  type InlineMenu,
+  inlineMenuContent,
+  keepFocusOutside,
+} from "./inlineMenu"
 import "./StudioSidebar.css"
 import "./MobileHome.css"
 
@@ -280,6 +287,11 @@ function StudioDesktopSidebar(props: {
   const activeGraph = useActiveGraphState()
   const isStudent = () => activeGraphIsStudent(activeGraph())
   const courseShowing = useCourseHomeShowing()
+  // Tools and the space switcher share the slot under the header.
+  const [headHost, setHeadHost] = createSignal<HTMLElement>()
+  const [settingsSpaceHost, setSettingsSpaceHost] = createSignal<HTMLElement>()
+  const [accountHost, setAccountHost] = createSignal<HTMLElement>()
+  const inlineMenu = createInlineMenus<"space" | "tools" | "account">()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -336,7 +348,10 @@ function StudioDesktopSidebar(props: {
             fallback={<h2>{panelTitle()}</h2>}
           >
             <h2 class="sr-only">{panelTitle()}</h2>
-            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
+            <SidebarSpaceSwitcher
+              inline={inlineMenu("space", headHost)}
+              onNavigate={props.onNavigate}
+            />
           </Show>
           <button
             type="button"
@@ -347,8 +362,17 @@ function StudioDesktopSidebar(props: {
           >
             <BrandIcon name="search" />
           </button>
-          <Launcher onNavigate={props.onNavigate} />
+          <Launcher
+            inline={inlineMenu("tools", headHost)}
+            onNavigate={props.onNavigate}
+          />
         </header>
+        {/* Tools and the spaces open here, above Ditto, and move the pane
+            down. */}
+        <div
+          ref={[setHeadHost, keepFocusOutside, foldInlineMenu()]}
+          class="studio-inline-menu-host"
+        />
         <Show
           when={
             isStudent() &&
@@ -371,8 +395,14 @@ function StudioDesktopSidebar(props: {
           }
         >
           <div class="studio-settings-space">
-            <SidebarSpaceSwitcher />
+            <SidebarSpaceSwitcher
+              inline={inlineMenu("space", settingsSpaceHost)}
+            />
           </div>
+          <div
+            ref={[setSettingsSpaceHost, keepFocusOutside, foldInlineMenu()]}
+            class="studio-inline-menu-host"
+          />
         </Show>
         {/* Folded, the rail carries the sections (one tablist, one set of
             tab ids). */}
@@ -451,6 +481,16 @@ function StudioDesktopSidebar(props: {
           </div>
         </div>
         <footer class="studio-panel-foot studio-pane-foot">
+          {/* The account menu opens here, above the account, and the agents
+              give it the room. */}
+          <div
+            ref={[
+              setAccountHost,
+              keepFocusOutside,
+              foldInlineMenu({ pushUp: true }),
+            ]}
+            class="studio-inline-menu-host is-above"
+          />
           <Show when={chrome.shows("settings") && !isStudent()}>
             <ConnectAppsCard onNavigate={props.onNavigate} />
           </Show>
@@ -460,7 +500,10 @@ function StudioDesktopSidebar(props: {
                 <div class="studio-account-placeholder" aria-hidden="true" />
               }
             >
-              <StudioAccount onNavigate={props.onNavigate} />
+              <StudioAccount
+                inline={inlineMenu("account", accountHost)}
+                onNavigate={props.onNavigate}
+              />
             </Loading>
             <DesktopUpdateButton />
           </div>
@@ -616,6 +659,9 @@ function StudioAccount(props: {
   collapsed?: boolean
   /** The phone home's header: just the avatar, its menu dropping down. */
   compact?: boolean
+  /** Opens the menu inside this element, in the page's flow, as Tools does,
+      instead of floating it over the pane. */
+  inline?: InlineMenu
   onNavigate?: () => void
 }) {
   // Settings stays shut during conversational onboarding (DITTO-2778).
@@ -651,7 +697,12 @@ function StudioAccount(props: {
   useRecordActiveAccountProfile()
   // Controlled so a switch can keep the menu open until the new account is
   // active, then close it.
-  const [menuOpen, setMenuOpen] = createSignal(false)
+  const [floatingOpen, setFloatingOpen] = createSignal(false)
+  const menuOpen = () => props.inline?.open() ?? floatingOpen()
+  const setMenuOpen = (open: boolean) => {
+    if (props.inline) props.inline.setOpen(open)
+    else setFloatingOpen(open)
+  }
   const [avatarFailed, setAvatarFailed] = createSignal(false)
   createEffect(identity.avatarURL, () => {
     setAvatarFailed(false)
@@ -746,8 +797,11 @@ function StudioAccount(props: {
         class={
           props.compact
             ? "floating-menu portal-scope studio-account-menu is-mobile-home-menu"
-            : "floating-menu portal-scope studio-account-menu"
+            : props.inline
+              ? "studio-account-menu studio-inline-menu"
+              : "floating-menu portal-scope studio-account-menu"
         }
+        {...inlineMenuContent(props.inline)}
         onCloseAutoFocus={(event: Event) => {
           if (!focusingComposer) return
           focusingComposer = false
@@ -771,8 +825,9 @@ function StudioAccount(props: {
           }}
           onClose={() => setMenuOpen(false)}
           onNavigate={props.onNavigate}
+          // Inside the pane the account's own row is right below.
+          hideOnlyAccount={!!props.inline}
         >
-          <DropdownMenuSeparator />
           <Show when={chrome.shows("settings")}>
             <DropdownMenuItem
               onSelect={() => go(() => surfaces.openSettings("usage"))}

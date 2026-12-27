@@ -111,7 +111,7 @@ export function ScreenshotUpload(props: { graph: string; todoId: string }) {
       <p class="mb-2 text-muted-foreground">
         <T>
           Choosing an image saves it in Space Files. Everyone with access to
-          those files can see it, even if this issue is deleted.
+          those files can see it, even if this to-do is deleted.
         </T>
       </p>
       <Show

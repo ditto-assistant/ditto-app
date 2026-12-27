@@ -152,6 +152,21 @@ tests (`src/lib/kobalte-dropdown-focus.test.tsx`) cover open-autofocus
 cancellation for modal and non-modal menus, close-autofocus cancellation, and
 ordinary Escape restoration.
 
+## Modal menu focus stays on the highlighted item (DITTO-4327)
+
+Two deferred steps race when a modal menu opens from the keyboard:
+`tryAutoFocus` (a `setTimeout`) focuses the first item, and the focus trap's
+initial focus (two animation frames) focuses the menu itself, because every
+item still had `tabindex="-1"` when the trap looked for targets. When frames
+are slow the trap runs last. The item still looks highlighted, but Enter and
+Space reach the menu container and do nothing; in a one-item menu the arrow
+keys can't recover either.
+
+The menu-base patch cancels the trap's initial focus when an item inside the
+menu already has focus. `Select` and `Combobox` always cancel it upstream.
+`src/lib/kobalte-dropdown-focus.test.tsx` runs both orders. Remove this hunk
+when upstream does the same for menus.
+
 ## lucide-solid on Solid 2
 
 `lucide-solid@0.564.0` still targets Solid 1: its `Icon` imports `splitProps`

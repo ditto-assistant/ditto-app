@@ -36,6 +36,8 @@ export const UsernameAutocomplete: Component<{
   onSelect: (username: string) => void
   placeholder?: string
   "aria-label"?: string
+  "aria-invalid"?: "true"
+  "aria-describedby"?: string
   /** Optional submit-on-Enter (when the dropdown isn't capturing it). */
   onEnter?: () => void
   /**
@@ -66,6 +68,8 @@ export const UsernameAutocomplete: Component<{
         value={props.value}
         placeholder={props.placeholder}
         aria-label={props["aria-label"]}
+        aria-invalid={props["aria-invalid"]}
+        aria-describedby={props["aria-describedby"]}
         autocomplete="off"
         onInput={(e) => {
           props.onInput(e.currentTarget.value)

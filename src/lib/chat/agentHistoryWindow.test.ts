@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest"
-import { agentHistoryWindow, hasHiddenReply } from "./agentHistoryWindow"
+import {
+  agentHistoryWindow,
+  hasHiddenReply,
+  SETTLED_ROWS_KEPT,
+  SETTLED_ROWS_MAX,
+  settledTrimTarget,
+} from "./agentHistoryWindow"
 
 const rows = Array.from({ length: 32 }, (_, i) => ({ id: String(i) }))
 const initial = { revision: 0 }
@@ -121,5 +127,39 @@ describe("oversized agent history", () => {
     )
     expect(small.start).toBe(0)
     expect(agentHistoryWindow(small, "a", true, rows, initial).start).toBe(0)
+  })
+
+  it("trims a chat that grew while its reader stayed at the latest turn", () => {
+    const turns = Array.from({ length: SETTLED_ROWS_MAX + 1 }, (_, i) => ({
+      id: `t${i}`,
+    }))
+    const latest = turns.at(-1)!.id
+    const short = agentHistoryWindow(
+      undefined,
+      "a",
+      true,
+      turns.slice(0, 3),
+      initial
+    )
+    const grown = agentHistoryWindow(short, "a", true, turns, initial)
+    expect(grown.start).toBe(0)
+    expect(settledTrimTarget(turns.slice(1), 0, latest)).toBeUndefined()
+    const trimTo = settledTrimTarget(turns, 0, latest)
+    const reveal = { revision: 1, trimTo }
+    const trimmed = agentHistoryWindow(grown, "a", true, turns, reveal)
+    expect(turns.length - trimmed.start).toBe(SETTLED_ROWS_KEPT)
+    // Trimmed turns come back from the cache, five at a time.
+    expect(
+      agentHistoryWindow(trimmed, "a", true, turns, { revision: 2 }).start
+    ).toBe(trimmed.start - 5)
+    // Main is never windowed.
+    expect(agentHistoryWindow(grown, "a", false, turns, reveal).start).toBe(0)
+  })
+
+  it("never trims a turn on screen or an unknown one", () => {
+    const turns = Array.from({ length: 60 }, (_, i) => ({ id: `t${i}` }))
+    expect(settledTrimTarget(turns, 0, "t10")).toBe("t10")
+    expect(settledTrimTarget(turns, 0, "gone")).toBeUndefined()
+    expect(settledTrimTarget(turns, 30, "t59")).toBeUndefined()
   })
 })

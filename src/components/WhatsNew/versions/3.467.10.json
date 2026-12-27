@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat selection and composer focus in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Navigate chats consistently across layouts",
+          "description": "Selecting a chat from the sidebar now keeps the active chat and composer focus consistent across the available layouts, so you can continue your conversation without losing your place."
+        }
+      ]
+    }
+  ]
+}

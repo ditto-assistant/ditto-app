@@ -13,11 +13,7 @@
  * attachment.
  */
 
-import {
-  DOCX_CONTENT_TYPE,
-  validateDocxFileAsync,
-  validateDocxFilename,
-} from "@/lib/docx"
+import { DOCX_CONTENT_TYPE, validateDocxFilename } from "@/lib/docxFile"
 import { getErrorMessage } from "@/types/errors"
 import {
   isAudioFile,
@@ -220,14 +216,26 @@ export async function validateDocxDocuments(
   documents: File[],
   onFileError: (message: string) => void
 ): Promise<File[]> {
+  // The parser is only needed once someone attaches a Word document. Failing to
+  // load it says nothing about the files, so it gets its own message.
+  const docx = await import("@/lib/docx").catch((error: unknown) => {
+    console.warn("[attachments] Word document check unavailable", error)
+    return null
+  })
   const valid: File[] = []
   for (const file of documents) {
     if (!isDocxFile(file)) {
       valid.push(file)
       continue
     }
+    if (!docx) {
+      onFileError(
+        `Couldn't check ${file.name}. Check your connection and attach it again.`
+      )
+      continue
+    }
     try {
-      await validateDocxFileAsync(file)
+      await docx.validateDocxFileAsync(file)
       valid.push(file)
     } catch (error) {
       onFileError(getErrorMessage(error))

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find every connection that needs attention",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Include Google Workspace in Needs attention",
+          "description": "Google Workspace connections marked Needs attention now appear in that filter, and its count includes them."
+        }
+      ]
+    }
+  ]
+}

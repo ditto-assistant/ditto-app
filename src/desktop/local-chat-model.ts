@@ -323,6 +323,26 @@ export const localSessionID = (
     ? `desktop-local:${service}:acct:${encodeURIComponent(accountId)}:${encodeURIComponent(id)}`
     : `desktop-local:${service}:${encodeURIComponent(id)}`
 export const isLocalSessionID = (id: string) => id.startsWith("desktop-local:")
+/** The parts `localSessionID` joined, or null for any other id. */
+export function parseLocalSessionID(
+  id: string
+): { service: string; conversationID: string; accountId?: string } | null {
+  if (!isLocalSessionID(id)) return null
+  const parts = id.split(":").slice(1)
+  try {
+    if (parts.length === 2)
+      return { service: parts[0], conversationID: decodeURIComponent(parts[1]) }
+    if (parts.length === 4 && parts[1] === "acct")
+      return {
+        service: parts[0],
+        accountId: decodeURIComponent(parts[2]),
+        conversationID: decodeURIComponent(parts[3]),
+      }
+  } catch {
+    // Not an id this app wrote.
+  }
+  return null
+}
 export const localMessagePrefix = (
   service: LocalService,
   conversationID: string,

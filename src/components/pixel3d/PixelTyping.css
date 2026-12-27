@@ -1,0 +1,14 @@
+/* The tiny Pixel that stands in for typing dots. The negative margins let the
+   empty edges of its picture overlap the space around the row, so the row
+   stays about as tall as its text. */
+.pixel-typing {
+  display: inline-block;
+  flex: none;
+  margin: -6px -2px -4px -4px;
+  line-height: 0;
+  vertical-align: middle;
+}
+
+.pixel-typing[data-inline] {
+  margin: -7px -2px;
+}

@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { filledTextField, yieldEscapeToFilledField } from "./fieldOwnsEscape"
 
-const escapeFrom = (target: EventTarget) => {
+const escapeFrom = (target: EventTarget, keys: KeyboardEventInit = {}) => {
   const event = new KeyboardEvent("keydown", {
     key: "Escape",
+    ...keys,
     bubbles: true,
     cancelable: true,
   })
@@ -63,6 +64,29 @@ describe("filledTextField", () => {
 })
 
 describe("yieldEscapeToFilledField", () => {
+  it.each([
+    { isComposing: true, keyCode: 27 },
+    { isComposing: false, keyCode: 229 },
+  ])("leaves Escape to the input method ($keyCode)", (keys) => {
+    const search = document.createElement("input")
+    search.type = "search"
+    document.body.append(search)
+    search.focus()
+    const seen: string[] = []
+    search.addEventListener("input", () => seen.push(search.value))
+
+    for (const value of ["候補", ""]) {
+      search.value = value
+      const event = escapeFrom(search, keys)
+      expect(yieldEscapeToFilledField(event)).toBe(true)
+      expect(event.defaultPrevented).toBe(false)
+      expect(search.value).toBe(value)
+      expect(seen).toEqual([])
+      expect(document.activeElement).toBe(search)
+    }
+    expect(yieldEscapeToFilledField(escapeFrom(search))).toBe(false)
+  })
+
   it("blurs a filled textarea and keeps its text", () => {
     const textarea = document.createElement("textarea")
     textarea.value = "Every Monday, summarize my inbox"

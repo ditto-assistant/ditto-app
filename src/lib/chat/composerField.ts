@@ -23,6 +23,8 @@
 export type ComposerTextElement = HTMLElement & {
   value: string
   disabled?: boolean
+  /** Split the rich selection without round-tripping through Markdown. */
+  insertLineBreak?: () => void
   selectionStart: number | null
   selectionEnd: number | null
   setSelectionRange: (start: number, end: number) => void

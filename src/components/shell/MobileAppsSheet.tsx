@@ -17,12 +17,13 @@ export default function MobileAppsSheet(props: {
 }) {
   const t = useT()
   let sheet: HTMLDivElement | undefined
+  let exitEditing: (() => void) | undefined
   onSettled(() => {
     if (sheet)
       return activateModalFocusTrap({
         modalElement: sheet,
         initialFocusTarget: sheet,
-        onClose: props.close,
+        onClose: () => (exitEditing ?? props.close)(),
       })
   })
   return (
@@ -47,6 +48,9 @@ export default function MobileAppsSheet(props: {
         </button>
         <ChatAppsSection
           mobile
+          registerEditEscape={(exit) => {
+            exitEditing = exit
+          }}
           apps={props.pane.apps}
           aiApps={props.pane.aiApps}
           onConnect={props.onConnect}

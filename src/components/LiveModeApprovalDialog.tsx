@@ -49,8 +49,7 @@ export function LiveModeApprovalDialog(props: {
   // never from model-controlled tool arguments.
   const exactAction = () => props.approval.approvalAction?.trim() || undefined
   const exactTarget = () => props.approval.approvalTarget?.trim() || undefined
-  const voiceApprovable = () =>
-    canApproveByVoice(props.approval) && !!exactAction() && !!exactTarget()
+  const voiceApprovable = () => canApproveByVoice(props.approval)
   return (
     <Dialog open onOpenChange={(open) => !open && props.onDecision(false)}>
       <DialogContent role="alertdialog" class="feedback-dialog sm:max-w-md">

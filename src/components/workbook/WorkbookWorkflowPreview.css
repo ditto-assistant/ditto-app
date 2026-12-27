@@ -639,6 +639,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* The rename button keeps its pencil beside the name, not under it. */
+.workbook-preview button.preview-title {
+  display: inline-flex;
+  max-width: 100%;
+}
 .workbook-preview .preview-actions {
   flex: none;
 }

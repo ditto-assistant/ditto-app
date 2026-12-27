@@ -1,5 +1,5 @@
 import { ChevronDown } from "lucide-solid"
-import { createEffect, createSignal, For } from "solid-js"
+import { createEffect, createSignal, createUniqueId, For } from "solid-js"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -33,6 +33,15 @@ export function ThemedSelect<T extends string>(props: {
   "aria-invalid"?: boolean
 }) {
   const [open, setOpen] = createSignal(false)
+  // A label replaces the button's text in its accessible name, and that text is
+  // the value. Name the button by both, so a closed select says its value.
+  const valueId = createUniqueId()
+  const triggerId = () => props.id ?? `${valueId}-trigger`
+  const labelledBy = () => {
+    const label =
+      props["aria-labelledby"] ?? (props["aria-label"] ? triggerId() : "")
+    return label ? `${label} ${valueId}` : undefined
+  }
   const current = () => props.options.find((o) => o.value === props.value)
   createEffect(
     () => props.disabled,
@@ -46,9 +55,9 @@ export function ThemedSelect<T extends string>(props: {
       onOpenChange={(next) => setOpen(next && !props.disabled)}
     >
       <DropdownMenuTrigger
-        id={props.id}
+        id={triggerId()}
         aria-label={props["aria-label"]}
-        aria-labelledby={props["aria-labelledby"]}
+        aria-labelledby={labelledBy()}
         aria-describedby={props["aria-describedby"]}
         aria-invalid={props["aria-invalid"]}
         disabled={props.disabled}
@@ -58,7 +67,7 @@ export function ThemedSelect<T extends string>(props: {
           props.class
         )}
       >
-        <span class="min-w-0 flex-1 truncate">
+        <span id={valueId} class="min-w-0 flex-1 truncate">
           {current()?.label ?? props.placeholder ?? props.value}
         </span>
         <ChevronDown

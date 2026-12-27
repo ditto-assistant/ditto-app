@@ -47,6 +47,7 @@ vi.mock(
 vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn() } }))
 vi.mock("@/hooks/useRecipes", () => ({
+  useRecipeRuns: () => ({ isSuccess: false, data: undefined }),
   useRecipe: () => ({
     get isSuccess() {
       return !!state.recipe()

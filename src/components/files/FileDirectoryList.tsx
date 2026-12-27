@@ -18,6 +18,7 @@ import FileRowMenu from "@/components/files/FileRowMenu"
 import AppProjectMenu from "@/components/files/AppProjectMenu"
 import { msg, useT } from "@/i18n"
 import { isImageArtifact } from "@/lib/artifactTypes"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { artifactIcon } from "@/components/files/fileIcons"
 
 export { artifactIcon }
@@ -128,6 +129,8 @@ type FileDirectoryListProps = {
   variant: "main" | "sidebar"
   limit?: number
   onNavigate?: () => void
+  /** Takes focus when "Clear filters" is pressed, which removes that button. */
+  searchField?: () => HTMLInputElement | undefined
 }
 
 function categoryIcon(category: FileCategory): IconName {
@@ -335,7 +338,10 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
             <button
               type="button"
               class="file-empty-clear"
-              onClick={directory.clearFilters}
+              onClick={(event) => {
+                moveFocusFromPressed(event, { field: props.searchField?.() })
+                directory.clearFilters()
+              }}
             >
               Clear filters
             </button>

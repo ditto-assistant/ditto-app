@@ -129,6 +129,7 @@
 }
 
 .pixel-companion-host {
+  position: relative;
   transform-origin: 50% 74%;
 }
 

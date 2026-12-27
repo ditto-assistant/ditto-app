@@ -14,6 +14,7 @@ import {
 } from "@/api/passport"
 import { fileMatchesAccept } from "@/components/modals/Settings/passport/accept"
 import { formatBytes } from "@/components/modals/Settings/passport/formatters"
+import { importJobErrorMessage } from "@/components/modals/Settings/passport/jobError"
 import {
   isVendorEnabled,
   orderVendors,
@@ -182,24 +183,9 @@ export function useHistoryImport(props: HistoryImportProps) {
     // Parser errors can contain filenames or private input. Translate
     // server categories, never echo nested errors or untrusted excerpts.
     if (value.status === "error") {
-      const reason = value.error ?? ""
-      setMessage(
-        reason === "job timed out"
-          ? t(msg("This import timed out."))
-          : reason.includes("This export is too large")
-            ? t(
-                msg(
-                  "The expanded archive is too large. Split it into smaller exports."
-                )
-              )
-            : reason.includes("parse failed")
-              ? t(
-                  msg(
-                    "Ditto couldn’t read this export. Check the source and use an unchanged export."
-                  )
-                )
-              : t(msg("Ditto couldn’t finish this import."))
-      )
+      // The card shows no JSON format to point at, so pastes get the
+      // general wording.
+      setMessage(importJobErrorMessage(value.error ?? "", "", t))
     }
     setPhase(value.status)
   }

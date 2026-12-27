@@ -18,6 +18,7 @@ import {
 import { LIBRARY_TYPE_FILTERS } from "@/components/files/libraryModel"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
 
@@ -412,7 +413,10 @@ export function FileStarIcon(props: { filled?: boolean }) {
   )
 }
 
-export function FileLibraryToolbar() {
+export function FileLibraryToolbar(props: {
+  /** Takes focus when "Clear filters" is pressed, which removes that button. */
+  searchField?: () => HTMLInputElement | undefined
+}) {
   const directory = useFilesDirectory()
   const sortLabel = () =>
     FILE_SORT_OPTIONS.find((item) => item.id === directory.sort())?.label ??
@@ -525,7 +529,10 @@ export function FileLibraryToolbar() {
           <button
             type="button"
             class="file-toolbar-clear"
-            onClick={directory.clearFilters}
+            onClick={(event) => {
+              moveFocusFromPressed(event, { field: props.searchField?.() })
+              directory.clearFilters()
+            }}
           >
             Clear filters
           </button>

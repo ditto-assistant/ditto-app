@@ -297,6 +297,13 @@
   white-space: nowrap;
 }
 
+.cloud-computer-price {
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-variant-numeric: tabular-nums;
+}
+
 .computer-picker__sub[data-tone="warn"] {
   color: var(--color-amber-500, var(--app-ink));
 }

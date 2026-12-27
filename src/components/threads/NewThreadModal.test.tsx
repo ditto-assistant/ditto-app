@@ -724,6 +724,98 @@ describe("NewThreadModal", () => {
     expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
   })
 
+  it("keeps keyboard focus in the dialog while adding and removing context (DITTO-4334)", () => {
+    render(() => <NewThreadModal />)
+    const press = (name: string | RegExp) => {
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      fireEvent.click(button)
+      flush()
+    }
+    const input = screen.getByPlaceholderText("Search subjects or memories...")
+    fireEvent.input(input, { target: { value: "rea" } })
+    flush()
+
+    press("React")
+    const react = screen.getByRole("button", { name: "React" })
+    expect(react).toBeEnabled()
+    expect(react).toHaveAttribute("aria-pressed", "true")
+    expect(document.activeElement).toBe(react)
+
+    press("Remove subject React")
+    expect(react).toHaveAttribute("aria-pressed", "false")
+    expect(document.activeElement).toBe(react)
+
+    press("React")
+    press("React")
+    expect(screen.queryByLabelText("Remove subject React")).toBeNull()
+    expect(document.activeElement).toBe(react)
+
+    // The suggestion is no longer listed, so the search field takes focus.
+    press("React")
+    fireEvent.input(input, { target: { value: "r" } })
+    flush()
+    press("Remove subject React")
+    expect(document.activeElement).toBe(input)
+  })
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps IME confirmation from saving or adding a note (%o)",
+    async (composition) => {
+      mockCreateThread.mockResolvedValue({ id: "thread-ime" })
+      render(() => <NewThreadModal />)
+      const name = screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ })
+      const note = screen.getByLabelText("Add a note or instruction")
+      const search = screen.getByLabelText("Search subjects or memories")
+      const enter = (field: HTMLElement, modifiers: KeyboardEventInit = {}) => {
+        const event = new KeyboardEvent("keydown", {
+          bubbles: true,
+          cancelable: true,
+          key: "Enter",
+          ...composition,
+          ...modifiers,
+        })
+        field.dispatchEvent(event)
+        flush()
+        expect
+          .soft(event.defaultPrevented)
+          .toBe(field !== note && composition.keyCode === 229)
+      }
+      fireEvent.input(name, { target: { value: "研究" } })
+      fireEvent.input(note, { target: { value: "資料" } })
+      flush()
+      enter(search)
+      enter(note, { ctrlKey: true })
+      enter(note, { metaKey: true })
+      expect.soft(note).toHaveValue("資料")
+      // A pending note would independently block a save.
+      fireEvent.input(note, { target: { value: "" } })
+      flush()
+      enter(name)
+      await Promise.resolve()
+      expect(mockCreateThread).not.toHaveBeenCalled()
+    }
+  )
+
+  it("moves keyboard focus to the note field after adding or removing a note (DITTO-4334)", () => {
+    render(() => <NewThreadModal />)
+    const field = screen.getByLabelText("Add a note or instruction")
+    fireEvent.input(field, { target: { value: "Be brief" } })
+    flush()
+
+    const add = screen.getByRole("button", { name: "Add note" })
+    add.focus()
+    fireEvent.click(add)
+    flush()
+    expect(document.activeElement).toBe(field)
+
+    const remove = screen.getByRole("button", { name: "Remove note Be brief" })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    expect(document.activeElement).toBe(field)
+  })
+
   const editableAgent = (metadata: Session["metadata"] = {}): Session => ({
     id: "research-main",
     agentId: "research-agent",
@@ -1191,6 +1283,68 @@ describe("NewThreadModal", () => {
     )
   })
 
+  it.each(["create", "edit"])(
+    "protects an unadded note on %s until explicitly added or cleared",
+    async (mode) => {
+      mockOpeningContext = "agent"
+      if (mode === "edit") mockEditingSession = editableAgent()
+      mockCreateThread.mockResolvedValue({ id: "research-agent" })
+      mockUpdateThread.mockResolvedValue(undefined)
+      render(() => <NewThreadModal />)
+      fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+        target: { value: "Research analyst" },
+      })
+      const note = screen.getByRole("textbox", {
+        name: "Add a note or instruction",
+      })
+      const draft = "Check sources.\nInclude citations."
+      fireEvent.input(note, { target: { value: draft } })
+      flush()
+      const submit = screen.getByRole("button", {
+        name: mode === "create" ? "Create agent" : "Save Changes",
+      })
+      expect(submit).toBeEnabled()
+      fireEvent.click(submit)
+      flush()
+      expect(mockCreateThread).not.toHaveBeenCalled()
+      expect(mockUpdateThread).not.toHaveBeenCalled()
+      expect(mockFetch).not.toHaveBeenCalled()
+      expect(mockCreateCloseHandler).not.toHaveBeenCalled()
+      expect(note).toHaveValue(draft)
+      expect(note).toHaveFocus()
+      expect(note).toHaveAccessibleDescription(
+        "Add this note or clear it before saving."
+      )
+      if (mode === "create") {
+        fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      } else {
+        fireEvent.input(note, { target: { value: "" } })
+      }
+      flush()
+      expect(note).not.toHaveAttribute("aria-invalid")
+      expect(
+        screen.queryByText("Add this note or clear it before saving.")
+      ).toBeNull()
+      fireEvent.click(submit)
+      flush()
+      await vi.waitFor(() =>
+        expect(mockCreateCloseHandler).toHaveBeenCalledOnce()
+      )
+      if (mode === "create") {
+        expect(mockCreateThread).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({
+            thoughtTrainItems: [
+              expect.objectContaining({ type: "note", content: draft }),
+            ],
+          })
+        )
+      } else {
+        expect(mockUpdateThread).toHaveBeenCalledOnce()
+        expect(mockFetch).not.toHaveBeenCalled()
+      }
+    }
+  )
+
   it("adds multiline instructions without treating a normal Enter as submission", async () => {
     mockOpeningContext = "agent"
     mockCreateThread.mockResolvedValue({ id: "research-agent" })
@@ -1240,6 +1394,47 @@ describe("NewThreadModal", () => {
         welcome: true,
       })
     )
+  })
+
+  it("restores limited tools after switching modes only within the same draft", async () => {
+    mockOpeningContext = "agent"
+    mockEditingSession = editableAgent({ allowed_tools: ["search_web"] })
+    mockUpdateThread.mockResolvedValue(undefined)
+    const editor = render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save Changes" })
+    const choose = (name: RegExp) => {
+      fireEvent.click(screen.getByRole("radio", { name }))
+      flush()
+    }
+    choose(/All tools/i)
+    expect(save).toBeEnabled()
+    choose(/Limited access/i)
+    expect.soft(save).toBeDisabled()
+    expect
+      .soft(screen.getByRole("switch", { name: "GitHub" }))
+      .not.toBeChecked()
+
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Research team" },
+    })
+    flush()
+    fireEvent.click(save)
+    flush()
+    await Promise.resolve()
+    expect
+      .soft(mockUpdateThread)
+      .toHaveBeenCalledExactlyOnceWith("research-main", {
+        title: "Research team",
+        allowedTools: ["search_web"],
+      })
+    editor.unmount()
+
+    mockEditingSession = null
+    render(() => <NewThreadModal />)
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    choose(/Limited access/i)
+    expect(screen.getByRole("switch", { name: "GitHub" })).toBeChecked()
   })
 
   it("retains and saves a fixed allowlist after collapsing tool permissions", async () => {

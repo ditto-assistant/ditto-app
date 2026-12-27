@@ -3,7 +3,6 @@ import { ChevronRight, Download, FileText, Loader2 } from "lucide-solid"
 import type { ContentV2 } from "@/api/getMemories"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { msg, useT } from "@/i18n"
-import { saveRemoteFile } from "@/lib/artifactFileDownload"
 import { notifyError } from "@/lib/errors"
 
 /** Uploaded Word files can arrive before their saved artifact is linked. */
@@ -20,6 +19,7 @@ export function WordAttachmentCard(props: { part: ContentV2 }) {
     state.pending = true
     setDownloading(true)
     try {
+      const { saveRemoteFile } = await import("@/lib/artifactFileDownload")
       await saveRemoteFile(props.part.content, filename())
     } catch (error) {
       notifyError(error, t, {

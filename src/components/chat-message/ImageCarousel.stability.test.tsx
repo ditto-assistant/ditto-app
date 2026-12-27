@@ -60,7 +60,6 @@ describe("ImageCarousel Android rendering stability", () => {
     const { container } = render(() => (
       <ImageCarousel
         images={images}
-        keyPrefix="out"
         kgID="main"
         agentId="main"
         onImageClick={vi.fn()}

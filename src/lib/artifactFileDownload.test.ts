@@ -45,6 +45,30 @@ describe("artifactFileDownloadName", () => {
     ).toBe("sheet.csv.md")
   })
 
+  it("drops the suffix an imported text file is stored with", () => {
+    const named = (path: string) =>
+      artifactFileDownloadName({ path, fileType: "markdown" })
+    expect(named("Docs/zebra-move.txt.md")).toBe("zebra-move.txt")
+    expect(named("data.json.md")).toBe("data.json")
+    expect(named("README.en.md")).toBe("README.en.md")
+    expect(named("page.html.md")).toBe("page.html.md")
+  })
+
+  it("leaves out the random ID in a new document's path", () => {
+    const named = (path: string) =>
+      artifactFileDownloadName({ path, fileType: "markdown" })
+    const id = "5641c4ac-5533-4e19-97a8-2e87861236c9"
+    expect(named(`Untitled document ${id}.md`)).toBe("Untitled document.md")
+    expect(named(`Docs/Untitled document ${id}.md`)).toBe(
+      "Untitled document.md"
+    )
+    expect(named(`Untitled document ${id.replaceAll("-", "")}.md`)).toBe(
+      "Untitled document.md"
+    )
+    expect(named(`${id}.md`)).toBe(`${id}.md`)
+    expect(named("Plan 2026-12-26.md")).toBe("Plan 2026-12-26.md")
+  })
+
   it("does not treat Hippius kind tokens as extensions", () => {
     expect(
       artifactFileDownloadName({
@@ -127,6 +151,34 @@ describe("downloadArtifactFile", () => {
       downloadArtifactFile({ id: "a", agentId: "" }, {}, io)
     ).resolves.toBe("server.bin")
     expect(io.fetchContent.mock.calls[0][0]).toBe("main")
+  })
+
+  it("saves the .xlsx a Library spreadsheet stands for", async () => {
+    const io = deps()
+    const blob = new Blob(["xlsx"])
+    const readWorkbook = vi
+      .fn()
+      .mockResolvedValue({ blob, filename: "Budget.xlsx" })
+    const row = {
+      id: "wb",
+      agentId: "main",
+      title: "Budget.xlsx",
+      path: "workbooks/1f2e.md",
+      fileType: "markdown",
+    }
+    await expect(
+      downloadArtifactFile(row, { kg: "graph" }, { ...io, readWorkbook })
+    ).resolves.toBe("Budget.xlsx")
+    expect(readWorkbook).toHaveBeenCalledExactlyOnceWith(row, "graph")
+    expect(io.save).toHaveBeenCalledExactlyOnceWith(blob, "Budget.xlsx")
+    expect(io.fetchContent).not.toHaveBeenCalled()
+
+    // A document that only looks like one downloads as itself.
+    readWorkbook.mockResolvedValue(null)
+    io.fetchContent.mockResolvedValue(new Response("# Notes"))
+    await expect(
+      downloadArtifactFile(row, {}, { ...io, readWorkbook })
+    ).resolves.toBe("1f2e.md")
   })
 
   it("rejects with the API error and saves nothing", async () => {

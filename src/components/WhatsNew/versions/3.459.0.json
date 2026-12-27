@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Start an app from a template",
+      "features": [
+        {
+          "type": "new",
+          "title": "Create an app without starting a code run",
+          "description": "Choose an app template from the Library, name its project folder, and select who can open it. Ditto creates and publishes the app in your active Space, with a database ready to use."
+        }
+      ]
+    }
+  ]
+}

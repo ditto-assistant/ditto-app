@@ -246,6 +246,55 @@ describe("CustomizeAgentModal", () => {
     ).toBe(true)
   })
 
+  it.each([
+    { metadata: {}, pick: false, color: "amber", shape: "squircle" },
+    {
+      metadata: customAgent.metadata,
+      pick: false,
+      color: "sky",
+      shape: "tall",
+    },
+    { metadata: {}, pick: true, color: "rose", shape: "squircle" },
+  ])(
+    "previews and saves a rename with $color / $shape",
+    async ({ metadata, pick, color, shape }) => {
+      const agent = { ...customAgent, name: "Code", metadata }
+      mocks.updateChatAgent.mockResolvedValue({
+        ok: { ...agent, name: "Writer" },
+        err: null,
+      })
+      mountModal()
+      openCustomizeAgentModal(agent)
+      flush()
+      if (pick) fireEvent.click(screen.getByTestId("pixel-color-rose"))
+      fireEvent.input(screen.getByTestId("customize-agent-name-input"), {
+        target: { value: "Writer" },
+      })
+      flush()
+      const preview = screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")!
+      expect(preview.getAttribute("data-pixel-color")).toBe(color)
+      expect(preview.getAttribute("data-pixel-shape")).toBe(shape)
+      for (const option of [`pixel-color-${color}`, `pixel-shape-${shape}`]) {
+        expect(screen.getByTestId(option).getAttribute("aria-checked")).toBe(
+          "true"
+        )
+      }
+      fireEvent.click(screen.getByTestId("customize-agent-save"))
+      flush()
+      await waitFor(() =>
+        expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+          agent.id,
+          pick
+            ? { name: "Writer", avatar: { color, shape } }
+            : { name: "Writer" },
+          undefined
+        )
+      )
+    }
+  )
+
   it("keeps Save disabled until the name, shape or color changes", () => {
     mountModal()
     openCustomizeAgentModal(customAgent, { focusField: "avatar" })

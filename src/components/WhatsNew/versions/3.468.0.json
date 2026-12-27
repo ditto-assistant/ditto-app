@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage files from your Library",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Rename or delete files from the list",
+          "description": "Use a file’s row menu in the Library to rename or delete documents, images, and other files. Deleting uses the same confirmation and Space Trash behavior as deleting from an open file."
+        }
+      ]
+    }
+  ]
+}

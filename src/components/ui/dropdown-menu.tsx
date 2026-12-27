@@ -44,11 +44,13 @@ function DropdownMenuTrigger(
 function DropdownMenuContent(
   props: ComponentProps<typeof DropdownMenuPrimitive.Content> & {
     gapSize?: number
+    /** Renders the menu inside this element instead of the overlay layer. */
+    mount?: HTMLElement
   }
 ) {
   const local = props
-  const rest = omit(props, "class", "gapSize", "children")
-  const mount = useDialogOverlayMount() ?? getInteractiveOverlayRoot()
+  const rest = omit(props, "class", "gapSize", "children", "mount")
+  const overlayMount = useDialogOverlayMount() ?? getInteractiveOverlayRoot()
   return (
     // Inside a dialog, mount into the dialog's own layer so the menu paints
     // above it (see overlayMount.ts). Elsewhere, mount into the interactive
@@ -58,7 +60,7 @@ function DropdownMenuContent(
     // modal-accessibility.ts); a portal landing directly in <body> would be
     // inerted and swallow all taps — most visibly on mobile, where toolbar
     // actions collapse into this menu (the inline buttons are desktop-only).
-    <DropdownMenuPrimitive.Portal mount={mount}>
+    <DropdownMenuPrimitive.Portal mount={local.mount ?? overlayMount}>
       <DropdownMenuPrimitive.Content
         data-slot="dropdown-menu-content"
         gapSize={local.gapSize ?? 4}
@@ -80,16 +82,33 @@ function DropdownMenuGroup(
   return <DropdownMenuPrimitive.Group {...props} />
 }
 
+/**
+ * An item's action runs on pointerup, before a tap's click. When the action
+ * removes the menu (Remove from Favorites takes its whole row away), that click
+ * would land on whatever is underneath. Cancelling touchend drops the click.
+ */
+function dropTapOnceRemoved(item: HTMLElement) {
+  item.addEventListener("touchend", (event) => {
+    if (!item.isConnected && event.cancelable) event.preventDefault()
+  })
+}
+
+/**
+ * Run the item's action from `onSelect`. The menu handles Enter and Space
+ * itself and never sends a click, so an `onClick` action works by mouse only.
+ */
 function DropdownMenuItem(
   props: ComponentProps<typeof DropdownMenuPrimitive.Item> & {
+    onClick?: never
     inset?: boolean
     variant?: "default" | "destructive"
   }
 ) {
   const local = props
-  const rest = omit(props, "class", "inset", "variant", "children")
+  const rest = omit(props, "class", "inset", "variant", "children", "ref")
   return (
     <DropdownMenuPrimitive.Item
+      ref={[dropTapOnceRemoved, local.ref]}
       data-inset={local.inset}
       data-variant={local.variant ?? "default"}
       class={cn(
