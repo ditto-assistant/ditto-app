@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { createLocalChatConsent } from "./localChatConsent"
 
 // Local capabilities from ditto-desktop (memory index, Ditto Code/Pi, browser
 // panel, terminal, engine maintenance and sign-in, OmniSynth). Kept in its own
@@ -15,6 +16,7 @@ const nativeRequire = createRequire(import.meta.url)
 const RENDERER_METHODS = new Set([
   "memory.status",
   "memory.scan",
+  "memory.remove-coding-chats",
   "memory.search",
   "memory.remove-root",
   "pi.status",
@@ -237,6 +239,22 @@ export function registerDesktopCapabilities(options: Registration): void {
     return selection.canceled ? null : (selection.filePaths[0] ?? null)
   }
 
+  const consent = createLocalChatConsent(async (question) => {
+    const window = appWindow(options.isAppContents)
+    if (!window) return false
+    const { response } = await dialog.showMessageBox(window, {
+      type: "question",
+      title: question.title,
+      message: question.message,
+      detail: question.detail,
+      buttons: ["Don’t Allow", question.confirm],
+      defaultId: 0,
+      cancelId: 0,
+      noLink: true,
+    })
+    return response === 1
+  })
+
   ipcMain.handle(
     "desktop:capabilities",
     async (event, method: unknown, uid: unknown, ...args: unknown[]) => {
@@ -374,6 +392,26 @@ export function registerDesktopCapabilities(options: Registration): void {
               value: folder
                 ? await local.call("memory.add-root", uid, folder)
                 : null,
+            }
+          }
+          case "memory.add-coding-chats":
+            return {
+              ok: true,
+              value: await consent.addCodingChats((name, ...rest) =>
+                local.call(name, uid, ...rest)
+              ),
+            }
+          case "localChat.set-excerpts": {
+            const { excerptEngineLabel } = nativeRequire(
+              runtimePath("src/local-env.cjs")
+            )
+            return {
+              ok: true,
+              value: await consent.setExcerpts(
+                (name, ...rest) => local.call(name, uid, ...rest),
+                args[0],
+                excerptEngineLabel
+              ),
             }
           }
           case "memory.export": {

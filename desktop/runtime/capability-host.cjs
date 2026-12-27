@@ -5,7 +5,7 @@ const path = require("node:path")
 const { randomUUID } = require("node:crypto")
 const { spawn } = require("node:child_process")
 const { accountKey } = require("./account-key.cjs")
-const { MemoryStore } = require("./src/memory.cjs")
+const { MemoryStore, notACodingChat, redact } = require("./src/memory.cjs")
 const {
   projectFolder,
   defaultWorkspace,
@@ -27,7 +27,10 @@ const { LocalObsidian } = require("./src/obsidian-cli.cjs")
 const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
 const { LocalHarness } = require("./src/local-harness.cjs")
 const { LocalHarnessRelay } = require("./src/local-harness-relay.cjs")
-const { detectLocalEnvironment } = require("./src/local-env.cjs")
+const {
+  detectLocalEnvironment,
+  excerptEngineLabel,
+} = require("./src/local-env.cjs")
 const {
   LocalChatController,
   listLocalChatHistory,
@@ -249,6 +252,7 @@ class CapabilityRuntime {
     this.active = null
     this.task = null
     this.scans = new Map()
+    this.removals = new Map()
     this.operations = new Set()
     this.closing = false
     this.terminal = createTerminal((event) => {
@@ -467,7 +471,10 @@ class CapabilityRuntime {
         return {
           stats: context.exists ? store.get().stats() : {},
           roots: this.roots(context),
-          scanning: this.scans.has(context.key),
+          codingChats: this.codingChats(context),
+          hasCodingChats: context.exists && store.get().hasCodingChats(),
+          scanning:
+            this.scans.has(context.key) || this.removals.has(context.key),
           memoryEngine: context.exists
             ? Boolean(await this.harness(context))
             : Boolean(
@@ -476,6 +483,12 @@ class CapabilityRuntime {
         }
       case "memory.scan":
         return this.scan(context)
+      case "memory.add-coding-chats":
+        return this.addCodingChats(context)
+      case "memory.remove-coding-chats":
+        if (!context.exists) return true
+        await this.removeCodingChats(context)
+        return true
       case "memory.search": {
         const query = args[0]
         if (typeof query !== "string" || query.length > 500)
@@ -487,6 +500,7 @@ class CapabilityRuntime {
         if (engine && query.trim())
           memories = await engine
             .searchMemories("local", query, { limit: 6, minSimilarity: 0.1 })
+            .then((found) => found.filter(notACodingChat))
             .catch(() => [])
         return {
           matches: matches.map(({ source, title, path: file, body }) => ({
@@ -917,11 +931,14 @@ class CapabilityRuntime {
         return context.localHarnessRelay.link(context.uid, args[0], args[1])
       }
       case "localChat.env":
-        return detectLocalEnvironment({
-          harnessAvailable: Boolean(
-            this.harnessBinding && fs.existsSync(this.harnessBinding)
-          ),
-        })
+        return {
+          ...(await detectLocalEnvironment({
+            harnessAvailable: Boolean(
+              this.harnessBinding && fs.existsSync(this.harnessBinding)
+            ),
+          })),
+          excerptEngines: this.excerptEngines(context),
+        }
       case "localChat.history":
         return context.exists
           ? listLocalChatHistory(store.get(), args[0])
@@ -929,6 +946,8 @@ class CapabilityRuntime {
       case "localChat.send": {
         const req = args[0] && typeof args[0] === "object" ? args[0] : {}
         const harness = await this.harness(context)
+        if (this.closing || this.active !== context)
+          throw new Error("This account is no longer active.")
         return this.localChat.send({
           accountKey: context.key,
           store: store.get(),
@@ -939,8 +958,20 @@ class CapabilityRuntime {
           prompt: req.prompt,
           engineId: req.engineId,
           trialSession: req.trialSession,
-          shareLocalExcerpts: req.shareLocalExcerpts === true,
+          mayIncludeExcerpts: () =>
+            this.excerptEngines(context).includes(req.engineId),
         })
+      }
+      case "localChat.set-excerpts": {
+        const { engineId, allowed } = args[0] ?? {}
+        if (!excerptEngineLabel(engineId))
+          throw new Error("This engine cannot be given excerpts.")
+        const engines = this.excerptEngines(context)
+        const others = engines.filter((id) => id !== engineId)
+        const next = allowed === true ? [...others, engineId] : others
+        if (next.length !== engines.length)
+          store.get().setSetting("excerptEngines", next)
+        return next
       }
       case "localChat.cancel":
         return this.localChat.cancel(args[0], context.key)
@@ -958,8 +989,8 @@ class CapabilityRuntime {
               userId: "local",
               sessionId:
                 typeof note.sessionId === "string" ? note.sessionId : "notes",
-              prompt,
-              response: response || prompt,
+              prompt: redact(prompt),
+              response: redact(response || prompt),
               source: "desktop-local-note",
             })
           } catch {
@@ -1020,9 +1051,62 @@ class CapabilityRuntime {
       throw new Error("Invalid terminal conversation.")
     return `${context.key.slice(0, 12)}:${key}`
   }
+  // Codex and Cursor chats are read only after the person adds them. Ones an
+  // older version indexed stay, shown as removable, but no more are read.
+  codingChats(context) {
+    return this.setting(context, "indexCodingChats", false) === true
+  }
+  addCodingChats(context) {
+    const removal = this.removals.get(context.key)
+    if (removal) {
+      // The last choice wins: a removal asked for after this one cancels it.
+      const asked = context.removalsAsked
+      return removal
+        .catch(() => {})
+        .then(() =>
+          this.closing || context.removalsAsked !== asked
+            ? {}
+            : this.addCodingChats(context)
+        )
+    }
+    context.store.setSetting("indexCodingChats", true)
+    const running = this.scans.get(context.key)
+    if (!running) return this.scan(context)
+    // The running scan may have started without them.
+    return running
+      .catch(() => {})
+      .then((result) => (this.closing ? result : this.scan(context)))
+  }
+  excerptEngines(context) {
+    const saved = this.setting(context, "excerptEngines", [])
+    return Array.isArray(saved)
+      ? [...new Set(saved)].filter(excerptEngineLabel)
+      : []
+  }
+  /** One removal at a time: asking again waits for the one under way. */
+  removeCodingChats(context) {
+    context.removalsAsked = (context.removalsAsked ?? 0) + 1
+    const running = this.removals.get(context.key)
+    if (running) return running
+    if (this.scans.has(context.key))
+      throw new Error("Wait for the scan to finish first.")
+    const removal = context.store
+      .removeCodingChats()
+      .finally(() => this.removals.delete(context.key))
+    this.removals.set(context.key, removal)
+    return removal
+  }
   scan(context) {
-    if (this.scans.has(context.key)) return this.scans.get(context.key)
+    const running = this.scans.get(context.key)
+    if (running) return running
+    const removal = this.removals.get(context.key)
     const scan = (async () => {
+      if (removal) {
+        // The index is being rewritten. Scan once that is over.
+        await removal.catch(() => {})
+        if (this.closing) return {}
+      }
+      const codingChats = this.codingChats(context)
       // A scan can outlive an account switch; only the active account hears it.
       const emit = (event) => {
         if (this.active === context) this.emit(event)
@@ -1031,13 +1115,11 @@ class CapabilityRuntime {
         emit({ scope: "memory", type: "progress", message })
       const result = await context.store.scan({
         roots: this.roots(context),
+        ...(codingChats ? {} : { trajectoryRoots: [] }),
         progress,
       })
-      const engine = await this.harness(context)
-      if (engine) {
-        progress("Turning trajectories into local memories…")
-        result.memoriesAdded = await context.store.syncHarness(engine, progress)
-      }
+      // Coding chats are not copied into the memory engine: it cannot delete
+      // them again, and the index above already finds them.
       emit({ scope: "memory", type: "done" })
       return { ...result, stats: context.store.stats() }
     })().finally(() => this.scans.delete(context.key))

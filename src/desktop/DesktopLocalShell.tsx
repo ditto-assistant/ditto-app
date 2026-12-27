@@ -36,7 +36,6 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toast } from "@/lib/toast"
@@ -71,6 +70,7 @@ import type {
 } from "./local-chat-model"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
+import { LocalChatDataNotice } from "./LocalChatDataNotice"
 import {
   GAMMA_ENGINE_ID,
   GAMMA_INSUFFICIENT_BALANCE,
@@ -97,33 +97,6 @@ function persistSidebarCollapsed(collapsed: boolean): void {
     window.localStorage.setItem(
       SIDEBAR_COLLAPSED_STORAGE_KEY,
       String(collapsed)
-    )
-  } catch {
-    // Ignore storage failures in restricted contexts.
-  }
-}
-
-/** Cloud engines the person lets receive excerpts of local files and chats. */
-const EXCERPT_ENGINES_STORAGE_KEY = "ditto.desktop.localExcerptEngines"
-
-function loadExcerptEngines(): string[] {
-  try {
-    const saved: unknown = JSON.parse(
-      window.localStorage.getItem(EXCERPT_ENGINES_STORAGE_KEY) ?? "[]"
-    )
-    return Array.isArray(saved)
-      ? saved.filter((id): id is string => typeof id === "string")
-      : []
-  } catch {
-    return []
-  }
-}
-
-function persistExcerptEngines(engineIds: string[]): void {
-  try {
-    window.localStorage.setItem(
-      EXCERPT_ENGINES_STORAGE_KEY,
-      JSON.stringify(engineIds)
     )
   } catch {
     // Ignore storage failures in restricted contexts.
@@ -190,9 +163,6 @@ function CloudFeatureGlyph(props: { icon: IconName | "cloud"; size?: number }) {
 export default function DesktopLocalShell() {
   onCleanup(markStudioShell())
   const t = useT()
-  const { requestConfirmation } = useConfirmationDialog()
-  const [excerptEngines, setExcerptEngines] =
-    createSignal<string[]>(loadExcerptEngines())
   const [sidebarCollapsed, setSidebarCollapsed] = createSignal(
     loadSidebarCollapsed()
   )
@@ -308,13 +278,16 @@ export default function DesktopLocalShell() {
     )
   })
 
-  const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
-  const showGammaPanel = () =>
-    Boolean(gammaWallet()) &&
-    (gammaActive() ||
-      isGammaFunded(gammaBalance()) ||
-      gammaStatus()?.hasKey === true)
-
+  // The main process keeps this choice and applies it. This only shows it.
+  const [excerptChange, setExcerptChange] = createSignal<string[] | null>(null)
+  const excerptEngines = () => excerptChange() ?? env()?.excerptEngines ?? []
+  const handleExcerptsChange = async (engineId: string, allowed: boolean) => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.localChatSetExcerpts?.(LOCAL_UID, { engineId, allowed })
+      .catch(() => null)
+    if (!result?.ok) toast.error(t(msg("Couldn't change that. Try again.")))
+    else if (result.value) setExcerptChange(result.value)
+  }
   // Ditto Router (gamma) never receives local excerpts, and an engine on this
   // computer sends them nowhere, so neither has anything to ask.
   const excerptChoiceEngine = () => {
@@ -325,28 +298,12 @@ export default function DesktopLocalShell() {
   }
   const sharesExcerpts = (engineId: string) =>
     excerptEngines().includes(engineId)
-
-  const toggleExcerpts = async (engine: DesktopLocalEngine) => {
-    const others = excerptEngines().filter((id) => id !== engine.id)
-    let next = others
-    if (!sharesExcerpts(engine.id)) {
-      const confirmed = await requestConfirmation({
-        title: t(msg("Send local excerpts to {{engine}}?"), {
-          engine: engine.label,
-        }),
-        content: t(
-          msg(
-            "Ditto will look for passages related to your message in your local memories, indexed folders, and past Codex and Cursor chats, and send a few of them with it. They leave this computer. You can turn this off at any time."
-          )
-        ),
-        confirmLabel: t(msg("Send excerpts")),
-      })
-      if (!confirmed) return
-      next = [...others, engine.id]
-    }
-    setExcerptEngines(next)
-    persistExcerptEngines(next)
-  }
+  const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
+  const showGammaPanel = () =>
+    Boolean(gammaWallet()) &&
+    (gammaActive() ||
+      isGammaFunded(gammaBalance()) ||
+      gammaStatus()?.hasKey === true)
 
   let gammaReqSeq = 0
   /** Reads the key status, the service and the public balance. No key is made here. */
@@ -954,8 +911,9 @@ export default function DesktopLocalShell() {
         prompt: text,
         engineId: engine.id,
         ...(trialSession ? { trialSession } : {}),
-        ...(sharesExcerpts(engine.id) ? { shareLocalExcerpts: true } : {}),
       })
+      if (result.ok && result.value.memorySaved === false)
+        toast.info(t(msg("This chat was saved, but not added to memory.")))
       if (!result.ok) {
         if (sendSeq === activeSendSeq) {
           activeSendRunId = null
@@ -1073,19 +1031,30 @@ export default function DesktopLocalShell() {
     const result = await bridge.memoryChooseRoot(LOCAL_UID)
     if (result.ok && result.value) {
       void bridge.memoryScan?.(LOCAL_UID)
-      toast.info(
-        t(
-          msg(
-            "Indexing this folder and your Codex and Cursor chats. The index stays on this computer."
-          )
-        )
-      )
       void refreshMemories()
     }
   }
 
   const handleRescanMemories = () => {
     void window.dittoDesktop?.capabilities?.memoryScan?.(LOCAL_UID)
+  }
+
+  const handleAddCodingChats = async () => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.memoryAddCodingChats?.(LOCAL_UID)
+      .catch(() => null)
+    if (!result?.ok) toast.error(t(msg("The scan stopped. Try again.")))
+    void refreshMemories()
+  }
+
+  const handleRemoveCodingChats = async () => {
+    const result = await window.dittoDesktop?.capabilities
+      ?.memoryRemoveCodingChats?.(LOCAL_UID)
+      .catch(() => null)
+    if (result?.ok) toast.success(t(msg("Removed Codex and Cursor chats.")))
+    else toast.error(t(msg("Couldn't finish removing those chats. Try again.")))
+    void refreshMemories()
+    void handleSearchMemories(memoryQuery())
   }
 
   const startNewChat = () => {
@@ -1319,12 +1288,6 @@ export default function DesktopLocalShell() {
                       : t(msg("folders indexed"))}
                   </p>
                 </Show>
-                <p class="desktop-local-meta-note">
-                  <T>
-                    Indexing a folder also indexes the Codex and Cursor chats on
-                    this computer.
-                  </T>
-                </p>
                 <Show when={memoryResults().length > 0}>
                   <div class="desktop-local-memory-results">
                     <For each={memoryResults()}>
@@ -2008,12 +1971,18 @@ export default function DesktopLocalShell() {
                                 </h2>
                                 <p>
                                   <T>
-                                    Chat right away with your local CLIs,
-                                    environment API keys, or $1 of free
-                                    Bittensor inference. Chats are saved on this
-                                    computer, and a cloud engine receives the
-                                    messages you send it.
-                                  </T>
+                                    Chat immediately with your local CLIs,
+                                    environment API keys, or $1 free Bittensor
+                                    inference. Chats are saved on this computer.
+                                  </T>{" "}
+                                  <Show
+                                    when={env()?.harnessAvailable === false}
+                                  >
+                                    <T>
+                                      This version doesn't turn them into
+                                      memories yet.
+                                    </T>
+                                  </Show>
                                 </p>
                                 <Show when={env()?.btcliDetected}>
                                   <span class="desktop-local-badge desktop-local-btcli-pill">
@@ -2232,6 +2201,14 @@ export default function DesktopLocalShell() {
                         onSubmit={handleSend}
                         class="desktop-local-composer-form"
                       >
+                        <Show when={activeEngine()}>
+                          {(engine) => (
+                            <LocalChatDataNotice
+                              engine={engine()}
+                              allowed={sharesExcerpts(engine().id)}
+                            />
+                          )}
+                        </Show>
                         <ComposerFrame
                           class="composer-form-body desktop-local-composer px-3 py-2 relative w-full"
                           data-composer-mode={composerMode()}
@@ -2353,18 +2330,17 @@ export default function DesktopLocalShell() {
                                     class="composer-context-chip"
                                     role="switch"
                                     aria-label={t(msg("Local excerpts"))}
+                                    aria-describedby="local-chat-data-notice"
                                     aria-checked={
                                       sharesExcerpts(engine().id)
                                         ? "true"
                                         : "false"
                                     }
-                                    title={t(
-                                      msg(
-                                        "Whether this engine receives excerpts from your indexed folders and past Codex and Cursor chats"
-                                      )
-                                    )}
                                     onClick={() =>
-                                      void toggleExcerpts(engine())
+                                      void handleExcerptsChange(
+                                        engine().id,
+                                        !sharesExcerpts(engine().id)
+                                      )
                                     }
                                   >
                                     <BrandIcon name="folder" size={16} />
@@ -2415,6 +2391,37 @@ export default function DesktopLocalShell() {
                                     <T>Index a folder for memories</T>
                                   </span>
                                 </DropdownMenuItem>
+                                <Show
+                                  when={memoryStatus()?.codingChats === false}
+                                >
+                                  <DropdownMenuItem
+                                    class="composer-context-menu-item"
+                                    onSelect={handleAddCodingChats}
+                                  >
+                                    <BrandIcon name="search" size={16} />
+                                    <span>
+                                      <T>Index Codex and Cursor chats</T>
+                                    </span>
+                                  </DropdownMenuItem>
+                                </Show>
+                                <Show
+                                  when={
+                                    memoryStatus()?.codingChats ||
+                                    memoryStatus()?.hasCodingChats
+                                  }
+                                >
+                                  <DropdownMenuItem
+                                    class="composer-context-menu-item"
+                                    onSelect={() =>
+                                      void handleRemoveCodingChats()
+                                    }
+                                  >
+                                    <BrandIcon name="reset" size={16} />
+                                    <span>
+                                      <T>Remove Codex and Cursor chats</T>
+                                    </span>
+                                  </DropdownMenuItem>
+                                </Show>
                                 <DropdownMenuItem
                                   class="composer-context-menu-item"
                                   onSelect={handleRescanMemories}

@@ -6,6 +6,7 @@ const crypto = require("node:crypto");
 const yazl = require("yazl");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
+const { Worker } = require("node:worker_threads");
 const { DatabaseSync } = require("node:sqlite");
 
 const execFileAsync = promisify(execFile);
@@ -260,6 +261,40 @@ function defaultCodeRoots() {
   ];
 }
 
+// Rewriting a large index takes seconds, so it runs outside the main thread.
+// Inline, because a worker cannot always load a file from the packaged app.
+const ERASE_DELETED_TEXT = `
+  const { workerData } = require("node:worker_threads");
+  const { DatabaseSync } = require("node:sqlite");
+  const db = new DatabaseSync(workerData);
+  try {
+    db.exec("PRAGMA busy_timeout=5000; PRAGMA secure_delete=ON");
+    db.exec("INSERT INTO docs_fts(docs_fts) VALUES('rebuild')");
+    db.exec("VACUUM");
+    // A blocked checkpoint reports it here instead of throwing.
+    if (db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get().busy)
+      throw new Error("Another program is reading the index.");
+  } finally {
+    db.close();
+  }
+`;
+
+function eraseDeletedText(file) {
+  return new Promise((resolve, reject) => {
+    const worker = new Worker(ERASE_DELETED_TEXT, { eval: true, workerData: file });
+    worker.once("error", reject);
+    worker.once("exit", (code) =>
+      code === 0 ? resolve() : reject(new Error("Removed text could not be erased.")),
+    );
+  });
+}
+
+// An older version copied coding chats into the optional memory engine, which
+// cannot delete them. The index here holds the ones the person kept.
+function notACodingChat(item) {
+  return item?.source !== "local-codex" && item?.source !== "local-cursor";
+}
+
 class MemoryStore {
   constructor(dataDir) {
     fs.mkdirSync(dataDir, { recursive: true, mode: 0o700 });
@@ -268,6 +303,8 @@ class MemoryStore {
     this.db = new DatabaseSync(path.join(dataDir, "local-memory.sqlite"));
     this.db.exec(`
       PRAGMA journal_mode=WAL;
+      PRAGMA secure_delete=ON;
+      PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS docs (
         id INTEGER PRIMARY KEY,
         source TEXT NOT NULL,
@@ -580,6 +617,45 @@ class MemoryStore {
 
   markScanned(source, file, stat) {
     this.putScannedFile.run(source, file, Math.trunc(stat.mtimeMs), stat.size);
+  }
+
+  /** Also true while text from removed chats may still be on disk. */
+  hasCodingChats() {
+    return Boolean(
+      this.getSetting("eraseRemovedChats", false) ||
+        this.db.prepare("SELECT 1 FROM docs WHERE source IN ('codex','cursor') LIMIT 1").get(),
+    );
+  }
+
+  // Removes the index only. The Codex and Cursor files are not touched, and
+  // forgetting how far they were read lets them be added again from the start.
+  // Resolves once the text is off the disk. If that fails, the chats are still
+  // out of the index and no longer read, and calling this again finishes it.
+  async removeCodingChats() {
+    const erase = this.hasCodingChats();
+    this.db.exec("BEGIN");
+    try {
+      this.db.exec(`
+        DELETE FROM harness_synced
+          WHERE doc_id IN (SELECT id FROM docs WHERE source IN ('codex','cursor'));
+        DELETE FROM docs WHERE source IN ('codex','cursor');
+        DELETE FROM scan_files WHERE source IN ('codex','cursor');
+      `);
+      this.setSetting("indexCodingChats", false);
+      if (erase) this.setSetting("eraseRemovedChats", true);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      // SQLite may have rolled back already. Keep the error that says why.
+      try {
+        this.db.exec("ROLLBACK");
+      } catch {}
+      throw error;
+    }
+    // Deleted text otherwise stays readable in the search index, in free pages
+    // from before secure_delete, and in the write-ahead log.
+    if (!erase) return;
+    await eraseDeletedText(path.join(this.dataDir, "local-memory.sqlite"));
+    this.setSetting("eraseRemovedChats", false);
   }
 
   stats() {
@@ -1083,6 +1159,7 @@ class MemoryStore {
 module.exports = {
   MemoryStore,
   defaultCodeRoots,
+  notACodingChat,
   parseTrajectoryLine,
   redact,
 };

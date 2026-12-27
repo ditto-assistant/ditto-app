@@ -1,7 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { AppTranslationProvider } from "@/i18n"
 import DesktopLocalShell from "./DesktopLocalShell"
 
@@ -9,7 +8,6 @@ describe("DesktopLocalShell", () => {
   afterEach(() => {
     delete (window as { dittoDesktop?: unknown }).dittoDesktop
     window.localStorage.removeItem("ditto.desktop.localSidebarCollapsed")
-    window.localStorage.removeItem("ditto.desktop.localExcerptEngines")
     document.getElementById("toast-root")?.remove()
     vi.restoreAllMocks()
   })
@@ -88,9 +86,7 @@ describe("DesktopLocalShell", () => {
 
     const { getByTestId, queryByText } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 
@@ -128,109 +124,6 @@ describe("DesktopLocalShell", () => {
     })
   })
 
-  it("sends local excerpts to a cloud engine only after the person agrees, for that engine", async () => {
-    const localChatSend = vi.fn().mockResolvedValue({ ok: false })
-    const engine = (id: string, label: string, onDevice?: boolean) => ({
-      id,
-      kind: "cli",
-      provider: id,
-      label,
-      badge: label,
-      detail: "",
-      onDevice,
-    })
-    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
-      platform: "electron",
-      capabilities: {
-        localChatEnv: vi.fn().mockResolvedValue({
-          ok: true,
-          value: {
-            clis: {},
-            envKeys: [],
-            ollamaModels: [],
-            engines: [
-              engine("cli:claude", "Claude Code"),
-              engine("cli:codex", "Codex"),
-              engine("ollama:llama3", "Ollama (llama3)", true),
-            ],
-            recommendedEngineId: "cli:claude",
-          },
-        }),
-        localChatHistory: vi.fn().mockResolvedValue({
-          ok: true,
-          value: { sessions: [], activeSession: null, messages: [] },
-        }),
-        localChatSend,
-        onEvent: () => () => {},
-      },
-    }
-    const view = render(() => (
-      <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
-      </AppTranslationProvider>
-    ))
-    const send = async (count: number) => {
-      const field = view.getByTestId("chat-composer-textarea")
-      await waitFor(() => expect(field).not.toBeDisabled())
-      await fireEvent.input(field, { target: { value: "What did I write?" } })
-      await fireEvent.click(view.getByLabelText("Send message"))
-      await waitFor(() => expect(localChatSend).toHaveBeenCalledTimes(count))
-      return localChatSend.mock.calls.at(-1)![1]
-    }
-    const pick = async (id: string) => {
-      fireEvent.keyDown(view.getByTestId("local-engine-badge"), {
-        key: "ArrowDown",
-      })
-      const option = await screen.findByTestId(`local-engine-option-${id}`)
-      fireEvent.pointerDown(option, { button: 0, pointerType: "mouse" })
-      flush()
-      fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
-      flush()
-    }
-    const toggle = () => screen.getByRole("switch", { name: "Local excerpts" })
-
-    // Off until asked for.
-    await waitFor(() =>
-      expect(toggle()).toHaveAttribute("aria-checked", "false")
-    )
-    expect(await send(1)).not.toHaveProperty("shareLocalExcerpts")
-
-    // Declining the notice changes nothing.
-    await fireEvent.click(toggle())
-    expect(
-      await screen.findByText("Send local excerpts to Claude Code?")
-    ).toBeInTheDocument()
-    await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-    await waitFor(() =>
-      expect(
-        screen.queryByText("Send local excerpts to Claude Code?")
-      ).toBeNull()
-    )
-    expect(await send(2)).not.toHaveProperty("shareLocalExcerpts")
-
-    await fireEvent.click(toggle())
-    await fireEvent.click(
-      await screen.findByRole("button", { name: "Send excerpts" })
-    )
-    await waitFor(() =>
-      expect(toggle()).toHaveAttribute("aria-checked", "true")
-    )
-    expect(await send(3)).toHaveProperty("shareLocalExcerpts", true)
-
-    // The choice covers Claude Code alone.
-    await pick("cli:codex")
-    await waitFor(() =>
-      expect(toggle()).toHaveAttribute("aria-checked", "false")
-    )
-    expect(await send(4)).not.toHaveProperty("shareLocalExcerpts")
-
-    // Nothing leaves this computer with a local engine, so nothing is asked.
-    await pick("ollama:llama3")
-    await waitFor(() => expect(screen.queryByRole("switch")).toBeNull())
-  })
-
   it("concatenates delta-only chunks and cancels the original running session when switching sessions", async () => {
     const handlerRef: {
       current: ((event: Record<string, unknown>) => void) | null
@@ -243,6 +136,9 @@ describe("DesktopLocalShell", () => {
         })
     )
     const localChatCancel = vi.fn().mockResolvedValue({ ok: true, value: true })
+    const localChatSetExcerpts = vi
+      .fn()
+      .mockResolvedValue({ ok: true, value: ["cli:claude"] })
     ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
       platform: "electron",
       auth: {
@@ -303,6 +199,7 @@ describe("DesktopLocalShell", () => {
         }),
         localChatSend,
         localChatCancel,
+        localChatSetExcerpts,
         memoryStatus: vi.fn().mockResolvedValue({
           ok: true,
           value: { stats: {}, roots: [], scanning: false, memoryEngine: true },
@@ -324,9 +221,7 @@ describe("DesktopLocalShell", () => {
       queryByLabelText,
     } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 
@@ -335,6 +230,16 @@ describe("DesktopLocalShell", () => {
       expect(getByRole("button", { name: "Session B" })).toBeTruthy()
     })
 
+    await fireEvent.click(getByRole("switch", { name: "Local excerpts" }))
+    await waitFor(() =>
+      expect(localChatSetExcerpts).toHaveBeenCalledWith("local", {
+        engineId: "cli:claude",
+        allowed: true,
+      })
+    )
+    await waitFor(() =>
+      expect(getByText(/up to 4 excerpts from files/)).toBeTruthy()
+    )
     const textarea = getByPlaceholderText("Ask Ditto anything locally…")
     await fireEvent.input(textarea, { target: { value: "Hello" } })
     await fireEvent.click(getByLabelText("Send message"))
@@ -342,6 +247,9 @@ describe("DesktopLocalShell", () => {
     await waitFor(() => {
       expect(localChatSend).toHaveBeenCalledTimes(1)
     })
+
+    // The main process applies the choice, so the request does not carry one.
+    expect(JSON.stringify(localChatSend.mock.calls[0])).not.toContain("xcerpts")
 
     // Thinking indicator shows for the sending session before the first delta.
     expect(queryByLabelText("Ditto is thinking")).toBeTruthy()
@@ -484,9 +392,7 @@ describe("DesktopLocalShell", () => {
 
     const { container, getByLabelText, getByTestId } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 
@@ -678,9 +584,7 @@ describe("DesktopLocalShell", () => {
 
     const { getByTestId, getByPlaceholderText, getByLabelText } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 
@@ -827,9 +731,7 @@ describe("DesktopLocalShell gamma review fixes", () => {
     })
     const { getByTestId, getByPlaceholderText, getByLabelText } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
     await waitFor(() => {
@@ -896,9 +798,7 @@ describe("DesktopLocalShell gamma review fixes", () => {
     })
     const { getByTestId } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
     await waitFor(() => {
@@ -1029,9 +929,7 @@ describe("DesktopLocalShell local Slack access (no Ditto sign-in)", () => {
 
     const { getByTestId } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 
@@ -1113,9 +1011,7 @@ describe("DesktopLocalShell local Slack access (no Ditto sign-in)", () => {
 
     const { getByTestId } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 
@@ -1213,9 +1109,7 @@ describe("DesktopLocalShell local Slack access (no Ditto sign-in)", () => {
 
     const { getByTestId, queryByTestId, getByLabelText } = render(() => (
       <AppTranslationProvider>
-        <ConfirmationDialogProvider>
-          <DesktopLocalShell />
-        </ConfirmationDialogProvider>
+        <DesktopLocalShell />
       </AppTranslationProvider>
     ))
 

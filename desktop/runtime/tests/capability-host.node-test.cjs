@@ -118,6 +118,235 @@ async function settle(host) {
   await host.task?.settled
 }
 
+test("coding chats are indexed only when added, and can be removed", async (t) => {
+  const { host, root } = runtime(t)
+  await host.call("memory.add-root", "account-a", repo(root))
+  const store = host.account("account-a").store
+  const status = async () => (await host.call("memory.status", "account-a")).codingChats
+  const scans = []
+  let finish = () => {}
+  store.scan = async (options) => {
+    scans.push("trajectoryRoots" in options ? options.trajectoryRoots : "coding chats")
+    await new Promise((resolve) => {
+      finish = resolve
+    })
+    return {}
+  }
+  const folders = host.call("memory.scan", "account-a")
+  await new Promise(setImmediate)
+  assert.equal(await status(), false)
+  // Added while a folder scan runs: remembered at once, read right after it.
+  const chats = host.call("memory.add-coding-chats", "account-a")
+  await new Promise(setImmediate)
+  assert.equal(await status(), true)
+  await assert.rejects(host.call("memory.remove-coding-chats", "account-a"), /scan to finish/)
+  finish()
+  await folders
+  await new Promise(setImmediate)
+  finish()
+  await chats
+  assert.deepEqual(scans, [[], "coding chats"])
+
+  store.addDoc("codex", "rollout", 0, "user", "synthetic", "synthetic beacon words", "2026-01-01T00:00:00Z")
+  store.addDoc("code", "/a.ts", 0, "", "a", "synthetic beacon code", "2026-01-01T00:00:00Z")
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.equal(await status(), false)
+  const { matches } = await host.call("memory.search", "account-a", "synthetic beacon")
+  assert.deepEqual(matches.map((match) => match.source), ["code"])
+})
+
+test("chats indexed by an older version can be removed, and no more are read", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  store.addDoc("cursor", "old", 0, "user", "old", "synthetic old chat", "2026-01-01T00:00:00Z")
+  const { codingChats, hasCodingChats } = await host.call("memory.status", "account-a")
+  assert.deepEqual([codingChats, hasCodingChats], [false, true])
+  let roots
+  store.scan = async (options) => {
+    roots = options.trajectoryRoots
+    return {}
+  }
+  // The renderer can only ask for a plain scan, whatever it adds.
+  await host.call("memory.scan", "account-a", { codingChats: true })
+  assert.deepEqual(roots, [])
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.equal((await host.call("memory.status", "account-a")).hasCodingChats, false)
+})
+
+test("removing chats creates nothing for an account that has nothing", async (t) => {
+  const { host } = runtime(t)
+  assert.equal(await host.call("memory.remove-coding-chats", "account-a"), true)
+  assert.equal(host.account("account-a").exists, false)
+})
+
+test("removed chats leave no readable text on disk", async (t) => {
+  const { host } = runtime(t)
+  const context = host.account("account-a")
+  for (let i = 0; i < 200; i++)
+    context.store.addDoc("codex", `r${i}`, 0, "user", "synthetic", `REMOVEDMARKER${i} private words`, "2026-01-01T00:00:00Z")
+  context.store.addDoc("code", "/kept.ts", 0, "", "kept", "KEPTMARKER", "2026-01-01T00:00:00Z")
+  const onDisk = () =>
+    fs.readdirSync(context.dir).filter((name) => name.startsWith("local-memory.sqlite"))
+      .map((name) => fs.readFileSync(path.join(context.dir, name)).toString("latin1").toLowerCase()).join("")
+  assert.match(onDisk(), /removedmarker/)
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.doesNotMatch(onDisk(), /removedmarker/)
+  assert.equal((await host.call("memory.search", "account-a", "KEPTMARKER")).matches.length, 1)
+})
+
+test("a removal that cannot finish says so, stops indexing and can be repeated", async (t) => {
+  const { DatabaseSync } = require("node:sqlite")
+  const { host } = runtime(t)
+  const { store, dir } = host.account("account-a")
+  store.setSetting("indexCodingChats", true)
+  for (let i = 0; i < 50; i++)
+    store.addDoc("codex", `r${i}`, 0, "user", "synthetic", `REMOVEDMARKER${i} words`, "2026-01-01T00:00:00Z")
+  // Another program, such as a backup, is reading the index.
+  const reader = new DatabaseSync(path.join(dir, "local-memory.sqlite"), { readOnly: true })
+  reader.exec("BEGIN")
+  reader.prepare("SELECT COUNT(*) FROM docs").get()
+  const removal = host.call("memory.remove-coding-chats", "account-a")
+  await new Promise(setImmediate)
+  assert.equal((await host.call("memory.status", "account-a")).scanning, true)
+  await assert.rejects(removal)
+  const after = await host.call("memory.status", "account-a")
+  assert.deepEqual([after.codingChats, after.hasCodingChats, after.scanning], [false, true, false])
+  assert.equal(after.stats.codex, 0)
+  reader.exec("COMMIT")
+  reader.close()
+  await host.call("memory.remove-coding-chats", "account-a")
+  assert.equal((await host.call("memory.status", "account-a")).hasCodingChats, false)
+  const onDisk = fs.readdirSync(dir).filter((name) => name.startsWith("local-memory.sqlite"))
+    .map((name) => fs.readFileSync(path.join(dir, name)).toString("latin1").toLowerCase()).join("")
+  assert.doesNotMatch(onDisk, /removedmarker/)
+})
+
+test("a scan asked for during a removal runs after it, and asking twice removes once", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  const order = []
+  let finish
+  store.removeCodingChats = () => {
+    order.push("remove")
+    return new Promise((resolve) => (finish = resolve)).then(() => order.push("removed"))
+  }
+  store.scan = async ({ trajectoryRoots }) => {
+    order.push(trajectoryRoots ? "scan" : "scan with chats")
+    return {}
+  }
+  const first = host.call("memory.remove-coding-chats", "account-a")
+  const second = host.call("memory.remove-coding-chats", "account-a")
+  const scan = host.call("memory.scan", "account-a")
+  await new Promise(setImmediate)
+  assert.deepEqual(order, ["remove"])
+  assert.equal((await host.call("memory.status", "account-a")).scanning, true)
+  finish()
+  assert.deepEqual(await Promise.all([first, second]), [true, true])
+  assert.ok((await scan).stats)
+  assert.deepEqual(order, ["remove", "removed", "scan"])
+
+  // Adding the chats back meanwhile also waits, and is not undone.
+  const again = host.call("memory.remove-coding-chats", "account-a")
+  const added = host.call("memory.add-coding-chats", "account-a")
+  await new Promise(setImmediate)
+  finish()
+  await Promise.all([again, added])
+  assert.deepEqual(order.slice(3), ["remove", "removed", "scan with chats"])
+  assert.equal((await host.call("memory.status", "account-a")).codingChats, true)
+})
+
+test("the last choice wins when chats are removed, added and removed again", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  const scans = []
+  let finish
+  store.removeCodingChats = () => new Promise((resolve) => (finish = resolve))
+  store.scan = async ({ trajectoryRoots }) => {
+    scans.push(trajectoryRoots ? "scan" : "scan with chats")
+    return {}
+  }
+  const calls = ["remove", "add", "remove"].map((name) => host.call(`memory.${name}-coding-chats`, "account-a"))
+  await new Promise(setImmediate)
+  finish()
+  await Promise.all(calls)
+  assert.equal((await host.call("memory.status", "account-a")).codingChats, false)
+  assert.deepEqual(scans, [])
+})
+
+test("a failed removal reports its own error", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  const exec = store.db.exec.bind(store.db)
+  store.db = new Proxy(store.db, {
+    get: (db, key) =>
+      key !== "exec"
+        ? typeof db[key] === "function" ? db[key].bind(db) : db[key]
+        : (sql) => {
+            if (!sql.includes("DELETE FROM harness_synced")) return exec(sql)
+            exec("ROLLBACK")
+            throw new Error("database or disk is full")
+          },
+  })
+  await assert.rejects(host.call("memory.remove-coding-chats", "account-a"), /disk is full/)
+})
+
+test("only an allowed engine is given excerpts, whatever the request says", async (t) => {
+  const { host } = runtime(t)
+  const sent = []
+  host.localChat.send = async (request) => sent.push(request.mayIncludeExcerpts())
+  const send = (engineId) =>
+    host.call("localChat.send", "account-a", { engineId, prompt: "hi", includeExcerpts: true, mayIncludeExcerpts: () => true })
+  await send("env:OPENAI_API_KEY")
+  assert.deepEqual(
+    await host.call("localChat.set-excerpts", "account-a", { engineId: "env:OPENAI_API_KEY", allowed: true }),
+    ["env:OPENAI_API_KEY"]
+  )
+  await send("env:OPENAI_API_KEY")
+  await send("env:ANTHROPIC_API_KEY")
+  await host.call("localChat.set-excerpts", "account-a", { engineId: "env:OPENAI_API_KEY", allowed: false })
+  await send("env:OPENAI_API_KEY")
+  assert.deepEqual(sent, [false, true, false, false])
+  for (const engineId of ["gamma", "env:PATH", "", null, "ollama:"])
+    await assert.rejects(host.call("localChat.set-excerpts", "account-a", { engineId, allowed: true }), /cannot be given/)
+})
+
+test("a chat waiting to start is dropped when the account changes", async (t) => {
+  const { host } = runtime(t)
+  let sent = false
+  let ready
+  host.localChat.send = async () => {
+    sent = true
+  }
+  host.harness = () => new Promise((resolve) => (ready = resolve))
+  const waiting = host.call("localChat.send", "account-a", { engineId: "env:OPENAI_API_KEY", prompt: "hi" })
+  await new Promise(setImmediate)
+  await host.call("memory.status", "account-b").catch(() => {})
+  ready(null)
+  await assert.rejects(waiting, /no longer active/)
+  assert.equal(sent, false)
+})
+
+test("a queued chat scan does not start while the app is closing", async (t) => {
+  const { host, root } = runtime(t)
+  await host.call("memory.add-root", "account-a", repo(root))
+  let scans = 0
+  let finish = () => {}
+  host.account("account-a").store.scan = async () => {
+    scans++
+    await new Promise((resolve) => {
+      finish = resolve
+    })
+    return {}
+  }
+  void host.call("memory.scan", "account-a")
+  void host.call("memory.add-coding-chats", "account-a")
+  await new Promise(setImmediate)
+  const closed = host.close()
+  finish()
+  await closed
+  assert.equal(scans, 1)
+})
+
 test("memory index, roots and export stay inside the signed-in account", async (t) => {
   const { host, root } = runtime(t)
   const project = repo(root)
