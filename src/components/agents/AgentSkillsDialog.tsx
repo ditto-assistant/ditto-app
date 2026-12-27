@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import {
   createEffect,
   createSignal,
+  flush,
   For,
   onCleanup,
   Show,
@@ -32,7 +33,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { abortable } from "@/lib/abortable"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
-import { downloadSkill } from "@/lib/skillMarkdown"
+import { downloadSkill, isSkillName } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
 /** Mounted only after opening an agent's Skills menu; no per-row requests. */
@@ -61,6 +62,20 @@ export function AgentSkillsDialog(props: {
   const [source, setSource] = createSignal("")
   const [reloading, setReloading] = createSignal(false)
   const [requiredAppsText, setRequiredAppsText] = createSignal("")
+  /** A skill that can't be saved, shown beside the field that needs a change. */
+  const [problem, setProblem] = createSignal<{
+    index: number
+    field: "name" | "markdown"
+    text: string
+  } | null>(null)
+  const problemWith = (field: keyof AgentSkill) => {
+    const found = problem()
+    return found?.index === selected() && found.field === field
+      ? found.text
+      : undefined
+  }
+  let nameInput: HTMLInputElement | undefined
+  let markdownInput: HTMLTextAreaElement | undefined
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -106,13 +121,6 @@ export function AgentSkillsDialog(props: {
       const user = requirePrincipal()
       if (!draft.view) throw new Error("Skills have not loaded")
       const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
-      if (
-        new Set(view.skills.map((skill) => skill.name)).size !==
-        view.skills.length
-      )
-        throw new Error(
-          "Each skill must have a unique name. Rename the duplicate before saving."
-        )
       // Cancel the PUT and stop waiting even if a transport ignores abort.
       // The server may already have accepted this revision. Never replay it.
       const controller = new AbortController()
@@ -146,7 +154,11 @@ export function AgentSkillsDialog(props: {
         draft.view = view
       })
       setDirty(false)
-      setMessage("Saved. Available to this Ditto in all its chats.")
+      setMessage(
+        view.skills.length && view.skills.every((skill) => skill.enabled)
+          ? "Saved. Available to this Ditto in all its chats."
+          : t(msg("Saved"))
+      )
       void queryClient.invalidateQueries({
         queryKey: ["agentSkills", initialAgent, initialGraph],
       })
@@ -199,6 +211,48 @@ export function AgentSkillsDialog(props: {
     })
     setDirty(true)
     setMessage("")
+    if (problemWith(key)) setProblem(null)
+  }
+  const findProblem = () => {
+    const names = new Set<string>()
+    for (const [index, skill] of (draft.view?.skills ?? []).entries()) {
+      if (!isSkillName(skill.name))
+        return {
+          index,
+          field: "name" as const,
+          text: t(
+            msg("Use lowercase words joined by hyphens, like meeting-prep.")
+          ),
+        }
+      if (names.has(skill.name))
+        return {
+          index,
+          field: "name" as const,
+          text: "Each skill must have a unique name. Rename the duplicate before saving.",
+        }
+      names.add(skill.name)
+      if (!skill.markdown.trim())
+        return {
+          index,
+          field: "markdown" as const,
+          text: t(msg("Add instructions before saving.")),
+        }
+    }
+    return null
+  }
+  const submit = () => {
+    const found = findProblem()
+    setProblem(found)
+    if (!found) {
+      save.mutate()
+      return
+    }
+    setMessage("")
+    setSelected(found.index)
+    // Show the skill's fields before moving focus to the one to change.
+    flush()
+    const field = found.field === "name" ? nameInput : markdownInput
+    field?.focus()
   }
   const newSkill = () => {
     if (!draft.view) return
@@ -269,6 +323,7 @@ export function AgentSkillsDialog(props: {
         draft.view = structuredClone(snapshot(result.data!))
       })
       setDirty(false)
+      setProblem(null)
       setSelected(result.data.skills.length ? 0 : -1)
       setRequiredAppsText(result.data.skills[0]?.requiredApps.join(", ") ?? "")
       setMessage("Loaded the latest saved skills.")
@@ -342,7 +397,7 @@ export function AgentSkillsDialog(props: {
                     variant={selected() === index() ? "default" : "outline"}
                     onClick={() => setSelected(index())}
                   >
-                    {skill.name}
+                    {skill.name.trim() || t(msg("Unnamed skill"))}
                     {!skill.enabled && " (disabled)"}
                   </Button>
                 )}
@@ -357,15 +412,36 @@ export function AgentSkillsDialog(props: {
             </div>
             <Show when={current()}>
               <div class="grid gap-3">
-                <label class="grid gap-1 text-sm">
-                  <T>Name</T>
-                  <input
-                    class="rounded-md border bg-background p-2"
-                    value={current()?.name ?? ""}
-                    maxlength={64}
-                    onInput={(e) => change("name", e.currentTarget.value)}
-                  />
-                </label>
+                <div class="grid gap-1">
+                  <label class="grid gap-1 text-sm">
+                    <T>Name</T>
+                    <input
+                      ref={(el) => {
+                        nameInput = el
+                      }}
+                      aria-invalid={problemWith("name") ? "true" : undefined}
+                      aria-describedby={
+                        problemWith("name")
+                          ? "agent-skill-name-error"
+                          : undefined
+                      }
+                      class="rounded-md border bg-background p-2"
+                      value={current()?.name ?? ""}
+                      maxlength={64}
+                      onInput={(e) => change("name", e.currentTarget.value)}
+                    />
+                  </label>
+                  <Show when={problemWith("name")}>
+                    {(text) => (
+                      <p
+                        id="agent-skill-name-error"
+                        class="text-xs text-destructive"
+                      >
+                        {text()}
+                      </p>
+                    )}
+                  </Show>
+                </div>
                 <label class="grid gap-1 text-sm">
                   <T>When to use it</T>
                   <input
@@ -377,14 +453,37 @@ export function AgentSkillsDialog(props: {
                     }
                   />
                 </label>
-                <label class="grid gap-1 text-sm">
-                  <T>Markdown instructions</T>
-                  <textarea
-                    class="min-h-48 rounded-md border bg-background p-2 font-mono text-sm"
-                    value={current()?.markdown ?? ""}
-                    onInput={(e) => change("markdown", e.currentTarget.value)}
-                  />
-                </label>
+                <div class="grid gap-1">
+                  <label class="grid gap-1 text-sm">
+                    <T>Markdown instructions</T>
+                    <textarea
+                      ref={(el) => {
+                        markdownInput = el
+                      }}
+                      aria-invalid={
+                        problemWith("markdown") ? "true" : undefined
+                      }
+                      aria-describedby={
+                        problemWith("markdown")
+                          ? "agent-skill-markdown-error"
+                          : undefined
+                      }
+                      class="min-h-48 rounded-md border bg-background p-2 font-mono text-sm"
+                      value={current()?.markdown ?? ""}
+                      onInput={(e) => change("markdown", e.currentTarget.value)}
+                    />
+                  </label>
+                  <Show when={problemWith("markdown")}>
+                    {(text) => (
+                      <p
+                        id="agent-skill-markdown-error"
+                        class="text-xs text-destructive"
+                      >
+                        {text()}
+                      </p>
+                    )}
+                  </Show>
+                </div>
                 <label class="grid gap-1 text-sm">
                   <T>Required apps (comma separated)</T>
                   <input
@@ -421,6 +520,7 @@ export function AgentSkillsDialog(props: {
                       draft.view!.skills.splice(index, 1)
                     })
                     setSelected(-1)
+                    setProblem(null)
                     setDirty(true)
                     setMessage("")
                     // Prefer the next skill, then the previous, or New skill if empty.
@@ -529,7 +629,7 @@ export function AgentSkillsDialog(props: {
           <Button
             disabled={!draft.view || !dirty() || busy()}
             aria-busy={save.isPending ? "true" : "false"}
-            onClick={() => save.mutate()}
+            onClick={submit}
           >
             <T>Save skills</T>
           </Button>

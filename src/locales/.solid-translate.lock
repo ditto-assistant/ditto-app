@@ -16238,6 +16238,10 @@
       "hash": "f1ff2801b7f0c9f1",
       "source": "Unnamed session"
     },
+    "Unnamed skill": {
+      "hash": "228f1b2af9cbcb79",
+      "source": "Unnamed skill"
+    },
     "Update this bucket's location or rotate its stored Sub Token.": {
       "hash": "f7b261830c154982",
       "source": "Update this bucket's location or rotate its stored Sub Token."
@@ -67858,6 +67862,10 @@
       "source": "Use local and cloud conversations together",
       "hash": "3a19a7700a28bf4e"
     },
+    "Use lowercase words joined by hyphens, like meeting-prep.": {
+      "hash": "f02ced3c3e3bc9d2",
+      "source": "Use lowercase words joined by hyphens, like meeting-prep."
+    },
     "Use this Mac as your default computer for new chats and CLI/MCP runs unless another computer is named.": {
       "source": "Use this Mac as your default computer for new chats and CLI/MCP runs unless another computer is named.",
       "hash": "155ad8fa81927c26"
@@ -82373,6 +82381,10 @@
     "Add inbox": {
       "hash": "8dff8c0800fd45a0",
       "source": "Add inbox"
+    },
+    "Add instructions before saving.": {
+      "hash": "52b7e4d3ce7528bc",
+      "source": "Add instructions before saving."
     },
     "Add recipients": {
       "hash": "964af9bc41c46257",
