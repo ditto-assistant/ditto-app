@@ -2,9 +2,17 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Anyone this workflow sends a link to can open the page.": {
+      "hash": "6b7a41829f337b97",
+      "source": "Anyone this workflow sends a link to can open the page."
+    },
     "Each page is shared on its own. Changing pages clears your ticks.": {
       "source": "Each page is shared on its own. Changing pages clears your ticks.",
       "hash": "6a2dd40afbb65967"
+    },
+    "Private pages in this workflow": {
+      "hash": "6013178be4037ddf",
+      "source": "Private pages in this workflow"
     },
     "Share by repository": {
       "source": "Share by repository",
@@ -37,6 +45,10 @@
     "{{from}} to {{to}} of {{total}}": {
       "source": "{{from}} to {{to}} of {{total}}",
       "hash": "58f1ca541b928255"
+    },
+    "Someone else's page": {
+      "hash": "7039e116e129244f",
+      "source": "Someone else's page"
     },
     "This space has more labeled memories than can be checked at once, so some may be missing.": {
       "source": "This space has more labeled memories than can be checked at once, so some may be missing.",
