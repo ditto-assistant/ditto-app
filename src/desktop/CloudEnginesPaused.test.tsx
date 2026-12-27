@@ -142,6 +142,10 @@ it("does not send text that was changed while the pause was checked", async () =
 
 it("sends once when the engine is switched while the pause is checked", async () => {
   const view = open(cloud, [["local-chat-cloud-engines"], []], [local])
+  view.localChatSend.mockImplementation(async (_uid, { sessionId }) => ({
+    ok: true,
+    value: { sessionId, memorySaved: true },
+  }))
   await waitFor(() => view.getByTestId("cloud-engines-paused"))
   const release = view.holdEnv()
   await view.type()
@@ -167,7 +171,10 @@ it("sends once when the engine is switched while the pause is checked", async ()
   await fireEvent.click(view.getByLabelText("Send message"))
   await waitFor(() => expect(view.localChatSend).toHaveBeenCalledTimes(1))
   release()
-  await new Promise((resolve) => setTimeout(resolve, 50))
+  // The notice goes once the answer that was held back has been handled.
+  await waitFor(() =>
+    expect(view.queryByTestId("cloud-engines-paused")).toBeNull()
+  )
   expect(view.localChatSend).toHaveBeenCalledTimes(1)
   expect(view.localChatSend.mock.calls[0][1]).toMatchObject({
     engineId: "ollama:small",
