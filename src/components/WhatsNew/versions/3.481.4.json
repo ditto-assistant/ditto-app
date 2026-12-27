@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in connected chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to the message you were reading",
+          "description": "When you switch away from a connected chat and come back, Ditto restores the message you were reading so you can continue where you left off."
+        }
+      ]
+    }
+  ]
+}

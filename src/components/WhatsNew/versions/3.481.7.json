@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Model privacy details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Privacy details follow provider data policies",
+          "description": "Ditto now uses each model's data-retention policy in its privacy details, so you can see the policy that applies."
+        }
+      ]
+    }
+  ]
+}

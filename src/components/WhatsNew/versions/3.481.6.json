@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize Pixel avatars",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard input from changing your avatar",
+          "description": "Keyboard shortcuts and text composition no longer accidentally change the selected Pixel avatar."
+        }
+      ]
+    }
+  ]
+}
