@@ -271,7 +271,9 @@ describe("workflow draft exits", () => {
     const openWindow = vi.spyOn(window, "open").mockReturnValue(null)
     const closed = renderEditor()
     editGoal("A sixth workflow")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("You've reached your saved workflow limit")
@@ -302,7 +304,9 @@ describe("workflow draft exits", () => {
     )
     renderEditor()
     editGoal("Waiting for room")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     const leave = await screen.findByRole("button", {
       name: "Leave without saving",
@@ -328,10 +332,12 @@ describe("workflow draft exits", () => {
     )
     renderEditor()
     editGoal("Waiting for room")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await screen.findByText("You've reached your saved workflow limit")
-    // Cancel is far below the reason, so a refused exit goes to it.
+    // The button is far below the reason, so a refused exit goes to it.
     await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus())
     fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
     flush()
@@ -343,7 +349,9 @@ describe("workflow draft exits", () => {
     state.create.mockResolvedValue({ err: new Error("Offline") })
     renderEditor()
     editGoal("Offline edit")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     const alert = await screen.findByRole("alert")
     expect(alert).toHaveTextContent("Couldn't save your draft")

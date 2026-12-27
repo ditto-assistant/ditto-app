@@ -1889,7 +1889,7 @@ export const WorkflowEditor: Component<{
     props.onDone()
   }
 
-  // The reason sits at the top of a long form, and Cancel at the bottom.
+  // The reason sits at the top of a long form, and the exit at the bottom.
   let draftAlertEl: HTMLDivElement | undefined
   const showDraftAlert = () => {
     draftAlertEl?.focus({ preventScroll: true })
