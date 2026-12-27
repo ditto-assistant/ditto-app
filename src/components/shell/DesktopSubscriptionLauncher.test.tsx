@@ -172,6 +172,67 @@ describe("DesktopSubscriptionLauncher", () => {
     expect(onNavigate).toHaveBeenCalledTimes(1)
   })
 
+  it("starts T3 Code in a project without asking for a Ditto endpoint", async () => {
+    const queryClient = new QueryClient()
+    const base = { installed: true, startable: true, inference: ["native"] }
+    mocks.hosts = () => [
+      makeHost({
+        inventory: {
+          harnesses: [
+            { ...base, id: "codex", signedIn: true },
+            { ...base, id: "t3code", signedIn: null },
+          ],
+          projects: ["ditto-app"],
+        },
+      }),
+    ]
+    mocks.startHostSession.mockResolvedValue({
+      threadId: "thread-t3",
+      sessionId: "sess-t3",
+      hostId: "host-mac",
+      sessionMode: "coding",
+    })
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <TranslationProvider translations={{}}>
+          <DesktopSubscriptionLauncher />
+        </TranslationProvider>
+      </QueryClientProvider>
+    ))
+    fireEvent.click(
+      await screen.findByTestId("desktop-subscription-launcher-open")
+    )
+    expect(await screen.findByLabelText("Ditto endpoint")).toBeTruthy()
+    fireEvent.change(await screen.findByLabelText("Subscription CLI"), {
+      target: { value: "t3code" },
+    })
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("byos-mode-chat") as HTMLButtonElement).disabled
+      ).toBe(true)
+    )
+    expect(screen.queryByLabelText("Ditto endpoint")).toBeNull()
+    fireEvent.input(screen.getByLabelText("Initial message"), {
+      target: { value: "Fix the flaky test" },
+    })
+    await waitFor(() =>
+      expect(
+        (screen.getByTestId("byos-launcher-submit") as HTMLButtonElement)
+          .disabled
+      ).toBe(false)
+    )
+    fireEvent.click(screen.getByTestId("byos-launcher-submit"))
+    await waitFor(() => expect(mocks.startHostSession).toHaveBeenCalledTimes(1))
+    const request = mocks.startHostSession.mock.calls[0]![1]
+    expect(request).toMatchObject({
+      harness: "t3code",
+      sessionMode: "coding",
+      project: "ditto-app",
+      inference: "native",
+    })
+    expect(request.endpoint).toBeUndefined()
+  })
+
   it("supports Hybrid Coding + Chat mode with project selection", async () => {
     const queryClient = new QueryClient()
     const [hosts] = createSignal<Host[]>([

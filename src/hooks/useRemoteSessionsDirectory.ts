@@ -44,6 +44,7 @@ export const REMOTE_HARNESS_DISPLAY: Record<
   { name: string; logo: string }
 > = {
   "claude-code": { name: "Claude Code", logo: "claude" },
+  t3code: { name: "T3 Code", logo: "" },
   gemini: { name: "Gemini", logo: "gemini" },
   grok: { name: "Grok", logo: "grok" },
   codex: { name: "Codex", logo: "codex" },

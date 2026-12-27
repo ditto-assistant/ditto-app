@@ -13,7 +13,9 @@ import {
   harnessDisplayName,
   harnessRoutes,
   harnessSignedIn,
+  harnessSupportsChat,
   hostLabel,
+  launchNeedsEndpoint,
   machineNeedsEndpoint,
   orderedByosHarnesses,
   pendingStartKeys,
@@ -145,7 +147,7 @@ function DesktopSubscriptionLauncherInner(props: {
 
   const needsEndpoint = createMemo(() => {
     const host = selectedHost()
-    return Boolean(host && machineNeedsEndpoint(host))
+    return Boolean(host && launchNeedsEndpoint(host, harness()))
   })
 
   const selectedHarnessSignedIn = createMemo(() => {
@@ -163,6 +165,7 @@ function DesktopSubscriptionLauncherInner(props: {
     const host = selectedHost()
     setHarness(nextHarness)
     if (host) setInference(byosDefaultRoute(host, nextHarness))
+    if (!harnessSupportsChat(nextHarness)) handleModeChange("coding")
     setErrorText(null)
   }
 
@@ -442,8 +445,8 @@ function DesktopSubscriptionLauncherInner(props: {
                     type="button"
                     aria-pressed={sessionMode() === "chat" ? "true" : "false"}
                     data-testid="byos-mode-chat"
-                    disabled={busy()}
-                    class={`min-h-11 rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors ${
+                    disabled={busy() || !harnessSupportsChat(harness())}
+                    class={`min-h-11 rounded-md border px-3 py-2 text-left text-xs font-medium transition-colors disabled:opacity-50 ${
                       sessionMode() === "chat"
                         ? "border-primary bg-primary/10 text-foreground"
                         : "border-input bg-background text-muted-foreground hover:bg-muted/50"
