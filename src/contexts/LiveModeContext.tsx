@@ -3033,6 +3033,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
       !(enabled && voiceAccess)
     )
     clearReconnectTimer()
+    clearConnectionWatch()
     resetInterruptedPlayback()
     connectionGeneration += 1
     connectingGeneration = null
