@@ -223,6 +223,74 @@ describe("WorkflowOwnershipFields", () => {
     expect(lookedUpOwners).toHaveBeenLastCalledWith([agentId])
   })
 
+  // DITTO-4490: the server refuses an inbox routing that can wake an agent, and
+  // the wake controls are hidden there, so the workflow could not be saved.
+  it("sends no wake setting with Inbox only and restores it afterwards", () => {
+    const [routing, setRouting] = createSignal<
+      WorkflowOutputRouting | undefined
+    >({
+      destination: { kind: "owner_thread" },
+      wake: {
+        mode: "on_failure",
+        outcomes: { failed: "wake", completedEmpty: "silent" },
+        allowStepOverride: true,
+      },
+    })
+    render(() => (
+      <WorkflowOwnershipFields
+        outputRouting={routing()}
+        onChangeOwner={vi.fn()}
+        onChangeRouting={setRouting}
+      />
+    ))
+    const choose = (kind: string) => {
+      fireEvent.change(screen.getByTestId("workflow-destination-select"), {
+        target: { value: kind },
+      })
+      flush()
+    }
+
+    choose("inbox")
+    expect(routing()).toEqual({
+      destination: { kind: "inbox" },
+      wake: {
+        mode: "never",
+        outcomes: { completedEmpty: "silent" },
+        allowStepOverride: false,
+      },
+    })
+
+    choose("owner_thread")
+    expect(routing()?.wake).toEqual({
+      mode: "on_failure",
+      outcomes: { failed: "wake", completedEmpty: "silent" },
+      allowStepOverride: true,
+    })
+  })
+
+  it("wakes on action needed when a saved Inbox only workflow moves to a chat", () => {
+    const onRouting = vi.fn()
+    render(() => (
+      <WorkflowOwnershipFields
+        outputRouting={{
+          destination: { kind: "inbox" },
+          wake: { mode: "never", allowStepOverride: false },
+        }}
+        onChangeOwner={vi.fn()}
+        onChangeRouting={onRouting}
+      />
+    ))
+    fireEvent.change(screen.getByTestId("workflow-destination-select"), {
+      target: { value: "owner_thread" },
+    })
+    flush()
+    expect(onRouting).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        wake: { mode: "on_action_needed", allowStepOverride: true },
+      })
+    )
+  })
+
   it("sets when a workflow interrupts and keeps it through other edits", () => {
     const [routing, setRouting] = createSignal<
       WorkflowOutputRouting | undefined
