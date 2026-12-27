@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Fix profile links more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Focus the profile link that needs attention",
+          "description": "When a profile link is invalid, saving now moves focus to that field so you can correct it right away."
+        }
+      ]
+    }
+  ]
+}
