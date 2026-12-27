@@ -1,0 +1,84 @@
+{
+  "sections": [
+    {
+      "title": "Stay in control when connection drops",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when you're offline",
+          "description": "The message box stays available when your connection drops, and Ditto lets you know you're offline."
+        },
+        {
+          "type": "fixed",
+          "title": "Stay in Ditto when you cancel reconnect sign-in",
+          "description": "If you cancel a sign-in while reconnecting, Ditto stays open so you can continue where you left off."
+        }
+      ]
+    },
+    {
+      "title": "Workflows are easier to manage",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save a draft when leaving a new workflow",
+          "description": "Leaving a new workflow now saves a draft, so you can come back to it later."
+        },
+        {
+          "type": "fixed",
+          "title": "Run the tools you choose",
+          "description": "A tool selected for a workflow step now runs as expected, and choosing no tools clears the step's tool list."
+        }
+      ]
+    },
+    {
+      "title": "Clearer feedback when something goes wrong",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand why replies and connected apps fail",
+          "description": "Ditto now gives a clearer reason when a reply or an app action fails, including when an app needs attention or a sign-in could not resume."
+        },
+        {
+          "type": "improved",
+          "title": "Get a clear update if agent creation takes too long",
+          "description": "If creating an agent times out, Ditto explains what happened without asking you to repeat an action that may already have succeeded."
+        }
+      ]
+    },
+    {
+      "title": "More helpful chat and app behavior",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your message tools within reach",
+          "description": "The Add menu stays open when you use a text-only model, and rating a reply no longer reloads the open conversation."
+        },
+        {
+          "type": "fixed",
+          "title": "End calls when nobody is participating",
+          "description": "A live call now ends when nobody is participating, rather than continuing to use your balance."
+        },
+        {
+          "type": "improved",
+          "title": "Keep code and JSON readable in Library",
+          "description": "File previews now preserve line breaks in code and JSON files."
+        }
+      ]
+    },
+    {
+      "title": "Personalize and navigate Ditto",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep custom color palettes readable",
+          "description": "Ditto now adjusts text and interface colors to stay readable with custom palettes."
+        },
+        {
+          "type": "improved",
+          "title": "See settings you can open in search",
+          "description": "Quick Search leaves out settings pages that aren't available to your account. Pressing Escape also closes an open detail view before leaving Settings."
+        }
+      ]
+    }
+  ]
+}

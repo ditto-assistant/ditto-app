@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Pick up where you left off",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep unsent file instructions when you navigate",
+          "description": "An instruction you're writing for a file stays saved if you open Settings and return. Each file keeps its own draft, even if you switch files or Spaces before sending."
+        },
+        {
+          "type": "improved",
+          "title": "Only see starter prompts where you can chat",
+          "description": "Suggested prompts no longer appear in Spaces where chat isn't available."
+        }
+      ]
+    },
+    {
+      "title": "Keep notifications in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep notification actions synced across devices",
+          "description": "When a notification appears before its details load, marking it read or dismissing it now stays in sync with your other devices."
+        }
+      ]
+    }
+  ]
+}

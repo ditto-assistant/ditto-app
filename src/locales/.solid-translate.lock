@@ -87109,6 +87109,274 @@
     "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": {
       "source": "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.",
       "hash": "65cdd6647ae9bc92"
+    },
+    "A clearer workflow editing experience": {
+      "source": "A clearer workflow editing experience",
+      "hash": "824a91e38d74628f"
+    },
+    "Choose new Pixel shapes and hairstyles": {
+      "source": "Choose new Pixel shapes and hairstyles",
+      "hash": "f14566b2def769d7"
+    },
+    "Clearer access to plans": {
+      "source": "Clearer access to plans",
+      "hash": "a22c15624e3d83d9"
+    },
+    "Confirmation dialogs work again": {
+      "source": "Confirmation dialogs work again",
+      "hash": "c051f40e472fe37e"
+    },
+    "Get useful feedback when opening plans": {
+      "source": "Get useful feedback when opening plans",
+      "hash": "eba3c02a47d50313"
+    },
+    "If Ditto cannot open the plans page in your desktop browser, it now tells you. Ditto hides the link in installed web apps, where it could open a signed-out browser, and a previous plan refusal no longer carries over when you switch accounts.": {
+      "source": "If Ditto cannot open the plans page in your desktop browser, it now tells you. Ditto hides the link in installed web apps, where it could open a signed-out browser, and a previous plan refusal no longer carries over when you switch accounts.",
+      "hash": "ee0678b35b4f5cb2"
+    },
+    "Keep custom color palettes readable": {
+      "source": "Keep custom color palettes readable",
+      "hash": "4e5817d516fefb82"
+    },
+    "Make your agent's Pixel your own": {
+      "source": "Make your agent's Pixel your own",
+      "hash": "f6906b0ef5175732"
+    },
+    "Meet Pixel alongside replies": {
+      "source": "Meet Pixel alongside replies",
+      "hash": "93d4fa09a738af2c"
+    },
+    "Merge and Transfer now confirm you still have write access when you choose the action. If a merge finishes after you dismiss its dialog, it no longer changes the view you opened afterward.": {
+      "source": "Merge and Transfer now confirm you still have write access when you choose the action. If a merge finishes after you dismiss its dialog, it no longer changes the view you opened afterward.",
+      "hash": "e2e69690973e060d"
+    },
+    "Merge or transfer agents from their menu": {
+      "source": "Merge or transfer agents from their menu",
+      "hash": "3069ca6416b69192"
+    },
+    "More ways to manage agents": {
+      "source": "More ways to manage agents",
+      "hash": "14c4b9331aeeca50"
+    },
+    "Pick from twelve new Pixel shapes and four hairstyles when customizing an agent. Existing agents keep their current look until you change it.": {
+      "source": "Pick from twelve new Pixel shapes and four hairstyles when customizing an agent. Existing agents keep their current look until you change it.",
+      "hash": "438643d8728d37b8"
+    },
+    "Pixel appears beside an agent's latest or selected reply, with expressions that follow the conversation. When a reply needs your attention, Pixel can hold up a question sign.": {
+      "source": "Pixel appears beside an agent's latest or selected reply, with expressions that follow the conversation. When a reply needs your attention, Pixel can hold up a question sign.",
+      "hash": "dd0cc29441c7f29f"
+    },
+    "Recheck access before merging or transferring agents": {
+      "source": "Recheck access before merging or transferring agents",
+      "hash": "3da02520eebbcc0a"
+    },
+    "Revoke and unlink devices with confirmation": {
+      "source": "Revoke and unlink devices with confirmation",
+      "hash": "c9d0530f4c26fb00"
+    },
+    "Safer agent actions": {
+      "source": "Safer agent actions",
+      "hash": "4117551d2d12db1f"
+    },
+    "See each agent's Pixel in chat": {
+      "source": "See each agent's Pixel in chat",
+      "hash": "a1a437f1dd8bc180"
+    },
+    "The confirmation now opens when you revoke or unlink a device, or choose to share on your tailnet, so you can review the action before continuing.": {
+      "source": "The confirmation now opens when you revoke or unlink a device, or choose to share on your tailnet, so you can review the action before continuing.",
+      "hash": "debc191d83f420e0"
+    },
+    "Understand workflow limits and leave the editor": {
+      "source": "Understand workflow limits and leave the editor",
+      "hash": "1c0da2654edfce9d"
+    },
+    "Use an agent's menu to merge it into another agent or transfer it to another account. These actions follow the same availability rules as moving an agent, and merging is available for agents in the active Space.": {
+      "source": "Use an agent's menu to merge it into another agent or transfer it to another account. These actions follow the same availability rules as moving an agent, and merging is available for agents in the active Space.",
+      "hash": "1707cbea1ae20ade"
+    },
+    "When you reach the workflow limit, Ditto explains why you cannot create another workflow. If you leave while a draft save is still in progress, the editor waits for it to finish before closing.": {
+      "source": "When you reach the workflow limit, Ditto explains why you cannot create another workflow. If you leave while a draft save is still in progress, the editor waits for it to finish before closing.",
+      "hash": "a57db313a3d1aeb7"
+    },
+    "A live call now ends when nobody is participating, rather than continuing to use your balance.": {
+      "hash": "39bde448b5a8486d",
+      "source": "A live call now ends when nobody is participating, rather than continuing to use your balance."
+    },
+    "A slow or changed Google Messages page no longer makes Ditto mistake your account for signed out or remove its saved pairing. Connect now opens the saved window, and Ditto lets you know when pairing finishes.": {
+      "hash": "d6e408134c27ebb8",
+      "source": "A slow or changed Google Messages page no longer makes Ditto mistake your account for signed out or remove its saved pairing. Connect now opens the saved window, and Ditto lets you know when pairing finishes."
+    },
+    "A smoother recovery when something fails": {
+      "hash": "132691fd85c1c17a",
+      "source": "A smoother recovery when something fails"
+    },
+    "A tool selected for a workflow step now runs as expected, and choosing no tools clears the step's tool list.": {
+      "hash": "c12c47da684072e0",
+      "source": "A tool selected for a workflow step now runs as expected, and choosing no tools clears the step's tool list."
+    },
+    "An instruction you're writing for a file stays saved if you open Settings and return. Each file keeps its own draft, even if you switch files or Spaces before sending.": {
+      "hash": "ba1bc96138f8a24a",
+      "source": "An instruction you're writing for a file stays saved if you open Settings and return. Each file keeps its own draft, even if you switch files or Spaces before sending."
+    },
+    "Clearer feedback when something goes wrong": {
+      "hash": "45b33d03f350559e",
+      "source": "Clearer feedback when something goes wrong"
+    },
+    "Ditto now adjusts text and interface colors to stay readable with custom palettes.": {
+      "hash": "4b6d0bb00a830857",
+      "source": "Ditto now adjusts text and interface colors to stay readable with custom palettes."
+    },
+    "Ditto now gives a clearer reason when a reply or an app action fails, including when an app needs attention or a sign-in could not resume.": {
+      "hash": "7dbb254f5391a5e5",
+      "source": "Ditto now gives a clearer reason when a reply or an app action fails, including when an app needs attention or a sign-in could not resume."
+    },
+    "End calls when nobody is participating": {
+      "hash": "5ebf3d60a808132a",
+      "source": "End calls when nobody is participating"
+    },
+    "File previews now preserve line breaks in code and JSON files.": {
+      "hash": "98c4860297b93566",
+      "source": "File previews now preserve line breaks in code and JSON files."
+    },
+    "Finish sign-in in the browser you started with": {
+      "hash": "f2c90b3f8264a3f0",
+      "source": "Finish sign-in in the browser you started with"
+    },
+    "Get a clear update if agent creation takes too long": {
+      "hash": "0b315258cec47665",
+      "source": "Get a clear update if agent creation takes too long"
+    },
+    "If both searches fail while you start a thread, Ditto offers a Retry option. After retrying a failed chat load, keyboard focus stays in the conversation so you can continue navigating.": {
+      "hash": "08dbbde566295b30",
+      "source": "If both searches fail while you start a thread, Ditto offers a Retry option. After retrying a failed chat load, keyboard focus stays in the conversation so you can continue navigating."
+    },
+    "If creating an agent times out, Ditto explains what happened without asking you to repeat an action that may already have succeeded.": {
+      "hash": "046e8e44a5a21241",
+      "source": "If creating an agent times out, Ditto explains what happened without asking you to repeat an action that may already have succeeded."
+    },
+    "If you cancel a sign-in while reconnecting, Ditto stays open so you can continue where you left off.": {
+      "hash": "a7a92ca006687df9",
+      "source": "If you cancel a sign-in while reconnecting, Ditto stays open so you can continue where you left off."
+    },
+    "Keep code and JSON readable in Library": {
+      "hash": "907fbc6238988a3c",
+      "source": "Keep code and JSON readable in Library"
+    },
+    "Keep notification actions synced across devices": {
+      "hash": "c69db6d7d4d0c3f3",
+      "source": "Keep notification actions synced across devices"
+    },
+    "Keep notifications in sync": {
+      "hash": "c8e25d439ec01d05",
+      "source": "Keep notifications in sync"
+    },
+    "Keep unsent file instructions when you navigate": {
+      "hash": "654622f7c2e2fe11",
+      "source": "Keep unsent file instructions when you navigate"
+    },
+    "Keep your Google Messages connection": {
+      "hash": "66148db0ad90e571",
+      "source": "Keep your Google Messages connection"
+    },
+    "Keep your message tools within reach": {
+      "hash": "a8da4959f690483b",
+      "source": "Keep your message tools within reach"
+    },
+    "Leaving a new workflow now saves a draft, so you can come back to it later.": {
+      "hash": "0cc5ca3b0970f838",
+      "source": "Leaving a new workflow now saves a draft, so you can come back to it later."
+    },
+    "More helpful chat and app behavior": {
+      "hash": "745d6bc997b14899",
+      "source": "More helpful chat and app behavior"
+    },
+    "More ways to manage a Space": {
+      "hash": "2f5e3a71e1dfa4f7",
+      "source": "More ways to manage a Space"
+    },
+    "Only see starter prompts where you can chat": {
+      "hash": "fad580289a833547",
+      "source": "Only see starter prompts where you can chat"
+    },
+    "Personalize and navigate Ditto": {
+      "hash": "ab770a4bb1001da4",
+      "source": "Personalize and navigate Ditto"
+    },
+    "Quick Search leaves out settings pages that aren't available to your account. Pressing Escape also closes an open detail view before leaving Settings.": {
+      "hash": "32abc19281e4d410",
+      "source": "Quick Search leaves out settings pages that aren't available to your account. Pressing Escape also closes an open detail view before leaving Settings."
+    },
+    "Reconnect without losing your pairing": {
+      "hash": "f17339005d90051a",
+      "source": "Reconnect without losing your pairing"
+    },
+    "Retry a failed context search": {
+      "hash": "1cd5e0e159148a38",
+      "source": "Retry a failed context search"
+    },
+    "Run the tools you choose": {
+      "hash": "a31b967136fc5d89",
+      "source": "Run the tools you choose"
+    },
+    "Save a draft when leaving a new workflow": {
+      "hash": "802b66b18d0faff0",
+      "source": "Save a draft when leaving a new workflow"
+    },
+    "See settings you can open in search": {
+      "hash": "807595852f67f77f",
+      "source": "See settings you can open in search"
+    },
+    "See when you're offline": {
+      "hash": "4eea218f97baea35",
+      "source": "See when you're offline"
+    },
+    "Sign in to ChatGPT more smoothly": {
+      "hash": "771237c3a572f696",
+      "source": "Sign in to ChatGPT more smoothly"
+    },
+    "Sign in with ChatGPT now completes in the same browser where you began, making it easier to return to Ditto after authentication.": {
+      "hash": "1c850ad9df174c05",
+      "source": "Sign in with ChatGPT now completes in the same browser where you began, making it easier to return to Ditto after authentication."
+    },
+    "Space managers can turn off course home from the course home screen or while managing course files, with a confirmation before the change.": {
+      "hash": "2a7b8c97f5902b86",
+      "source": "Space managers can turn off course home from the course home screen or while managing course files, with a confirmation before the change."
+    },
+    "Stay in control when connection drops": {
+      "hash": "28fec916ccbd4320",
+      "source": "Stay in control when connection drops"
+    },
+    "Stay in Ditto when you cancel reconnect sign-in": {
+      "hash": "b2222234047f1be8",
+      "source": "Stay in Ditto when you cancel reconnect sign-in"
+    },
+    "Suggested prompts no longer appear in Spaces where chat isn't available.": {
+      "hash": "2ccffbee34c91cbc",
+      "source": "Suggested prompts no longer appear in Spaces where chat isn't available."
+    },
+    "The Add menu stays open when you use a text-only model, and rating a reply no longer reloads the open conversation.": {
+      "hash": "5a2aeda126f5b904",
+      "source": "The Add menu stays open when you use a text-only model, and rating a reply no longer reloads the open conversation."
+    },
+    "The message box stays available when your connection drops, and Ditto lets you know you're offline.": {
+      "hash": "3af58587e407f796",
+      "source": "The message box stays available when your connection drops, and Ditto lets you know you're offline."
+    },
+    "Turn off course home": {
+      "hash": "3ac0e5f21ae5c285",
+      "source": "Turn off course home"
+    },
+    "Understand why replies and connected apps fail": {
+      "hash": "53366ead59f832ab",
+      "source": "Understand why replies and connected apps fail"
+    },
+    "When a notification appears before its details load, marking it read or dismissing it now stays in sync with your other devices.": {
+      "hash": "d30c0e70e1eab8b1",
+      "source": "When a notification appears before its details load, marking it read or dismissing it now stays in sync with your other devices."
+    },
+    "Workflows are easier to manage": {
+      "hash": "d004ab9efcec31e3",
+      "source": "Workflows are easier to manage"
     }
   }
 }

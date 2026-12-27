@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Sign in to ChatGPT more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Finish sign-in in the browser you started with",
+          "description": "Sign in with ChatGPT now completes in the same browser where you began, making it easier to return to Ditto after authentication."
+        }
+      ]
+    },
+    {
+      "title": "More ways to manage a Space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Turn off course home",
+          "description": "Space managers can turn off course home from the course home screen or while managing course files, with a confirmation before the change."
+        }
+      ]
+    },
+    {
+      "title": "A smoother recovery when something fails",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Retry a failed context search",
+          "description": "If both searches fail while you start a thread, Ditto offers a Retry option. After retrying a failed chat load, keyboard focus stays in the conversation so you can continue navigating."
+        }
+      ]
+    }
+  ]
+}
