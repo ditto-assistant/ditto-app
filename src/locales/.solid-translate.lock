@@ -88613,6 +88613,18 @@
     "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard.": {
       "hash": "f90c77c628c1a377",
       "source": "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard."
+    },
+    "Avoid opening Ditto settings from chat menus": {
+      "hash": "b2d113a16d1437ea",
+      "source": "Avoid opening Ditto settings from chat menus"
+    },
+    "Manage connected chats more easily": {
+      "hash": "b7176e98f50d4397",
+      "source": "Manage connected chats more easily"
+    },
+    "The Rename option is no longer shown for connected chats, preventing it from opening Ditto's edit screen when you meant to manage a chat.": {
+      "hash": "182b156bda42a0e4",
+      "source": "The Rename option is no longer shown for connected chats, preventing it from opening Ditto's edit screen when you meant to manage a chat."
     }
   }
 }
