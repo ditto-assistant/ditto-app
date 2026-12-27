@@ -219,10 +219,12 @@ function deferred<T>() {
 }
 
 describe("workflow draft exits", () => {
-  it("persists the final edit before Cancel unmounts the editor", async () => {
+  it("persists the final edit before leaving unmounts the editor", async () => {
     const closed = renderEditor()
     editGoal("Original goal, with the final sentence")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(1)
@@ -236,7 +238,9 @@ describe("workflow draft exits", () => {
     state.create.mockResolvedValueOnce({ err: new Error("Offline") })
     const closed = renderEditor()
     editGoal("Final offline edit")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Couldn't save your draft"
@@ -246,7 +250,9 @@ describe("workflow draft exits", () => {
     fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
     flush()
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.create).toHaveBeenCalledTimes(2)
@@ -297,7 +303,9 @@ describe("workflow draft exits", () => {
     state.create.mockReturnValueOnce(pending.promise)
     const closed = renderEditor()
     editGoal("Old account draft")
-    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
     flush()
     await waitFor(() => expect(state.create).toHaveBeenCalledTimes(1))
     state.uid = "different-account"
@@ -325,6 +333,30 @@ describe("workflow draft exits", () => {
         steps: [expect.objectContaining({ goal: "Final goal before create" })],
       }),
     })
+  })
+
+  it("says leaving saves the draft once there is something to save", async () => {
+    const closed = renderEditor()
+    expect(screen.getAllByRole("button", { name: "Cancel" })).toHaveLength(2)
+    editGoal("Something worth keeping")
+    flush()
+    const leave = screen.getAllByRole("button", {
+      name: "Save draft and close",
+    })
+    expect(leave).toHaveLength(2)
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
+    fireEvent.click(leave[1])
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.create.mock.calls[0][1]).toMatchObject({ status: "draft" })
+  })
+
+  it("closes an unchanged new workflow without saving a draft", async () => {
+    const closed = renderEditor()
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[1])
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.create).not.toHaveBeenCalled()
   })
 
   it("keeps existing active edits explicit and does not autosave them on Cancel", async () => {
