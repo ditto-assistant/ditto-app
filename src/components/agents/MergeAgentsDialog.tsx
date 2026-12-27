@@ -51,10 +51,18 @@ export const MergeAgentsDialog: Component<{
   const [searchText, setSearchText] = createSignal("")
   const search = useThreadSearch(() => (props.open ? searchText() : ""))
   const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
+  const term = () => searchText().trim().slice(0, 128)
+  // Search is off until the account and Space resolve, and a query that is off
+  // stays pending. Keep offering the supplied agents until then.
+  const searchable = () => !!term() && search.isEnabled()
+  const searching = () =>
+    searchable() && (term() !== search.settledQuery() || search.isPending())
+  const matches = createMemo(() => {
+    if (!searchable()) return props.candidates
+    return searching() ? [] : mergeCandidates(search.agents(), props.agent.id)
+  })
   const candidates = createMemo(() => {
-    const results = searchText().trim()
-      ? mergeCandidates(search.agents(), props.agent.id)
-      : props.candidates
+    const results = matches()
     const selected = selectedTarget()
     return selected && !results.some((item) => item.id === selected.id)
       ? [selected, ...results]
@@ -137,7 +145,7 @@ export const MergeAgentsDialog: Component<{
             value={searchText()}
             onInput={(event) => setSearchText(event.currentTarget.value)}
           />
-          <Show when={search.hasNextPage()}>
+          <Show when={searchable() && !searching() && search.hasNextPage()}>
             <Button
               variant="outline"
               disabled={search.isFetching()}
@@ -146,14 +154,18 @@ export const MergeAgentsDialog: Component<{
               <T>Load more</T>
             </Button>
           </Show>
-          <Show
-            when={candidates().length > 0}
-            fallback={
-              <p class="text-sm text-muted-foreground">
-                <T>There is no other agent in this Space to merge into.</T>
-              </p>
-            }
-          >
+          <Show when={matches().length === 0 && (term() || !selectedTarget())}>
+            <p role="status" class="text-sm text-muted-foreground">
+              {!searchable()
+                ? t(msg("There is no other agent in this Space to merge into."))
+                : searching()
+                  ? t(msg("Searching…"))
+                  : search.isError()
+                    ? t(msg("Could not search this Space. Try again."))
+                    : t(msg("No matching agents"))}
+            </p>
+          </Show>
+          <Show when={candidates().length > 0}>
             <div class="space-y-2">
               <Label for={`merge-target-${props.agent.id}`}>
                 <T>Merge into</T>
@@ -161,7 +173,8 @@ export const MergeAgentsDialog: Component<{
               <ThemedSelect
                 id={`merge-target-${props.agent.id}`}
                 aria-label={t(msg("Merge into"))}
-                value={targetId()}
+                value={target()?.id ?? ""}
+                placeholder={t(msg("Choose an agent"))}
                 options={options()}
                 onChange={(id) => {
                   const found = candidates().find((item) => item.id === id)

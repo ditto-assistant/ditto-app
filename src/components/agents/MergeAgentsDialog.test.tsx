@@ -7,6 +7,11 @@ import type { ChatAgent } from "@/api/chatAgents"
 const mocks = vi.hoisted(() => ({
   searchAgents: vi.fn(() => [] as ChatAgent[]),
   searchQuery: vi.fn(),
+  settled: undefined as string | undefined,
+  pending: false,
+  enabled: true,
+  failed: false,
+  more: false,
   merge: vi.fn().mockResolvedValue(undefined),
   onOpenChange: vi.fn(),
   onMerged: vi.fn(),
@@ -72,7 +77,11 @@ vi.mock("@/hooks/useThreads", () => ({
       return mocks.searchAgents()
     },
     isFetching: () => false,
-    hasNextPage: () => false,
+    settledQuery: () => mocks.settled ?? query().trim().slice(0, 128),
+    isPending: () => mocks.pending,
+    isEnabled: () => mocks.enabled,
+    isError: () => mocks.failed,
+    hasNextPage: () => mocks.more,
     fetchNextPage: vi.fn(),
   }),
 }))
@@ -140,6 +149,11 @@ describe("MergeAgentsDialog", () => {
   beforeEach(() => {
     mocks.searchAgents.mockReturnValue([])
     mocks.searchQuery.mockClear()
+    mocks.settled = undefined
+    mocks.enabled = true
+    mocks.pending = false
+    mocks.failed = false
+    mocks.more = false
     mocks.merge.mockReset().mockResolvedValue(undefined)
     mocks.onOpenChange.mockReset()
     mocks.onMerged.mockReset()
@@ -160,6 +174,62 @@ describe("MergeAgentsDialog", () => {
       screen.getByText("There is no other agent in this Space to merge into.")
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Merge agents" })).toBeDisabled()
+  })
+
+  it("distinguishes no matches from an empty Space and restores candidates on clear", async () => {
+    renderDialog()
+    const field = screen.getByLabelText("Search agents")
+    await fireEvent.input(field, { target: { value: "missing" } })
+    expect(screen.getByText("No matching agents")).toBeVisible()
+    expect(screen.queryByText(/no other agent/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Merge agents" })).toBeDisabled()
+    await fireEvent.input(field, { target: { value: "" } })
+    expect(screen.getByLabelText("Merge into")).toBeVisible()
+  })
+
+  it("hides stale candidates and pagination during debounce", async () => {
+    mocks.settled = "Work"
+    mocks.searchAgents.mockReturnValue([work])
+    mocks.more = true
+    renderDialog()
+    const field = screen.getByLabelText("Search agents")
+    await fireEvent.input(field, { target: { value: "Work" } })
+    expect(screen.getByText("Load more")).toBeVisible()
+    await fireEvent.input(field, { target: { value: "new" } })
+    expect(screen.getByText("Searching…")).toBeVisible()
+    expect(screen.queryByText("Load more")).toBeNull()
+    expect(screen.queryByLabelText("Merge into")).toBeNull()
+  })
+
+  it.each([
+    [true, "Searching…"],
+    [false, "Could not search this Space. Try again."],
+  ] as const)(
+    "reports %s pending state without claiming there are no matches",
+    async (pending, message) => {
+      mocks.pending = pending
+      mocks.failed = !pending
+      renderDialog()
+      await fireEvent.input(screen.getByLabelText("Search agents"), {
+        target: { value: "Work" },
+      })
+      expect(screen.getByText(message)).toBeVisible()
+      expect(screen.queryByText(/no other agent/)).toBeNull()
+    }
+  )
+
+  it("keeps the supplied agents selectable while search is unavailable", async () => {
+    mocks.enabled = false
+    mocks.pending = true
+    renderDialog()
+    await fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "Work" },
+    })
+    expect(screen.queryByText("Searching…")).toBeNull()
+    const select = screen.getByLabelText("Merge into") as HTMLSelectElement
+    expect(Array.from(select.options).map((o) => o.textContent)).toContain(
+      "Work"
+    )
   })
 
   it("lists the candidates with the Main Agent labelled and defaults to the first", async () => {
