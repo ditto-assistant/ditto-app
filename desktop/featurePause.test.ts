@@ -380,12 +380,13 @@ describe("signing script", () => {
   it("always dates a file after the published one", () => {
     const current = pause({ now: NOW + 60_000 })
     const next = JSON.parse(
-      JSON.parse(signPauseFile({ privateKey, publicKey, days: 30, now: NOW, current }))
-        .payload
+      JSON.parse(
+        signPauseFile({ privateKey, publicKey, days: 30, now: NOW, current })
+      ).payload
     )
     expect(Date.parse(next.issuedAt)).toBe(NOW + 60_001)
-    expect(() =>
-      pause({ current: pause({ now: NOW + DAY }) })
-    ).toThrow("future")
+    expect(() => pause({ current: pause({ now: NOW + DAY }) })).toThrow(
+      "future"
+    )
   })
 })

@@ -13,8 +13,8 @@ import {
   createFeaturePauses,
   FEATURE_PAUSE_PUBLIC_KEY,
   FEATURE_PAUSE_URL,
-  MAX_FILE_CHARS,
   type FeaturePauses,
+  MAX_FILE_CHARS,
 } from "./featurePause"
 import { selectUpdateRelease } from "./updateRelease"
 
