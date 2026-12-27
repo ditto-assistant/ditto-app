@@ -74,7 +74,12 @@ test("a timeout names the signal", () => {
 })
 
 test("a broken or incomplete report points at the saved log", () => {
-  for (const contents of ["{ not json", "null", '{"passed":true}']) {
+  for (const contents of [
+    "{ not json",
+    "null",
+    '{"passed":true}',
+    '{"redirects":[],"unchanged":[]}',
+  ]) {
     const message = failure(contents, ended)
     assert.match(message, /report/)
     assert.ok(message.includes("Full log: " + LOG))

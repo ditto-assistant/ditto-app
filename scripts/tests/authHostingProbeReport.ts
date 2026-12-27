@@ -41,7 +41,11 @@ export function readProbeReport(
   let problem: string
   try {
     const report = JSON.parse(readFileSync(reportPath, "utf8")) as ProbeReport
-    if (Array.isArray(report?.redirects) && Array.isArray(report.unchanged))
+    if (
+      typeof report?.passed === "boolean" &&
+      Array.isArray(report.redirects) &&
+      Array.isArray(report.unchanged)
+    )
       return report
     problem = "The Hosting probe wrote an incomplete report."
   } catch (error) {
