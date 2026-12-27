@@ -29,8 +29,8 @@ describe("startup JavaScript", () => {
     const dir = build({
       "index.html": html,
       "assets/index-a.js":
-        'import{a}from"./shared-b.js";a(()=>import("./FullApp-c.js"));',
-      "assets/FullApp-c.js":
+        'import{a}from"./shared-b.js";a(()=>import("./app-shell-c.js"));',
+      "assets/app-shell-c.js":
         'import"./side-d.js";export{a}from"./shared-b.js";import("./later-e.js");',
       "assets/shared-b.js": "export const a=(f)=>f();",
       "assets/side-d.js": 'import"./shared-b.js";',
@@ -41,7 +41,7 @@ describe("startup JavaScript", () => {
         .map(({ file }) => file)
         .sort()
     ).toEqual([
-      "assets/FullApp-c.js",
+      "assets/app-shell-c.js",
       "assets/index-a.js",
       "assets/shared-b.js",
       "assets/side-d.js",
@@ -54,7 +54,7 @@ describe("startup JavaScript", () => {
       "index.html": html,
       "assets/index-a.js": "start();",
       // Random text does not compress below its information content.
-      "assets/FullApp-c.js": `x="${randomBytes(STARTUP_JS_LIMIT).toString("base64")}";`,
+      "assets/app-shell-c.js": `x="${randomBytes(STARTUP_JS_LIMIT).toString("base64")}";`,
     })
     const result = check(dir)
     expect(result.exitCode).toBe(1)
@@ -66,6 +66,6 @@ describe("startup JavaScript", () => {
       "index.html": html,
       "assets/index-a.js": "start();",
     })
-    expect(() => measureStartupJs(dir)).toThrow("FullApp")
+    expect(() => measureStartupJs(dir)).toThrow("app-shell")
   })
 })
