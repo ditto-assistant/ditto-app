@@ -88053,6 +88053,26 @@
     "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes.": {
       "hash": "c2b42558b2208f39",
       "source": "While an app connects, Ditto checks only the apps in progress and refreshes the app list when their status changes."
+    },
+    "Clearer MCP server labels": {
+      "hash": "258c296da670a165",
+      "source": "Clearer MCP server labels"
+    },
+    "Ditto now does less work before showing the first screen when you open the app, making startup quicker.": {
+      "hash": "34195e1ca5352c62",
+      "source": "Ditto now does less work before showing the first screen when you open the app, making startup quicker."
+    },
+    "Get to your first screen sooner": {
+      "hash": "b53e94908e10bc5a",
+      "source": "Get to your first screen sooner"
+    },
+    "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings.": {
+      "hash": "5b9995fef6ebc1b5",
+      "source": "MCP server buttons and titles now use sentence case, making their labels easier to scan and consistent with the rest of Settings."
+    },
+    "Performance": {
+      "hash": "442aded87a55aa8c",
+      "source": "Performance"
     }
   }
 }
