@@ -5661,6 +5661,7 @@
   "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.",
   "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.",
   "creates an image": "creates an image",
+  "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.": "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.",
   "Creating a team company is available on the {0} plan — upgrade": "Creating a team company is available on the {0} plan — upgrade",
   "Creating account...": "Creating account...",
   "Creating artifact...": "Creating artifact...",

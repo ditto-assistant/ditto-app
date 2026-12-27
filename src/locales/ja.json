@@ -5661,6 +5661,7 @@
   "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": "新しいリカバリーキットを作成し、以前のリカバリーコードを直ちに無効にします。パスフレーズ、シークレット、有効なロック解除はそのまま維持されます。",
   "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": "新しいリカバリーキットを作成し、以前のリカバリーコードを無効にします。パスフレーズとシークレットはそのまま維持されます。",
   "creates an image": "画像を作成します",
+  "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.": "{{name}} の作成に時間がかかりすぎています。エージェント一覧に後から表示される場合があるため、もう一度作成する前に確認してください。",
   "Creating a team company is available on the {0} plan — upgrade": "チーム会社の作成は{0}プランで利用可能です — アップグレード",
   "Creating account...": "アカウントを作成中...",
   "Creating artifact...": "アーティファクトを作成中...",

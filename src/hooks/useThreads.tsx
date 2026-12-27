@@ -72,6 +72,7 @@ import {
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { requestDeadline } from "@/lib/requestDeadline"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
@@ -92,6 +93,13 @@ const PINNED_PAGE_SIZE = 10
 const UNREAD_PAGE_SIZE = 50
 const IGNORED_LANE_SIZE = 1
 const MAIN_SESSION_ID = "main"
+/**
+ * Creating a chat answers in well under a second. The new agent is already on
+ * screen by then, looking real, so a request stuck in transit must end: the
+ * browser alone can wait minutes on a dead connection (DITTO-4373).
+ */
+const CREATE_THREAD_TIMEOUT_MS = 30_000
+const SAVE_DESCRIPTION_TIMEOUT_MS = 15_000
 const SELECTED_METADATA_MAX_ATTEMPTS = 3
 const RECONCILE_RETRY_DELAY_MS = 3_000
 const RECONCILE_MAX_RETRIES = 2
@@ -758,22 +766,38 @@ export function ThreadProvider(props: {
     if (!uid) throw new Error("Not authenticated")
     const kgID = activeKgID()
     if (kgID === undefined) throw new Error("Workspace scope is not resolved")
-    const res = await fetchWithDittoHeaders(sessionEndpoint(uid, kgID), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        title: params.title || "",
-        thoughtTrainItems: params.thoughtTrainItems || [],
-        ...(params.metadata ? { metadata: params.metadata } : {}),
-        ...(params.clientRequestID
-          ? { clientRequestID: params.clientRequestID }
-          : {}),
-        allowedTools: params.allowedTools || [],
-        ...(params.welcome ? { welcome: true } : {}),
-      }),
+    const signal = requestDeadline(CREATE_THREAD_TIMEOUT_MS)
+    const request = async () => {
+      const res = await fetchWithDittoHeaders(sessionEndpoint(uid, kgID), {
+        method: "POST",
+        signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          title: params.title || "",
+          thoughtTrainItems: params.thoughtTrainItems || [],
+          ...(params.metadata ? { metadata: params.metadata } : {}),
+          ...(params.clientRequestID
+            ? { clientRequestID: params.clientRequestID }
+            : {}),
+          allowedTools: params.allowedTools || [],
+          ...(params.welcome ? { welcome: true } : {}),
+        }),
+      })
+      if (!res.ok) throw new Error("Failed to create thread")
+      return SessionSchema.parse(await res.json())
+    }
+    const session = await request().catch((error: unknown) => {
+      // A lost or broken answer doesn't mean the chat wasn't made: show it if
+      // it was.
+      queryClient.invalidateQueries({
+        queryKey: recentSessionsKey(kgID, uid),
+        exact: true,
+      })
+      void refreshAgentDirectoryHeads(queryClient)
+      if (!signal?.aborted) throw error
+      // Some browsers reject with a plain AbortError instead of the reason.
+      throw signal.reason
     })
-    if (!res.ok) throw new Error("Failed to create thread")
-    const session = SessionSchema.parse(await res.json())
     await saveNewThreadDescription(uid, kgID, session, params.metadata)
     // A brand-new agent is unpinned and has no unread counts yet, so only the
     // recent lane, authoritative counts, and page 1 of the agent directory need
@@ -815,6 +839,7 @@ export function ThreadProvider(props: {
       sessionEndpoint(uid, kgID, session.id),
       {
         method: "PATCH",
+        signal: requestDeadline(SAVE_DESCRIPTION_TIMEOUT_MS),
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ metadata }),
       }

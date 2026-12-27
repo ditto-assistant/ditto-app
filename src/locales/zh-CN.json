@@ -5661,6 +5661,7 @@
   "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": "创建一个新的恢复包，并使之前的恢复代码立即失效。你的密码短语、密钥和当前解锁状态保持不变。",
   "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": "创建一个新的恢复包，并使之前的恢复代码失效。你的密码短语和密钥保持不变。",
   "creates an image": "创建图像",
+  "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.": "创建 {{name}} 耗时过长。它之后仍可能出现在你的智能体列表中，请先查看列表再重新创建。",
   "Creating a team company is available on the {0} plan — upgrade": "创建团队公司在 {0} 计划中可用 — 升级",
   "Creating account...": "正在创建账户...",
   "Creating artifact...": "正在创建工件...",

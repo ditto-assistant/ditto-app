@@ -5661,6 +5661,7 @@
   "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": "Erstellt ein neues Wiederherstellungskit und macht deinen bisherigen Wiederherstellungscode sofort ungültig. Deine Passphrase, Geheimnisse und aktiven Freigaben bleiben unverändert.",
   "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": "Erstellt ein neues Wiederherstellungskit und macht deinen bisherigen Wiederherstellungscode ungültig. Deine Passphrase und Geheimnisse bleiben unverändert.",
   "creates an image": "erstellt ein Bild",
+  "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.": "Das Erstellen von {{name}} dauert zu lange. Der Agent erscheint möglicherweise noch in deiner Agentenliste. Sieh dort nach, bevor du ihn erneut erstellst.",
   "Creating a team company is available on the {0} plan — upgrade": "Das Erstellen eines Team-Unternehmens ist im {0}-Plan verfügbar – Upgrade",
   "Creating account...": "Konto wird erstellt...",
   "Creating artifact...": "Artefakt wird erstellt...",

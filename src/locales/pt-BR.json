@@ -5661,6 +5661,7 @@
   "Creates a new recovery kit and makes your previous recovery code stop working immediately. Your passphrase, secrets, and active unlocks stay the same.": "Cria um novo kit de recuperação e invalida imediatamente seu código de recuperação anterior. Sua frase secreta, segredos e desbloqueios ativos permanecem os mesmos.",
   "Creates a new recovery kit and makes your previous recovery code stop working. Your passphrase and secrets stay the same.": "Cria um novo kit de recuperação e invalida seu código de recuperação anterior. Sua frase secreta e seus segredos permanecem os mesmos.",
   "creates an image": "cria uma imagem",
+  "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again.": "A criação de {{name}} está demorando demais. Ele ainda pode aparecer nos seus agentes, então confira lá antes de criá-lo novamente.",
   "Creating a team company is available on the {0} plan — upgrade": "A criação de uma empresa de equipe está disponível no plano {0} — faça upgrade",
   "Creating account...": "Criando conta...",
   "Creating artifact...": "Criando artefato...",

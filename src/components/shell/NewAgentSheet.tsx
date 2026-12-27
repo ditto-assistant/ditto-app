@@ -27,6 +27,7 @@ import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
+import { isRequestTimeout } from "@/lib/requestDeadline"
 import { msg, T, useT } from "@/i18n"
 
 /**
@@ -188,8 +189,8 @@ export default function NewAgentSheet(props: {
     }
     const stillCurrent = () => mounted && kgID() === kg && user()?.uid === uid
     setIsSaving(true)
+    const name = title().trim() || t(msg("New Ditto"))
     try {
-      const name = title().trim() || t(msg("New Ditto"))
       const pickedAvatar =
         avatarColor() || avatarShape()
           ? { color: effectiveColor(), shape: effectiveShape() }
@@ -233,7 +234,20 @@ export default function NewAgentSheet(props: {
       surfaces.openThread(session.id)
       props.onClose()
       props.onCreated?.()
-    } catch {
+    } catch (error) {
+      if (isRequestTimeout(error)) {
+        // It may exist already; creating it again could make two.
+        toast.error(
+          t(
+            msg(
+              "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
+            ),
+            { name }
+          ),
+          { duration: 12_000 }
+        )
+        return
+      }
       toast.error(t(msg("Failed to create Ditto")))
     } finally {
       setIsSaving(false)

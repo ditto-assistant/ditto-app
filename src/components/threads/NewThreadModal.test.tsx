@@ -1930,6 +1930,28 @@ describe("NewThreadModal", () => {
     expect(toast.success).not.toHaveBeenCalled()
   })
 
+  it("sends a timed-out creation to the agent list (DITTO-4373)", async () => {
+    mockOpeningContext = "agent"
+    mockActiveThreadId = "existing-thread"
+    mockCreateThread.mockRejectedValue(
+      new DOMException("signal timed out", "TimeoutError")
+    )
+
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Slowpoke" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create agent" }))
+    flush()
+
+    await vi.waitFor(() => expect(toast.error).toHaveBeenCalledOnce())
+    expect(vi.mocked(toast.error).mock.calls[0]![0]).toContain(
+      "Creating Slowpoke is taking too long"
+    )
+    expect(mockSetActiveThreadId).toHaveBeenLastCalledWith("existing-thread")
+  })
+
   it("does not override activeThreadId when the user switches chats before creation settles", async () => {
     mockOpeningContext = "agent"
     let resolveCreate!: (session: Partial<Session>) => void

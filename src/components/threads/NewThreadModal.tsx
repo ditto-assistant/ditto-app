@@ -96,6 +96,7 @@ import {
   removeOptimisticAgentFromCache,
   replaceOptimisticAgentInCache,
 } from "@/lib/optimisticAgentCreation"
+import { isRequestTimeout } from "@/lib/requestDeadline"
 
 const LazyAgentProjectsDialog = lazy(() =>
   import("@/components/agents/AgentProjectsDialog").then((module) => ({
@@ -914,7 +915,7 @@ export function NewThreadModal() {
             })
             toast.success(successMessage)
           },
-          () => {
+          (error: unknown) => {
             const wasOptimisticActive = activeThreadId() === optimisticId
             removeOptimisticAgentFromCache(
               queryClient,
@@ -931,6 +932,19 @@ export function NewThreadModal() {
               setActiveThreadId(previousActiveThreadId)
             }
             unregisterThreadMetadata?.(optimisticId, optimisticId)
+            if (isRequestTimeout(error)) {
+              // It may exist already; creating it again could make two.
+              toast.error(
+                t(
+                  msg(
+                    "Creating {{name}} is taking too long. It may still appear in your agents, so check there before creating it again."
+                  ),
+                  { name: optimisticName }
+                ),
+                { duration: 12_000 }
+              )
+              return
+            }
             toast.error(errorMessage)
           }
         )
