@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Safer agent actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recheck access before merging or transferring agents",
+          "description": "Merge and Transfer now confirm you still have write access when you choose the action. If a merge finishes after you dismiss its dialog, it no longer changes the view you opened afterward."
+        }
+      ]
+    }
+  ]
+}

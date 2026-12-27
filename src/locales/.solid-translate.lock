@@ -86861,6 +86861,202 @@
     "Restore keyboard focus after retrying context": {
       "hash": "c3bbd22d01ca6ec5",
       "source": "Restore keyboard focus after retrying context"
+    },
+    "A clearer workflow editing experience": {
+      "source": "A clearer workflow editing experience",
+      "hash": "824a91e38d74628f"
+    },
+    "A live call now ends when nobody joins, rather than continuing to use your balance. Ongoing speech counts as activity, too.": {
+      "source": "A live call now ends when nobody joins, rather than continuing to use your balance. Ongoing speech counts as activity, too.",
+      "hash": "fc8e399ae9408cad"
+    },
+    "A more consistent app": {
+      "source": "A more consistent app",
+      "hash": "2561b104fdbe7d68"
+    },
+    "A selected tool is available to its workflow step, while choosing no tools clears the list and avoids asking you to connect apps that step will not use. Leaving a new workflow saves it as a draft.": {
+      "source": "A selected tool is available to its workflow step, while choosing no tools clears the list and avoids asking you to connect apps that step will not use. Leaving a new workflow saves it as a draft.",
+      "hash": "d90b3b8b0b742a2e"
+    },
+    "A smoother experience when things go wrong": {
+      "source": "A smoother experience when things go wrong",
+      "hash": "f4ea09f990d8485f"
+    },
+    "An instruction you type for Edit with Ditto stays available if you open Settings or switch files and return. Drafts stay with the file and Space they belong to, so switching Spaces clears the field without losing another Space's instruction.": {
+      "source": "An instruction you type for Edit with Ditto stays available if you open Settings or switch files and return. Drafts stay with the file and Space they belong to, so switching Spaces clears the field without losing another Space's instruction.",
+      "hash": "51e697aa356f5e59"
+    },
+    "Cancelling a reconnect sign-in no longer closes Ditto, and the reconnect notice stays unread while setup is in progress. Failed app sign-ins and reconnects now show what needs attention beside the affected app.": {
+      "source": "Cancelling a reconnect sign-in no longer closes Ditto, and the reconnect notice stays unread while setup is in progress. Failed app sign-ins and reconnects now show what needs attention beside the affected app.",
+      "hash": "c749d87039f8961b"
+    },
+    "Clearer access to plans": {
+      "source": "Clearer access to plans",
+      "hash": "a22c15624e3d83d9"
+    },
+    "Clearer feedback when creating an agent": {
+      "source": "Clearer feedback when creating an agent",
+      "hash": "760622b5edb378a9"
+    },
+    "Confirmation dialogs work again": {
+      "source": "Confirmation dialogs work again",
+      "hash": "c051f40e472fe37e"
+    },
+    "End live calls when no one is on the call": {
+      "source": "End live calls when no one is on the call",
+      "hash": "3c64370aaffbc03a"
+    },
+    "Find only settings you can open": {
+      "source": "Find only settings you can open",
+      "hash": "9eadd1da967f5083"
+    },
+    "Get useful feedback when opening plans": {
+      "source": "Get useful feedback when opening plans",
+      "hash": "eba3c02a47d50313"
+    },
+    "If agent creation takes too long, Ditto now explains that the result may still be processing instead of suggesting you repeat an action that might have worked.": {
+      "source": "If agent creation takes too long, Ditto now explains that the result may still be processing instead of suggesting you repeat an action that might have worked.",
+      "hash": "1a6a6511b6b37d9b"
+    },
+    "If Ditto cannot open the plans page in your desktop browser, it now tells you. Ditto hides the link in installed web apps, where it could open a signed-out browser, and a previous plan refusal no longer carries over when you switch accounts.": {
+      "source": "If Ditto cannot open the plans page in your desktop browser, it now tells you. Ditto hides the link in installed web apps, where it could open a signed-out browser, and a previous plan refusal no longer carries over when you switch accounts.",
+      "hash": "ee0678b35b4f5cb2"
+    },
+    "JSON and code files in Library now keep their line breaks and formatting when you view or download them.": {
+      "source": "JSON and code files in Library now keep their line breaks and formatting when you view or download them.",
+      "hash": "158a1d99732c84ea"
+    },
+    "Keep custom color palettes readable": {
+      "source": "Keep custom color palettes readable",
+      "hash": "4e5817d516fefb82"
+    },
+    "Keep Ditto open through sign-in and connection issues": {
+      "source": "Keep Ditto open through sign-in and connection issues",
+      "hash": "26090d2c1bcc46a2"
+    },
+    "Keep file-assistant instructions while you navigate": {
+      "source": "Keep file-assistant instructions while you navigate",
+      "hash": "1e781f6feef4cf76"
+    },
+    "Keep the Add menu open for text-only models": {
+      "source": "Keep the Add menu open for text-only models",
+      "hash": "7d6585d60124d6f8"
+    },
+    "Keep working while offline": {
+      "source": "Keep working while offline",
+      "hash": "df89948650e95514"
+    },
+    "Merge and Transfer now confirm you still have write access when you choose the action. If a merge finishes after you dismiss its dialog, it no longer changes the view you opened afterward.": {
+      "source": "Merge and Transfer now confirm you still have write access when you choose the action. If a merge finishes after you dismiss its dialog, it no longer changes the view you opened afterward.",
+      "hash": "e2e69690973e060d"
+    },
+    "Merge or transfer agents from their menu": {
+      "source": "Merge or transfer agents from their menu",
+      "hash": "3069ca6416b69192"
+    },
+    "More control in workflows and chat": {
+      "source": "More control in workflows and chat",
+      "hash": "930e22fb404f634e"
+    },
+    "More ways to manage agents": {
+      "source": "More ways to manage agents",
+      "hash": "14c4b9331aeeca50"
+    },
+    "Preserve formatting in Library files": {
+      "source": "Preserve formatting in Library files",
+      "hash": "c60846a060261095"
+    },
+    "Quick Search leaves out settings pages that are unavailable to your account. Pressing Escape also closes the open view before leaving Settings.": {
+      "source": "Quick Search leaves out settings pages that are unavailable to your account. Pressing Escape also closes the open view before leaving Settings.",
+      "hash": "0ffb99f5b8467226"
+    },
+    "Rate a reply without reloading the conversation": {
+      "source": "Rate a reply without reloading the conversation",
+      "hash": "de4e874490ee83ed"
+    },
+    "Rating a reply updates it in place, so the open conversation no longer downloads its messages again.": {
+      "source": "Rating a reply updates it in place, so the open conversation no longer downloads its messages again.",
+      "hash": "2225d00ad046911a"
+    },
+    "Recheck access before merging or transferring agents": {
+      "source": "Recheck access before merging or transferring agents",
+      "hash": "3da02520eebbcc0a"
+    },
+    "Revoke and unlink devices with confirmation": {
+      "source": "Revoke and unlink devices with confirmation",
+      "hash": "c9d0530f4c26fb00"
+    },
+    "Safer agent actions": {
+      "source": "Safer agent actions",
+      "hash": "4117551d2d12db1f"
+    },
+    "Save unsent instructions for each file and Space": {
+      "source": "Save unsent instructions for each file and Space",
+      "hash": "0c0e70b0ea841667"
+    },
+    "See updated balance after checkout": {
+      "source": "See updated balance after checkout",
+      "hash": "7bc61b94732fdfee"
+    },
+    "Text and controls remain legible across custom color palettes, including in the app's first displayed frame.": {
+      "source": "Text and controls remain legible across custom color palettes, including in the app's first displayed frame.",
+      "hash": "8a7186f3076764f5"
+    },
+    "The Add menu stays open when you use a model that only supports text, so you can continue choosing options without reopening it.": {
+      "source": "The Add menu stays open when you use a model that only supports text, so you can continue choosing options without reopening it.",
+      "hash": "6a21acd55772766c"
+    },
+    "The confirmation now opens when you revoke or unlink a device, or choose to share on your tailnet, so you can review the action before continuing.": {
+      "source": "The confirmation now opens when you revoke or unlink a device, or choose to share on your tailnet, so you can review the action before continuing.",
+      "hash": "debc191d83f420e0"
+    },
+    "The message box stays available when your connection drops, with an offline notice. Replies now explain why a response failed, and retries wait until the server is ready.": {
+      "source": "The message box stays available when your connection drops, with an offline notice. Replies now explain why a response failed, and retries wait until the server is ready.",
+      "hash": "894736e4de5e7bd2"
+    },
+    "Understand workflow limits and leave the editor": {
+      "source": "Understand workflow limits and leave the editor",
+      "hash": "1c0da2654edfce9d"
+    },
+    "Use an agent's menu to merge it into another agent or transfer it to another account. These actions follow the same availability rules as moving an agent, and merging is available for agents in the active Space.": {
+      "source": "Use an agent's menu to merge it into another agent or transfer it to another account. These actions follow the same availability rules as moving an agent, and merging is available for agents in the active Space.",
+      "hash": "1707cbea1ae20ade"
+    },
+    "When you reach the workflow limit, Ditto explains why you cannot create another workflow. If you leave while a draft save is still in progress, the editor waits for it to finish before closing.": {
+      "source": "When you reach the workflow limit, Ditto explains why you cannot create another workflow. If you leave while a draft save is still in progress, the editor waits for it to finish before closing.",
+      "hash": "a57db313a3d1aeb7"
+    },
+    "Workflow tool choices now match what runs": {
+      "source": "Workflow tool choices now match what runs",
+      "hash": "a47ca0f4e466952e"
+    },
+    "Your balance refreshes when you return from checkout, so you can see the new amount without reloading the app.": {
+      "source": "Your balance refreshes when you return from checkout, so you can see the new amount without reloading the app.",
+      "hash": "82ffd297d8427fd4"
+    },
+    "Choose new Pixel shapes and hairstyles": {
+      "hash": "f14566b2def769d7",
+      "source": "Choose new Pixel shapes and hairstyles"
+    },
+    "Make your agent's Pixel your own": {
+      "hash": "f6906b0ef5175732",
+      "source": "Make your agent's Pixel your own"
+    },
+    "Meet Pixel alongside replies": {
+      "hash": "93d4fa09a738af2c",
+      "source": "Meet Pixel alongside replies"
+    },
+    "Pick from twelve new Pixel shapes and four hairstyles when customizing an agent. Existing agents keep their current look until you change it.": {
+      "hash": "438643d8728d37b8",
+      "source": "Pick from twelve new Pixel shapes and four hairstyles when customizing an agent. Existing agents keep their current look until you change it."
+    },
+    "Pixel appears beside an agent's latest or selected reply, with expressions that follow the conversation. When a reply needs your attention, Pixel can hold up a question sign.": {
+      "hash": "dd0cc29441c7f29f",
+      "source": "Pixel appears beside an agent's latest or selected reply, with expressions that follow the conversation. When a reply needs your attention, Pixel can hold up a question sign."
+    },
+    "See each agent's Pixel in chat": {
+      "hash": "a1a437f1dd8bc180",
+      "source": "See each agent's Pixel in chat"
     }
   }
 }
