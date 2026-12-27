@@ -165,6 +165,51 @@ describe("AgentSkillsDialog", () => {
     )
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it.each(["", "Meeting Prep", "-prep"])(
+    "explains the name %j beside the field instead of sending it",
+    async (name) => {
+      show()
+      const input = await screen.findByLabelText("Name")
+      await fireEvent.input(input, { target: { value: name } })
+      if (!name)
+        expect(
+          screen.getByRole("button", { name: "Unnamed skill" })
+        ).toBeVisible()
+      // The skill to fix is opened again if another one is on screen.
+      await fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+      await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+      const field = screen.getByLabelText("Name")
+      expect(field).toHaveValue(name)
+      expect(field).toHaveFocus()
+      expect(field).toHaveAccessibleDescription(
+        "Use lowercase words joined by hyphens, like meeting-prep."
+      )
+      expect(field).toBeInvalid()
+      expect(mocks.save).not.toHaveBeenCalled()
+      await fireEvent.input(field, { target: { value: "weekly-review" } })
+      expect(field).toBeValid()
+    }
+  )
+  it("asks for instructions when a new skill has none", async () => {
+    show()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "New skill" })
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    const field = screen.getByLabelText("Markdown instructions")
+    expect(field).toHaveFocus()
+    expect(field).toHaveAccessibleDescription("Add instructions before saving.")
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+  it("doesn't say a disabled skill is available", async () => {
+    mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
+    show()
+    await fireEvent.click(
+      await screen.findByLabelText("Available to this Ditto")
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    expect(await screen.findByText("Saved")).toBeVisible()
+  })
   it.each([true, false])(
     "returns focus to the skill list after removal (has survivor: %s)",
     async (hasSurvivor) => {
@@ -173,7 +218,12 @@ describe("AgentSkillsDialog", () => {
       )
       show()
       const add = await screen.findByRole("button", { name: "New skill" })
-      if (hasSurvivor) await fireEvent.click(add)
+      if (hasSurvivor) {
+        await fireEvent.click(add)
+        await fireEvent.input(screen.getByLabelText("Markdown instructions"), {
+          target: { value: "Review notes" },
+        })
+      }
       await fireEvent.input(
         screen.getByLabelText("Required apps (comma separated)"),
         {
