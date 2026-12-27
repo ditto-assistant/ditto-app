@@ -1,7 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import { GraduationCap } from "lucide-solid"
-import { createSignal, lazy, Match, Show, Switch } from "solid-js"
-import { spaceLayoutQueryKey, updateSpaceLayout } from "@/api/spaceCourse"
+import { createMemo, createSignal, lazy, Match, Show, Switch } from "solid-js"
+import {
+  spaceLayoutQueryKey,
+  type SpaceLayoutResponse,
+  updateSpaceLayout,
+} from "@/api/spaceCourse"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -13,6 +17,8 @@ import {
 } from "@/hooks/useSpaceCourse"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+
+import TurnOffCourseButton from "./TurnOffCourseButton"
 
 import "./CourseHome.css"
 
@@ -30,6 +36,13 @@ export default function CourseFilesGate() {
   const data = () => layout.state().data
   const active = () => courseHomeIsActive(data())
   const canManage = () => !!data()?.viewer.canManage
+  // The last layout that was a course. The course views read this instead of a
+  // Match accessor: when the course is turned off they re-read their props
+  // once while unmounting, and a Match accessor throws there, which halts
+  // every update in the app.
+  const course = createMemo<SpaceLayoutResponse | null>((previous) =>
+    active() ? (data() ?? null) : (previous ?? null)
+  )
 
   return (
     <Switch fallback={<FilesSurface />}>
@@ -38,8 +51,8 @@ export default function CourseFilesGate() {
           <T>Loading…</T>
         </div>
       </Match>
-      <Match when={active() && !(canManage() && courseLibraryOpen()) && data()}>
-        {(d) => <CourseHome layout={d()} />}
+      <Match when={active() && !(canManage() && courseLibraryOpen())}>
+        <CourseHome layout={course()!} />
       </Match>
       <Match when={active() && canManage()}>
         <div class="course-gate">
@@ -47,17 +60,22 @@ export default function CourseFilesGate() {
             <span class="course-muted">
               <T>Managing files. Students see the course home.</T>
             </span>
-            <Button
-              size="sm"
-              variant="outline"
-              onClick={() => {
-                resetCourseNavigation()
-                setCourseLibraryOpen(false)
-              }}
-            >
-              <GraduationCap class="size-4" aria-hidden="true" />
-              <T>Back to course home</T>
-            </Button>
+            <div class="course-library-actions">
+              <Show when={!course()!.viewer.archived}>
+                <TurnOffCourseButton appId={course()!.space.appId} />
+              </Show>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  resetCourseNavigation()
+                  setCourseLibraryOpen(false)
+                }}
+              >
+                <GraduationCap class="size-4" aria-hidden="true" />
+                <T>Back to course home</T>
+              </Button>
+            </div>
           </div>
           <FilesSurface />
         </div>

@@ -1,12 +1,8 @@
-import { createEffect, createSignal, Show } from "solid-js"
-import { getAPIBaseURL } from "@/lib/apiBase"
+import { createSignal, onCleanup, onSettled, Show } from "solid-js"
+import { fetchChatGPTSignIn } from "@/api/chatgptAuth"
 import { Button } from "@/components/ui/button"
-
-type ChatGPTAuthStatus = {
-  enabled: boolean
-  planInferenceEnabled: boolean
-  clientId?: string
-}
+import { T } from "@/i18n"
+import { chatGPTSignInSupported } from "@/lib/chatgptSignIn"
 
 function ChatGPTMark() {
   return (
@@ -24,90 +20,42 @@ function ChatGPTMark() {
 /**
  * "Continue with ChatGPT" button following OpenAI Sign in with ChatGPT
  * branding rules (comparable prominence, approved mark, data-oai-siwc-button).
- * Only renders when the backend `sign_in_with_chatgpt` flag is enabled.
+ * Only renders on the web, and while the backend offers the sign-in.
  */
 export function ChatGPTSignInButton(props: {
   disabled?: boolean
-  apiBaseUrl?: string
+  onSignIn: () => void
 }) {
-  const [status, setStatus] = createSignal<ChatGPTAuthStatus | null>(null)
-  const [pending, setPending] = createSignal(false)
-  const [error, setError] = createSignal("")
+  const [offer, setOffer] = createSignal<{ clientId?: string } | null>(null)
 
-  let fetched = false
-  createEffect(
-    () => props.apiBaseUrl ?? getAPIBaseURL(),
-    (base) => {
-      if (fetched) return
-      fetched = true
-      void fetch(`${base}/api/v5/auth/chatgpt/status`, {
-        credentials: "include",
-      })
-        .then((res) => (res.ok ? res.json() : null))
-        .then((data: ChatGPTAuthStatus | null) => {
-          if (data && data.enabled) {
-            setStatus(data)
-          }
-        })
-        .catch(() => undefined)
-    }
-  )
-
-  const handleClick = async () => {
-    if (pending() || props.disabled) return
-    setPending(true)
-    setError("")
-    try {
-      const base = props.apiBaseUrl ?? getAPIBaseURL()
-      const redirectUri = `${window.location.origin}/auth/openai/callback`
-      const res = await fetch(`${base}/api/v5/auth/chatgpt/start`, {
-        method: "POST",
-        credentials: "include",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          redirectUri,
-          surface: "web",
-        }),
-      })
-      if (!res.ok) {
-        setError("Could not start Sign in with ChatGPT. Please try again.")
-        return
-      }
-      const payload = (await res.json()) as { authorizationUrl?: string }
-      if (!payload.authorizationUrl) {
-        setError("Could not start Sign in with ChatGPT. Please try again.")
-        return
-      }
-      window.location.assign(payload.authorizationUrl)
-    } catch {
-      setError("Could not start Sign in with ChatGPT. Please try again.")
-    } finally {
-      setPending(false)
-    }
-  }
+  onSettled(() => {
+    if (!chatGPTSignInSupported()) return
+    void fetchChatGPTSignIn().then((next) => {
+      if (!disposed) setOffer(next)
+    })
+  })
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
 
   return (
-    <Show when={status()?.enabled}>
-      <div class="flex w-full flex-col gap-1.5">
-        <Button
-          type="button"
-          variant="outline"
-          class="w-full justify-center gap-2"
-          disabled={props.disabled || pending()}
-          data-oai-siwc-button=""
-          data-oai-siwc-button-client={status()?.clientId ?? undefined}
-          data-testid="sign-in-chatgpt"
-          onClick={() => void handleClick()}
-        >
-          <ChatGPTMark />
-          <span>Continue with ChatGPT</span>
-        </Button>
-        <Show when={error()}>
-          <p class="text-center text-xs text-destructive" role="alert">
-            {error()}
-          </p>
-        </Show>
-      </div>
+    <Show when={offer()}>
+      <Button
+        type="button"
+        variant="outline"
+        class="h-11 w-full justify-center gap-2 rounded-md border-border bg-input font-medium shadow-none"
+        disabled={props.disabled}
+        data-oai-siwc-button=""
+        data-oai-siwc-button-client={offer()?.clientId}
+        data-testid="sign-in-chatgpt"
+        onClick={() => props.onSignIn()}
+      >
+        <ChatGPTMark />
+        <span>
+          <T>Continue with ChatGPT</T>
+        </span>
+      </Button>
     </Show>
   )
 }

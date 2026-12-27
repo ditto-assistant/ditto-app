@@ -78306,6 +78306,50 @@
       "hash": "54f19947592ebdfd",
       "source": "Continue with ChatGPT"
     },
+    "ChatGPT connected. You can use it to sign in next time.": {
+      "hash": "589bc906abefa922",
+      "source": "ChatGPT connected. You can use it to sign in next time."
+    },
+    "Connect ChatGPT": {
+      "hash": "aa023456aca4d2da",
+      "source": "Connect ChatGPT"
+    },
+    "Connect ChatGPT to the account you're signed in to?": {
+      "hash": "702dfad99e5d3a11",
+      "source": "Connect ChatGPT to the account you're signed in to?"
+    },
+    "Couldn't sign in with ChatGPT": {
+      "hash": "caf3b708f7b77383",
+      "source": "Couldn't sign in with ChatGPT"
+    },
+    "Don't connect": {
+      "hash": "98c9a973af8347aa",
+      "source": "Don't connect"
+    },
+    "Finishing sign-in with ChatGPT.": {
+      "hash": "8728fd5164abf4d1",
+      "source": "Finishing sign-in with ChatGPT."
+    },
+    "Sign in the way you usually do, and we'll connect ChatGPT to it.": {
+      "hash": "2e641ee89eb55070",
+      "source": "Sign in the way you usually do, and we'll connect ChatGPT to it."
+    },
+    "This ChatGPT sign-in expired or was started somewhere else. Choose Continue with ChatGPT to try again.": {
+      "hash": "f318c8c05e061c2f",
+      "source": "This ChatGPT sign-in expired or was started somewhere else. Choose Continue with ChatGPT to try again."
+    },
+    "You're signed in, but ChatGPT couldn't be connected. Choose Continue with ChatGPT next time to try again.": {
+      "hash": "2eda90543c2e0db0",
+      "source": "You're signed in, but ChatGPT couldn't be connected. Choose Continue with ChatGPT next time to try again."
+    },
+    "Your ChatGPT email": {
+      "hash": "ac503e4973d5b5f7",
+      "source": "Your ChatGPT email"
+    },
+    "{0} already has a Ditto account.": {
+      "hash": "fe5f62f03d318bb0",
+      "source": "{0} already has a Ditto account."
+    },
     "Sign in with ChatGPT": {
       "hash": "f6de648021fda93b",
       "source": "Sign in with ChatGPT"
@@ -86861,6 +86905,26 @@
     "Restore keyboard focus after retrying context": {
       "hash": "c3bbd22d01ca6ec5",
       "source": "Restore keyboard focus after retrying context"
+    },
+    "Turn off course": {
+      "source": "Turn off course",
+      "hash": "91c5df1c8a1c8731"
+    },
+    "Turning off…": {
+      "source": "Turning off…",
+      "hash": "c62412a208e1fbbd"
+    },
+    "Couldn't turn off the course home": {
+      "source": "Couldn't turn off the course home",
+      "hash": "c2bb6186a089c78c"
+    },
+    "Turn this course back into a space?": {
+      "source": "Turn this course back into a space?",
+      "hash": "4781b91881bfd8aa"
+    },
+    "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": {
+      "source": "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.",
+      "hash": "65cdd6647ae9bc92"
     }
   }
 }

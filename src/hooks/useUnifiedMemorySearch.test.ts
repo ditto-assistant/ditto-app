@@ -33,10 +33,37 @@ const memory: Memory = {
   output: [],
 }
 
-describe("useUnifiedMemorySearch cancellation", () => {
+describe("useUnifiedMemorySearch", () => {
   beforeEach(() => {
     vi.resetAllMocks()
     mocks.searchSubjects.mockResolvedValue({ ok: { results: [] } })
+  })
+
+  it("reports a subject API error alongside a rejected memory search", async () => {
+    mocks.searchSubjects.mockResolvedValue({ err: new Error("Offline") })
+    mocks.searchMemories.mockRejectedValue(new Error("Offline"))
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.error).toBe("Search failed. Please try again.")
+  })
+
+  it("keeps memory matches when the subject API returns an error", async () => {
+    mocks.searchSubjects.mockResolvedValue({ err: new Error("Offline") })
+    mocks.searchMemories.mockResolvedValue({ memories: [memory], details: {} })
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.error).toBeNull()
+    expect(result.memories).toEqual([memory])
+  })
+
+  it("accepts an empty subject response when memory search fails", async () => {
+    mocks.searchMemories.mockRejectedValue(new Error("Offline"))
+    const { result } = renderHook(useUnifiedMemorySearch)
+    await result.search("Research")
+    flush()
+    expect(result.error).toBeNull()
   })
 
   it("does not expand subjects when the search was cleared", async () => {
