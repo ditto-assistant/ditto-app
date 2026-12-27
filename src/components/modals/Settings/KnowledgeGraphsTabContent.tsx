@@ -1959,6 +1959,9 @@ export default function KnowledgeGraphsTabContent(props: {
             <Show when={selectedAppId()}>
               <SpaceMCPServersPanel appId={selectedAppId} />
               <SpaceThreadPrivacyCard appId={selectedAppId} />
+            </Show>
+            {/* The server refuses this for a Space no organization owns. */}
+            <Show when={selectedAppId() && activeAccessGraph()?.companyID}>
               <SpaceStudentChatBillingCard appId={selectedAppId} />
             </Show>
             <Show when={managedCompany()}>
