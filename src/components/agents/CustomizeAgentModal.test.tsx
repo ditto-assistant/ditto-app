@@ -116,6 +116,40 @@ describe("CustomizeAgentModal", () => {
     }
   }
 
+  it.each(["pixel-shape-tall", "pixel-color-sky"])(
+    "leaves modified and composing arrows alone on %s",
+    (id) => {
+      mountModal()
+      openCustomizeAgentModal(customAgent, { focusField: "avatar" })
+      flush()
+      const selected = screen.getByTestId(id)
+      const save = screen.getByTestId("customize-agent-save")
+      selected.focus()
+      for (const init of [
+        { ctrlKey: true },
+        { altKey: true },
+        { metaKey: true },
+        { shiftKey: true },
+        { isComposing: true },
+        { keyCode: 229 },
+      ]) {
+        expect(
+          fireEvent.keyDown(selected, { key: "ArrowRight", ...init })
+        ).toBe(true)
+        flush()
+        expect(selected).toHaveFocus()
+        expect(selected).toHaveAttribute("aria-checked", "true")
+        expect(save).toBeDisabled()
+      }
+
+      fireEvent.keyDown(selected, { key: "ArrowRight" })
+      flush()
+      expect(selected).toHaveAttribute("aria-checked", "false")
+      expect(document.activeElement).toHaveAttribute("aria-checked", "true")
+      expect(save).toBeEnabled()
+    }
+  )
+
   it("renders every Pixel shape and 8 colors and lets the user rename and customize Main Ditto", async () => {
     mocks.updateChatAgent.mockResolvedValue({
       ok: {
