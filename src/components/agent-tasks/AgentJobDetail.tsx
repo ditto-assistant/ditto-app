@@ -35,6 +35,7 @@ import { requestFiles } from "@/hooks/useHomeScreen"
 import { findDocxJobArtifact } from "@/lib/taskArtifacts"
 import { queryClient } from "@/lib/queryClient"
 import { AgentJobArtifacts } from "./AgentJobArtifacts"
+import { jobErrorLabel } from "./jobErrorLabel"
 import { JobTranscript } from "./JobTranscript"
 import { jobTokenUsage } from "./jobTranscriptModel"
 import { harnessLabel } from "@/lib/harness"
@@ -60,24 +61,6 @@ function formatRuntime(seconds: number): string {
   const m = Math.floor(seconds / 60)
   const s = Math.round(seconds % 60)
   return s > 0 ? `${m}m ${s}s` : `${m}m`
-}
-
-// Friendly text for backend error codes. Unknown codes fall through to the
-// raw value so new server-side codes still render something sensible.
-const ERROR_CODE_LABELS: Record<string, string> = {
-  EXECUTION_START_FAILED: msg("Couldn't start"),
-  EXECUTION_FAILED: msg("Execution failed"),
-  RUNNER_DIED: msg("Runner stopped"),
-  TIMEOUT: msg("Timed out"),
-  DISPATCH_FAILED: msg("Never started"),
-  RUNNER_START_FAILED: msg("Didn't start in time"),
-  MODEL_ERROR: msg("Model error"),
-  INFERENCE_LEASE_DECLINED: msg("Model session declined"),
-  TERMINATED: msg("Interrupted"),
-  HARNESS_KEY_MISSING: msg("Missing API key"),
-  HARNESS_EXIT_1: msg("Agent exited with an error"),
-  ACCESS_REVOKED: msg("Access revoked"),
-  SPACE_ARCHIVED: msg("Space archived"),
 }
 
 // Live countdown of the agent's remaining run time. The wall-clock timeout keeps
@@ -420,7 +403,7 @@ export function AgentJobDetail(props: AgentJobDetailProps) {
                 <Show when={props.job.errorCode}>
                   {(code) => (
                     <strong>
-                      {t(ERROR_CODE_LABELS[code()] ?? code())}
+                      {t(jobErrorLabel(code()))}
                       {". "}
                     </strong>
                   )}
