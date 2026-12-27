@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { fireEvent, render, waitFor } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import DesktopComputerSafety from "./DesktopComputerSafety"
 import type { DesktopComputerLocalPolicyStatus } from "@/types/desktop"
 
@@ -76,18 +76,21 @@ describe("DesktopComputerSafety", () => {
       },
     }
 
-    const { findByTestId, findByText } = render(() => <DesktopComputerSafety />)
-    const stopBtn = await findByTestId("desktop-local-stop-button")
+    render(() => <DesktopComputerSafety />)
+    const stopBtn = await screen.findByTestId("desktop-local-stop-button")
     fireEvent.click(stopBtn)
     await waitFor(() => expect(stop).toHaveBeenCalledTimes(1))
-    expect(await findByTestId("desktop-local-resume-button")).toBeTruthy()
+    expect(
+      await screen.findByTestId("desktop-local-resume-button")
+    ).toBeTruthy()
 
-    const input = (await findByTestId(
+    fireEvent.click(await screen.findByTestId("desktop-computer-safety-open"))
+    const input = (await screen.findByTestId(
       "desktop-denied-app-input"
     )) as HTMLInputElement
     fireEvent.input(input, { target: { value: "Signal" } })
-    fireEvent.click(await findByTestId("desktop-denied-app-add"))
+    fireEvent.click(await screen.findByTestId("desktop-denied-app-add"))
     await waitFor(() => expect(addDeniedApp).toHaveBeenCalledWith("Signal"))
-    expect(await findByText("Signal")).toBeTruthy()
+    expect(await screen.findByText("Signal")).toBeTruthy()
   })
 })
