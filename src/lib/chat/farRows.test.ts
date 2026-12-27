@@ -153,6 +153,19 @@ describe("skipRowWhenFar", () => {
     vi.useRealTimers()
   })
 
+  it("does not read scroller.clientWidth synchronously on mount", () => {
+    const { scroller, rows } = feed(1)
+    let reads = 0
+    Object.defineProperty(scroller, "clientWidth", {
+      get: () => {
+        reads += 1
+        return 800
+      },
+    })
+    skipRowWhenFar(rows[0])
+    expect(reads).toBe(0)
+  })
+
   it("does nothing outside a chat scroller or without browser support", () => {
     skipRowWhenFar(document.createElement("div"))
     vi.stubGlobal("CSS", { supports: () => false })
