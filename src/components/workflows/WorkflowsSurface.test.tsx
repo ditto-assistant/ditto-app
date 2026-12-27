@@ -303,7 +303,8 @@ vi.mock("@/i18n", () => ({
   Plural: (props: { children: JSX.Element }) => <>{props.children}</>,
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
   Var: (props: { children: JSX.Element }) => <>{props.children}</>,
-  useT: () => (value: string) => value,
+  useT: () => (value: string, vars?: Record<string, unknown>) =>
+    value.replace(/\{\{(\w+)\}\}/g, (_, key) => String(vars?.[key])),
 }))
 vi.mock("@/components/automations/AutomationDetail", () => ({
   AutomationDetail: (props: {
@@ -464,7 +465,7 @@ vi.mock("./WorkflowEditor", () => ({
 async function configure(name: RegExp) {
   const open = await screen.findByRole("button", { name })
   const row = open.closest(".workflow-directory-row") as HTMLElement
-  return within(row).getByRole("button", { name: "Edit workflow" })
+  return within(row).getByRole("button", { name: /^Edit / })
 }
 
 function renderSurface(client: QueryClient) {
@@ -547,7 +548,7 @@ describe("workflow edit loading", () => {
     state.recipeDetail.mockReturnValueOnce(pending.promise)
     renderSurface(client())
 
-    fireEvent.click(await configure(/Research workflow/))
+    fireEvent.click(await configure(/^Research workflow/))
     flush()
 
     flush()
@@ -608,7 +609,7 @@ describe("workflow edit loading", () => {
     })
     renderSurface(client())
 
-    fireEvent.click(await configure(/Research workflow/))
+    fireEvent.click(await configure(/^Research workflow/))
     flush()
 
     flush()
@@ -665,7 +666,7 @@ describe("workflow edit loading", () => {
     })
     renderSurface(client())
 
-    fireEvent.click(await configure(/Research workflow/))
+    fireEvent.click(await configure(/^Research workflow/))
     flush()
 
     flush()
@@ -684,7 +685,7 @@ describe("workflow edit loading", () => {
     state.recipeDetail.mockResolvedValue({ ...recipe, runsInChat: true })
     renderSurface(client())
 
-    fireEvent.click(await configure(/Research workflow/))
+    fireEvent.click(await configure(/^Research workflow/))
     flush()
 
     flush()
@@ -719,7 +720,7 @@ describe("workflow edit loading", () => {
     state.recipeDetail.mockResolvedValue({ ...recipe, steps })
     const linear = renderSurface(client())
 
-    fireEvent.click(await configure(/Research workflow/))
+    fireEvent.click(await configure(/^Research workflow/))
     flush()
 
     await screen.findByText("Editor: Research workflow")
@@ -749,7 +750,7 @@ describe("workflow edit loading", () => {
     })
     renderSurface(client())
 
-    fireEvent.click(await configure(/Research workflow/))
+    fireEvent.click(await configure(/^Research workflow/))
     flush()
 
     await screen.findByText("Editor: Research workflow")
@@ -844,13 +845,13 @@ describe("workflow edit loading", () => {
       const queryClient = client()
       renderSurface(queryClient)
 
-      fireEvent.click(await configure(/Research workflow/))
+      fireEvent.click(await configure(/^Research workflow/))
       flush()
 
       fireEvent.click(
         destination === "New"
           ? screen.getByRole("button", { name: /New/ })
-          : await configure(new RegExp(destination))
+          : await configure(new RegExp(`^${destination}`))
       )
       flush()
 
@@ -883,7 +884,7 @@ describe("WorkflowsSurface query resets", () => {
       defaultOptions: { queries: { retry: false } },
     })
     renderSurface(client)
-    await screen.findByRole("button", { name: /Daily project brief/ })
+    await screen.findByRole("button", { name: /^Daily project brief/ })
     client.setQueryData(["automations", "", "workflow-user"], {
       automations: [
         {
@@ -902,9 +903,9 @@ describe("WorkflowsSurface query resets", () => {
     expect(screen.getByText("Edit")).toBeVisible()
 
     flush()
-    expect(screen.getByRole("button", { name: "Run now" })).toHaveTextContent(
-      "Run now"
-    )
+    expect(
+      screen.getByRole("button", { name: "Run now: Daily project brief" })
+    ).toHaveTextContent("Run now")
 
     flush()
     expect(
@@ -923,7 +924,7 @@ describe("WorkflowsSurface query resets", () => {
     renderSurface(client)
 
     const row = await screen.findByRole("button", {
-      name: /Daily project brief/,
+      name: /^Daily project brief/,
     })
     row.focus()
     const originalRow = row
@@ -965,7 +966,7 @@ describe("WorkflowsSurface query resets", () => {
       expect(screen.queryByText("Loading…")).toBeNull()
 
       flush()
-      expect(screen.getByRole("button", { name: /Daily project brief/ })).toBe(
+      expect(screen.getByRole("button", { name: /^Daily project brief/ })).toBe(
         originalRow
       )
 
@@ -979,7 +980,7 @@ describe("WorkflowsSurface query resets", () => {
       await waitForSuccess(client, reset.key)
 
       flush()
-      expect(screen.getByRole("button", { name: /Daily project brief/ })).toBe(
+      expect(screen.getByRole("button", { name: /^Daily project brief/ })).toBe(
         originalRow
       )
 
@@ -1009,7 +1010,7 @@ describe("WorkflowsSurface query resets", () => {
     await waitForSuccess(client, ["automations", "", "workflow-user"])
 
     flush()
-    expect(screen.getByRole("button", { name: /Updated project brief/ })).toBe(
+    expect(screen.getByRole("button", { name: /^Updated project brief/ })).toBe(
       originalRow
     )
 
@@ -1025,14 +1026,14 @@ describe("WorkflowsSurface query resets", () => {
     await waitForPending(client, ["automations", "", "workflow-user"])
 
     flush()
-    expect(screen.getByRole("button", { name: /Updated project brief/ })).toBe(
+    expect(screen.getByRole("button", { name: /^Updated project brief/ })).toBe(
       originalRow
     )
     settledEmpty.resolve({ automations: [] })
     await waitForSuccess(client, ["automations", "", "workflow-user"])
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Updated project brief/ })
+        screen.queryByRole("button", { name: /^Updated project brief/ })
       ).toBeNull()
     )
   })
@@ -1052,7 +1053,7 @@ describe("WorkflowsSurface row actions", () => {
     )
 
     fireEvent.click(
-      await screen.findByRole("button", { name: /Daily project brief/ })
+      await screen.findByRole("button", { name: /^Daily project brief/ })
     )
     flush()
 
@@ -1133,9 +1134,11 @@ describe("WorkflowsSurface row actions", () => {
     renderSurface(
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
-    await screen.findByRole("button", { name: /Daily project brief/ })
+    await screen.findByRole("button", { name: /^Daily project brief/ })
 
-    fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    fireEvent.click(
+      screen.getByRole("button", { name: "Run now: Daily project brief" })
+    )
     flush()
 
     flush()
@@ -1172,7 +1175,7 @@ describe("WorkflowsSurface drafts from chat", () => {
       renderSurface(
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       )
-      await screen.findByRole("button", { name: /Daily project brief/ })
+      await screen.findByRole("button", { name: /^Daily project brief/ })
       const source = { sessionId: "main", pairIds: ["pair-1"] }
       openWorkflowTarget({
         draft: {
@@ -1217,7 +1220,7 @@ describe("WorkflowsSurface drafts from chat", () => {
     renderSurface(
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
-    await screen.findByRole("button", { name: /Daily project brief/ })
+    await screen.findByRole("button", { name: /^Daily project brief/ })
     openWorkflowTarget({
       draft: {
         draft: {
@@ -1473,7 +1476,7 @@ describe("suggested workflows", () => {
     flush()
     state.recommendations = [digest]
     renderSurface(client())
-    await screen.findByRole("button", { name: /Daily project brief/ })
+    await screen.findByRole("button", { name: /^Daily project brief/ })
 
     flush()
     expect(
@@ -1674,7 +1677,9 @@ describe("opening a deleted workflow that is still cached", () => {
     renderSurface(qc)
 
     flush()
-    const row = await screen.findByRole("button", { name: /Research workflow/ })
+    const row = await screen.findByRole("button", {
+      name: /^Research workflow/,
+    })
     state.showRecipes = false
     fireEvent.click(row)
     flush()
@@ -1683,7 +1688,7 @@ describe("opening a deleted workflow that is still cached", () => {
     expect(screen.queryByTestId("recipe-page")).toBeNull()
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Research workflow/ })
+        screen.queryByRole("button", { name: /^Research workflow/ })
       ).toBeNull()
     )
     expect(screen.getByRole("alert")).toHaveTextContent(goneMessage)
@@ -1772,7 +1777,7 @@ describe("opening a scheduled workflow the list doesn't hold", () => {
     )
     expect(screen.getByText(/dbcg9j7rfp5mkh68b6u0/)).toBeInTheDocument()
     expect(
-      screen.getByRole("button", { name: /Daily project brief/ })
+      screen.getByRole("button", { name: /^Daily project brief/ })
     ).toBeVisible()
     expect(lookups()).toBe(1)
 
@@ -1825,7 +1830,7 @@ describe("a workflow whose last run found nothing", () => {
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
     const row = (
-      await screen.findByRole("button", { name: /Research workflow/ })
+      await screen.findByRole("button", { name: /^Research workflow/ })
     ).closest(".workflow-directory-row") as HTMLElement
 
     flush()
@@ -1857,7 +1862,7 @@ describe("suggested workflows switched off", () => {
     renderSurface(
       new QueryClient({ defaultOptions: { queries: { retry: false } } })
     )
-    await screen.findByRole("button", { name: /Daily project brief/ })
+    await screen.findByRole("button", { name: /^Daily project brief/ })
 
     flush()
     expect(screen.queryByText("Suggested for you")).toBeNull()
@@ -1940,7 +1945,7 @@ describe("focus after the pressed button goes away", () => {
     flush()
 
     const row = await screen.findByRole("button", {
-      name: /Daily project brief/,
+      name: /^Daily project brief/,
     })
     row.focus()
     fireEvent.click(row)
@@ -1956,7 +1961,7 @@ describe("focus after the pressed button goes away", () => {
     renderSurface(new QueryClient())
     flush()
 
-    await press("Run now")
+    await press("Run now: Daily project brief")
     await focusLandsOn("Back to workflow")
   })
 
@@ -1976,6 +1981,43 @@ describe("focus after the pressed button goes away", () => {
     )
   })
 
+  // Rows share the same buttons, so each button names its workflow.
+  it("names the workflow in every row button", async () => {
+    state.showRecipes = true
+    state.automationsOverride = {
+      automations: [
+        { ...automation, name: "Weekly report" },
+        { ...automation, id: "automation-draft", name: "", status: "draft" },
+      ],
+    }
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    const buttons = async (row: RegExp) => {
+      const open = await screen.findByRole("button", { name: row })
+      const actions = open
+        .closest(".workflow-directory-row")!
+        .querySelectorAll(".workflow-directory-actions button")
+      return [...actions].map((el) => el.getAttribute("aria-label"))
+    }
+
+    expect(await buttons(/^Weekly report/)).toEqual([
+      "Run now: Weekly report",
+      "Pause Weekly report",
+      "Edit Weekly report",
+      "Delete Weekly report",
+    ])
+    expect(await buttons(/^Untitled draft/)).toEqual([
+      "Edit Untitled draft",
+      "Delete Untitled draft",
+    ])
+    expect(await buttons(/^Research workflow/)).toEqual([
+      "Run now: Research workflow",
+      "Edit Research workflow",
+      "Delete Research workflow",
+    ])
+  })
+
   const three = ["First", "Second", "Third"].map((name, i) => ({
     ...automation,
     id: `automation-${name}`,
@@ -1984,10 +2026,12 @@ describe("focus after the pressed button goes away", () => {
   }))
   const deleteRow = async (name: string) => {
     const open = await screen.findByRole("button", {
-      name: new RegExp(`${name} brief`),
+      name: new RegExp(`^${name} brief`),
     })
     const row = open.closest(".workflow-directory-row") as HTMLElement
-    const button = within(row).getByRole("button", { name: "Delete workflow" })
+    const button = within(row).getByRole("button", {
+      name: `Delete ${name} brief`,
+    })
     button.focus()
     fireEvent.click(button)
     flush()
@@ -2011,7 +2055,7 @@ describe("focus after the pressed button goes away", () => {
 
     await deleteRow(gone)
     await waitFor(() => expect(screen.queryByText(`${gone} brief`)).toBeNull())
-    await focusLandsOn(new RegExp(`${next} brief`))
+    await focusLandsOn(new RegExp(`^${next} brief`))
   })
 
   it("deleting the last workflow moves it to New workflow", async () => {
@@ -2065,10 +2109,10 @@ describe("workflow space isolation", () => {
     )
 
     expect(
-      await screen.findByRole("button", { name: /Morning lead outreach/ })
+      await screen.findByRole("button", { name: /^Morning lead outreach/ })
     ).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: /Overdue Jira issue/ })
+      screen.queryByRole("button", { name: /^Overdue Jira issue/ })
     ).toBeNull()
 
     activeGraphMock.set({
@@ -2079,13 +2123,13 @@ describe("workflow space isolation", () => {
     flush()
 
     expect(
-      await screen.findByRole("button", { name: /Overdue Jira issue/ })
+      await screen.findByRole("button", { name: /^Overdue Jira issue/ })
     ).toBeVisible()
     expect(
-      screen.queryByRole("button", { name: /Morning lead outreach/ })
+      screen.queryByRole("button", { name: /^Morning lead outreach/ })
     ).toBeNull()
     expect(
-      screen.queryByRole("button", { name: /Daily project brief/ })
+      screen.queryByRole("button", { name: /^Daily project brief/ })
     ).toBeNull()
   })
 })
@@ -2123,16 +2167,16 @@ describe("archived workflows toggle", () => {
     )
 
     expect(
-      await screen.findByRole("button", { name: /Active digest/ })
+      await screen.findByRole("button", { name: /^Active digest/ })
     ).toBeVisible()
-    expect(screen.queryByRole("button", { name: /Retired digest/ })).toBeNull()
+    expect(screen.queryByRole("button", { name: /^Retired digest/ })).toBeNull()
 
     const toggle = screen.getByRole("checkbox", { name: "Show archived" })
     fireEvent.click(toggle)
     flush()
 
     const archivedOpen = await screen.findByRole("button", {
-      name: /Retired digest/,
+      name: /^Retired digest/,
     })
     expect(archivedOpen).toBeVisible()
     const archivedRow = archivedOpen.closest(
@@ -2142,11 +2186,11 @@ describe("archived workflows toggle", () => {
       within(archivedRow).getByTestId("workflow-archived-chip")
     ).toHaveTextContent("Archived")
     expect(
-      within(archivedRow).queryByRole("button", { name: "Run now" })
+      within(archivedRow).queryByRole("button", { name: /^Run now/ })
     ).toBeNull()
 
     const restoreBtn = within(archivedRow).getByRole("button", {
-      name: "Restore workflow",
+      name: "Restore Retired digest",
     })
     fireEvent.click(restoreBtn)
     expect(state.setRecipeArchived).toHaveBeenCalledWith({
@@ -2158,7 +2202,7 @@ describe("archived workflows toggle", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Retired digest/ })
+        screen.queryByRole("button", { name: /^Retired digest/ })
       ).toBeNull()
     )
   })
@@ -2201,11 +2245,11 @@ describe("archived workflows toggle", () => {
     )
 
     expect(
-      await screen.findByRole("button", { name: /Daily project brief/ })
+      await screen.findByRole("button", { name: /^Daily project brief/ })
     ).toBeVisible()
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+        screen.queryByRole("button", { name: /^Scheduled retired brief/ })
       ).toBeNull()
     )
 
@@ -2214,7 +2258,7 @@ describe("archived workflows toggle", () => {
     flush()
 
     const archivedOpen = await screen.findByRole("button", {
-      name: /Scheduled retired brief/,
+      name: /^Scheduled retired brief/,
     })
     expect(archivedOpen).toBeVisible()
     const archivedRow = archivedOpen.closest(
@@ -2224,14 +2268,16 @@ describe("archived workflows toggle", () => {
       within(archivedRow).getByTestId("workflow-archived-chip")
     ).toHaveTextContent("Archived")
     expect(
-      within(archivedRow).queryByRole("button", { name: "Run now" })
+      within(archivedRow).queryByRole("button", { name: /^Run now/ })
     ).toBeNull()
     expect(
-      within(archivedRow).queryByRole("button", { name: "Resume workflow" })
+      within(archivedRow).queryByRole("button", { name: /^Resume/ })
     ).toBeNull()
 
     fireEvent.click(
-      within(archivedRow).getByRole("button", { name: "Restore workflow" })
+      within(archivedRow).getByRole("button", {
+        name: "Restore Scheduled retired brief",
+      })
     )
     expect(state.setRecipeArchived).toHaveBeenCalledWith({
       id: "recipe-scheduled-archived",
@@ -2242,7 +2288,7 @@ describe("archived workflows toggle", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", { name: /Scheduled retired brief/ })
+        screen.queryByRole("button", { name: /^Scheduled retired brief/ })
       ).toBeNull()
     )
   })

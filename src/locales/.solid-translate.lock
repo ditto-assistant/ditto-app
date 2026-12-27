@@ -6562,6 +6562,10 @@
       "hash": "0991397702fabb40",
       "source": "Run now"
     },
+    "Run now: {{name}}": {
+      "hash": "857eb81f766daff0",
+      "source": "Run now: {{name}}"
+    },
     "Run now (interrupt current turn)": {
       "hash": "e25f443221e18705",
       "source": "Run now (interrupt current turn)"
@@ -61289,6 +61293,10 @@
     "View final run": {
       "hash": "a5a182dd27f94d3b",
       "source": "View final run"
+    },
+    "View final run: {{name}}": {
+      "hash": "e97ffee25eb45ce2",
+      "source": "View final run: {{name}}"
     },
     "Workflow completed": {
       "hash": "a5b357ae8ff562f0",

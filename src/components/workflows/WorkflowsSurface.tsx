@@ -1783,12 +1783,15 @@ const StructureChip: Component<{ steps?: number }> = (props) => (
 
 // Editing is its own action: opening a row shows the workflow's page (its runs
 // and Run now), which is what a person looking for their workflow wants.
-const ConfigureButton: Component<{ onClick: () => void }> = (props) => {
+const ConfigureButton: Component<{ name: string; onClick: () => void }> = (
+  props
+) => {
   const t = useT()
+  const label = () => t(msg("Edit {{name}}"), { name: props.name })
   return (
     <SecondaryAction
-      title={t(msg("Edit workflow"))}
-      aria-label={t(msg("Edit workflow"))}
+      title={label()}
+      aria-label={label()}
       onClick={() => props.onClick()}
     >
       <T>Edit</T>
@@ -1904,6 +1907,8 @@ const AutomationRow: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
+  // Every row has the same buttons, so each one says which workflow it is for.
+  const name = () => a().name || t(msg("Untitled draft"))
   const isArchived = () => Boolean(props.recipe?.archivedAt)
   const completedByLimit = () => isCompletedByLimit(a())
   const hasFinalRun = () =>
@@ -1925,9 +1930,7 @@ const AutomationRow: Component<{
         >
           <div class="workflow-directory-title flex items-center gap-2">
             <CalendarClock size={15} class="text-muted-foreground" />
-            <span class="truncate font-medium">
-              {a().name || <T>Untitled draft</T>}
-            </span>
+            <span class="truncate font-medium">{name()}</span>
             <Show when={a().status === "draft"}>
               <DraftChip />
             </Show>
@@ -2022,8 +2025,8 @@ const AutomationRow: Component<{
             <Show when={props.writable && props.recipe}>
               {(archivedRecipe) => (
                 <SecondaryAction
-                  title={t(msg("Restore workflow"))}
-                  aria-label={t(msg("Restore workflow"))}
+                  title={t(msg("Restore {{title}}"), { title: name() })}
+                  aria-label={t(msg("Restore {{title}}"), { title: name() })}
                   onClick={() => props.onRestore(archivedRecipe().id)}
                 >
                   <T>Restore</T>
@@ -2036,8 +2039,8 @@ const AutomationRow: Component<{
             when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
           >
             <SecondaryAction
-              title={t(msg("View final run"))}
-              aria-label={t(msg("View final run"))}
+              title={t(msg("View final run: {{name}}"), { name: name() })}
+              aria-label={t(msg("View final run: {{name}}"), { name: name() })}
               onClick={() => props.onOpenFinalRun?.()}
             >
               <T>Final run</T>
@@ -2045,8 +2048,8 @@ const AutomationRow: Component<{
           </Show>
           <Show when={a().status !== "draft"}>
             <SecondaryAction
-              title={t(msg("Run now"))}
-              aria-label={t(msg("Run now"))}
+              title={t(msg("Run now: {{name}}"), { name: name() })}
+              aria-label={t(msg("Run now: {{name}}"), { name: name() })}
               onClick={() => props.onRun(a().id)}
             >
               <T>Run now</T>
@@ -2056,13 +2059,13 @@ const AutomationRow: Component<{
               <SecondaryAction
                 title={
                   a().enabled
-                    ? t(msg("Pause workflow"))
-                    : t(msg("Resume workflow"))
+                    ? t(msg("Pause {{name}}"), { name: name() })
+                    : t(msg("Resume {{name}}"), { name: name() })
                 }
                 aria-label={
                   a().enabled
-                    ? t(msg("Pause workflow"))
-                    : t(msg("Resume workflow"))
+                    ? t(msg("Pause {{name}}"), { name: name() })
+                    : t(msg("Resume {{name}}"), { name: name() })
                 }
                 onClick={() => props.onToggle(a().id, !a().enabled)}
               >
@@ -2072,15 +2075,11 @@ const AutomationRow: Component<{
               </SecondaryAction>
             </Show>
           </Show>
-          <ConfigureButton onClick={props.onConfigure} />
+          <ConfigureButton name={name()} onClick={props.onConfigure} />
         </Show>
         <DeleteAction
-          title={t(msg("Delete"))}
-          aria-label={
-            a().status === "draft"
-              ? t(msg("Delete draft"))
-              : t(msg("Delete workflow"))
-          }
+          title={t(msg("Delete {{name}}"), { name: name() })}
+          aria-label={t(msg("Delete {{name}}"), { name: name() })}
           onClick={() => {
             const label =
               a().status === "draft"
@@ -2113,6 +2112,8 @@ const RecipeRow: Component<{
 }> = (props) => {
   const t = useT()
   const r = () => props.recipe
+  // Every row has the same buttons, so each one says which workflow it is for.
+  const name = () => r().name || t(msg("Untitled draft"))
   const isArchived = () => Boolean(r().archivedAt)
   const { showConfirmationDialog } = useConfirmationDialog()
   // A standalone recipe rendered NO status at all, so one parked on approval
@@ -2131,9 +2132,7 @@ const RecipeRow: Component<{
         >
           <div class="workflow-directory-title flex items-center gap-2">
             <CalendarClock size={15} class="text-muted-foreground" />
-            <span class="truncate font-medium">
-              {r().name || <T>Untitled draft</T>}
-            </span>
+            <span class="truncate font-medium">{name()}</span>
             <Show when={r().status === "draft"}>
               <DraftChip />
             </Show>
@@ -2173,8 +2172,8 @@ const RecipeRow: Component<{
           fallback={
             <Show when={props.writable}>
               <SecondaryAction
-                title={t(msg("Restore workflow"))}
-                aria-label={t(msg("Restore workflow"))}
+                title={t(msg("Restore {{title}}"), { title: name() })}
+                aria-label={t(msg("Restore {{title}}"), { title: name() })}
                 onClick={() => props.onRestore(r().id)}
               >
                 <T>Restore</T>
@@ -2184,8 +2183,8 @@ const RecipeRow: Component<{
         >
           <Show when={r().status !== "draft"}>
             <SecondaryAction
-              title={t(msg("Run now"))}
-              aria-label={t(msg("Run now"))}
+              title={t(msg("Run now: {{name}}"), { name: name() })}
+              aria-label={t(msg("Run now: {{name}}"), { name: name() })}
               onClick={() =>
                 dispatchRecipeRun(r(), {
                   run: props.onRun,
@@ -2196,15 +2195,11 @@ const RecipeRow: Component<{
               <T>Run now</T>
             </SecondaryAction>
           </Show>
-          <ConfigureButton onClick={props.onConfigure} />
+          <ConfigureButton name={name()} onClick={props.onConfigure} />
         </Show>
         <DeleteAction
-          title={t(msg("Delete"))}
-          aria-label={
-            r().status === "draft"
-              ? t(msg("Delete draft"))
-              : t(msg("Delete workflow"))
-          }
+          title={t(msg("Delete {{name}}"), { name: name() })}
+          aria-label={t(msg("Delete {{name}}"), { name: name() })}
           onClick={() => {
             const label = r().name || t(msg("this draft"))
             const id = r().id
