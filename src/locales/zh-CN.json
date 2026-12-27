@@ -11041,6 +11041,7 @@
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "立即使用本地 CLI、环境中的 API 密钥或 1 美元的免费 Bittensor 推理进行聊天。聊天内容保存在此电脑上。",
   "This version doesn't turn them into memories yet.": "此版本尚不会将其转为记忆。",
   "Index Codex and Cursor chats": "为 Codex 和 Cursor 聊天建立索引",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "在您更新 Ditto 之前，离线聊天中的云端引擎已暂停。此电脑上的模型和已保存的聊天仍可使用。",
   "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "你的消息和最近的聊天内容会发送给 {{engine}}。不包括此电脑上的文件，以及使用过这些文件的早期回复。",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "你的消息、最近的聊天内容，以及此电脑上文件、聊天和已保存记忆中的最多 4 段摘录会发送给 {{engine}}。",
   "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "你的消息和最近的聊天内容会发送给 {{engine}}，它会保留自己对此聊天的记忆。不包括此电脑上的文件，以及使用过这些文件的早期回复。",

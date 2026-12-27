@@ -133,6 +133,8 @@ export interface DesktopLocalEnvironment {
   harnessAvailable: boolean
   /** Engines the person allowed excerpts for, kept by the main process. */
   excerptEngines?: string[]
+  /** Features this version must be updated for before they work again. */
+  pausedFeatures?: string[]
 }
 
 export interface DesktopLocalChatMessage {

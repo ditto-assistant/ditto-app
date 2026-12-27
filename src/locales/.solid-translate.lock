@@ -44286,6 +44286,10 @@
       "source": "Index Codex and Cursor chats",
       "hash": "896222b4986b478c"
     },
+    "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": {
+      "source": "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.",
+      "hash": "d2688180da287f32"
+    },
     "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": {
       "source": "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.",
       "hash": "334779ed98d27369"

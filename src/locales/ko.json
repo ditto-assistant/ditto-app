@@ -11041,6 +11041,7 @@
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "로컬 CLI, 환경의 API 키 또는 1달러 무료 Bittensor 추론으로 바로 채팅하세요. 채팅은 이 컴퓨터에 저장됩니다.",
   "This version doesn't turn them into memories yet.": "이 버전에서는 아직 채팅이 기억으로 전환되지 않습니다.",
   "Index Codex and Cursor chats": "Codex 및 Cursor 채팅 색인 생성",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "Ditto를 업데이트할 때까지 오프라인 채팅의 클라우드 엔진이 일시 중지됩니다. 이 컴퓨터의 모델과 저장된 채팅은 계속 사용할 수 있습니다.",
   "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송됩니다. 이 컴퓨터의 파일과 해당 파일을 사용한 이전 답변은 포함되지 않습니다.",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "메시지, 최근 채팅, 이 컴퓨터의 파일, 채팅, 저장된 기억에서 가져온 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다.",
   "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "메시지와 최근 채팅이 {{engine}}(으)로 전송되며, 그곳에서도 이 채팅을 자체적으로 기억합니다. 이 컴퓨터의 파일과 해당 파일을 사용한 이전 답변은 포함되지 않습니다.",

@@ -70,6 +70,7 @@ import type {
 } from "./local-chat-model"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import DesktopGammaPanel from "./DesktopGammaPanel"
+import { CloudEnginesPausedNotice } from "./CloudEnginesPausedNotice"
 import { LocalChatDataNotice } from "./LocalChatDataNotice"
 import {
   GAMMA_ENGINE_ID,
@@ -298,6 +299,10 @@ export default function DesktopLocalShell() {
   }
   const sharesExcerpts = (engineId: string) =>
     excerptEngines().includes(engineId)
+  // The main process refuses these sends itself. This only says why.
+  const cloudPaused = () =>
+    env()?.pausedFeatures?.includes("local-chat-cloud-engines") ?? false
+  const engineIsPaused = () => cloudPaused() && !activeEngine()?.onDevice
   const gammaActive = () => activeEngine()?.id === GAMMA_ENGINE_ID
   const showGammaPanel = () =>
     Boolean(gammaWallet()) &&
@@ -825,6 +830,7 @@ export default function DesktopLocalShell() {
     const engine = activeEngine()
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
+    if (engineIsPaused()) return
 
     setErrorText(null)
     setPrompt("")
@@ -915,11 +921,13 @@ export default function DesktopLocalShell() {
       if (result.ok && result.value.memorySaved === false)
         toast.info(t(msg("This chat was saved, but not added to memory.")))
       if (!result.ok) {
+        const paused = result.code === "feature-paused"
+        if (paused) void refreshEnvironment()
         if (sendSeq === activeSendSeq) {
           activeSendRunId = null
           setSendingSessionId(null)
           rollbackOptimistic()
-          if (!errorText()) {
+          if (!paused && !errorText()) {
             setErrorText(
               t(
                 msg(
@@ -2201,7 +2209,10 @@ export default function DesktopLocalShell() {
                         onSubmit={handleSend}
                         class="desktop-local-composer-form"
                       >
-                        <Show when={activeEngine()}>
+                        <Show when={cloudPaused()}>
+                          <CloudEnginesPausedNotice />
+                        </Show>
+                        <Show when={!engineIsPaused() && activeEngine()}>
                           {(engine) => (
                             <LocalChatDataNotice
                               engine={engine()}

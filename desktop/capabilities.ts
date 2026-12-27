@@ -3,6 +3,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
+import { refusesEngine } from "./featurePause"
 import { createLocalChatConsent } from "./localChatConsent"
 
 // Local capabilities from ditto-desktop (memory index, Ditto Code/Pi, browser
@@ -130,6 +131,8 @@ interface CapabilityRuntime {
 }
 
 interface Registration {
+  /** Features an update must fix first (featurePause.ts). */
+  pausedFeatures?: () => readonly string[]
   /** The no-sign-in gamma engine's signer (gammaWallet.ts). */
   gamma?: {
     chatTarget(): Promise<{ baseUrl: string; model: string }>
@@ -413,6 +416,29 @@ export function registerDesktopCapabilities(options: Registration): void {
                 excerptEngineLabel
               ),
             }
+          }
+          case "localChat.env":
+            return {
+              ok: true,
+              value: {
+                ...((await local.call(method, uid, ...args)) as object),
+                pausedFeatures: options.pausedFeatures?.() ?? [],
+              },
+            }
+          case "localChat.send": {
+            const { engineRunsOnDevice } = nativeRequire(
+              runtimePath("src/local-env.cjs")
+            )
+            const { engineId } = (args[0] ?? {}) as Record<string, unknown>
+            if (
+              await refusesEngine(
+                options.pausedFeatures?.(),
+                engineId,
+                engineRunsOnDevice
+              )
+            )
+              return { ok: false, code: "feature-paused" }
+            break
           }
           case "memory.export": {
             const result = (await local.call("memory.export", uid)) as {

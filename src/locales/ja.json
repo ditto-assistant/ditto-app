@@ -11041,6 +11041,7 @@
   "Chat immediately with your local CLIs, environment API keys, or $1 free Bittensor inference. Chats are saved on this computer.": "ローカルのCLI、環境のAPIキー、または1ドル分の無料Bittensor推論ですぐにチャットできます。チャットはこのコンピューターに保存されます。",
   "This version doesn't turn them into memories yet.": "このバージョンでは、まだ記憶には変換されません。",
   "Index Codex and Cursor chats": "CodexとCursorのチャットをインデックスに追加",
+  "Cloud engines in offline chat are paused until you update Ditto. Models on this computer and your saved chats still work.": "オフラインチャットのクラウドエンジンは、Dittoを更新するまで一時停止されています。このコンピューター上のモデルと保存済みのチャットは引き続き使えます。",
   "Your message and recent chat go to {{engine}}. Files on this computer, and earlier replies that used them, are not included.": "あなたのメッセージと最近のチャットが{{engine}}に送信されます。このコンピューター上のファイルと、それらを使った以前の返信は含まれません。",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "あなたのメッセージ、最近のチャット、このコンピューター上のファイル、チャット、保存した記憶からの抜粋（最大4件）が{{engine}}に送信されます。",
   "Your message and recent chat go to {{engine}}, which keeps its own memory of this chat. Files on this computer, and earlier replies that used them, are not included.": "あなたのメッセージと最近のチャットが{{engine}}に送信され、送信先にもこのチャットの記憶が保持されます。このコンピューター上のファイルと、それらを使った以前の返信は含まれません。",
