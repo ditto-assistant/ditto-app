@@ -48,20 +48,26 @@ const TITLES = [
   "Slide deck outline",
 ]
 
-/** Where the home chats sit, with ordinary chats between them. */
-const HOME: Record<number, string> = {
-  221: "Hallway paint color",
-  222: "Fixing a squeaky stair",
-  224: "Shelf anchors for plaster",
-  225: "Furnace filter size",
+/**
+ * Where the home chats sit, with ordinary chats between them. Titles and times
+ * match HOME_CHATS in src/simulator/scenarios/chatgptImport.ts, so the import
+ * card and its samples show the same dates.
+ */
+const HOME: Record<number, { title: string; at: string }> = {
+  221: { title: "Hallway paint color", at: "2024-12-07T16:20:00.000Z" },
+  222: { title: "Fixing a squeaky stair", at: "2024-12-05T19:02:00.000Z" },
+  224: { title: "Shelf anchors for plaster", at: "2024-12-03T18:11:00.000Z" },
+  225: { title: "Furnace filter size", at: "2024-12-02T13:40:00.000Z" },
 }
-export const HOME_TITLES = Object.values(HOME)
-const HOME_AT = Date.parse("2024-12-07T16:20:00.000Z")
+export const HOME_TITLES = Object.values(HOME).map((chat) => chat.title)
+const HOME_AT = Date.parse(HOME[221]!.at)
 
 export const CHATS = Array.from({ length: 412 }, (_, i) => ({
-  title: HOME[i] ?? TITLES[i % TITLES.length]!,
+  title: HOME[i]?.title ?? TITLES[i % TITLES.length]!,
   create_time:
-    (i <= 221
+    (HOME[i]
+      ? Date.parse(HOME[i].at)
+      : i <= 221
       ? NEWEST - ((NEWEST - HOME_AT) * i) / 221
       : HOME_AT - (i - 221) * 1.4 * DAY) / 1000,
   mapping: {},
