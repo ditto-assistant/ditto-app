@@ -27,6 +27,25 @@ export function isConnectionFailure(error: unknown): boolean {
 }
 
 /**
+ * Resolves when the server says it can serve requests, and rejects otherwise.
+ *
+ * This reads the answer instead of settling for any answer: a public Wi-Fi's
+ * sign-in page and a server that is still restarting both answer, and each
+ * would use up one of a read's few retries.
+ */
+export async function checkServerReady(
+  url: string,
+  signal: AbortSignal
+): Promise<void> {
+  const response = await fetch(url, {
+    cache: "no-store",
+    credentials: "omit",
+    signal,
+  })
+  if (!response.ok) throw new Error(`Not ready: HTTP ${response.status}`)
+}
+
+/**
  * Retries on-screen reads that failed while the connection was down, once the
  * server answers again.
  *
@@ -34,8 +53,8 @@ export function isConnectionFailure(error: unknown): boolean {
  * Wi-Fi, a VPN change or a dropped tunnel fails requests without that event,
  * and every failed read then kept its error until a reload (DITTO-4087).
  *
- * `checkReachable` resolves when the server answers at all and rejects when it
- * does not. It runs only while a visible page has such a failed read. Retries
+ * `checkReachable` resolves when the server is ready and rejects when it is
+ * not (`checkServerReady`). It runs only while a visible page has such a failed read. Retries
  * go through `query.onOnline()`, so `enabled` and `refetchOnReconnect` apply as
  * they do for a real reconnect. Returns the uninstall.
  */
@@ -118,7 +137,8 @@ export function installConnectionRecovery(
       stop()
       return
     }
-    failedChecks = 0
+    // `failedChecks` stays, so switching windows during a long outage doesn't
+    // bring back the quickest checks.
     if (waiting().length > 0) schedule()
   }
 
@@ -140,7 +160,11 @@ export function installConnectionRecovery(
       }
     }),
     focusManager.subscribe(resume),
-    onlineManager.subscribe(resume),
+    onlineManager.subscribe((online) => {
+      // The network really changed, so check again soon.
+      if (online) failedChecks = 0
+      resume()
+    }),
   ]
 
   // Reads can fail before this module has loaded.

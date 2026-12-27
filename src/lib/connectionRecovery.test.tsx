@@ -10,6 +10,7 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
 import {
+  checkServerReady,
   installConnectionRecovery,
   isConnectionFailure,
 } from "./connectionRecovery"
@@ -149,12 +150,71 @@ describe("installConnectionRecovery", () => {
     expect(client.getQueryData(["read"])).toBe("new")
   })
 
+  it("keeps its slower pace when the window is left and shown again", async () => {
+    await setup()
+    // Checks at 5 s, 15 s and 30 s; the pace is 15 s from then on.
+    await advance(30_000)
+    expect(checkReachable).toHaveBeenCalledTimes(3)
+
+    focusManager.setFocused(false)
+    focusManager.setFocused(true)
+    await advance(14_000)
+    expect(checkReachable).toHaveBeenCalledTimes(3)
+    await advance(1_000)
+    expect(checkReachable).toHaveBeenCalledTimes(4)
+  })
+
+  it("checks soon again when the network itself comes back", async () => {
+    await setup()
+    await advance(30_000)
+    onlineManager.setOnline(false)
+    onlineManager.setOnline(true)
+    await advance(5_000)
+    expect(checkReachable).toHaveBeenCalledTimes(4)
+  })
+
   it("stops when uninstalled", async () => {
     await setup()
     uninstall?.()
     await advance(60_000)
     expect(checkReachable).not.toHaveBeenCalled()
   })
+})
+
+describe("checkServerReady", () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const check = (answer: () => Promise<Response>) => {
+    const fetchMock = vi.fn(answer)
+    vi.stubGlobal("fetch", fetchMock)
+    return {
+      fetchMock,
+      result: checkServerReady(
+        "https://api.example/health",
+        new AbortController().signal
+      ),
+    }
+  }
+
+  it("accepts a healthy answer it was allowed to read", async () => {
+    const { fetchMock, result } = check(async () => new Response("{}"))
+    await expect(result).resolves.toBeUndefined()
+    // `no-cors` would accept any page that answers, unread.
+    expect(fetchMock.mock.calls[0]).not.toEqual(
+      expect.arrayContaining([expect.objectContaining({ mode: "no-cors" })])
+    )
+  })
+
+  it("rejects a server that is restarting", () =>
+    expect(
+      check(async () => new Response("{}", { status: 503 })).result
+    ).rejects.toThrow("503"))
+
+  it("rejects when there is no answer", () =>
+    expect(
+      check(async () => {
+        throw new TypeError("Failed to fetch")
+      }).result
+    ).rejects.toThrow("Failed to fetch"))
 })
 
 describe("isConnectionFailure", () => {
