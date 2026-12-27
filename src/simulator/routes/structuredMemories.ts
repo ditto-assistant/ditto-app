@@ -115,10 +115,15 @@ export const structuredMemoryRoutes: SimulatorRoute[] = [
     }
   }),
   route("POST", "/api/v5/structured-memories/share", ({ body }) => {
-    const { repos, memoryIds } = body as {
-      repos: string[]
-      memoryIds: string[]
+    const { repos = [], memoryIds = [] } = (body ?? {}) as {
+      repos?: string[]
+      memoryIds?: string[]
     }
+    if (!repos.length || !memoryIds.length)
+      return failure(
+        400,
+        "Choose at least one repository and up to 50 memories."
+      )
     const found = aboutOnly(repos)
     return {
       results: memoryIds.map((id) => {

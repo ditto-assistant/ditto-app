@@ -142,6 +142,16 @@ describe("ShareByRepositoryDialog", () => {
     expect(submit()).toBeDisabled()
   })
 
+  it("does not link to an address that is not on the web", async () => {
+    previews["o/app"] = {
+      memories: [memory("odd", "shared", { url: "javascript:alert(1)" })],
+      total: 1,
+    }
+    open("o/app")
+    await screen.findByText("Public")
+    expect(screen.queryByRole("link")).toBeNull()
+  })
+
   it("drops the ticks when the repositories change", async () => {
     open("o/app")
     await screen.findByText("Title plain")

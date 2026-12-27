@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { safeExternalURL } from "@/lib/artifactTypes"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /** Labeled memories of a space (`/api/v5/structured-memories`). */
@@ -104,7 +105,8 @@ export const SHARE_STATUSES = [
 const ShareOutcomeSchema = z.object({
   // A status this build does not know can't be approved.
   status: z.enum(SHARE_STATUSES).catch("unavailable"),
-  url: z.string().default(""),
+  /** Empty unless it is a web address, because it becomes a link. */
+  url: z.string().default("").transform(safeExternalURL),
   /** What was found or is missing, in English. Never the memory's text. */
   reasons: z
     .array(z.string())
