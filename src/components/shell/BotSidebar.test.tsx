@@ -1909,6 +1909,43 @@ describe("BotSidebar", () => {
     expect(mocks.laneNext).toHaveBeenCalledOnce()
   })
 
+  it.each(["success", "failure", "moved"])(
+    "keeps keyboard focus after Load older chats (%s)",
+    async (result) => {
+      const [phase, setPhase] = createSignal("more")
+      mocks.lanePhase = phase
+      mocks.laneError = () => phase() === "failure"
+      const cached = thread("cached")
+      mocks.laneSessions = () =>
+        phase() === "success"
+          ? [cached, thread("older"), thread("oldest")]
+          : [cached]
+      const request = Promise.withResolvers<void>()
+      mocks.laneNext.mockReturnValueOnce(request.promise)
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      const load = screen.getByRole("button", { name: "Load older chats" })
+      load.focus()
+      fireEvent.click(load, { detail: 0 })
+      expect(mocks.laneNext).toHaveBeenCalledOnce()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      if (result === "moved") back.focus()
+      setPhase(result === "failure" ? "failure" : "success")
+      flush()
+      expect(load).not.toBeInTheDocument()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      if (result === "moved") expect(back).toHaveFocus()
+      else if (result === "failure")
+        expect(
+          screen.getByRole("button", { name: "Retry loading chats" })
+        ).toHaveFocus()
+      else expect(screen.getByRole("button", { name: /^older/ })).toHaveFocus()
+    }
+  )
+
   it.each([
     ...["cached", "empty", "switch", "moved", "inert", "hidden"].map(
       (scenario) => ({ scenario, result: "success" })
