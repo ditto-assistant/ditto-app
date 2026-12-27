@@ -86709,6 +86709,18 @@
     "When you close a child dialog, keyboard focus now returns to the control that opened it, making it easier to continue where you left off.": {
       "hash": "a01b6e30426cec4f",
       "source": "When you close a child dialog, keyboard focus now returns to the control that opened it, making it easier to continue where you left off."
+    },
+    "Fit long queries in mobile search": {
+      "hash": "2a55671144c0be65",
+      "source": "Fit long queries in mobile search"
+    },
+    "Keep long searches within reach": {
+      "hash": "1224784ef3998356",
+      "source": "Keep long searches within reach"
+    },
+    "Long search queries now stay within the mobile search action, keeping the search control easier to use.": {
+      "hash": "3f372803a2cb53d8",
+      "source": "Long search queries now stay within the mobile search action, keeping the search control easier to use."
     }
   }
 }
