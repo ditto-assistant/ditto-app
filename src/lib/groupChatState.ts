@@ -192,7 +192,8 @@ function updateGroupChatPreviewInCache(
  * Without one, the message matches by its agent, and one agent can have
  * several streams open in a chat (two turns that overlap). Only one of them
  * finished, so at most one is cleared: the one whose text is the message, or
- * else the one updated last. The others keep streaming.
+ * the only one open. Otherwise none is, because clearing one that is still
+ * writing loses its text; the server's `group.stream.done` names the right one.
  */
 function streamReplacedBy(
   threadStreams: Record<string, GroupChatActiveStream> | undefined,
@@ -216,11 +217,7 @@ function streamReplacedBy(
     ([, stream]) => stream.content.trim() === content
   )
   if (sameText) return sameText[0]
-  let latest: [string, GroupChatActiveStream] | undefined
-  for (const entry of candidates) {
-    if (!latest || entry[1].updatedAt > latest[1].updatedAt) latest = entry
-  }
-  return latest?.[0]
+  return candidates.length === 1 ? candidates[0][0] : undefined
 }
 
 /**

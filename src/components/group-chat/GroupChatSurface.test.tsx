@@ -695,10 +695,6 @@ describe("GroupChatSurface", () => {
         .map((stream) => stream.streamId)
         .sort()
 
-    afterEach(() => {
-      vi.restoreAllMocks()
-    })
-
     it("clears only the agent's stream whose text it is", () => {
       const queryClient = new QueryClient()
       applyGroupChatRealtimeEvent(
@@ -714,20 +710,25 @@ describe("GroupChatSurface", () => {
       expect(openStreams()).toEqual(["turn-b"])
     })
 
-    it("otherwise clears only the agent's stream updated last", () => {
+    it("clears a lone stream with other text, but never guesses between two", () => {
       const queryClient = new QueryClient()
-      const now = Date.now()
-      const clock = vi.spyOn(Date, "now")
-      clock.mockReturnValue(now - 2_000)
       applyGroupChatRealtimeEvent(writerDelta("turn-a", "Older"), queryClient)
-      clock.mockReturnValue(now - 1_000)
       applyGroupChatRealtimeEvent(writerDelta("turn-b", "Newer"), queryClient)
-      clock.mockReturnValue(now)
       flush()
 
       applyGroupChatRealtimeEvent(writerMessage("Edited answer"), queryClient)
       flush()
-      expect(openStreams()).toEqual(["turn-a"])
+      expect(openStreams()).toEqual(["turn-a", "turn-b"])
+
+      applyGroupChatRealtimeEvent(
+        {
+          ...(writerDelta("turn-a", "") as object),
+          type: "group.stream.done",
+        } as never,
+        queryClient
+      )
+      flush()
+      expect(openStreams()).toEqual(["turn-b"])
 
       applyGroupChatRealtimeEvent(writerMessage("Another answer"), queryClient)
       flush()
