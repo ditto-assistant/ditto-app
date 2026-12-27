@@ -272,8 +272,9 @@ export const ToolAccessMatrix: Component<{
     if (base.has(name)) base.delete(name)
     else base.add(name)
     // Re-selecting every tool collapses back to the empty = unrestricted default,
-    // so the stored list stays clean instead of pinning the whole catalog.
-    if (allByDefault() && base.size >= allTools().length) {
+    // so the stored list stays clean instead of pinning the whole catalog. Not
+    // from "no tools": picking the only tool listed there means that one tool.
+    if (allByDefault() && !noTools() && base.size >= allTools().length) {
       props.onAllowedChange("")
       return
     }

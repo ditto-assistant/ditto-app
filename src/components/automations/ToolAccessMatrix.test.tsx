@@ -264,6 +264,23 @@ describe("ToolAccessMatrix", () => {
       expect(box(1).checked).toBe(true)
     })
 
+    it("gives only the picked tool when it is the only one listed", () => {
+      const onAllowedChange = vi.fn()
+      render(() => (
+        <ToolAccessMatrix
+          catalog={[]}
+          allByDefault
+          allowed="none, retired_tool"
+          autoApprove=""
+          onAllowedChange={onAllowedChange}
+          onAutoApproveChange={vi.fn()}
+        />
+      ))
+      fireEvent.click(screen.getByLabelText(/^Allow /))
+      flush()
+      expect(onAllowedChange).toHaveBeenCalledExactlyOnceWith("retired_tool")
+    })
+
     it("stays apart from an empty list, which allows every tool", () => {
       const { allowed, toggle } = mount("")
       expect(screen.getByText("All tools allowed")).toBeInTheDocument()

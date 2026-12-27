@@ -400,6 +400,13 @@ describe("a fix never widens what a workflow may do", () => {
         [{ kind: "agentic", allowedTools: [] }]
       )
     ).toBe(true)
+    // A tool saved beside "none" never ran, so turning it on is a new tool.
+    expect(
+      repairWidensAuthority(
+        [{ kind: "agentic", allowedTools: ["none", "gmail_send"] }],
+        [{ kind: "agentic", allowedTools: ["gmail_send"] }]
+      )
+    ).toBe(true)
   })
 
   it("lets an AI step name tools when the draft had a step free to use any", () => {
