@@ -11,6 +11,8 @@ describe("trustedImageUrl (P2-5)", () => {
       "./pic.webp",
       "../pic.webp",
       "/a//b.png",
+      "images/pic.png",
+      "images/https://a.example/pic.png",
       "/a/..//b.example/pic.png",
       "https://cdn.heyditto.ai/pic.png",
       "https://assets.heyditto.ai/apps/gmail.png",
@@ -39,6 +41,15 @@ describe("trustedImageUrl (P2-5)", () => {
       "https://firebasestorage.googleapis.com/v0/b/ditto-app-dev.appspot.com.other/o/img.png",
       "https://firebasestorage.googleapis.com/v0/b/ditto-app-dev.appspot.com/../ditto-app-other/o/img.png",
       "//attacker.example/pic.png",
+      "//relative.invalid/pic.png",
+      "//a.invalid/pic.png",
+      "//b.invalid/pic.png",
+      "https:attacker.example/pic.png",
+      "http:attacker.example/pic.png",
+      "\u0001https:attacker.example/pic.png",
+      "https:/attacker.example/pic.png",
+      "ht\ttps:attacker.example/pic.png",
+      "ditto://artifact/abc",
       "/\\attacker.example/pic.png",
       "\\\\attacker.example/pic.png",
       "\\/attacker.example/pic.png",
@@ -56,6 +67,12 @@ describe("trustedImageUrl (P2-5)", () => {
 
   it("extracts hostname for click-to-load labels", () => {
     expect(extractExternalImageHost("https://img.example.com/a/b.png")).toBe(
+      "img.example.com"
+    )
+    expect(extractExternalImageHost("//img.example.com/b.png")).toBe(
+      "img.example.com"
+    )
+    expect(extractExternalImageHost("https:img.example.com/b.png")).toBe(
       "img.example.com"
     )
     expect(extractExternalImageHost("not-a-url")).toBe("external host")

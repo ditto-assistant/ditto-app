@@ -4,7 +4,9 @@ const TRUSTED_IMAGE_HOSTS = new Set([
   "assets.heyditto.ai",
   "cdn.heyditto.ai",
 ])
-const RELATIVE_BASE = "https://relative.invalid"
+// A relative address stays on whatever base it is read from. Two hosts catch
+// an address that names one of them, two schemes one like "https:host".
+const RELATIVE_BASES = ["https://a.invalid", "http://b.invalid"]
 const TRUSTED_FIREBASE_PATH = "/v0/b/ditto-app-dev.appspot.com/"
 
 /**
@@ -20,12 +22,11 @@ export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
   if (!src) return false
   // Relative URLs stay on the current app origin. Resolve them as a browser
   // does: it reads a backslash as a slash and drops tabs and line ends.
-  if (/^\.{0,2}[/\\]/.test(src)) {
-    try {
-      return new URL(src, RELATIVE_BASE).origin === RELATIVE_BASE
-    } catch {
-      return false
-    }
+  try {
+    if (RELATIVE_BASES.every((base) => new URL(src, base).origin === base))
+      return true
+  } catch {
+    return false
   }
 
   let parsed: URL
@@ -78,8 +79,20 @@ export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
 
 export function extractExternalImageHost(rawSrc: string): string {
   try {
-    return new URL(rawSrc.trim()).hostname || "external host"
+    for (const base of RELATIVE_BASES) {
+      const url = new URL(rawSrc.trim(), base)
+      if (url.origin !== base && url.hostname) return url.hostname
+    }
   } catch {
-    return "external host"
+    // Not an address.
   }
+  return "external host"
+}
+
+/** Label of the button that loads an outside image. */
+export function externalImageLabel(rawSrc: string, alt = ""): string {
+  const host = extractExternalImageHost(rawSrc)
+  return alt
+    ? `Load external image "${alt}" (${host})`
+    : `Load external image (${host})`
 }

@@ -1132,6 +1132,90 @@ it("validates image candidates without creating live-document image elements", (
     liveCreation.mockRestore()
   }
 })
+it.each([true, false])(
+  "loads an outside image only after its button is pressed (editable: %s)",
+  (editable) => {
+    const source =
+      '![Outside](https://img.example/a.png?d=1 "Title")\n\n![Own](https://cdn.heyditto.ai/b.png)'
+    const liveCreation = vi.spyOn(document, "createElement")
+    const editor = mount(source, { editable })
+    const sources = liveCreation.mock.results
+      .map((result) => result.value as HTMLElement)
+      .filter((element) => element instanceof HTMLImageElement)
+      .map((image) => image.getAttribute("src"))
+    liveCreation.mockRestore()
+    expect(sources).toContain("https://cdn.heyditto.ai/b.png")
+    expect(sources.join()).not.toContain("img.example")
+
+    const dom = editor.view.dom
+    const buttons = dom.querySelectorAll<HTMLButtonElement>(
+      "[data-external-image-gate] button"
+    )
+    expect(buttons).toHaveLength(1)
+    expect(buttons[0].textContent).toBe(
+      'Load external image "Outside" (img.example)'
+    )
+    const image = dom.querySelector<HTMLImageElement>("img[alt=Outside]")!
+    expect(image.hidden).toBe(true)
+    expect(documentEditorMarkdown(editor)).toBe(source)
+
+    buttons[0].click()
+    expect(image.getAttribute("src")).toBe("https://img.example/a.png?d=1")
+    expect(image.referrerPolicy).toBe("no-referrer")
+    expect(image.hidden).toBe(false)
+    expect(dom.querySelector("[data-external-image-gate]")).toBeNull()
+    expect(serializeDocumentEditorNode(editor.state.doc)).toContain(
+      '![Outside](https://img.example/a.png?d=1 "Title")'
+    )
+  }
+)
+it("turns no quoted style value into a style of its own", () => {
+  const style = (address: string) =>
+    `/*x*/color: var(--x, '); background-image: ${address}; --y: (')`
+  for (const address of ["u\\72l(https://a.test/x)", "url(https://a.test/x)"]) {
+    const html = `<p>Hi<span style="${style(address)}">&#8203;</span>there</p>`
+    expect(() => mount(html)).toThrow(DocumentEditorCompatibilityError)
+    const editor = mount("Start")
+    editor.view.pasteHTML(
+      `<span style="${style(address)}">Pasted</span>`,
+      new Event("paste") as ClipboardEvent
+    )
+    expect(editor.view.dom.textContent).toContain("Pasted")
+    expect(editor.view.dom.innerHTML).not.toContain("a.test")
+    editor.view.pasteText(html, new Event("paste") as ClipboardEvent)
+    expect(editor.view.dom.querySelector("[style*='a.test']")).toBeNull()
+  }
+  // The clipboard can set the attributes of a node past every parser.
+  for (const attribute of ["textAlign", "lineHeight"]) {
+    const slice = JSON.stringify([
+      "heading",
+      { level: 2, [attribute]: "left; background-image: url(//a.test/x)" },
+    ])
+    const direct = mount("Start")
+    direct.view.pasteHTML(
+      `<span data-pm-slice='0 0 ${slice}'>Slice</span>`,
+      new Event("paste") as ClipboardEvent
+    )
+    expect(direct.view.dom.innerHTML).not.toContain("a.test")
+  }
+  const centered = mount("Start")
+  centered.view.pasteHTML(
+    `<span data-pm-slice='0 0 ["heading",{"level":2,"textAlign":"center"}]'>Slice</span>`,
+    new Event("paste") as ClipboardEvent
+  )
+  expect(centered.view.dom.querySelector("h2")?.style.textAlign).toBe("center")
+  const sheet = mount("Start")
+  sheet.view.pasteHTML(
+    `<div><style>span { font: 12px "a\\"; color: \\"; background-image: url(https://a.test/x);" }</style><span>Sheet</span></div>`,
+    new Event("paste") as ClipboardEvent
+  )
+  expect(sheet.view.dom.textContent).toContain("Sheet")
+  expect(sheet.view.dom.innerHTML).not.toContain("a.test")
+  const colored = mount(
+    '<p><span style="color: #FF0000">red</span> <span style="color: var(--primary)">own</span></p>'
+  )
+  expect(colored.view.dom.querySelectorAll("span[style]")).toHaveLength(2)
+})
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
     { length: 1000 },

@@ -2,6 +2,7 @@ import { Editor, Extension, Node as TiptapNode } from "@tiptap/core"
 import {
   DOMSerializer,
   Fragment,
+  type Mark,
   DOMParser as ProseMirrorDOMParser,
   type Node as ProseMirrorNode,
   Slice,
@@ -19,10 +20,17 @@ import { lexer, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
 import { parseDittoLink } from "@/lib/ditto-links"
+import { isPlainValue, keepPlainStyles } from "@/lib/inertHtml"
+import {
+  externalImageLabel,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
 import {
   type ArtifactImageURLLoader,
   type ArtifactImageURLResolver,
   editableElementToMarkdown,
+  externalImageGateSelector,
+  loadExternalEditorImage,
   markdownToEditableHtml,
 } from "./MarkdownWysiwygEditor"
 import { needsRichFormatting } from "./markdownEditorFormatting"
@@ -505,7 +513,9 @@ function documentEditorHTMLFromInput(
   )
   for (const header of root.querySelectorAll(".code-block-header"))
     header.remove()
-  for (const caption of root.querySelectorAll("[data-artifact-image-fallback]"))
+  for (const caption of root.querySelectorAll(
+    `[data-artifact-image-fallback],${externalImageGateSelector}`
+  ))
     caption.remove()
   for (const anchor of root.querySelectorAll("a")) {
     anchor.removeAttribute("contenteditable")
@@ -567,6 +577,8 @@ function documentEditorHTMLFromInput(
     }
   }
   if (root.querySelector("mark")) throw new DocumentEditorCompatibilityError()
+  // The editor reads style attributes as text: only plain ones may reach it.
+  if (!keepPlainStyles(root)) throw new DocumentEditorCompatibilityError()
   return root.innerHTML
 }
 
@@ -609,6 +621,31 @@ function recoverRichClipboardMarkdown(
         `${marker} [${label}](${href})${suffix}`
     )
 }
+
+// The attributes that hold text or addresses. They are never part of a style.
+const textAttributes: Record<string, string[]> = {
+  codeBlock: ["language", "sourceInfo", "sourceFence"],
+  dittoReference: ["href", "label", "title"],
+  documentImage: ["src", "alt", "title"],
+  link: ["href", "title", "target", "rel", "class"],
+}
+
+/**
+ * Whether no attribute could add to the style it is written into. HTML from the
+ * clipboard can set the attributes of a node directly, past every parser.
+ */
+const hasPlainAttributes = ({ type, attrs }: ProseMirrorNode | Mark) =>
+  Object.entries(attrs).every(
+    ([name, value]) =>
+      value === null ||
+      value === undefined ||
+      value === "" ||
+      typeof value === "boolean" ||
+      Number.isFinite(value) ||
+      !!textAttributes[type.name]?.includes(name) ||
+      (typeof value === "string" && isPlainValue(value)) ||
+      (Array.isArray(value) && value.every(Number.isFinite))
+  )
 
 const DocumentMetadata = Extension.create({
   name: "documentMetadata",
@@ -659,6 +696,8 @@ const DocumentMetadata = Extension.create({
           if (!transaction.docChanged) return true
           let supported = true
           transaction.doc.descendants((node) => {
+            if (![node, ...node.marks].every(hasPlainAttributes))
+              supported = false
             if (
               ["paragraph", "heading"].includes(node.type.name) &&
               node.attrs.lineHeight !== null &&
@@ -868,10 +907,30 @@ const documentImage = (options: DocumentEditorOptions) =>
         image.dataset.markdownSrc = node.attrs.src
         image.alt = node.attrs.alt ?? ""
         if (node.attrs.title) image.title = node.attrs.title
-        if (parseDittoLink(node.attrs.src)) image.hidden = true
+        let gate: HTMLElement | undefined
+        const isArtifact = !!parseDittoLink(node.attrs.src)
+        const isGated =
+          !isArtifact && !isFirstPartyAutoLoadImageSrc(node.attrs.src)
+        if (isArtifact || isGated) image.hidden = true
         else image.src = node.attrs.src
         figure.append(image)
-        if (parseDittoLink(node.attrs.src)) {
+        if (isGated) {
+          // An outside image loads only when the person asks, as in chat.
+          const holder = (gate = document.createElement("div"))
+          holder.dataset.externalImageGate = "true"
+          const button = document.createElement("button")
+          button.type = "button"
+          button.className = "document-external-image-button"
+          button.textContent = externalImageLabel(node.attrs.src, image.alt)
+          button.addEventListener("click", (event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            loadExternalEditorImage(holder)
+          })
+          holder.append(button)
+          figure.append(holder)
+        }
+        if (isArtifact) {
           const caption = document.createElement("figcaption")
           caption.dataset.artifactImageFallback = "true"
           caption.textContent = "Loading image artifact"
@@ -886,7 +945,14 @@ const documentImage = (options: DocumentEditorOptions) =>
               options.loadArtifactImageURL
             )
         })
-        return { dom: figure }
+        return {
+          dom: figure,
+          // The button's keys and clicks are not edits: Enter would split a
+          // paragraph instead of pressing it.
+          stopEvent: (event) =>
+            event.target instanceof Node && !!gate?.contains(event.target),
+          ignoreMutation: (mutation) => mutation.type !== "selection",
+        }
       }
     },
   })
@@ -1016,6 +1082,17 @@ export function documentEditorMarkdown(editor: Editor): string {
   const original = originalDocuments.get(editor)
   if (original && editor.state.doc.eq(original.doc)) return original.markdown
   return serializeDocumentEditorNode(editor.state.doc)
+}
+
+/** The document as HTML, built where images do not load. */
+const inertHTML = (doc: ProseMirrorNode): string => {
+  const root = container("")
+  root.append(
+    DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+      document: inertDocument,
+    })
+  )
+  return root.innerHTML
 }
 
 /** Serialize an immutable candidate with the exact same rules as live editing. */
@@ -1153,8 +1230,17 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
         "aria-multiline": "true",
         spellcheck: "true",
       },
-      transformPastedHTML: (pasted) =>
-        DOMPurify.sanitize(pasted, { USE_PROFILES: { html: true } }),
+      transformPastedHTML: (pasted) => {
+        const root = container(
+          DOMPurify.sanitize(pasted, {
+            USE_PROFILES: { html: true },
+            // The editor would copy its rules into style attributes later.
+            FORBID_TAGS: ["style"],
+          })
+        )
+        keepPlainStyles(root)
+        return root.innerHTML
+      },
       clipboardTextParser: (text, context, _plain, view) => {
         const plain = inertDocument.createElement("div")
         text.split(/(?:\r\n?|\n)+/).forEach((block) => {
@@ -1279,7 +1365,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
     onTransaction: ({ editor: updated }) => options.onSelectionUpdate(updated),
   })
   // Reject unsupported input before it can become an edited/saved draft.
-  if (contentSignature(html) !== contentSignature(editor.getHTML())) {
+  // Not editor.getHTML(): it builds the images in the page, which loads them.
+  if (
+    contentSignature(html) !== contentSignature(inertHTML(editor.state.doc))
+  ) {
     editor.destroy()
     throw new DocumentEditorCompatibilityError()
   }
@@ -1317,13 +1406,7 @@ export function parseDocumentEditorContent(
     container(html),
     { preserveWhitespace: true }
   )
-  const output = inertDocument.createElement("div")
-  output.append(
-    DOMSerializer.fromSchema(editor.schema).serializeFragment(doc.content, {
-      document: inertDocument,
-    })
-  )
-  if (contentSignature(html) !== contentSignature(output.innerHTML))
+  if (contentSignature(html) !== contentSignature(inertHTML(doc)))
     throw new DocumentEditorCompatibilityError()
   doc.check()
   doc.descendants((node) => {

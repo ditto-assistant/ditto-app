@@ -22,7 +22,7 @@ import {
 } from "@/lib/markdownBlocks"
 import { toast } from "@/lib/toast"
 import {
-  extractExternalImageHost,
+  externalImageLabel,
   isFirstPartyAutoLoadImageSrc,
 } from "@/lib/trustedImageUrl"
 import { msg, useT } from "@/i18n"
@@ -900,10 +900,7 @@ marked.use({
       // Defer third-party remote images behind click-to-load (P2-5 / DITTO-3914)
       // so prompt-injected markdown images cannot exfiltrate data on render.
       if (!isFirstPartyAutoLoadImageSrc(href ?? "")) {
-        const escapedHost = escapeHtml(extractExternalImageHost(href ?? ""))
-        const label = escapedAlt
-          ? `Load external image "${escapedAlt}" (${escapedHost})`
-          : `Load external image (${escapedHost})`
+        const label = escapeHtml(externalImageLabel(href ?? "", text))
         return `<div class="image-container markdown-external-image-gate"><button type="button" class="markdown-load-external-image inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/60" data-external-image-src="${escapedHref}" data-external-image-alt="${escapedAlt}"${escapedTitle}>${label}</button></div>`
       }
       // The `loaded` class is added by a delegated listener, not an inline

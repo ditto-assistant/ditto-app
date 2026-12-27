@@ -117,6 +117,9 @@ vi.mock("@/hooks/useMemoryViewer", () => ({
 vi.mock("@/hooks/useImageViewerHandler", () => ({
   useImageViewerHandler: () => ({ handleImageClick: vi.fn() }),
 }))
+vi.mock("@/hooks/useExternalImageConsent", () => ({
+  useExternalImageConsent: () => async () => false,
+}))
 vi.mock("@/hooks/useArtifactFileDownload", () => ({
   useArtifactFileDownload: () => ({
     download: fixture.download,

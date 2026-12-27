@@ -4,6 +4,7 @@ import { marked, Renderer } from "marked"
 import { msg, useT } from "@/i18n"
 import {
   decodeEscapedSafeMarkdownHtml,
+  isSafeImageSrc,
   isSafeLinkHref,
   renderDittoLinkButton,
   renderLinkText,
@@ -13,7 +14,13 @@ import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useDesktopAppLink } from "@/hooks/useDesktopAppLink"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useSubjectViewer } from "@/hooks/useSubjectViewer"
+import { sanitizeEmailHtml } from "@/components/chat-message/emailHtml"
+import { withoutOutsideLoads } from "@/lib/inertHtml"
 import { parseDittoLink } from "@/lib/ditto-links"
+import {
+  externalImageLabel,
+  isFirstPartyAutoLoadImageSrc,
+} from "@/lib/trustedImageUrl"
 import { cn } from "@/lib/utils"
 
 import MarkdownEditorToolbar, {
@@ -329,6 +336,31 @@ const markdownTaskToEditableHtml = (
   }> ${inlineMarkdownToEditableHtml(task[2])}`
 }
 
+/** Holds the button of an outside image. It is never part of the document. */
+export const externalImageGateSelector = "[data-external-image-gate]"
+const externalImageButtonClass =
+  "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-xs text-muted-foreground hover:bg-muted/60"
+
+/** Loads the outside image next to the button that the person pressed. */
+export const loadExternalEditorImage = (gate: Element) => {
+  const image = gate.parentElement?.querySelector<HTMLImageElement>(
+    "img[data-markdown-src]"
+  )
+  const src = image?.dataset.markdownSrc ?? ""
+  if (!image || !isSafeImageSrc(src)) return
+  image.referrerPolicy = "no-referrer"
+  image.src = src
+  image.hidden = false
+  image.classList.remove("hidden")
+  image.classList.add("block")
+  if (gate.contains(document.activeElement)) {
+    // The button goes away; keep the focus here.
+    image.tabIndex = -1
+    image.focus({ preventScroll: true })
+  }
+  gate.remove()
+}
+
 const markdownImageToEditableHtml = (
   alt: string,
   href: string,
@@ -338,8 +370,12 @@ const markdownImageToEditableHtml = (
 ) => {
   const resolvedSrc = resolveArtifactImageURL?.(href)
   const isArtifactImage = parseDittoLink(href)?.kind === "artifact"
+  // An outside image loads only when the person asks, as in chat.
+  const isGated =
+    !resolvedSrc && !isArtifactImage && !isFirstPartyAutoLoadImageSrc(href)
   const displaySrc =
     resolvedSrc || (isArtifactImage ? transparentImageDataURL : href)
+  const srcAttr = isGated ? "" : ` src="${escapeEditableHtml(displaySrc)}"`
   const titleAttr = title
     ? ` title="${escapeEditableHtml(title)}" data-markdown-title="${escapeEditableHtml(title)}"`
     : ""
@@ -347,8 +383,10 @@ const markdownImageToEditableHtml = (
     isArtifactImage && !resolvedSrc ? ' data-artifact-image-pending="true"' : ""
   const fallback = isArtifactImage
     ? `<figcaption data-artifact-image-fallback="true" class="${resolvedSrc ? "hidden" : "flex"} min-h-24 items-center justify-center px-4 py-6 text-center text-sm text-muted-foreground">${escapeEditableHtml(messages.loadingImageArtifact)}</figcaption>`
-    : ""
-  return `<figure data-markdown-image="true"${pendingAttr} contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img src="${escapeEditableHtml(displaySrc)}" data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="${resolvedSrc || !isArtifactImage ? "block" : "hidden"} max-h-96 w-full object-contain" loading="lazy">${fallback}</figure>`
+    : isGated
+      ? `<div data-external-image-gate="true" class="flex justify-center px-4 py-6"><button type="button" class="${externalImageButtonClass}">${escapeEditableHtml(externalImageLabel(href, alt))}</button></div>`
+      : ""
+  return `<figure data-markdown-image="true"${pendingAttr} contenteditable="false" class="my-4 overflow-hidden rounded-md border border-border bg-muted/20"><img${srcAttr} data-markdown-src="${escapeEditableHtml(href)}" alt="${escapeEditableHtml(alt)}"${titleAttr} class="${resolvedSrc || !(isArtifactImage || isGated) ? "block" : "hidden"} max-h-96 w-full object-contain" loading="lazy">${fallback}</figure>`
 }
 
 export const parseMarkdownImageLine = (line: string) => {
@@ -626,6 +664,16 @@ export const markdownToEditableHtml = (
   markdown: string,
   resolveArtifactImageURL?: ArtifactImageURLResolver,
   messages: MarkdownWysiwygEditorMessages = defaultEditorMessages
+) =>
+  withoutOutsideLoads(
+    editableHtmlFromMarkdown(markdown, resolveArtifactImageURL, messages),
+    (href) => resolveArtifactImageURL?.(href) || undefined
+  )
+
+const editableHtmlFromMarkdown = (
+  markdown: string,
+  resolveArtifactImageURL: ArtifactImageURLResolver | undefined,
+  messages: MarkdownWysiwygEditorMessages
 ) => {
   if (markdown.trim() === "") return emptyEditableParagraphHtml
 
@@ -667,7 +715,10 @@ export const markdownToEditableHtml = (
         ? html.replace(/^<ul\b/, `<ul data-markdown-list-bullet="${bullet}"`)
         : html
     }
-    const root = document.createElement("div")
+    // Elements of an inert document load nothing while they are prepared.
+    const root = document.implementation
+      .createHTMLDocument("")
+      .createElement("div")
     root.innerHTML = DOMPurify.sanitize(
       marked
         .parse(markdown, { renderer, async: false, breaks: false })
@@ -675,7 +726,8 @@ export const markdownToEditableHtml = (
           /(<\/?(?:p|h[1-6]|blockquote|ul|ol|li|pre|hr)\b[^>]*>)\n+(?=<|$)/g,
           "$1"
         ),
-      { USE_PROFILES: { html: true } }
+      // Text with images never comes this way; if one did, it would stay empty.
+      { USE_PROFILES: { html: true }, FORBID_ATTR: ["src", "srcset", "poster"] }
     )
     // CommonMark soft line endings render as spaces; explicit breaks and code
     // remain structural. Preserve other whitespace used by rich editing.
@@ -1300,6 +1352,19 @@ const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
   )
   return range.toString() === editorText
 }
+
+/** The place in the text under a point. Firefox only has the newer way. */
+const caretAt = (x: number, y: number): Range | null => {
+  const position = document.caretPositionFromPoint?.(x, y)
+  if (!position) return document.caretRangeFromPoint?.(x, y) ?? null
+  const range = document.createRange()
+  range.setStart(position.offsetNode, position.offset)
+  return range
+}
+
+/** Puts HTML from the clipboard at the cursor, with plain text styles only. */
+export const insertCleanHTML = (html: string) =>
+  document.execCommand("insertHTML", false, sanitizeEmailHtml(html))
 
 export const clipboardHTMLHasImage = (html: string) =>
   /<img(?:\s|>)/i.test(html)
@@ -1993,23 +2058,47 @@ export const MarkdownWysiwygEditor: Component<{
   const handleMarkdownPaste = (event: ClipboardEvent) => {
     if (!editorRef || !props.canEdit) return
     const markdown = event.clipboardData?.getData("text/plain") ?? ""
-    const richImagePaste = clipboardHTMLHasImage(
-      event.clipboardData?.getData("text/html") ?? ""
-    )
-    if (!markdown) {
-      if (richImagePaste) event.preventDefault()
+    const html = event.clipboardData?.getData("text/html") ?? ""
+    const richImagePaste = clipboardHTMLHasImage(html)
+    if (
+      !richImagePaste &&
+      (!markdown || !shouldInsertMarkdownPaste(editorRef, markdown))
+    ) {
+      if (!html) return
+      // Never as it is: a style sheet or a background would load at once.
+      event.preventDefault()
+      insertCleanHTML(html)
       return
     }
-    if (!richImagePaste && !shouldInsertMarkdownPaste(editorRef, markdown)) {
-      return
-    }
+    if (html) event.preventDefault()
+    if (!markdown) return
     if (!insertMarkdownPaste(editorRef, markdown, editorMessages())) {
-      if (richImagePaste) event.preventDefault()
+      if (html) insertCleanHTML(html)
       return
     }
     event.preventDefault()
     hydrateArtifactImages()
     syncFromEditor()
+  }
+
+  // Moving the editor's own text stays with the browser. Anything else that is
+  // dropped goes in like a formatted paste.
+  let dragged: Node | null = null
+  const handleDrop = (event: DragEvent) => {
+    const html = event.dataTransfer?.getData("text/html") ?? ""
+    const own = !!dragged && !!editorRef?.contains(dragged)
+    dragged = null
+    if (own || !html) return
+    event.preventDefault()
+    if (!editorRef || !props.canEdit) return
+    const caret = caretAt(event.clientX, event.clientY)
+    editorRef.focus()
+    if (caret && editorRef.contains(caret.startContainer)) {
+      const selection = window.getSelection()
+      selection?.removeAllRanges()
+      selection?.addRange(caret)
+    }
+    insertCleanHTML(html)
   }
 
   return (
@@ -2037,6 +2126,13 @@ export const MarkdownWysiwygEditor: Component<{
           aria-multiline="true"
           spellcheck="true"
           onPaste={handleMarkdownPaste}
+          onDragStart={(event) => {
+            dragged = event.target instanceof Node ? event.target : null
+          }}
+          onDragEnd={() => {
+            dragged = null
+          }}
+          onDrop={handleDrop}
           onInput={() => {
             if (applyMarkdownInputShortcut()) return
             if (applyInlineMarkdownShortcut()) return
@@ -2045,6 +2141,15 @@ export const MarkdownWysiwygEditor: Component<{
           onClick={(event) => {
             const target = event.target
             if (target instanceof Element) {
+              const gate = target.closest("button")
+                ? target.closest(externalImageGateSelector)
+                : null
+              if (gate) {
+                event.preventDefault()
+                event.stopPropagation()
+                loadExternalEditorImage(gate)
+                return
+              }
               const dittoButton = editorDittoLinkButtonFromTarget(target)
               if (dittoButton) {
                 event.preventDefault()
