@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   initialNextPage: false,
   pages: undefined as Record<string, unknown> | undefined,
   attentionApps: undefined as Record<string, unknown>[] | undefined,
+  failSearches: false,
   requests: [] as {
     sort?: string
     cursor?: string
@@ -104,6 +105,8 @@ vi.mock("@/api/composio", async (importOriginal) => {
       }
     ) => {
       state.requests.push(params)
+      if (state.failSearches && params.query)
+        return Promise.resolve({ err: new Error("Failed to fetch") })
       if (params.status === "needs_attention" && state.attentionApps) {
         return Promise.resolve({
           ok: {
@@ -165,6 +168,7 @@ beforeEach(() => {
   state.initialNextPage = false
   state.pages = undefined
   state.attentionApps = undefined
+  state.failSearches = false
   state.requests = []
   localStorage.clear()
 })
@@ -513,5 +517,37 @@ describe("AppCatalog query resets", () => {
     expect(
       screen.getByRole("button", { name: "Open Google Drive" })
     ).toBeInTheDocument()
+  })
+
+  // DITTO-4469: a search the network refuses must not read as a catalog outage,
+  // and text no app name can contain never reaches the network.
+  it("answers markup searches itself and blames a refused search on the search (DITTO-4469)", async () => {
+    state.failSearches = true
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(() => (
+      <QueryClientProvider client={client}>
+        <AppCatalog connectionDirectory nativeApps={[]} />
+      </QueryClientProvider>
+    ))
+    await screen.findByRole("button", { name: "Open Google Drive" })
+    const search = screen.getByRole("searchbox", { name: "Search connections" })
+
+    fireEvent.input(search, { target: { value: "<script>alert(1)</script>" } })
+    expect(
+      await screen.findByText("No apps match these filters.")
+    ).toBeVisible()
+    expect(state.requests.filter((request) => request.query)).toEqual([])
+
+    fireEvent.input(search, { target: { value: "' or 1=1" } })
+    expect(
+      await screen.findByText(
+        "That search didn't go through. Try different words."
+      )
+    ).toBeVisible()
+    expect(
+      screen.queryByText("We couldn't load the app catalog.")
+    ).not.toBeInTheDocument()
   })
 })

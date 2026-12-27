@@ -18046,6 +18046,7 @@
   "That repository is too large": "そのリポジトリは大きすぎます",
   "That request didn't go through": "リクエストを完了できませんでした",
   "That saved login isn't for this site": "その保存済みログインはこのサイト用ではありません",
+  "That search didn't go through. Try different words.": "検索できませんでした。別の言葉でお試しください。",
   "That sign-in didn't match the verified account. Try again with the email above.": "そのサインインは確認済みのアカウントと一致しませんでした。上記のメールアドレスでもう一度お試しください。",
   "That Space is shared": "そのスペースは共有されています",
   "That step already leads here, so a forward connection would create a loop. Add a": "そのステップはすでにここにつながっているため、順方向の接続はループを作成します。追加してください",

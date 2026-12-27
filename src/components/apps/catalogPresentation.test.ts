@@ -5,7 +5,7 @@ import {
   catalogSearchRank,
   catalogVendorKey,
   compareCatalogSearchResults,
-  isPunctuationOnlyCatalogQuery,
+  isUnmatchableCatalogQuery,
   normalizeCatalogText,
   presentComposioApp,
   requiresStrictCatalogSearchFilter,
@@ -132,7 +132,7 @@ describe("catalog presentation", () => {
   it.each(["@#$%", "---", "...", "!!!", "+++"])(
     "treats punctuation-only query %j as a miss instead of matching all apps",
     (query) => {
-      expect(isPunctuationOnlyCatalogQuery(query)).toBe(true)
+      expect(isUnmatchableCatalogQuery(query)).toBe(true)
       expect(requiresStrictCatalogSearchFilter(query)).toBe(true)
       expect(catalogSearchRank(app("gmail", "Gmail", ""), query)).toBe(
         CATALOG_SEARCH_MISS
@@ -140,9 +140,19 @@ describe("catalog presentation", () => {
     }
   )
 
+  it("matches no app for text with angle brackets (DITTO-4469)", () => {
+    for (const query of ["<script>alert(1)</script>", "<b>", "a>b"]) {
+      expect(isUnmatchableCatalogQuery(query)).toBe(true)
+      expect(catalogSearchRank(app("gmail", "Gmail", ""), query)).toBe(
+        CATALOG_SEARCH_MISS
+      )
+    }
+    expect(isUnmatchableCatalogQuery("gmail & drive")).toBe(false)
+  })
+
   it("treats empty and whitespace-only queries as unfiltered", () => {
-    expect(isPunctuationOnlyCatalogQuery("")).toBe(false)
-    expect(isPunctuationOnlyCatalogQuery("   ")).toBe(false)
+    expect(isUnmatchableCatalogQuery("")).toBe(false)
+    expect(isUnmatchableCatalogQuery("   ")).toBe(false)
     expect(requiresStrictCatalogSearchFilter("")).toBe(false)
     expect(catalogSearchRank(app("gmail", "Gmail", ""), "")).toBe(0)
     expect(catalogSearchRank(app("gmail", "Gmail", ""), "   ")).toBe(0)
