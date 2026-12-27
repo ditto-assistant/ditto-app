@@ -94,13 +94,13 @@ const APPLE_STANDARD_EULA_URL =
 
 const emptyProfileLink = (): ProfileLink => ({ title: "", url: "" })
 
+const trimProfileLink = (link: ProfileLink) => ({
+  title: link.title.trim(),
+  url: link.url.trim(),
+})
+
 const cleanProfileLinks = (links: ProfileLink[]) =>
-  links
-    .map((link) => ({
-      title: link.title.trim(),
-      url: link.url.trim(),
-    }))
-    .filter((link) => link.title || link.url)
+  links.map(trimProfileLink).filter((link) => link.title || link.url)
 
 const isHTTPURL = (value: string) => {
   try {
@@ -351,6 +351,28 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
+  const [validateLinks, setValidateLinks] = createSignal(false)
+  const linkError = createMemo(() => {
+    // Keep the displayed row numbers. Completely blank rows are omitted on save.
+    const rows = profileForm.profileLinks.map(trimProfileLink)
+    const incomplete = rows.findIndex((link) => !!link.title !== !!link.url)
+    if (incomplete >= 0) {
+      return {
+        index: incomplete,
+        field: rows[incomplete].title ? "url" : "title",
+        incomplete: true,
+      }
+    }
+    const invalid = rows.findIndex((link) => link.url && !isHTTPURL(link.url))
+    if (invalid >= 0) return { index: invalid, field: "url", incomplete: false }
+  })
+  const invalidLinkField = (index: number, field: "title" | "url") => {
+    const error = linkError()
+    return validateLinks() && error?.index === index && error.field === field
+      ? "true"
+      : undefined
+  }
+
   let addLinkButton: HTMLButtonElement | undefined
   let linkList: HTMLDivElement | undefined
   const focusLinkAfterEdit = (event: MouseEvent, index: number) => {
@@ -409,16 +431,21 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       toast.error(t(msg("Profile description is too long")))
       return
     }
-    const incompleteLink = profileLinks.find((link) => !link.title || !link.url)
-    if (incompleteLink) {
-      toast.error(t(msg("Each profile link needs a title and URL")))
+    const error = linkError()
+    if (error) {
+      setValidateLinks(true)
+      toast.error(
+        error.incomplete
+          ? t(msg("Each profile link needs a title and URL"))
+          : t(msg("Profile links must use http or https URLs"))
+      )
+      flush()
+      linkList
+        ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+        ?.focus()
       return
     }
-    const invalidLink = profileLinks.find((link) => !isHTTPURL(link.url))
-    if (invalidLink) {
-      toast.error(t(msg("Profile links must use http or https URLs")))
-      return
-    }
+    setValidateLinks(false)
 
     const {
       name: nameChanged,
@@ -728,6 +755,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   <Input
                     data-link-title=""
                     value={link.title}
+                    aria-invalid={invalidLinkField(index(), "title")}
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
                     maxlength={80}
@@ -741,6 +769,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   />
                   <Input
                     value={link.url}
+                    aria-invalid={invalidLinkField(index(), "url")}
                     placeholder="https://example.com"
                     aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
                     inputmode="url"

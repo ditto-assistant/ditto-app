@@ -894,6 +894,42 @@ describe("AccountTabContent", () => {
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 
+  it.each([
+    ["Portfolio", "  ", "URL"],
+    [" ", "https://example.org", "title"],
+    ["Portfolio", "example.org", "URL"],
+  ])(
+    "focuses the invalid %s / %s link after a blank row",
+    async (title, url, field) => {
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AccountProfileEditor embedded />
+        </QueryClientProvider>
+      ))
+      const add = screen.getByRole("button", { name: "Add" })
+      await fireEvent.click(add)
+      await fireEvent.click(add)
+      await fireEvent.input(screen.getByLabelText("Link 3 title"), {
+        target: { value: title },
+      })
+      await fireEvent.input(screen.getByLabelText("Link 3 URL"), {
+        target: { value: url },
+      })
+      const save = screen.getByRole("button", { name: "Save Profile" })
+      save.focus()
+      await fireEvent.click(save)
+      const invalid = screen.getByLabelText(`Link 3 ${field}`)
+      expect(invalid).toHaveFocus()
+      expect(invalid).toHaveAttribute("aria-invalid", "true")
+      await fireEvent.input(invalid, {
+        target: {
+          value: field === "title" ? "Portfolio" : " https://example.org ",
+        },
+      })
+      expect(invalid).not.toHaveAttribute("aria-invalid", "true")
+    }
+  )
+
   it("focuses each new profile link title from the keyboard, including the last slot", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
