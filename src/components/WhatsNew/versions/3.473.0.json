@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More ways to manage agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Merge or transfer agents from their menu",
+          "description": "Use an agent's menu to merge it into another agent or transfer it to another account. These actions follow the same availability rules as moving an agent, and merging is available for agents in the active Space."
+        }
+      ]
+    }
+  ]
+}
