@@ -88689,6 +88689,18 @@
     "When you load the last page of older messages with the keyboard, focus now stays in the search field so you can continue browsing your results.": {
       "hash": "1bcd811d87374654",
       "source": "When you load the last page of older messages with the keyboard, focus now stays in the search field so you can continue browsing your results."
+    },
+    "Keep name drafts safe while editing agents and chats": {
+      "hash": "247f9d77298989df",
+      "source": "Keep name drafts safe while editing agents and chats"
+    },
+    "Modified Enter no longer submits a name draft": {
+      "hash": "2ab26b73327622c3",
+      "source": "Modified Enter no longer submits a name draft"
+    },
+    "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly.": {
+      "hash": "f392558ab8f9c8cc",
+      "source": "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly."
     }
   }
 }

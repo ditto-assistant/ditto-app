@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep name drafts safe while editing agents and chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Modified Enter no longer submits a name draft",
+          "description": "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly."
+        }
+      ]
+    }
+  ]
+}
