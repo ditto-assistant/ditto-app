@@ -1642,6 +1642,33 @@ describe("FilesDirectory", () => {
       }
     )
 
+    it.each(["Docs", "Projects", "Audio"])(
+      "keeps keyboard focus through %s folder navigation",
+      async (name) => {
+        const directory = setup()
+        directory.selectCategory("folders")
+        flush()
+        const card = () =>
+          screen.getByRole("button", { name: "Open " + name + " folder" })
+        pressKey(card())
+        const back = screen.getByRole("button", { name: "Folders" })
+        await waitFor(() => expect(back).toHaveFocus())
+        pressKey(back)
+        await waitFor(() => expect(card()).toHaveFocus())
+      }
+    )
+
+    it("returns to the Folders tab when search hides the original card", async () => {
+      const directory = setup()
+      directory.selectCategory("docs")
+      directory.setQuery("Audio")
+      flush()
+      pressKey(screen.getByRole("button", { name: "Folders" }))
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: "Folders" })).toHaveFocus()
+      )
+    })
+
     it("returns focus to the search field from a folder's Clear filters", () => {
       const directory = setup()
       directory.selectCategory("docs")
