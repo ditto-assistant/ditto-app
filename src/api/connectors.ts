@@ -154,6 +154,9 @@ export const ConnectionSchema = z.object({
   lastSyncedAt: z.coerce.date().nullable().optional(),
   lastCheckedAt: z.coerce.date().nullable().optional(),
   isCatchingUp: z.boolean().optional().default(false),
+  // The older-history import finished without some conversations, because the
+  // account can no longer read them.
+  historyIncomplete: z.boolean().optional(),
   needsReconnect: z.boolean().optional(),
   lastError: z.string().optional().default(""),
   logoKey: z.string().optional().default(""),
@@ -282,6 +285,28 @@ export function syncConnection(id: string): Promise<Result<SyncResult>> {
     (uid) =>
       `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}/sync`,
     SyncResultSchema,
+    { method: "POST" }
+  )
+}
+
+export const HistoryImportSchema = z.object({
+  /** False when the import is already running or already finished. */
+  started: z.boolean(),
+  /** Null when the import was accepted but its status could not be read. */
+  connection: ConnectionSchema.nullable(),
+})
+
+/**
+ * Starts the 90-day history import for a Slack connection. Safe to repeat: a
+ * running or finished import is left as it is.
+ */
+export function importConnectionHistory(
+  id: string
+): Promise<Result<z.infer<typeof HistoryImportSchema>>> {
+  return fetchDittoAPI(
+    (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connections/${encodeURIComponent(id)}/backfill`,
+    HistoryImportSchema,
     { method: "POST" }
   )
 }

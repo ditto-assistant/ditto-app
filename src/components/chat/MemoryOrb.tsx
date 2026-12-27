@@ -9,68 +9,69 @@ interface SpriteSheetSpec {
   fps: number
 }
 
+// A sheet is held in memory at 4 bytes per pixel while an orb shows, whatever
+// its file size. 144px frames cover the 44px orb (drawn at 1.1x) on a 3x
+// screen; the 264px sheets before them took 52 MB instead of 16 MB.
 const IDLE_SHEET: SpriteSheetSpec = {
-  src: "/assets/pixel/orb_idle_sheet.jpg",
+  src: "/assets/pixel/orb_idle_sheet_144.jpg",
   frames: 78,
   cols: 10,
-  size: 264,
+  size: 144,
   fps: 30,
 }
 
 const RECALL_SHEET: SpriteSheetSpec = {
-  src: "/assets/pixel/orb_recall_sheet.jpg",
+  src: "/assets/pixel/orb_recall_sheet_144.jpg",
   frames: 102,
   cols: 12,
-  size: 264,
+  size: 144,
   fps: 30,
 }
 
 type SpriteSource = HTMLImageElement | ImageBitmap
 
-const loadedImages = new Map<string, Promise<SpriteSource | null>>()
-const resolvedImages = new Map<string, SpriteSource>()
-
-function loadSpriteImage(src: string): Promise<SpriteSource | null> {
-  if (typeof Image === "undefined") return Promise.resolve(null)
-  const existing = loadedImages.get(src)
-  if (existing) return existing
-  const promise = new Promise<SpriteSource | null>((resolve) => {
-    const img = new Image()
-    img.onload = () => {
-      const finish = (source: SpriteSource) => {
-        resolvedImages.set(src, source)
-        resolve(source)
-      }
-      // Only the recall overlay uses a canvas. The idle background can share
-      // the browser's decoded image without retaining a second large bitmap.
-      if (src === RECALL_SHEET.src && typeof createImageBitmap === "function") {
-        void createImageBitmap(img).then(
-          (bitmap) => finish(bitmap),
-          () => finish(img)
-        )
-        return
-      }
-      if (typeof img.decode === "function") {
-        void img.decode().then(
-          () => finish(img),
-          () => finish(img)
-        )
-        return
-      }
-      finish(img)
-    }
-    img.onerror = () => resolve(null)
-    img.src = src
+async function loadRecall(): Promise<SpriteSource | null> {
+  if (typeof Image === "undefined") return null
+  const img = new Image()
+  const loaded = await new Promise<boolean>((resolve) => {
+    img.onload = () => resolve(true)
+    img.onerror = () => resolve(false)
+    img.src = RECALL_SHEET.src
   })
-  loadedImages.set(src, promise)
-  return promise
+  if (!loaded) return null
+  if (typeof createImageBitmap !== "function") return img
+  // Unpacked ahead of time, so drawing a frame never waits for it.
+  return createImageBitmap(img).catch(() => img)
 }
 
-/** Warm both sheets before the sidebar needs them. */
-export function preloadMemoryOrbSprites(): void {
-  if (typeof window === "undefined" || typeof Image === "undefined") return
-  void loadSpriteImage(IDLE_SHEET.src)
-  void loadSpriteImage(RECALL_SHEET.src)
+/** How long the sheet stays unpacked, so a run of replies unpacks it once. */
+const LINGER_MS = 5000
+
+/**
+ * The unpacked recall sheet takes 9 MB, so orbs share one and it goes away
+ * once none of them is about to draw. A finished orb keeps its last frame.
+ */
+const recallSheet = {
+  borrowers: 0,
+  source: undefined as Promise<SpriteSource | null> | undefined,
+  timer: undefined as ReturnType<typeof setTimeout> | undefined,
+
+  borrow() {
+    this.borrowers++
+    clearTimeout(this.timer)
+    return (this.source ??= loadRecall())
+  },
+  giveBack() {
+    if (--this.borrowers > 0) return
+    clearTimeout(this.timer)
+    this.timer = setTimeout(() => {
+      const { source } = this
+      this.source = undefined
+      void source?.then((sheet) => {
+        if (sheet && "close" in sheet) sheet.close()
+      })
+    }, LINGER_MS)
+  },
 }
 
 function isSpriteReady(source: SpriteSource | null): source is SpriteSource {
@@ -137,6 +138,38 @@ export function MemoryOrb(props: MemoryOrbProps) {
   let isPaused = false
   let pendingRecall = false
   let disposed = false
+  let borrowed = false
+
+  const giveBackSheet = () => {
+    if (!borrowed) return
+    borrowed = false
+    recallImg = null
+    recallSheet.giveBack()
+  }
+
+  /** Fetches the sheet, then plays or shows whatever is waiting for it. */
+  const needSheet = () => {
+    if (borrowed || disposed) return
+    borrowed = true
+    void recallSheet.borrow().then((img) => {
+      if (disposed || !borrowed) return
+      if (!img) return giveBackSheet()
+      recallImg = img
+      if (pendingRecall) startRecall()
+      else if (props.hold) holdLastFrame()
+    })
+  }
+
+  const holdLastFrame = () => {
+    drawFrame(
+      safeCtx(recallCanvas),
+      recallImg,
+      RECALL_SHEET,
+      RECALL_SHEET.frames - 1
+    )
+    setHeld(true)
+    giveBackSheet()
+  }
 
   const reducedMotion = () =>
     typeof window !== "undefined" &&
@@ -182,6 +215,7 @@ export function MemoryOrb(props: MemoryOrbProps) {
         settleTimer = undefined
         if (disposed) return
         setLit(false)
+        giveBackSheet()
       }, 600)
       return
     }
@@ -204,6 +238,7 @@ export function MemoryOrb(props: MemoryOrbProps) {
           if (disposed) return
           if (props.hold) setHeld(true)
           setLit(false)
+          giveBackSheet()
         }, 240)
         return
       }
@@ -224,23 +259,16 @@ export function MemoryOrb(props: MemoryOrbProps) {
         if (recallRaf || settleTimer !== undefined) {
           cancelRecall()
           setLit(false)
-          if (props.hold) {
-            drawFrame(
-              safeCtx(recallCanvas),
-              recallImg,
-              RECALL_SHEET,
-              RECALL_SHEET.frames - 1
-            )
-            setHeld(true)
-          } else {
+          if (props.hold) holdLastFrame()
+          else {
             pendingRecall = true
           }
         }
         return
       }
-      if (pendingRecall && recallImg) {
-        startRecall()
-      }
+      if (!pendingRecall) return
+      if (recallImg) startRecall()
+      else needSheet()
     }
   )
 
@@ -253,43 +281,20 @@ export function MemoryOrb(props: MemoryOrbProps) {
         return
       }
       if (recallImg) startRecall()
-      else pendingRecall = true
-    }
-  )
-
-  createEffect(
-    () => true,
-    () => {
-      const applyRecall = (img: SpriteSource) => {
-        if (disposed) return
-        recallImg = img
-        if (pendingRecall) {
-          startRecall()
-        } else if (props.hold) {
-          drawFrame(
-            safeCtx(recallCanvas),
-            recallImg,
-            RECALL_SHEET,
-            RECALL_SHEET.frames - 1
-          )
-          setHeld(true)
-        }
-      }
-
-      const cachedRecall = resolvedImages.get(RECALL_SHEET.src)
-      if (cachedRecall) {
-        applyRecall(cachedRecall)
-      } else {
-        void loadSpriteImage(RECALL_SHEET.src).then((img) => {
-          if (img) applyRecall(img)
-        })
+      else {
+        pendingRecall = true
+        needSheet()
       }
     }
   )
+
+  // Ready for the first pulse, or to show the settled frame.
+  createEffect(() => true, needSheet)
 
   onCleanup(() => {
     disposed = true
     cancelRecall()
+    giveBackSheet()
   })
 
   const motionState = () =>

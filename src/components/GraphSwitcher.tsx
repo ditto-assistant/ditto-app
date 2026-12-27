@@ -17,7 +17,14 @@ import {
   Search,
   X,
 } from "lucide-solid"
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Show,
+  untrack,
+} from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { deepData, queryData } from "@/lib/queryData"
 import { createHotkey } from "@/lib/hotkeys"
@@ -114,6 +121,11 @@ function graphRowPadding(g: AccessibleKnowledgeGraph): string {
 export default function GraphSwitcher(props: {
   collapsed?: boolean
   onBeforeOpen?: () => void
+  /**
+   * Show only the palette, already open. The Switch workspace shortcut uses
+   * this; its owner removes the component when this is called.
+   */
+  onPaletteClose?: () => void
 }) {
   const t = useT()
   const { user: authUser } = useAuth()
@@ -126,7 +138,9 @@ export default function GraphSwitcher(props: {
   )
   const createSpace = useCreateSpace()
 
-  const [open, setOpen] = createSignal(false)
+  // Read once: a palette opened by the shortcut starts open and has no trigger.
+  const paletteOnly = untrack(() => !!props.onPaletteClose)
+  const [open, setOpen] = createSignal(paletteOnly)
   const [query, setQuery] = createSignal("")
   const [activeIndex, setActiveIndex] = createSignal(0)
   // "list" = browse/switch; "new-graph" = inline name entry for a new graph.
@@ -142,7 +156,12 @@ export default function GraphSwitcher(props: {
   let panelRef: HTMLDivElement | undefined
   // The element focused before the palette opened, so we can restore focus on
   // close (a11y requirement for modal dialogs).
-  let previouslyFocused: HTMLElement | null = null
+  let previouslyFocused: HTMLElement | null =
+    paletteOnly &&
+    document.activeElement instanceof HTMLElement &&
+    document.activeElement !== document.body
+      ? document.activeElement
+      : null
 
   const [retained, setRetained] = createStore<{
     graphs: AccessibleKnowledgeGraph[]
@@ -293,6 +312,7 @@ export default function GraphSwitcher(props: {
       )
     )
     previouslyFocused = null
+    props.onPaletteClose?.()
   }
 
   const chooseGraph = (g: AccessibleKnowledgeGraph) => {
@@ -393,17 +413,15 @@ export default function GraphSwitcher(props: {
     }
   }
 
+  // Shell opens the palette from anywhere; pressing the shortcut again here
+  // closes it, however it was opened.
   createHotkey(
     () => registerableKeyboardShortcut("switch-workspace"),
     (event: KeyboardEvent) => {
       event.preventDefault()
-      if (open()) {
-        close()
-      } else {
-        openPalette()
-      }
+      if (!event.repeat) close()
     },
-    { ignoreInputs: false }
+    () => ({ ignoreInputs: false, enabled: open() })
   )
 
   return (
@@ -414,64 +432,66 @@ export default function GraphSwitcher(props: {
       {/* No visible "Spaces" heading — the network icon + active graph name in
           the trigger make it self-evident. The aria-label below carries the
           "Spaces" semantics for screen readers, including the active graph. */}
-      <Show
-        when={props.collapsed}
-        fallback={
-          <div class="block">
-            <button
-              ref={triggerRef}
-              type="button"
-              onClick={openPalette}
-              aria-label={t(
-                msg("Space: {{name}}. Activate to switch or create a Space."),
-                { name: triggerLabel() }
-              )}
-              title={t(msg("Switch or create a Space"))}
-              aria-haspopup="dialog"
-              class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
-            >
-              <span
-                class={cn(
-                  "flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]",
-                  activeIsReadOnly()
-                    ? "bg-amber-500/15 text-amber-500"
-                    : "bg-primary/15 text-primary"
+      <Show when={!paletteOnly}>
+        <Show
+          when={props.collapsed}
+          fallback={
+            <div class="block">
+              <button
+                ref={triggerRef}
+                type="button"
+                onClick={openPalette}
+                aria-label={t(
+                  msg("Space: {{name}}. Activate to switch or create a Space."),
+                  { name: triggerLabel() }
                 )}
+                title={t(msg("Switch or create a Space"))}
+                aria-haspopup="dialog"
+                class="flex w-full items-center gap-2 rounded-md border border-border/60 bg-background px-2.5 py-2 text-left text-sm text-foreground transition-colors hover:bg-muted/60 focus:outline-none focus:ring-2 focus:ring-primary/35"
               >
-                <Show
-                  when={activeIsReadOnly()}
-                  fallback={<Network class="h-3 w-3" />}
+                <span
+                  class={cn(
+                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-[5px]",
+                    activeIsReadOnly()
+                      ? "bg-amber-500/15 text-amber-500"
+                      : "bg-primary/15 text-primary"
+                  )}
                 >
-                  <Eye class="h-3 w-3" />
-                </Show>
-              </span>
-              <span class="min-w-0 flex-1 truncate">{triggerLabel()}</span>
-              <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
-            </button>
-          </div>
-        }
-      >
-        {/* Compact icon-only trigger for the collapsed rail. Styled to match the
-            other rail icon buttons (SidebarIconButton). Opens the same palette. */}
-        <button
-          ref={triggerRef}
-          type="button"
-          onClick={openPalette}
-          aria-label={t(
-            msg("Space: {{name}}. Activate to switch or create a Space."),
-            { name: triggerLabel() }
-          )}
-          title={t(msg("Switch or create a Space"))}
-          aria-haspopup="dialog"
-          class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+                  <Show
+                    when={activeIsReadOnly()}
+                    fallback={<Network class="h-3 w-3" />}
+                  >
+                    <Eye class="h-3 w-3" />
+                  </Show>
+                </span>
+                <span class="min-w-0 flex-1 truncate">{triggerLabel()}</span>
+                <ChevronsUpDown class="h-4 w-4 shrink-0 text-muted-foreground" />
+              </button>
+            </div>
+          }
         >
-          <Show
-            when={activeIsReadOnly()}
-            fallback={<Network class="h-[18px] w-[18px] text-primary/85" />}
+          {/* Compact icon-only trigger for the collapsed rail. Styled to match the
+            other rail icon buttons (SidebarIconButton). Opens the same palette. */}
+          <button
+            ref={triggerRef}
+            type="button"
+            onClick={openPalette}
+            aria-label={t(
+              msg("Space: {{name}}. Activate to switch or create a Space."),
+              { name: triggerLabel() }
+            )}
+            title={t(msg("Switch or create a Space"))}
+            aria-haspopup="dialog"
+            class="relative mx-auto flex h-10 w-10 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
           >
-            <Eye class="h-[18px] w-[18px] text-amber-500" />
-          </Show>
-        </button>
+            <Show
+              when={activeIsReadOnly()}
+              fallback={<Network class="h-[18px] w-[18px] text-primary/85" />}
+            >
+              <Eye class="h-[18px] w-[18px] text-amber-500" />
+            </Show>
+          </button>
+        </Show>
       </Show>
 
       <Show when={open()}>
@@ -482,6 +502,7 @@ export default function GraphSwitcher(props: {
           }}
         >
           <DialogContent
+            data-space-palette
             hideCloseButton
             onOpenAutoFocus={(event) => {
               event.preventDefault()

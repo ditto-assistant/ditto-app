@@ -477,6 +477,13 @@ describe("AccountTabContent", () => {
     expect(counter).toHaveClass("text-muted-foreground")
     expect(counter).not.toHaveClass("text-destructive")
 
+    // Browsers enforce maxlength in UTF-16 units before the input event.
+    const full = "🌱".repeat(280)
+    const limit = (field as HTMLTextAreaElement).maxLength
+    await fireEvent.input(field, { target: { value: full.slice(0, limit) } })
+    expect(counter).toHaveTextContent("280/280")
+    expect(field).not.toHaveAttribute("aria-invalid")
+
     await fireEvent.input(field, { target: { value: "x".repeat(289) } })
 
     expect(counter).toHaveTextContent("289/280")
@@ -682,7 +689,6 @@ describe("AccountTabContent", () => {
     renderAccount()
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     const field = screen.getByLabelText("Ditto handle")
-    expect(field).toHaveAttribute("maxlength", "20")
     await fireEvent.input(field, { target: { value: "admin" } })
     await fireEvent.click(screen.getByRole("button", { name: "Save Profile" }))
 
@@ -707,11 +713,11 @@ describe("AccountTabContent", () => {
     renderAccount()
     await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
     const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
-    expect(field).toHaveAttribute("maxlength", "20")
 
     for (const [value, reason] of [
       ["a b", "Use only letters, numbers, or underscores."],
       ["ab", "Use at least 3 characters."],
+      ["a".repeat(21), "Use 20 characters or fewer."],
       ["hi!@#", "Use only letters, numbers, or underscores."],
     ] as const) {
       await fireEvent.input(field, { target: { value } })
@@ -727,8 +733,16 @@ describe("AccountTabContent", () => {
     expect(toast.error).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field)
 
-    // A typed @ is dropped, so a 20-character handle fits and is accepted.
-    await fireEvent.input(field, { target: { value: `@${"b".repeat(20)}` } })
+    expect(field).not.toHaveAttribute("maxlength")
+    await fireEvent.input(field, {
+      target: { value: `   @${"b".repeat(21)}` },
+    })
+    expect(field.value).toBe("b".repeat(21))
+    expect(field).toHaveAttribute("aria-invalid", "true")
+
+    await fireEvent.input(field, {
+      target: { value: `   @${"b".repeat(20)}` },
+    })
     expect(field.value).toBe("b".repeat(20))
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()
     expect(field).not.toHaveAttribute("aria-invalid", "true")

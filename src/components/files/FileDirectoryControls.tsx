@@ -74,17 +74,6 @@ export function formatFileUsedAt(value: number, t: TranslateFn): string {
   })
 }
 
-export function formatFileSize(sizeBytes: number): string {
-  if (!Number.isFinite(sizeBytes) || sizeBytes <= 0) return "0 KB"
-  const units = ["B", "KB", "MB", "GB"] as const
-  const unitIndex = Math.min(
-    Math.floor(Math.log(sizeBytes) / Math.log(1024)),
-    units.length - 1
-  )
-  const value = sizeBytes / 1024 ** unitIndex
-  return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
-}
-
 export function FileFilterMenu(props: {
   class?: string
   /** Where the menu opens; the Library's header menu drops down from the right. */

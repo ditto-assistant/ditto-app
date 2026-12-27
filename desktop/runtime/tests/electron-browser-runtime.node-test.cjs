@@ -456,6 +456,41 @@ test("ElectronBrowserRuntime discards stale isolated world IDs when navigation c
   await runtime.close("done");
 });
 
+test("ElectronBrowserRuntime never lets pages without a web address share a site permission", async (t) => {
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ebr-permissions-"));
+  t.after(() => fs.rmSync(userDataDir, { recursive: true, force: true }));
+  const asked = [];
+  const runtime = new ElectronBrowserRuntime({
+    userDataDir,
+    confirmSitePermission: async ({ origin }) => {
+      asked.push(origin);
+      return true;
+    },
+  });
+  let request;
+  let check;
+  runtime._setupSitePermissions({
+    setPermissionRequestHandler: (fn) => {
+      request = fn;
+    },
+    setPermissionCheckHandler: (fn) => {
+      check = fn;
+    },
+  });
+  const ask = (requestingUrl) =>
+    new Promise((resolve) => request(null, "geolocation", resolve, { requestingUrl }));
+
+  for (const url of ["null", "data:text/html,hi", "file:///tmp/a.html", "about:blank"]) {
+    assert.equal(await ask(url), false, url);
+    assert.equal(check(null, "geolocation", url, {}), false, url);
+  }
+  assert.deepEqual(asked, []);
+  assert.equal(await ask("https://maps.example.com/here"), true);
+  assert.equal(check(null, "geolocation", "https://maps.example.com", {}), true);
+  assert.equal(check(null, "geolocation", "https://other.example.com", {}), false);
+  assert.deepEqual(asked, ["https://maps.example.com"]);
+});
+
 test("normalizeToolbarUrlInput handles domains, localhost, IPv4, searches, and blocks unsafe schemes", () => {
   assert.equal(normalizeToolbarUrlInput("https://example.com/a"), "https://example.com/a");
   assert.equal(normalizeToolbarUrlInput("example.com"), "https://example.com");

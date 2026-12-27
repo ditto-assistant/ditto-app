@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { ConnectedAppResult } from "@/lib/connectedAppSearch"
 import type { Memory } from "@/types/memory"
 
 const fileMocks = vi.hoisted(() => ({
@@ -107,6 +108,32 @@ vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget: (...args: unknown[]) =>
     workflowMocks.openWorkflowTarget(...args),
 }))
+const appMocks = vi.hoisted(() => ({
+  apps: [] as ConnectedAppResult[],
+  failed: false,
+  enabled: undefined as (() => boolean) | undefined,
+  retry: vi.fn(),
+  navigate: vi.fn(),
+  requestManager: vi.fn(),
+}))
+vi.mock("@/hooks/useConnectedAppSearch", () => ({
+  useConnectedAppSearch: (enabled: () => boolean) => {
+    appMocks.enabled = enabled
+    return {
+      apps: () => appMocks.apps,
+      isLoading: () => false,
+      isError: () => enabled() && appMocks.failed,
+      retry: appMocks.retry,
+    }
+  },
+}))
+vi.mock("@solidjs/router", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@solidjs/router")>()),
+  useNavigate: () => appMocks.navigate,
+}))
+vi.mock("@/components/apps/connectorManagerRequest", () => ({
+  requestConnectorManager: appMocks.requestManager,
+}))
 const motionPolicy = vi.hoisted(() => ({ spatial: true }))
 vi.mock("@/lib/interfaceMotion", () => ({
   interfaceSpatialMotionAllowed: () => motionPolicy.spatial,
@@ -115,6 +142,7 @@ const mockOnClose = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
 const mockFocusMainInput = vi.fn()
+const mockSetMessage = vi.fn()
 const mockTrack = vi.fn()
 const mockSetPendingMemory = vi.fn()
 const mockRequestThreadView = vi.hoisted(() => vi.fn())
@@ -281,6 +309,8 @@ vi.mock("@/components/ui/button", () => ({
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     focusMainInput: mockFocusMainInput,
+    message: () => "",
+    setMessage: mockSetMessage,
   }),
 }))
 
@@ -307,7 +337,29 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     }
   },
 }))
+const surfaceMocks = vi.hoisted(() => ({
+  surface: "chat",
+  applyView: vi.fn(),
+  openModal: vi.fn(),
+  requestArtifactWorkspaceMode: vi.fn(),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    surface: () => surfaceMocks.surface,
+    applyView: surfaceMocks.applyView,
+  }),
+}))
+vi.mock("@/hooks/useModal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useModal")>()),
+  useModal: () => ({
+    createOpenHandler:
+      (...args: unknown[]) =>
+      () =>
+        surfaceMocks.openModal(...args),
+  }),
+}))
 vi.mock("@/hooks/useArtifactViewer", () => ({
+  requestArtifactWorkspaceMode: surfaceMocks.requestArtifactWorkspaceMode,
   useArtifactViewer: () => ({ viewArtifact: fileMocks.viewArtifact }),
 }))
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
@@ -526,6 +578,11 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.refetch.mockReset()
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
+    appMocks.apps = []
+    appMocks.failed = false
+    appMocks.retry.mockReset()
+    appMocks.navigate.mockReset()
+    appMocks.requestManager.mockReset()
     workflowMocks.openWorkflowTarget.mockReset()
     workflowMocks.setAutomationsStatus("success")
     workflowMocks.setRecipesStatus("success")
@@ -892,6 +949,70 @@ describe("QuickSearch keyboard navigation", () => {
     expect(workflowMocks.refetchAutomations).not.toHaveBeenCalled()
   })
 
+  it("finds a connected app by name and opens its manager (DITTO-3540)", async () => {
+    const path = "/settings/apps?connect=notion&connectSource=composio"
+    appMocks.apps = [
+      {
+        key: "quick-search-app-composio-notion",
+        name: "Notion",
+        description: "Pages and databases",
+        needsAttention: false,
+        target: { path },
+      },
+      {
+        key: "quick-search-app-branded-linear",
+        name: "Linear",
+        description: "Issues",
+        needsAttention: true,
+        target: { connectorId: "linear" },
+      },
+    ]
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    const input = searchInput()
+    expect(appMocks.enabled?.()).toBe(false)
+
+    fireEvent.input(input, { target: { value: "notion" } })
+    flush()
+    expect(appMocks.enabled?.()).toBe(true)
+    expect(screen.getByRole("option", { name: /Notion/ })).toHaveTextContent(
+      "Pages and databases"
+    )
+    fireEvent.keyDown(input, { key: "Enter" })
+    expect(appMocks.navigate).toHaveBeenCalledWith(path)
+    expect(mockOnClose).toHaveBeenCalledOnce()
+
+    fireEvent.input(input, { target: { value: "linear" } })
+    flush()
+    const linear = screen.getByRole("option", { name: /Linear/ })
+    expect(linear).toHaveTextContent("Needs attention")
+    fireEvent.click(linear)
+    expect(appMocks.requestManager).toHaveBeenCalledWith({
+      connectorId: "linear",
+    })
+  })
+
+  it("offers a retry when connected apps fail to load", async () => {
+    appMocks.failed = true
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "zzz" } })
+    flush()
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Retry apps" }))
+    expect(appMocks.retry).toHaveBeenCalledOnce()
+  })
+
+  it("leaves connected apps out of chat-scoped search", async () => {
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} sections={["agents"]} />
+    ))
+    await Promise.resolve()
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    flush()
+    expect(appMocks.enabled?.()).toBe(false)
+  })
+
   it("leaves workflows out of chat-scoped search", async () => {
     workflowMocks.recipes = [
       {
@@ -978,6 +1099,57 @@ describe("QuickSearch keyboard navigation", () => {
     flush()
     // The capability manifest loads when global search opens (DITTO-2802).
     expect(await screen.findByText("Features")).toBeVisible()
+  })
+
+  describe("opening a feature result", () => {
+    const openFeature = async (query: string, title: string) => {
+      render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: query } })
+      flush()
+      fireEvent.click(await screen.findByText(title))
+      flush()
+    }
+
+    it("opens the Library page", async () => {
+      await openFeature("library", "Library")
+      expect(surfaceMocks.applyView).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ surface: "files" }),
+        { announce: true }
+      )
+      expect(mockSetMessage).not.toHaveBeenCalled()
+    })
+
+    it("opens the saved messages", async () => {
+      await openFeature("library", "Bookmark messages")
+      expect(
+        surfaceMocks.requestArtifactWorkspaceMode
+      ).toHaveBeenCalledExactlyOnceWith("bookmarks")
+      expect(surfaceMocks.openModal).toHaveBeenCalledOnce()
+    })
+
+    it("goes to the chat for something you ask Ditto to do", async () => {
+      surfaceMocks.surface = "settings"
+      try {
+        await openFeature("generate images", "Generate images")
+        expect(mockRequestThreadView).toHaveBeenCalledOnce()
+        expect(mockSetMessage).toHaveBeenCalledOnce()
+        expect(mockFocusMainInput).toHaveBeenCalled()
+      } finally {
+        surfaceMocks.surface = "chat"
+      }
+    })
+
+    it("stays in a temporary chat", async () => {
+      surfaceMocks.surface = "temporary"
+      try {
+        await openFeature("generate images", "Generate images")
+        expect(mockSetMessage).toHaveBeenCalledOnce()
+        expect(mockRequestThreadView).not.toHaveBeenCalled()
+      } finally {
+        surfaceMocks.surface = "chat"
+      }
+    })
   })
 
   it("removes previous memory rows as soon as the query changes", () => {

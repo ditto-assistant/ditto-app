@@ -10,7 +10,10 @@ import {
   SettingsPage,
 } from "@/components/shell/SettingsPrimitives"
 import { getPlatformInfo } from "@/lib/platform"
+import { FLAG_FOLD_THREADS } from "@/api/features"
+import { useFeature } from "@/hooks/useFeatures"
 import {
+  availableKeyboardShortcuts,
   findKeyboardShortcutConflict,
   isCompleteKeyboardShortcut,
   isKeyboardShortcutCustomized,
@@ -103,6 +106,7 @@ function ShortcutKeys(props: { binding: string; isMac: boolean }) {
 const KeyboardShortcutsTabContent: Component = () => {
   const t = useT()
   const platform = getPlatformInfo()
+  const threadsFolded = useFeature(FLAG_FOLD_THREADS)
   const [editingAction, setEditingAction] =
     createSignal<KeyboardShortcutAction | null>(null)
   const [recordingError, setRecordingError] = createSignal<string | null>(null)
@@ -218,9 +222,9 @@ const KeyboardShortcutsTabContent: Component = () => {
               labelledBy={`keyboard-shortcut-group-${group}`}
             >
               <For
-                each={KEYBOARD_SHORTCUT_DEFINITIONS.filter(
-                  (shortcut) => shortcut.group === group
-                )}
+                each={availableKeyboardShortcuts({
+                  threadsFolded: threadsFolded(),
+                }).filter((shortcut) => shortcut.group === group)}
               >
                 {(shortcut) => {
                   let changeButton: HTMLButtonElement | undefined

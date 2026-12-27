@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A more reliable Ditto Browser",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Handle browser pages and permissions more smoothly",
+          "description": "Browser interactions now recover more reliably when a page opens a dialog or takes longer to load. Sites also ask before using your camera or location."
+        },
+        {
+          "type": "improved",
+          "title": "Keep the working Pixel avatar animation smooth",
+          "description": "Pixel's gentle movement now stays smooth while using fewer page resources, especially during streaming replies."
+        }
+      ]
+    }
+  ]
+}

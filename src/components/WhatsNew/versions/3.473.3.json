@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "A clearer workflow editing experience",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand workflow limits and leave the editor",
+          "description": "When you reach the workflow limit, Ditto explains why you cannot create another workflow. If you leave while a draft save is still in progress, the editor waits for it to finish before closing."
+        }
+      ]
+    },
+    {
+      "title": "Clearer access to plans",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get useful feedback when opening plans",
+          "description": "If Ditto cannot open the plans page in your desktop browser, it now tells you. Ditto hides the link in installed web apps, where it could open a signed-out browser, and a previous plan refusal no longer carries over when you switch accounts."
+        }
+      ]
+    }
+  ]
+}

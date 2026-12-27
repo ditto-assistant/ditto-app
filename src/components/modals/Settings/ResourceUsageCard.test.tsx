@@ -205,6 +205,20 @@ describe("resource credit usage", () => {
     ).toHaveAttribute("max", "2")
   })
 
+  // DITTO-4146: this row read "agent_email".
+  it("never shows a resource's internal key", () => {
+    mocks.snapshot = resourcesFixture({
+      capacities: [
+        { resource: "agent_email", limit: 1, used: 0, reserved: 0 },
+        { resource: "some_new_thing", limit: 1, used: 0, reserved: 0 },
+      ],
+    })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Agent email")).toBeTruthy()
+    expect(screen.getByText("Some new thing")).toBeTruthy()
+    expect(screen.queryByText(/agent_email|some_new_thing/)).toBeNull()
+  })
+
   it("shows spaces as unlimited, with no progress toward a cap", () => {
     mocks.snapshot = resourcesFixture({
       capacities: [{ resource: "space", limit: -1, used: 37, reserved: 0 }],

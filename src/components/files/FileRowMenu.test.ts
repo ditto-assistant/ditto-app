@@ -26,6 +26,13 @@ describe("artifactDetails", () => {
     expect(details.artifactId).toBe("artifact-1")
   })
 
+  it("shows the size when the server sent one", () => {
+    const size = (details: ReturnType<typeof artifactDetails>) =>
+      details.fields.find((field) => field.label === "Size")?.value
+    expect(size(artifactDetails({ ...artifact, sizeBytes: 672 }))).toBe("672 B")
+    expect(size(artifactDetails(artifact))).toBeUndefined()
+  })
+
   it("describes the file with the same fields prod shows", () => {
     const details = artifactDetails(artifact)
 

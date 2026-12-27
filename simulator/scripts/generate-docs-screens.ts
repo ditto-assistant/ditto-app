@@ -157,7 +157,11 @@ const screens: DocScreenSpec[] = [
     snapshot: "chat",
     viewport: { width: 390, height: 780 },
     prepare: async (page) => {
-      await page.click('[aria-label="Open app menu"]')
+      // The app can start with the drawer already open, and then its button is
+      // inert, so a click would only time out.
+      const menu = page.locator('[aria-label="Open app menu"]')
+      if ((await menu.getAttribute("aria-expanded")) !== "true")
+        await menu.click()
       await page.waitForTimeout(700)
     },
   },
