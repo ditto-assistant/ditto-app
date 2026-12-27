@@ -6,6 +6,7 @@ import { buildErrorFeedbackPrompt, requestErrorFeedback } from "./errorFeedback"
 import { fileErrorNotification } from "./errorInbox"
 import {
   formatErrorDetails,
+  isSpendLimitErrorCode,
   toUserFacingError,
   type UserErrorAction,
   type UserFacingError,
@@ -118,7 +119,11 @@ export function errorPrimaryAction(
     return { label: t(msg("Try again")), onClick: options.onRetry }
   }
   const handler = errorActionHandler(ue.action)
-  const label = ue.action ? errorActionLabel(ue.action, t) : undefined
+  const label = isSpendLimitErrorCode(ue.code)
+    ? t(msg("Review spending limits"))
+    : ue.action
+      ? errorActionLabel(ue.action, t)
+      : undefined
   if (handler && label && ue.action !== "retry") {
     return { label, onClick: () => handler(ue) }
   }

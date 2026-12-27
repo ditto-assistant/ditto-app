@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save agent connections with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your latest connection edits",
+          "description": "Saving a connection now preserves newer edits made while an earlier save was in progress. If a save fails, retrying reuses the agent that was already created, and focus returns to the connection settings after a successful save."
+        }
+      ]
+    }
+  ]
+}

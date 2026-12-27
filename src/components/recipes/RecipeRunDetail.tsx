@@ -79,6 +79,7 @@ import {
   viewStack,
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
+import { AddCreditsAction } from "@/components/workflows/AddCreditsAction"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
@@ -94,6 +95,7 @@ import {
 } from "./RecipeCanvas"
 import {
   ACTIVE_RUN_STATUSES,
+  addCreditsFixes,
   elapsedMs,
   emptyRunTone,
   findNextSteps,
@@ -791,6 +793,41 @@ export const RecipeRunDetail: Component<{
               )}
             </Show>
 
+            {/* What it comes down to, before the whole result. */}
+            <Show when={r().status === "completed" ? r().brief : undefined}>
+              {(brief) => (
+                <section
+                  aria-label={t(msg("In short"))}
+                  data-run-brief
+                  class="space-y-3"
+                >
+                  <p class="text-lg font-medium leading-snug break-words">
+                    {brief().headline}
+                  </p>
+                  <Show when={brief().changes.length > 0}>
+                    <div>
+                      <h3 class={cn(sectionHeading, "mb-1.5")}>
+                        <T>Changed since the last run</T>
+                      </h3>
+                      <ul class="list-disc space-y-1 pl-5 text-sm">
+                        <For each={brief().changes}>
+                          {(change) => <li class="break-words">{change}</li>}
+                        </For>
+                      </ul>
+                    </div>
+                  </Show>
+                  <Show when={brief().next}>
+                    <p class="text-sm break-words">
+                      <span class="font-medium">
+                        <T>Next step:</T>
+                      </span>{" "}
+                      {brief().next}
+                    </p>
+                  </Show>
+                </section>
+              )}
+            </Show>
+
             {/* The result, first. */}
             <Show when={r().status === "completed" && !foundNothing(r())}>
               <section aria-labelledby="run-result-heading">
@@ -891,47 +928,67 @@ export const RecipeRunDetail: Component<{
                     </Show>
                   </p>
                   <Show
-                    when={runAgainFixes(f())}
+                    when={addCreditsFixes(f())}
                     fallback={
                       <Show
-                        when={reconnectTarget(f())}
+                        when={runAgainFixes(f())}
                         fallback={
-                          <Show when={props.onBack}>
-                            <ActionRow class="mt-3">
-                              <PrimaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </PrimaryAction>
-                            </ActionRow>
+                          <Show
+                            when={reconnectTarget(f())}
+                            fallback={
+                              <Show when={props.onBack}>
+                                <ActionRow class="mt-3">
+                                  <PrimaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </PrimaryAction>
+                                </ActionRow>
+                              </Show>
+                            }
+                          >
+                            {(target) => (
+                              // Nothing in the workflow needs fixing: the app's
+                              // connection does.
+                              <ActionRow class="mt-3">
+                                <ReconnectAppAction target={target()} primary />
+                                <Show when={props.onBack}>
+                                  <SecondaryAction
+                                    onClick={() => props.onBack?.()}
+                                  >
+                                    <T>Open workflow</T>
+                                  </SecondaryAction>
+                                </Show>
+                              </ActionRow>
+                            )}
                           </Show>
                         }
                       >
-                        {(target) => (
-                          // Nothing in the workflow needs fixing: the app's
-                          // connection does.
-                          <ActionRow class="mt-3">
-                            <ReconnectAppAction target={target()} primary />
-                            <Show when={props.onBack}>
-                              <SecondaryAction onClick={() => props.onBack?.()}>
-                                <T>Open workflow</T>
-                              </SecondaryAction>
-                            </Show>
-                          </ActionRow>
-                        )}
+                        <ActionRow class="mt-3">
+                          <PrimaryAction
+                            onClick={runAgain}
+                            disabled={rerun.isPending}
+                          >
+                            <T>Run again</T>
+                          </PrimaryAction>
+                          <Show when={props.onBack}>
+                            <SecondaryAction onClick={() => props.onBack?.()}>
+                              <T>Open workflow</T>
+                            </SecondaryAction>
+                          </Show>
+                        </ActionRow>
                       </Show>
                     }
                   >
+                    {/* The workflow is fine: the account can't pay for it. */}
                     <ActionRow class="mt-3">
-                      <PrimaryAction
+                      <AddCreditsAction primary />
+                      <SecondaryAction
                         onClick={runAgain}
                         disabled={rerun.isPending}
                       >
                         <T>Run again</T>
-                      </PrimaryAction>
-                      <Show when={props.onBack}>
-                        <SecondaryAction onClick={() => props.onBack?.()}>
-                          <T>Open workflow</T>
-                        </SecondaryAction>
-                      </Show>
+                      </SecondaryAction>
                     </ActionRow>
                   </Show>
                   <Show when={f().detail}>
@@ -1050,7 +1107,7 @@ export const RecipeRunDetail: Component<{
                 <div class="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
                   <Metric
                     label={t(msg("Cost"))}
-                    value={fmtCost(r().costMillicents)}
+                    value={fmtCost(r().costMillicents, t)}
                   />
                   <Metric
                     label={t(msg("Input tokens"))}
@@ -1579,7 +1636,7 @@ const StepTechnical: Component<{
         <StatusBadge status={s().status} />
       </div>
       <div class="mt-1 flex flex-wrap gap-x-3 text-muted-foreground">
-        <span>{fmtCost(s().costMillicents)}</span>
+        <span>{fmtCost(s().costMillicents, t)}</span>
         <span>
           <T>
             <Var>{s().inputTokens.toLocaleString()}</Var> in

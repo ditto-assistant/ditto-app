@@ -205,6 +205,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
 
   return (
     <Show when={view()?.available && settings() && draft()}>
+      {/* form="" keeps these independent fields out of Edit agent submission and validation. */}
       <section
         class="space-y-4"
         aria-labelledby="agent-publish-heading"
@@ -263,6 +264,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Public name</T>
           </label>
           <input
+            form=""
             id="agent-publish-name"
             type="text"
             maxlength={PUBLISH_NAME_MAX}
@@ -287,6 +289,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Public description</T>
           </label>
           <textarea
+            form=""
             id="agent-publish-description"
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
@@ -317,6 +320,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>What this agent may share</T>
           </label>
           <textarea
+            form=""
             id="agent-publish-shared-note"
             rows={3}
             maxlength={PUBLISH_TEXT_MAX}
@@ -357,6 +361,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
             <T>Fee per message (credits)</T>
           </label>
           <input
+            form=""
             id="agent-publish-fee"
             type="text"
             inputmode="numeric"

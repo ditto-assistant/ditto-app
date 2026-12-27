@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review workflow fixes with consistent results",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep each review tied to the same attempt",
+          "description": "When you review a suggested workflow fix, the verdict, step results, outline, and limits now all describe the same attempt. Reviews also flag when a fix adds a tool list to an AI step that previously had no tool restrictions."
+        }
+      ]
+    }
+  ]
+}

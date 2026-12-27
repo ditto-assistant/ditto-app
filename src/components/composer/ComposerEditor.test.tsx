@@ -84,6 +84,26 @@ describe("ComposerEditor", () => {
     Range.prototype.getBoundingClientRect = () => new DOMRect()
   })
 
+  it("inserts a modified Enter in a formatted selection with undo", async () => {
+    const { state } = mountComposer({
+      onKeyDown(event) {
+        if (event.key === "Enter" && event.ctrlKey) {
+          event.preventDefault()
+          field().insertLineBreak?.()
+        }
+      },
+    })
+    type("**alphaxbeta**")
+    gate.open()
+    await waitFor(() => expect(isPlain()).toBe(false))
+    field().focus()
+    field().setSelectionRange(7, 8)
+    fireEvent.keyDown(field(), { key: "Enter", ctrlKey: true })
+    expect(state.draft).toBe("**alpha**\n**beta**")
+    fireEvent.keyDown(field(), { key: "z", ctrlKey: true })
+    expect(state.draft).toBe("**alphaxbeta**")
+  })
+
   it("takes typing before the rich editor loads, then carries it over", async () => {
     const { state } = mountComposer()
     expect(isPlain()).toBe(true)

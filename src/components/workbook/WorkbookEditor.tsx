@@ -29,9 +29,8 @@ import {
   X,
 } from "lucide-solid"
 import ExcelJS from "exceljs"
-import { readWorkbookResponse } from "./workbookDownload"
+import { fetchWorkbookSource } from "./workbookFile"
 import { uploadFile } from "@/api/userContent"
-import { presignURLV2 } from "@/api/bucket"
 import {
   useCreateAgentArtifact,
   useUpdateAgentArtifactContent,
@@ -42,6 +41,7 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { T } from "@/i18n"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { downloadBlob } from "@/lib/artifactDownloads"
+import { XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
 import DocumentAssistantSheet, {
   type DocumentAssistantReviewVariant,
 } from "../artifacts/DocumentAssistantSheet"
@@ -716,7 +716,7 @@ export default function WorkbookEditor(props: {
       const bytes = await writeWorkbook(copy)
       downloadBlob(
         new Blob([bytes], {
-          type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          type: XLSX_CONTENT_TYPE,
         }),
         name().replace(/\.xlsx$/i, "") + ".xlsx"
       )
@@ -1098,23 +1098,9 @@ export default function WorkbookEditor(props: {
         setRecoveryWarning(legacyWorkbookRecoveryWarning(recovered))
         workbook.model = recovered.model
       } else if (source) {
-        const principal = user()
-        const sourceURL = new URL(source)
-        const parts = sourceURL.pathname.split("/")
-        const ownerIndex = principal ? parts.indexOf(principal.uid) : -1
-        const relativePath =
-          ownerIndex >= 0 ? parts.slice(ownerIndex + 1).join("/") : ""
-        const url =
-          principal && relativePath
-            ? (await presignURLV2(relativePath, { user: principal }))
-                .presignedURL
-            : source
-        const response = await fetch(url)
-        if (!response.ok)
-          throw new Error(
-            "Could not download the workbook. Reopen it from Library to refresh its link."
-          )
-        const loaded = await readWorkbook(await readWorkbookResponse(response))
+        const loaded = await readWorkbook(
+          await fetchWorkbookSource(source, user())
+        )
         if (key !== scope() || requestVersion !== restoreVersion) return
         workbook.model = loaded.model
       }

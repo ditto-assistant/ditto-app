@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See image details in the Information panel",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check who made an image and when",
+          "description": "The Information panel now shows the image creator and its creation time."
+        }
+      ]
+    }
+  ]
+}

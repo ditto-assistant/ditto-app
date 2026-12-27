@@ -101,7 +101,9 @@ function renderSection() {
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentPublishSection agentId="main" />
+      <form aria-label="Edit agent">
+        <AgentPublishSection agentId="main" />
+      </form>
     </QueryClientProvider>
   ))
 }
@@ -121,6 +123,16 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe("AgentPublishSection", () => {
+  it("keeps publishing fields outside the editor's submission and validation", async () => {
+    renderSection()
+    const section = await screen.findByTestId("agent-publish-section")
+    const fields = section.querySelectorAll<
+      HTMLInputElement | HTMLTextAreaElement
+    >("input, textarea")
+    expect(fields).toHaveLength(4)
+    for (const field of fields) expect(field.form).toBeNull()
+  })
+
   it("renders nothing when publishing isn't available", async () => {
     available = false
     renderSection()

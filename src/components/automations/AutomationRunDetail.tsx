@@ -236,7 +236,7 @@ export const AutomationRunDetail: Component<{
           <div class="grid grid-cols-3 gap-2 text-sm">
             <Metric
               label={t(msg("Cost"))}
-              value={fmtCost(run()!.costMillicents)}
+              value={fmtCost(run()!.costMillicents, t)}
             />
             <Metric
               label={t(msg("Input tokens"))}

@@ -19,6 +19,8 @@ const fileMocks = vi.hoisted(() => ({
     fileType: string
   }>,
   pending: false,
+  failed: (): boolean => false,
+  refetch: vi.fn(),
   reads: 0,
   enabled: undefined as (() => boolean) | undefined,
   viewArtifact: vi.fn(),
@@ -290,16 +292,18 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
         return fileMocks.pending
       },
       get isSuccess() {
-        return !fileMocks.pending
+        return !fileMocks.pending && !fileMocks.failed()
       },
       isRefetchError: false,
-      isError: false,
+      get isError() {
+        return fileMocks.failed()
+      },
       get data() {
         fileMocks.reads++
         if (fileMocks.pending) throw new Error("Pending files read")
         return { pages: [{ items: fileMocks.files }] }
       },
-      refetch: vi.fn(),
+      refetch: fileMocks.refetch,
     }
   },
 }))
@@ -322,7 +326,10 @@ vi.mock("@/hooks/useHomeScreen", () => ({
   setSettingsSurfaceTab: mockSetSettingsSurfaceTab,
 }))
 
-vi.mock("@/components/modals/Settings/settingsNav", () => ({
+vi.mock("@/components/modals/Settings/settingsNav", async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import("@/components/modals/Settings/settingsNav")
+  >()),
   settingsNavItems: () => [
     { id: "preferences", label: "Preferences", icon: null },
     { id: "models", label: "Models", icon: null },
@@ -458,6 +465,40 @@ describe("QuickSearch keyboard navigation", () => {
     expect(fileMocks.viewArtifact).toHaveBeenCalledWith("brief-7", "research")
     expect(mockOnClose).toHaveBeenCalledOnce()
   })
+  it.each(["keyboard", "pointer", "changed query"])(
+    "handles a file search failure with %s",
+    async (scenario) => {
+      const [failed, setFailed] = createSignal(true)
+      fileMocks.failed = failed
+      fileMocks.refetch.mockImplementation(() => setFailed(false))
+      render(() => (
+        <QuickSearch
+          isOpen
+          onClose={mockOnClose}
+          sections={["files"]}
+          initialQuery="brief"
+        />
+      ))
+      await new Promise(requestAnimationFrame)
+      const input = searchInput()
+      const retry = screen.getByRole("button", { name: "Retry files" })
+      if (scenario === "changed query") {
+        fireEvent.input(input, { target: { value: "new" } })
+        flush()
+        expect(screen.getByText("Searching files…")).toBeVisible()
+        expect(retry.isConnected).toBe(false)
+        expect(screen.queryByText("Files could not be searched.")).toBeNull()
+        return
+      }
+      retry.focus()
+      fireEvent.click(retry, { detail: scenario === "keyboard" ? 0 : 1 })
+      flush()
+      expect(fileMocks.refetch).toHaveBeenCalledOnce()
+      expect(retry.isConnected).toBe(false)
+      if (scenario === "keyboard") expect(input).toHaveFocus()
+      else expect(input).not.toHaveFocus()
+    }
+  )
   it("keeps pending file queries inside the search surface", () => {
     fileMocks.pending = true
     render(() => (
@@ -476,6 +517,8 @@ describe("QuickSearch keyboard navigation", () => {
     fileMocks.enabled = undefined
     fileMocks.files = []
     fileMocks.pending = false
+    fileMocks.failed = () => false
+    fileMocks.refetch.mockReset()
     fileMocks.reads = 0
     fileMocks.viewArtifact.mockReset()
     workflowMocks.openWorkflowTarget.mockReset()
@@ -522,6 +565,35 @@ describe("QuickSearch keyboard navigation", () => {
     delete document.documentElement.dataset.interfaceMotion
     delete document.documentElement.dataset.interfaceInput
   })
+
+  it.each(["Enter", "ArrowDown", "ArrowUp", "Escape"])(
+    "leaves %s to the IME when only keyCode 229 signals composition",
+    async (key) => {
+      const dismiss = vi.fn()
+      render(() => (
+        <QuickSearch
+          isOpen
+          presentation="header"
+          onClose={mockOnClose}
+          onDismiss={dismiss}
+        />
+      ))
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "ditto" } })
+      flush()
+      const handled = !fireEvent.keyDown(input, { key, keyCode: 229 })
+      flush()
+
+      expect(handled).toBe(false)
+      expect(dismiss).not.toHaveBeenCalled()
+      expect(mockOnClose).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    }
+  )
 
   it("opens the top agent result when Enter is pressed", async () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
@@ -1968,6 +2040,44 @@ describe("QuickSearch keyboard navigation", () => {
         expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("apps")
         expect(mockSetActiveThreadId).not.toHaveBeenCalled()
       }
+    }
+  )
+
+  it.each(["Account", "Profile"])(
+    "finds the Account page first for %s",
+    async (term) => {
+      const registry = await vi.importActual<
+        typeof import("@/components/modals/Settings/settingsNav")
+      >("@/components/modals/Settings/settingsNav")
+      for (const {
+        id,
+        label,
+        pageTitle,
+        aliases,
+      } of registry.settingsNavItems()) {
+        if (id === "general" || id === "danger")
+          mockExtraSettingsItems.push({
+            id,
+            label,
+            pageTitle,
+            aliases,
+            icon: null,
+          })
+      }
+      render(() => (
+        <QuickSearch isOpen onClose={mockOnClose} sections={["settings"]} />
+      ))
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: term } })
+      flush()
+      expect(input).toHaveAttribute(
+        "aria-activedescendant",
+        "quick-search-settings-general"
+      )
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      expect(mockRequestSettings).toHaveBeenCalledExactlyOnceWith("general")
     }
   )
 

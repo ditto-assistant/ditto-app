@@ -19,6 +19,8 @@ import {
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import { DittoBackendError } from "@/types/errors"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import { useComposioConnectionCompletion } from "@/hooks/useComposioConnectionCompletion"
 import AppCatalog from "./AppCatalog"
 import * as composioApi from "@/api/composio"
 import type { ComposioApp } from "@/api/composio"
@@ -2383,7 +2385,17 @@ describe("AppCatalog", () => {
       ])
     )
     try {
-      render(() => <AppCatalog connectionDirectory />)
+      // The connect hook is mocked here, so run its completion check directly.
+      const CompletionCheck = () => {
+        useComposioConnectionCompletion()
+        return null
+      }
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <CompletionCheck />
+          <AppCatalog connectionDirectory />
+        </QueryClientProvider>
+      ))
       fireEvent.click(screen.getByRole("button", { name: "Connect Notion" }))
       flush()
       fireEvent.click(
@@ -2393,10 +2405,18 @@ describe("AppCatalog", () => {
       await waitFor(() => expect(mocks.connect).toHaveBeenCalledTimes(1))
 
       popup.closed = true
-      await waitFor(() =>
-        expect(
-          screen.getByText(/Sign-in window closed before finishing/)
-        ).toBeInTheDocument()
+      // A closed window is not a failed sign-in: check before saying so, and
+      // offer nothing that would delete an account that just connected.
+      expect(await screen.findByText("Checking sign-in…")).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "Cancel sign-in" })
+      ).not.toBeInTheDocument()
+      await waitFor(
+        () =>
+          expect(
+            screen.getByText(/Sign-in window closed before finishing/)
+          ).toBeInTheDocument(),
+        { timeout: 4_500 }
       )
       const cancelBtn = screen.getByRole("button", { name: "Cancel sign-in" })
       fireEvent.click(cancelBtn)
@@ -3348,7 +3368,7 @@ describe("AppCatalog", () => {
     }
   )
 
-  it("does not count a native aggregate twice when its issue is counted by the catalog", () => {
+  it("counts and lists a native group next to the service that needs review", () => {
     mocks.catalogApps = [issueApp()]
     render(() => (
       <AppCatalog
@@ -3361,18 +3381,20 @@ describe("AppCatalog", () => {
             categories: ["Productivity"],
             connected: false,
             status: "attention",
-            attentionCountedInCatalog: true,
+            groupsServices: true,
             onManage: vi.fn(),
           },
         ]}
       />
     ))
+    fireEvent.click(screen.getByRole("button", { name: "Needs attention (2)" }))
+    flush()
     expect(
-      screen.getByRole("button", { name: "Needs attention (1)" })
+      screen.getByRole("button", { name: "Review Slack connection" })
     ).toBeInTheDocument()
     expect(
-      screen.queryByRole("button", { name: "Needs attention (2)" })
-    ).not.toBeInTheDocument()
+      screen.getByRole("button", { name: "Review Google connection" })
+    ).toBeInTheDocument()
   })
 
   it("returns to Connected when the last known native issue resolves", async () => {

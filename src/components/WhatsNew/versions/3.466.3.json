@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recognize workflow owners by name",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show agent names in workflow details",
+          "description": "Workflow owner and delivery details now use the agent’s name, including Ditto’s name for the main agent, instead of a generic label or an ID."
+        }
+      ]
+    }
+  ]
+}

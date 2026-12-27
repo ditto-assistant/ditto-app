@@ -5,6 +5,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { classifyChannelError } from "../../desktop/channelErrors"
@@ -367,7 +368,9 @@ describe("Local Discord attachment rendering, refresh, and IPC download", () => 
     } as Session
 
     const { unmount } = render(() => (
-      <ConnectorChatSurface session={discordSession} />
+      <QueryClientProvider client={new QueryClient()}>
+        <ConnectorChatSurface session={discordSession} />
+      </QueryClientProvider>
     ))
 
     const textbox = await screen.findByRole("textbox")
@@ -454,7 +457,11 @@ describe("Local Discord attachment rendering, refresh, and IPC download", () => 
         threadKind: "direct",
       },
     } as Session
-    render(() => <ConnectorChatSurface session={tgSession} />)
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ConnectorChatSurface session={tgSession} />
+      </QueryClientProvider>
+    ))
     const tgComposer = await screen.findByTestId("connector-composer")
     const dragOver = new Event("dragover", { bubbles: true, cancelable: true })
     Object.defineProperty(dragOver, "dataTransfer", {

@@ -600,6 +600,8 @@ function CodeRouterThreads(props: {
               <Show when={props.isDesktop()}>
                 <ThreadRowMenu
                   session={session()}
+                  isMain={isMainThread(session())}
+                  mainLabel={isMainThread(session()) ? title() : undefined}
                   onNavigate={props.onNavigate}
                 />
               </Show>

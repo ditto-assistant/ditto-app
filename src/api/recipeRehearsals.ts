@@ -45,6 +45,15 @@ const list = <T extends z.ZodTypeAny>(item: T) =>
       })
     )
 
+const sentences = z
+  .array(z.unknown())
+  .nullish()
+  .transform((items) =>
+    (items ?? []).filter(
+      (item): item is string => typeof item === "string" && !!item.trim()
+    )
+  )
+
 export const RehearsalStepSchema = z.object({
   name: text,
   // A status this app does not know (a newer backend's) is never shown as
@@ -80,14 +89,7 @@ export const RecipeRehearsalSchema = z.object({
   held: list(RehearsalHeldSchema),
   // What the try could not cover, in the backend's own plain sentences ("…was
   // tried on the first 2 of 4 items. A real run does all of them.").
-  limits: z
-    .array(z.unknown())
-    .nullish()
-    .transform((items) =>
-      (items ?? []).filter(
-        (item): item is string => typeof item === "string" && !!item.trim()
-      )
-    ),
+  limits: sentences,
   // A WriteSpec the backend revised and tried again. It is an offer: the
   // editor applies it only when the person asks ("Use fix"), and validates it
   // there, so an odd one never breaks the whole result. `repairNote` is one
@@ -96,13 +98,16 @@ export const RecipeRehearsalSchema = z.object({
   // found ("Couldn't fix it automatically.").
   repairedSpec: z.unknown().optional(),
   repairNote: text,
-  // The first try, when the result above is the fix's. Its steps are read
-  // when the backend sends them; today it sends the status and summary.
+  // The first try, when the result above is the fix's: everything above
+  // (steps, held, limits) is then about the fix's try, and this has its own.
+  // An older backend sends only the status and summary.
   firstTry: z
     .object({
       status: z.string().catch(""),
       summary: text,
       steps: list(RehearsalStepSchema),
+      held: list(RehearsalHeldSchema),
+      limits: sentences,
     })
     .nullish()
     .catch(undefined),

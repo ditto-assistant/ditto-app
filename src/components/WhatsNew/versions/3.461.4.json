@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Skip a question card",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Skip without submitting answers",
+          "description": "Open question cards now have a Skip action, so you can dismiss a question without submitting answers. You can skip even when the card has required fields."
+        }
+      ]
+    }
+  ]
+}

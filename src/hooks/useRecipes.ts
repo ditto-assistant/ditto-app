@@ -45,6 +45,7 @@ import { track } from "@/lib/analytics"
 import { notifyError, workflowInvalidReason } from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { userQueryKey } from "@/hooks/useUser"
 import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
 import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
 import { msg, useT } from "@/i18n"
@@ -133,7 +134,9 @@ export function useRecipeTools() {
 
 /** Run history for one recipe, polling while a run is in flight. */
 export function useRecipeRuns(recipeId: () => string | undefined) {
-  return useDittoQuery({
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const query = useDittoQuery({
     queryKey: () => ["recipe-runs", recipeId() ?? ""],
     url: (userId) => `/api/v2/users/${userId}/recipes/${recipeId()}/runs`,
     schema: RecipeRunsResponseSchema,
@@ -147,6 +150,32 @@ export function useRecipeRuns(recipeId: () => string | undefined) {
         : 4_000
     },
   })
+  // A run seen going and then ended has been charged: refresh the balance the
+  // sidebar shows, which otherwise keeps the old number until it goes stale.
+  let watchedRecipeId: string | undefined
+  let going: string[] = []
+  createEffect(
+    () => ({
+      current: recipeId(),
+      success: query.isSuccess,
+      updatedAt: query.dataUpdatedAt,
+      running: (queryData(query)?.runs ?? [])
+        .filter((r) => RUNNING_RUN_STATUSES.has(r.status))
+        .map((r) => r.id),
+    }),
+    ({ current, success, running }) => {
+      if (!success) return
+      const ended =
+        watchedRecipeId === current && going.some((id) => !running.includes(id))
+      watchedRecipeId = current
+      going = running
+      if (ended)
+        void queryClient.invalidateQueries({
+          queryKey: userQueryKey(user()?.uid),
+        })
+    }
+  )
+  return query
 }
 
 /** A single recipe with its steps + edges + input schema (the detail view). */
@@ -204,6 +233,7 @@ export function usePendingRecipeActions() {
 
 /** A single run with its step runs and parked actions. */
 export function useRecipeRunDetail(runId: () => string | undefined) {
+  const { user } = useAuth()
   const queryClient = useQueryClient()
   const query = useDittoQuery({
     queryKey: () => ["recipe-run", runId() ?? ""],
@@ -249,8 +279,13 @@ export function useRecipeRunDetail(runId: () => string | undefined) {
         wasRunning = running
         return
       }
-      if (wasRunning && !running)
+      if (wasRunning && !running) {
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+        // The run was charged by the time it ended: refresh the balance too.
+        void queryClient.invalidateQueries({
+          queryKey: userQueryKey(user()?.uid),
+        })
+      }
       wasRunning = running
     }
   )

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See subscription errors where you need them",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show unknown handle errors beside the field",
+          "description": "When subscribing to a Space with an unrecognized handle, the error now appears next to the handle field so you can see what needs attention."
+        }
+      ]
+    }
+  ]
+}

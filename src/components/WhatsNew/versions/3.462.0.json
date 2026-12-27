@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep model picks current offline",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the current Ditto Picks without a connection",
+          "description": "The model picker’s offline Ditto Picks now match the current recommendations, keeping the list up to date when you’re offline."
+        }
+      ]
+    }
+  ]
+}

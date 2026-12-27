@@ -47,6 +47,7 @@ import {
   getNotification,
   getNotificationContent,
   getNotificationScopeRevision,
+  hasClearableNotifications,
   isNotificationActionPending,
   isNotificationPending,
   isNotificationUnread,
@@ -59,6 +60,7 @@ import {
   notificationPreviewText,
   notificationScopeUserId,
   notificationsPopoverOpen,
+  othersInGroup,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -77,6 +79,7 @@ import { NotificationPreview } from "./NotificationPreview"
 import { PanelDivider } from "@/components/shell/PanelDivider"
 import { notificationsDock } from "@/lib/notificationsDock"
 import {
+  clearInboxNotifications,
   dismissInboxNotification,
   forgetOlderNotifications,
   hasOlderNotifications,
@@ -278,6 +281,7 @@ const requestTime = new Intl.DateTimeFormat(undefined, {
 function closedWorkflowRequest(entry: Notification): boolean {
   return (
     entry.serverKind === "workflow_needs_you" &&
+    !entry.workflowFailed &&
     (entry.done === true || entry.actionable === false)
   )
 }
@@ -297,8 +301,13 @@ function historicalWorkflowName({ title, body }: Notification): string {
   )
 }
 
-const timeAgo = (timestamp: number): string => {
-  const seconds = Math.max(0, Math.floor((Date.now() - timestamp) / 1000))
+const usesRelativeTime = (entry: Notification) =>
+  !!entry.groupKey ||
+  (entry.serverKind !== "workflow_needs_you" &&
+    entry.serverKind !== "workflow_run_finished")
+
+const timeAgo = (timestamp: number, now: number): string => {
+  const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
   if (seconds < 60) return "now"
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
@@ -687,18 +696,60 @@ export const NotificationList: Component<{
 }> = (props) => {
   const t = useT()
   const rows = () => (props.needsOnly ? needsYouList() : notificationList())
+  // The closed drawer stays mounted. Share one clock across visible relative
+  // labels and catch up immediately when the drawer opens again.
+  const [now, setNow] = createSignal(Date.now())
+  createEffect(
+    () => props.active !== false && rows().some(usesRelativeTime),
+    (running) => {
+      if (!running) return
+      const tick = () => setNow(Date.now())
+      tick()
+      const timer = window.setInterval(tick, 60_000)
+      return () => window.clearInterval(timer)
+    }
+  )
   const desktopSystemBrowserOAuth = useCachedFeature(
     FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH
   )
   const workspaceDirectory = useWorkspaceDirectory()
-  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<
-    string | null
-  >(null)
+  const [pendingWorkspaceEntry, setPendingWorkspaceEntry] = createSignal<{
+    id: string
+    revision: number
+    needsOnly: boolean
+  } | null>(null)
   // The error entry whose detail is open. One at a time, so the list stays a
   // list rather than a wall of expanded panels.
   const [expandedErrorId, setExpandedErrorId] = createSignal<string | null>(
     null
   )
+
+  // Dismissing a focused row removes its button. Keep the keyboard in this
+  // list without landing on another dismiss action or stealing a later focus.
+  const restoreAfterDismiss = (button: HTMLButtonElement, revision: number) => {
+    if (document.activeElement !== button) return
+    const row = button.closest("li")
+    const panel = button.closest<HTMLElement>(
+      '[role="dialog"], [role="tabpanel"]'
+    )
+    const next =
+      row?.nextElementSibling?.querySelector<HTMLElement>(".notification-row")
+    const previous =
+      row?.previousElementSibling?.querySelector<HTMLElement>(
+        ".notification-row"
+      )
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        button.isConnected ||
+        revision !== getNotificationScopeRevision() ||
+        props.active === false ||
+        props.needsOnly ||
+        panel?.closest("[inert]")
+      )
+        return
+      return next?.isConnected ? next : previous?.isConnected ? previous : panel
+    })
+  }
 
   const workspaceMatchesGraphScope = (
     workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
@@ -733,7 +784,11 @@ export const NotificationList: Component<{
       // not mean access was revoked. Keep the row mounted and retry as soon as
       // its reactive pending accessor settles instead of opening the wrong
       // generic task list.
-      setPendingWorkspaceEntry(entry.id)
+      setPendingWorkspaceEntry({
+        id: entry.id,
+        revision: getNotificationScopeRevision(),
+        needsOnly: !!props.needsOnly,
+      })
       return
     }
     // A stale workspace should leave a workflow's inline answer available.
@@ -936,17 +991,25 @@ export const NotificationList: Component<{
     }
   )
 
-  // Gated on `active` too, so a close that lands in the same flush as the
-  // directory settling cannot activate the row behind a closed drawer.
+  // All and Needs you share this list. Cancel as soon as the selected row
+  // leaves its tab or group, even if the directory settles in the same flush.
   createEffect(
-    () =>
-      props.active === false || workspaceDirectory.isPending()
-        ? null
-        : pendingWorkspaceEntry(),
-    (id) => {
-      if (!id) return
+    () => {
+      const pending = pendingWorkspaceEntry()
+      if (!pending) return
+      const current = rows().find((row) => row.id === pending.id)
+      if (
+        !current ||
+        props.active === false ||
+        !!props.needsOnly !== pending.needsOnly ||
+        getNotificationScopeRevision() !== pending.revision
+      )
+        return null
+      if (!workspaceDirectory.isPending()) return current
+    },
+    (current) => {
+      if (current === undefined) return
       setPendingWorkspaceEntry(null)
-      const current = getNotification(id)
       if (current) activate(current)
     }
   )
@@ -1031,12 +1094,16 @@ export const NotificationList: Component<{
                     entry().error ? (expanded() ? "true" : "false") : undefined
                   }
                   aria-controls={expanded() ? detailId : undefined}
-                  onClick={() =>
-                    entry().action === "apply_update" ||
-                    entry().kind === "tool_approval"
-                      ? markNotificationSeen(entry().id)
-                      : activate(entry())
-                  }
+                  onClick={() => {
+                    if (revision !== getNotificationScopeRevision()) return
+                    setPendingWorkspaceEntry(null)
+                    if (
+                      entry().action === "apply_update" ||
+                      entry().kind === "tool_approval"
+                    )
+                      markNotificationSeen(entry().id)
+                    else activate(entry())
+                  }}
                 >
                   <span class="notification-icon" aria-hidden="true">
                     <Dynamic
@@ -1075,18 +1142,30 @@ export const NotificationList: Component<{
                         {t(msg("Needs you"))}
                       </span>
                     </Show>
-                    <Show when={entry().done || entry().actionable === false}>
+                    <Show
+                      when={
+                        entry().done ||
+                        (entry().actionable === false &&
+                          !entry().workflowFailed)
+                      }
+                    >
                       <span>{t(msg("No action needed"))}</span>
+                    </Show>
+                    <Show when={othersInGroup(entry().id) > 0}>
+                      <span>
+                        {t(msg("{{count}} more"), {
+                          count: othersInGroup(entry().id),
+                        })}
+                      </span>
                     </Show>
                     <time
                       class="notification-time"
                       datetime={new Date(entry().timestamp).toISOString()}
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
-                      {entry().serverKind === "workflow_needs_you" ||
-                      entry().serverKind === "workflow_run_finished"
-                        ? requestTime.format(entry().timestamp)
-                        : timeAgo(entry().timestamp)}
+                      {usesRelativeTime(entry())
+                        ? timeAgo(entry().timestamp, now())
+                        : requestTime.format(entry().timestamp)}
                     </time>
                     <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
@@ -1173,8 +1252,9 @@ export const NotificationList: Component<{
                     class="notification-dismiss"
                     disabled={isNotificationPending(entry().id)}
                     aria-label={`Dismiss: ${entry().title}`}
-                    onClick={() => {
+                    onClick={(event) => {
                       if (revision !== getNotificationScopeRevision()) return
+                      restoreAfterDismiss(event.currentTarget, revision)
                       if (entry().serverId) props.onDismiss?.(entry())
                       else removeNotification(entry().id)
                     }}
@@ -1246,6 +1326,7 @@ export const NotificationsPopover: Component<{
 }> = (props) => {
   const t = useT()
   let panelRef: HTMLElement | undefined
+  let viewAllRef: HTMLButtonElement | undefined
   let focusRevision = 0
   // The docked panel leaves a notch for the header's own actions, as wide as
   // they are: the bell alone, or with Live beside it.
@@ -1295,7 +1376,12 @@ export const NotificationsPopover: Component<{
     // first, and on /chat the composer editor consumes Escape (ProseMirror
     // prevents default), so the drawer never closed (DITTO-4089).
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented)
+      if (
+        event.key !== "Escape" ||
+        event.isComposing ||
+        event.keyCode === 229 ||
+        event.defaultPrevented
+      )
         return
       // A modal above the drawer owns Escape (it closes first).
       if (hasActiveModalRoot()) return
@@ -1380,7 +1466,12 @@ export const NotificationsPopover: Component<{
             <button
               type="button"
               class="notifications-view-all"
-              onClick={() => markAllNotificationsSeen()}
+              onClick={(event) => {
+                // Marking everything read removes this button.
+                if (document.activeElement === event.currentTarget)
+                  viewAllRef?.focus({ preventScroll: true })
+                markAllNotificationsSeen()
+              }}
             >
               Mark all read
             </button>
@@ -1388,6 +1479,9 @@ export const NotificationsPopover: Component<{
           <button
             type="button"
             class="notifications-view-all"
+            ref={(button) => {
+              viewAllRef = button
+            }}
             onClick={() => {
               toggleNotificationsPopover(false)
               showCards()
@@ -1411,8 +1505,34 @@ export const NotificationsPopover: Component<{
             onDismiss={dismissInboxNotification}
           />
         </Loading>
+        <Show when={hasClearableNotifications()}>
+          <footer class="notifications-footer">
+            <ClearAllButton focusAfter={() => panelRef ?? null} />
+          </footer>
+        </Show>
       </Show>
     </section>
+  )
+}
+
+/** Clearing removes this button, so keyboard focus moves to the list. */
+const ClearAllButton: Component<{ focusAfter: () => HTMLElement | null }> = (
+  props
+) => {
+  const t = useT()
+  return (
+    <button
+      type="button"
+      class="notifications-view-all"
+      onClick={() => {
+        clearInboxNotifications(t)
+        scheduleRestoreFocusIfDropped(props.focusAfter, {
+          preventScroll: true,
+        })
+      }}
+    >
+      {t(msg("Clear all"))}
+    </button>
   )
 }
 
@@ -1544,14 +1664,32 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
             count: needsYouList().length,
           })}
         </span>
-        <button
-          type="button"
-          class="notifications-view-all"
-          disabled={!unreadNotificationCount()}
-          onClick={() => markAllNotificationsSeen()}
-        >
-          {t(msg("Mark all read"))}
-        </button>
+        <div class="notifications-header-actions">
+          <button
+            type="button"
+            class="notifications-view-all"
+            disabled={!unreadNotificationCount()}
+            onClick={(event) => {
+              // Move focus within this toolbar before the button disables.
+              const button = event.currentTarget
+              if (document.activeElement === button)
+                button
+                  .closest(".notifications-toolbar")
+                  ?.querySelector<HTMLElement>(
+                    '[role="tab"][aria-selected="true"]'
+                  )
+                  ?.focus({ preventScroll: true })
+              markAllNotificationsSeen()
+            }}
+          >
+            {t(msg("Mark all read"))}
+          </button>
+          <Show when={tab() === "all" && hasClearableNotifications()}>
+            <ClearAllButton
+              focusAfter={() => document.getElementById("notifications-panel")}
+            />
+          </Show>
+        </div>
       </div>
       <div
         id="notifications-panel"

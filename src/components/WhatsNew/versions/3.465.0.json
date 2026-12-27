@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Report generated images",
+      "features": [
+        {
+          "type": "new",
+          "title": "Report an image created by AI",
+          "description": "Use the image menu in a preview, full-screen view, or Library to report an image created by AI that you believe needs review."
+        }
+      ]
+    },
+    {
+      "title": "Clear notifications in one step",
+      "features": [
+        {
+          "type": "new",
+          "title": "Clear all dismissible notifications",
+          "description": "Clear all dismissible notifications at once, including ones on older pages. Questions and approvals that still need your response remain in your inbox."
+        }
+      ]
+    }
+  ]
+}

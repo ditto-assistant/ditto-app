@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Explore connections between memory topics",
+      "features": [
+        {
+          "type": "new",
+          "title": "See which topics come up together",
+          "description": "The memory view now shows topics as a map, with links between subjects that appear together. Open a topic to see its memories, then follow the links to explore related subjects."
+        }
+      ]
+    }
+  ]
+}

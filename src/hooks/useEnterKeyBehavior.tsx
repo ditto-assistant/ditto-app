@@ -51,10 +51,17 @@ export function useEnterKeyBehavior() {
     )
   })
 
-  const setEnterKeyBehavior = (value: EnterKeyBehavior) => {
+  const setEnterKeyBehavior = async (value: EnterKeyBehavior) => {
+    // Keep the reload fallback aligned with the last confirmed preference.
+    try {
+      await updatePreferences.mutate({ enterKeyBehavior: value })
+    } catch {
+      // useUserPreferences already reports the failure.
+      return false
+    }
     setLocalEnterKeyBehavior(value)
     persistEnterKeyBehavior(value)
-    updatePreferences.mutate({ enterKeyBehavior: value })
+    return true
   }
 
   return {

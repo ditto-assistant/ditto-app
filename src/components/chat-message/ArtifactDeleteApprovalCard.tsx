@@ -1,3 +1,4 @@
+import { useWaiting } from "@/components/pixel3d/waiting"
 import { Check, Loader2, Trash2, X } from "lucide-solid"
 import { Component, createMemo, createSignal, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
@@ -77,6 +78,7 @@ export const ArtifactDeleteApprovalCard: Component<{
     }
   }
 
+  useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
     () => state() === "deleted" || state() === "cancelled"
   )

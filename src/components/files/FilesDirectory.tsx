@@ -17,6 +17,7 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import { msg, useT } from "@/i18n"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import {
   fileFolder,
   fileIdentity,
@@ -78,7 +79,7 @@ import {
   isLegacyAppArtifact,
   libraryTabForCategory,
   loadProjectEntrypoint,
-  MAIN_AGENT_LABEL,
+  MAIN_AGENT_ID,
   normalizeAgentId,
   type ProjectSummary,
   sortArtifacts,
@@ -100,7 +101,7 @@ import {
   isImageArtifact,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
-import { previewDownloadName } from "@/components/files/filePreviewChrome"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import {
   rightSidebarOpen,
   setRightPaneTab,
@@ -361,7 +362,15 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     readFilePreferences("", "")
   )
   const [starredOnly, setStarredOnly] = createSignal(false)
-  const [folderFilter, setFolderFilter] = createSignal<string | null>(null)
+  const [folderFilter, updateFolderFilter] = createSignal<string | null>(null)
+  // Track folder round trips for uploads without cancelling project or document opens.
+  let folderRevision = 0
+  const setFolderFilter = (folder: string | null): void => {
+    updateFolderFilter((current) => {
+      if (current !== folder) folderRevision += 1
+      return folder
+    })
+  }
   const [typeFilter, setTypeFilter] = createSignal<
     ReadonlySet<LibraryTypeFilter>
   >(new Set())
@@ -747,6 +756,10 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return names
   })
 
+  /** Ditto, or the name its owner gave it: what the sidebar calls it. */
+  const mainAgentLabel = (name?: string): string =>
+    mainAgentVisibleName(name, t(msg("Ditto")))
+
   const agentOptions = createMemo(() => {
     // This list is only rendered by Files. Keeping its large roster projection
     // subscribed while another surface is open makes an account switch walk
@@ -758,6 +771,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       // Account-wide, including older agents such as Financial Advice that
       // may not appear in the currently loaded chat-sidebar pages.
       agents: completeAgentRoster(),
+      mainLabel: mainAgentLabel(sessionTitles().get(MAIN_AGENT_ID)),
       artifactAgentIds: [
         ...folderArtifacts().map((artifact) => artifact.agentId),
         ...fetchedArtifacts().map((artifact) => artifact.agentId),
@@ -795,19 +809,27 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return agentOptionById().get(selected)?.label ?? "Selected agent"
   }
 
+  const agentIdLabel = (id: string): string => `Agent ${id.slice(-6)}`
+
   /**
    * What a file row or folder badge should call an agent. Reads the roster
    * first: a thread title ("Launch") is not an agent name, and a connector
    * thread has no title worth showing at all.
    */
-  const agentDisplayName = (agentId: string): string => {
+  const agentDisplayName = (agentId: string): string =>
+    knownAgentName(agentId) || agentIdLabel(normalizedAgentId(agentId))
+
+  /**
+   * The agent's name, or undefined when all there is to show is an id. The
+   * agent filter labels an agent it can't name by its id, so skip that too.
+   */
+  const knownAgentName = (agentId: string): string | undefined => {
     const id = normalizedAgentId(agentId)
-    const option = agentOptionByAgentId().get(id)
-    return (
-      option?.label ||
-      sessionTitles().get(id) ||
-      (id === "main" ? MAIN_AGENT_LABEL : `Agent ${id.slice(-6)}`)
-    )
+    // The server names an unnamed main agent "Main Agent" or "Main Ditto".
+    if (isMainAgentID(id)) return mainAgentLabel(sessionTitles().get(id))
+    const label = agentOptionByAgentId().get(id)?.label
+    if (label && label !== agentIdLabel(id)) return label
+    return sessionTitles().get(id)
   }
 
   const matchesAgent = (agentId: string): boolean => {
@@ -1048,6 +1070,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     folderFilter() === null &&
     (sourceFilter() === "all" || sourceFilter() === "google-drive")
 
+  // Drive has its own listing. More Ditto pages cannot add Drive results.
+  const hasMoreFiles = () =>
+    !settling() &&
+    sourceFilter() !== "google-drive" &&
+    !!artifactsQuery.hasNextPage
+
   /** True while pages are being pulled purely to satisfy a client-side filter. */
   const filterDraining = () =>
     !settling() &&
@@ -1220,19 +1248,29 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                 {
                   url,
                   thumbnailURL: safeBrowserURL(file.previewURL) || url,
-                  filename: previewDownloadName(file),
+                  filename: previewTitle(file),
                   contentType: file.contentType,
                   sizeBytes: file.sizeBytes,
-                  artifact: { ...file, kg },
+                  artifact: {
+                    ...file,
+                    kg,
+                    agentName: knownAgentName(file.agentId),
+                  },
                 },
               ]
             : []
         })
       handleImageClick(imageURL, {
-        filename: previewDownloadName(artifact),
+        // The viewer only shows this name; a download asks the server for its
+        // own. `originalFilename` keeps the uploaded name after a rename.
+        filename: previewTitle(artifact),
         contentType: artifact.contentType,
         sizeBytes: artifact.sizeBytes,
-        artifact: { ...artifact, kg },
+        artifact: {
+          ...artifact,
+          kg,
+          agentName: knownAgentName(artifact.agentId),
+        },
         gallery,
       })
       // Keep the focused row mounted while the image overlay is open. The
@@ -1400,6 +1438,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const uid = user()?.uid
     const kgID = activeGraphKgID()
     if (!uid || kgID === undefined) return
+    // Project opens and document creation compete for the same preview.
+    // Let a later navigation win without cancelling the creation itself.
+    invalidateProjectOpen()
+    const revision = projectOpenRevision
+    const surface = mainSurface()
     const artifact = await createArtifact.mutate({
       agentId: "main",
       kg: kgID,
@@ -1421,7 +1464,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       contentType: "text/markdown",
       content: "",
     })
-    if (user()?.uid === uid && activeGraphKgID() === kgID)
+    if (
+      revision === projectOpenRevision &&
+      user()?.uid === uid &&
+      activeGraphKgID() === kgID &&
+      mainSurface() === surface
+    )
       openArtifact(artifact, undefined, true)
   }
 
@@ -1434,6 +1482,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
       return
     }
     const sameScope = () => user()?.uid === uid && activeGraphKgID() === kgID
+    // Uploads may finish after the user has moved on. Observe navigation
+    // without cancelling a pending project or document if the upload fails.
+    const revision = projectOpenRevision
+    const surface = mainSurface()
+    const initialFolderRevision = folderRevision
     let nextCategory = category()
     let uploadedCount = 0
     // Files that still need a confirmation. Audio that is indexed into a Space
@@ -1643,7 +1696,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         }
       }
       if (uploadedCount > 0 && sameScope()) {
-        selectCategory(nextCategory)
+        if (
+          revision === projectOpenRevision &&
+          mainSurface() === surface &&
+          folderRevision === initialFolderRevision
+        )
+          selectCategory(nextCategory)
         if (unconfirmedNames.length === 1) {
           toast.success(
             t(msg("Uploaded {{name}}"), { name: unconfirmedNames[0] })
@@ -1744,17 +1802,13 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
         closeAppDomains,
         createDocument,
         openUploadPicker,
-        hasMoreFiles: () => !settling() && !!artifactsQuery.hasNextPage,
+        hasMoreFiles,
         loadingMoreFiles: () => artifactsQuery.isFetchingNextPage,
         // Explicit, not automatic. The old surface auto-paged to exhaustion,
         // which is how a 1000-row page per agent turned into the burst this
         // change exists to remove; the user asks for more rows instead.
         loadMoreFiles: () => {
-          if (
-            !settling() &&
-            artifactsQuery.hasNextPage &&
-            !artifactsQuery.isFetchingNextPage
-          ) {
+          if (hasMoreFiles() && !artifactsQuery.isFetchingNextPage) {
             void artifactsQuery.fetchNextPage()
           }
         },

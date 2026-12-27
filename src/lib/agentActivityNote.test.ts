@@ -226,6 +226,18 @@ describe("agentActivityPreview", () => {
     expect(preview.endsWith("…")).toBe(true)
     expect(preview.length).toBeLessThanOrEqual(121)
   })
+
+  it("reads markdown as plain text, from any source (DITTO-4461)", () => {
+    expect(
+      agentActivityPreview(
+        "**Digest — Failed**\n\nYou're out of credits.\n\n[View run details](/ai/workflows?r=1&run=2)"
+      )
+    ).toBe("Digest — Failed You're out of credits. View run details")
+    // Marks that are part of the words stay.
+    expect(agentActivityPreview("rename my_var_name, 2 * 3 * 4")).toBe(
+      "rename my_var_name, 2 * 3 * 4"
+    )
+  })
 })
 
 const jobCall = {

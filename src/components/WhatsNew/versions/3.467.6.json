@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard focus when opening All chats",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return focus to the chat list",
+          "description": "Opening All chats from the sidebar now restores keyboard focus to the chat list, so you can continue navigating chats with the keyboard."
+        }
+      ]
+    }
+  ]
+}

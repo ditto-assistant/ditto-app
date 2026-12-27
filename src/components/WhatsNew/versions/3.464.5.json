@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep editing after changing an agent model",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return focus to the model control",
+          "description": "After changing or resetting an agent’s model, keyboard focus now returns to the model control so you can continue editing without losing your place."
+        }
+      ]
+    }
+  ]
+}

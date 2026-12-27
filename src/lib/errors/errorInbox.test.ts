@@ -259,6 +259,17 @@ describe("fileErrorNotification", () => {
     expect(mocks.reportErrorNotification).toHaveBeenCalledTimes(2)
   })
 
+  it("keeps two failures with the same copy and no reference apart by occurrence", () => {
+    const error = clientError()
+    fileErrorNotification(error, { where: "Chat", occurrence: "msg-1:first" })
+    fileErrorNotification(error, { where: "Chat", occurrence: "msg-1:first" })
+    flushSolid()
+    expect(notificationList()).toHaveLength(1)
+    fileErrorNotification(error, { where: "Chat", occurrence: "msg-1:second" })
+    flushSolid()
+    expect(notificationList()).toHaveLength(2)
+  })
+
   it("keeps transient errors out of the unread drawer and server inbox (DITTO-3586)", async () => {
     installSink()
     fileErrorNotification(serverError(), {

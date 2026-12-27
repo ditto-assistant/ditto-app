@@ -73,6 +73,11 @@ interface ModalProps {
   onRequestClose?: () => void
   /** Explicit opener when lazy content mounts after browser focus has moved. */
   returnFocusTo?: HTMLElement | null
+  /**
+   * The control to start on instead of the first one (Close). Not used on
+   * touch screens, where focusing a field opens the on-screen keyboard.
+   */
+  initialFocus?: () => HTMLElement | null | undefined
 }
 
 const MIN_WIDTH = 280
@@ -123,6 +128,7 @@ export default function Modal({
   sidebarTabs = false,
   onRequestClose,
   returnFocusTo,
+  initialFocus,
 }: ModalProps) {
   const t = useT()
   const {
@@ -420,6 +426,10 @@ export default function Modal({
     }
   )
 
+  // A question such as "Discard changes?" hides this modal while it is asked.
+  // Keep the control in use, so that the modal comes back to it.
+  let lastFocused: HTMLElement | null = null
+
   createEffect(
     () => ({
       open: isOpen(),
@@ -452,9 +462,17 @@ export default function Modal({
           ? active
           : null
       const openedFrom = modalState?.openedFrom
+      const startingControl = window.matchMedia("(pointer: coarse)").matches
+        ? null
+        : ((lastFocused?.isConnected ? lastFocused : null) ??
+          initialFocus?.() ??
+          null)
       const releaseFocusTrap = activateModalFocusTrap({
+        // The drawer can still be sliding in from above the window.
+        allowOffscreenInitialFocus: startingControl !== null,
         initialFocusTarget:
           editableInModal ??
+          startingControl ??
           activeTabsContainerRef?.querySelector<HTMLElement>(
             "[data-state=active]"
           ) ??
@@ -609,6 +627,9 @@ export default function Modal({
         <div
           ref={(el) => {
             modalRef = el
+          }}
+          onFocusIn={(event) => {
+            if (event.target instanceof HTMLElement) lastFocused = event.target
           }}
           data-modal-root="true"
           data-modal-z-index={String(zIndex)}

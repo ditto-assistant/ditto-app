@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit profile links with the keyboard",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep focus on profile links after editing",
+          "description": "When you add or remove a profile link using the keyboard, focus moves to a useful link field or back to Add, so you can continue editing without losing your place."
+        }
+      ]
+    }
+  ]
+}

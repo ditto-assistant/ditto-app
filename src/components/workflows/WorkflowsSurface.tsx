@@ -128,6 +128,7 @@ import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
+import { hasErrorStatus } from "@/types/errors"
 import "./workflows-surface.css"
 
 /**
@@ -1063,6 +1064,11 @@ const WorkflowsSurface: Component = () => {
     if (!id) return null
     return automationsData()?.automations.find((x) => x.id === id) ?? null
   })
+  // The backend says the workflow is gone, or not this account's. A failed
+  // refetch keeps the query's old data, so a deleted workflow still in the
+  // cache would otherwise open as a live page, Run now included.
+  const refused = (q: { isError: boolean; error: unknown }) =>
+    q.isError && (hasErrorStatus(q.error, 404) || hasErrorStatus(q.error, 403))
   // As unlistedRecipe below, for a scheduled workflow's link (?a=).
   const unlistedAutomationId = () => {
     const id = selectedAutomationId()
@@ -1074,6 +1080,7 @@ const WorkflowsSurface: Component = () => {
   const unlistedAutomationQ = useAutomation(unlistedAutomationId)
   const unlistedAutomation = () => {
     const id = unlistedAutomationId()
+    if (refused(unlistedAutomationQ)) return null
     const a = id ? queryData(unlistedAutomationQ) : undefined
     return a && a.id === id ? a : null
   }
@@ -1095,25 +1102,38 @@ const WorkflowsSurface: Component = () => {
   // doesn't hold: another space's, or deleted. It used to fall through to the
   // list, so the button looked like it did nothing (DITTO-1227). Fetch it:
   // the backend decides whether this account may open it.
-  const unlistedRecipeId = () => {
+  // A listed one is asked for too (its page reads the same query): the list
+  // can be out of date, and still hold a workflow that is gone.
+  const openRecipeId = () => {
     const id = selectedRecipeId()
     // Wait for the list while it loads; a list that failed to load still
     // leaves the workflow itself worth asking for.
     if (!id || selectedRunId()) return undefined
     if (recipesData() === undefined && !recipesQ.isError) return undefined
-    return listedRecipe() ? undefined : id
+    return id
   }
-  const unlistedRecipeQ = useRecipe(unlistedRecipeId)
+  const openRecipeQ = useRecipe(openRecipeId)
+  const recipeRefused = () => !!openRecipeId() && refused(openRecipeQ)
   const unlistedRecipe = () => {
-    const id = unlistedRecipeId()
-    const r = id ? queryData(unlistedRecipeQ) : undefined
+    const id = openRecipeId()
+    if (!id || listedRecipe()) return null
+    const r = queryData(openRecipeQ)
     return r && r.id === id ? r : null
   }
   const unlistedRecipePending = () =>
-    !!unlistedRecipeId() && unlistedRecipeQ.isPending
+    !!openRecipeId() && !listedRecipe() && openRecipeQ.isPending
+  const selectedRecipe = createMemo(() =>
+    recipeRefused() ? null : (listedRecipe() ?? unlistedRecipe())
+  )
   const recipeUnavailable = () =>
-    !!unlistedRecipeId() && unlistedRecipeQ.isError && !unlistedRecipe()
-  const selectedRecipe = createMemo(() => listedRecipe() ?? unlistedRecipe())
+    !!openRecipeId() && openRecipeQ.isError && !selectedRecipe()
+  // A list that still holds the refused workflow is out of date.
+  createEffect(
+    () => recipeRefused() && !!listedRecipe(),
+    (stale) => {
+      if (stale) void queryClient.invalidateQueries({ queryKey: ["recipes"] })
+    }
+  )
 
   // --- facet chips ---
   const scheduleLabel = (a: Automation) =>
@@ -1143,13 +1163,13 @@ const WorkflowsSurface: Component = () => {
     if (a.budgetMillicents > 0)
       parts.push(
         t(msg("{{spent}} / {{budget}} budget"), {
-          spent: fmtCost(a.spentMillicents),
-          budget: fmtCost(a.budgetMillicents),
+          spent: fmtCost(a.spentMillicents, t),
+          budget: fmtCost(a.budgetMillicents, t),
         })
       )
     else if (a.spentMillicents > 0)
       parts.push(
-        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents) })
+        t(msg("{{spent}} spent"), { spent: fmtCost(a.spentMillicents, t) })
       )
     return parts.join(" · ")
   }
@@ -1317,10 +1337,10 @@ const WorkflowsSurface: Component = () => {
                         <Show when={recipeUnavailable()}>
                           <div class="rounded-lg border border-destructive/40 bg-destructive/10 p-3">
                             <RunUnavailable
-                              error={unlistedRecipeQ.error}
+                              error={openRecipeQ.error}
                               subject="workflow"
                               where="Workflows › open workflow"
-                              onRetry={() => void unlistedRecipeQ.refetch()}
+                              onRetry={() => void openRecipeQ.refetch()}
                             >
                               <SecondaryAction onClick={dismissUnavailable}>
                                 <T>Dismiss</T>

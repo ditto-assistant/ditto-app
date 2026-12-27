@@ -61,6 +61,7 @@ import { planTierDisplayName } from "@/lib/planTierNames"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { SiGoogleColor, SiSlackColor } from "@/lib/brand-icons"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
+import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
@@ -112,6 +113,10 @@ export default function AccountSurface(props: AccountSurfaceProps) {
     returnFocusTo = accountDetail()
     setAccountDetail(null)
   }
+  createEffect(accountDetail, (detail) => {
+    if (!detail) return
+    return registerSettingsEscapeStep(closeAccountDetail)
+  })
 
   return (
     <MobileSettingsSectionOwnerContext value={true}>
@@ -980,12 +985,14 @@ function AccountLanding(props: {
                     </span>
                   </button>
                 </div>
-
-                <Show when={accountError()}>
-                  <p class="account-switcher-error" role="alert">
-                    {accountError()}
-                  </p>
-                </Show>
+              </div>
+            </Show>
+            {/* The switch can fail after the chooser was dismissed. */}
+            <Show when={accountError()}>
+              <div class="account-switcher">
+                <p class="account-switcher-error" role="alert">
+                  {accountError()}
+                </p>
               </div>
             </Show>
           </div>

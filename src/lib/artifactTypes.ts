@@ -103,11 +103,16 @@ export const isImageAttachment = (
   )
 }
 
+/** An image Ditto made, as opposed to one the user uploaded. */
+export const isGeneratedImageArtifact = (artifact: {
+  artifactType?: string
+}): boolean => artifact.artifactType === "image_generation"
+
 export const isImageArtifact = (
   artifact: AgentArtifact,
   attachment?: AgentArtifactAttachment | null
 ) =>
-  artifact.artifactType === "image_generation" ||
+  isGeneratedImageArtifact(artifact) ||
   artifact.contentType.toLowerCase().startsWith("image/") ||
   imageFileTypes.has(artifact.fileType.toLowerCase()) ||
   imageFileTypes.has(artifactExtension(artifact)) ||
@@ -127,10 +132,14 @@ export const isDocxArtifact = (artifact: AgentArtifact) => {
   )
 }
 
-/** An Excel file, or a workbook the Library stores as text with metadata. */
+/**
+ * An Excel file, or a workbook the Library stores as text with metadata. List
+ * rows come without that metadata, but a workbook's title ends in .xlsx.
+ */
 export const isSpreadsheetArtifact = (artifact: AgentArtifact) =>
   artifact.metadata?.workbookFormat === "xlsx" ||
-  artifactExtension(artifact) === "xlsx"
+  artifactExtension(artifact) === "xlsx" ||
+  (isMarkdownArtifact(artifact) && /\.xlsx$/i.test(artifact.title))
 
 export const isGeneratedPdfArtifact = (artifact: AgentArtifact) => {
   if (!isPdfArtifact(artifact)) return false
@@ -567,7 +576,7 @@ export const getArtifactKindLabel = (
 ): string => {
   if (artifact.artifactType === "bookmark" || artifact.fileType === "bookmark")
     return "Bookmark"
-  if (artifact.artifactType === "image_generation") return "Generated image"
+  if (isGeneratedImageArtifact(artifact)) return "Generated image"
   if (isImageArtifact(artifact)) return "Image"
   if (isPdfArtifact(artifact)) return "PDF"
   if (isDocxArtifact(artifact)) return "Word document"

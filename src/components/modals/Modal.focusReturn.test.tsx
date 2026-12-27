@@ -3,6 +3,7 @@ import { createMemo, flush, Loading, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import Modal from "@/components/modals/Modal"
 import { ModalId, ModalProvider, useModal } from "@/hooks/useModal"
+import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 
 vi.mock("@/hooks/useUser", () => ({ useUser: () => ({ data: undefined }) }))
 vi.mock("@/lib/haptics", () => ({
@@ -98,4 +99,74 @@ describe("Modal focus return", () => {
       await waitFor(() => expect(opener).toHaveFocus())
     }
   )
+})
+
+describe("Modal starting focus", () => {
+  // The drawer slides in from above the window, so its fields start offscreen.
+  beforeEach(() => {
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(10, -500, 100, 40)
+    )
+  })
+  afterEach(() => vi.restoreAllMocks())
+
+  async function openEditor() {
+    render(() => (
+      <ModalProvider
+        registry={{
+          [ModalId.newThread]: {
+            component: () => (
+              <Modal
+                id={ModalId.newThread}
+                title="New agent"
+                initialFocus={() => document.getElementById("editor-name")}
+              >
+                <input id="editor-name" aria-label="Name" />
+                <input aria-label="Description" />
+              </Modal>
+            ),
+          },
+        }}
+      >
+        <OpenButton />
+      </ModalProvider>
+    ))
+    fireEvent.click(screen.getByRole("button", { name: "New agent" }))
+    flush()
+    await screen.findByRole("dialog", { name: "New agent" })
+  }
+
+  it("starts on the control the modal names, even while sliding in", async () => {
+    await openEditor()
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveFocus())
+  })
+
+  it("leaves the field alone on a touch screen, so no keyboard opens", async () => {
+    const matchMedia = window.matchMedia
+    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+      ...matchMedia(query),
+      matches: query === "(pointer: coarse)",
+    }))
+    await openEditor()
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Close" })).toHaveFocus()
+    )
+  })
+
+  it("comes back to the field in use after a question replaced the modal", async () => {
+    await openEditor()
+    const description = screen.getByLabelText("Description")
+    await waitFor(() => expect(screen.getByLabelText("Name")).toHaveFocus())
+    description.focus()
+
+    const question = createTopDrawerDialogSlot()
+    question.request(true)
+    flush()
+    description.blur()
+    expect(description).not.toHaveFocus()
+    question.release()
+    flush()
+
+    await waitFor(() => expect(description).toHaveFocus())
+  })
 })

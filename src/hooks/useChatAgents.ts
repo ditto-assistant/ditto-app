@@ -6,6 +6,7 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
+import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
   acceptAgentTransfer,
@@ -325,7 +326,7 @@ export function useCreateChatAgent() {
       toast.success(t(msg("Agent {{name}} created"), { name: agent.name }))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create agent")))
+      notifyError(error, t, { operation: t(msg("Failed to create agent")) })
     },
   }))
 }
@@ -549,7 +550,7 @@ export function useUpdateChatAgent() {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update agent")))
+      notifyError(error, t, { operation: t(msg("Failed to update agent")) })
     },
   }))
 }
@@ -576,7 +577,7 @@ export function useCreateChatAgentThread() {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create thread")))
+      notifyError(error, t, { operation: t(msg("Failed to create thread")) })
     },
   }))
 }
@@ -602,7 +603,9 @@ export function useCreateAgentConnection() {
       toast.success(t(msg("Connection added")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to create connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to create connection")),
+      })
     },
   }))
 }
@@ -630,7 +633,9 @@ export function useUpdateAgentConnection() {
       toast.success(t(msg("Connection updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to update connection")),
+      })
     },
   }))
 }
@@ -652,7 +657,9 @@ export function useRevokeAgentConnection() {
       toast.success(t(msg("Connection revoked")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to revoke connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to revoke connection")),
+      })
     },
   }))
 }
@@ -675,7 +682,9 @@ export function useUpdateOAuthGrant() {
       toast.success(t(msg("Connection updated")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to update connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to update connection")),
+      })
     },
   }))
 }
@@ -696,7 +705,9 @@ export function useRevokeOAuthGrant() {
       toast.success(t(msg("Connection revoked")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to revoke connection")))
+      notifyError(error, t, {
+        operation: t(msg("Failed to revoke connection")),
+      })
     },
   }))
 }
@@ -830,7 +841,7 @@ export function useMoveChatAgent() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to move agent")))
+      notifyError(error, t, { operation: t(msg("Failed to move agent")) })
     },
   }))
 }
@@ -859,7 +870,7 @@ export function useMergeChatAgents() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to merge agents")))
+      notifyError(error, t, { operation: t(msg("Failed to merge agents")) })
     },
   }))
 }
@@ -886,7 +897,7 @@ export function useCreateAgentTransfer() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to send transfer")))
+      notifyError(error, t, { operation: t(msg("Failed to send transfer")) })
     },
   }))
 }
@@ -905,7 +916,7 @@ export function useCancelAgentTransfer() {
       toast.success(t(msg("Transfer cancelled")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Failed to cancel transfer")))
+      notifyError(error, t, { operation: t(msg("Failed to cancel transfer")) })
     },
   }))
 }
@@ -931,7 +942,7 @@ export function useAcceptAgentTransfer() {
       )
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Accept failed")))
+      notifyError(error, t, { operation: t(msg("Accept failed")) })
     },
   }))
 }
@@ -947,7 +958,7 @@ export function useDeclineAgentTransfer() {
       toast.success(t(msg("Transfer declined")))
     },
     onError: (error: Error) => {
-      toast.error(error.message || t(msg("Decline failed")))
+      notifyError(error, t, { operation: t(msg("Decline failed")) })
     },
   }))
 }

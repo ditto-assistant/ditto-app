@@ -1501,6 +1501,7 @@ export default function Shell(props: ShellProps) {
             available={stageWidth()}
             resizePanel={setPanelWidth}
             isDesktop={isDesktop()}
+            stageInert={sidebarMounted()}
             showSidebarTrigger={!isDesktop() && sidebarShown()}
             onToggleDesktopSidebar={toggleDesktopSidebar}
             quickSearchOpen={quickSearchOpen()}
@@ -1642,6 +1643,7 @@ function ShellHeader(props: {
   available: number
   resizePanel: (width: number | undefined) => void
   isDesktop: boolean
+  stageInert: boolean
   showSidebarTrigger: boolean
   onToggleDesktopSidebar: () => void
   quickSearchOpen: boolean
@@ -2102,7 +2104,7 @@ function ShellHeader(props: {
     () => registerableKeyboardShortcut("search-this-chat"),
     () => openChatSearch(),
     () => ({
-      enabled: isThread() && chrome.shows("chat-tools"),
+      enabled: !props.stageInert && isThread() && chrome.shows("chat-tools"),
       ignoreInputs: false,
     })
   )
@@ -2690,7 +2692,9 @@ function MobileSidebar(props: {
         role="dialog"
         aria-modal="true"
         data-modal-root="true"
-        data-modal-z-index="120"
+        // The lowest layer: dialogs number themselves from 1, and any dialog
+        // opened from here takes Escape and Tab first.
+        data-modal-z-index="0"
         data-sidebar-state="app-menu"
         aria-label={t(msg("App menu"))}
         tabindex="-1"
