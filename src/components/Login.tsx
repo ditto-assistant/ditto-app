@@ -46,6 +46,7 @@ import { Dynamic } from "@solidjs/web"
 import { toast } from "@/lib/toast"
 import { getCompanyInviteLinkInfo } from "@/api/companies"
 import { fetchRegionAnswer } from "@/api/regionStatus"
+import { confirmChatGPTLink, finishChatGPTAuth } from "@/api/chatgptAuth"
 import { createUser } from "@/api/createUser"
 import {
   type User as DittoUser,
@@ -96,7 +97,17 @@ import {
 } from "@/lib/brand-icons"
 import { listenForChromeEmailLink } from "@/lib/chromeEmailLink"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { notifyError } from "@/lib/errors"
 import { emailInboxLinks } from "@/lib/emailInboxProviders"
+import {
+  beginChatGPTSignIn,
+  type ChatGPTReturn,
+  forgetChatGPTLink,
+  type PendingChatGPTLink,
+  readChatGPTLink,
+  rememberChatGPTLink,
+  takeChatGPTReturn,
+} from "@/lib/chatgptSignIn"
 import {
   clearPendingEmailLink,
   completeEmailLinkSignIn,
@@ -290,6 +301,8 @@ const LoginForm = (props: LoginFormProps) => {
   const incomingEmailLink = isEmailSignInLink(auth, window.location.href)
     ? window.location.href
     : null
+  // OpenAI's answer to "Continue with ChatGPT", taken once for the same reason.
+  const chatGPTReturn = takeChatGPTReturn(new URL(window.location.href))
   const linkFromRedirect = takeLinkRedirect()
   const [email, setEmail] = createSignal("")
   const previewID = previewEnvironmentID(window.location.hostname)
@@ -323,6 +336,14 @@ const LoginForm = (props: LoginFormProps) => {
   )
   // Opened where the address was not stored (another device or browser).
   const [emailLinkNeedsEmail, setEmailLinkNeedsEmail] = createSignal(false)
+  const [isCompletingChatGPT, setIsCompletingChatGPT] = createSignal(
+    chatGPTReturn?.kind === "approved"
+  )
+  // An approved ChatGPT account whose email already has a Ditto account. It is
+  // connected once the person signs in to that account, never on email alone.
+  const [chatGPTLink, setChatGPTLink] = createSignal<PendingChatGPTLink | null>(
+    readChatGPTLink()
+  )
   const [emailLinkSentTo, setEmailLinkSentTo] = createSignal("")
   const [emailLinkSentFor, setEmailLinkSentFor] = createSignal<
     "signup" | "signin"
@@ -349,7 +370,8 @@ const LoginForm = (props: LoginFormProps) => {
     desktopAuthLoading() ||
     socialProviderLoading() !== null ||
     isResolvingGoogleRedirect() ||
-    isCompletingEmailLink()
+    isCompletingEmailLink() ||
+    isCompletingChatGPT()
 
   const signOutIfActiveUser = async (uid: string) => {
     // Only sign out if this stale/cancelled run's user is still the active
@@ -451,7 +473,9 @@ const LoginForm = (props: LoginFormProps) => {
   // Email links already carry the destination. Never recover campaign
   // credit from a different tab's pending invite or older client.
   const explicitDestination = searchParams.redirect ?? searchParams.next
-  const pendingDestination = getPendingRedirect(pendingGoogleRedirect)
+  const pendingDestination = getPendingRedirect(
+    pendingGoogleRedirect || chatGPTReturn !== null
+  )
   const directAcquisition =
     !explicitDestination && location.pathname.startsWith("/signup")
       ? directAcquisitionDestination(
@@ -666,14 +690,22 @@ const LoginForm = (props: LoginFormProps) => {
         socialProviderLoading() !== null ||
         emailLinkHref() !== null ||
         isCompletingEmailLink() ||
+        isCompletingChatGPT() ||
         showTOS() ||
         pendingLink() !== null ||
         microsoftLinkUser() !== null,
+      connectsChatGPT: chatGPTLink() !== null,
       redirect: redirectTo(),
     }),
-    ({ user, busy, redirect }) => {
+    ({ user, busy, connectsChatGPT, redirect }) => {
       if (busy) return
       if (canAccessAuthenticatedRoutes(user)) {
+        if (connectsChatGPT) {
+          // Signing in here answered the notice. A session that was already
+          // open did not, so that person is asked first.
+          if (authenticatedHere === user?.uid) void connectChatGPT()
+          return
+        }
         // Intent is being honored now — drop the stashed copy so it can't hijack a
         // later unrelated sign-in.
         clearPendingRedirect()
@@ -704,7 +736,8 @@ const LoginForm = (props: LoginFormProps) => {
         !shouldRedirectToAuthPortal({
           locationOrigin: origin,
           search,
-          hasIncomingEmailLink: incomingEmailLink !== null,
+          hasIncomingEmailLink:
+            incomingEmailLink !== null || chatGPTReturn !== null,
           hasPendingGoogleRedirect: pendingGoogleRedirect,
           isAuthenticated: authenticated,
         })
@@ -1008,8 +1041,138 @@ const LoginForm = (props: LoginFormProps) => {
       ...campaign,
     })
     // No Terms pop-up here: the welcome modal in the app asks for them.
-    if (!linkInProgress) navigate(redirectTo())
+    if (linkInProgress) return
+    await connectChatGPT()
+    navigate(redirectTo())
   }
+
+  const dropChatGPTLink = () => {
+    forgetChatGPTLink()
+    setChatGPTLink(null)
+  }
+
+  /**
+   * Connects the approved ChatGPT account to the account now signed in. The
+   * backend accepts it only for the account that owns the matching email.
+   */
+  let connectingChatGPT = false
+  const connectChatGPT = async () => {
+    const link = chatGPTLink()
+    if (!link || connectingChatGPT) return
+    connectingChatGPT = true
+    // The token works once, so a failure needs a new approval, not a retry.
+    forgetChatGPTLink()
+    try {
+      await confirmChatGPTLink(link.mergeToken)
+      toast.success(
+        t(msg("ChatGPT connected. You can use it to sign in next time."))
+      )
+    } catch (error) {
+      console.error("Error connecting ChatGPT:", error)
+      toast.error(
+        t(
+          msg(
+            "You're signed in, but ChatGPT couldn't be connected. Choose Continue with ChatGPT next time to try again."
+          )
+        )
+      )
+    } finally {
+      connectingChatGPT = false
+      setChatGPTLink(null)
+    }
+  }
+
+  const handleChatGPTSignIn = async () => {
+    if (isAuthBusy()) return
+    setSocialProviderLoading("chatgpt")
+    dropChatGPTLink()
+    try {
+      await beginChatGPTSignIn(redirectTo())
+      // The browser is leaving for OpenAI; the button stays busy until it has.
+    } catch (error) {
+      setSocialProviderLoading(null)
+      notifyChatGPTError(error)
+    }
+  }
+
+  // Coming back with the browser's Back button can restore this page as it was
+  // left, with every button still waiting on ChatGPT.
+  const releaseChatGPTButton = (event: PageTransitionEvent) => {
+    if (event.persisted && socialProviderLoading() === "chatgpt") {
+      setSocialProviderLoading(null)
+    }
+  }
+  window.addEventListener("pageshow", releaseChatGPTButton)
+  onCleanup(() => window.removeEventListener("pageshow", releaseChatGPTButton))
+
+  const notifyChatGPTError = (error: unknown) => {
+    track("login_failed", {
+      method: "chatgpt",
+      error_code: firebaseErrorCode(error) ?? "unknown",
+      browser_context: browserContext,
+      ...campaign,
+    })
+    notifyError(error, t, {
+      operation: t(msg("Couldn't sign in with ChatGPT")),
+      onRetry: () => void handleChatGPTSignIn(),
+      transient: true,
+    })
+  }
+
+  const finishChatGPTSignIn = async (
+    approved: Extract<ChatGPTReturn, { kind: "approved" }>
+  ) => {
+    try {
+      const result = await finishChatGPTAuth({
+        code: approved.code,
+        state: approved.state,
+        browserToken: approved.browserToken,
+      })
+      if (result.status === "merge_confirmation_required") {
+        const link = {
+          mergeToken: result.mergeToken,
+          maskedEmail: result.maskedEmail ?? "",
+        }
+        rememberChatGPTLink(link)
+        setChatGPTLink(link)
+        return
+      }
+      // Another account open in this slot keeps its session, as with email
+      // links: this sign-in gets a slot of its own.
+      await getActiveAuth().authStateReady()
+      const current = getActiveAuth().currentUser
+      if (current && current.uid !== result.userId) await addAccount()
+      const { user } = await signInWithCustomToken(
+        getActiveAuth(),
+        result.customToken
+      )
+      await handlePostSocialSignIn(user, "chatgpt", undefined, {
+        newAccount: result.status === "created_and_linked",
+      })
+    } catch (error) {
+      console.error("Error finishing Sign in with ChatGPT:", error)
+      notifyChatGPTError(error)
+    } finally {
+      setIsCompletingChatGPT(false)
+    }
+  }
+
+  onSettled(() => {
+    if (!chatGPTReturn) return
+    // The one-time code must not stay in the address bar or history.
+    navigate("/login", { replace: true })
+    if (chatGPTReturn.kind === "approved") {
+      void finishChatGPTSignIn(chatGPTReturn)
+    } else if (chatGPTReturn.kind === "invalid") {
+      toast.error(
+        t(
+          msg(
+            "This ChatGPT sign-in expired or was started somewhere else. Choose Continue with ChatGPT to try again."
+          )
+        )
+      )
+    }
+  })
 
   const copyAuthDebugText = async (text: string, label: string) => {
     try {
@@ -2070,38 +2233,44 @@ const LoginForm = (props: LoginFormProps) => {
   // Shared renderer for the social provider buttons — used below the sign-in
   // form and at the top of the create-account picker.
   const SocialProviderList = () => (
-    <For each={signInOptions}>
-      {(option) => (
-        <Button
-          variant="outline"
-          class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
-          onClick={option.onClick}
-          aria-label={
-            isWaitingOnBrowser(option.loadingKey)
-              ? t(
-                  msg(
-                    "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
-                  ),
-                  {
-                    code: desktopPairingCode().split("").join(" "),
-                    label: option.label,
-                  }
-                )
-              : option.ariaLabel
-          }
-          disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}
-        >
-          <Dynamic component={option.icon} class="h-4 w-4" />
-          {isWaitingOnBrowser(option.loadingKey)
-            ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
-                code: desktopPairingCode(),
-              })
-            : socialProviderLoading() === option.loadingKey
-              ? t(msg("Opening {{label}}..."), { label: option.label })
-              : option.label}
-        </Button>
-      )}
-    </For>
+    <>
+      <For each={signInOptions}>
+        {(option) => (
+          <Button
+            variant="outline"
+            class="h-11 w-full rounded-md border-border bg-input font-medium shadow-none"
+            onClick={option.onClick}
+            aria-label={
+              isWaitingOnBrowser(option.loadingKey)
+                ? t(
+                    msg(
+                      "Pairing code {{code}}. Finish signing in with {{label}} in your browser, or press to cancel."
+                    ),
+                    {
+                      code: desktopPairingCode().split("").join(" "),
+                      label: option.label,
+                    }
+                  )
+                : option.ariaLabel
+            }
+            disabled={isAuthBusy() && !isWaitingOnBrowser(option.loadingKey)}
+          >
+            <Dynamic component={option.icon} class="h-4 w-4" />
+            {isWaitingOnBrowser(option.loadingKey)
+              ? t(msg("Code {{code}} · finish in your browser · Cancel"), {
+                  code: desktopPairingCode(),
+                })
+              : socialProviderLoading() === option.loadingKey
+                ? t(msg("Opening {{label}}..."), { label: option.label })
+                : option.label}
+          </Button>
+        )}
+      </For>
+      <ChatGPTSignInButton
+        disabled={isAuthBusy()}
+        onSignIn={() => void handleChatGPTSignIn()}
+      />
+    </>
   )
 
   // Height-collapse wrapper (CSS grid-rows trick) so sections can slide up
@@ -2372,7 +2541,9 @@ const LoginForm = (props: LoginFormProps) => {
             }
           >
             <h1 class="text-center text-xl font-semibold tracking-tight text-foreground sm:text-2xl">
-              {emailLinkHref() !== null ? (
+              {isCompletingChatGPT() ? (
+                <T>Signing you in</T>
+              ) : emailLinkHref() !== null ? (
                 emailLinkNeedsEmail() ? (
                   <T>Confirm your email</T>
                 ) : (
@@ -2411,7 +2582,9 @@ const LoginForm = (props: LoginFormProps) => {
               )}
             </h1>
             <p class="mx-auto mt-1.5 max-w-xs text-center text-sm leading-5 text-muted-foreground sm:mt-2 sm:leading-6">
-              {emailLinkHref() !== null ? (
+              {isCompletingChatGPT() ? (
+                <T>Finishing sign-in with ChatGPT.</T>
+              ) : emailLinkHref() !== null ? (
                 emailLinkNeedsEmail() ? (
                   <T>Enter your email to finish signing in.</T>
                 ) : (
@@ -2624,6 +2797,53 @@ const LoginForm = (props: LoginFormProps) => {
                 !emailLinkScreen()
               }
             >
+              <Show when={chatGPTLink()}>
+                {(link) => (
+                  <aside
+                    class="space-y-3 rounded-md border border-border bg-muted/35 p-4 text-sm"
+                    aria-label={t(msg("Connect ChatGPT"))}
+                    data-testid="chatgpt-link-notice"
+                  >
+                    <p class="break-words">
+                      <T>
+                        <Var>
+                          {link().maskedEmail || t(msg("Your ChatGPT email"))}
+                        </Var>{" "}
+                        already has a Ditto account.
+                      </T>{" "}
+                      {canAccessAuthenticatedRoutes(authUser()) ? (
+                        <T>
+                          Connect ChatGPT to the account you're signed in to?
+                        </T>
+                      ) : (
+                        <T>
+                          Sign in the way you usually do, and we'll connect
+                          ChatGPT to it.
+                        </T>
+                      )}
+                    </p>
+                    <Show when={canAccessAuthenticatedRoutes(authUser())}>
+                      <Button
+                        type="button"
+                        class="h-11 w-full font-semibold"
+                        disabled={isAuthBusy()}
+                        onClick={() => void connectChatGPT()}
+                      >
+                        <T>Connect ChatGPT</T>
+                      </Button>
+                    </Show>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      class="h-11 w-full"
+                      disabled={isAuthBusy()}
+                      onClick={dropChatGPTLink}
+                    >
+                      <T>Don't connect</T>
+                    </Button>
+                  </aside>
+                )}
+              </Show>
               <SignedInAccountsList
                 disabled={isSubmitting() || socialProviderLoading() !== null}
                 onSessionEnded={(account) => {
@@ -2647,7 +2867,12 @@ const LoginForm = (props: LoginFormProps) => {
               />
             </Show>
             <Switch>
-              <Match when={emailLinkHref() !== null && !emailLinkNeedsEmail()}>
+              <Match
+                when={
+                  isCompletingChatGPT() ||
+                  (emailLinkHref() !== null && !emailLinkNeedsEmail())
+                }
+              >
                 <p
                   role="status"
                   class="text-center text-sm text-muted-foreground"
@@ -3031,7 +3256,6 @@ const LoginForm = (props: LoginFormProps) => {
                   doesn't claim its own space-y gap. */}
                 <div>
                   <Show when={!isCreatingAccount()}>
-                    <ChatGPTSignInButton disabled={isAuthBusy()} />
                     <BittensorSignInButton
                       disabled={isAuthBusy()}
                       onSession={handleBittensorSession}
@@ -3040,7 +3264,6 @@ const LoginForm = (props: LoginFormProps) => {
                   <Show when={isCreatingAccount()}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
-                        <ChatGPTSignInButton disabled={isAuthBusy()} />
                         <BittensorSignInButton
                           disabled={isAuthBusy()}
                           onSession={handleBittensorSession}
