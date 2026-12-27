@@ -6,6 +6,7 @@ import {
   For,
   onCleanup,
   Show,
+  snapshot,
 } from "solid-js"
 import {
   type AgentArtifact,
@@ -30,7 +31,12 @@ import { copyTextToClipboard } from "@/lib/clipboard"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
-import { copyPath, spaceFileLink, validFilePath } from "./spaceFileActions"
+import {
+  copiedFile,
+  copyFieldValue,
+  spaceFileLink,
+  validFilePath,
+} from "./spaceFileActions"
 
 export default function SpaceFileDialog(props: {
   file: AgentArtifact
@@ -43,17 +49,19 @@ export default function SpaceFileDialog(props: {
   const graph = useActiveGraphState()
   const client = useQueryClient()
   // Freeze the file, scope and revision the person saw when opening the dialog.
-  const { id, agentId, revision, title, path, kgId } = props.file
+  const file = snapshot(props.file)
+  const { id, agentId, revision, title, path, kgId } = file
   const source = graph().kgID
   const uid = user()?.uid
   const copying = props.action === "copy"
-  const initial = copying ? copyPath(path) : path
+  const initial = copying ? copyFieldValue(file, true) : path
   const [nextPath, setNextPath] = createSignal(initial)
   const [destination, setDestination] = createSignal(source)
   const [error, setError] = createSignal("")
   const [busy, setBusy] = createSignal(false)
   const [resultLink, setResultLink] = createSignal("")
   const [resultName, setResultName] = createSignal("")
+  const [resultTitle, setResultTitle] = createSignal("")
   const [edited, setEdited] = createSignal(false)
   let disposed = false
   onCleanup(() => {
@@ -83,20 +91,25 @@ export default function SpaceFileDialog(props: {
       if (!valid) props.onClose()
     }
   )
+  const next = () =>
+    copying ? copiedFile(file, nextPath()) : { path: nextPath(), title }
+  // The typed value is checked too: its extension may be the one people see.
+  const validName = () =>
+    validFilePath(nextPath(), nextPath()) && validFilePath(next().path, path)
   const allowed = () =>
     current() &&
     !busy() &&
     !resultLink() &&
     (copying ? !!target() : graph().canWrite) &&
-    validFilePath(nextPath(), path) &&
-    (destination() !== source || nextPath() !== path)
+    validName() &&
+    (destination() !== source || next().path !== path)
 
   const submit = async () => {
     if (!uid || !allowed()) return
     const alias = target()?.alias || "main"
     const name = target()?.isMain ? t(msg("Personal Space")) : alias
     const dest = destination()
-    const newPath = nextPath()
+    const { path: newPath, title: newTitle } = next()
     setError("")
     setBusy(true)
     try {
@@ -109,6 +122,7 @@ export default function SpaceFileDialog(props: {
               destination: dest || "main",
               revision,
               path: newPath,
+              title: newTitle,
             },
             uid
           )
@@ -132,6 +146,7 @@ export default function SpaceFileDialog(props: {
       if (!current()) return
       if (copying) {
         setResultName(name)
+        setResultTitle(newTitle)
         setResultLink(spaceFileLink(alias, saved))
       } else {
         toast.success(t(msg("File moved")))
@@ -173,8 +188,17 @@ export default function SpaceFileDialog(props: {
             {copying ? t(msg("Copy file")) : t(msg("Move to folder"))}
           </DialogTitle>
           <DialogDescription class="break-words">
-            {title || path} ·{" "}
-            {t(msg("Revision {{number}}"), { number: revision })}
+            <Show
+              when={resultTitle()}
+              fallback={
+                <>
+                  {title || path} ·{" "}
+                  {t(msg("Revision {{number}}"), { number: revision })}
+                </>
+              }
+            >
+              {resultTitle()}
+            </Show>
           </DialogDescription>
         </DialogHeader>
         <Show
@@ -223,7 +247,8 @@ export default function SpaceFileDialog(props: {
                   onChange={(event) => {
                     const kg = event.currentTarget.value
                     setDestination(kg)
-                    if (!edited()) setNextPath(kg === source ? initial : path)
+                    if (!edited())
+                      setNextPath(copyFieldValue(file, kg === source))
                   }}
                 >
                   <Show when={!target()}>
@@ -259,13 +284,11 @@ export default function SpaceFileDialog(props: {
                   setNextPath(e.currentTarget.value)
                   setError("")
                 }}
-                aria-invalid={
-                  validFilePath(nextPath(), path) ? "false" : "true"
-                }
+                aria-invalid={validName() ? "false" : "true"}
               />
             </label>
             <p class="text-sm text-muted-foreground">
-              {validFilePath(nextPath(), path)
+              {validName()
                 ? copying
                   ? t(
                       msg(

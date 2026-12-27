@@ -498,6 +498,7 @@ export async function copySpaceFile(
     destination: string
     revision: number
     path: string
+    title: string
   },
   expectedUserID: string
 ) {

@@ -330,6 +330,7 @@ it("copies only an identified revision, with both Spaces explicit and the accoun
       destination: "kg-team",
       revision: 7,
       path: "team/map.html",
+      title: "map",
     },
     "user"
   )
@@ -343,6 +344,7 @@ it("copies only an identified revision, with both Spaces explicit and the accoun
       destination: "kg-team",
       revision: 7,
       path: "team/map.html",
+      title: "map",
     },
   })
 })
@@ -359,6 +361,7 @@ it("refuses missing or invalid source revisions before copying", async () => {
           destination: "team",
           revision,
           path: "notes.md",
+          title: "notes",
         },
         "user"
       )
