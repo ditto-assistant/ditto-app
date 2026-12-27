@@ -88545,6 +88545,18 @@
     "Use modified Enter without clearing filters": {
       "hash": "614624fba918729a",
       "source": "Use modified Enter without clearing filters"
+    },
+    "Keep keyboard focus when opening a folder": {
+      "hash": "39f52708d9a0957e",
+      "source": "Keep keyboard focus when opening a folder"
+    },
+    "Keep your place in Drive": {
+      "hash": "682edd004ae736b5",
+      "source": "Keep your place in Drive"
+    },
+    "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard.": {
+      "hash": "f90c77c628c1a377",
+      "source": "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard."
     }
   }
 }
