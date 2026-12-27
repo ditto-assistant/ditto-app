@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in Drive",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when opening a folder",
+          "description": "Opening a Google Drive folder from your library now keeps keyboard focus in the folder view, making it easier to continue navigating with your keyboard."
+        }
+      ]
+    }
+  ]
+}
