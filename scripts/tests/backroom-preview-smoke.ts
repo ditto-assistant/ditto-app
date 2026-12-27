@@ -39,6 +39,7 @@ import {
   backroomPreviewScope,
   deriveAccounts,
   resolveRoster,
+  routineAccounts,
 } from "../preview-test-accounts"
 
 const pr = Number(process.env.PR_NUMBER)
@@ -54,7 +55,7 @@ const roster = resolveRoster(
   ),
   process.env.PR_BODY
 )
-const accounts = deriveAccounts(roster, scope, secret)
+const accounts = routineAccounts(deriveAccounts(roster, scope, secret))
 const admin = accounts.find((account) => account.backroomRole === "admin")
 const viewer = accounts.find((account) => account.backroomRole === "viewer")
 const member = refusalAccount(accounts)
@@ -91,7 +92,7 @@ if (!admin && !viewer) {
   checks.push({
     check: "backroom oauth",
     status: "skipped",
-    detail: "roster defines no account with a backroomRole",
+    detail: "roster defines no routine account with a backroomRole",
   })
   finish()
   process.exit(0)

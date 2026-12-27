@@ -29,6 +29,7 @@ import {
   resolveRoster,
   reusablePreviewOutcomes,
   rosterFromPRBody,
+  routineAccounts,
   unknownFeaturesFromRejection,
   unknownFeaturesMessage,
 } from "../../scripts/preview-test-accounts"
@@ -975,6 +976,30 @@ describe("simulated connected apps (connections)", () => {
     })
     expect(body).toContain(" Simulated apps |")
     expect(body).toContain("`gmail`, `mcp`")
+  })
+})
+
+describe("routineAccounts (automated checks never use up a fresh account)", () => {
+  it("drops fresh accounts wherever they are listed (DITTO-2942)", () => {
+    const { accounts } = parseRoster({
+      accounts: [
+        { handle: "fresh", fixtureState: "fresh" },
+        { handle: "established", fixtureState: "ready" },
+        { handle: "fresh-mobile", fixtureState: "fresh" },
+        { handle: "friend" },
+      ],
+    })
+    expect(routineAccounts(accounts).map((a) => a.handle)).toEqual([
+      "established",
+      "friend",
+    ])
+  })
+  it("keeps every account the default checks rely on", () => {
+    const handles = routineAccounts(parseRoster(defaultRoster).accounts).map(
+      (a) => a.handle
+    )
+    expect(handles).toEqual(expect.arrayContaining(["hero", "friend"]))
+    expect(handles).not.toContain("onboarding-fresh")
   })
 })
 
