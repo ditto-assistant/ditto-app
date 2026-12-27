@@ -225,6 +225,8 @@ const mockThreadSearchState = {
   isPending: false,
   hasNextPage: false,
   isFetching: false,
+  isError: false,
+  refetch: vi.fn(),
   fetchNextPage: vi.fn(),
 }
 
@@ -431,6 +433,11 @@ vi.mock("@/hooks/useThreads", () => ({
         threadSearchSignals.version()
         return mockThreadSearchState.hasNextPage
       },
+      isError: () => {
+        threadSearchSignals.version()
+        return mockThreadSearchState.isError
+      },
+      refetch: mockThreadSearchState.refetch,
       fetchNextPage: mockThreadSearchState.fetchNextPage,
     }
   },
@@ -610,6 +617,8 @@ describe("QuickSearch keyboard navigation", () => {
     mockThreadSearchState.hasNextPage = false
     mockThreadSearchState.isFetching = false
     mockThreadSearchState.queryAccessor = undefined
+    mockThreadSearchState.isError = false
+    mockThreadSearchState.refetch.mockReset()
     mockThreadSearchState.fetchNextPage.mockReset()
     mockUnifiedSearchState.search.mockClear()
     mockUnifiedSearchState.clear.mockClear()
@@ -1612,6 +1621,64 @@ describe("QuickSearch keyboard navigation", () => {
     expect(avatar?.dataset.provider).toBe("telegram")
   })
 
+  it("offers a focused retry instead of an empty result for a failed agent search", async () => {
+    mockThreadSearchState.isError = true
+    mockThreadSearchState.settledQuery = "incident"
+    mockThreadSearchState.refetch.mockImplementation(() => {
+      mockThreadSearchState.isError = false
+      threadSearchSignals.bump()
+    })
+    render(() => (
+      <QuickSearch
+        isOpen
+        onClose={mockOnClose}
+        sections={["agents"]}
+        initialQuery="incident"
+      />
+    ))
+    await new Promise(requestAnimationFrame)
+    expect(screen.queryByTestId("quick-search-empty")).toBeNull()
+    expect(
+      screen.getByText("Could not search this Space. Try again.")
+    ).toBeVisible()
+    const retry = screen.getByRole("button", { name: "Retry" })
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    flush()
+    expect(mockThreadSearchState.refetch).toHaveBeenCalledOnce()
+    expect(searchInput()).toHaveFocus()
+    expect(searchInput()).toHaveValue("incident")
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+    expect(screen.getByTestId("quick-search-empty")).toBeVisible()
+  })
+
+  it("keeps partial agent matches and drops the error when the term changes", async () => {
+    mockThreadSearchState.isError = true
+    mockThreadSearchState.settledQuery = "incident"
+    mockThreadSearchState.sessions = [
+      {
+        id: "incident",
+        title: "Incident 37",
+        type: "chat",
+        updatedAt: "2026-05-02T12:00:00.000Z",
+      },
+    ]
+    render(() => (
+      <QuickSearch
+        isOpen
+        onClose={mockOnClose}
+        sections={["agents"]}
+        initialQuery="incident"
+      />
+    ))
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("option", { name: /Incident 37/ })).toBeVisible()
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible()
+    fireEvent.input(searchInput(), { target: { value: "different" } })
+    flush()
+    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull()
+  })
+
   it("shows search overflow and fetches the next server page", async () => {
     mockThreadSearchState.sessions = [
       {
@@ -1628,10 +1695,47 @@ describe("QuickSearch keyboard navigation", () => {
     const input = searchInput()
     fireEvent.input(input, { target: { value: "@peyton" } })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Load more agents" }))
+    const more = screen.getByRole("button", { name: "Load more agents" })
+    more.focus()
+    fireEvent.click(more, { detail: 0 })
     flush()
 
     expect(mockThreadSearchState.fetchNextPage).toHaveBeenCalledOnce()
+    expect(input).toHaveFocus()
+    mockThreadSearchState.isFetching = true
+    threadSearchSignals.bump()
+    flush()
+    expect(input).toHaveFocus()
+    expect(more).toHaveAttribute("aria-busy", "true")
+    fireEvent.click(more)
+    expect(mockThreadSearchState.fetchNextPage).toHaveBeenCalledOnce()
+    mockThreadSearchState.hasNextPage = false
+    mockThreadSearchState.isFetching = false
+    threadSearchSignals.bump()
+    flush()
+    expect(more.isConnected).toBe(false)
+    expect(input).toHaveFocus()
+  })
+
+  it("hides pagination for the previous term while results settle", async () => {
+    mockThreadSearchState.hasNextPage = true
+    mockThreadSearchState.settledQuery = "family"
+    mockThreadSearchState.sessions = [
+      {
+        id: "family",
+        title: "Family Chat",
+        type: "chat",
+        updatedAt: "2026-05-02T12:00:00.000Z",
+      },
+    ]
+    render(() => (
+      <QuickSearch isOpen onClose={mockOnClose} initialQuery="family" />
+    ))
+    await Promise.resolve()
+    const more = screen.getByRole("button", { name: "Load more agents" })
+    fireEvent.input(searchInput(), { target: { value: "main" } })
+    flush()
+    expect(more.isConnected).toBe(false)
   })
 
   it("does not run thread metadata search when agents are not visible", async () => {

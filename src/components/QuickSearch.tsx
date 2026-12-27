@@ -53,6 +53,7 @@ import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
 import { useCachedFeatureLookup } from "@/hooks/useFeatures"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
@@ -379,13 +380,21 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     const settled = serverThreadSearch.settledQuery?.()?.toLowerCase()
     return settled === undefined || settled === term
   }
+  const threadSearchEnabled = () =>
+    presentedOpen() &&
+    hasSection("agents") &&
+    !!normalizedThreadTerm() &&
+    (serverThreadSearch.isEnabled?.() ?? true)
   const threadsLoading = displayed(
     () =>
-      presentedOpen() &&
-      hasSection("agents") &&
-      !!normalizedThreadTerm() &&
-      (serverThreadSearch.isEnabled?.() ?? true) &&
+      threadSearchEnabled() &&
       (!serverThreadsCurrent() || serverThreadSearch.isPending())
+  )
+  const threadsFailed = displayed(
+    () =>
+      threadSearchEnabled() &&
+      serverThreadsCurrent() &&
+      serverThreadSearch.isError()
   )
 
   const threadResults = displayed(() => {
@@ -1252,6 +1261,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               when={
                 inputValue().trim() &&
                 resultsSettled() &&
+                !threadsFailed() &&
                 !filesFailed() &&
                 !workflowsFailed() &&
                 !appsFailed() &&
@@ -1455,6 +1465,26 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
             </Show>
 
             {/* Agents */}
+            <Show when={threadsFailed()}>
+              <div class="px-4 py-3 text-xs text-muted-foreground">
+                <span role="alert">
+                  <T>Could not search this Space. Try again.</T>
+                </span>{" "}
+                <button
+                  type="button"
+                  class="underline min-h-11"
+                  {...busyControlAttrs(serverThreadSearch.isFetching())}
+                  onClick={(event) => {
+                    if (serverThreadSearch.isFetching()) return
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    void serverThreadSearch.refetch()
+                  }}
+                >
+                  <T>Retry</T>
+                </button>
+              </div>
+            </Show>
             <Show when={visibleThreadResults().length > 0}>
               <div class="px-3 pt-3 pb-1">
                 <div
@@ -1602,13 +1632,22 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                   </For>
                 </div>
                 <Show
-                  when={inputValue().trim() && serverThreadSearch.hasNextPage()}
+                  when={
+                    threadSearchEnabled() &&
+                    serverThreadsCurrent() &&
+                    serverThreadSearch.hasNextPage()
+                  }
                 >
                   <button
                     type="button"
-                    class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted disabled:opacity-60"
-                    disabled={serverThreadSearch.isFetching()}
-                    onClick={() => void serverThreadSearch.fetchNextPage()}
+                    class="mt-1 w-full rounded-lg px-2.5 py-2 text-center text-xs text-muted-foreground transition-colors hover:bg-muted aria-disabled:opacity-60"
+                    {...busyControlAttrs(serverThreadSearch.isFetching())}
+                    onClick={(event) => {
+                      if (serverThreadSearch.isFetching()) return
+                      if (document.activeElement === event.currentTarget)
+                        moveFocusFromPressed(event, { field: inputRef() })
+                      void serverThreadSearch.fetchNextPage()
+                    }}
                   >
                     {serverThreadSearch.isFetching() ? (
                       <T>Loading more agents...</T>
