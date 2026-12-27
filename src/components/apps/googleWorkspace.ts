@@ -1,5 +1,6 @@
 import type { ComposioApp } from "@/api/composio"
 import { msg, type TranslateFn } from "@/i18n"
+import { appConnectionIssue } from "./connectionIssue"
 
 // Google Super is a separate, opt-in alternative to per-service consent.
 export const GOOGLE_SUPER_SLUG = "googlesuper"
@@ -31,10 +32,15 @@ export interface GoogleWorkspaceSummary {
   /** Catalog apps for the bundle, in bundle order. */
   apps: ComposioApp[]
   connectedSlugs: string[]
-  /** Preselect missing services only in the individual-only catalog. */
+  /**
+   * Preselect missing services only in the individual-only catalog, and never
+   * while a service needs review: fixing one must not ask for the others.
+   */
   suggestedSlugs: string[]
   /** Distinct Google identities behind the connected apps, best-effort. */
   accounts: string[]
+  /** Services with an account that needs review, in bundle order. */
+  attentionApps: ComposioApp[]
   needsAttention: boolean
 }
 
@@ -64,6 +70,9 @@ export function summarizeGoogleWorkspace(
   const connectedSlugs = apps
     .filter((app) => app.connectionStatus === "connected")
     .map((app) => app.slug)
+  const attentionApps = apps.filter(
+    (app) => app.connectionStatus === "needs_attention"
+  )
   const accounts = Array.from(
     new Set(apps.flatMap(connectionIdentity))
   ).toSorted((left, right) => left.localeCompare(right))
@@ -71,15 +80,15 @@ export function summarizeGoogleWorkspace(
   return {
     apps,
     connectedSlugs,
-    suggestedSlugs: bySlug.has(GOOGLE_SUPER_SLUG)
-      ? []
-      : apps
-          .filter((app) => app.connectionStatus !== "connected")
-          .map((app) => app.slug),
+    suggestedSlugs:
+      bySlug.has(GOOGLE_SUPER_SLUG) || attentionApps.length > 0
+        ? []
+        : apps
+            .filter((app) => app.connectionStatus !== "connected")
+            .map((app) => app.slug),
     accounts,
-    needsAttention: apps.some(
-      (app) => app.connectionStatus === "needs_attention"
-    ),
+    attentionApps,
+    needsAttention: attentionApps.length > 0,
   }
 }
 
@@ -102,8 +111,16 @@ export function describeGoogleWorkspace(
 ): string {
   if (options.isError)
     return t(msg("Ditto couldn't check these connections. Open to retry."))
-  if (summary.needsAttention)
-    return t(msg("One or more Google services need their access reviewed."))
+  const [first, ...others] = summary.attentionApps
+  if (first && others.length === 0)
+    return t(msg("{{service}}: {{reason}}"), {
+      service: first.name,
+      reason: appConnectionIssue(first, t),
+    })
+  if (first)
+    return t(msg("Needs review: {{services}}."), {
+      services: summary.attentionApps.map((app) => app.name).join(", "),
+    })
   if (summary.connectedSlugs.includes(GOOGLE_SUPER_SLUG))
     return t(msg("Google Super connected"))
   const hasSuper = summary.apps.some((app) => app.slug === GOOGLE_SUPER_SLUG)

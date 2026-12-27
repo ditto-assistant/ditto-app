@@ -495,6 +495,26 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
       setObsidianLoading(false)
     }
   })
+  // The Google service whose account manager is open from the bundle dialog.
+  const [reviewedGoogleSlug, setReviewedGoogleSlug] = createSignal("")
+  const reviewedGoogleApp = createMemo(() =>
+    workspace.summary().apps.find((app) => app.slug === reviewedGoogleSlug())
+  )
+  const reviewGoogleService = (slug: string) => {
+    if (appPageUrlsEnabled()) {
+      // The catalog opens the manager from the service's own route.
+      syncedRouteWhileEnabled = true
+      setOpenAppIdRaw(null)
+      setReviewedGoogleSlug("")
+      setAppDetailRouteState({
+        appId: canonicalAppDetailSlug(slug),
+        connectionId: null,
+      })
+      return
+    }
+    setOpenAppId(null)
+    setReviewedGoogleSlug(slug)
+  }
   const workspaceStatus = (): SettingsAppStatus => {
     if (workspace.summary().needsAttention) return "attention"
     return isGoogleWorkspaceConnected(workspace.summary())
@@ -1044,6 +1064,8 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         nativeApps={nativeApps()}
         onManageChatApp={setOpenAppId}
         openNativeAppId={openAppId() ?? undefined}
+        manageApp={reviewedGoogleApp()}
+        onCloseManageApp={() => setReviewedGoogleSlug("")}
         onCloseNativeApp={() => setOpenAppId(null)}
         routeAppId={
           appPageUrlsEnabled()
@@ -1216,6 +1238,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             ? recommendLegacyGoogleDisconnect
             : undefined
         }
+        onReview={reviewGoogleService}
       />
 
       <Show when={obsidianEnabled()}>
