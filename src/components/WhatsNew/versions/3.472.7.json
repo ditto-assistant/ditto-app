@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Return focus to memory search after clearing it",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return keyboard focus to memory search",
+          "description": "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place."
+        }
+      ]
+    }
+  ]
+}

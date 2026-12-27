@@ -86573,6 +86573,30 @@
     "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you.": {
       "hash": "fece652fa84c5a00",
       "source": "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you."
+    },
+    "If opening a student chat from mobile search fails, your current conversation stays open and you’ll see an error so you can try again.": {
+      "source": "If opening a student chat from mobile search fails, your current conversation stays open and you’ll see an error so you can try again.",
+      "hash": "3c63327d34ca388d"
+    },
+    "Keep your chat open when student search fails": {
+      "source": "Keep your chat open when student search fails",
+      "hash": "a09d09187783c956"
+    },
+    "Recover from student search errors": {
+      "source": "Recover from student search errors",
+      "hash": "d1fab712f5975685"
+    },
+    "Return focus to memory search after clearing it": {
+      "hash": "397ed491dc9fe651",
+      "source": "Return focus to memory search after clearing it"
+    },
+    "Return keyboard focus to memory search": {
+      "hash": "b9458681851559a5",
+      "source": "Return keyboard focus to memory search"
+    },
+    "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place.": {
+      "hash": "413467ecf405e2ad",
+      "source": "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place."
     }
   }
 }
