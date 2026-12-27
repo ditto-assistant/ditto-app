@@ -26,12 +26,13 @@ import type { JSX } from "@solidjs/web"
 export interface ConfirmationDialogConfig {
   title: string
   /**
-   * Pass a function when the content uses components (`<T>`, `<Var>`, ...)
-   * and the dialog is requested from an event handler. Handlers run with no
+   * Plain text, or a function when the content uses components (`<T>`,
+   * `<Var>`, ...). Dialogs are requested from event handlers, which have no
    * reactive owner, and production Solid throws NoOwnerError when a component
-   * reads context there; a function is rendered later, under this provider.
+   * reads context there: the button then does nothing. A function is rendered
+   * later, under this provider. Bare JSX is a type error for that reason.
    */
-  content: JSX.Element | (() => JSX.Element)
+  content: string | (() => JSX.Element)
   confirmLabel?: string
   pendingLabel?: string
   cancelLabel?: string

@@ -235,7 +235,7 @@ const OnboardingRouter = createRouter({
     },
 
     {
-      path: ["/login", "/signup"],
+      path: ["/login", "/signup", "/auth/openai/callback"],
       component: () => (
         <Layout class="login-layout">
           <Loading fallback={<PageLoader />}>

@@ -368,6 +368,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "oauth",
   "on-this-computer",
   "onboarding",
+  "openai",
   "openclaw",
   "partner",
   "passkeys",

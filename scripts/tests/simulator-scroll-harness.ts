@@ -10602,11 +10602,6 @@ async function main() {
               probe.mainContentAtError = document.getElementById("main-content")
             }
 
-            // Heal the endpoint so the retry succeeds.
-            window.__dittoSimulator!.clearEndpointOverrides()
-            localStorage.removeItem("ditto-simulator-endpoint-overrides")
-            sessionStorage.setItem("ditto-cold-load-healed", "1")
-
             return {
               hasProbe: !!probe,
               hasMainContent: !!probe?.mainContentAtError,
@@ -10634,10 +10629,29 @@ async function main() {
             )
           }
 
-          await page
+          const retry = page
             .locator("#main-content")
             .getByRole("button", { name: "Try Again" })
-            .click()
+          const originalRetry = await retry.elementHandle()
+          await retry.press("Enter")
+          await originalRetry.waitForElementState("hidden", { timeout: 45_000 })
+          await retry.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(600)
+          if (
+            !(await retry.evaluate(
+              (button) => button === document.activeElement
+            ))
+          ) {
+            throw new Error("Keyboard retry lost focus after another failure")
+          }
+
+          await page.evaluate(() => {
+            // Heal the endpoint so the retry succeeds.
+            window.__dittoSimulator!.clearEndpointOverrides()
+            localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
+          })
+          await retry.press("Enter")
 
           await page.locator('[data-message-id="sim-main-1"]').waitFor({
             state: "attached",
@@ -10647,6 +10661,9 @@ async function main() {
           await page.waitForTimeout(600)
 
           const after = await page.evaluate(() => ({
+            mainFocused:
+              document.activeElement ===
+              document.getElementById("main-content"),
             sameMainContentElement:
               window.__dittoColdLoadProbe!.mainContentAtError ===
               document.getElementById("main-content"),
@@ -10659,6 +10676,9 @@ async function main() {
             throw new Error(
               `#main-content remounted across error -> retry -> success (removals=${after.mainContentRemovals}, sameElement=${after.sameMainContentElement})`
             )
+          }
+          if (!after.mainFocused) {
+            throw new Error("Keyboard retry lost focus after loading messages")
           }
           if (after.renderedMessages === 0) {
             throw new Error("no messages rendered after retry succeeded")

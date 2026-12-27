@@ -10040,8 +10040,16 @@ export function parseDittoErrorResponse(
 
   const parsed = tryParseJSON(trimmedText)
   if (isBackendErrorPayload(parsed)) {
-    if (parsed.status === 402) return ErrorPaymentRequired
-    return new DittoBackendError(parsed, { bodyText: trimmedText })
+    // As in the real client: a 402 that names its action is not "out of credits".
+    if (parsed.status === 402 && !parsed.action && !parsed.ref) {
+      return ErrorPaymentRequired
+    }
+    return new DittoBackendError(parsed, {
+      bodyText: trimmedText,
+      referenceId: parsed.ref,
+      userMessage:
+        parsed.status === 402 ? ErrorPaymentRequired.message : undefined,
+    })
   }
 
   if (response.status === 402) {

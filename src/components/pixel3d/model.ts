@@ -1,6 +1,15 @@
 import * as THREE from "three"
 import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import type { PixelRenderVals } from "@/components/chat/pixelEngine"
+import {
+  earAside,
+  extrasFor,
+  type HeadExtra,
+  paddingFor,
+  RIDER,
+  riding,
+  type Wearing,
+} from "./heads"
 import { type HeadFit, makeOutfit, type Outfit } from "./outfits"
 import { inkFor, outline, type Outline, type RigState, tone } from "./rig"
 
@@ -36,6 +45,8 @@ const BEHIND_BODY = 30
 const BEHIND_CLOTHES = 40
 /** The highest something can be and still fit in the usual picture. */
 const HEADROOM = 113
+/** Extra room for a hat and what floats beside it. */
+const HAT_ROOM = 14
 type TubeSpec = {
   radius: number
   /** Roundness of the hand or foot end. */
@@ -57,6 +68,9 @@ const LEG = { len: 14.4, radius: 8, corner: 5, flare: 1, root: 7, blend: 4.5 }
 type Detail = { rows: number; seg: number }
 const FINE: Detail = { rows: 34, seg: 28 }
 const COARSE: Detail = { rows: 22, seg: 18 }
+
+/** How far the parts of a head stick out, by head and what it wears. */
+const reaches = new Map<string, Map<number, [number, number]>>()
 
 /** Two arms and two legs. */
 const LIMBS = 4
@@ -611,17 +625,35 @@ function fitFor(rows: Row[], ground: number): HeadFit {
 type Clothes = Outfit & {
   /** The same pieces with their corners joined, for the outline. */
   shells: THREE.BufferGeometry[]
+  /** How far a hat sticks out to the left and right at a height. */
+  reach: (height: number) => [number, number]
+}
+function hatReach({ hat, sleeves, garments }: Outfit) {
+  const rows = new Map<number, [number, number]>()
+  if (hat && !sleeves)
+    for (const { geometry } of garments) {
+      const at = geometry.getAttribute("position")
+      for (let i = 0; i < at.count; i++) {
+        const key = Math.round(at.getY(i) / 4)
+        const far = rows.get(key) ?? [0, 0]
+        far[0] = Math.max(far[0], -at.getX(i))
+        far[1] = Math.max(far[1], at.getX(i))
+        rows.set(key, far)
+      }
+    }
+  return (height: number) => rows.get(Math.round(height / 4)) ?? [0, 0]
 }
 /** Clothes made to measure, kept for good. Every Pixel dressed alike shares them. */
 const wardrobe = new Map<string, Clothes | undefined>()
 function clothesFor(outfit: string, headPath: string, fit: HeadFit) {
   const key = `${outfit}|${headPath}`
   if (!wardrobe.has(key)) {
-    const made = makeOutfit(outfit, fit)
+    const made = makeOutfit(outfit, fit, paddedFit(headPath, fit))
     wardrobe.set(
       key,
       made && {
         ...made,
+        reach: hatReach(made),
         shells: made.garments.map(({ geometry, outlined }) =>
           outlined ? joinedShell(geometry) : geometry
         ),
@@ -629,6 +661,29 @@ function clothesFor(outfit: string, headPath: string, fit: HeadFit) {
     )
   }
   return wardrobe.get(key)
+}
+
+/** What is on the head, as far as its ears and hair are concerned. */
+const wearingOf = (made?: Outfit): Wearing | undefined =>
+  made?.sleeves ? "hood" : made?.hat ? "hat" : made?.cups ? "cups" : undefined
+
+/** The head as a hat finds it, with wool, hair or a cap under the hat. */
+function paddedFit(headPath: string, fit: HeadFit): HeadFit {
+  const pad = paddingFor(headPath)
+  if (!pad) return fit
+  const low = fit.ground - pad.low
+  const crown = fit.ground - pad.top
+  return {
+    ground: fit.ground,
+    crown,
+    lift: pad.lift,
+    at(height) {
+      const bare = fit.at(height)
+      if (height < low) return bare
+      const up = Math.min(1, (height - low) / (crown - low))
+      return { x: 0, r: Math.max(0.5, pad.r * Math.sqrt(1 - up * up)) }
+    },
+  }
 }
 
 let earShape: THREE.BufferGeometry | undefined
@@ -985,6 +1040,7 @@ export class PixelModel {
   /** Bodies already put together, as one model can play many Pixels in turn. */
   private readonly heads = new Map<string, THREE.Group>()
   private readonly clothes = new Map<string, THREE.Group>()
+  private made?: Clothes
   private worn?: THREE.Group
   private readonly arms: Limb[] = []
   private readonly legs: Limb[] = []
@@ -992,6 +1048,9 @@ export class PixelModel {
   private readonly limbSkins: THREE.Material[]
   private readonly skin: THREE.MeshToonMaterial
   private readonly bodySkin: THREE.MeshToonMaterial
+  /** Lighter and darker takes on Pixel's colour, for ears, horns and caps. */
+  private readonly light: THREE.MeshToonMaterial
+  private readonly deep: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
   /** Outlines for things made of several parts, by how far back they sit. */
   private readonly joinedLines = new Map<number, THREE.ShaderMaterial>()
@@ -1023,14 +1082,21 @@ export class PixelModel {
   private outfit = ""
   /** How much taller the picture has to be for what Pixel has on its head. */
   hat = 0
+  /** The same with something floating beside a hat, which needs more. */
+  room = 0
+  /** What is on the head besides its own hair and ears. */
+  private wearing?: Wearing
+  /** Ears, horns and hair: where they belong, and what they do under a hat. */
+  private extras = new Map<
+    THREE.Object3D,
+    { own: THREE.Matrix4; when: NonNullable<HeadExtra["when"]> }
+  >()
   /** Whether it has headphones on, which the arms have to stay clear of. */
   private eyes = ""
   private cups = false
   private painted: { vals?: PixelRenderVals; open: number; key?: string } = {
     open: -1,
   }
-  /** What the outfit asks the face to make room for. */
-  private made?: Room
   private lastJump = 0
   private readonly propSkins = new Map<string, THREE.MeshToonMaterial>()
   private readonly softSkins = new Map<string, THREE.MeshToonMaterial>()
@@ -1041,6 +1107,8 @@ export class PixelModel {
   constructor(private readonly facePx = 1024) {
     this.skin = this.toon(false)
     this.bodySkin = this.toon(true)
+    this.light = this.toon(false)
+    this.deep = this.toon(false)
     this.shell = shellMaterial(this.ink, OUTLINE)
     this.bodyShell = shellMaterial(this.ink, OUTLINE, BEHIND_LIMBS)
     this.bodyShell.uniforms.width = this.shell.uniforms.width
@@ -1131,15 +1199,19 @@ export class PixelModel {
     return this.part(geo, this.softSkin(color), joinedShell(geo))
   }
 
-  private softSkin(color: string) {
-    let skin = this.softSkins.get(color)
+  /** `lit` is off for a fold in cloth, which would catch light on the inside. */
+  private softSkin(color: string, lit = true) {
+    const key = `${color}|${lit}`
+    let skin = this.softSkins.get(key)
     if (!skin) {
       // Black only catches a little light, or its edges look grey.
       const black = new THREE.Color(color).getHSL({ h: 0, s: 0, l: 0 }).l < 0.05
-      const rim = new THREE.Color(tone(color, black ? 0.12 : 0.55))
+      const rim = new THREE.Color(
+        tone(color, lit ? (black ? 0.12 : 0.55) : 0.06)
+      )
       skin = this.toon(false, { value: rim })
       skin.color.set(color)
-      this.softSkins.set(color, skin)
+      this.softSkins.set(key, skin)
     }
     return skin
   }
@@ -1255,13 +1327,32 @@ export class PixelModel {
     if (this.worn) this.figure.remove(this.worn)
     this.worn = undefined
     this.hat = 0
+    this.room = 0
     this.cups = false
     for (const { tube } of this.arms) tube.sleeve = false
     const { fit } = bodyFor(headPath, this.o, this.ground)
     const made = clothesFor(outfit, headPath, fit)
-    for (const part of this.heads.get(headPath)?.children ?? [])
-      if (part.name === "ear") part.visible = !made?.overEars
     this.made = made
+    const wearing = (this.wearing = wearingOf(made))
+    for (const part of this.heads.get(headPath)?.children ?? []) {
+      const extra = this.extras.get(part)
+      if (!extra) continue
+      const shift = wearing && extra.when[wearing]
+      part.visible = shift !== "hide"
+      const to = extra.own.clone()
+      if (shift === "ride" && made?.peak) {
+        const { x, y, z } = made.peak
+        // Made smaller around the top of the head, then moved up.
+        to.premultiply(new THREE.Matrix4().makeTranslation(0, -fit.crown, 0))
+          .premultiply(new THREE.Matrix4().makeScale(RIDER, RIDER, RIDER))
+          .premultiply(new THREE.Matrix4().makeTranslation(x, y, z))
+      } else if (shift instanceof THREE.Matrix4) {
+        // Measured from the top of the design box.
+        const up = new THREE.Matrix4().makeTranslation(0, this.ground, 0)
+        to.premultiply(up.clone().multiply(shift).multiply(up.invert()))
+      }
+      to.decompose(part.position, part.quaternion, part.scale)
+    }
     if (!made) return
     const key = `${outfit}|${headPath}|${headColor}`
     let group = this.clothes.get(key)
@@ -1271,7 +1362,10 @@ export class PixelModel {
         i,
         { geometry, color, outlined, eyewear },
       ] of made.garments.entries()) {
-        const skin = this.softSkin(clothColor(color, headColor))
+        const skin = this.softSkin(
+          clothColor(color, headColor),
+          outlined || !!color
+        )
         const piece = outlined
           ? this.part(geometry, skin, made.shells[i])
           : new THREE.Mesh(geometry, skin)
@@ -1281,7 +1375,12 @@ export class PixelModel {
       this.joinParts(group, BEHIND_CLOTHES)
       this.clothes.set(key, group)
     }
-    this.hat = Math.max(0, made.top - HEADROOM)
+    const above = Math.max(0, made.top - HEADROOM)
+    this.room = wearing === "hat" ? Math.max(HAT_ROOM, above) : 0
+    this.hat =
+      made.peak && riding(headPath)
+        ? Math.max(above, made.peak.y + riding(headPath) - HEADROOM)
+        : above
     this.cups = !!made.cups
     for (const { tube } of this.arms) tube.sleeve = !!made.sleeves
     const { sleeveColor, sleeveInk } = this.limbs.uniforms
@@ -1298,6 +1397,8 @@ export class PixelModel {
       const { skin, rim, ink, glow } = coloursFor(headColor)
       this.skin.color.copy(skin)
       this.bodySkin.color.copy(skin)
+      this.light.color.set(tone(headColor, 0.45))
+      this.deep.color.set(tone(headColor, -0.24))
       this.rim.value.copy(rim)
       this.ink.copy(ink)
       this.glowInk.copy(glow)
@@ -1321,9 +1422,11 @@ export class PixelModel {
     const { body, ear } = bodyFor(headPath, this.o, this.ground)
     parts.add(this.part(body, this.bodySkin, body, this.bodyShell))
     if (ear) {
-      for (const side of [-1, 1]) {
-        const g = this.part(earGeometry(), this.skin)
-        g.name = "ear"
+      for (const side of [-1, 1] as const) {
+        const g = this.joinParts(
+          this.part(earGeometry(), this.skin),
+          BEHIND_CLOTHES
+        )
         const tip = new THREE.Vector3(
           side * (60 - ear[0]),
           this.ground - ear[1],
@@ -1332,10 +1435,33 @@ export class PixelModel {
         const base = new THREE.Vector3(side * 22, tip.y - 21, 0)
         g.position.copy(base)
         g.quaternion.setFromUnitVectors(UP, tip.sub(base).normalize())
+        // A paler inside, just proud of the front.
+        const inner = new THREE.Mesh(earGeometry(), this.light)
+        inner.scale.set(0.6, 0.72, 0.6)
+        inner.position.set(0, 1.5, 5.4)
+        g.add(inner)
+        g.scale.z = 0.62
+        this.remember(g, { hat: earAside(side) })
         parts.add(g)
       }
     }
+    const own = { skin: this.skin, light: this.light, deep: this.deep }
+    for (const { geo, color, line, when } of extrasFor(headPath)) {
+      const skin = own[color]
+      let g = new THREE.Group()
+      if (line === false) g.add(new THREE.Mesh(geo, skin))
+      else g = this.joinParts(this.part(geo, skin), BEHIND_CLOTHES)
+      g.position.y = this.ground
+      this.remember(g, when)
+      parts.add(g)
+    }
     return parts
+  }
+
+  /** Remembers where a part belongs, and what it does under a hat. */
+  private remember(part: THREE.Object3D, when: HeadExtra["when"]) {
+    part.updateMatrix()
+    this.extras.set(part, { own: part.matrix.clone(), when: when ?? {} })
   }
 
   /** Shows the extra line that keeps the outline readable on dark. */
@@ -1346,22 +1472,56 @@ export class PixelModel {
 
   /**
    * How far to the side something has to float to stay clear of the head,
-   * whatever its shape. `y` is the height of its middle, `w` and `h` are half
-   * its size, and `gap` is the space to leave.
+   * whatever its shape or hat, ears and horns included. `y` is the height of
+   * its middle, `w` and `h` are half its size, and `gap` is the space to leave.
    */
   beside(side: -1 | 1, y: number, w: number, h: number, gap: number) {
     const { o, ground } = this
     let far = 0
     for (let dy = -h - gap; dy <= h + gap; dy += 2) {
       const row = ground - (y + dy)
-      if (row <= o.y || row >= o.y + o.h) continue
-      const [l, r] = o.edges(row)
-      const edge = side < 0 ? 60 - l : r - 60
+      let edge = Math.max(
+        this.partsReach(y + dy)[side < 0 ? 0 : 1],
+        this.made?.reach(y + dy)[side < 0 ? 0 : 1] ?? 0
+      )
+      if (row > o.y && row < o.y + o.h) {
+        const [l, r] = o.edges(row)
+        edge = Math.max(edge, side < 0 ? 60 - l : r - 60)
+      }
+      if (!edge) continue
       // Rounded corners let it nestle a little closer.
       const past = Math.max(0, Math.abs(dy) - h) / gap
       far = Math.max(far, edge + w + gap * Math.sqrt(1 - past * past))
     }
     return side * far
+  }
+
+  /**
+   * How far ears, horns, hair and the like stick out to the left and right of
+   * the middle at a height, where they are now with what is worn.
+   */
+  private partsReach(y: number): [number, number] {
+    const name = `${this.headPath}|${this.wearing ? this.outfit : ""}`
+    let rows = reaches.get(name)
+    if (!rows) {
+      reaches.set(name, (rows = new Map()))
+      const v = new THREE.Vector3()
+      for (const part of this.heads.get(this.headPath)?.children ?? []) {
+        if (!part.visible || !this.extras.has(part)) continue
+        part.updateMatrix()
+        const mesh = part.children[0] as THREE.Mesh
+        const at = mesh.geometry.getAttribute("position")
+        for (let i = 0; i < at.count; i++) {
+          v.fromBufferAttribute(at, i).applyMatrix4(part.matrix)
+          const row = Math.round(v.y / 2)
+          const far = rows.get(row) ?? [0, 0]
+          far[0] = Math.max(far[0], -v.x)
+          far[1] = Math.max(far[1], v.x)
+          rows.set(row, far)
+        }
+      }
+    }
+    return rows.get(Math.round(y / 2)) ?? [0, 0]
   }
 
   setGaze(x: number, y: number) {
@@ -1648,6 +1808,8 @@ export class PixelModel {
     this.groundShadow.material.dispose()
     this.skin.dispose()
     this.bodySkin.dispose()
+    this.light.dispose()
+    this.deep.dispose()
     this.shell.dispose()
     this.bodyShell.dispose()
     for (const line of this.joinedLines.values()) line.dispose()

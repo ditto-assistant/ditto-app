@@ -30,6 +30,7 @@ import {
   registerComputerKillSwitch,
 } from "./computerKillSwitch"
 import {
+  composeComputerUseCapabilities,
   type ComputerServiceLike,
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
@@ -1005,21 +1006,14 @@ let latestComputerUsePermissions: {
 let latestAutonomousSocialOrigins: string[] = []
 
 const publishComputerUseCapabilities = () => {
-  if (!latestComputerUsePermissions) {
-    updateIdentityComputerUseCapabilities?.(null)
-    return
-  }
-  const origins = [...latestAutonomousSocialOrigins]
-  const next: ComputerUseCapabilitiesSnapshot = {
-    accessibility: latestComputerUsePermissions.accessibility,
-    screenRecording: latestComputerUsePermissions.screenRecording,
-    checkedAt: latestComputerUsePermissions.checkedAt,
-  }
-  if (origins.length > 0) {
-    next.allowAutonomousLocalSocialWrites = true
-    next.autonomousSocialOrigins = origins
-  }
-  updateIdentityComputerUseCapabilities?.(next)
+  updateIdentityComputerUseCapabilities?.(
+    composeComputerUseCapabilities({
+      permissions: latestComputerUsePermissions,
+      browserControlEnabled:
+        getSharedComputerLocalPolicy().status().browserControlEnabled === true,
+      autonomousSocialOrigins: latestAutonomousSocialOrigins,
+    })
+  )
 }
 
 const onComputerUsePermissionsChange = (
@@ -1131,6 +1125,7 @@ const localBrowserHandle: LocalBrowserHandle = registerLocalBrowser({
       activeBrowserLease = null
     }
   },
+  onBrowserControlChange: publishComputerUseCapabilities,
   onAutonomousSocialOriginsChange: (origins) => {
     latestAutonomousSocialOrigins = [...origins]
     publishComputerUseCapabilities()
