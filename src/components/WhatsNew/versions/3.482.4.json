@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage connected chats more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid opening Ditto settings from chat menus",
+          "description": "The Rename option is no longer shown for connected chats, preventing it from opening Ditto's edit screen when you meant to manage a chat."
+        }
+      ]
+    }
+  ]
+}
