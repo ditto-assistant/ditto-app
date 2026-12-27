@@ -360,9 +360,11 @@ describe("redacted foreground pushes (#2928)", () => {
       expect(notificationPeekQueue()).toEqual(["srv:n-missing"])
     )
     expect(handleIncomingNotification).not.toHaveBeenCalled()
-    // The generic copy is still true, so it is what the toast says.
+    // The generic copy is still true, so it is what the toast says. The entry
+    // names its inbox row, so the server can still reconcile and read it.
     expect(getNotification("srv:n-missing")).toMatchObject({
       title: "A file was shared with you",
+      serverId: "n-missing",
     })
   })
 

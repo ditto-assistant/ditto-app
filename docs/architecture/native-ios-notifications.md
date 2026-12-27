@@ -192,7 +192,10 @@ to the generic copy only when that row is not in the newest page or the refetch
 fails. The websocket frame for the same id still carries the full text. When
 both carry the real text, whichever lands second is dropped by the id dedupe.
 The generic fallback is a provisional presentation instead: it does not claim
-the id, so the websocket alert still shows and replaces it in place.
+the id, so the websocket alert still shows and replaces it in place. Its drawer
+entry carries the push's `notificationId` as its server id. A later inbox list
+then drops it if the row was dismissed elsewhere, and reading it marks the row
+read on the person's other devices too.
 
 Generic agent-job notifications may include `jobId` and `kgId`; tapping them
 opens the existing Agents task surface.

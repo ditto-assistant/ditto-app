@@ -221,10 +221,8 @@ export default function NativeNotificationsController() {
       return
     }
     const jobTarget = jobTargetFromData(push.data)
-    const id =
-      dataString(data, "notificationId", "notification_id") ||
-      push.id ||
-      `${Date.now()}`
+    const serverId = dataString(data, "notificationId", "notification_id")
+    const id = serverId || push.id || `${Date.now()}`
     const title = copy.title || "Ditto update"
     const body = copy.body || "Something changed."
     const completion =
@@ -255,6 +253,7 @@ export default function NativeNotificationsController() {
               : openNotificationFromData(push.data, parsed)
         : undefined,
       provisional,
+      serverId: serverId || undefined,
     })
   }
 
