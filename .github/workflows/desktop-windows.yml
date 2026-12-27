@@ -58,6 +58,12 @@ jobs:
 
       - run: bun install --frozen-lockfile
       - run: bun run test:desktop-policy
+      - name: Local browser tests
+        run: bun run test:desktop-browser
+      - name: Local browser tests in the real Electron engine
+        run: |
+          bun run desktop:install-electron
+          xvfb-run -a node --test desktop/runtime/tests/browser-real-electron.node-test.cjs
 
   windows-installer:
     runs-on: windows-2025
@@ -111,6 +117,8 @@ jobs:
             "desktop/runtime/tests/local-slack.node-test.cjs",
             "desktop/runtime/tests/windows-compat.node-test.cjs"
           )
+          bun run desktop:install-electron
+          $files += "desktop/runtime/tests/browser-real-electron.node-test.cjs"
           foreach ($file in $files) {
             Write-Host "RUN $file"
             node --test --test-concurrency=1 --test-timeout=120000 --test-force-exit $file

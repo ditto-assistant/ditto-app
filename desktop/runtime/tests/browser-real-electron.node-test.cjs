@@ -28,7 +28,7 @@ function findElectron() {
 
 const electron = findElectron();
 const hasDisplay = process.platform !== "linux" || Boolean(process.env.DISPLAY);
-const skip = !electron
+const missing = !electron
   ? "Electron is not installed (bun run desktop:install-electron)"
   : !hasDisplay && "Needs a display (xvfb-run -a)";
 
@@ -76,7 +76,9 @@ const EXPECTED = {
   busyPage: { ok: false, title: "Home" },
 };
 
-test("Ditto Browser handles pages that used to break it", { skip }, async (t) => {
+test("Ditto Browser handles pages that used to break it", { skip: !process.env.CI && missing }, async (t) => {
+  // A skip in CI would look like a pass.
+  assert.ok(!missing, String(missing));
   const args = process.platform === "linux" ? ["--no-sandbox", FIXTURE] : [FIXTURE];
   const env = { ...process.env };
   delete env.ELECTRON_RUN_AS_NODE;
