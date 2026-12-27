@@ -1,3 +1,4 @@
+import { formatFileSize } from "@/components/files/fileSize"
 import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
 import GeneratedImageReportDialog from "./GeneratedImageReportDialog"
@@ -65,6 +66,8 @@ export function artifactDetails(artifact: AgentArtifact): ArtifactDetailsData {
   ]
   if (artifact.totalLines)
     fields.push({ label: "Lines", value: String(artifact.totalLines) })
+  if (artifact.sizeBytes)
+    fields.push({ label: "Size", value: formatFileSize(artifact.sizeBytes) })
   if (artifact.updatedAt)
     fields.push({
       label: "Updated",
