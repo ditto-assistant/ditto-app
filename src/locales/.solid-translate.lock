@@ -86605,6 +86605,18 @@
     "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place.": {
       "hash": "413467ecf405e2ad",
       "source": "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place."
+    },
+    "Clearer workflow controls": {
+      "hash": "f2c4be61c99597a9",
+      "source": "Clearer workflow controls"
+    },
+    "Edit and delete buttons in the Workflows list now include the workflow's name, making it easier to tell which workflow each action affects, especially when using a screen reader.": {
+      "hash": "a686cada8a16a34d",
+      "source": "Edit and delete buttons in the Workflows list now include the workflow's name, making it easier to tell which workflow each action affects, especially when using a screen reader."
+    },
+    "Identify workflow actions by name": {
+      "hash": "1bdaa5b6241d4671",
+      "source": "Identify workflow actions by name"
     }
   }
 }
