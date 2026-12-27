@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate context menus with a keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Continue tab navigation from the menu opener",
+          "description": "After opening a context menu with the keyboard, you can continue tabbing from the control that opened it instead of losing your place."
+        }
+      ]
+    }
+  ]
+}
