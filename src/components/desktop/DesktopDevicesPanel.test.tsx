@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { T } from "@/i18n"
 import { setTestFlags } from "@/test/featureFlags"
 import type {
   DesktopIdentityStatus,
@@ -18,6 +19,11 @@ vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
 )
+
+vi.mock("@/i18n", async (importOriginal) => {
+  const i18n = await importOriginal<typeof import("@/i18n")>()
+  return { ...i18n, T: vi.fn(i18n.T) }
+})
 
 const state = vi.hoisted(() => ({
   verify: vi.fn(),
@@ -172,6 +178,24 @@ describe("DesktopDevicesPanel", () => {
       await screen.findByRole("button", { name: "Link this computer" })
     ).toBeTruthy()
   })
+
+  // Production Solid throws NoOwnerError when a click handler renders <T>, so
+  // these buttons did nothing. Dev Solid stays quiet: assert on <T> instead.
+  it.each(["Unlink", "Share this computer on my tailnet"])(
+    "%s asks without rendering components in the click",
+    async (name) => {
+      const { api } = bridge(baseStatus({ linked: true }))
+      window.dittoDesktop = { identity: api } as never
+      state.confirm.mockResolvedValue(false)
+      render(() => <DesktopDevicesPanel />)
+      const button = await screen.findByRole("button", { name })
+      await waitFor(() => expect(button).toBeEnabled())
+      vi.mocked(T).mockClear()
+      fireEvent.click(button)
+      expect(T).not.toHaveBeenCalled()
+      expect(state.confirm).toHaveBeenCalledOnce()
+    }
+  )
 
   it("renders nothing outside the desktop shell", () => {
     const { container } = render(() => <DesktopDevicesPanel />)

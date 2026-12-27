@@ -1688,7 +1688,12 @@ export function NewThreadModal() {
                           <Button
                             variant="outline"
                             size="sm"
-                            onClick={() => search.search(searchTerm())}
+                            onClick={(event) => {
+                              moveFocusFromPressed(event, {
+                                field: contextSearchRef,
+                              })
+                              void search.search(searchTerm())
+                            }}
                           >
                             <T>Retry</T>
                           </Button>

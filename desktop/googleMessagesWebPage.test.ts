@@ -245,3 +245,12 @@ it("does not attribute mismatched labels or dates from the body", async () => {
     {},
   ])
 })
+
+it("reports a sign-out only when Google shows its welcome page", async () => {
+  const { contents } = fixture()
+  document.body.insertAdjacentHTML("beforeend", "<mws-welcome></mws-welcome>")
+  expect(await probeMessagesPage(contents, { op: "status" })).toEqual({
+    connected: false,
+    signedOut: true,
+  })
+})

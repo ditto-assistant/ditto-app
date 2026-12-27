@@ -25,6 +25,7 @@ export interface ComputerUseCapabilitiesSnapshot {
   accessibility: boolean
   screenRecording: boolean
   checkedAt?: string
+  browserCdp?: boolean
   allowAutonomousLocalSocialWrites?: boolean
   autonomousSocialOrigins?: string[]
 }

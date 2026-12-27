@@ -110,10 +110,21 @@ const mocks = vi.hoisted(() => ({
   bittensorStatus: vi.fn(),
   createBittensorChallenge: vi.fn(),
   verifyBittensorChallenge: vi.fn(),
+  fetchChatGPTSignIn: vi.fn(),
+  startChatGPTAuth: vi.fn(),
+  finishChatGPTAuth: vi.fn(),
+  confirmChatGPTLink: vi.fn(),
 }))
 
 // Desktop instant start reads the shared status probe and the challenge API;
 // the wallet button keeps its real probe.
+vi.mock("@/api/chatgptAuth", () => ({
+  fetchChatGPTSignIn: (...args: unknown[]) => mocks.fetchChatGPTSignIn(...args),
+  startChatGPTAuth: (...args: unknown[]) => mocks.startChatGPTAuth(...args),
+  finishChatGPTAuth: (...args: unknown[]) => mocks.finishChatGPTAuth(...args),
+  confirmChatGPTLink: (...args: unknown[]) => mocks.confirmChatGPTLink(...args),
+}))
+
 vi.mock("@/hooks/useBittensorSignIn", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useBittensorSignIn")>()),
   bittensorStatus: () => mocks.bittensorStatus(),
@@ -423,6 +434,10 @@ describe("Login", () => {
     })
     mocks.createBittensorChallenge.mockReset()
     mocks.verifyBittensorChallenge.mockReset()
+    mocks.fetchChatGPTSignIn.mockReset().mockResolvedValue(null)
+    mocks.startChatGPTAuth.mockReset()
+    mocks.finishChatGPTAuth.mockReset()
+    mocks.confirmChatGPTLink.mockReset().mockResolvedValue(undefined)
     resetInstantStartAutoForTests()
   })
 
@@ -3221,6 +3236,170 @@ describe("Login", () => {
       )
       expect(providerButtons[0]).toBe(taoButton)
       expect(taoButton).toHaveTextContent("Sign in with TAO")
+    })
+  })
+
+  describe("Sign in with ChatGPT", () => {
+    const chatGPTUser = {
+      uid: "chatgpt-user",
+      email: "person@example.com",
+      displayName: "Pat Example",
+      emailVerified: true,
+      providerData: [],
+    }
+    const returnFromOpenAI = (query = "code=the-code&state=the-state") => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-sign-in",
+        JSON.stringify({ browserToken: "this-browser", at: Date.now() })
+      )
+      window.history.replaceState({}, "", `/auth/openai/callback?${query}`)
+    }
+    beforeEach(() => {
+      mocks.signInWithCustomToken.mockReset().mockImplementation(() => {
+        mocks.authUser = chatGPTUser
+        return Promise.resolve({ user: chatGPTUser })
+      })
+    })
+    afterEach(() => window.history.replaceState({}, "", "/"))
+
+    it("offers the button only while the backend does, and never in a native app", async () => {
+      const first = render(() => <Login />)
+      await waitFor(() => expect(mocks.fetchChatGPTSignIn).toHaveBeenCalled())
+      expect(screen.queryByTestId("sign-in-chatgpt")).toBeNull()
+      first.unmount()
+
+      mocks.fetchChatGPTSignIn.mockClear().mockResolvedValue({ clientId: "c" })
+      const second = render(() => <Login />)
+      expect(await screen.findByTestId("sign-in-chatgpt")).toBeEnabled()
+      second.unmount()
+
+      mocks.native = true
+      mocks.fetchChatGPTSignIn.mockClear()
+      render(() => <Login />)
+      await Promise.resolve()
+      expect(mocks.fetchChatGPTSignIn).not.toHaveBeenCalled()
+    })
+
+    it("finishes with this browser's token and signs in", async () => {
+      returnFromOpenAI()
+      mocks.finishChatGPTAuth.mockResolvedValue({
+        status: "signed_in",
+        customToken: "custom",
+        userId: "chatgpt-user",
+      })
+      render(() => <Login />)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.navigate).toHaveBeenNthCalledWith(1, "/login", {
+        replace: true,
+      })
+      expect(mocks.finishChatGPTAuth).toHaveBeenCalledExactlyOnceWith({
+        code: "the-code",
+        state: "the-state",
+        browserToken: "this-browser",
+      })
+      expect(mocks.signInWithCustomToken).toHaveBeenCalledExactlyOnceWith(
+        expect.anything(),
+        "custom"
+      )
+      expect(mocks.confirmChatGPTLink).not.toHaveBeenCalled()
+    })
+
+    it("refuses a callback link someone else started", async () => {
+      window.history.replaceState(
+        {},
+        "",
+        "/auth/openai/callback?code=attacker&state=attacker"
+      )
+      const error = vi.spyOn(toast, "error")
+      render(() => <Login />)
+      await waitFor(() => expect(error).toHaveBeenCalled())
+      expect(mocks.finishChatGPTAuth).not.toHaveBeenCalled()
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+      error.mockRestore()
+    })
+
+    it("gives the sign-in its own slot when another account is open", async () => {
+      returnFromOpenAI()
+      mocks.authUser = { ...chatGPTUser, uid: "someone-else" }
+      mocks.finishChatGPTAuth.mockResolvedValue({
+        status: "signed_in",
+        customToken: "custom",
+        userId: "chatgpt-user",
+      })
+      render(() => <Login />)
+      await waitFor(() =>
+        expect(mocks.signInWithCustomToken).toHaveBeenCalled()
+      )
+      expect(mocks.addAccount).toHaveBeenCalledOnce()
+    })
+
+    it("connects an existing account only after the person signs in to it", async () => {
+      returnFromOpenAI()
+      mocks.finishChatGPTAuth.mockResolvedValue({
+        status: "merge_confirmation_required",
+        mergeToken: "merge",
+        maskedEmail: "p***@example.com",
+      })
+      render(() => <Login />)
+      expect(
+        await screen.findByTestId("chatgpt-link-notice")
+      ).toHaveTextContent("p***@example.com")
+      expect(mocks.signInWithCustomToken).not.toHaveBeenCalled()
+      expect(mocks.confirmChatGPTLink).not.toHaveBeenCalled()
+
+      mocks.signInWithPopup.mockImplementation(() => {
+        mocks.authUser = chatGPTUser
+        return Promise.resolve({ user: chatGPTUser })
+      })
+      fireEvent.click(screen.getByRole("button", { name: /google/i }))
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.confirmChatGPTLink).toHaveBeenCalledExactlyOnceWith("merge")
+      expect(sessionStorage.getItem("ditto:chatgpt-link")).toBeNull()
+    })
+
+    it("asks first when an account was already open", async () => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-link",
+        JSON.stringify({ mergeToken: "merge", at: Date.now() })
+      )
+      mocks.authUser = chatGPTUser
+      render(() => <Login />)
+      const connect = await screen.findByRole("button", {
+        name: "Connect ChatGPT",
+      })
+      expect(mocks.confirmChatGPTLink).not.toHaveBeenCalled()
+      expect(mocks.navigate).not.toHaveBeenCalled()
+      fireEvent.click(connect)
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+      expect(mocks.confirmChatGPTLink).toHaveBeenCalledExactlyOnceWith("merge")
+    })
+
+    it("still lets the person in when connecting fails", async () => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-link",
+        JSON.stringify({ mergeToken: "merge", at: Date.now() })
+      )
+      mocks.authUser = chatGPTUser
+      mocks.confirmChatGPTLink.mockRejectedValue(new Error("expired"))
+      render(() => <Login />)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Connect ChatGPT" })
+      )
+      await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith("/"))
+    })
+
+    it("drops the connection when the person declines", async () => {
+      sessionStorage.setItem(
+        "ditto:chatgpt-link",
+        JSON.stringify({ mergeToken: "merge", at: Date.now() })
+      )
+      render(() => <Login />)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Don't connect" })
+      )
+      flush()
+      expect(screen.queryByTestId("chatgpt-link-notice")).toBeNull()
+      expect(sessionStorage.getItem("ditto:chatgpt-link")).toBeNull()
     })
   })
 })
