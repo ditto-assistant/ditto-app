@@ -5327,6 +5327,7 @@
   "Couldn't read the local memory index.": "Couldn't read the local memory index.",
   "Couldn't read this computer's coding tools. Select Refresh to try again.": "Couldn't read this computer's coding tools. Select Refresh to try again.",
   "Couldn't reconnect {{appName}}. Try again.": "Couldn't reconnect {{appName}}. Try again.",
+  "Couldn't reconnect {{name}}": "Couldn't reconnect {{name}}",
   "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.": "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.",
   "Couldn't reconnect Slack. Try again.": "Couldn't reconnect Slack. Try again.",
   "Couldn't refresh notifications.": "Couldn't refresh notifications.",

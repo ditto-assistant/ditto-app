@@ -5327,6 +5327,7 @@
   "Couldn't read the local memory index.": "로컬 메모리 인덱스를 읽을 수 없습니다.",
   "Couldn't read this computer's coding tools. Select Refresh to try again.": "이 컴퓨터의 코딩 도구를 읽지 못했습니다. 새로 고침을 선택하여 다시 시도하세요.",
   "Couldn't reconnect {{appName}}. Try again.": "{{appName}}에 다시 연결할 수 없습니다. 다시 시도하세요.",
+  "Couldn't reconnect {{name}}": "{{name}}에 다시 연결하지 못했습니다",
   "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.": "{{name}}에 다시 연결하지 못했습니다. 이 계정의 연결을 끊은 후 다시 연결하여 재시도하세요.",
   "Couldn't reconnect Slack. Try again.": "Slack에 다시 연결할 수 없습니다. 다시 시도해 주세요.",
   "Couldn't refresh notifications.": "알림을 새로 고치지 못했습니다.",

@@ -5327,6 +5327,7 @@
   "Couldn't read the local memory index.": "Der Index des lokalen Speichers konnte nicht gelesen werden.",
   "Couldn't read this computer's coding tools. Select Refresh to try again.": "Die Coding-Tools dieses Computers konnten nicht gelesen werden. Wählen Sie „Aktualisieren“, um es erneut zu versuchen.",
   "Couldn't reconnect {{appName}}. Try again.": "{{appName}} konnte nicht erneut verbunden werden. Versuche es erneut.",
+  "Couldn't reconnect {{name}}": "{{name}} konnte nicht erneut verbunden werden",
   "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.": "{{name}} konnte nicht erneut verbunden werden. Trennen Sie die Verbindung zu diesem Konto und verbinden Sie es erneut, um es noch einmal zu versuchen.",
   "Couldn't reconnect Slack. Try again.": "Die Verbindung zu Slack konnte nicht wiederhergestellt werden. Versuche es erneut.",
   "Couldn't refresh notifications.": "Benachrichtigungen konnten nicht aktualisiert werden.",

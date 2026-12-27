@@ -5327,6 +5327,7 @@
   "Couldn't read the local memory index.": "无法读取本地记忆索引。",
   "Couldn't read this computer's coding tools. Select Refresh to try again.": "无法读取这台计算机的编程工具。请选择“刷新”重试。",
   "Couldn't reconnect {{appName}}. Try again.": "无法重新连接 {{appName}}。请重试。",
+  "Couldn't reconnect {{name}}": "无法重新连接 {{name}}",
   "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry.": "无法重新连接 {{name}}。请断开此帐户，然后重新连接以重试。",
   "Couldn't reconnect Slack. Try again.": "无法重新连接 Slack。请重试。",
   "Couldn't refresh notifications.": "无法刷新通知。",

@@ -84,7 +84,8 @@ import {
 import { createStore, reconcile } from "solid-js"
 import { deepData, queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
-import { notifyError } from "@/lib/errors"
+import { notifyError, sendErrorFeedback } from "@/lib/errors"
+import type { NotifyErrorOptions } from "@/lib/errors/notifyError"
 import {
   completeComposioConnection,
   type ComposioApp,
@@ -304,6 +305,16 @@ const hasAbandonedReconnect = (uid: string | undefined, app: ComposioApp) => {
           isSavedComposioConnection(uid, connection))
     )
   )
+}
+
+/** Why the last thing tried in the account manager didn't work. */
+type ManagerFailure = {
+  slug: string
+  /** The account it was tried on; absent when adding a new one. */
+  connectionId?: string
+  title: string
+  message?: string
+  sendFeedback?: () => void
 }
 
 type ActiveConnectionPopup = {
@@ -609,11 +620,56 @@ export const AppCatalog: Component<{
     })
   }
   const [managedAppSlug, setManagedAppSlugRaw] = createSignal<string>()
+  // Notices wait while a dialog is open, so a failure in the account manager
+  // looked like nothing had happened until it was closed. The manager shows
+  // its own failures, beside the account they belong to (DITTO-4093,
+  // DITTO-3910).
+  const [managerFailure, setManagerFailure] = createSignal<ManagerFailure>()
+  const isManaging = (app: ComposioApp) =>
+    matchesComposioConnectSlug(app.slug, managedAppSlug() ?? "")
+  /** A failure with nothing to look up: its own words are the whole story. */
+  const tellFailure = (
+    app: ComposioApp,
+    connection: ComposioConnection | undefined,
+    title: string
+  ) => {
+    if (untrack(() => isManaging(app)))
+      setManagerFailure({
+        slug: app.slug,
+        connectionId: connection?.id,
+        title,
+      })
+    else toast.error(title)
+  }
+  /** A failed request: also kept in the notification history. */
+  const reportFailure = (
+    app: ComposioApp,
+    connection: ComposioConnection | undefined,
+    error: unknown,
+    options: NotifyErrorOptions
+  ) => {
+    const failure = notifyError(error, t, options)
+    if (!untrack(() => isManaging(app))) return
+    setManagerFailure({
+      slug: app.slug,
+      connectionId: connection?.id,
+      title: failure.title,
+      message: failure.message,
+      sendFeedback: failure.reportable
+        ? () => {
+            // The report is drafted in chat, behind this dialog.
+            setManagedAppSlug(undefined)
+            sendErrorFeedback(failure, t, options.where)
+          }
+        : undefined,
+    })
+  }
   const setManagedAppSlug = (
     next: string | undefined,
     options?: { syncRoute?: boolean }
   ) => {
     setManagedAppSlugRaw(next)
+    if (!next) setManagerFailure(undefined)
     if (!next) untrack(() => props.onCloseManageApp?.())
     if (options?.syncRoute === false) return
     if (next) untrack(openRouteApp)?.(next)
@@ -968,10 +1024,11 @@ export const AppCatalog: Component<{
     app: ComposioApp,
     connection: ComposioConnection
   ) {
+    setManagerFailure(undefined)
     void checkConnection
       .mutate({ slug: app.slug, connectionId: connection.id })
       .catch((error) =>
-        notifyError(error, t, {
+        reportFailure(app, connection, error, {
           operation: t(msg("Couldn't check the connection")),
           where: "Apps & services",
           onRetry: () => handleCheckConnection(app, connection),
@@ -1677,8 +1734,11 @@ export const AppCatalog: Component<{
 
   const openAppConnectPopup = (
     app: ComposioApp,
-    connection?: ComposioConnection
+    connection?: ComposioConnection,
+    /** The account a failure is shown beside. */
+    failedOn = connection
   ) => {
+    setManagerFailure(undefined)
     const initiatingUID = authUser()?.uid
     let mintedConnectionId = ""
     let returnedFromCallback = false
@@ -1698,7 +1758,9 @@ export const AppCatalog: Component<{
         ? {
             useDesktopSystemBrowser: true,
             onDesktopOpenFailed: () =>
-              toast.error(
+              tellFailure(
+                app,
+                failedOn,
                 t(msg("Couldn't open {{name}} in your browser to sign in."), {
                   name: app.name,
                 })
@@ -1707,7 +1769,9 @@ export const AppCatalog: Component<{
         : {}),
     })
     if (!popup) {
-      toast.error(
+      tellFailure(
+        app,
+        failedOn,
         t(msg("Allow pop-ups to connect {{name}}."), { name: app.name })
       )
       return null
@@ -1730,7 +1794,9 @@ export const AppCatalog: Component<{
       bindReturnedId: (connectionId: string) => void
     },
     alias = "",
-    connection?: ComposioConnection
+    connection?: ComposioConnection,
+    /** The account a failure is shown beside. */
+    failedOn = connection
   ) => {
     const { popup, bindReturnedId } = opened
     const initiatingUID = authUser()?.uid
@@ -1831,19 +1897,25 @@ export const AppCatalog: Component<{
       // window over (navigating a window the user closed meanwhile can throw):
       // as a second `.then` argument it would miss the second, leaving a blank
       // window open, no message, and an unhandled rejection (DITTO-1788).
-      .catch(() => {
+      .catch((error: unknown) => {
         popup.close()
-        toast.error(
-          connection
-            ? t(
-                msg(
-                  "Couldn't reconnect {{name}}. Disconnect this account and connect it again to retry."
-                ),
-                { name: app.name }
-              )
-            : t(msg("Couldn't start the {{name}} connection."), {
-                name: app.name,
-              })
+        if (connection) {
+          reportFailure(app, connection, error, {
+            operation: t(msg("Couldn't reconnect {{name}}"), {
+              name: app.name,
+            }),
+            where: "Apps › Reconnect",
+            id: `composio-reconnect:${connection.id}`,
+            onRetry: () => handleConnect(app, "", connection),
+          })
+          return
+        }
+        tellFailure(
+          app,
+          failedOn,
+          t(msg("Couldn't start the {{name}} connection."), {
+            name: app.name,
+          })
         )
       })
   }
@@ -1870,7 +1942,7 @@ export const AppCatalog: Component<{
     connection: ComposioConnection
   ) => {
     if (app.noAuth || app.connectionStatus === "setup_required") return
-    const opened = openAppConnectPopup(app)
+    const opened = openAppConnectPopup(app, undefined, connection)
     if (!opened) return
     const { popup } = opened
     const uid = authUser()?.uid
@@ -1889,14 +1961,16 @@ export const AppCatalog: Component<{
         }
         if (outcome === "failed") {
           popup.close()
-          toast.error(
+          tellFailure(
+            app,
+            connection,
             t(msg("Couldn't resume the {{name}} sign-in. Try again."), {
               name: app.name,
             })
           )
           return
         }
-        startConnectInPopup(app, opened)
+        startConnectInPopup(app, opened, "", undefined, connection)
         return
       }
       if (uid) {
@@ -1917,7 +1991,7 @@ export const AppCatalog: Component<{
             removePendingComposioConnection(uid, connection.id)
           } else {
             popup.close()
-            notifyError(check.err, t, {
+            reportFailure(app, connection, check.err, {
               operation: t(msg("Couldn't resume the {{name}} sign-in"), {
                 name: app.name,
               }),
@@ -1939,7 +2013,7 @@ export const AppCatalog: Component<{
               removePendingComposioConnection(uid, connection.id)
             } else {
               popup.close()
-              notifyError(error, t, {
+              reportFailure(app, connection, error, {
                 operation: t(msg("Couldn't resume the {{name}} sign-in"), {
                   name: app.name,
                 }),
@@ -1951,7 +2025,7 @@ export const AppCatalog: Component<{
           }
         }
       }
-      startConnectInPopup(app, opened)
+      startConnectInPopup(app, opened, "", undefined, connection)
     })()
   }
 
@@ -1969,6 +2043,7 @@ export const AppCatalog: Component<{
     }
     const uid = authUser()?.uid
     const cancelPendingConnection = (options?: { isReconnect?: boolean }) => {
+      setManagerFailure(undefined)
       if (gscRecovery() && uid && app.slug === GSC_CONNECTOR_SLUG) {
         return cancelPendingComposioAppConnection(
           uid,
@@ -1976,7 +2051,9 @@ export const AppCatalog: Component<{
           connection.id
         ).then((outcome) => {
           if (outcome === "failed") {
-            toast.error(
+            tellFailure(
+              app,
+              connection,
               options?.isReconnect
                 ? t(msg("Couldn't disconnect {{name}}. Try again."), {
                     name: app.name,
@@ -2023,7 +2100,7 @@ export const AppCatalog: Component<{
             return
           }
           if (check.err) {
-            notifyError(check.err, t, {
+            reportFailure(app, connection, check.err, {
               operation: options?.isReconnect
                 ? t(msg("Couldn't disconnect {{name}}"), {
                     name: app.name,
@@ -2057,7 +2134,7 @@ export const AppCatalog: Component<{
             )
           }
         } catch (error: unknown) {
-          notifyError(error, t, {
+          reportFailure(app, connection, error, {
             operation: options?.isReconnect
               ? t(msg("Couldn't disconnect {{name}}"), {
                   name: app.name,
@@ -2083,6 +2160,7 @@ export const AppCatalog: Component<{
       return
     }
     const accountName = privateConnectionName(connection, "this account")
+    setManagerFailure(undefined)
     showConfirmationDialog({
       drawerPriority: true,
       title: t(msg("Disconnect {{account}} from {{name}}?"), {
@@ -2114,7 +2192,7 @@ export const AppCatalog: Component<{
                 (error: unknown) =>
                   // Same contract as chat connectors: a reference and Send
                   // feedback, one notification per connection (DITTO-2816).
-                  notifyError(error, t, {
+                  reportFailure(app, connection, error, {
                     operation: t(msg("Couldn't disconnect {{name}}"), {
                       name: app.name,
                     }),
@@ -3011,8 +3089,9 @@ export const AppCatalog: Component<{
                 ? setDefault.variables?.connectionId
                 : undefined
             }
-            onMakeDefault={(connection) =>
-              setDefault
+            onMakeDefault={(connection) => {
+              setManagerFailure(undefined)
+              void setDefault
                 .mutate({ slug: app.slug, connectionId: connection.id })
                 .then(
                   () =>
@@ -3022,9 +3101,13 @@ export const AppCatalog: Component<{
                       })
                     ),
                   () =>
-                    toast.error(t(msg("Couldn't change the default account.")))
+                    tellFailure(
+                      app,
+                      connection,
+                      t(msg("Couldn't change the default account."))
+                    )
                 )
-            }
+            }}
             onOpenChange={(open) => {
               if (!open) {
                 checkConnection.reset()
@@ -3052,10 +3135,14 @@ export const AppCatalog: Component<{
                   }
                 : undefined
             }
+            failure={
+              managerFailure()?.slug === app.slug ? managerFailure() : undefined
+            }
             onCheck={(connection) => handleCheckConnection(app, connection)}
             onDisconnect={(connection) => handleDisconnect(app, connection)}
-            onUpdateAlias={(connection, alias) =>
-              updateAlias
+            onUpdateAlias={(connection, alias) => {
+              setManagerFailure(undefined)
+              void updateAlias
                 .mutate({ slug: app.slug, connectionId: connection.id, alias })
                 .then(
                   () =>
@@ -3064,9 +3151,14 @@ export const AppCatalog: Component<{
                         name: app.name,
                       })
                     ),
-                  () => toast.error(t(msg("Couldn't save that account label.")))
+                  () =>
+                    tellFailure(
+                      app,
+                      connection,
+                      t(msg("Couldn't save that account label."))
+                    )
                 )
-            }
+            }}
           />
         )}
       </Show>
@@ -3550,6 +3642,33 @@ const CatalogApp: Component<{
   )
 }
 
+const ManagerFailureNotice: Component<{ failure: ManagerFailure }> = (
+  props
+) => (
+  <div
+    role="alert"
+    class="flex min-w-0 flex-col items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+  >
+    <div class="min-w-0 [overflow-wrap:anywhere]">
+      <p class="font-medium text-foreground">{props.failure.title}</p>
+      <Show when={props.failure.message}>
+        <p class="mt-0.5 text-muted-foreground">{props.failure.message}</p>
+      </Show>
+    </div>
+    <Show when={props.failure.sendFeedback}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        class="min-h-11"
+        onClick={() => props.failure.sendFeedback?.()}
+      >
+        <T>Send feedback</T>
+      </Button>
+    </Show>
+  </div>
+)
+
 const AccountManagerDialog: Component<{
   app: ComposioApp
   open: boolean
@@ -3563,6 +3682,7 @@ const AccountManagerDialog: Component<{
   onReconnect: (connection: ComposioConnection) => void
   checkingId?: string
   checkResult?: { connectionId: string; status: "valid" | "reconnect_required" }
+  failure?: ManagerFailure
   onCheck: (connection: ComposioConnection) => void
   onDisconnect: (connection: ComposioConnection) => void
   onUpdateAlias: (connection: ComposioConnection, alias: string) => void
@@ -3652,6 +3772,11 @@ const AccountManagerDialog: Component<{
                       ? props.checkResult.status
                       : undefined
                   }
+                  failure={
+                    props.failure?.connectionId === connection.id
+                      ? props.failure
+                      : undefined
+                  }
                   onCheck={() => props.onCheck(connection)}
                   onReconnect={() => props.onReconnect(connection)}
                   onResumePending={() => props.onResumePending(connection)}
@@ -3724,6 +3849,9 @@ const AccountManagerDialog: Component<{
               <T>Opening…</T>
             </Show>
           </Button>
+          <Show when={props.failure && !props.failure.connectionId}>
+            <ManagerFailureNotice failure={props.failure!} />
+          </Show>
           <Show when={atAccountLimit()}>
             <p class="text-xs text-muted-foreground">
               <T>
@@ -3744,6 +3872,7 @@ const ConnectionAccountRow: Component<{
   canCheck: boolean
   checking: boolean
   checkStatus?: "valid" | "reconnect_required"
+  failure?: ManagerFailure
   onCheck: () => void
   onReconnect: () => void
   onResumePending: () => void
@@ -3849,6 +3978,9 @@ const ConnectionAccountRow: Component<{
         <p class="text-sm text-muted-foreground" role="status">
           <T>Connection checked: ready to use.</T>
         </p>
+      </Show>
+      <Show when={props.failure}>
+        {(failure) => <ManagerFailureNotice failure={failure()} />}
       </Show>
       <div class="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
         <Show when={props.canCheck}>
