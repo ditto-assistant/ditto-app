@@ -103,7 +103,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
 
       render(() => <FileRowMenu artifact={stored} onOpen={vi.fn()} />)
       await openRowMenu(/file actions for quarterly report/i)
-      await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+      await fireEvent.pointerUp(
+        screen.getByRole("menuitem", { name: /download/i }),
+        { button: 0 }
+      )
 
       expect(mocks.download).toHaveBeenCalledExactlyOnceWith(stored)
       expect(openSpy).not.toHaveBeenCalled()
@@ -121,7 +124,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
       />
     ))
     await openRowMenu(/file actions for quarterly report/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
 
     expect(mocks.download).not.toHaveBeenCalled()
     expect(openSpy).toHaveBeenCalledWith(
@@ -142,7 +148,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
       />
     ))
     await openRowMenu(/file actions for quarterly report/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
 
     expect(mocks.download).toHaveBeenCalledOnce()
     expect(openSpy).not.toHaveBeenCalled()
@@ -170,7 +179,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
       <FileRowMenu artifact={htmlWrappedArtifact} onOpen={vi.fn()} />
     ))
     await openRowMenu(/file actions for landing draft/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
 
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(htmlWrappedArtifact)
     expect(openSpy).not.toHaveBeenCalled()
@@ -196,7 +208,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
 
     render(() => <FileRowMenu artifact={listRow} onOpen={vi.fn()} />)
     await openRowMenu(/file actions for landing list row/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
 
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(listRow)
     expect(openSpy).not.toHaveBeenCalled()
@@ -232,7 +247,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
 
     render(() => <FileRowMenu artifact={legacyRow} onOpen={vi.fn()} />)
     await openRowMenu(/file actions for legacy blob/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
 
     await waitFor(() => expect(mocks.saveRemoteFile).toHaveBeenCalledTimes(2))
     expect(mocks.refreshStorageURL).toHaveBeenCalledExactlyOnceWith(expiredURL)
@@ -267,7 +285,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
 
     render(() => <FileRowMenu artifact={row} onOpen={vi.fn()} />)
     await openRowMenu(/file actions for q3 report/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
     expect(mocks.saveRemoteFile).toHaveBeenCalledExactlyOnceWith(
       url,
       "Q3 Report.zip"
@@ -275,7 +296,7 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
 
     const item = await screen.findByRole("menuitem", { name: /download/i })
     await waitFor(() => expect(item).toHaveAttribute("data-disabled"))
-    await fireEvent.click(item)
+    await fireEvent.pointerUp(item, { button: 0 })
     expect(mocks.saveRemoteFile).toHaveBeenCalledOnce()
     finish()
   })
@@ -301,7 +322,10 @@ describe("FileRowMenu PDF download behind artifact_link_refresh", () => {
 
     render(() => <FileRowMenu artifact={row} onOpen={vi.fn()} />)
     await openRowMenu(/file actions for old image/i)
-    await fireEvent.click(screen.getByRole("menuitem", { name: /download/i }))
+    await fireEvent.pointerUp(
+      screen.getByRole("menuitem", { name: /download/i }),
+      { button: 0 }
+    )
 
     await waitFor(() =>
       expect(openSpy).toHaveBeenCalledWith(url, "_blank", "noopener,noreferrer")

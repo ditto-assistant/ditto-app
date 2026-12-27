@@ -34,7 +34,11 @@ import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  isFocusDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import {
   activeGraphIsStudent,
   beginStudentThreadSelection,
@@ -75,6 +79,7 @@ import {
   formatChatTimeDistance,
   timestampMs,
 } from "@/lib/chatTimeDistance"
+import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { toast } from "@/lib/toast"
 import {
   isDittoCodeSession,
@@ -920,6 +925,61 @@ export default function BotSidebar(props: {
       // useUpdateChatAgent reports the failure.
     }
   }
+  let sidebarRoot: HTMLDivElement | undefined
+  let releaseRowFocus: (() => void) | undefined
+  onCleanup(() => releaseRowFocus?.())
+  const rowSelector = ".bot-row, .bot-primary__line, .home-pin"
+  const agentButtons = (): HTMLElement[] => [
+    ...(sidebarRoot?.querySelectorAll<HTMLElement>("[data-agent-thread]") ??
+      []),
+  ]
+  /**
+   * For a change that removes the focused control: focuses the first of these
+   * agents still listed, on its actions button when `onMenu`.
+   */
+  const holdFocusOnAgent = (
+    threadIds: (string | undefined)[],
+    onMenu: boolean
+  ): void => {
+    releaseRowFocus?.()
+    releaseRowFocus = holdFocusWhileDropped(() => {
+      const buttons = agentButtons()
+      for (const threadId of threadIds) {
+        const button = buttons.find((el) => el.dataset.agentThread === threadId)
+        if (!button) continue
+        const menu = onMenu
+          ? button
+              .closest(rowSelector)
+              ?.querySelector<HTMLElement>(".agent-row-menu")
+          : null
+        return menu ?? button
+      }
+      return null
+    })
+  }
+  /**
+   * Archiving removes the row that holds focus. Call before the write: its
+   * response can drop the row from the agent list before the caller resumes.
+   * Then run the result: focus moves to the same control on the next agent,
+   * else the previous one, unless the person has moved elsewhere meanwhile.
+   */
+  const planArchiveFocus = (agent: ChatAgent): (() => void) | undefined => {
+    const active = document.activeElement
+    const row = active?.closest(rowSelector)
+    if (!active || !row || !sidebarRoot?.contains(row)) return
+    const buttons = agentButtons()
+    const index = buttons.findIndex((el) => row.contains(el))
+    const threadIds = buttons.map((el) => el.dataset.agentThread)
+    if (index < 0 || threadIds[index] !== mainThreadOf(agent)) return
+    const onMenu = !!active.closest(".agent-row-menu")
+    return () => {
+      if (!isFocusDropped() && !row.contains(document.activeElement)) return
+      holdFocusOnAgent(
+        [...threadIds.slice(index + 1), ...threadIds.slice(0, index).reverse()],
+        onMenu
+      )
+    }
+  }
   // Archive, not delete: the agent leaves the pane and its chats stay in
   // Archive, so it can come back immediately via Undo or from Archived.
   const archiveAgent = async (agent: ChatAgent): Promise<void> => {
@@ -928,6 +988,9 @@ export default function BotSidebar(props: {
     const kg = agent.kgId || undefined
     if (archivingAgentIds.has(agentId)) return
     archivingAgentIds.add(agentId)
+    // A held Enter must not go on to press the control that gets focus next.
+    ignoreHeldKey()
+    const moveFocus = planArchiveFocus(agent)
     try {
       await updateAgent.mutate({
         agentId,
@@ -939,13 +1002,20 @@ export default function BotSidebar(props: {
     } finally {
       archivingAgentIds.delete(agentId)
     }
+    moveFocus?.()
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
     toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
       duration: 8_000,
       action: {
         label: t(msg("Undo")),
-        onClick: () => void restoreAgent(agentId, kg),
+        onClick: () => {
+          // The toast goes away with its focused button: go to the agent that
+          // comes back.
+          ignoreHeldKey()
+          holdFocusOnAgent([mainThreadOf(agent)], true)
+          void restoreAgent(agentId, kg)
+        },
       },
     })
   }
@@ -1197,7 +1267,10 @@ export default function BotSidebar(props: {
   )
   return (
     <div
-      ref={pins.bind}
+      ref={(el) => {
+        sidebarRoot = el
+        pins.bind(el)
+      }}
       class="bot-sidebar"
       data-directory-fetching={directory.isFetching() ? "" : undefined}
     >
@@ -1454,11 +1527,17 @@ export default function BotSidebar(props: {
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
                           {agentName(main())}
-                        </span>
-                        <Show when={props.mobile && lastMessageLine(main())}>
-                          <span class="bot-row__subtitle">
-                            {lastMessageLine(main())}
-                          </span>
+                        </span>{" "}
+                        <Show
+                          when={
+                            props.mobile
+                              ? lastMessageLine(main())
+                              : subtitle(main())
+                          }
+                        >
+                          {(line) => (
+                            <span class="bot-row__subtitle">{line()}</span>
+                          )}
                         </Show>
                       </span>
                       <span class="bot-row__meta">
@@ -1613,6 +1692,11 @@ export default function BotSidebar(props: {
                             }
                             onBlur={saveSectionName}
                             onKeyDown={(event) => {
+                              if (event.isComposing || event.keyCode === 229) {
+                                if (event.key === "Escape")
+                                  event.stopPropagation()
+                                return
+                              }
                               if (event.key === "Enter")
                                 event.currentTarget.blur()
                               if (event.key === "Escape") {
@@ -2375,6 +2459,62 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  const emptyHistory = () =>
+    !lane.isSearchPending() &&
+    !lane.isPending() &&
+    !lane.isError() &&
+    !lane.hasNextPage() &&
+    !rows().length
+  const noMatches = () =>
+    !!search().trim() && !lane.isFetching() && emptyHistory()
+  // Snapshot the neighboring chats before the write can remove its own
+  // trigger. Undo may run much later, after the history has changed.
+  let releaseArchiveFocus: (() => void) | undefined
+  onCleanup(() => releaseArchiveFocus?.())
+  const beforeArchive = (id: string) => {
+    const drill = props.drill
+    const query = search()
+    const current = () =>
+      history.isConnected &&
+      props.drill === drill &&
+      search() === query &&
+      !history.closest("[hidden], [inert]")
+    const control = (threadId: string) => {
+      const open = history.querySelector<HTMLElement>(
+        `[data-chat-thread-id="${CSS.escape(threadId)}"]`
+      )
+      return props.mobile
+        ? open
+        : open?.parentElement?.querySelector<HTMLElement>(".thread-row-menu")
+    }
+    const ids = rows().map((row) => row.id)
+    const index = ids.indexOf(id)
+    const trigger = control(id)
+    const neighbors = [ids[index + 1], ids[index - 1]]
+    if (index < 0 || !trigger) return () => {}
+    releaseArchiveFocus?.()
+    let pending = true
+    releaseArchiveFocus = holdFocusWhileDropped(() => {
+      if (!pending || !current() || trigger.isConnected) return
+      pending = false
+      for (const neighbor of neighbors) {
+        const target = neighbor && control(neighbor)
+        if (target) return target
+      }
+      return history.querySelector<HTMLElement>(".bot-threads__search")
+    })
+    return () => {
+      if (!current()) return
+      releaseArchiveFocus?.()
+      let restoring = true
+      releaseArchiveFocus = holdFocusWhileDropped(() => {
+        if (!restoring || !current() || !isFocusDropped()) return
+        const restored = control(id)
+        if (restored) restoring = false
+        return restored
+      })
+    }
+  }
   let reportedProvider = ""
   createEffect(
     () => ({
@@ -2543,17 +2683,19 @@ function BotThreads(props: {
         />
         <AgentMutedThreadsSection isMain={agent()!.kind === "main"} />
       </Show>
+      {/* Keep the status mounted while the query changes so its update is announced. */}
+      <p role="status" class={noMatches() ? "bot-status" : "sr-only"}>
+        <Show when={noMatches()}>
+          <T>No chats match.</T>
+        </Show>
+      </p>
       <Show
-        when={!lane.isPending() || rows().length}
+        when={!lane.isSearchPending() && (!lane.isPending() || rows().length)}
         fallback={<BotSkeleton />}
       >
-        <Show when={!rows().length && !lane.isError()}>
+        <Show when={!search().trim() && emptyHistory()}>
           <p class="bot-status">
-            {search().trim() ? (
-              <T>No chats match.</T>
-            ) : (
-              <T>No other chats yet.</T>
-            )}
+            <T>No other chats yet.</T>
           </p>
         </Show>
         <ul class="bot-list" aria-label={t(msg("Chats"))}>
@@ -2562,6 +2704,7 @@ function BotThreads(props: {
               const press = longPress.rowHandlers((trigger) =>
                 contextMenus.openThreadContextMenu(trigger, session(), {
                   isMain: isMainThread(session()),
+                  beforeArchive: () => beforeArchive(session().id),
                   onOpen: () => open(session()),
                   onNavigate: props.onNavigate,
                 })
@@ -2615,6 +2758,7 @@ function BotThreads(props: {
                     <ThreadRowMenu
                       session={session()}
                       isMain={isMainThread(session())}
+                      beforeArchive={() => beforeArchive(session().id)}
                       onNavigate={props.onNavigate}
                     />
                   </Show>
@@ -2623,15 +2767,15 @@ function BotThreads(props: {
             }}
           </For>
         </ul>
+        <InfiniteListSentinel
+          hasMore={lane.hasNextPage}
+          isFetching={lane.isFetching}
+          isError={lane.isError}
+          fetchNext={() => void loadChats()}
+          label={t(msg("chats"))}
+          quiet
+        />
       </Show>
-      <InfiniteListSentinel
-        hasMore={lane.hasNextPage}
-        isFetching={lane.isFetching}
-        isError={lane.isError}
-        fetchNext={() => void loadChats()}
-        label={t(msg("chats"))}
-        quiet
-      />
     </section>
   )
 }

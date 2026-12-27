@@ -21,6 +21,7 @@ import { BrandIcon } from "./Brand"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
 import {
   APP_LABELS,
+  followAppHistory,
   isOtherAppsContainer,
   MESSAGING_APPS,
   setSidebarDrill,
@@ -195,7 +196,7 @@ export default function MobileHomeSearch(props: {
     () => filterMobileHomeResults(rows(), "", "unread").length
   )
 
-  const open = (row: MobileHomeSearchResult): void => {
+  const open = (row: MobileHomeSearchResult, event: MouseEvent): void => {
     if (row.kind === "app") {
       if (row.threadId) {
         surfaces.openThread(row.threadId)
@@ -209,10 +210,11 @@ export default function MobileHomeSearch(props: {
         ".studio-sidebar.is-mobile-home .studio-sidebar-scroll"
       )
       if (scroller) scroller.scrollTop = 0
+      if (!row.appAgent) followAppHistory(event, row.provider)
       setSidebarDrill(
         row.appAgent
           ? { kind: "agent", agent: row.appAgent }
-          : { kind: "app", provider: row.provider }
+          : { kind: "app", provider: row.provider, fromSearch: true }
       )
       props.onClose()
       return
@@ -312,7 +314,7 @@ export default function MobileHomeSearch(props: {
                 <button
                   type="button"
                   class="mobile-home-search__row"
-                  onClick={() => open(row())}
+                  onClick={(event) => open(row(), event)}
                 >
                   <Show
                     when={

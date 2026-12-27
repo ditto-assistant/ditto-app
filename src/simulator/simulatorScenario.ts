@@ -97,6 +97,10 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * @heydittoai/novelty-search and asks her Ditto about episode 100
  * (see scenarios/noveltySearch.ts).
  *
+ * `?demo&scenario=chatgpt-import` is Maya's account for the ChatGPT export
+ * launch film: she imports four home chats and asks what color the hallway is
+ * (see scenarios/chatgptImport.ts).
+ *
  * The choice is persisted in sessionStorage so reloads and OAuth-style
  * redirects inside the tab keep the scenario.
  */
@@ -127,6 +131,7 @@ export type SimulatorScenario =
   | "publish-a-link"
   | "personality-read"
   | "novelty-search"
+  | "chatgpt-import"
 
 const SCENARIOS: readonly SimulatorScenario[] = [
   "default",
@@ -154,6 +159,7 @@ const SCENARIOS: readonly SimulatorScenario[] = [
   "publish-a-link",
   "personality-read",
   "novelty-search",
+  "chatgpt-import",
 ]
 
 const isScenario = (value: string | null): value is SimulatorScenario =>

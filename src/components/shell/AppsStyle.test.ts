@@ -144,7 +144,9 @@ describe("Apps tab consolidation", () => {
   it("drops the separate Connections tab and redirects its deep links", () => {
     expect(settingsNav).not.toContain('id: "connections"')
     expect(settingsNav).toContain('"telegram"')
-    expect(homeScreen).toMatch(/case "connections":\s*\n\s*return "apps"/)
+    expect(homeScreen).toMatch(
+      /case "connections":\s*\n(?:\s*case "[\w-]+":\s*\n)*\s*return "apps"/
+    )
   })
 
   it("splits a chat app into automatic history and the in-app /ditto bot", () => {

@@ -33,6 +33,7 @@ import {
   largeSpaceSubjectForMemory,
 } from "../scenarios/largeSpace"
 import { simulatorScenario } from "../simulatorScenario"
+import { chatGPTImportMemories } from "../scenarios/chatgptImport"
 import { oaxacaTripMemories } from "../scenarios/oaxacaTripFixtures"
 import {
   demoMemoryPersonaActive,
@@ -195,6 +196,7 @@ function knownMemories(): SimulatorMemoryRecord[] {
     ...recalledMemories(),
     ...(demoMemoryPersonaActive() ? demoPersonaMemories() : []),
     ...oaxacaTripMemories(),
+    ...chatGPTImportMemories(),
   ]
 }
 

@@ -9580,7 +9580,18 @@ export default function SendMessage(props: SendMessageProps) {
           handleSubmit()
         } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
-          appendToComposerText("\n")
+          if (textAreaRef instanceof HTMLTextAreaElement) {
+            if (textAreaRef.readOnly || textAreaRef.disabled) return
+            textAreaRef.setRangeText(
+              "\n",
+              textAreaRef.selectionStart,
+              textAreaRef.selectionEnd,
+              "end"
+            )
+            textAreaRef.dispatchEvent(new Event("input", { bubbles: true }))
+          } else {
+            textAreaRef.insertLineBreak?.()
+          }
         } else if (e.shiftKey) {
           // Allow shift+enter for newlines
         } else if (wantsNewLine) {
@@ -12974,7 +12985,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Show>
                             <Show when={hasAudioInput()}>
                               <DropdownMenuItem
-                                onClick={startMeetingMode}
+                                onSelect={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
                                 }
@@ -12985,7 +12996,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 <span>Meeting mode</span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={startVoiceRecording}
+                                onSelect={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
                                 class="composer-menu-item"
@@ -13010,7 +13021,7 @@ export default function SendMessage(props: SendMessageProps) {
                               </DropdownMenuItem>
                             </Show>
                             <DropdownMenuItem
-                              onClick={requestAgentTasksContextual}
+                              onSelect={requestAgentTasksContextual}
                               onPointerDown={vibrateLight}
                               class="composer-menu-item"
                             >
@@ -13271,7 +13282,7 @@ export default function SendMessage(props: SendMessageProps) {
                             </Tooltip>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
-                                onClick={startMeetingMode}
+                                onSelect={startMeetingMode}
                                 disabled={
                                   isUploading() || isWaitingForResponse()
                                 }
@@ -13284,7 +13295,7 @@ export default function SendMessage(props: SendMessageProps) {
                                 </span>
                               </DropdownMenuItem>
                               <DropdownMenuItem
-                                onClick={startVoiceRecording}
+                                onSelect={startVoiceRecording}
                                 disabled={isUploading()}
                                 onPointerDown={vibrateLight}
                                 class="h-12"

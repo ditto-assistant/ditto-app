@@ -7341,7 +7341,7 @@ const ConnectorChatSurfaceBody: Component<ConnectorChatSurfaceProps> = (
                   <DropdownMenuItem
                     class="composer-menu-item"
                     disabled={attachDisabledReason() !== ""}
-                    onClick={() => setRecording(true)}
+                    onSelect={() => setRecording(true)}
                     title={attachDisabledReason() || undefined}
                     data-testid="composer-record"
                   >

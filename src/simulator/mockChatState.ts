@@ -1273,7 +1273,10 @@ export type SimulatorChatAgentRow = Pick<
   "id" | "kind" | "name" | "mainThreadId" | "pinned"
 > &
   Partial<
-    Pick<ChatAgent, "kgId" | "metadata" | "connections" | "lastActivityAt">
+    Pick<
+      ChatAgent,
+      "kgId" | "metadata" | "connections" | "lastActivityAt" | "status"
+    >
   >
 
 /** Unread messages a scenario seeds per thread id (see mockChatSidebar). */
@@ -2310,13 +2313,17 @@ export const createSimulatorSession = (params: {
 }) => {
   const now = new Date().toISOString()
   const id = `sim-thread-${crypto.randomUUID()}`
+  // Like the server: a new thread's description only shapes its greeting, and a
+  // later PATCH is what stores it.
+  const { description: _greetingOnly, ...storedMetadata } =
+    params.metadata ?? {}
   const session: Session = {
     id,
     type: "chat",
     title: params.title || "Untitled Agent",
     status: "active",
     pinned: false,
-    metadata: params.metadata ?? null,
+    metadata: Object.keys(storedMetadata).length > 0 ? storedMetadata : null,
     // The backend trigger creates an owning agent for legacy seeded sessions.
     agentId: params.agentId ?? id,
     threadKind: params.threadKind ?? "main",

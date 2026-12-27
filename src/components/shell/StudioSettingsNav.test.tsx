@@ -97,6 +97,7 @@ describe("shared Settings navigation", () => {
       "Models",
       "On this computer",
       "Workflows",
+      "Email sequences",
       "Connectors",
       "Email sequences",
       "General",

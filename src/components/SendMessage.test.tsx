@@ -1583,7 +1583,6 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
     }) => <button class={props.class}>{props.children}</button>,
     DropdownMenuItem: (props: {
       children: JSX.Element
-      onClick?: () => void
       onSelect?: () => void
       onPointerDown?: () => void
       disabled?: boolean
@@ -1592,10 +1591,7 @@ vi.mock("@/components/ui/dropdown-menu", async () => {
       <button
         data-testid="dropdown-item"
         disabled={props.disabled}
-        onClick={() => {
-          props.onClick?.()
-          props.onSelect?.()
-        }}
+        onClick={() => props.onSelect?.()}
       >
         {props.children}
       </button>
@@ -15127,27 +15123,26 @@ describe("SendMessage", () => {
       })
     })
 
-    it("appends newline on Ctrl+Enter", () => {
-      mockMessage[1]("Hello")
-      renderSendMessage()
-
-      const textarea = screen.getByTestId("chat-composer-textarea")
-      fireEvent.keyDown(textarea, { key: "Enter", ctrlKey: true })
-
-      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
-      expect(mockPrompt).not.toHaveBeenCalled()
-    })
-
-    it("appends newline on Meta+Enter (Mac)", () => {
-      mockMessage[1]("Hello")
-      renderSendMessage()
-
-      const textarea = screen.getByTestId("chat-composer-textarea")
-      fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
-
-      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
-      expect(mockPrompt).not.toHaveBeenCalled()
-    })
+    it.each([
+      { ctrlKey: true, metaKey: false, end: 5, expected: "alpha\nbeta" },
+      { ctrlKey: false, metaKey: true, end: 9, expected: "alpha\n" },
+    ])(
+      "inserts a modified Enter at the selection ($end)",
+      ({ ctrlKey, metaKey, end, expected }) => {
+        mockMessage[1]("alphabeta")
+        renderSendMessage()
+        const textarea = screen.getByTestId(
+          "chat-composer-textarea"
+        ) as HTMLTextAreaElement
+        textarea.setSelectionRange(5, end)
+        expect(
+          fireEvent.keyDown(textarea, { key: "Enter", ctrlKey, metaKey })
+        ).toBe(false)
+        expect(mockMessage[0]()).toBe(expected)
+        expect([textarea.selectionStart, textarea.selectionEnd]).toEqual([6, 6])
+        expect(mockPrompt).not.toHaveBeenCalled()
+      }
+    )
 
     it("allows Shift+Enter for natural newline (no action)", () => {
       mockMessage[1]("Hello")
@@ -15337,14 +15332,14 @@ describe("SendMessage", () => {
       expect(mockAppendToMessage).not.toHaveBeenCalled()
     })
 
-    it("appends newline on Meta+Enter when enter-to-send is enabled", () => {
+    it("inserts newline on Meta+Enter when enter-to-send is enabled", () => {
       mockMessage[1]("Hello from iPad")
       renderSendMessage()
 
       const textarea = screen.getByTestId("chat-composer-textarea")
       fireEvent.keyDown(textarea, { key: "Enter", metaKey: true })
 
-      expect(mockAppendToMessage).toHaveBeenCalledWith("\n")
+      expect(mockMessage[0]()).toBe("Hello from iPad\n")
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 

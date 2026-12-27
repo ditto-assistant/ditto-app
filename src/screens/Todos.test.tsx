@@ -365,7 +365,10 @@ describe("Todos", () => {
     fireEvent.input(input, { target: { value: title } })
     flush()
     fireEvent.submit(input.closest("form") as HTMLFormElement)
-    expect(mocks.create).toHaveBeenCalledWith({ title })
+    expect(mocks.create).toHaveBeenCalledWith({
+      title,
+      expectedUserID: "alice",
+    })
   })
 
   describe("deleting", () => {
@@ -845,6 +848,7 @@ describe("Space to-dos", () => {
       graph: "app_eng_org",
       title: "Ship",
       projectKey: "ENG",
+      expectedUserID: "alice",
     })
   })
   it("filters legacy empty project keys as LIFE and offers them as parents", () => {

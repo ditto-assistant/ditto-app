@@ -29,6 +29,8 @@ export type ContextMenuItemEntry = {
    */
   confirm?: boolean | ContextMenuConfirmOptions
   onSelect: () => void | Promise<void>
+  /** After closing the menu, before a keyboard action changes its trigger. */
+  beforeKeyboardSelect?: () => void
   /** Fallback when a keyboard action replaces its own menu trigger. */
   keyboardFocusTarget?: () => HTMLElement | null | undefined
 }

@@ -63,6 +63,7 @@ export default function ThreadRowMenu(props: {
   isMain?: boolean
   /** Keep the accessible name aligned with host-specific Main labels. */
   mainLabel?: string
+  beforeArchive?: () => () => void
   onArchived?: () => void
   /** Extra entries a host adds after Pin (the rail's "Move to section"). */
   extraItems?: JSX.Element
@@ -200,6 +201,7 @@ export default function ThreadRowMenu(props: {
   const archive = async (): Promise<void> => {
     if (archiving()) return
     setArchiving(true)
+    const onUndo = props.beforeArchive?.()
     const wasPinned = props.session.pinned
     try {
       await updateThread(props.session.id, {
@@ -215,7 +217,10 @@ export default function ThreadRowMenu(props: {
         duration: 8_000,
         action: {
           label: t(msg("Undo")),
-          onClick: () => void unarchive(Boolean(wasPinned)),
+          onClick: () => {
+            onUndo?.()
+            void unarchive(Boolean(wasPinned))
+          },
         },
       })
     } catch {

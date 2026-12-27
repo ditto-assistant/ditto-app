@@ -82,6 +82,29 @@ describe("AgentActivityNote", () => {
     expect(dialog).not.toHaveTextContent("An agent saved this")
   })
 
+  it("presents a notice as a notification, not a saved memory (DITTO-4461)", async () => {
+    render(() => (
+      <AgentActivityNote
+        kind="saved"
+        notice
+        label="Notification from Ditto"
+        preview="Digest — Failed"
+        pairId="pair-3"
+      >
+        {() => <p>report</p>}
+      </AgentActivityNote>
+    ))
+    const trigger = screen.getByTestId("agent-activity-note-trigger")
+    expect(trigger).toHaveAttribute(
+      "aria-label",
+      "Notification from Ditto. Digest — Failed. Open the notification"
+    )
+    fireEvent.click(trigger)
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog).toHaveTextContent("Ditto posted this to let you know.")
+    expect(dialog).not.toHaveTextContent("saved to memory")
+  })
+
   it("names a saved memory as a memory, not an exchange", () => {
     render(() => (
       <AgentActivityNote

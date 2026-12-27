@@ -21,7 +21,10 @@ export async function runSidebarFoldLayout(page: Page, viewport: string) {
   const toggle = page.locator(".shell-sidebar-toggle")
   const launch = async (item: string) => {
     await page.locator(".studio-panel-head .launcher__trigger").click()
-    await page.getByRole("menuitem", { name: item, exact: true }).click()
+    await page
+      .locator(".launcher--inline")
+      .getByRole("button", { name: item, exact: true })
+      .click()
   }
   const backToAgents = async () => {
     const back = page

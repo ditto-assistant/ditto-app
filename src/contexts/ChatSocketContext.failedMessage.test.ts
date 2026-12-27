@@ -133,6 +133,37 @@ describe("surfaceFailedMessageEvent", () => {
     ])
   })
 
+  it("doesn't call Ditto's report on a workflow run an unsent message", () => {
+    const retryTurn = vi.fn(async () => undefined)
+    for (const code of ["wallet_funds_exhausted", "generation_failed"]) {
+      toastErrorMock.mockReset()
+      fileErrorNotificationMock.mockReset()
+      surfaceFailedMessageEvent(
+        failedFrame({
+          code,
+          retryable: true,
+          clientMessageID: "workflow-run:0a1b:failed",
+        }),
+        uid,
+        new Set<string>(),
+        t,
+        retryTurn
+      )
+      const [title, options] = toastErrorMock.mock.calls[0] as [
+        string,
+        { description?: string },
+      ]
+      expect(title).toBe("Ditto couldn't respond to a workflow")
+      expect(options.description).not.toMatch(/message|try again/i)
+      const [notice, context] = fileErrorNotificationMock.mock.calls[0] as [
+        { message: string },
+        { actions?: Array<{ id: string }> },
+      ]
+      expect(notice.message).toBe(options.description)
+      expect(context.actions?.map((a) => a.id) ?? []).not.toContain("retry")
+    }
+  })
+
   it("dedupes duplicate deliveries and ignores replayed user-topic or thread-topic progress frames", () => {
     const seen = new Set<string>()
     const attemptOne = failedFrame({

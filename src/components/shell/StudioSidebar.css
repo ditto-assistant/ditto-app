@@ -239,6 +239,114 @@
   gap: 6px;
 }
 
+/* Menus that open inside the sidebar (Tools, the spaces, the account): part of
+   the pane, so they have no surface or shadow of their own. */
+.studio-inline-menu-host {
+  --studio-inline-menu-motion: 240ms;
+
+  flex: none;
+}
+
+.studio-inline-menu-host:not(.is-above):empty:not([data-closing]) {
+  display: none;
+}
+
+/* A dropdown positions itself with inline styles; here it stays in the flow. */
+.studio-inline-menu-host > [data-popper-positioner] {
+  position: static !important;
+  width: auto !important;
+  min-width: 0 !important;
+  transform: none !important;
+}
+
+.studio-inline-menu-host
+  > :is([data-popper-positioner], .studio-inline-menu-fold) {
+  display: grid;
+  grid-template-rows: 1fr;
+  overflow: hidden;
+  animation: studio-inline-menu-open var(--studio-inline-menu-motion)
+    var(--app-ease-out-quart);
+}
+
+@keyframes studio-inline-menu-open {
+  from {
+    grid-template-rows: 0fr;
+  }
+}
+
+@keyframes studio-inline-menu-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.studio-inline-menu.studio-inline-menu {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  max-height: min(400px, 45dvh);
+  overscroll-behavior: contain;
+  padding: 0 0 8px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--app-line);
+  background: transparent;
+  box-shadow: none;
+  animation: studio-inline-menu-fade-in var(--studio-inline-menu-motion)
+    var(--app-ease-out-quart);
+}
+
+/* More of the spaces fit, and the list fades out where it scrolls instead of
+   cutting a row in half. */
+.studio-inline-menu.workspace-menu {
+  max-height: min(480px, 55dvh);
+}
+
+.studio-inline-menu .workspace-menu-list {
+  padding-bottom: 16px;
+  mask-image: linear-gradient(to top, transparent, #000 24px);
+}
+
+/* Always in the footer, minus its gap, so the fold starts and ends at nothing. */
+.studio-inline-menu-host.is-above {
+  display: block;
+  margin-bottom: -6px;
+}
+
+.studio-inline-menu-host.is-above .studio-inline-menu {
+  padding: 8px 0;
+  border-top: 1px solid var(--app-line);
+  border-bottom: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .studio-inline-menu-host
+    > :is([data-popper-positioner], .studio-inline-menu-fold),
+  .studio-inline-menu.studio-inline-menu {
+    animation: none;
+  }
+}
+
+/* The menu does not follow the pointer while the person types elsewhere. */
+.studio-inline-menu
+  :is([role="menuitem"], [role="menuitemradio"]):not([data-disabled]):hover {
+  background: var(--app-control-hover);
+}
+
+.studio-panel-head .workspace-trigger[aria-expanded="true"],
+.studio-pane-account .studio-account[aria-expanded="true"] {
+  background: var(--app-studio-hover, var(--app-raised));
+}
+
+.studio-pane-account .studio-account > .brand-icon {
+  transition: rotate var(--app-motion-state) var(--app-ease-out-quart);
+}
+
+/* The chevron points to where the menu opens, and back once it is open. */
+.studio-pane-account .studio-account[aria-expanded="false"] > .brand-icon {
+  rotate: 180deg;
+}
+
 .studio-pane-account {
   display: flex;
   align-items: center;

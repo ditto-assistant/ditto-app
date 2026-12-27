@@ -165,10 +165,14 @@ import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
+import { LOW_DRAFT_CREDITS, useDraftCredits } from "@/hooks/useDraftCredits"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
+import { draftRefusal } from "./draftRefusal"
 import {
+  errorActionHandler,
+  errorActionLabel,
   formatErrorDetails,
   notifyError,
   toUserFacingError,
@@ -580,6 +584,9 @@ export const WorkflowEditor: Component<{
   )
   const [generating, setGenerating] = createSignal(false)
   const [genError, setGenError] = createSignal("")
+  // The last draft was refused for a reason rewording can't fix (no credits
+  // left, a spending limit): what to do about it is offered beside the error.
+  const [genRefusal, setGenRefusal] = createSignal<UserFacingError | null>(null)
   // The last thing asked for was a change made on the outline.
   const [onOutline, setOnOutline] = createSignal(false)
   const outlineError = () => (onOutline() ? genError() : "")
@@ -609,6 +616,16 @@ export const WorkflowEditor: Component<{
   const [fixedNotes, setFixedNotes] = createSignal<string[]>([])
   // Credits the last draft took from the balance; 0 when it took none.
   const [draftCredits, setDraftCredits] = createSignal(0)
+  // What is left to draft with, once it is little enough that one draft can
+  // take the balance below zero: the last call before the funds run out is
+  // charged in full.
+  const spendable = useDraftCredits()
+  const lowDraftCredits = () => {
+    const credits = spendable()
+    return credits !== undefined && credits < LOW_DRAFT_CREDITS
+      ? { credits }
+      : undefined
+  }
   // Once the editor holds a workflow, what is typed is a change to it.
   const describingChange = () =>
     isEdit() || (!pendingQuestion() && specHasContent(recipeSpec()))
@@ -639,6 +656,9 @@ export const WorkflowEditor: Component<{
   const [changedBlock, setChangedBlock] = createSignal<string | null>(null)
   // A saved workflow Ditto has changed here, not yet saved.
   const [unsaved, setUnsaved] = createSignal(false)
+  // The name a plan put in while its steps are still being written: nothing
+  // the person typed, and taken back if there is no draft.
+  let plannedName: { filled: string; before: string } | undefined
   const generate = () => runGenerate()
   // `edit` is a change made on the outline instead of typed in the box: a
   // described change to one part, or words typed straight into one.
@@ -689,6 +709,7 @@ export const WorkflowEditor: Component<{
     )
     setGenerating(true)
     setGenError("")
+    setGenRefusal(null)
     setDeclined(false)
     setUnfinished(false)
     // What the last request could not do says nothing about this one.
@@ -772,10 +793,12 @@ export const WorkflowEditor: Component<{
                 s.runMode = "cron"
               })
             }
-            if (brief.name && !f.name.trim())
+            if (brief.name && !f.name.trim()) {
+              plannedName = { filled: brief.name.trim(), before: name.trim() }
               set((s) => {
                 s.name = brief.name!
               })
+            }
             const before = { cronExpr, runMode, name }
             const after = {
               cronExpr:
@@ -843,7 +866,13 @@ export const WorkflowEditor: Component<{
       )
       if (stale() || wasStopped(res)) return
       if (res.err || !res.ok) {
-        setGenError(t(msg("Couldn't draft a workflow — try rephrasing.")))
+        const refusal = res.err && draftRefusal(res.err, t)
+        setGenRefusal(refusal ?? null)
+        setGenError(
+          refusal
+            ? `${refusal.title}. ${refusal.message}`
+            : t(msg("Couldn't draft a workflow — try rephrasing."))
+        )
         return
       }
       let reply = res.ok
@@ -976,6 +1005,9 @@ export const WorkflowEditor: Component<{
       if (genAttempt === attempt) genAttempt = undefined
       // A draft that failed or was refused can have been charged too.
       void queryClient.invalidateQueries({ queryKey: userQueryKey(uid) })
+      void queryClient.invalidateQueries({
+        queryKey: ["billingResources", uid],
+      })
       if (!disposed) {
         setDraftCredits(charged)
         setGenerating(false)
@@ -987,6 +1019,7 @@ export const WorkflowEditor: Component<{
           setPlan(null)
           undoPlanFill?.()
         }
+        plannedName = undefined
       }
     }
   }
@@ -1803,11 +1836,23 @@ export const WorkflowEditor: Component<{
   // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
   // draft pattern; `defer` skips the initial run so an untouched form never
   // creates an empty draft.
+  // Nor does one the person has not changed: a name the plan filled in is not
+  // theirs, and goes again when the draft is refused, fails or is stopped.
   if (!isEdit()) {
+    const untouched = JSON.stringify(untrack(recipeSpec))
+    const nothingToKeep = (spec: RecipeWriteSpec) =>
+      !draft.draftId() &&
+      !draft.pending() &&
+      JSON.stringify(
+        plannedName && spec.name === plannedName.filled
+          ? { ...spec, name: plannedName.before }
+          : spec
+      ) === untouched
     createEffect(
       () => recipeSpec(),
       (spec) => {
-        if (spec && user()?.uid === editorUserID) draft.autosave(spec)
+        if (spec && user()?.uid === editorUserID && !nothingToKeep(spec))
+          draft.autosave(spec)
       },
       { defer: true }
     )
@@ -3445,6 +3490,7 @@ export const WorkflowEditor: Component<{
                       }
                       setReviseOpen(false)
                       setGenError("")
+                      setGenRefusal(null)
                     }}
                   >
                     <T>Cancel</T>
@@ -3462,10 +3508,51 @@ export const WorkflowEditor: Component<{
                     })}
                   </Show>
                 </p>
+                {/* A refused draft says it is out of credits itself. */}
+                <Show when={!genRefusal() && lowDraftCredits()}>
+                  {(left) => (
+                    <p class={helperText} data-testid="workflow-draft-low">
+                      {left().credits > 0
+                        ? t(
+                            msg(
+                              "You have {{credits}} left. A draft can cost more than that and take your balance below zero."
+                            ),
+                            { credits: formatCredits(left().credits, t) }
+                          )
+                        : t(
+                            msg(
+                              "You're out of credits, so Ditto may not be able to draft this until you add some."
+                            )
+                          )}
+                    </p>
+                  )}
+                </Show>
               </Show>
             </div>
             <Show when={genError()}>
-              <p class="mt-2 text-xs text-destructive">{genError()}</p>
+              {/* A change made on the outline is announced there instead. */}
+              <p
+                class="mt-2 text-xs text-destructive"
+                role={onOutline() ? undefined : "alert"}
+              >
+                {genError()}
+              </p>
+            </Show>
+            <Show when={genRefusal()}>
+              {(refusal) => (
+                <Show when={errorActionLabel(refusal().action!, t)}>
+                  {(label) => (
+                    <TextAction
+                      class="mt-2"
+                      onClick={() =>
+                        errorActionHandler(refusal().action)?.(refusal())
+                      }
+                    >
+                      {label()}
+                    </TextAction>
+                  )}
+                </Show>
+              )}
             </Show>
             <Show when={generating() && stage()}>
               {(at) => (

@@ -88,7 +88,7 @@ describe("FileRowMenu audio download gating (DITTO-3138)", () => {
     await openRowMenu()
 
     const downloadItem = screen.getByRole("menuitem", { name: /download/i })
-    await fireEvent.click(downloadItem)
+    await fireEvent.pointerUp(downloadItem, { button: 0 })
 
     expect(mocks.download).toHaveBeenCalledExactlyOnceWith(audioArtifact)
     expect(openSpy).not.toHaveBeenCalled()

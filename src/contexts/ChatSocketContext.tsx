@@ -129,6 +129,7 @@ import {
   isTurnStillFailed,
   retryFailedTurn,
 } from "@/lib/retryFailedTurn"
+import { isWorkflowRunWake, workflowRunWakeError } from "@/lib/workflowRunWake"
 import { announceStrongestModel } from "@/lib/strongestModelNotice"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
@@ -236,7 +237,10 @@ export function surfaceFailedMessageEvent(
   const dedupKey = `${messageID}:${event.failedAt ?? ""}:${event.revision ?? 0}`
   if (failedMessageToasts.has(dedupKey)) return
   failedMessageToasts.add(dedupKey)
-  const failure = toUserFacingError(
+  // Ditto's own turn about a workflow run: the person sent nothing, so there is
+  // no message to call unsent or to try again.
+  const workflowWake = isWorkflowRunWake(event)
+  const cause = toUserFacingError(
     {
       code: event.code ?? "generation_failed",
       ref: event.ref,
@@ -244,7 +248,10 @@ export function surfaceFailedMessageEvent(
     },
     t
   )
-  const title = t(msg("Message not sent"))
+  const failure = workflowWake
+    ? workflowRunWakeError(cause, event.code, t)
+    : cause
+  const title = workflowWake ? failure.title : t(msg("Message not sent"))
   const openBilling = () => {
     toggleNotificationsPopover(false)
     requestSettings("usage")
@@ -317,7 +324,13 @@ export function surfaceFailedMessageEvent(
   // A failure with its own fix (a plan, a key) keeps that fix below.
   const retryIsTheFix =
     !failure.action || failure.action === "retry" || failure.action === "wait"
-  if (retryTurn && event.retryable && failure.retryable && retryIsTheFix) {
+  if (
+    !workflowWake &&
+    retryTurn &&
+    event.retryable &&
+    failure.retryable &&
+    retryIsTheFix
+  ) {
     const retryLabel = t(msg("Try again"))
     const feedbackLabel = t(msg("Send feedback"))
     const failedAt = new Date(event.failedAt ?? "")

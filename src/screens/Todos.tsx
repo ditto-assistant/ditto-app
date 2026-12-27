@@ -3,6 +3,7 @@ import { ScreenshotUpload } from "./TodoScreenshot"
 import { TodoAudit } from "./TodoAudit"
 import { submitOnModEnter, TodoActivityEntry } from "./TodoActivityEntry"
 import { pressedControl, useFocusHold } from "./todoFocus"
+import { useAddQueue } from "./todoAddQueue"
 import { PRIORITY_LABELS } from "./todoEvent"
 import { githubPullURL, todoRoute, todoSpaceSupported } from "@/lib/todoRoute"
 import { useSearchParams } from "@solidjs/router"
@@ -34,7 +35,6 @@ import { Input } from "@/components/ui/input"
 import {
   useAddTodoLink,
   useCommentTodo,
-  useCreateTodo,
   useDeleteTodo,
   useDeleteTodoComment,
   useRemoveTodoLink,
@@ -143,7 +143,11 @@ export default function Todos() {
     { defer: true }
   )
   const issue = () => String(params.issue || "").toUpperCase()
+  // A new account gets a new board, without what the last one was typing.
+  const { user } = useAuth()
+  const uid = createMemo(() => user()?.uid)
   const route = createMemo(() => ({
+    uid: uid(),
     id: graph(),
     issue: issue(),
     pull:
@@ -309,7 +313,11 @@ function Board(props: {
         : todos.isSuccess && total() === 0))
   const editable = () => props.writable && todos.isSuccess && !todos.isError
   const parentItem = () => parents().find((i) => i.id === parent())
-  const create = useCreateTodo()
+  // Stays true while another page loads, so the add form isn't redrawn under
+  // someone typing in it.
+  const opened = createMemo<boolean>((was) => !!was || todos.isSuccess)
+  const canAdd = () =>
+    props.writable && !props.issue && opened() && !todos.isError
   const update = useUpdateTodo()
   // Its own page has nothing left to show once it is deleted.
   const remove = useDeleteTodo(() => {
@@ -353,42 +361,42 @@ function Board(props: {
     setNewKey("")
     setOffset(offset() + delta)
   }
-  const add = async (event: SubmitEvent) => {
-    event.preventDefault()
-    const title = draft()
-    if (
-      !title.trim() ||
-      !editable() ||
-      !valid() ||
-      create.isPending ||
-      (parent() && !parentItem())
-    )
-      return
-    // The Add button is disabled while this runs.
-    newTodo?.focus()
-    try {
-      const projectKey = key() || parentItem()?.projectKey
-      await create.mutate({
-        title,
-        ...(pull() ? { notes: pull() } : {}),
-        ...(projectKey ? { projectKey } : {}),
-        ...(props.graph === "main" ? {} : { graph: props.graph }),
-        ...(parent() ? { parentId: parent() } : {}),
-      })
+  const adds = useAddQueue({
+    onAdded: ({ projectKey }) => {
       if (project() === "+" && projectKey) setProject(projectKey)
       if (offset() > 0) {
         setParent("")
         if (project() !== "+" && projectKey) setProject(projectKey)
       }
       setOffset(0)
-      setPull(undefined)
-      setFilter("")
-      setDraft("")
-      // Returning to the first page remounts the form.
-      holdFocus(() => newTodo)
-    } catch {
-      // notifyError in the hook shows the reason; the draft is kept.
-    }
+    },
+    // Back in the box to correct or send again, unless the next one is there.
+    onFailed: ({ title, notes }) => {
+      if (draft().trim()) return false
+      setDraft(title)
+      setPull(notes)
+      return true
+    },
+  })
+  const add = (event: SubmitEvent) => {
+    event.preventDefault()
+    const title = draft()
+    if (!title.trim() || !canAdd() || !valid() || (parent() && !parentItem()))
+      return
+    const projectKey = key() || parentItem()?.projectKey
+    const notes = pull()
+    // The box is ready for the next to-do while this one saves (DITTO-4462).
+    newTodo?.focus()
+    setDraft("")
+    setPull(undefined)
+    setFilter("")
+    adds.add({
+      title,
+      ...(notes ? { notes } : {}),
+      ...(projectKey ? { projectKey } : {}),
+      ...(props.graph === "main" ? {} : { graph: props.graph }),
+      ...(parent() ? { parentId: parent() } : {}),
+    })
   }
 
   // The cards to focus once this one is gone: the next in its column, then the
@@ -554,7 +562,7 @@ function Board(props: {
                   setProject(e.currentTarget.value)
                   setParent("")
                 }}
-                disabled={create.isPending}
+                disabled={adds.saving()}
               >
                 <option value="">
                   <T>All projects</T>
@@ -583,7 +591,7 @@ function Board(props: {
                   value={newKey()}
                   onInput={(e) => setNewKey(e.currentTarget.value)}
                   maxlength={10}
-                  disabled={create.isPending}
+                  disabled={adds.saving()}
                 />
                 <p class="text-xs text-muted-foreground">
                   <T>
@@ -616,7 +624,7 @@ function Board(props: {
                 <T>Read only</T>
               </Badge>
             </Show>
-            <Show when={editable()}>
+            <Show when={canAdd()}>
               <Show when={pull()}>
                 <div class="flex items-center gap-2 text-sm">
                   <a
@@ -642,7 +650,7 @@ function Board(props: {
                   value={parent()}
                   aria-label={t(msg("Parent epic"))}
                   onChange={(e) => setParent(e.currentTarget.value)}
-                  disabled={create.isPending}
+                  disabled={adds.saving()}
                 >
                   <option value="">
                     <T>No parent epic</T>
@@ -664,8 +672,6 @@ function Board(props: {
                     newTodo = el
                   }}
                   class="min-w-36 flex-1"
-                  // Not disabled, which would drop focus between to-dos.
-                  readonly={create.isPending}
                   placeholder={t(msg("Add a to-do"))}
                   value={draft()}
                   onInput={(e) => {
@@ -675,21 +681,72 @@ function Board(props: {
                 <Button
                   type="submit"
                   disabled={
-                    !draft().trim() ||
-                    create.isPending ||
-                    !valid() ||
-                    (!!parent() && !parentItem())
+                    !draft().trim() || !valid() || (!!parent() && !parentItem())
                   }
                 >
-                  <T>Add</T>
+                  <Show
+                    when={adds.saving() && !draft().trim()}
+                    fallback={<T>Add</T>}
+                  >
+                    <T>Adding…</T>
+                  </Show>
                 </Button>
               </form>
+              <Show when={adds.failed().length > 0}>
+                <section
+                  aria-labelledby="todos-not-added"
+                  class="space-y-2 rounded-xl bg-muted/60 p-4"
+                >
+                  <h2 id="todos-not-added" class="text-sm font-medium">
+                    <T>Not added</T>
+                  </h2>
+                  <ul class="space-y-2">
+                    <For each={adds.failed()} keyed={(entry) => entry.id}>
+                      {(entry) => (
+                        <li class="flex flex-wrap items-center gap-2 text-sm">
+                          <span
+                            id={`todo-not-added-${entry().id}`}
+                            class="min-w-36 flex-1 wrap-anywhere"
+                          >
+                            {entry().todo.title}
+                          </span>
+                          <Button
+                            id={`todo-retry-${entry().id}`}
+                            variant="outline"
+                            size="sm"
+                            aria-labelledby={`todo-retry-${entry().id} todo-not-added-${entry().id}`}
+                            onClick={() => {
+                              newTodo?.focus()
+                              adds.retry(entry().id)
+                            }}
+                          >
+                            <T>Try again</T>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            aria-label={t(msg("Remove “{{name}}”"), {
+                              name: entry().todo.title,
+                            })}
+                            onClick={() => {
+                              newTodo?.focus()
+                              adds.discard(entry().id)
+                            }}
+                          >
+                            <T>Remove</T>
+                          </Button>
+                        </li>
+                      )}
+                    </For>
+                  </ul>
+                </section>
+              </Show>
             </Show>
             <Show when={offset() > 0 || items().length >= todoPageSize}>
               <div class="flex flex-wrap items-center gap-2 text-sm">
                 <Button
                   variant="outline"
-                  disabled={!offset() || todos.isPending || create.isPending}
+                  disabled={!offset() || todos.isPending || adds.saving()}
                   onClick={() => changePage(-todoPageSize)}
                 >
                   <T>Previous</T>
@@ -704,7 +761,7 @@ function Board(props: {
                   disabled={
                     items().length < todoPageSize ||
                     todos.isPending ||
-                    create.isPending
+                    adds.saving()
                   }
                   onClick={() => changePage(todoPageSize)}
                 >

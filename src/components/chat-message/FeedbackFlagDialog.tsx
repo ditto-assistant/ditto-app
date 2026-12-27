@@ -138,10 +138,7 @@ const FeedbackFlagDialog: Component<FeedbackFlagDialogProps> = (props) => {
         <DialogFooter class="flex-row gap-2 sm:flex-row">
           <Button
             variant="outline"
-            onClick={() => {
-              setFailed(false)
-              props.onClose()
-            }}
+            onClick={() => handleOpenChange(false)}
             disabled={isSubmitting()}
             class="flex-1"
           >

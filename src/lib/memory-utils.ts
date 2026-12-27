@@ -62,6 +62,15 @@ export function isAgentSavedMemoryPair(
 }
 
 /**
+ * Whether a one-sided pair is a notice Ditto posted in the chat (a workflow's
+ * report or alert, a shared file). The backend keeps it as a pair so it
+ * survives a reload, but never extracts memories from it, so it must not be
+ * presented as something saved to memory (DITTO-4461).
+ */
+export const isDittoNotice = (memory: { source?: string }): boolean =>
+  memory.source === "notification"
+
+/**
  * Who saved an agent-saved memory, for its provenance line. Only a
  * server-attributed MCP harness gets a branded name; older records keep their
  * reported source, and an unattributed save reads as `fallback`.

@@ -42,6 +42,7 @@ import type { Capability } from "@/capabilities/schema"
 import { parseCapabilityDeepLink } from "@/capabilities/deepLink"
 import { useThreads, useThreadSearch } from "@/hooks/useThreads"
 import { track } from "@/lib/analytics"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { cn } from "@/lib/utils"
@@ -314,6 +315,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     query: fileQuery,
     pageSize: () => 5,
   })
+  const filesFailed = () =>
+    filesEnabled() && fileQuery() === inputValue().trim() && fileSearch.isError
   const fileResults = displayed(() =>
     !presentedOpen() ||
     !hasSection("files") ||
@@ -683,7 +686,12 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     (panel) => {
       if (!panel) return
       const onKeyDown = (event: KeyboardEvent) => {
-        if (event.key !== "Escape" || event.isComposing) return
+        if (
+          event.key !== "Escape" ||
+          event.isComposing ||
+          event.keyCode === 229
+        )
+          return
         event.preventDefault()
         event.stopPropagation()
         dismiss()
@@ -964,7 +972,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const prepareSearchHotkeyEvent = (event: KeyboardEvent) => {
-    if (event.isComposing) return
+    if (event.isComposing || event.keyCode === 229) return
     event.preventDefault()
     event.stopPropagation()
     return true
@@ -1164,7 +1172,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
               when={
                 inputValue().trim() &&
                 resultsSettled() &&
-                !(filesEnabled() && fileSearch.isError) &&
+                !filesFailed() &&
                 !workflowsFailed() &&
                 !hasResults()
               }
@@ -1657,17 +1665,18 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <T>Searching files…</T>
               </p>
             </Show>
-            <Show
-              when={
-                filesEnabled() && fileSearch.isError && !fileResults().length
-              }
-            >
+            <Show when={filesFailed() && !fileResults().length}>
               <div class="px-4 py-3 text-xs text-muted-foreground">
                 <T>Files could not be searched.</T>{" "}
                 <button
                   type="button"
                   class="underline min-h-11"
-                  onClick={() => void fileSearch.refetch()}
+                  onClick={(event) => {
+                    // Retrying removes this button as soon as the request starts.
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    void fileSearch.refetch()
+                  }}
                 >
                   <T>Retry files</T>
                 </button>

@@ -22210,6 +22210,10 @@
       "hash": "811facc64999404c",
       "source": "Checking recent runs..."
     },
+    "Checking sign-in…": {
+      "hash": "58e6c9bf56c0b7ad",
+      "source": "Checking sign-in…"
+    },
     "Checking the workflow...": {
       "hash": "104b4f4e998526a6",
       "source": "Checking the workflow..."
@@ -23481,6 +23485,34 @@
     "Ditto couldn't respond": {
       "hash": "10c6b6482952091e",
       "source": "Ditto couldn't respond"
+    },
+    "Notification from Ditto": {
+      "hash": "fe29a054b666824c",
+      "source": "Notification from Ditto"
+    },
+    "Open the notification": {
+      "hash": "063be402fb3e48cd",
+      "source": "Open the notification"
+    },
+    "Ditto posted this to let you know. It isn't part of your conversation.": {
+      "hash": "fe934ffbaf4d6bcf",
+      "source": "Ditto posted this to let you know. It isn't part of your conversation."
+    },
+    "Ditto couldn't respond to a workflow": {
+      "hash": "e96c720834a404d1",
+      "source": "Ditto couldn't respond to a workflow"
+    },
+    "You're out of credits. Add credits, upgrade your plan, or connect your own API key to keep going.": {
+      "hash": "1d5833ab338e2d13",
+      "source": "You're out of credits. Add credits, upgrade your plan, or connect your own API key to keep going."
+    },
+    "Your AI provider key needs attention. Review it to keep going.": {
+      "hash": "b983168a6d83b9a6",
+      "source": "Your AI provider key needs attention. Review it to keep going."
+    },
+    "You can still open the run to see what happened.": {
+      "hash": "3766f2982d0dba47",
+      "source": "You can still open the run to see what happened."
     },
     "Ditto couldn't start this connection.": {
       "hash": "5bde5a2aa0579284",
@@ -51069,6 +51101,10 @@
     "The deposit preview expired. Preview the deposit again.": {
       "source": "The deposit preview expired. Preview the deposit again.",
       "hash": "86cb6161b994e027"
+    },
+    "The description wasn't saved. Add it again from Edit agent.": {
+      "hash": "3279ed93ebbd989f",
+      "source": "The description wasn't saved. Add it again from Edit agent."
     },
     "The installed version keeps working.": {
       "source": "The installed version keeps working.",
@@ -81994,6 +82030,10 @@
       "hash": "d14a3dec725d63ff",
       "source": "Not a valid email address"
     },
+    "Not added": {
+      "hash": "2460c620beba1352",
+      "source": "Not added"
+    },
     "Nothing in this list is sent until you approve it. Approved emails go out during the inbox's sending hours.": {
       "hash": "a2bf40b26c0caeb3",
       "source": "Nothing in this list is sent until you approve it. Approved emails go out during the inbox's sending hours."
@@ -85801,6 +85841,74 @@
     "Give agent names room beside sidebar actions": {
       "hash": "6c89c84c6bf7587b",
       "source": "Give agent names room beside sidebar actions"
+    },
+    "Clearer to-do editing": {
+      "source": "Clearer to-do editing",
+      "hash": "3024a7010864d057"
+    },
+    "Hear which to-do you’re editing": {
+      "source": "Hear which to-do you’re editing",
+      "hash": "4d9ac1b1608b8266"
+    },
+    "Keep Settings edits when you press Escape": {
+      "source": "Keep Settings edits when you press Escape",
+      "hash": "8240d6eca5678805"
+    },
+    "Keep text fields from closing Settings": {
+      "source": "Keep text fields from closing Settings",
+      "hash": "c709878250918170"
+    },
+    "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place.": {
+      "source": "Pressing Escape in a filled Settings field no longer closes the page and discards your draft. Search fields clear their query first, so you can keep working without losing your place.",
+      "hash": "dbec2927da6e3b45"
+    },
+    "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.": {
+      "source": "The edit button now includes the to-do’s name, making it easier to identify the right item with a screen reader.",
+      "hash": "db5f76f724689f71"
+    },
+    "Avoid showing outdated chats during search": {
+      "hash": "aa626c09e486ea40",
+      "source": "Avoid showing outdated chats during search"
+    },
+    "Keep section names intact while typing": {
+      "hash": "3b88283ae3f40e46",
+      "source": "Keep section names intact while typing"
+    },
+    "Keep the sidebar steady while you search and type": {
+      "hash": "a98d94ce33d81de1",
+      "source": "Keep the sidebar steady while you search and type"
+    },
+    "Sidebar section names no longer change while you’re composing text with an input method editor.": {
+      "hash": "32c4e8ffd9391b90",
+      "source": "Sidebar section names no longer change while you’re composing text with an input method editor."
+    },
+    "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search.": {
+      "hash": "694d2191f39992d6",
+      "source": "The sidebar now waits for updated history search results before showing matching chats, so outdated conversations don’t appear during a new search."
+    },
+    "Keep keyboard focus in the notifications panel": {
+      "hash": "fc42c8bc5414f664",
+      "source": "Keep keyboard focus in the notifications panel"
+    },
+    "Keep your place in notifications": {
+      "hash": "f2ff726435d498aa",
+      "source": "Keep your place in notifications"
+    },
+    "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing.": {
+      "hash": "266354c4cf4ad010",
+      "source": "Keyboard focus now stays in the notifications panel when you mark all notifications as read or press Escape while composing."
+    },
+    "Add credits, then try drafting again.": {
+      "hash": "30feeda3a0eb31d5",
+      "source": "Add credits, then try drafting again."
+    },
+    "You have {{credits}} left. A draft can cost more than that and take your balance below zero.": {
+      "hash": "e7dd6295d5d5b1df",
+      "source": "You have {{credits}} left. A draft can cost more than that and take your balance below zero."
+    },
+    "You're out of credits, so Ditto may not be able to draft this until you add some.": {
+      "hash": "ee9bdcbac54d64f3",
+      "source": "You're out of credits, so Ditto may not be able to draft this until you add some."
     }
   }
 }

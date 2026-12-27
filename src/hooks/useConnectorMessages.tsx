@@ -79,6 +79,7 @@ import {
   retireConnectorDeleteIntent,
 } from "@/lib/connectorDeleteIntents"
 import { useAuth } from "@/hooks/useAuth"
+import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
 import {
   untrackedQueryData,
   useQueryCacheRevision,
@@ -625,7 +626,7 @@ export function useConnectorMessages(
       }
     )
     // A successful send can create/reorder sidebar conversations.
-    queryClient.invalidateQueries({ queryKey: ["sessions"] })
+    void refreshSessionsKeepingDirectoryPages(queryClient)
   }
 
   const failSend = (
@@ -1279,7 +1280,7 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
           void queryClient.invalidateQueries({
             queryKey: messagesQueryKey(uid, current.id),
           })
-          void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          void refreshSessionsKeepingDirectoryPages(queryClient)
         })
         return
       }
@@ -1296,7 +1297,7 @@ export function useConnectorAutoSync(session: Accessor<Session | null>) {
         void queryClient.invalidateQueries({
           queryKey: messagesQueryKey(uid, current.id),
         })
-        void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        void refreshSessionsKeepingDirectoryPages(queryClient)
         // Private connector chats use the ordinary ChatFeed, whose transcript
         // and context come from the conversation query rather than the native
         // connector-messages projection.
