@@ -86757,6 +86757,18 @@
     "Navigate tool options without losing your place": {
       "hash": "a9d7cc8af2247d01",
       "source": "Navigate tool options without losing your place"
+    },
+    "Tell when Spaces could not load": {
+      "hash": "3df764ed48991c06",
+      "source": "Tell when Spaces could not load"
+    },
+    "Understand agent move destinations": {
+      "hash": "a4c9c9561a2fe739",
+      "source": "Understand agent move destinations"
+    },
+    "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access.": {
+      "hash": "db156131eba09abf",
+      "source": "When you move an agent, Ditto now distinguishes a Space list that failed to load from one with no available destinations. Retry loading your Spaces or, when none are available, create one or ask for Editor access."
     }
   }
 }
