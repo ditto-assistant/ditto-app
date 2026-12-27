@@ -252,6 +252,93 @@ describe("workflow draft exits", () => {
     expect(state.create).toHaveBeenCalledTimes(2)
   })
 
+  const workflowLimit = (code: string) => ({
+    err: new DittoHTTPError(402, "limit", {
+      payload: { code, action: "upgrade" },
+    }),
+  })
+
+  it("says the plan is full when a draft can't be saved, and lets the person leave", async () => {
+    state.create.mockResolvedValue(
+      workflowLimit("saved_workflow_limit_reached")
+    )
+    const openWindow = vi.spyOn(window, "open").mockReturnValue(null)
+    const closed = renderEditor()
+    editGoal("A sixth workflow")
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("You've reached your saved workflow limit")
+    expect(alert).not.toHaveTextContent("Couldn't save your draft")
+    // Leaving on its own still waits: the text would be lost unasked.
+    expect(closed).not.toHaveBeenCalled()
+
+    // The plans open beside the editor, which keeps what was typed.
+    fireEvent.click(within(alert).getByRole("button", { name: "See plans" }))
+    expect(openWindow).toHaveBeenCalledWith(
+      "/settings/usage",
+      "_blank",
+      "noopener,noreferrer"
+    )
+    expect(screen.getByDisplayValue("A sixth workflow")).toBeVisible()
+
+    fireEvent.click(
+      within(alert).getByRole("button", { name: "Leave without saving" })
+    )
+    flush()
+    expect(closed).toHaveBeenCalledTimes(1)
+    openWindow.mockRestore()
+  })
+
+  it("saves the kept draft once the plan has room again", async () => {
+    state.create.mockResolvedValueOnce(
+      workflowLimit("saved_workflow_limit_reached")
+    )
+    renderEditor()
+    editGoal("Waiting for room")
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
+    await screen.findByText("You've reached your saved workflow limit")
+    // Cancel is far below the reason, so a refused exit goes to it.
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus())
+    fireEvent.click(screen.getByRole("button", { name: "Retry saving draft" }))
+    flush()
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull())
+    expect(state.create.mock.calls[1][1].steps[0].goal).toBe("Waiting for room")
+  })
+
+  it("keeps the ordinary retry message, without plans, for other failures", async () => {
+    state.create.mockResolvedValue({ err: new Error("Offline") })
+    renderEditor()
+    editGoal("Offline edit")
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't save your draft")
+    expect(
+      within(alert).queryByRole("button", { name: "See plans" })
+    ).toBeNull()
+  })
+
+  it("offers the plans when creating hits the active workflow limit", async () => {
+    state.promote.mockRejectedValue(
+      workflowLimit("active_workflow_limit_reached").err
+    )
+    renderEditor()
+    editGoal("One more schedule")
+    fireEvent.submit(
+      screen.getByRole("button", { name: "Create workflow" }).closest("form")!
+    )
+    flush()
+    const failure = await screen.findByTestId("workflow-save-failure")
+    expect(failure).toHaveTextContent(
+      "You've reached your active workflow limit"
+    )
+    expect(
+      within(failure).getByRole("button", { name: "See plans" })
+    ).toBeVisible()
+  })
+
   it("waits for one draft save and follows the most recent destination", async () => {
     const pending = deferred<{ ok: { id: string } }>()
     state.create.mockReturnValueOnce(pending.promise)

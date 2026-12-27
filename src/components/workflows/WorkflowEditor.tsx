@@ -1,3 +1,4 @@
+import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import {
   Loader2,
   Network,
@@ -170,6 +171,7 @@ import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { draftRefusal } from "./draftRefusal"
+import { canOpenPlansBeside, openPlansBeside } from "@/lib/openPlans"
 import {
   errorActionHandler,
   errorActionLabel,
@@ -1873,6 +1875,28 @@ export const WorkflowEditor: Component<{
     { defer: true }
   )
 
+  // At the plan's workflow limit no draft can be saved, however often it is
+  // retried: say so, and what lifts it.
+  const draftLimit = createMemo(() => {
+    const refusal = draft.lastRefusal()
+    const error = refusal && toUserFacingError(refusal, t)
+    return error?.action === "upgrade" ? error : undefined
+  })
+  // A draft that can't be saved must not hold the person here.
+  let leavingUnsaved = false
+  const leaveWithoutSaving = () => {
+    leavingUnsaved = true
+    props.onDone()
+  }
+
+  // The reason sits at the top of a long form, and Cancel at the bottom.
+  let draftAlertEl: HTMLDivElement | undefined
+  const showDraftAlert = () => {
+    draftAlertEl?.focus({ preventScroll: true })
+    // Not scrollIntoView: the page's reset guard undoes a jump to the top.
+    scrollPageToTop(draftAlertEl)
+  }
+
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
@@ -1886,6 +1910,7 @@ export const WorkflowEditor: Component<{
         if (spec) draft.autosave(spec)
       }
       await draft.flush()
+      if (!disposed && draft.lastError()) queueMicrotask(showDraftAlert)
       return (
         !disposed &&
         user()?.uid === editorUserID &&
@@ -1898,7 +1923,9 @@ export const WorkflowEditor: Component<{
   }
   const unregisterLeaveGuard = registerSurfaceLeaveGuard({
     shouldBlock: () =>
-      !submitted && (submitting() || (!isEdit() && draft.pending())),
+      !submitted &&
+      !leavingUnsaved &&
+      (submitting() || (!isEdit() && draft.pending())),
     beforeLeave: saveDraftBeforeLeave,
   })
   onCleanup(unregisterLeaveGuard)
@@ -2205,7 +2232,12 @@ export const WorkflowEditor: Component<{
         const where = isEdit() ? "Workflows › update" : "Workflows › create"
         if (disposed) notifyError(err, t, { operation, where })
         else {
-          const ue = toUserFacingError(err, t, { operation })
+          // A plan limit's own title says which limit it is.
+          const reason = toUserFacingError(err, t)
+          const ue =
+            reason.action === "upgrade"
+              ? reason
+              : toUserFacingError(err, t, { operation })
           console.warn("[workflow save]", ue.referenceId ?? "", ue.technical)
           setSaveFailure({ error: ue, where })
         }
@@ -3295,18 +3327,44 @@ export const WorkflowEditor: Component<{
         </Show>
         <Show when={!isEdit() && draft.lastError()}>
           <div
+            ref={(el) => {
+              draftAlertEl = el
+            }}
+            tabindex={-1}
             role="alert"
             class="flex flex-col items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-[var(--app-danger,var(--destructive))]"
           >
-            <p>
-              <T>
-                Couldn't save your draft. Your recent changes aren't stored yet.
-                Stay here and retry before leaving.
-              </T>
-            </p>
-            <SecondaryAction onClick={() => void saveDraftBeforeLeave()}>
-              <T>Retry saving draft</T>
-            </SecondaryAction>
+            <Show
+              when={draftLimit()}
+              fallback={
+                <p>
+                  <T>
+                    Couldn't save your draft. Your recent changes aren't stored
+                    yet. Stay here and retry before leaving.
+                  </T>
+                </p>
+              }
+            >
+              {(limit) => (
+                <>
+                  <p class="font-medium">{limit().title}</p>
+                  <p>{limit().message}</p>
+                </>
+              )}
+            </Show>
+            <ActionRow>
+              <Show when={draftLimit() && canOpenPlansBeside()}>
+                <SecondaryAction onClick={openPlansBeside}>
+                  <T>See plans</T>
+                </SecondaryAction>
+              </Show>
+              <SecondaryAction onClick={() => void saveDraftBeforeLeave()}>
+                <T>Retry saving draft</T>
+              </SecondaryAction>
+              <TextAction onClick={leaveWithoutSaving}>
+                <T>Leave without saving</T>
+              </TextAction>
+            </ActionRow>
           </div>
         </Show>
 
@@ -4052,6 +4110,15 @@ export const WorkflowEditor: Component<{
                       {t(msg("Reference: {{ref}}"), { ref: ref() })}
                     </span>
                   )}
+                </Show>
+                <Show
+                  when={
+                    failure().error.action === "upgrade" && canOpenPlansBeside()
+                  }
+                >
+                  <TextAction onClick={openPlansBeside}>
+                    <T>See plans</T>
+                  </TextAction>
                 </Show>
                 <TextAction onClick={() => void copySaveFailure()}>
                   <T>Copy details</T>

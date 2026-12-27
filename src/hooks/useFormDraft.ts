@@ -48,6 +48,12 @@ export interface FormDraft<TSpec> {
    */
   lastError: () => string | null
   /**
+   * What the server answered the last failed save with, so the form can tell a
+   * refusal (a plan limit) from a failure worth retrying. Null when the last
+   * save landed or never reached the server.
+   */
+  lastRefusal: () => Error | null
+  /**
    * Immediately persist any pending edit instead of waiting out the debounce.
    * Called when the user leaves a field (focus-out) so autosave doesn't hinge on
    * the trailing debounce firing. No-op when nothing is pending.
@@ -85,6 +91,7 @@ export function useFormDraft<
   // draft save pass silently; the form surfaces this so the user knows their
   // in-progress work isn't being persisted.
   const [lastError, setLastError] = createSignal<string | null>(null)
+  const [lastRefusal, setLastRefusal] = createSignal<Error | null>(null)
   let disposed = false
   let stopped = false
   let revision = 0
@@ -152,6 +159,7 @@ export function useFormDraft<
         ? await cfg.update(userId, id, body)
         : await cfg.create(userId, body)
       if (!currentScope()) return
+      setLastRefusal(res.err ?? null)
       if (res.err) {
         setLastError(res.err.message || "Couldn't save your draft.")
         return
@@ -163,10 +171,12 @@ export function useFormDraft<
         cfg.onDraftCreated?.(res.ok.id)
       }
     } catch (e) {
-      if (currentScope())
+      if (currentScope()) {
+        setLastRefusal(null)
         setLastError(
           e instanceof Error ? e.message : "Couldn't save your draft."
         )
+      }
     } finally {
       setSaving(false)
     }
@@ -211,6 +221,7 @@ export function useFormDraft<
     saving,
     pending,
     lastError,
+    lastRefusal,
     flush,
     stop: async () => {
       const stopScope = scopeVersion
