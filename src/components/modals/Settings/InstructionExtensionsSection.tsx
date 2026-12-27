@@ -23,7 +23,7 @@ import { Switch as SettingsSwitch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
 import { useChatAgents } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
-import { useT } from "@/i18n"
+import { msg, useT } from "@/i18n"
 import { sameInstructionSettings } from "@/lib/instructionDraft"
 import {
   lastRunText,
@@ -223,7 +223,37 @@ export default function InstructionExtensionsSection() {
       return { view: result.ok, revision, key }
     },
   }))
+  // Entries the last save refused because nothing was written in them.
+  const [refusedBlank, setRefusedBlank] = createSignal<string[]>([])
+  // A topic fills its own entry, and an entry the server already holds blank
+  // must not stop an unrelated change from being saved.
+  const newlyBlank = () =>
+    (draft.view?.settings.extensions ?? [])
+      .filter(
+        (extension) =>
+          !extension.text.trim() &&
+          !extension.syncQuery?.trim() &&
+          !saved?.extensions.some(
+            (before) => before.key === extension.key && !before.text.trim()
+          )
+      )
+      .map((extension) => extension.key)
+  const isRefusedBlank = (extension: { key: string; text: string }) =>
+    refusedBlank().includes(extension.key) && !extension.text.trim()
   const saveDraft = async () => {
+    const blank = newlyBlank()
+    setRefusedBlank(blank)
+    if (blank.length > 0) {
+      setMessage("")
+      flush()
+      const text = rows()
+        .find((row) => row.dataset.instructionRow === blank[0])
+        ?.querySelector("textarea")
+      const closed = text?.closest("details:not([open])")
+      if (closed instanceof HTMLDetailsElement) closed.open = true
+      text?.focus()
+      return
+    }
     try {
       const { view, revision, key } = await save.mutate()
 
@@ -561,6 +591,14 @@ export default function InstructionExtensionsSection() {
                           class="min-h-40 w-full resize-y rounded-md border bg-background p-3 text-base leading-relaxed"
                           placeholder="For example: Keep answers concise and explain unfamiliar terms."
                           aria-label={controlName(index())}
+                          aria-invalid={
+                            isRefusedBlank(extension) ? "true" : undefined
+                          }
+                          aria-describedby={
+                            isRefusedBlank(extension)
+                              ? `instruction-${index()}-blank`
+                              : undefined
+                          }
                           maxlength={1200}
                           value={extension.text}
                           onInput={(e) => {
@@ -571,6 +609,15 @@ export default function InstructionExtensionsSection() {
                             changed()
                           }}
                         />
+                        <Show when={isRefusedBlank(extension)}>
+                          <p
+                            id={`instruction-${index()}-blank`}
+                            role="alert"
+                            class="text-sm text-destructive"
+                          >
+                            {t(msg("Write this instruction or remove it."))}
+                          </p>
+                        </Show>
                         <details class="text-sm">
                           <summary class="min-h-11 cursor-pointer font-medium">
                             Topic maintenance and sources

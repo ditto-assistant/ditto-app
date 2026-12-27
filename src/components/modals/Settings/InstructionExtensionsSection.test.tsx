@@ -1260,3 +1260,58 @@ it("says each closed dropdown's value in its name (DITTO-4381)", async () => {
     })
   ).toBeInTheDocument()
 })
+
+// DITTO-4116: an instruction with nothing in it did save, and stayed.
+it("asks for text instead of saving a blank instruction", async () => {
+  mount()
+  activate(await screen.findByRole("button", { name: "Add instruction" }))
+  const text = screen.getByRole("textbox", { name: "Custom instruction" })
+  fireEvent.input(text, { target: { value: "   " } })
+  flush()
+  activate(screen.getByRole("button", { name: "Save instructions" }))
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Write this instruction or remove it."
+  )
+  expect(text).toHaveAccessibleDescription(
+    "Write this instruction or remove it."
+  )
+  expect(document.activeElement).toBe(text)
+
+  fireEvent.input(text, { target: { value: "Use metric units." } })
+  flush()
+  expect(screen.queryByRole("alert")).toBeNull()
+  activate(screen.getByRole("button", { name: "Save instructions" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+})
+
+it("saves a blank instruction that keeps a topic in sync", async () => {
+  mount()
+  activate(await screen.findByRole("button", { name: "Add instruction" }))
+  fireEvent.input(
+    screen.getAllByLabelText("Keep a topic in sync (optional)").at(-1)!,
+    { target: { value: "close family" } }
+  )
+  flush()
+  activate(screen.getByRole("button", { name: "Save instructions" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+})
+
+it("still saves other changes beside an instruction stored blank", async () => {
+  const stored = initial()
+  stored.settings.extensions.push({
+    ...stored.settings.extensions[0],
+    key: "custom.blank",
+    title: "Old blank",
+    text: "",
+  })
+  const [data] = createStore(stored)
+  mocks.data = data
+  mount()
+  fireEvent.input(await screen.findByRole("textbox", { name: "Style" }), {
+    target: { value: "Be brief." },
+  })
+  flush()
+  activate(screen.getByRole("button", { name: "Save instructions" }))
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
+})
