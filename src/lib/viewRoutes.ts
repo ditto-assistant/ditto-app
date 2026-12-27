@@ -42,6 +42,7 @@ import {
  *   /files/graph         memory graph
  *   /files/insights      memory insights
  *   /files/about-you     what Ditto knows about you
+ *   /files/decisions     a space's decisions and other labeled memories
  *   /temporary           temporary chats (legacy /search redirects here)
  *   /settings[/:tab]     settings, including the pages that were Customize
  *                        (instructions, spaces, models, workflows, Ditto Code,
@@ -210,6 +211,7 @@ const FILES_LIST_ONLY_SEGMENTS = new Set([
   "graph",
   "insights",
   "about-you",
+  "decisions",
   "tasks",
 ])
 
@@ -369,6 +371,14 @@ export function parsePathToView(
           threadId: null,
           settingsTab: null,
           memoriesTab: "facts",
+        }
+      }
+      if (sub === "decisions") {
+        return {
+          surface: "memories",
+          threadId: null,
+          settingsTab: null,
+          memoriesTab: "decisions",
         }
       }
       return {
@@ -605,6 +615,8 @@ export function buildViewPath(args: {
           return "/files/insights"
         case "facts":
           return "/files/about-you"
+        case "decisions":
+          return "/files/decisions"
         case "map":
         default:
           return "/files/graph"

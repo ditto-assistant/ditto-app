@@ -316,6 +316,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "consent",
   "consoles",
   "danger",
+  "decisions",
   "desktop",
   "desktop-google",
   "desktop-sign-in",

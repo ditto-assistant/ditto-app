@@ -2,6 +2,122 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "All repositories": {
+      "source": "All repositories",
+      "hash": "77fe4eba38d81f4b"
+    },
+    "Any importance": {
+      "source": "Any importance",
+      "hash": "8da2498b59e5b593"
+    },
+    "Ask Ditto or your coding agent to save a decision here, with why it was made. Agents see important ones before they change what they cover.": {
+      "source": "Ask Ditto or your coding agent to save a decision here, with why it was made. Agents see important ones before they change what they cover.",
+      "hash": "0f076c0214413190"
+    },
+    "Author": {
+      "source": "Author",
+      "hash": "d95082a2ee57f3e4"
+    },
+    "Constraint": {
+      "source": "Constraint",
+      "hash": "aa78ff00c461100d"
+    },
+    "Couldn't load decisions": {
+      "source": "Couldn't load decisions",
+      "hash": "58af9db2f0c56ed0"
+    },
+    "Couldn't save the labels": {
+      "source": "Couldn't save the labels",
+      "hash": "789f7db762a6f207"
+    },
+    "Edit labels": {
+      "source": "Edit labels",
+      "hash": "3bd73051d6bfbec7"
+    },
+    "Edit labels for {{title}}": {
+      "source": "Edit labels for {{title}}",
+      "hash": "553bfec7f21294c3"
+    },
+    "Everyone": {
+      "source": "Everyone",
+      "hash": "da2e5dc515b188dc"
+    },
+    "Filter by kind": {
+      "source": "Filter by kind",
+      "hash": "facb2103af5d6d8d"
+    },
+    "General note": {
+      "source": "General note",
+      "hash": "ea40aa9b1dd44c85"
+    },
+    "Importance": {
+      "source": "Importance",
+      "hash": "3fc78b5e12952afa"
+    },
+    "Importance 10": {
+      "source": "Importance 10",
+      "hash": "242d7ee144d86a4e"
+    },
+    "Importance {{level}}": {
+      "source": "Importance {{level}}",
+      "hash": "444760f042484dda"
+    },
+    "Importance {{level}} of 10": {
+      "source": "Importance {{level}} of 10",
+      "hash": "62581d06b92045eb"
+    },
+    "Importance {{level}} or more": {
+      "source": "Importance {{level}} or more",
+      "hash": "551de5e893cb3798"
+    },
+    "No decisions yet": {
+      "source": "No decisions yet",
+      "hash": "a30edf5923b97aa2"
+    },
+    "No importance": {
+      "source": "No importance",
+      "hash": "2926211c8881df84"
+    },
+    "No importance set": {
+      "source": "No importance set",
+      "hash": "32e174305c9e18b5"
+    },
+    "Nothing matches these filters": {
+      "source": "Nothing matches these filters",
+      "hash": "2999c7129a9893da"
+    },
+    "Only the most important ones are shown. Use the filters to find others.": {
+      "source": "Only the most important ones are shown. Use the filters to find others.",
+      "hash": "a057c4ee19c4a4fe"
+    },
+    "Outcome": {
+      "source": "Outcome",
+      "hash": "4e80abb5b14656d4"
+    },
+    "Planned work": {
+      "source": "Planned work",
+      "hash": "cc00653ab7546f07"
+    },
+    "Repositories, as owner/name": {
+      "source": "Repositories, as owner/name",
+      "hash": "7baf863a3321347b"
+    },
+    "Show only {{repo}}": {
+      "source": "Show only {{repo}}",
+      "hash": "a599547860eea1bd"
+    },
+    "Standing rule": {
+      "source": "Standing rule",
+      "hash": "f0a1bf256c41c365"
+    },
+    "{{person}} with {{agent}}": {
+      "source": "{{person}} with {{agent}}",
+      "hash": "5b788b5cdb0f716d"
+    },
+    "What this space decided, and why it must stay that way": {
+      "source": "What this space decided, and why it must stay that way",
+      "hash": "6c79c488625b2e43"
+    },
     "{{count}} apps always protected": {
       "source": "{{count}} apps always protected",
       "hash": "42225702ab715e30"

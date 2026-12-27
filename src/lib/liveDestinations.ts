@@ -385,6 +385,14 @@ const SURFACE_DESTINATIONS: LiveDestination[] = [
     target: view("/memories/facts"),
   },
   {
+    key: "memories.decisions",
+    label: "Decisions",
+    description:
+      "A space's decisions, constraints and other important memories.",
+    aliases: ["decisions", "constraints", "standing rules"],
+    target: view("/memories/decisions"),
+  },
+  {
     key: "browser",
     label: "Browser",
     description: "Ditto's live remote browser.",

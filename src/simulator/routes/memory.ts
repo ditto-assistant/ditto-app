@@ -4,6 +4,7 @@
  * legacy simulator handler answers. Detail and write routes resolve against the
  * same fixtures the legacy list handlers serve (see memoryFixtures.ts).
  */
+import { structuredMemoryRoutes } from "./structuredMemories"
 import {
   deleteSimulatorConversation,
   simulatorTimestamp,
@@ -196,6 +197,7 @@ function friendSharesFor(kg: string): FriendShare[] {
 }
 
 export const memoryRoutes: SimulatorRoute[] = [
+  ...structuredMemoryRoutes,
   // Terms of service by version (the accepted version's text).
   route("GET", "/api/v2/terms-of-service/:version", ({ params }) => ({
     id: 1,

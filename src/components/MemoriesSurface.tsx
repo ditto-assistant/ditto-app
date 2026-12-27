@@ -8,7 +8,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { UserRound } from "lucide-solid"
+import { Scale, UserRound } from "lucide-solid"
 import { FLAG_MEMORY_FACTS } from "@/api/features"
 import { Network, Share2 } from "@/components/shell/AppIcons"
 import { SidebarErrorBoundary } from "@/components/SidebarErrorBoundary"
@@ -19,6 +19,7 @@ import { SubjectBrowser } from "@/components/SubjectSurface"
 import SurfaceSkeleton from "@/components/shell/SurfaceSkeleton"
 import { BrandIcon } from "@/components/shell/Brand"
 import { memoriesTab, setActiveSubject } from "@/hooks/useHomeScreen"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAtlasStatus } from "@/hooks/useAtlasStatus"
 import { featuresLoaded, useFeature, useFeatures } from "@/hooks/useFeatures"
 import { useMemoryCount } from "@/hooks/useMemoryCount"
@@ -35,11 +36,21 @@ const MemoryMapView = lazy(
   () => import("@/components/memories/MemoryGraphOverview")
 )
 
+const DecisionsView = lazy(
+  () => import("@/components/memories/decisions/DecisionsView")
+)
+
 const MemoriesSurface: Component = () => {
   const t = useT()
   const atlas = useAtlasStatus()
   const memoryCount = useMemoryCount()
   const surfaces = useSurfaceCoordinator()
+  const activeKgId = useActiveGraphKgID()
+  // Pages opened from the memories list, which Back returns to.
+  const nestedTab = () =>
+    memoriesTab() === "map" ||
+    memoriesTab() === "facts" ||
+    memoriesTab() === "decisions"
   // About you (what Ditto knows about the person) is behind memory_facts.
   const factsEnabled = useFeature(FLAG_MEMORY_FACTS)
   // The last tab is remembered per device, so someone who lost the flag (or a
@@ -51,6 +62,14 @@ const MemoriesSurface: Component = () => {
   createEffect(
     () =>
       memoriesTab() === "facts" && featuresLoaded(features) && !factsEnabled(),
+    (redirect) => {
+      if (redirect) surfaces.openMemories("subjects")
+    }
+  )
+  // A link to a space's decisions, or the remembered tab, can be opened in
+  // personal memories, which have none. undefined is a space still loading.
+  createEffect(
+    () => memoriesTab() === "decisions" && activeKgId() === "",
     (redirect) => {
       if (redirect) surfaces.openMemories("subjects")
     }
@@ -76,7 +95,7 @@ const MemoriesSurface: Component = () => {
   // the graph returns to the subject list, and the subject list returns to Files.
   const leaveMemories = (): void =>
     runAfterSurfaceLeave(() => {
-      if (memoriesTab() === "map" || memoriesTab() === "facts") {
+      if (nestedTab()) {
         surfaces.openMemories("subjects")
         focusSubjectsHeading()
         return
@@ -95,12 +114,12 @@ const MemoriesSurface: Component = () => {
               onClick={leaveMemories}
               class="flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
               aria-label={
-                memoriesTab() === "map" || memoriesTab() === "facts"
+                nestedTab()
                   ? t(msg("Back to memories"))
                   : t(msg("Back to files"))
               }
               title={
-                memoriesTab() === "map" || memoriesTab() === "facts"
+                nestedTab()
                   ? t(msg("Back to memories"))
                   : t(msg("Back to files"))
               }
@@ -113,9 +132,12 @@ const MemoriesSurface: Component = () => {
                 <Match when={memoriesTab() === "facts"}>
                   {t(msg("About you"))}
                 </Match>
+                <Match when={memoriesTab() === "decisions"}>
+                  {t(msg("Decisions"))}
+                </Match>
               </Switch>
             </PageHeading>
-            <Show when={memoriesTab() !== "map" && memoriesTab() !== "facts"}>
+            <Show when={!nestedTab()}>
               <button
                 type="button"
                 onClick={() => surfaces.openMemories("map")}
@@ -142,9 +164,7 @@ const MemoriesSurface: Component = () => {
               }}
               class={cn(
                 "flex min-h-11 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35",
-                memoriesTab() === "map" || memoriesTab() === "facts"
-                  ? "ml-auto"
-                  : ""
+                nestedTab() ? "ml-auto" : ""
               )}
               title={t(msg("Open Spaces & sharing"))}
             >
@@ -155,7 +175,9 @@ const MemoriesSurface: Component = () => {
             </button>
           </header>
 
-          <Show when={memoriesTab() !== "facts"}>
+          <Show
+            when={memoriesTab() !== "facts" && memoriesTab() !== "decisions"}
+          >
             <AtlasPipeline />
           </Show>
 
@@ -173,6 +195,20 @@ const MemoriesSurface: Component = () => {
                     }
                   >
                     <AboutYouView />
+                  </Loading>
+                </SidebarErrorBoundary>
+              </Match>
+              {/* Labeled memories do not wait for the subject graph either. */}
+              <Match when={memoriesTab() === "decisions"}>
+                <SidebarErrorBoundary context="memories_decisions">
+                  <Loading
+                    fallback={
+                      <div role="status" aria-label={t(msg("Loading"))}>
+                        <SurfaceSkeleton />
+                      </div>
+                    }
+                  >
+                    <DecisionsView />
                   </Loading>
                 </SidebarErrorBoundary>
               </Match>
@@ -244,10 +280,29 @@ const MemoriesSurface: Component = () => {
           >
             <T>Memories</T>
           </PageHeading>
-          <Show when={factsEnabled()}>
+          {/* Only in a space: decisions are for the people who share it. */}
+          <Show when={activeKgId()}>
             <button
               type="button"
               class="ml-auto mr-1 flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+              onClick={() => {
+                surfaces.openMemories("decisions")
+                track("memories", { action: "open_decisions" })
+              }}
+            >
+              <Scale class="h-4 w-4" />
+              <span>
+                <T>Decisions</T>
+              </span>
+            </button>
+          </Show>
+          <Show when={factsEnabled()}>
+            <button
+              type="button"
+              class={cn(
+                activeKgId() ? "" : "ml-auto",
+                "mr-1 flex min-h-9 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus:ring-2 focus:ring-primary/35"
+              )}
               onClick={() => {
                 surfaces.openMemories("facts")
                 track("memories", { action: "open_about_you" })

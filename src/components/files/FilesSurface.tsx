@@ -25,6 +25,7 @@ import {
   FileLayoutToggle,
   FileLibraryToolbar,
 } from "@/components/files/FileDirectoryControls"
+import DecisionsFileRow from "@/components/files/DecisionsFileRow"
 import FileDirectoryList from "@/components/files/FileDirectoryList"
 import Library from "@/components/files/Library"
 import { SidebarSpaceSwitcher } from "@/components/shell/WorkspaceStrip"
@@ -446,6 +447,7 @@ function SelectedFilesTray(props: {
             fallback={
               <div role="region" aria-label={t(msg("Memories and subjects"))}>
                 <MemoryGraphFiles onOpenGraph={props.onOpenMemoryGraph} />
+                <DecisionsFileRow />
                 <h3>{t(msg("Subjects"))}</h3>
                 <SubjectDirectory fileTray />
               </div>
