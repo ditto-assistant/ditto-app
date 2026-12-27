@@ -1218,11 +1218,12 @@ export function LiveModeDock(): JSX.Element {
   // Start or end live mode from anywhere, including while typing.
   createHotkey(
     () => registerableKeyboardShortcut("toggle-live-mode"),
-    () => {
+    (event) => {
       // A dock preview stands in for the session; like the orb's controls,
       // the hotkey must not start or end the real one underneath it.
       if (!auth.user() || preview()) return
       if (live.isActive()) {
+        returnFocusAfterLiveEnd(event)
         live.stopLiveMode()
         return
       }
