@@ -121,7 +121,7 @@ export async function loginToDitto(): Promise<LoginResult> {
       await handleTermsOfService(page)
 
       // Take screenshot of the logged-in state
-      const screenshotPath = resolve(projectRoot, "login-success.png")
+      const screenshotPath = resolve(projectRoot, ".tmp/login-success.png")
       await page.screenshot({ path: screenshotPath })
 
       return { page, browser, context }
@@ -129,13 +129,13 @@ export async function loginToDitto(): Promise<LoginResult> {
       console.log("Login may have failed or UI is different than expected")
       // Still try to handle TOS in case that's what's blocking the main UI
       await handleTermsOfService(page)
-      const screenshotPath = resolve(projectRoot, "login-failure.png")
+      const screenshotPath = resolve(projectRoot, ".tmp/login-failure.png")
       await page.screenshot({ path: screenshotPath })
       throw e
     }
   } catch (error) {
     console.error("Login failed:", error)
-    const screenshotPath = resolve(projectRoot, "login-error.png")
+    const screenshotPath = resolve(projectRoot, ".tmp/login-error.png")
     await page.screenshot({ path: screenshotPath })
     await browser.close()
     throw error
