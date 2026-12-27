@@ -351,6 +351,11 @@ export const loadExternalEditorImage = (gate: Element) => {
   image.hidden = false
   image.classList.remove("hidden")
   image.classList.add("block")
+  if (gate.contains(document.activeElement)) {
+    // The button goes away; keep the focus here.
+    image.tabIndex = -1
+    image.focus({ preventScroll: true })
+  }
   gate.remove()
 }
 
@@ -1336,8 +1341,29 @@ const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
   return range.toString() === editorText
 }
 
-export const clipboardHTMLHasImage = (html: string) =>
-  /<img(?:\s|>)/i.test(html)
+/** Whether pasting this HTML as it is could load something, such as an image. */
+export const clipboardHTMLHasImage = (html: string) => {
+  if (!html) return false
+  const pasted = new DOMParser().parseFromString(html, "text/html")
+  const loadingCSS = (css: string) =>
+    /(?:url|image|image-set|src)\s*\(|@import/i.test(
+      css
+        .replace(/\\([0-9a-f]{1,6})\s?|\\([^\n])/gi, (_, hex, char) =>
+          hex
+            ? String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff))
+            : char
+        )
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+    )
+  return Array.from(pasted.querySelectorAll("*")).some(
+    (element) =>
+      element.matches(
+        "img,picture,source,video,audio,svg,image,iframe,frame,embed,object,link,input[type=image],[src],[srcset],[poster],[background]"
+      ) ||
+      loadingCSS(element.getAttribute("style") ?? "") ||
+      (element.localName === "style" && loadingCSS(element.textContent ?? ""))
+  )
+}
 
 // Native rich-text paste can add ordinary anchors and top-level text nodes
 // that are not part of the editor's generated Markdown DOM. Normalize those

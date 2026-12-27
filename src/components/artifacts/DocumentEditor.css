@@ -821,19 +821,23 @@ html .file-preview .doc-wide .artifact-markdown-preview.doc-page {
   display: flex;
   justify-content: center;
   padding: 24px 16px;
-  border: 1px solid #dadce0;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
   border-radius: 8px;
 }
 .doc-page .document-external-image-button {
   padding: 6px 10px;
-  border: 1px solid #dadce0;
+  border: 1px solid color-mix(in srgb, currentColor 25%, transparent);
   border-radius: 6px;
   background: transparent;
-  color: #5f6368;
+  color: inherit;
   font: 12px/1.4 var(--font-sans, sans-serif);
   overflow-wrap: anywhere;
   cursor: pointer;
 }
 .doc-page .document-external-image-button:hover {
-  background: #f1f3f4;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.doc-page .document-external-image-button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
 }

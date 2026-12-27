@@ -245,7 +245,7 @@ describe("markdownToPdfBlob", () => {
     ].join("\n")
     expect(externalImageHosts(markdown)).toEqual([
       "attacker.example",
-      "external host",
+      "second.example",
     ])
     const loaded: string[] = []
     const loadImage = async (src: string) => {

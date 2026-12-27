@@ -61,6 +61,9 @@ describe("trustedImageUrl (P2-5)", () => {
     expect(extractExternalImageHost("https://img.example.com/a/b.png")).toBe(
       "img.example.com"
     )
+    expect(extractExternalImageHost("//img.example.com/b.png")).toBe(
+      "img.example.com"
+    )
     expect(extractExternalImageHost("not-a-url")).toBe("external host")
   })
 })

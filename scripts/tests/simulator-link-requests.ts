@@ -144,6 +144,57 @@ try {
       await markdownToPdfBlob(text, "Export")
     }, markdown.join("\n\n"))
   )
+  // Pasting formatted text can't load anything either.
+  await quiet("a formatted paste", () =>
+    page.evaluate(async () => {
+      const load = (path: string) => import(/* @vite-ignore */ path)
+      const { clipboardHTMLHasImage } = await load(
+        "/src/components/artifacts/MarkdownWysiwygEditor.tsx"
+      )
+      const html =
+        '<span style="background-image:url(https://img-k.example/k.png)">hi</span><video poster="https://img-l.example/l.png"></video><img src="https://img-m.example/m.png">'
+      if (!clipboardHTMLHasImage(html))
+        throw new Error("the paste would go in as it is")
+    })
+  )
+  // Enter presses the button in an editable document, and edits nothing.
+  const beforeKey = connections
+  const edited = await page.evaluate(async () => {
+    const load = (path: string) => import(/* @vite-ignore */ path)
+    const { createDocumentEditor, documentEditorMarkdown } = await load(
+      "/src/components/artifacts/documentEditorEngine.ts"
+    )
+    const element = document.createElement("div")
+    element.id = "external-key"
+    element.style.cssText =
+      "position:fixed;inset:0;z-index:10000;background:white"
+    document.body.append(element)
+    const editor = createDocumentEditor({
+      element,
+      markdown: "Intro\n\n![Key](https://img-n.example/n.png)\n\nOutro",
+      editable: true,
+      onUpdate() {},
+      onSelectionUpdate() {},
+      onSave() {},
+    })
+    Object.assign(window, {
+      externalKeyMarkdown: () => documentEditorMarkdown(editor),
+    })
+    element.querySelector<HTMLElement>("button")!.focus()
+    return documentEditorMarkdown(editor) as string
+  })
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(1500)
+  if (connections === beforeKey)
+    throw new Error("Enter on a document's image button did not load it")
+  const afterKey = await page.evaluate(() =>
+    (
+      window as unknown as { externalKeyMarkdown: () => string }
+    ).externalKeyMarkdown()
+  )
+  if (afterKey !== edited) throw new Error("Enter changed the document")
+  await page.evaluate(() => document.querySelector("#external-key")!.remove())
+
   const beforeTap = connections
   await page
     .locator("#external-document-false [data-external-image-gate] button")

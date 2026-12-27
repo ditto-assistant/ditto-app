@@ -876,6 +876,7 @@ const documentImage = (options: DocumentEditorOptions) =>
         image.dataset.markdownSrc = node.attrs.src
         image.alt = node.attrs.alt ?? ""
         if (node.attrs.title) image.title = node.attrs.title
+        let gate: HTMLElement | undefined
         const isArtifact = !!parseDittoLink(node.attrs.src)
         const isGated =
           !isArtifact && !isFirstPartyAutoLoadImageSrc(node.attrs.src)
@@ -884,8 +885,8 @@ const documentImage = (options: DocumentEditorOptions) =>
         figure.append(image)
         if (isGated) {
           // An outside image loads only when the person asks, as in chat.
-          const gate = document.createElement("div")
-          gate.dataset.externalImageGate = "true"
+          const holder = (gate = document.createElement("div"))
+          holder.dataset.externalImageGate = "true"
           const button = document.createElement("button")
           button.type = "button"
           button.className = "document-external-image-button"
@@ -893,10 +894,10 @@ const documentImage = (options: DocumentEditorOptions) =>
           button.addEventListener("click", (event) => {
             event.preventDefault()
             event.stopPropagation()
-            loadExternalEditorImage(gate)
+            loadExternalEditorImage(holder)
           })
-          gate.append(button)
-          figure.append(gate)
+          holder.append(button)
+          figure.append(holder)
         }
         if (isArtifact) {
           const caption = document.createElement("figcaption")
@@ -913,7 +914,14 @@ const documentImage = (options: DocumentEditorOptions) =>
               options.loadArtifactImageURL
             )
         })
-        return { dom: figure }
+        return {
+          dom: figure,
+          // The button's keys and clicks are not edits: Enter would split a
+          // paragraph instead of pressing it.
+          stopEvent: (event) =>
+            event.target instanceof Node && !!gate?.contains(event.target),
+          ignoreMutation: (mutation) => mutation.type !== "selection",
+        }
       }
     },
   })
