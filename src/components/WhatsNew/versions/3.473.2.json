@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirmation dialogs work again",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Revoke and unlink devices with confirmation",
+          "description": "The confirmation now opens when you revoke or unlink a device, or choose to share on your tailnet, so you can review the action before continuing."
+        }
+      ]
+    }
+  ]
+}

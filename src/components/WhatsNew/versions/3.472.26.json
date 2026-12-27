@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep file-assistant instructions while you navigate",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save unsent instructions for each file and Space",
+          "description": "An instruction you type for Edit with Ditto stays available if you open Settings or switch files and return. Drafts stay with the file and Space they belong to, so switching Spaces clears the field without losing another Space's instruction."
+        }
+      ]
+    }
+  ]
+}
