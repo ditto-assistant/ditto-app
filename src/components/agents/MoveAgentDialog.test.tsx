@@ -255,6 +255,12 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     expect.soft(work.tabIndex).toBe(0)
     expect.soft(company.tabIndex).toBe(-1)
     work.focus()
+    fireEvent.keyDown(work, { key: "ArrowDown", keyCode: 229 })
+    flush()
+    expect(work).toHaveFocus()
+    expect(company).not.toBeChecked()
+    expect(confirm).toBeDisabled()
+
     for (const [key, from, to] of [
       ["ArrowDown", work, company],
       ["ArrowRight", company, work],
