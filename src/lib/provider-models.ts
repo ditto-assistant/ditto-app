@@ -61,10 +61,9 @@ export function providerModelToLLMModel(
     reasoningEfforts: normalizeCatalogReasoningEfforts(
       model.reasoning?.supportedEfforts
     ),
-    zeroDataRetentionSupported:
-      provider === "chutes" || provider === "engy"
-        ? true
-        : model.zeroDataRetentionSupported,
+    // The backend decides this, because it builds the request that has to keep
+    // the promise. Never fill it in here.
+    zeroDataRetentionSupported: model.zeroDataRetentionSupported,
     tee:
       typeof model.tee === "boolean"
         ? model.tee
