@@ -7,6 +7,7 @@ const yazl = require("yazl");
 const { execFile } = require("node:child_process");
 const { promisify } = require("node:util");
 const { DatabaseSync } = require("node:sqlite");
+const { scanCodexSQLite } = require("./codex-sqlite.cjs");
 
 const execFileAsync = promisify(execFile);
 const CODE_EXTENSIONS = new Set([
@@ -76,11 +77,11 @@ const DOC_FILE =
 function redact(text) {
   return String(text)
     .replace(
-      /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/g,
+      /-----BEGIN (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH )?PRIVATE KEY-----/g,
       "[private key removed]",
     )
     .replace(
-      /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|ditto_mcp_[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16})\b/g,
+      /\b(?:sk-[A-Za-z0-9_-]{20,}|gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{16,}|ditto_mcp_[A-Za-z0-9_-]{12,}|AKIA[0-9A-Z]{16})\b/g,
       "[credential removed]",
     )
     .replace(
@@ -689,7 +690,7 @@ class MemoryStore {
     return results;
   }
 
-  async scan({ roots = defaultCodeRoots(), trajectoryRoots, progress = () => {} } = {}) {
+  async scan({ roots = defaultCodeRoots(), trajectoryRoots, codexSQLiteRoots, progress = () => {} } = {}) {
     const counts = {
       code: 0,
       codex: 0,
@@ -772,6 +773,17 @@ class MemoryStore {
       ["codex", path.join(os.homedir(), ".codex", "archived_sessions")],
       ["cursor", path.join(os.homedir(), ".cursor", "projects")],
     ];
+    const sqliteKeys = await scanCodexSQLite(
+      this,
+      codexSQLiteRoots || [
+        ...sources.filter(([source]) => source === "codex").map(([, root]) =>
+          ["sessions", "archived_sessions"].includes(path.basename(root)) ? path.dirname(root) : root),
+        ...roots,
+      ],
+      counts,
+      progress,
+      redact,
+    );
     // Collect every copy first: the same Codex rollout can sit in two roots.
     const trajectories = new Map();
     for (const [source, root] of sources) {
@@ -788,6 +800,10 @@ class MemoryStore {
           continue;
         }
         const key = `${source}\0${trajectoryKey(source, file)}`;
+        if (source === "codex" && sqliteKeys.has(trajectoryKey(source, file))) {
+          counts.aliases++;
+          continue;
+        }
         const copy = trajectories.get(key);
         if (copy) counts.aliases++;
         // Rollouts only grow, so the largest (then newest) copy is the fullest.
@@ -974,7 +990,7 @@ class MemoryStore {
       const seenCode = new Set();
       for (const doc of this.db
         .prepare(
-          `SELECT d.source,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.modified_at,d.digest
+          `SELECT d.source,d.path AS conversation_key,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.modified_at,d.digest
           FROM docs d ORDER BY d.source,d.path,d.part`,
         )
         .iterate()) {
@@ -983,7 +999,9 @@ class MemoryStore {
           if (seenCode.has(doc.digest)) continue;
           seenCode.add(doc.digest);
         }
-        const { digest: _digest, ...payload } = doc;
+        const { digest: _digest, conversation_key: conversationKey, ...payload } = doc;
+        if (doc.source === "codex" && conversationKey.startsWith("codex:"))
+          payload.conversationId = conversationKey.slice(6);
         if (!out.write(`${JSON.stringify({ format: "ditto-local-memory-v1", ...payload })}\n`))
           await settled();
       }
@@ -1042,7 +1060,7 @@ class MemoryStore {
     try {
       for (const doc of this.db
         .prepare(
-          `SELECT d.source,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.modified_at,d.digest
+          `SELECT d.source,d.path AS conversation_key,${DOC_FILE} AS path,d.part,d.role,d.title,d.body,d.modified_at,d.digest
           FROM docs d ORDER BY d.source,d.path,d.part`,
         )
         .iterate()) {
@@ -1052,10 +1070,12 @@ class MemoryStore {
         }
         const id = crypto
           .createHash("sha256")
-          .update(`${doc.source}\0${doc.path}\0${doc.part}`)
+          .update(`${doc.source}\0${doc.conversation_key}\0${doc.part}`)
           .digest("hex");
         const title = doc.title.replace(/\s+/g, " ").slice(0, 250);
-        const note = `# ${title}\n\nSource: ${doc.source}\nRole: ${doc.role || "file"}\nOriginal path: ${doc.path}\nCaptured: ${doc.modified_at || "unknown"}\n\n---\n\n${doc.body}\n`;
+        const conversation = doc.source === "codex" && doc.conversation_key.startsWith("codex:")
+          ? `Conversation: ${doc.conversation_key.slice(6)}\n` : "";
+        const note = `# ${title}\n\nSource: ${doc.source}\nRole: ${doc.role || "file"}\n${conversation}Original path: ${doc.path}\nCaptured: ${doc.modified_at || "unknown"}\n\n---\n\n${doc.body}\n`;
         const data = Buffer.from(note);
         if (!zip) startArchive();
         if (count >= maxRecordsPerArchive || rawBytes + data.length > 100 * 1024 * 1024) {
