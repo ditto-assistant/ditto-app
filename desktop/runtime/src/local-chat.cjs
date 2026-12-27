@@ -383,6 +383,15 @@ function gammaInsufficientBalance() {
   return error
 }
 
+// Main's featurePause.ts can pause engines that run elsewhere.
+const CLOUD_ENGINES_PAUSED = "feature-paused"
+
+function cloudEnginesPaused() {
+  const error = new Error("Cloud engines are paused until you update Ditto.")
+  error.code = CLOUD_ENGINES_PAUSED
+  return error
+}
+
 // Main's gammaWallet.ts errors carry a code; say what it means here.
 function gammaWalletFailure(error) {
   if (error?.name !== "GammaWalletError") return error
@@ -426,8 +435,10 @@ class LocalChatController {
     startCliProvider = startProvider,
     detectProxy = detectCliProxy,
     gammaTransport = null,
+    cloudPaused = () => false,
   } = {}) {
     this.gammaTransport = gammaTransport
+    this.cloudPaused = cloudPaused
     this.emit = emit
     this.env = env
     this.fetchImpl = fetchImpl
@@ -550,6 +561,10 @@ class LocalChatController {
           )
         : null
       const onDevice = await engineRunsOnDevice(engineId, this.fetchImpl)
+      const refuseIfPaused = () => {
+        if (!onDevice && this.cloudPaused()) throw cloudEnginesPaused()
+      }
+      refuseIfPaused()
       const isAllowed = () =>
         onDevice || (engineId !== "gamma" && mayIncludeExcerpts() === true)
       const recalled =
@@ -559,6 +574,7 @@ class LocalChatController {
       // Asked again after the last wait before sending, so turning excerpts
       // off meanwhile counts. Nothing below may wait before the request.
       const localContentAllowed = isAllowed()
+      refuseIfPaused()
       if (localContentAllowed)
         memoryLines = onDevice
           ? recalled
@@ -718,6 +734,7 @@ class LocalChatController {
         const routerSession = `ditto-desktop-${sid}`
         try {
           const target = await transport.chatTarget()
+          refuseIfPaused()
           finalText = await streamOpenAICompatible({
             baseUrl: target.baseUrl,
             apiKey: "",

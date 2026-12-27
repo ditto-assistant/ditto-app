@@ -25,7 +25,7 @@ export const PAUSE_PLATFORMS = ["darwin-arm64"] as const
 export const SIGNATURE_CONTEXT = "ditto-desktop-feature-pause-v1\n"
 export const MAX_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
 const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000
-const MAX_FILE_CHARS = 16_384
+export const MAX_FILE_CHARS = 16_384
 const MAX_PAUSES = 8
 
 export interface FeaturePause {
@@ -122,7 +122,11 @@ export function verifyPauseFile(
     return null
   try {
     const { payload, signature } = JSON.parse(text) as Record<string, unknown>
-    if (typeof payload !== "string" || typeof signature !== "string")
+    if (
+      typeof payload !== "string" ||
+      typeof signature !== "string" ||
+      !/^[A-Za-z0-9+/]{86}==$/.test(signature)
+    )
       return null
     const key = createPublicKey({
       key: Buffer.from(publicKey, "base64"),
@@ -143,18 +147,6 @@ export function verifyPauseFile(
   } catch {
     return null
   }
-}
-
-/** Whether a paused offline chat must refuse this engine. */
-export async function refusesEngine(
-  paused: readonly string[] | undefined,
-  engineId: unknown,
-  runsOnDevice: (engineId: unknown) => Promise<boolean>
-): Promise<boolean> {
-  return (
-    Boolean(paused?.includes("local-chat-cloud-engines")) &&
-    !(await runsOnDevice(engineId))
-  )
 }
 
 export interface FeaturePauseOptions {
@@ -189,13 +181,18 @@ export function createFeaturePauses(
     (PAUSE_PLATFORMS as readonly string[]).includes(platform) &&
     parseVersion(currentVersion) !== null
   let file: PauseFile | null = null
-  // False after a lookup shows that the update a pause asks for is not there.
+  let text: string | null = null
+  // False once a lookup shows that the update a pause asks for is not there.
   let updateExists = true
+  let checking: Promise<void> | undefined
 
   if (supported) {
     try {
       // Verified again, so editing the saved copy gains nothing.
-      file = verifyPauseFile(options.readSaved(), publicKey)
+      text = options.readSaved()
+      file = verifyPauseFile(text, publicKey)
+      // Our own note next to the signed file. Editing it can only end a pause.
+      updateExists = !file || JSON.parse(text as string).noUpdate !== true
     } catch (error) {
       options.logError("Could not read the saved feature pause", error)
     }
@@ -227,33 +224,64 @@ export function createFeaturePauses(
         ]
       : []
 
+  const save = () => {
+    const { payload, signature } = JSON.parse(text as string)
+    options.writeSaved(
+      JSON.stringify({ payload, signature, noUpdate: !updateExists })
+    )
+  }
+  const accept = (next: PauseFile, nextText: string) => {
+    file = next
+    text = nextText
+    updateExists = true
+    save()
+  }
+
+  const runCheck = async () => {
+    let found: PauseFile | null = null
+    let foundText: string | null = null
+    try {
+      foundText = await options.fetchFile()
+      found = verifyPauseFile(foundText, publicKey)
+    } catch (error) {
+      options.logError("Feature pause lookup failed", error)
+    }
+    // An older file is a replay: it could undo or bring back a pause.
+    const next =
+      found && (!file || found.issuedAt > file.issuedAt) ? found : null
+    // Ending a pause must not depend on the release lookup or on this
+    // computer's clock being right.
+    if (next && next.pauses.length === 0) return accept(next, foundText!)
+
+    const candidate = next && inForce(next) ? next : null
+    if (candidate && applying(candidate).length === 0)
+      return accept(candidate, foundText!)
+    const current = file && inForce(file) && applying(file).length ? file : null
+    if (!candidate && !current) return
+
+    const latest = await options.latestVersion()
+    // Never ask for a version that cannot be downloaded: such a file is not
+    // kept either, so it cannot apply later while offline.
+    if (candidate && reachable(candidate, latest))
+      return accept(candidate, foundText!)
+    if (current && updateExists !== reachable(current, latest)) {
+      updateExists = !updateExists
+      save()
+    }
+  }
+
   return {
     paused,
     isPaused: (feature) => paused().includes(feature),
-    async check() {
-      if (!supported) return
-      try {
-        const nextText = await options.fetchFile()
-        const next = verifyPauseFile(nextText, publicKey)
-        // An older file is a replay: it could undo or bring back a pause.
-        const newer =
-          next !== null &&
-          inForce(next) &&
-          (!file || next.issuedAt > file.issuedAt)
-        const relevant = [newer ? next : null, file].some(
-          (item) => item && inForce(item) && applying(item).length
-        )
-        const latest = relevant ? await options.latestVersion() : null
-        if (file) updateExists = reachable(file, latest)
-        // Never ask for a version that cannot be downloaded: such a file is
-        // not kept either, so it cannot apply later while offline.
-        if (!newer || !reachable(next, latest)) return
-        file = next
-        updateExists = true
-        options.writeSaved(nextText as string)
-      } catch (error) {
-        options.logError("Feature pause check failed", error)
-      }
+    // One check at a time, so a slow one cannot undo a newer one.
+    check() {
+      if (!supported) return Promise.resolve()
+      checking ??= runCheck()
+        .catch((error) => options.logError("Feature pause check failed", error))
+        .finally(() => {
+          checking = undefined
+        })
+      return checking
     },
   }
 }

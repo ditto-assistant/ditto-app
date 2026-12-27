@@ -5,10 +5,12 @@
  *   bun scripts/desktop-feature-pause.ts --withdraw
  *
  * Reads the private key from FEATURE_PAUSE_PRIVATE_KEY (PKCS8 DER, base64) and
- * prints the file. A withdrawal is a newer file without pauses. It must live
+ * prints the file. FEATURE_PAUSE_CURRENT is the path of the file published
+ * now, if there is one. A withdrawal is a newer file without pauses. It must live
  * at least as long as the pause it ends, so it always uses the maximum.
  */
 import { createPrivateKey, createPublicKey, sign } from "node:crypto"
+import { readFileSync } from "node:fs"
 import {
   FEATURE_PAUSE_PUBLIC_KEY,
   parsePausePayload,
@@ -26,10 +28,17 @@ export function signPauseFile(options: {
   feature?: string
   minVersion?: string
   days: number
+  /** The file published now, which this one must replace. */
+  current?: string
   now?: number
 }): string {
   const { feature, minVersion, days } = options
-  const now = options.now ?? Date.now()
+  const clock = options.now ?? Date.now()
+  const published = verifyPauseFile(options.current, options.publicKey)
+  // Computers ignore a file that is not newer than the last one they saw.
+  const now = Math.max(clock, (published?.issuedAt ?? 0) + 1)
+  if (now - clock > 5 * 60 * 1000)
+    throw new Error("The published file is dated in the future.")
   if (
     feature !== undefined &&
     !(PAUSABLE_FEATURES as readonly string[]).includes(feature)
@@ -82,6 +91,9 @@ if (import.meta.main) {
     signPauseFile({
       privateKey: process.env.FEATURE_PAUSE_PRIVATE_KEY ?? "",
       publicKey: FEATURE_PAUSE_PUBLIC_KEY,
+      current: process.env.FEATURE_PAUSE_CURRENT
+        ? readFileSync(process.env.FEATURE_PAUSE_CURRENT, "utf8")
+        : undefined,
       ...(withdraw ? {} : { feature: first ?? "", minVersion: second }),
       days: withdraw ? 30 : Number(third),
     })

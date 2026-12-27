@@ -824,13 +824,24 @@ export default function DesktopLocalShell() {
     return fresh
   }
 
+  let recheckingPause = false
   const handleSend = async (e?: Event) => {
     e?.preventDefault()
     const text = prompt().trim()
     const engine = activeEngine()
     const bridge = window.dittoDesktop?.capabilities
     if (!text || !engine || !bridge?.localChatSend || isSending()) return
-    if (engineIsPaused()) return
+    if (engineIsPaused()) {
+      // The pause may have ended since. The main process decides.
+      if (recheckingPause) return
+      recheckingPause = true
+      const latest = await bridge.localChatEnv?.(LOCAL_UID).catch(() => null)
+      recheckingPause = false
+      if (!latest?.ok) return
+      setEnv(latest.value)
+      if (latest.value.pausedFeatures?.includes("local-chat-cloud-engines"))
+        return
+    }
 
     setErrorText(null)
     setPrompt("")

@@ -102,6 +102,13 @@ it("shows a pause that arrives while the app is open", async () => {
   await waitFor(() => expect(box.value).toBe("Hello"))
 })
 
+it("sends once after the pause has ended, without a restart", async () => {
+  const view = open(cloud, [["local-chat-cloud-engines"], []])
+  await view.type()
+  await fireEvent.click(view.getByLabelText("Send message"))
+  await waitFor(() => expect(view.localChatSend).toHaveBeenCalledTimes(1))
+})
+
 it("shows nothing when nothing is paused", async () => {
   const view = open(cloud, [[]])
   await waitFor(() =>

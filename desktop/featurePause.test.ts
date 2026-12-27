@@ -5,7 +5,6 @@ import {
   createFeaturePauses,
   FEATURE_PAUSE_PUBLIC_KEY,
   isOlder,
-  refusesEngine,
   SIGNATURE_CONTEXT,
 } from "./featurePause"
 
@@ -289,13 +288,79 @@ describe("feature pause", () => {
     expect(isOlder("bad", "3.1.0")).toBe(false)
   })
 
-  it("refuses only engines that run elsewhere", async () => {
-    const onDevice = async (id: unknown) => id === "ollama:small"
-    expect(await refusesEngine([feature], "free-trial", onDevice)).toBe(true)
-    expect(await refusesEngine([feature], undefined, onDevice)).toBe(true)
-    expect(await refusesEngine([feature], "ollama:small", onDevice)).toBe(false)
-    expect(await refusesEngine([], "free-trial", onDevice)).toBe(false)
-    expect(await refusesEngine(undefined, "free-trial", onDevice)).toBe(false)
+  it("ends a pause even if the release lookup fails or the clock is slow", async () => {
+    for (const change of [{ latest: "fail" }, { now: NOW - 5 * DAY }]) {
+      const { world, start } = setup({ file: pause() })
+      await start().check()
+      const pauses = start({
+        latestVersion: async () => {
+          throw new Error("limit")
+        },
+        now: () => change.now ?? NOW,
+      })
+      world.file = withdraw(NOW + 1000)
+      await pauses.check()
+      expect(pauses.paused()).toEqual([])
+      expect(start().paused()).toEqual([])
+    }
+  })
+
+  it("lets overlapping checks share one, so an older file cannot win", async () => {
+    const { world, start, fetchFile } = setup({ file: pause() })
+    let release = () => {}
+    const slow = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const pauses = start({
+      latestVersion: async () => {
+        await slow
+        return "3.500.0"
+      },
+    })
+    const first = pauses.check()
+    world.file = withdraw(NOW + 1000)
+    const second = pauses.check()
+    release()
+    await Promise.all([first, second])
+    expect(fetchFile).toHaveBeenCalledTimes(1)
+    await pauses.check()
+    expect(pauses.paused()).toEqual([])
+    expect(start().paused()).toEqual([])
+  })
+
+  it("remembers offline that the update was taken down", async () => {
+    const { world, start } = setup({ file: pause() })
+    const pauses = start()
+    await pauses.check()
+    world.latest = null
+    await pauses.check()
+    world.online = false
+    expect(start().paused()).toEqual([])
+    world.online = true
+    world.latest = "3.500.0"
+    const back = start()
+    await back.check()
+    expect(back.paused()).toEqual([feature])
+  })
+
+  it("does not take a wrong clock for a missing update", async () => {
+    const { world, start } = setup({ file: pause() })
+    const pauses = start()
+    await pauses.check()
+    world.now = NOW - DAY
+    await pauses.check()
+    world.now = NOW
+    expect(pauses.paused()).toEqual([feature])
+  })
+
+  it("accepts a signature in one spelling only", async () => {
+    const good = JSON.parse(pause())
+    const { start } = setup({
+      file: JSON.stringify({ ...good, signature: `${good.signature}\n!` }),
+    })
+    const pauses = start()
+    await pauses.check()
+    expect(pauses.paused()).toEqual([])
   })
 })
 
@@ -310,5 +375,17 @@ describe("signing script", () => {
       "would not accept"
     )
     expect(() => pause({ publicKey: "" })).toThrow("would not accept")
+  })
+
+  it("always dates a file after the published one", () => {
+    const current = pause({ now: NOW + 60_000 })
+    const next = JSON.parse(
+      JSON.parse(signPauseFile({ privateKey, publicKey, days: 30, now: NOW, current }))
+        .payload
+    )
+    expect(Date.parse(next.issuedAt)).toBe(NOW + 60_001)
+    expect(() =>
+      pause({ current: pause({ now: NOW + DAY }) })
+    ).toThrow("future")
   })
 })

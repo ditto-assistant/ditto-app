@@ -3,7 +3,6 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { createRequire } from "node:module"
 import { dirname, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { refusesEngine } from "./featurePause"
 import { createLocalChatConsent } from "./localChatConsent"
 
 // Local capabilities from ditto-desktop (memory index, Ditto Code/Pi, browser
@@ -219,6 +218,9 @@ export function registerDesktopCapabilities(options: Registration): void {
             ),
         emit,
         gammaTransport: options.gamma ?? null,
+        cloudPaused: () =>
+          options.pausedFeatures?.().includes("local-chat-cloud-engines") ??
+          false,
         externalBusy: options.busy,
         getChannelRuntime: options.getChannelRuntime,
         approveChannelAction: options.approveChannelAction,
@@ -425,21 +427,6 @@ export function registerDesktopCapabilities(options: Registration): void {
                 pausedFeatures: options.pausedFeatures?.() ?? [],
               },
             }
-          case "localChat.send": {
-            const { engineRunsOnDevice } = nativeRequire(
-              runtimePath("src/local-env.cjs")
-            )
-            const { engineId } = (args[0] ?? {}) as Record<string, unknown>
-            if (
-              await refusesEngine(
-                options.pausedFeatures?.(),
-                engineId,
-                engineRunsOnDevice
-              )
-            )
-              return { ok: false, code: "feature-paused" }
-            break
-          }
           case "memory.export": {
             const result = (await local.call("memory.export", uid)) as {
               folder: string
@@ -486,6 +473,8 @@ export function registerDesktopCapabilities(options: Registration): void {
           return { ok: false, code: "invalid-operation" }
         return { ok: true, value: await local.call(method, uid, ...args) }
       } catch (error) {
+        if ((error as { code?: unknown } | null)?.code === "feature-paused")
+          return { ok: false, code: "feature-paused" }
         options.logError("Local capability operation failed", error)
         // Detail stays in the desktop log; the renderer shows its own copy.
         return { ok: false, code: "local-operation-failed" }

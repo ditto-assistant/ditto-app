@@ -1,4 +1,5 @@
 import { app, net } from "electron"
+import { randomUUID } from "node:crypto"
 import {
   lstatSync,
   mkdirSync,
@@ -12,6 +13,7 @@ import {
   createFeaturePauses,
   FEATURE_PAUSE_PUBLIC_KEY,
   FEATURE_PAUSE_URL,
+  MAX_FILE_CHARS,
   type FeaturePauses,
 } from "./featurePause"
 import { selectUpdateRelease } from "./updateRelease"
@@ -29,6 +31,24 @@ const request = (url: string) =>
     cache: "no-store",
     signal: AbortSignal.timeout(20_000),
   })
+
+/** The body, or an error as soon as it is larger than a pause file can be. */
+async function readLimited(response: Response): Promise<string> {
+  const reader = response.body?.getReader()
+  if (!reader) return ""
+  const chunks: Uint8Array[] = []
+  let size = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return Buffer.concat(chunks).toString("utf8")
+    size += value.byteLength
+    if (size > MAX_FILE_CHARS) {
+      await reader.cancel().catch(() => {})
+      throw new Error("The feature pause file is too large")
+    }
+    chunks.push(value)
+  }
+}
 
 /** Runs only in the packaged, signed production builds that can update. */
 export function installFeaturePauses(options: {
@@ -58,20 +78,26 @@ export function installFeaturePauses(options: {
       const response = await request(FEATURE_PAUSE_URL)
       if (response.status === 404) return null
       if (!response.ok) throw new Error("Feature pause lookup failed")
-      return response.text()
+      return readLimited(response)
     },
     async latestVersion() {
       const response = await request(LATEST)
       if (response.status === 404) return null
       if (!response.ok) throw new Error("Release lookup failed")
-      return (
-        selectUpdateRelease(
-          await response.json(),
-          app.getVersion(),
-          process.platform,
-          process.arch
-        )?.version ?? null
-      )
+      const release: unknown = await response.json()
+      try {
+        return (
+          selectUpdateRelease(
+            release,
+            app.getVersion(),
+            process.platform,
+            process.arch
+          )?.version ?? null
+        )
+      } catch {
+        // A release this computer cannot install is no update for it.
+        return null
+      }
     },
     readSaved() {
       try {
@@ -85,8 +111,8 @@ export function installFeaturePauses(options: {
     },
     writeSaved(text) {
       mkdirSync(dirname(saved), { recursive: true, mode: 0o700 })
-      const temporary = `${saved}.${process.pid}.tmp`
-      writeFileSync(temporary, text, { mode: 0o600 })
+      const temporary = `${saved}.${randomUUID()}.tmp`
+      writeFileSync(temporary, text, { mode: 0o600, flag: "wx" })
       renameSync(temporary, saved)
     },
   })
