@@ -100,7 +100,11 @@ export default function Library(props: {
   const openFolder = (id: FileCategory) => {
     directory.selectCategory(id)
     scheduleRestoreFocusIfDropped(() =>
-      library?.querySelector<HTMLButtonElement>(".library-breadcrumb button")
+      library?.querySelector<HTMLButtonElement>(
+        id === "all"
+          ? '[data-library-tab-id="all"][aria-selected="true"]'
+          : ".library-breadcrumb button"
+      )
     )
   }
   const returnToFolders = (id: FileCategory) => {
@@ -695,7 +699,7 @@ function LibraryFolders(props: {
               icon: "folder" as IconName,
               logo: true,
               open: () => {
-                directory.selectCategory("all")
+                props.openFolder("all")
                 directory.selectSourceFilter("google-drive")
               },
             },
