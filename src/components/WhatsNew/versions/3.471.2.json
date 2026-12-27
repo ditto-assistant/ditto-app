@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Retry app sign-in from chat",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Restart a sign-in you closed",
+          "description": "Closing an app sign-in window opened from a chat card no longer leaves the card stuck saying sign-in is in progress; you can start sign-in again from the card."
+        }
+      ]
+    }
+  ]
+}
