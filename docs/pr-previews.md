@@ -171,7 +171,10 @@ Cloudflare-proxied CNAME to Firebase (`ditto-app-dev.web.app`, see infra
 **with the query on the first load**: the app stores the choice in that
 origin's localStorage and keeps talking to `be-N` until you open the staging
 frontend with `?apiBase=prod` (or another backend). `app.heyditto.ai` is a
-separate origin, so a preview override never leaks into it.
+separate origin, so a preview override never leaks into it, and
+`src/lib/apiBase.ts` ignores `?apiBase=` and any stored override on the hosts
+customers use (`app.heyditto.ai`, `assistant.heyditto.ai`): the same unpinned
+build is served there.
 
 Provision from this repository (GitHub Actions, same `DITTOBOX_*` SSH
 secrets as the PR preview flow):
