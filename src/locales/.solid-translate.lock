@@ -87493,6 +87493,38 @@
     "Wait for pages before interacting": {
       "hash": "e0e5bde9d9122efd",
       "source": "Wait for pages before interacting"
+    },
+    "A more reliable Ditto Browser": {
+      "hash": "df466c11a0d3ca0c",
+      "source": "A more reliable Ditto Browser"
+    },
+    "Browser interactions now recover more reliably when a page opens a dialog or takes longer to load. Sites also ask before using your camera or location.": {
+      "hash": "4cb807e94922684b",
+      "source": "Browser interactions now recover more reliably when a page opens a dialog or takes longer to load. Sites also ask before using your camera or location."
+    },
+    "Changing your search in the agent transfer dialog now clears the previously selected recipient, so you can confirm the person shown by your latest results.": {
+      "hash": "906f81dedf5ad730",
+      "source": "Changing your search in the agent transfer dialog now clears the previously selected recipient, so you can confirm the person shown by your latest results."
+    },
+    "Choose the right transfer recipient": {
+      "hash": "8013009877c1d09a",
+      "source": "Choose the right transfer recipient"
+    },
+    "Handle browser pages and permissions more smoothly": {
+      "hash": "0755c0ab8a6567fe",
+      "source": "Handle browser pages and permissions more smoothly"
+    },
+    "Keep the working Pixel avatar animation smooth": {
+      "hash": "447a80c1aab4f050",
+      "source": "Keep the working Pixel avatar animation smooth"
+    },
+    "Pixel's gentle movement now stays smooth while using fewer page resources, especially during streaming replies.": {
+      "hash": "a53da8ccf71d553c",
+      "source": "Pixel's gentle movement now stays smooth while using fewer page resources, especially during streaming replies."
+    },
+    "Refresh recipients when you change your search": {
+      "hash": "1ff01ef486aac12f",
+      "source": "Refresh recipients when you change your search"
     }
   }
 }
