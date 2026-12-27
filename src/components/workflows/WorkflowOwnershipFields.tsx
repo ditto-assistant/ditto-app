@@ -46,10 +46,36 @@ export function isWorkflowRoutingValid(
   return (routing.destination.sessionId ?? "").trim().length > 0
 }
 
+/**
+ * The inbox wakes no one, and the server refuses a routing that says otherwise.
+ * The wake controls are hidden there, so nobody could correct one (DITTO-4490).
+ */
+function inboxWake(
+  wake: WorkflowOutputRouting["wake"] | undefined
+): WorkflowOutputRouting["wake"] {
+  const outcomes = Object.fromEntries(
+    Object.entries(wake?.outcomes ?? {}).filter(
+      ([, action]) => action && action !== "wake"
+    )
+  )
+  return {
+    mode: "never",
+    ...(Object.keys(outcomes).length > 0 ? { outcomes } : {}),
+    allowStepOverride: false,
+  }
+}
+
 export function normalizeWorkflowRouting(
   routing?: WorkflowOutputRouting | null
 ): WorkflowOutputRouting {
   if (!routing) return defaultWorkflowOutputRouting()
+  if (routing.destination?.kind === "inbox") {
+    return {
+      destination: { kind: "inbox" },
+      wake: inboxWake(routing.wake),
+      ...(routing.notify ? { notify: routing.notify } : {}),
+    }
+  }
   return {
     destination: {
       kind: routing.destination?.kind ?? "owner_thread",
@@ -181,10 +207,20 @@ export const WorkflowOwnershipFields: Component<
     return options
   })
 
+  // What to go back to when "Inbox only" was a detour.
+  let wakeBeforeInbox: WorkflowOutputRouting["wake"] | undefined
   const updateDestinationKind = (kind: WorkflowDestKind) => {
     const cur = routing()
+    const wasInbox = cur.destination.kind === "inbox"
+    if (kind === "inbox" && !wasInbox) wakeBeforeInbox = cur.wake
     props.onChangeRouting({
       ...cur,
+      wake:
+        kind === "inbox"
+          ? inboxWake(cur.wake)
+          : wasInbox
+            ? (wakeBeforeInbox ?? defaultWorkflowOutputRouting().wake)
+            : cur.wake,
       destination:
         kind === "thread"
           ? { kind, sessionId: cur.destination.sessionId ?? "" }
