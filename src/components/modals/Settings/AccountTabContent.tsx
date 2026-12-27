@@ -39,7 +39,6 @@ import {
 } from "@/api/aiDataConsent"
 import { normalizeUserHandle, type ProfileLink, User } from "@/api/getUser"
 import {
-  HANDLE_INPUT_MAX_LENGTH,
   handleFromInput,
   setDittoHandle,
   validateDittoHandle,
@@ -649,7 +648,6 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                 setHandleError("")
               }}
               class="h-10 pl-7 font-mono"
-              maxlength={HANDLE_INPUT_MAX_LENGTH}
               aria-invalid={handleMessage() ? "true" : undefined}
               aria-describedby={handleMessage() ? handleErrorId : undefined}
               autocapitalize="none"

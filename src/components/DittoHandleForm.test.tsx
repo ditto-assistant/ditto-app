@@ -18,9 +18,9 @@ describe("DittoHandleForm (DITTO-1766)", () => {
       render(() => <DittoHandleForm />)
       const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
       const handle = "a".repeat(length)
-      // The browser applies maxlength before the input handler removes @.
+      expect(field).not.toHaveAttribute("maxlength")
       await fireEvent.input(field, {
-        target: { value: `@${handle}`.slice(0, field.maxLength) },
+        target: { value: `   @${handle}` },
       })
       expect(field.value).toBe(handle)
       expect(

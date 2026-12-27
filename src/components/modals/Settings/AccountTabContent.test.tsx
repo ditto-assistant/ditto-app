@@ -733,16 +733,15 @@ describe("AccountTabContent", () => {
     expect(toast.error).not.toHaveBeenCalled()
     expect(document.activeElement).toBe(field)
 
-    const overlong = `@${"b".repeat(21)}`
+    expect(field).not.toHaveAttribute("maxlength")
     await fireEvent.input(field, {
-      target: { value: overlong.slice(0, field.maxLength) },
+      target: { value: `   @${"b".repeat(21)}` },
     })
+    expect(field.value).toBe("b".repeat(21))
     expect(field).toHaveAttribute("aria-invalid", "true")
 
-    // A paste hits the native limit before the input handler strips the @.
-    const pasted = `@${"b".repeat(20)}`
     await fireEvent.input(field, {
-      target: { value: pasted.slice(0, field.maxLength) },
+      target: { value: `   @${"b".repeat(20)}` },
     })
     expect(field.value).toBe("b".repeat(20))
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()

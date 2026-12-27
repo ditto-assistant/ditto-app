@@ -8,7 +8,6 @@ import {
 } from "solid-js"
 import { toast } from "@/lib/toast"
 import {
-  HANDLE_INPUT_MAX_LENGTH,
   handleFromInput,
   type HandleResponse,
   validateDittoHandle,
@@ -80,7 +79,6 @@ export const DittoHandleForm = (props: {
               setDraft(value)
             }}
             class="h-10 pl-7 font-mono"
-            maxlength={HANDLE_INPUT_MAX_LENGTH}
             aria-invalid={shownProblem() ? "true" : undefined}
             aria-describedby={hintId}
             autocapitalize="none"
