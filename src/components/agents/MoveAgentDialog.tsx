@@ -52,6 +52,7 @@ export const MoveAgentDialog: Component<{
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   open: boolean
+  drawerPriority?: boolean
   onOpenChange: (open: boolean) => void
   onMoved?: (destination: AccessibleKnowledgeGraph) => void
 }> = (props) => {
@@ -168,7 +169,11 @@ export const MoveAgentDialog: Component<{
   }
 
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+    <Dialog
+      drawerPriority={props.drawerPriority}
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+    >
       <DialogContent class="max-w-md" data-testid="move-agent-dialog">
         <DialogHeader>
           <DialogTitle>
