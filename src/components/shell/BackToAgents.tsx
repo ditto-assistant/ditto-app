@@ -2,7 +2,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { T } from "@/i18n"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { sidebarDrill } from "./agentPane"
-import { messagingAppKey } from "./chatAppsPrefs"
+import { aiAppKey, messagingAppKey } from "./chatAppsPrefs"
 import { BrandIcon } from "./Brand"
 
 export default function BackToAgents(props: {
@@ -29,16 +29,25 @@ export default function BackToAgents(props: {
             scheduleRestoreFocusIfDropped(() => {
               if (!sidebar.isConnected || sidebar.closest("[hidden], [inert]"))
                 return
-              if (drill?.kind === "app") {
+              if (
+                drill?.kind === "app" ||
+                (drill?.kind === "agent" && drill.appOrigin)
+              ) {
+                const key =
+                  drill.kind === "app"
+                    ? messagingAppKey(drill.provider)
+                    : aiAppKey(drill.agent.id)
+                const fromSearch =
+                  drill.kind === "app"
+                    ? drill.fromSearch
+                    : drill.appOrigin === "search"
                 const home = sidebar.closest(".is-mobile-home")
                 const tile = sidebar.querySelector<HTMLButtonElement>(
-                  `.bot-app-tile[data-app-key="${CSS.escape(messagingAppKey(drill.provider))}"]`
+                  `.bot-app-tile[data-app-key="${CSS.escape(key)}"]`
                 )
                 const target =
                   home?.querySelector<HTMLButtonElement>(
-                    drill.fromSearch
-                      ? ".mobile-home__search"
-                      : ".launcher__trigger"
+                    fromSearch ? ".mobile-home__search" : ".launcher__trigger"
                   ) ?? tile
                 if (target) return target
               }

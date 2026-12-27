@@ -286,7 +286,7 @@ export default function ChatAppsSection(props: {
     if (entry.kind === "messaging") {
       setSidebarDrill({ kind: "app", provider: entry.provider })
     } else {
-      setSidebarDrill({ kind: "agent", agent: entry.agent })
+      setSidebarDrill({ kind: "agent", agent: entry.agent, appOrigin: "tile" })
     }
   }
 
@@ -897,10 +897,15 @@ export default function ChatAppsSection(props: {
                               return
                             }
                             if (longPress.consumeSuppressedClick(event)) return
-                            if (entry().kind === "messaging")
-                              followAppHistory(event, entry().provider)
+                            const app = entry()
+                            followAppHistory(
+                              event,
+                              app.kind === "messaging"
+                                ? app.provider
+                                : app.agent
+                            )
                             openEntry(
-                              entry(),
+                              app,
                               event.currentTarget instanceof HTMLElement
                                 ? event.currentTarget
                                 : null

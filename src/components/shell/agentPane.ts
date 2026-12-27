@@ -246,7 +246,7 @@ export function isCodingClient(agent: ChatAgent): boolean {
 }
 
 export type SidebarDrill =
-  | { kind: "agent"; agent: ChatAgent }
+  | { kind: "agent"; agent: ChatAgent; appOrigin?: "search" | "tile" }
   | { kind: "app"; provider: string; fromSearch?: boolean }
   // Desktop only: chats from a service signed in on this computer.
   | { kind: "local"; service: LocalService }
@@ -260,7 +260,10 @@ export const setSidebarDrill = (next: SidebarDrill | null): void => {
 }
 // A phone sheet normally returns focus to its opener. When a keyboard user
 // drills into an app, continue into the new list instead.
-export function followAppHistory(event: MouseEvent, provider: string): void {
+export function followAppHistory(
+  event: MouseEvent,
+  target: string | ChatAgent
+): void {
   const button = event.currentTarget
   if (
     event.detail !== 0 ||
@@ -280,7 +283,14 @@ export function followAppHistory(event: MouseEvent, provider: string): void {
   scheduleRestoreFocusIfDropped(
     () => {
       const current = sidebarDrill()
-      if (current?.kind !== "app" || current.provider !== provider) return
+      if (typeof target === "string") {
+        if (current?.kind !== "app" || current.provider !== target) return
+      } else if (
+        current?.kind !== "agent" ||
+        !current.appOrigin ||
+        current.agent.id !== target.id
+      )
+        return
       const back = pane.querySelector<HTMLButtonElement>(
         ".bot-sidebar .bot-threads__back"
       )
