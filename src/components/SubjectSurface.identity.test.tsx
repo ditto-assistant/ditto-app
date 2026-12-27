@@ -435,6 +435,39 @@ describe("subject edit ownership", () => {
     },
   }
 
+  it.each([
+    { field: "name", key: "Enter" },
+    { field: "name", key: "Escape" },
+    { field: "description", key: "Enter" },
+    { field: "description", key: "Escape" },
+  ])("leaves $key to the IME in the subject $field", async ({ field, key }) => {
+    await start()
+    if (field === "description") {
+      await fireEvent.click(screen.getByLabelText("Edit description"))
+      await fireEvent.input(screen.getByLabelText("Subject description"), {
+        target: { value: "Edited" },
+      })
+    }
+    const label = `Subject ${field}`
+    const input = screen.getByLabelText(label)
+    const shortcut = {
+      key,
+      ctrlKey: field === "description" && key === "Enter",
+    }
+    edits.save.mockResolvedValue(saved)
+    for (const ime of [{ isComposing: true }, { keyCode: 229 }]) {
+      await fireEvent.keyDown(input, { ...shortcut, ...ime })
+      flush()
+      expect(edits.save).not.toHaveBeenCalled()
+      expect(screen.getByLabelText(label)).toHaveValue("Edited")
+    }
+
+    await fireEvent.keyDown(input, shortcut)
+    flush()
+    expect(edits.save).toHaveBeenCalledTimes(key === "Enter" ? 1 : 0)
+    expect(screen.queryByLabelText(label)).toBeNull()
+  })
+
   it("drops the previous editor when selecting another subject", async () => {
     await start()
     await fireEvent.click(
