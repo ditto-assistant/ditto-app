@@ -1062,6 +1062,10 @@
       "hash": "ecb285d92dedaac6",
       "source": "Add one-time credits when your Ditto balance runs low."
     },
+    "Add server": {
+      "hash": "1099b2a9965f4c54",
+      "source": "Add server"
+    },
     "Add Server": {
       "hash": "da8993ec06540c48",
       "source": "Add Server"
@@ -2622,6 +2626,10 @@
       "hash": "6beaae11828bbe1c",
       "source": "Create one to connect legacy MCP clients to Ditto"
     },
+    "Create server": {
+      "hash": "cb569a5332e6004b",
+      "source": "Create server"
+    },
     "Create Server": {
       "hash": "7ac52b00d920b3de",
       "source": "Create Server"
@@ -2869,6 +2877,10 @@
     "Delete its app memories": {
       "hash": "34d9138135e30ce8",
       "source": "Delete its app memories"
+    },
+    "Delete MCP server": {
+      "hash": "1a969bef432d0543",
+      "source": "Delete MCP server"
     },
     "Delete MCP Server": {
       "hash": "da3473b94bfa5b29",

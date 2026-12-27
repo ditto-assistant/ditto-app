@@ -2379,7 +2379,7 @@ async function runSettingsMCPInteractionStability(page: Page) {
     timeout: 30_000,
   })
 
-  const addServer = panel.getByRole("button", { name: "Add Server" })
+  const addServer = panel.getByRole("button", { name: "Add server" })
   // Isolate the explicit MCP cache reset below from unrelated initial query
   // loads caused by switching settings tabs on a slower CI browser.
   await page.waitForFunction(

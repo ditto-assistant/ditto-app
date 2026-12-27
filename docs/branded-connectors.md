@@ -44,7 +44,7 @@ Custom tools (MCP) skips every server with a `connector` and says which apps
 are on Connectors instead. Anything that lands there for a branded server goes
 to its manager through `requestConnectorManager`: a `?reconnect=<id>` link, a
 notification's reconnect (its sign-in window is handed over), and a partner's
-URL added by hand with Add Server.
+URL added by hand with Add server.
 
 A branded server's mention is still an `mcp_server` mention of that server.
 `mentionPolicyTarget` keeps restricted agents' filtering keyed on what is sent,
