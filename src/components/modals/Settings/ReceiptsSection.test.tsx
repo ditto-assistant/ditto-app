@@ -128,6 +128,46 @@ describe("ReceiptsSection charge precision", () => {
     }
   )
 
+  it("totals only what the billing and app filters show", () => {
+    mocks.data = ReceiptsResponseSchema.parse({
+      summary: [
+        { leg: "ditto", calls: 5, dittoTokens: 2_000_000_000 },
+        {
+          leg: "ditto",
+          appID: "a",
+          appName: "Notes",
+          calls: 3,
+          dittoTokens: 1_000_000_000,
+        },
+        { leg: "covered", calls: 32 },
+      ],
+    })
+    const { container } = render(() => <ReceiptsSection />)
+    const cards = () =>
+      [...container.querySelectorAll(".receipt-totals > div")].map((card) =>
+        [...card.children].map((part) => part.textContent)
+      )
+    const show = (name: string) => {
+      fireEvent.click(screen.getByRole("button", { name }))
+      flush()
+    }
+    const covered = ["Covered by Ditto", "No Ditto charge", "32 calls"]
+    expect(cards()).toEqual([["Ditto-billed", "$3.00", "8 calls"], covered])
+
+    show("Covered")
+    expect(cards()).toEqual([covered])
+    show("Your own keys")
+    expect(cards()).toEqual([])
+    expect(screen.getByText("No receipts in this window.")).toBeVisible()
+
+    show("Ditto-billed")
+    fireEvent.change(screen.getByLabelText("Filter receipts by app"), {
+      target: { value: "a" },
+    })
+    flush()
+    expect(cards()).toEqual([["Ditto-billed", "$1.00", "3 calls"]])
+  })
+
   it("renders machine size, vCPU/RAM, duration, and hourly rate for compute receipts", () => {
     mocks.data = ReceiptsResponseSchema.parse({
       receipts: [
