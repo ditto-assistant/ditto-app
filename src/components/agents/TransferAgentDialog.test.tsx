@@ -1,0 +1,101 @@
+import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, expect, it, vi } from "vitest"
+import type { ChatAgent } from "@/api/chatAgents"
+import { TransferAgentDialog } from "./TransferAgentDialog"
+
+const mocks = vi.hoisted(() => ({
+  search: vi.fn(),
+  send: vi.fn().mockResolvedValue(undefined),
+}))
+
+vi.mock("@/api/friends", () => ({ searchUsers: mocks.search }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ accountSessions: () => [] }),
+}))
+vi.mock("@/hooks/useChatAgents", () => ({
+  useAgentTransfer: () => ({ data: null, isSuccess: true }),
+  useCreateAgentTransfer: () => ({ mutate: mocks.send, isPending: false }),
+  useCancelAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
+}))
+
+const customAgent: ChatAgent = {
+  id: "agent-1",
+  kind: "chat",
+  name: "Researcher",
+  mainThreadId: "agent-1",
+  kgId: "",
+  status: "active",
+  pinned: false,
+  threadCount: 2,
+  lastActivityAt: null,
+  metadata: {},
+  connections: [],
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  mocks.search.mockReset()
+  mocks.send.mockClear()
+  render(() => (
+    <TransferAgentDialog
+      agent={customAgent}
+      currentKgID=""
+      open
+      onOpenChange={vi.fn()}
+    />
+  ))
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+function typeRecipient(value: string) {
+  const field = screen.getByRole("textbox", { name: "Recipient" })
+  fireEvent.input(field, { target: { value } })
+  flush()
+  return field
+}
+
+it("drops the previous recipient while the next search is pending", async () => {
+  mocks.search
+    .mockResolvedValueOnce([{ username: "jordanlee" }])
+    .mockResolvedValueOnce([{ username: "sampatel" }])
+  const field = typeRecipient("jo")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  expect(screen.getByRole("option")).toHaveTextContent("@jordanlee")
+  typeRecipient("sa")
+  expect(screen.queryByRole("option")).toBeNull()
+  fireEvent.keyDown(field, { key: "Enter" })
+  flush()
+  expect(field).toHaveValue("sa")
+  expect(mocks.send).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  expect(screen.getByRole("option")).toHaveTextContent("@sampatel")
+  fireEvent.keyDown(field, { key: "Enter", isComposing: true })
+  flush()
+  expect(field).toHaveValue("sa")
+  fireEvent.keyDown(field, { key: "Enter" })
+  flush()
+  expect(field).toHaveValue("@sampatel")
+  expect(mocks.send).not.toHaveBeenCalled()
+})
+
+it("waits for lookup and composition to finish before sending a typed handle", async () => {
+  mocks.search.mockResolvedValueOnce([])
+  const field = typeRecipient("@example")
+  fireEvent.keyDown(field, { key: "Enter" })
+  expect(mocks.send).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  fireEvent.keyDown(field, { key: "Enter", keyCode: 229 })
+  expect(mocks.send).not.toHaveBeenCalled()
+  fireEvent.keyDown(field, { key: "Enter" })
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith({
+    agentId: customAgent.id,
+    input: { target: "@example" },
+    kg: undefined,
+  })
+})
