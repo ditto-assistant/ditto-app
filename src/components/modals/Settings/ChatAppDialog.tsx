@@ -44,6 +44,7 @@ import { msg, T, useT } from "@/i18n"
 import { connectorOAuthRedirectUri } from "@/lib/connectorOAuth"
 import type { DisconnectOptions } from "./useChatApps"
 import { DiscordBotPanel, SlackBotPanel } from "./AppsTabContent"
+import SlackHistoryImport from "./SlackHistoryImport"
 import {
   SettingsAppDialog,
   SettingsAppSection,
@@ -324,6 +325,7 @@ export const ChatAppDialog: Component<{
                 <ConnectPanel
                   app={app()}
                   canReconnect={billingAvailable()}
+                  onRefresh={props.onRefresh}
                   onCancel={() => props.onOpenChange(false)}
                   onConnect={props.onConnect}
                   onDisconnect={props.onDisconnect}
@@ -501,6 +503,7 @@ const reauthorizesInPlace = (appId: string): boolean =>
 const ConnectPanel: Component<{
   app: ChatApp
   canReconnect: boolean
+  onRefresh: () => void
   onCancel: () => void
   onConnect: (
     provider: string,
@@ -553,6 +556,18 @@ const ConnectPanel: Component<{
                   )}
                 </Show>
               </p>
+            </Show>
+            <Show
+              when={
+                props.app.id === "slack" &&
+                props.canReconnect &&
+                conn().status === "active"
+              }
+            >
+              <SlackHistoryImport
+                connection={conn()}
+                onRefresh={props.onRefresh}
+              />
             </Show>
             <div class="flex flex-wrap justify-end gap-2">
               <Show when={props.app.id === "slack" && props.canReconnect}>
