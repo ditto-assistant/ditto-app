@@ -115,6 +115,7 @@ const mockOnClose = vi.fn()
 const mockSetActiveThreadId = vi.fn()
 const mockRegisterThreadMetadata = vi.fn()
 const mockFocusMainInput = vi.fn()
+const mockSetMessage = vi.fn()
 const mockTrack = vi.fn()
 const mockSetPendingMemory = vi.fn()
 const mockRequestThreadView = vi.hoisted(() => vi.fn())
@@ -281,6 +282,8 @@ vi.mock("@/components/ui/button", () => ({
 vi.mock("@/contexts/ComposeContext", () => ({
   useComposeContext: () => ({
     focusMainInput: mockFocusMainInput,
+    message: () => "",
+    setMessage: mockSetMessage,
   }),
 }))
 
@@ -307,7 +310,29 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     }
   },
 }))
+const surfaceMocks = vi.hoisted(() => ({
+  surface: "chat",
+  applyView: vi.fn(),
+  openModal: vi.fn(),
+  requestArtifactWorkspaceMode: vi.fn(),
+}))
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({
+    surface: () => surfaceMocks.surface,
+    applyView: surfaceMocks.applyView,
+  }),
+}))
+vi.mock("@/hooks/useModal", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useModal")>()),
+  useModal: () => ({
+    createOpenHandler:
+      (...args: unknown[]) =>
+      () =>
+        surfaceMocks.openModal(...args),
+  }),
+}))
 vi.mock("@/hooks/useArtifactViewer", () => ({
+  requestArtifactWorkspaceMode: surfaceMocks.requestArtifactWorkspaceMode,
   useArtifactViewer: () => ({ viewArtifact: fileMocks.viewArtifact }),
 }))
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
@@ -978,6 +1003,57 @@ describe("QuickSearch keyboard navigation", () => {
     flush()
     // The capability manifest loads when global search opens (DITTO-2802).
     expect(await screen.findByText("Features")).toBeVisible()
+  })
+
+  describe("opening a feature result", () => {
+    const openFeature = async (query: string, title: string) => {
+      render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+      await Promise.resolve()
+      fireEvent.input(searchInput(), { target: { value: query } })
+      flush()
+      fireEvent.click(await screen.findByText(title))
+      flush()
+    }
+
+    it("opens the Library page", async () => {
+      await openFeature("library", "Library")
+      expect(surfaceMocks.applyView).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ surface: "files" }),
+        { announce: true }
+      )
+      expect(mockSetMessage).not.toHaveBeenCalled()
+    })
+
+    it("opens the saved messages", async () => {
+      await openFeature("library", "Bookmark messages")
+      expect(
+        surfaceMocks.requestArtifactWorkspaceMode
+      ).toHaveBeenCalledExactlyOnceWith("bookmarks")
+      expect(surfaceMocks.openModal).toHaveBeenCalledOnce()
+    })
+
+    it("goes to the chat for something you ask Ditto to do", async () => {
+      surfaceMocks.surface = "settings"
+      try {
+        await openFeature("generate images", "Generate images")
+        expect(mockRequestThreadView).toHaveBeenCalledOnce()
+        expect(mockSetMessage).toHaveBeenCalledOnce()
+        expect(mockFocusMainInput).toHaveBeenCalled()
+      } finally {
+        surfaceMocks.surface = "chat"
+      }
+    })
+
+    it("stays in a temporary chat", async () => {
+      surfaceMocks.surface = "temporary"
+      try {
+        await openFeature("generate images", "Generate images")
+        expect(mockSetMessage).toHaveBeenCalledOnce()
+        expect(mockRequestThreadView).not.toHaveBeenCalled()
+      } finally {
+        surfaceMocks.surface = "chat"
+      }
+    })
   })
 
   it("removes previous memory rows as soon as the query changes", () => {
