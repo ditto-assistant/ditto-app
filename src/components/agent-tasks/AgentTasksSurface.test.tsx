@@ -43,7 +43,7 @@ vi.mock("./AgentJobsList", () => ({
   AgentJobsList: (props: { createActionTarget?: HTMLElement }) => {
     const NewTask = () => (
       <button type="button" onClick={mocks.newTask}>
-        New Task
+        New task
       </button>
     )
     return (
@@ -81,7 +81,7 @@ describe("Tasks folder surface", () => {
     expect(
       screen.getByRole("heading", { name: "Tasks", level: 2 })
     ).toBeInTheDocument()
-    await fireEvent.click(screen.getByRole("button", { name: "New Task" }))
+    await fireEvent.click(screen.getByRole("button", { name: "New task" }))
     flush()
     expect(mocks.newTask).toHaveBeenCalledOnce()
     flush()
@@ -108,7 +108,7 @@ describe("Tasks folder surface", () => {
     expect(
       screen.queryByRole("group", { name: "File actions" })
     ).not.toBeInTheDocument()
-    const taskAction = screen.getByRole("button", { name: "New Task" })
+    const taskAction = screen.getByRole("button", { name: "New task" })
     flush()
     expect(screen.getByTestId("task-content")).toContainElement(taskAction)
     flush()
@@ -135,7 +135,7 @@ describe("Tasks folder surface", () => {
     expect(screen.getByRole("button", { name: "New file" })).toBeInTheDocument()
     flush()
     expect(screen.getByRole("button", { name: "Upload" })).toBeInTheDocument()
-    const taskAction = screen.getByRole("button", { name: "New Task" })
+    const taskAction = screen.getByRole("button", { name: "New task" })
     flush()
     expect(title.closest("header")).toContainElement(taskAction)
     flush()
@@ -166,11 +166,11 @@ describe("Tasks folder surface", () => {
     expect(screen.getByTestId("task-content")).toBe(taskContent)
     flush()
     expect(taskContent).toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
     flush()
     expect(header).not.toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
 
     setIsDesktop(true)
@@ -184,11 +184,11 @@ describe("Tasks folder surface", () => {
     expect(screen.getByTestId("task-content")).toBe(taskContent)
     flush()
     expect(header).toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
     flush()
     expect(taskContent).not.toContainElement(
-      screen.getByRole("button", { name: "New Task" })
+      screen.getByRole("button", { name: "New task" })
     )
   })
 })

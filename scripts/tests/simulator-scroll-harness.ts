@@ -7609,13 +7609,13 @@ async function main() {
             .locator(".widescreen-sidebar-view-header")
             .getByRole("button", { name: /^Agent Tasks/ })
             .click()
-          await page.getByRole("button", { name: "New Task" }).click()
-          await page.getByRole("dialog", { name: "New Task" }).waitFor({
+          await page.getByRole("button", { name: "New task" }).click()
+          await page.getByRole("dialog", { name: "New task" }).waitFor({
             state: "visible",
             timeout: 45_000,
           })
           await page.getByRole("button", { name: "Cancel" }).click()
-          await page.getByRole("dialog", { name: "New Task" }).waitFor({
+          await page.getByRole("dialog", { name: "New task" }).waitFor({
             state: "detached",
             timeout: 45_000,
           })

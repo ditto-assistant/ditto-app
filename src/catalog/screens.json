@@ -1041,7 +1041,7 @@
     "actions": [
       {
         "role": "button",
-        "name": "New Task"
+        "name": "New task"
       }
     ]
   },
