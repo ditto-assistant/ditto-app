@@ -3130,7 +3130,10 @@ function LocalChatSurfaceInner(props: {
       const status = channels()[provider]?.status
       if (status?.loginPending || status?.restoring) {
         const isAdd = Boolean(status.addAccountPending)
-        setWebPairing(String(status.pairingMethod) === "web")
+        const web = String(status.pairingMethod) === "web"
+        setWebPairing(web)
+        // Restoring a saved pairing at launch is not news.
+        announceWebPairing = web && status.loginPending === true
         setBusy(true)
         setAddingAccount(isAdd)
         void pollLogin(

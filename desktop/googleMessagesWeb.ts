@@ -441,6 +441,7 @@ export class GoogleMessagesWeb {
       if (
         !profile.connected ||
         profile.pending ||
+        profile.review ||
         revision !== profile.sendRevision ||
         (inDitto && !this.allowed(profile)) ||
         (!presented && win.isVisible()) ||
@@ -529,7 +530,11 @@ export class GoogleMessagesWeb {
 
   async cancelLogin() {
     const profile = this.current()
-    if (profile.review && !profile.review.signInChanged) {
+    if (profile.review?.signInChanged) {
+      await this.forget(profile.owner)
+      return { configured: true, connected: false, loginPending: false }
+    }
+    if (profile.review) {
       profile.review = undefined
       profile.win?.hide()
       return this.state(profile)
