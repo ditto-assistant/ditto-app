@@ -574,10 +574,6 @@
       "hash": "ac1de1eeec0b81f7",
       "source": "{{count}} file(s) not supported. Supported types: images, PDF, Markdown, DOCX, and audio."
     },
-    "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files.": {
-      "hash": "70481ddd00dcd184",
-      "source": "{{count}} file(s) not supported. Supported types: images, PDFs, Markdown files, CSV files, and audio files."
-    },
     "{{count}} orphaned subjects": {
       "hash": "2a00d4ced1e6a293",
       "source": "{{count}} orphaned subjects"
@@ -20845,6 +20841,10 @@
     "{{count}} failed": {
       "hash": "4d0a375e62efdc3c",
       "source": "{{count}} failed"
+    },
+    "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}.": {
+      "hash": "257128eac35e6ad8",
+      "source": "{{count}} file(s) not supported. Supported types: images, audio, {{formats}}."
     },
     "{{count}} files from your chats": {
       "hash": "b89a09caa693621e",

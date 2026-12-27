@@ -110,6 +110,24 @@ export type AttachmentRoutingCapabilities = {
   subtitlesEnabled?: boolean
 }
 
+/** The document formats `routeAttachmentFiles` accepts for this account, for
+ *  telling someone what to pick instead. Format names are not translated. */
+export function supportedDocumentFormats(
+  capabilities: Pick<
+    AttachmentRoutingCapabilities,
+    "docxEnabled" | "jsonInspected" | "subtitlesEnabled"
+  >
+): string[] {
+  return [
+    "PDF",
+    "Markdown",
+    "CSV",
+    ...(capabilities.docxEnabled ? ["DOCX"] : []),
+    ...(capabilities.jsonInspected ? ["JSON"] : []),
+    ...(capabilities.subtitlesEnabled ? ["SRT", "VTT"] : []),
+  ]
+}
+
 /**
  * Routes picked files into lanes by their ACTUAL type.
  *
