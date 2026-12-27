@@ -1,12 +1,9 @@
-import { lazy, Loading, onSettled, Show } from "solid-js"
+import { onSettled, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { activateModalFocusTrap } from "@/lib/modal-accessibility"
 import { msg, T, useT } from "@/i18n"
 import ChatAppsSection from "./ChatAppsSection"
 import type { useAgentPaneDirectory } from "./agentPane"
-const DesktopSubscriptionLauncher = lazy(
-  () => import("./DesktopSubscriptionLauncher")
-)
 
 export default function MobileAppsSheet(props: {
   pane: ReturnType<typeof useAgentPaneDirectory>
@@ -63,9 +60,6 @@ export default function MobileAppsSheet(props: {
             props.close()
           }}
         />
-        <Loading fallback={null}>
-          <DesktopSubscriptionLauncher mobile onNavigate={props.onNavigate} />
-        </Loading>
         <Show
           when={
             props.onConnect &&
