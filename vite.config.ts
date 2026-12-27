@@ -12,6 +12,7 @@ import {
   staticImageRoute,
 } from "./scripts/build/app-navigation"
 import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
+import { oneByteScriptsPlugin } from "./scripts/build/one-byte-scripts"
 import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
@@ -296,6 +297,7 @@ export default defineConfig(({ mode }) => ({
     !isSimulator && dropSimulatorAssets(),
     isNativeShell(mode) && checkNativeShell(),
     mode === "production" && !isSimulator && apiPreconnectPlugin(),
+    oneByteScriptsPlugin(),
     splitLargeAssetPlugin(),
     tailwindcss(),
     // Dev-server-only devtools (both plugins are `apply: "serve"`): solid-pulse

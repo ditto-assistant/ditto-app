@@ -37,6 +37,7 @@ import {
   createMemo,
   createRenderEffect,
   createSignal,
+  flush,
   For,
   lazy,
   Loading,
@@ -302,7 +303,7 @@ import {
   SETTLED_ROWS_MAX,
   settledTrimTarget,
 } from "@/lib/chat/agentHistoryWindow"
-import { skipRowWhenFar } from "@/lib/chat/farRows"
+import { readableText, skipRowWhenFar, wakeRow } from "@/lib/chat/farRows"
 import { shouldDeferHiddenChatWork } from "@/lib/chat/hiddenChatFeedGate"
 import { useFeature } from "@/hooks/useFeatures"
 import {
@@ -777,10 +778,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       typeof CSS !== "undefined" && typeof CSS.escape === "function"
         ? CSS.escape(target.pairID)
         : target.pairID.replace(/["\\]/g, "\\$&")
+    const pair = view.querySelector<HTMLElement>(
+      `.message-pair[data-message-id="${escapedId}"]`
+    )
+    if (pair) wakeRow(pair)
     if (target.question) {
-      const pair = view.querySelector<HTMLElement>(
-        `.message-pair[data-message-id="${escapedId}"]`
-      )
       if (!pair) return null
       // The row can precede its async form. The exact pair is still a
       // valid target while it loads, or after another device answered.
@@ -2383,6 +2385,21 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   )
   createEffect(feedKey, (key) => {
     setActiveChatFeedKey(key)
+  })
+  // Find in page matched the words of a turn whose contents were dropped.
+  createEffect(feedScrollReady, (ready) => {
+    const view = ready ? feedScroll?.element : undefined
+    if (!view) return
+    const onFound = (event: Event) => {
+      const row = (event.target as Element).closest<HTMLElement>(
+        ".message-pair"
+      )
+      if (!row) return
+      wakeRow(row)
+      feedScroll?.reveal(row, { block: "center" })
+    }
+    view.addEventListener("beforematch", onFound)
+    return () => view.removeEventListener("beforematch", onFound)
   })
   onCleanup(() => setActiveChatFeedKey(null))
   // A release belongs to the return that scheduled it: leaving the feed, even
@@ -4551,10 +4568,18 @@ const TurnRow: Component<TurnRowProps> = (props) => {
     const time = new Date(props.memory.timestamp).getTime()
     return Number.isFinite(time) ? time : undefined
   }
+  // A turn far off screen drops its contents and keeps only its words, which
+  // the browser's find in page can still match.
+  const [parkedText, setParkedText] = createSignal<string>()
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let rowRef!: HTMLDivElement
   // onSettled runs the returned cleanup when the row goes away.
-  onSettled(() => skipRowWhenFar(rowRef))
+  onSettled(() =>
+    skipRowWhenFar(rowRef, (parked) => {
+      setParkedText(parked ? readableText(rowRef) : undefined)
+      flush()
+    })
+  )
   return (
     <div
       ref={rowRef}
@@ -4572,7 +4597,12 @@ const TurnRow: Component<TurnRowProps> = (props) => {
           : undefined
       }
     >
-      {props.children}
+      <Show
+        when={parkedText() === undefined}
+        fallback={<div hidden="until-found">{parkedText()}</div>}
+      >
+        {props.children}
+      </Show>
     </div>
   )
 }

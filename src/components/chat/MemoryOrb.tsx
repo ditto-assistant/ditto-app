@@ -9,19 +9,22 @@ interface SpriteSheetSpec {
   fps: number
 }
 
+// A sheet is held in memory at 4 bytes per pixel while an orb shows, whatever
+// its file size. 144px frames cover the 44px orb (drawn at 1.1x) on a 3x
+// screen; the 264px sheets before them took 52 MB instead of 16 MB.
 const IDLE_SHEET: SpriteSheetSpec = {
-  src: "/assets/pixel/orb_idle_sheet.jpg",
+  src: "/assets/pixel/orb_idle_sheet_144.jpg",
   frames: 78,
   cols: 10,
-  size: 264,
+  size: 144,
   fps: 30,
 }
 
 const RECALL_SHEET: SpriteSheetSpec = {
-  src: "/assets/pixel/orb_recall_sheet.jpg",
+  src: "/assets/pixel/orb_recall_sheet_144.jpg",
   frames: 102,
   cols: 12,
-  size: 264,
+  size: 144,
   fps: 30,
 }
 
