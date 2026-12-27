@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Pixel avatars visible",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recover avatars when graphics pause",
+          "description": "If your device temporarily stops rendering 3D avatars, Ditto keeps the last images visible and switches to flat avatars if rendering does not resume quickly. The 3D avatars redraw when graphics are available again."
+        }
+      ]
+    }
+  ]
+}

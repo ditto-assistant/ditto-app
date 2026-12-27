@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add to-dos without losing your place",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep adding titles while to-dos save",
+          "description": "The add box stays editable while each to-do saves, and Ditto sends entries in order. If an entry fails, its title returns to the box or waits nearby so you can try again."
+        }
+      ]
+    }
+  ]
+}

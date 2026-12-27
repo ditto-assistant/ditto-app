@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after archiving an agent",
+          "description": "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent."
+        }
+      ]
+    }
+  ]
+}

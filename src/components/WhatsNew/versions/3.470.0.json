@@ -1,0 +1,54 @@
+{
+  "sections": [
+    {
+      "title": "Navigate the sidebar more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open sidebar menus in the pane",
+          "description": "Tools, spaces, and account menus now unfold inside the sidebar, keeping their options close to your agents and chats. The list adjusts as menus open so more of your workspace stays in view."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep the agent description you entered",
+          "description": "When you create an agent, its description is now saved along with it."
+        }
+      ]
+    },
+    {
+      "title": "Keep chats and connections up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your draft when a reply finishes",
+          "description": "Text you type in a chat card now remains there when the current reply finishes, so you can continue writing."
+        },
+        {
+          "type": "fixed",
+          "title": "Retry reads after a connection interruption",
+          "description": "When a request fails without a browser connection-change event, Ditto checks for a recovered connection and retries failed reads while the page is visible."
+        },
+        {
+          "type": "fixed",
+          "title": "Show disconnected accounts promptly",
+          "description": "When you disconnect an account, Ditto now updates its status right away instead of leaving it listed as connected."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep chat search open while choosing IME text",
+          "description": "Chat search no longer closes while you’re selecting a candidate in an input method editor."
+        },
+        {
+          "type": "fixed",
+          "title": "Avoid leaving the site over an empty draft",
+          "description": "After you send or clear a message, switching accounts no longer triggers a leave-site prompt for an empty draft."
+        },
+        {
+          "type": "improved",
+          "title": "See clearer error messages",
+          "description": "Some connection and app errors now use translated messages instead of exposing technical error text."
+        }
+      ]
+    }
+  ]
+}

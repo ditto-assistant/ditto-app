@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Finish connecting your apps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Recognize when you cancel sign-in",
+          "description": "If you close an app’s sign-in window before connecting, Ditto now recognizes that you canceled sign-in instead of leaving the connection marked as unfinished."
+        }
+      ]
+    }
+  ]
+}
