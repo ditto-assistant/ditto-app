@@ -2463,6 +2463,7 @@ type SimulatorConnection = {
   displayName: string
   status: string
   needsReconnect?: boolean
+  isCatchingUp?: boolean
   graphId: string
   agentId: string
   messageCount: number
@@ -5488,6 +5489,20 @@ const handleSimulatorRequest = (
       entry.id === id ? connection : entry
     )
     return { handled: true, status: 200, body: { synced, connection } }
+  }
+  const historyImportMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connections\/([^/?]+)\/backfill$/
+  )
+  if (method === "POST" && historyImportMatch) {
+    const id = decodeURIComponent(historyImportMatch[1])
+    const existing = simulatorConnections.find((entry) => entry.id === id)
+    if (!existing) return { handled: true, status: 404, body: {} }
+    const connection: SimulatorConnection = { ...existing, isCatchingUp: true }
+    simulatorConnections = simulatorConnections.map((entry) =>
+      entry.id === id ? connection : entry
+    )
+    const started = !existing.isCatchingUp
+    return { handled: true, status: 200, body: { started, connection } }
   }
   // --- Connector-thread per-message rows (native 1:1 connector chat) ---
   if (
