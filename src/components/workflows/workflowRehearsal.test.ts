@@ -387,6 +387,21 @@ describe("a fix never widens what a workflow may do", () => {
     ).toBe(false)
   })
 
+  it("counts a step with no tools at all as fewer, not a new tool", () => {
+    expect(
+      repairWidensAuthority(
+        [{ kind: "agentic", allowedTools: ["search_memories"] }],
+        [{ kind: "agentic", allowedTools: ["none"] }]
+      )
+    ).toBe(false)
+    expect(
+      repairWidensAuthority(
+        [{ kind: "agentic", allowedTools: ["none"] }],
+        [{ kind: "agentic", allowedTools: [] }]
+      )
+    ).toBe(true)
+  })
+
   it("lets an AI step name tools when the draft had a step free to use any", () => {
     const open = { kind: "agentic", allowedTools: [] }
     expect(

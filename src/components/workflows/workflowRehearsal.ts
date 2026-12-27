@@ -1,3 +1,4 @@
+import { NO_TOOLS } from "@/api/automations"
 import { showTechnicalDetails } from "./technicalDetails"
 import type { RecipeRehearsal, RehearsalHeld } from "@/api/recipeRehearsals"
 import {
@@ -167,7 +168,7 @@ interface AuthorityStep {
 
 const isAIStep = (s: AuthorityStep) => (s.type ?? s.kind) === "agentic"
 const stepTools = (s: AuthorityStep): string[] => [
-  ...(s.allowedTools ?? []),
+  ...(s.allowedTools ?? []).filter((tool) => tool !== NO_TOOLS),
   ...(s.script ? scriptToolCalls(s.script) : []),
 ]
 

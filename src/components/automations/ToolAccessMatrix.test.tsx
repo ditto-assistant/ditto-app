@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { AutomationTool } from "@/api/automations"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
@@ -210,5 +210,65 @@ describe("ToolAccessMatrix", () => {
     expect(
       screen.getByRole("checkbox", { name: "Allow Linear Action 45" })
     ).toBeInTheDocument()
+  })
+
+  // DITTO-1478: an allowlist of ["none"] gives a run no tools, whatever else
+  // is listed; an empty one gives it every tool.
+  describe("the no-tools entry", () => {
+    const catalog = makeToolkitTools("Slack", 3)
+    const mount = (initial: string, allByDefault = false) => {
+      const [allowed, setAllowed] = createSignal(initial)
+      render(() => (
+        <ToolAccessMatrix
+          catalog={catalog}
+          allByDefault={allByDefault}
+          allowed={allowed()}
+          autoApprove=""
+          onAllowedChange={setAllowed}
+          onAutoApproveChange={vi.fn()}
+        />
+      ))
+      const box = (n: number) =>
+        screen.getByLabelText<HTMLInputElement>(`Allow Slack Action ${n}`)
+      const toggle = (n: number) => {
+        fireEvent.click(box(n))
+        flush()
+      }
+      return { allowed, box, toggle }
+    }
+
+    it("goes away when a tool is picked, so the run really gets the tool", () => {
+      const { allowed, toggle } = mount("none")
+      expect(screen.queryByLabelText("Allow none")).toBeNull()
+      expect(screen.getByText("0")).toBeInTheDocument()
+      toggle(2)
+      expect(allowed()).toBe("slack_action_2")
+    })
+
+    it.each([false, true])(
+      "comes back when the last tool is unpicked, instead of allowing every tool (all by default: %s)",
+      (allByDefault) => {
+        const { allowed, box, toggle } = mount("slack_action_1", allByDefault)
+        toggle(1)
+        expect(allowed()).toBe("none")
+        expect(box(1).checked).toBe(false)
+        expect(screen.queryByText("All tools allowed")).toBeNull()
+      }
+    )
+
+    it("shows tools saved beside it as off, which is how they run", () => {
+      const { allowed, box, toggle } = mount("slack_action_1, none")
+      expect(box(1).checked).toBe(false)
+      toggle(1)
+      expect(allowed()).toBe("slack_action_1")
+      expect(box(1).checked).toBe(true)
+    })
+
+    it("stays apart from an empty list, which allows every tool", () => {
+      const { allowed, toggle } = mount("")
+      expect(screen.getByText("All tools allowed")).toBeInTheDocument()
+      toggle(1)
+      expect(allowed()).toBe("slack_action_1")
+    })
   })
 })
