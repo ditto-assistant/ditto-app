@@ -254,10 +254,10 @@ const [filesMemoryView, setFilesMemoryView] =
   createSignal<FilesMemoryView>("closed")
 const isHomeVisible = () => mainSurface() === "new-chat"
 
-const requestNewChatRaw = () => {
-  clearActiveGroupChat()
-  setMainSurface("new-chat")
-}
+// setMainSurface clears the active group chat once the leave is allowed. A
+// clear here would run first and lose the group chat when a guarded leave is
+// cancelled.
+const requestNewChatRaw = () => setMainSurface("new-chat")
 const requestMainAgentRaw = () => {
   clearActiveGroupChat()
   setMainSurface("chat")
