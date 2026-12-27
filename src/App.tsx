@@ -32,6 +32,8 @@ import { createAndroidViewportKeyboardTracker } from "@/lib/androidViewportKeybo
 import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
+import { ONBOARDING_ENTRY } from "@/lib/onboardingEntry"
+import { keepInvalidationsThroughRestore } from "./lib/invalidationsDuringRestore"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
 
@@ -39,6 +41,7 @@ bootstrapUpdateService()
 // A hosted app sign-in that returned to this page finishes before anything
 // renders: the window it ran in should close, not load the whole app.
 finishComposioCallbackEarly()
+const savedCacheRestored = keepInvalidationsThroughRestore(queryClient)
 
 // The update prompt is mounted once, by UpdateNotificationWrapper below. This
 // used to also swap the tree for a second UpdateNotification when
@@ -82,10 +85,7 @@ const UpdateNotificationWrapper = () => {
 // via OnboardingApp's `*` route fallback, so the right tree always mounts.
 const isOnboardingEntry =
   typeof window !== "undefined" &&
-  (window.location.pathname.startsWith("/mcp") ||
-    window.location.pathname.startsWith("/connect/") ||
-    window.location.pathname === "/oauth/desktop-sign-in" ||
-    window.location.pathname === "/oauth/bittensor")
+  ONBOARDING_ENTRY.test(window.location.pathname)
 const isStudioPrototypeEntry =
   import.meta.env.VITE_SIMULATOR &&
   typeof window !== "undefined" &&
@@ -240,6 +240,8 @@ function App() {
     <PersistQueryClientProvider
       client={queryClient}
       persistOptions={persistOptions}
+      onSuccess={savedCacheRestored}
+      onError={savedCacheRestored}
     >
       <AppTranslationProvider>
         <AuthProvider>

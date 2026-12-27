@@ -1,3 +1,5 @@
+// First: sets the order of the app's stylesheets.
+import "@/styles/appShellCascade"
 import {
   createRouter,
   hashHistory,

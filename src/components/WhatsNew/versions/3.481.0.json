@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More ways to code on your computers",
+      "features": [
+        {
+          "type": "new",
+          "title": "Start tasks with T3 Code",
+          "description": "If your account has access to remote coding tasks and T3 Code is available on a connected computer, choose T3 Code as the coding tool when starting a task there."
+        }
+      ]
+    }
+  ]
+}
