@@ -18,7 +18,6 @@ import {
   buildCompactLinkFallback,
   isCustomLinkLabel,
   isSafePreviewMediaUrl,
-  parentDomainFaviconUrl,
 } from "@/lib/linkPreview"
 import { toast } from "@/lib/toast"
 import "./LinkPreviewCard.css"
@@ -47,16 +46,6 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     LinkPreviewData | null | undefined
   >(initialCached())
   const [imageFailed, setImageFailed] = createSignal(false)
-  // Favicon URLs that failed to load. Keyed by URL rather than by attempt,
-  // so a favicon that arrives with the preview is still tried after the
-  // URL-derived ones failed while it was loading.
-  const [failedFavicons, setFailedFavicons] = createSignal<readonly string[]>(
-    []
-  )
-  const markFaviconFailed = (event: Event) => {
-    const src = (event.currentTarget as HTMLImageElement).getAttribute("src")
-    if (src) setFailedFavicons((failed) => [...failed, src])
-  }
   const [copied, setCopied] = createSignal(false)
 
   let copyResetTimer: ReturnType<typeof setTimeout> | undefined
@@ -69,7 +58,7 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     if (longPressTimer) clearTimeout(longPressTimer)
   })
 
-  // Reset image/favicon error flags and fetch (or read cache) whenever url changes.
+  // Reset the image error flag and fetch (or read cache) whenever url changes.
   createEffect(
     () => ({
       rawUrl: props.url.trim(),
@@ -78,7 +67,6 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     }),
     ({ rawUrl, isStreaming, customFetcher }) => {
       setImageFailed(false)
-      setFailedFavicons([])
 
       if (!customFetcher) {
         const cached = getCachedLinkPreview(rawUrl)
@@ -163,18 +151,6 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
     if (imageFailed()) return undefined
     const candidate = preview()?.image
     return isSafePreviewMediaUrl(candidate) ? candidate : undefined
-  })
-
-  const faviconUrl = createMemo(() => {
-    const failed = failedFavicons()
-    // The site's own icon, then its parent domain's; none left is the globe.
-    return [
-      preview()?.favicon || fallback().faviconUrl,
-      parentDomainFaviconUrl(props.url),
-    ].find(
-      (candidate): candidate is string =>
-        isSafePreviewMediaUrl(candidate) && !failed.includes(candidate!)
-    )
   })
 
   const previewState = createMemo(() => {
@@ -267,21 +243,8 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
           when={ogImageUrl()}
           fallback={
             <span class="link-preview-icon-box" aria-hidden="true">
-              <Show
-                when={faviconUrl()}
-                fallback={<Globe size={16} class="link-preview-globe-icon" />}
-              >
-                {(iconSrc) => (
-                  <img
-                    class="link-preview-favicon"
-                    src={iconSrc()}
-                    alt=""
-                    loading="lazy"
-                    referrerpolicy="no-referrer"
-                    onError={markFaviconFailed}
-                  />
-                )}
-              </Show>
+              {/* Our own icon, so the card itself loads nothing. */}
+              <Globe size={16} class="link-preview-globe-icon" />
             </span>
           }
         >
@@ -324,18 +287,6 @@ export function LinkPreviewCard(props: LinkPreviewCardProps) {
             )}
           </Show>
           <span class="link-preview-meta" data-testid="link-preview-domain">
-            <Show when={ogImageUrl() && faviconUrl()}>
-              {(iconSrc) => (
-                <img
-                  class="link-preview-meta-favicon"
-                  src={iconSrc()}
-                  alt=""
-                  loading="lazy"
-                  referrerpolicy="no-referrer"
-                  onError={markFaviconFailed}
-                />
-              )}
-            </Show>
             <span class="link-preview-domain-text">{resolvedSiteLabel()}</span>
             <ExternalLink
               size={11}

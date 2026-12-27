@@ -52,7 +52,6 @@ vi.mock("@/components/ArtifactMentionPreview", () => ({
 }))
 
 import { clearLinkPreviewCache } from "@/api/linkPreview"
-import { parentDomainFaviconUrl } from "@/lib/linkPreview"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { placeInlineLinkPreview } from "./InlineLinkPreviewPopover"
 import { LinkPreviewCard } from "./LinkPreviewCard"
@@ -504,7 +503,7 @@ describe("inline chat links", () => {
     vi.useRealTimers()
   })
 
-  it("renders a link inside prose as a favicon link without fetching a preview", () => {
+  it("renders a link inside prose with an icon without fetching a preview", () => {
     const url = "https://docs.example.com/guides/setup?ref=chat"
     const { container } = render(() => (
       <MarkdownRenderer linkPreviews>
@@ -517,12 +516,7 @@ describe("inline chat links", () => {
     expect(link).toHaveAttribute("target", "_blank")
     expect(link).toHaveAttribute("rel", "noopener noreferrer")
     expect(link.textContent).toBe("Getting Started Guide")
-    const favicon = link.querySelector("img.chat-inline-link-favicon")
-    expect(favicon).toHaveAttribute(
-      "src",
-      "https://docs.example.com/favicon.ico"
-    )
-    expect(favicon).toHaveAttribute("referrerpolicy", "no-referrer")
+    expect(link.querySelector(".chat-inline-link-icon")).not.toBeNull()
     // Still one sentence: no card, no slot, no metadata request.
     expect(container.querySelector("p")?.textContent).toBe(
       "Follow the Getting Started Guide to configure."
@@ -557,30 +551,63 @@ describe("inline chat links", () => {
     expect(container.querySelector(".chat-link-preview-slot")).toBeNull()
   })
 
-  it("tries the parent domain's favicon, then hides one that fails to load", () => {
-    const { container } = render(() => (
-      <MarkdownRenderer linkPreviews>
-        {"See [the docs](https://docs.example.com) first."}
-      </MarkdownRenderer>
-    ))
-    const favicon = container.querySelector<HTMLImageElement>(
-      "img.chat-inline-link-favicon"
-    )!
-    fireEvent.error(favicon)
-    expect(favicon.getAttribute("src")).toBe("https://example.com/favicon.ico")
-    expect(favicon).not.toHaveClass("is-broken")
-    fireEvent.error(favicon)
-    expect(favicon).toHaveClass("is-broken")
+  it("loads nothing while a reply with links is shown", async () => {
+    const reply = [
+      "See [the docs](https://a.docs.example.com/x?y=1) and https://b.example.org/z.",
+      "https://c.example.net/alone?q=1",
+      "[Alone](https://d.example.net/labelled)",
+      "- [`code`](https://e.example.net) and <https://f.example.net>",
+      "[Share](https://x.com/intent/post?url=https%3A%2F%2Fg.example.net)",
+    ].join("\n\n")
+    // What a refused or failed preview, and a preview with an icon, answer.
+    for (const answer of [
+      { err: "no" },
+      {
+        ok: {
+          url: "https://c.example.net/alone?q=1",
+          domain: "c.example.net",
+          title: "C",
+          favicon: "https://icons.example.net/i.png",
+          fetched: true,
+        },
+      },
+    ]) {
+      clearLinkPreviewCache()
+      fetchDittoAPIMock.mockResolvedValue(answer)
+      const [streaming, setStreaming] = createSignal(true)
+      const { container, unmount } = render(() => (
+        <MarkdownRenderer linkPreviews streaming={streaming()}>
+          {reply}
+        </MarkdownRenderer>
+      ))
+      const loaders = () =>
+        [...document.querySelectorAll("*")].filter(
+          (element) =>
+            /^(img|iframe|video|audio|source|embed|object|link|script|image)$/i.test(
+              element.tagName
+            ) ||
+            /url\((?!["']?data:)/i.test(element.getAttribute("style") ?? "")
+        )
+      expect(container.querySelectorAll("a").length).toBeGreaterThan(5)
+      expect(loaders()).toEqual([])
+      setStreaming(false)
+      await waitFor(() =>
+        expect(screen.getAllByTestId("link-preview-card").length).toBe(3)
+      )
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      expect(loaders()).toEqual([])
+      unmount()
+    }
   })
 
-  it("keeps the favicon on the line of the label's first word", () => {
+  it("keeps the icon on the line of the label's first word", () => {
     const { container } = render(() => (
       <MarkdownRenderer linkPreviews>
         {"Read [the full privacy policy](https://example.com/privacy) now."}
       </MarkdownRenderer>
     ))
     const lead = container.querySelector(".chat-inline-link-lead")!
-    expect(lead.querySelector("img.chat-inline-link-favicon")).not.toBeNull()
+    expect(lead.querySelector(".chat-inline-link-icon")).not.toBeNull()
     expect(lead.textContent).toBe("the")
     expect(container.querySelector("a.chat-inline-link")?.textContent).toBe(
       "the full privacy policy"
@@ -774,68 +801,6 @@ describe("inline chat links", () => {
     expect(click.defaultPrevented).toBe(false)
   })
 
-  it("shows the globe when the card's favicon already is the parent's and fails", async () => {
-    const url = "https://gemini.google.com/app"
-    fetchDittoAPIMock.mockResolvedValueOnce({
-      ok: {
-        url,
-        domain: "gemini.google.com",
-        title: "Gemini",
-        favicon: "https://google.com/favicon.ico",
-        fetched: true,
-      },
-    })
-    const { container } = render(() => <LinkPreviewCard url={url} />)
-    await waitFor(() => {
-      expect(screen.getByTestId("link-preview-title")).toHaveTextContent(
-        "Gemini"
-      )
-    })
-    fireEvent.error(container.querySelector("img.link-preview-favicon")!)
-    await waitFor(() => {
-      expect(container.querySelector("img.link-preview-favicon")).toBeNull()
-      expect(container.querySelector(".link-preview-globe-icon")).not.toBeNull()
-    })
-  })
-
-  it("tries the preview's favicon even after the URL-derived ones failed", async () => {
-    const url = "https://app.example.org/page"
-    let resolve!: (value: unknown) => void
-    fetchDittoAPIMock.mockReturnValueOnce(
-      new Promise((r) => {
-        resolve = r
-      })
-    )
-    const { container } = render(() => <LinkPreviewCard url={url} />)
-    const icon = () =>
-      container.querySelector<HTMLImageElement>("img.link-preview-favicon")
-    expect(icon()?.getAttribute("src")).toBe(
-      "https://app.example.org/favicon.ico"
-    )
-    fireEvent.error(icon()!)
-    await waitFor(() =>
-      expect(icon()?.getAttribute("src")).toBe(
-        "https://example.org/favicon.ico"
-      )
-    )
-    fireEvent.error(icon()!)
-    await waitFor(() => expect(icon()).toBeNull())
-    resolve({
-      ok: {
-        url,
-        domain: "app.example.org",
-        title: "App",
-        favicon: "https://cdn.example.org/icon.png",
-        fetched: true,
-      },
-    })
-    await waitFor(() =>
-      expect(icon()?.getAttribute("src")).toBe(
-        "https://cdn.example.org/icon.png"
-      )
-    )
-  })
-
   it("describes an open link by its card and keeps a screen-tall link's card on screen", async () => {
     expect(
       placeInlineLinkPreview(
@@ -925,17 +890,5 @@ describe("inline chat links", () => {
       added.mockRestore()
       removed.mockRestore()
     }
-  })
-
-  it("does not fall back to a registry suffix's favicon", () => {
-    expect(parentDomainFaviconUrl("https://gemini.google.com/app")).toBe(
-      "https://google.com/favicon.ico"
-    )
-    expect(parentDomainFaviconUrl("https://www.foo.co.uk/")).toBe(
-      "https://foo.co.uk/favicon.ico"
-    )
-    expect(parentDomainFaviconUrl("https://example.com.au/")).toBeUndefined()
-    expect(parentDomainFaviconUrl("https://bbc.co.uk/")).toBeUndefined()
-    expect(parentDomainFaviconUrl("https://example.com/")).toBeUndefined()
   })
 })

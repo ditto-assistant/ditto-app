@@ -1,5 +1,11 @@
-const TRUSTED_IMAGE_HOST_SUFFIXES = [".heyditto.ai", ".omniaura.ai"]
-const TRUSTED_IMAGE_EXACT_HOSTS = new Set(["heyditto.ai", "omniaura.ai"])
+// Hosts that serve only our own static files. List each one exactly.
+const TRUSTED_IMAGE_HOSTS = new Set([
+  "heyditto.ai",
+  "assets.heyditto.ai",
+  "cdn.heyditto.ai",
+])
+const RELATIVE_BASE = "https://relative.invalid"
+const TRUSTED_FIREBASE_PATH = "/v0/b/ditto-app-dev.appspot.com/"
 
 /**
  * Returns true if an image URL may auto-load in model-generated chat/A2UI
@@ -12,9 +18,15 @@ const TRUSTED_IMAGE_EXACT_HOSTS = new Set(["heyditto.ai", "omniaura.ai"])
 export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
   const src = rawSrc.trim()
   if (!src) return false
-  // Relative URLs stay on the current app origin.
-  if (src.startsWith("/") && !src.startsWith("//")) return true
-  if (src.startsWith("./") || src.startsWith("../")) return true
+  // Relative URLs stay on the current app origin. Resolve them as a browser
+  // does: it reads a backslash as a slash and drops tabs and line ends.
+  if (/^\.{0,2}[/\\]/.test(src)) {
+    try {
+      return new URL(src, RELATIVE_BASE).origin === RELATIVE_BASE
+    } catch {
+      return false
+    }
+  }
 
   let parsed: URL
   try {
@@ -53,13 +65,11 @@ export function isFirstPartyAutoLoadImageSrc(rawSrc: string): boolean {
     return false
   }
 
-  if (TRUSTED_IMAGE_EXACT_HOSTS.has(host)) return true
-  if (TRUSTED_IMAGE_HOST_SUFFIXES.some((suffix) => host.endsWith(suffix))) {
-    return true
-  }
+  if (parsed.port || parsed.username || parsed.password) return false
+  if (TRUSTED_IMAGE_HOSTS.has(host)) return true
   if (
     host === "firebasestorage.googleapis.com" &&
-    parsed.pathname.startsWith("/v0/b/ditto-app-")
+    parsed.pathname.startsWith(TRUSTED_FIREBASE_PATH)
   ) {
     return true
   }
