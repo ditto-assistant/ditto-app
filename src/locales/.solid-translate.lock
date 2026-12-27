@@ -86677,6 +86677,18 @@
     "The model picker now makes the selected model clear to assistive technology, helping you confirm your choice while navigating with a screen reader.": {
       "hash": "4dd814e32176b14b",
       "source": "The model picker now makes the selected model clear to assistive technology, helping you confirm your choice while navigating with a screen reader."
+    },
+    "Keep the Space picker in view": {
+      "hash": "0ac3a7edb3a4d956",
+      "source": "Keep the Space picker in view"
+    },
+    "Move agents from the editor": {
+      "hash": "cdede69b5735ba08",
+      "source": "Move agents from the editor"
+    },
+    "When you move an agent from its editor, the Space picker now opens above the editor so you can see and choose a destination.": {
+      "hash": "d0796bc4256d31f3",
+      "source": "When you move an agent from its editor, the Space picker now opens above the editor so you can see and choose a destination."
     }
   }
 }
