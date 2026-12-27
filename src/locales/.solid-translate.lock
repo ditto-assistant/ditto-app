@@ -86313,6 +86313,42 @@
     "Recognize when you cancel sign-in": {
       "hash": "38e72e0d0a09c862",
       "source": "Recognize when you cancel sign-in"
+    },
+    "Chat delays a layout read until it needs to position distant messages, reducing work as a conversation opens.": {
+      "hash": "86bf317c1e83de47",
+      "source": "Chat delays a layout read until it needs to position distant messages, reducing work as a conversation opens."
+    },
+    "Closing an app sign-in window opened from a chat card no longer leaves the card stuck saying sign-in is in progress; you can start sign-in again from the card.": {
+      "hash": "04c68a11be97d96a",
+      "source": "Closing an app sign-in window opened from a chat card no longer leaves the card stuck saying sign-in is in progress; you can start sign-in again from the card."
+    },
+    "Find instruction targets more easily": {
+      "hash": "bdaa36de2ffaca57",
+      "source": "Find instruction targets more easily"
+    },
+    "Keep chat scrolling smooth": {
+      "hash": "a8960bfc7e59d398",
+      "source": "Keep chat scrolling smooth"
+    },
+    "Reduce work when opening a conversation": {
+      "hash": "d0978234b10cd7b2",
+      "source": "Reduce work when opening a conversation"
+    },
+    "Restart a sign-in you closed": {
+      "hash": "5b28407fd6de4aeb",
+      "source": "Restart a sign-in you closed"
+    },
+    "Retry app sign-in from chat": {
+      "hash": "fe00241cd929708a",
+      "source": "Retry app sign-in from chat"
+    },
+    "Search the Apply to list": {
+      "hash": "42289a2e666aed30",
+      "source": "Search the Apply to list"
+    },
+    "When choosing where an instruction applies, you can search the target list and distinguish entries with the same name. The picker also keeps a valid selection when the list changes.": {
+      "hash": "67960d0e49700b9e",
+      "source": "When choosing where an instruction applies, you can search the target list and distinguish entries with the same name. The picker also keeps a valid selection when the list changes."
     }
   }
 }
