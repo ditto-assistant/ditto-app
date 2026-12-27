@@ -3002,6 +3002,8 @@ function LocalChatSurfaceInner(props: {
     }
   )
 
+  // Google's window hides itself once the chats load, so say that it worked.
+  let announceWebPairing = false
   const pollLogin = async (
     provider: LocalService,
     generation: number,
@@ -3018,6 +3020,12 @@ function LocalChatSurfaceInner(props: {
       ? connected.some((acct) => !previousAccountIds.has(acct.accountId))
       : Boolean(status?.connected)
     if (completed) {
+      if (announceWebPairing) {
+        announceWebPairing = false
+        toast.success(
+          "Google Messages is connected. Ditto keeps its window running in the background."
+        )
+      }
       clearTimeout(qrExpiryTimer)
       setBusy(false)
       setAddingAccount(false)
@@ -3100,6 +3108,7 @@ function LocalChatSurfaceInner(props: {
   createEffect(service, (provider) => {
     setShowAlternatives(false)
     setWebPairing(false)
+    announceWebPairing = false
     clearTimeout(loginTimer)
     clearTimeout(qrExpiryTimer)
     const generation = ++loginGeneration
@@ -3121,7 +3130,10 @@ function LocalChatSurfaceInner(props: {
       const status = channels()[provider]?.status
       if (status?.loginPending || status?.restoring) {
         const isAdd = Boolean(status.addAccountPending)
-        setWebPairing(String(status.pairingMethod) === "web")
+        const web = String(status.pairingMethod) === "web"
+        setWebPairing(web)
+        // Restoring a saved pairing at launch is not news.
+        announceWebPairing = web && status.loginPending === true
         setBusy(true)
         setAddingAccount(isAdd)
         void pollLogin(
@@ -3229,6 +3241,7 @@ function LocalChatSurfaceInner(props: {
     clearTimeout(qrExpiryTimer)
     setShowAlternatives(false)
     setWebPairing(method === "web")
+    announceWebPairing = provider === "googlemessages" && method === "web"
     setBusy(true)
     setAddingAccount(addAccount)
     setQR("")
@@ -4743,7 +4756,9 @@ function LocalChatSurfaceInner(props: {
                     }
                   >
                     {supportsWebPairing()
-                      ? "Pair with Google"
+                      ? state()?.status?.unreadable
+                        ? "Open Google Messages"
+                        : "Pair with Google"
                       : busy()
                         ? "Waiting for sign-in…"
                         : needsGoogleVerification()
