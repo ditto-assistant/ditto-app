@@ -77,6 +77,7 @@ vi.mock("@/lib/errors", async (importOriginal) => ({
 }))
 const mocks = vi.hoisted(() => ({
   realThreadMenu: false,
+  editingSession: (): Session | null => null,
   notifyError: vi.fn(),
   agents: (() => []) as () => ChatAgent[],
   pending: false as boolean | (() => boolean),
@@ -229,6 +230,7 @@ vi.mock("@/hooks/useThreads", () => ({
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
     unregisterThreadMetadata: mocks.unregister,
+    editingSession: () => mocks.editingSession(),
     setEditingSession: vi.fn(),
     updateThread: vi.fn(async () => {}),
   }),
@@ -418,6 +420,7 @@ describe("BotSidebar", () => {
       agent("telegram-bridge", { kind: "connector", name: "Telegram" }),
     ]
     mocks.realThreadMenu = false
+    mocks.editingSession = () => null
     mocks.pending = false
     mocks.error = () => false
     mocks.hasMore = false
@@ -1834,6 +1837,45 @@ describe("BotSidebar", () => {
     render(() => <BotSidebar />)
     expect(document.querySelector(".bot-primary__card")).toBeNull()
   })
+
+  it.each(["removed", "late", "moved", "cancelled", "changed"])(
+    "returns to a filtered history after renaming a chat (%s)",
+    async (scenario) => {
+      const chat = thread("found")
+      const [editing, setEditing] = createSignal<Session | null>(null)
+      const [rows, setRows] = createSignal([chat])
+      mocks.editingSession = editing
+      mocks.laneSessions = rows
+      mocks.lanePhase = () => "match"
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      const search = screen.getByRole("searchbox")
+      fireEvent.input(search, { target: { value: "found" } })
+      flush()
+      const row = screen.getByRole("button", { name: /^found/ })
+      row.focus()
+      setEditing(chat)
+      flush()
+      if (scenario === "changed")
+        fireEvent.input(search, { target: { value: "other" } })
+      if (scenario !== "cancelled" && scenario !== "late") setRows([])
+      setEditing(null)
+      flush()
+      if (scenario === "late") {
+        await new Promise(requestAnimationFrame)
+        setRows([])
+        flush()
+      }
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      if (scenario === "moved") back.focus()
+      await new Promise(requestAnimationFrame)
+      if (scenario === "cancelled") expect(row).toHaveFocus()
+      else if (scenario === "moved") expect(back).toHaveFocus()
+      else if (scenario === "changed") expect(document.body).toHaveFocus()
+      else expect(search).toHaveFocus()
+    }
+  )
 
   it("announces a settled empty chat search without moving focus", () => {
     const [phase, setPhase] = createSignal("debounce")

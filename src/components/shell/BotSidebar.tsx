@@ -2457,6 +2457,32 @@ function BotThreads(props: {
     !rows().length
   const noMatches = () =>
     !!search().trim() && !lane.isFetching() && emptyHistory()
+  // A rename can remove its own return target from a filtered history,
+  // either during the save or when the refreshed results arrive afterward.
+  let afterRename: (() => () => void) | undefined
+  createEffect(
+    () => threads.editingSession?.()?.id,
+    (id) => {
+      const restore = afterRename
+      afterRename = undefined
+      if (!id) return restore?.()
+      const query = search()
+      if (!query.trim() || !rows().some((row) => row.id === id)) return
+      const drill = props.drill
+      afterRename = () =>
+        holdFocusWhileDropped(() => {
+          if (
+            !history.isConnected ||
+            props.drill !== drill ||
+            search() !== query ||
+            history.closest("[hidden], [inert]") ||
+            rows().some((row) => row.id === id)
+          )
+            return
+          return history.querySelector<HTMLElement>(".bot-threads__search")
+        })
+    }
+  )
   // Snapshot the neighboring chats before the write can remove its own
   // trigger. Undo may run much later, after the history has changed.
   let releaseArchiveFocus: (() => void) | undefined
