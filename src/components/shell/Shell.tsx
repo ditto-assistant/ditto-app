@@ -1395,6 +1395,35 @@ export default function Shell(props: ShellProps) {
           </a>
         </Show>
 
+        <Show when={isDesktop() && sidebarShown()}>
+          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
+              and never moves. It folds the pane to an icon rail, which
+              carries Search, New chat, the launcher and the agents.
+              It comes before the sidebar so that Tab reaches it first, as
+              it looks on screen (DITTO-4084). */}
+          <div class="shell-sidebar-controls">
+            <button
+              type="button"
+              class="studio-icon-button shell-sidebar-toggle"
+              aria-label={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              title={
+                desktopSidebarCollapsed()
+                  ? t(msg("Expand sidebar"))
+                  : t(msg("Collapse sidebar"))
+              }
+              aria-expanded={!desktopSidebarCollapsed() ? "true" : "false"}
+              aria-controls="desktop-context-pane"
+              onClick={toggleDesktopSidebar}
+            >
+              <BrandIcon name="sidebar" />
+            </button>
+          </div>
+        </Show>
+
         <Show when={isDesktop()}>
           <aside
             ref={observeDesktopSidebarBounds}
@@ -1434,33 +1463,6 @@ export default function Shell(props: ShellProps) {
               />
             </Show>
           </aside>
-        </Show>
-
-        <Show when={isDesktop() && sidebarShown()}>
-          {/* Codex/ChatGPT desktop: the sidebar button lives in the top bar
-              and never moves. It folds the pane to an icon rail, which
-              carries Search, New chat, the launcher and the agents. */}
-          <div class="shell-sidebar-controls">
-            <button
-              type="button"
-              class="studio-icon-button shell-sidebar-toggle"
-              aria-label={
-                desktopSidebarCollapsed()
-                  ? t(msg("Expand sidebar"))
-                  : t(msg("Collapse sidebar"))
-              }
-              title={
-                desktopSidebarCollapsed()
-                  ? t(msg("Expand sidebar"))
-                  : t(msg("Collapse sidebar"))
-              }
-              aria-expanded={!desktopSidebarCollapsed() ? "true" : "false"}
-              aria-controls="desktop-context-pane"
-              onClick={toggleDesktopSidebar}
-            >
-              <BrandIcon name="sidebar" />
-            </button>
-          </div>
         </Show>
 
         <Show when={sidebarMounted()}>
