@@ -6,7 +6,10 @@
  *   SIMULATOR_URL=http://127.0.0.1:3018 bun scripts/tests/simulator-agent-drafts.ts
  *   AGENT_DRAFT_VIEWPORTS=desktop,mobile
  *
- * Drives the built simulator through the sidebar's "New Thread" action (what
+ * "New chat" always starts empty (DITTO-2586), so text left in an unsent new
+ * chat is not expected back.
+ *
+ * Drives the built simulator through the sidebar's "New chat" action (what
  * Live Mode's create_agent opens too) and the composer's own submit paths.
  */
 import { type Browser, chromium, type Page } from "playwright"
@@ -58,6 +61,7 @@ async function fresh(browser: Browser, name: string, query = "") {
     isMobile: name === "mobile",
   })
   const page = await context.newPage()
+  page.setDefaultTimeout(10_000)
   await page.goto(url! + query, { waitUntil: "domcontentloaded" })
   await page.waitForFunction(() => !!window.__dittoSimulator)
   await page.evaluate(() => window.__dittoSimulator!.openMainThread())
@@ -66,18 +70,36 @@ async function fresh(browser: Browser, name: string, query = "") {
   return page
 }
 
+/** A phone can already be on its app menu, which is also its start screen. */
+async function openAppMenu(page: Page) {
+  const button = page.getByRole("button", { name: "Open app menu" })
+  await button.or(page.locator("#mobile-sidebar")).first().waitFor()
+  if (!(await page.locator("#mobile-sidebar").isVisible())) await button.click()
+  await page.locator("#mobile-sidebar").waitFor()
+  await page.waitForTimeout(600)
+}
+
 async function newThread(page: Page, agent: string) {
   if ((page.viewportSize()?.width ?? 1440) < 1024) {
-    await page.getByRole("button", { name: "Open app menu" }).click()
-    await page.waitForTimeout(600)
+    await openAppMenu(page)
+    // Phone rows have no ··· button: a long press or Shift+F10 opens the menu.
+    await page
+      .locator(".bot-row__open")
+      .filter({
+        has: page.locator(".bot-row__name", { hasText: agent }),
+        visible: true,
+      })
+      .first()
+      .press("Shift+F10")
+  } else {
+    const trigger = page
+      .getByRole("button", { name: agentActionsName(agent) })
+      .filter({ visible: true })
+      .first()
+    await trigger.hover().catch(() => {})
+    await trigger.click()
   }
-  const trigger = page
-    .getByRole("button", { name: agentActionsName(agent) })
-    .filter({ visible: true })
-    .first()
-  await trigger.hover().catch(() => {})
-  await trigger.click()
-  await page.getByRole("menuitem", { name: "New Thread", exact: true }).click()
+  await page.getByRole("menuitem", { name: "New chat", exact: true }).click()
   await composer(page).waitFor({ state: "visible" })
   await settle(page)
 }
@@ -89,24 +111,29 @@ const openMain = async (page: Page) => {
 
 /** Switches Space through its own control and waits until it is active. */
 async function openSpace(page: Page, name: string) {
-  await page.evaluate((name) => {
-    const option = [
-      ...document.querySelectorAll<HTMLElement>("[role=menuitemradio]"),
-    ].find((item) => item.textContent?.trim().startsWith(name))
-    if (!option) throw new Error(`No Space named ${name}`)
-    option.click()
-  }, name)
-  await page.waitForFunction(
-    (name) =>
-      [...document.querySelectorAll("[role=menuitemradio]")].some(
-        (item) =>
-          item.textContent?.trim().startsWith(name) &&
-          item.getAttribute("aria-checked") === "true"
-      ),
-    name,
-    { timeout: 8000 }
-  )
+  const mobile = (page.viewportSize()?.width ?? 1440) < 1024
+  if (mobile) {
+    await openAppMenu(page)
+  }
+  const scope = page.locator(mobile ? "#mobile-sidebar" : ".studio-panel-head")
+  await scope
+    .getByRole("button", {
+      name: /^Memory: .*Activate to switch memories\.$/,
+    })
+    .click()
+  // The menu scales in; the keyboard selects without chasing the moving item.
+  await page
+    .locator(".workspace-menu")
+    .getByRole("menuitemradio", { name: new RegExp(`^${name}`) })
+    .press("Enter")
+  await scope
+    .getByRole("button", {
+      name: `Memory: ${name}. Activate to switch memories.`,
+      exact: true,
+    })
+    .waitFor()
   await page.waitForTimeout(1500)
+  if (mobile) await openMain(page)
 }
 
 /** Every user row's text, only what is on screen in the feed. */
@@ -157,7 +184,10 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
     check("Main keeps its own draft", v === MAIN_DRAFT, v)
     await newThread(page, "Research agent")
     v = await value(page)
-    check("the new chat's draft is kept", v === "draft for research", v)
+    check("New chat starts empty again", v === "", v)
+    await openMain(page)
+    v = await value(page)
+    check("Main still keeps its draft", v === MAIN_DRAFT, v)
   },
   async "agent-to-agent"(page, check) {
     await newThread(page, "Research agent")
@@ -168,7 +198,7 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
     check("a second agent's new chat opens empty", v === "", v)
     await newThread(page, "Research agent")
     const back = await value(page)
-    check("the first keeps its draft", back === "only for research", back)
+    check("New chat on the first starts empty", back === "", back)
   },
   async reload(page, check) {
     await openMain(page)
@@ -186,7 +216,7 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
     check("Main's draft survives the reload", v === MAIN_DRAFT, v)
     await newThread(page, "Research agent")
     const r = await value(page)
-    check("the new chat's draft survives", r === "research, before reload", r)
+    check("New chat starts empty after the reload", r === "", r)
   },
   async "space-switch"(page, check) {
     await newThread(page, "Research agent")
@@ -198,7 +228,7 @@ const scenarios: Record<string, (page: Page, check: Check) => Promise<void>> = {
     await openSpace(page, "Personal Space")
     await newThread(page, "Research agent")
     v = await value(page)
-    check("the draft waits in its own Space", v === "personal only", v)
+    check("New chat starts empty back in the first Space", v === "", v)
   },
   async "typed-first-message"(page, check) {
     await openMain(page)
