@@ -27,7 +27,7 @@ for planning, manual reruns and publication checks.
 - **Android versions are derived, never hand-edited.** `android/app/build.gradle`
   computes `versionName` (the semver string) and `versionCode`
   (`major×1000000 + minor×1000 + patch`) from `DITTO_APP_VERSION` when set (the
-  release workflow passes the release tag on the merge commit it ships),
+  release workflow passes the release tag it ships),
   otherwise from the higher of `package.json` and the newest `vX.Y.Z` tag
   reachable from `HEAD`. Do not reintroduce literal `versionCode` / `versionName` values.
   Read the resolved values with `cd android && ./gradlew -q :app:printVersion`.

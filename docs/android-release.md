@@ -84,8 +84,8 @@ and must not be hand-edited, so the native app and the web app cannot drift
 apart. Releases are `v*` tags cut by semantic-release (see
 [`release.config.js`](../release.config.js)). Gradle takes the version from:
 
-1. `DITTO_APP_VERSION`, which the release workflow sets to the release tag on
-   the merge commit it is shipping;
+1. `DITTO_APP_VERSION`, which the release workflow sets to the release tag
+   it is shipping;
 2. otherwise the higher of `package.json` and the newest strict `vX.Y.Z` tag
    reachable from `HEAD`. `package.json` lags the tags until the automated
    release-notes PR merges, so the tag keeps a hand build from producing the
@@ -151,8 +151,10 @@ The claim is kept even if the upload step fails, because Play may have
 accepted the bundle before the action reported an error, and a retry would
 then be rejected as a duplicate. When an upload fails, the run says so: check
 the internal track, and if the version is missing, delete the tag
-(`git push origin --delete refs/tags/android/v<version>`) and re-run the
-workflow.
+(`git push origin --delete refs/tags/android/v<version>`). The next 6-hour run
+then uploads the newest release, or start one with `-f publish=true`. Until
+the tag is gone or a newer release is cut, scheduled runs upload nothing.
+After "Daily save quota exceeded", wait until the limit resets first.
 
 ### Required secrets
 
