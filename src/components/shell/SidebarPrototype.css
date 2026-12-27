@@ -1,0 +1,203 @@
+/* MOCKUP ONLY. Only transforms move, so the compositor does the work. Nothing
+   that changes on a tap may be inherited: a custom property on the shell would
+   restyle the whole app before the first frame. */
+.studio-shell[data-sidebar-proto] {
+  --proto-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --proto-w: 100vw;
+  overflow: hidden;
+}
+.studio-shell[data-sidebar-proto="push"] {
+  --proto-w: min(84vw, 340px);
+}
+.studio-shell[data-sidebar-proto="rail"] {
+  --proto-w: 68px;
+}
+.proto-nav {
+  position: absolute;
+  z-index: 100;
+  inset: 0 auto 0 0;
+  display: flex;
+  flex-direction: column;
+  width: var(--proto-w);
+  background: var(--app-canvas);
+  color: var(--app-text, inherit);
+  contain: layout paint style;
+  will-change: transform;
+  transform: translate3d(-100%, 0, 0);
+  transition: transform 220ms var(--proto-ease);
+}
+.studio-shell[data-proto-open] > .proto-nav {
+  transform: translate3d(0, 0, 0);
+}
+.proto-nav > .studio-sidebar {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  padding-top: env(safe-area-inset-top, 0px);
+}
+/* The same corner, and the same spot, as the button that opened it. */
+.proto-nav .proto-toggle {
+  position: absolute;
+  z-index: 2;
+  top: var(--proto-toggle-y, 6px);
+  left: var(--proto-toggle-x, 12px);
+  width: 44px;
+  height: 44px;
+}
+
+/* Push: the chat moves with the panel and stays in view. */
+.studio-shell[data-sidebar-proto="push"].product-shell .shell-stage {
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  transition: transform 220ms var(--proto-ease);
+}
+.studio-shell[data-sidebar-proto="push"][data-proto-open].product-shell
+  .shell-stage {
+  transform: translate3d(var(--proto-w), 0, 0);
+}
+.proto-dismiss {
+  position: absolute;
+  z-index: 101;
+  inset: 0;
+  border: 0;
+  background: rgb(0 0 0 / 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform 220ms var(--proto-ease),
+    opacity 220ms linear;
+}
+.studio-shell[data-proto-open] > .proto-dismiss {
+  opacity: 1;
+  transform: translate3d(var(--proto-w), 0, 0);
+  pointer-events: auto;
+}
+.studio-shell[data-proto-dragging]
+  :is(.proto-nav, .shell-stage, .proto-dismiss) {
+  transition: none !important;
+}
+
+/* Rail: one reflow makes room, then only the strip moves. */
+.studio-shell[data-sidebar-proto="rail"][data-proto-open] .shell-stage {
+  margin-left: var(--proto-w);
+  width: calc(100% - var(--proto-w));
+}
+.proto-nav.is-rail {
+  border-right: 1px solid var(--app-hairline, rgb(127 127 127 / 0.2));
+}
+.proto-nav.is-rail > .studio-sidebar {
+  padding-top: calc(var(--proto-toggle-y, 6px) + 48px);
+}
+.proto-nav.is-push :is(.studio-sidebar, .studio-panel, .studio-panel-home) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.proto-nav.is-push [hidden] {
+  display: none;
+}
+.proto-nav.is-push .studio-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.proto-nav.is-push .studio-panel-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  min-height: calc(var(--proto-toggle-y, 6px) * 2 + 44px);
+  padding: 0 8px 0 calc(var(--proto-toggle-x, 12px) + 48px);
+}
+.proto-nav.is-push .studio-panel-head > .workspace-context {
+  flex: 1;
+  min-width: 0;
+}
+.proto-nav.is-push .studio-panel-head .workspace-trigger {
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  gap: 10px;
+}
+.proto-nav.is-push .studio-panel-foot {
+  flex: none;
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--app-hairline, rgb(127 127 127 / 0.2));
+}
+.proto-nav.is-rail .studio-rail {
+  padding-top: 0;
+}
+
+/* The strip's own toggle stands where this one was. */
+.studio-shell[data-sidebar-proto="rail"][data-proto-open]
+  .studio-header-leading
+  > .studio-icon-button {
+  display: none;
+}
+
+/* Cover: Claude's order. Search, places, then agents. */
+.proto-cover {
+  display: flex;
+  flex-direction: column;
+}
+.proto-cover__head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  min-height: calc(var(--proto-toggle-y, 6px) * 2 + 44px);
+  padding: 0 12px 0 calc(var(--proto-toggle-x, 12px) + 48px);
+}
+.proto-search,
+.proto-row {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  min-height: 46px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
+  font-size: 16px;
+  text-align: left;
+}
+.proto-search {
+  margin: 4px 12px 8px;
+  padding: 0 14px;
+  background: color-mix(in oklab, currentColor 12%, transparent);
+  color: var(--app-muted);
+}
+.proto-row {
+  width: calc(100% - 24px);
+  margin: 0 12px;
+  padding: 0 14px;
+  background: transparent;
+}
+.proto-row:active {
+  background: var(--app-raised);
+}
+.proto-more {
+  width: 20px;
+  font-size: 9px;
+  letter-spacing: 1px;
+}
+.proto-cover .studio-sidebar-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.proto-cover__foot {
+  flex: none;
+  padding: 6px 12px calc(6px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--app-hairline, rgb(127 127 127 / 0.2));
+}
+@media (prefers-reduced-motion: reduce) {
+  .proto-nav,
+  .proto-dismiss,
+  .studio-shell[data-sidebar-proto="push"].product-shell .shell-stage {
+    transition: none;
+  }
+}
