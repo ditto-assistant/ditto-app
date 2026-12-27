@@ -35202,6 +35202,10 @@
       "hash": "746908ad034d91ae",
       "source": "Choose from updated plans and manage usage"
     },
+    "Choose from your projects": {
+      "hash": "48460f58939a7a48",
+      "source": "Choose from your projects"
+    },
     "Choose image files for this album.": {
       "hash": "f361b51fc4483989",
       "source": "Choose image files for this album."
@@ -50041,6 +50045,10 @@
     "Enter the email of a different Ditto account.": {
       "hash": "473900cc86169039",
       "source": "Enter the email of a different Ditto account."
+    },
+    "Enter the project's folder name: letters, numbers, dots, dashes, or underscores (up to 64 characters).": {
+      "hash": "c30c0a14fdc655e0",
+      "source": "Enter the project's folder name: letters, numbers, dots, dashes, or underscores (up to 64 characters)."
     },
     "Expires {0}.": {
       "hash": "1fadced3e89c4d4b",
@@ -76925,6 +76933,10 @@
     "Another payment is in progress. Check your wallet.": {
       "source": "Another payment is in progress. Check your wallet.",
       "hash": "3fb4a1a221388bf0"
+    },
+    "Another project…": {
+      "hash": "548c299cc8d8875c",
+      "source": "Another project…"
     },
     "Balance under one cent": {
       "source": "Balance under one cent",

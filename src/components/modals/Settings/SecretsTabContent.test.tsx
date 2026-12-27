@@ -47,6 +47,13 @@ const mocks = vi.hoisted(() => ({
   },
 }))
 
+vi.mock("@/hooks/useAgentArtifacts", () => ({
+  useRecentProjects: () => ({
+    isSuccess: true,
+    isRefetchError: false,
+    data: [],
+  }),
+}))
 vi.mock("@/components/shell/AppIcons", () => {
   const Icon = (props: JSX.SvgSVGAttributes<SVGSVGElement>) => (
     <svg {...props} />

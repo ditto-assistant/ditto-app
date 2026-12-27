@@ -234,6 +234,10 @@ export function scopeLabel(scope: string): string {
   return scope === "" ? msg("Default") : scope
 }
 
+/** Whether the vault accepts this as a project's folder name. */
+export const isSecretScope = (scope: string): boolean =>
+  /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(scope)
+
 /**
  * Splits a comma/newline-separated free-text field into a clean list.
  * Used for the host and domain inputs, where users paste from many sources.
