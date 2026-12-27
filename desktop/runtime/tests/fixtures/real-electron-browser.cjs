@@ -168,6 +168,13 @@ const cases = {
     const [tab] = runtime.targets.values();
     return { value: await tab.webContents.executeJavaScript("document.querySelector('input').value") };
   },
+  async emptyPage({ call, open }) {
+    await open("/");
+    await call({ action: "tabs", tab_action: "new", url: "about:blank" });
+    const started = Date.now();
+    const click = await call({ action: "click", x: 20, y: 20 });
+    return { ok: click.ok, waited: Date.now() - started > 5_000 };
+  },
   async neverDone({ call, open }) {
     await open("/");
     const tab = await call({ action: "tabs", tab_action: "new", url: `${base}/never-done` });

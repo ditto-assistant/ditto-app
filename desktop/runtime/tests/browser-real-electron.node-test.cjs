@@ -66,6 +66,7 @@ const EXPECTED = {
   },
   names: { asked: "Save", pinIsSecure: true, title: "Right" },
   selectAll: { value: "new" },
+  emptyPage: { ok: true, waited: false },
   neverDone: { ok: true, text: "Readable" },
   failedTab: { ok: false, error: "Navigation failed: ERR_CONNECTION_REFUSED", tabs: 1 },
   download: { ok: true, download: true, title: "Home" },
