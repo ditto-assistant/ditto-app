@@ -21713,5 +21713,10 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Turn off course": "Désactiver le cours",
+  "Turning off…": "Désactivation…",
+  "Couldn't turn off the course home": "Impossible de désactiver l’accueil du cours",
+  "Turn this course back into a space?": "Retransformer ce cours en espace ?",
+  "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": "Tout le monde verra la Bibliothèque à la place de l’accueil du cours. Les fichiers, les membres et la progression des leçons sont conservés. Le message de bienvenue et les autres réglages de la page du cours sont supprimés."
 }

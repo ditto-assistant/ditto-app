@@ -21713,5 +21713,10 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Turn off course": "关闭课程",
+  "Turning off…": "正在关闭…",
+  "Couldn't turn off the course home": "无法关闭课程主页",
+  "Turn this course back into a space?": "要将此课程恢复为空间吗？",
+  "Everyone will see the Library instead of the course home. Files, members and lesson progress are kept. The welcome note and other course page settings are deleted.": "所有人都将看到库，而不是课程主页。文件、成员和课程进度会保留。欢迎留言和其他课程页面设置将被删除。"
 }
