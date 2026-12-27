@@ -86605,6 +86605,30 @@
     "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place.": {
       "hash": "413467ecf405e2ad",
       "source": "When you clear memory search in the Ditto editor with the keyboard, focus now returns to the search field so you can keep working without losing your place."
+    },
+    "Clearer workflow controls": {
+      "source": "Clearer workflow controls",
+      "hash": "f2c4be61c99597a9"
+    },
+    "Edit and delete buttons in the Workflows list now include the workflow's name, making it easier to tell which workflow each action affects, especially when using a screen reader.": {
+      "source": "Edit and delete buttons in the Workflows list now include the workflow's name, making it easier to tell which workflow each action affects, especially when using a screen reader.",
+      "hash": "a686cada8a16a34d"
+    },
+    "Identify workflow actions by name": {
+      "source": "Identify workflow actions by name",
+      "hash": "1bdaa5b6241d4671"
+    },
+    "Comment and link editors now stay open while you type with an input method, so composing text won’t close the editor prematurely.": {
+      "hash": "bca3c7eda2b38bbc",
+      "source": "Comment and link editors now stay open while you type with an input method, so composing text won’t close the editor prematurely."
+    },
+    "Keep Todo editors open while composing": {
+      "hash": "80411e2418b640da",
+      "source": "Keep Todo editors open while composing"
+    },
+    "Smoother Todo editing": {
+      "hash": "76110771b1d679f2",
+      "source": "Smoother Todo editing"
     }
   }
 }
