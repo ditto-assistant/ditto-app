@@ -185,6 +185,19 @@ describe("document formatting persistence", () => {
     const reopened = host(markdownToEditableHtml(saved))
     expect(editableElementToMarkdown(reopened)).toContain(`Logo ${image} here`)
   })
+  it.each([
+    "Fish &amp; chips",
+    "~~~\ncode\n~~~",
+    "+ item",
+    "Hard  \nbreak",
+    "Title\nstill title\n=====",
+    "Escaped \\# text",
+  ])("keeps an outside image next to %j", (other) => {
+    const image = "![Chart](https://example.com/chart.png)"
+    const root = host(markdownToEditableHtml(`${other}\n\n${image}`))
+    expect(root.querySelector("img")?.hasAttribute("src") ?? false).toBe(false)
+    expect(editableElementToMarkdown(root)).toContain(image)
+  })
   it("retains Ditto kind, id and agent through styled serialization and repeated reopening", () => {
     let root = host(
       markdownToEditableHtml(
