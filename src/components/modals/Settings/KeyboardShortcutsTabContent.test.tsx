@@ -45,27 +45,32 @@ describe("KeyboardShortcutsTabContent", () => {
     mocks.error.mockReset()
   })
 
-  it("records a custom shortcut and offers a reset", () => {
-    render(() => <KeyboardShortcutsTabContent />)
+  it.each([0, 1])(
+    "restores focus to Change only for keyboard resets (detail %i)",
+    (detail) => {
+      render(() => <KeyboardShortcutsTabContent />)
 
-    fireEvent.click(
-      screen.getByRole("button", { name: /Change Quick search shortcut/i })
-    )
-    flush()
-    fireEvent.keyDown(document, { key: "j", code: "KeyJ", altKey: true })
-    flush()
+      fireEvent.click(
+        screen.getByRole("button", { name: /Change Quick search shortcut/i })
+      )
+      flush()
+      fireEvent.keyDown(document, { key: "j", code: "KeyJ", altKey: true })
+      flush()
 
-    expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyJ]")
-    expect(
-      screen.getByRole("button", { name: "Reset Quick search shortcut" })
-    ).toBeInTheDocument()
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reset Quick search shortcut" })
-    )
-    flush()
-    expect(keyboardShortcut("quick-search")).toBe("Mod+K")
-  })
+      expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyJ]")
+      const reset = screen.getByRole("button", {
+        name: "Reset Quick search shortcut",
+      })
+      reset.focus()
+      fireEvent.click(reset, { detail })
+      flush()
+      const change = screen.getByRole("button", {
+        name: /Change Quick search shortcut/i,
+      })
+      expect(document.activeElement === change).toBe(detail === 0)
+      expect(keyboardShortcut("quick-search")).toBe("Mod+K")
+    }
+  )
 
   it("keeps recording when a physical key conflicts with a logical default", () => {
     render(() => <KeyboardShortcutsTabContent />)
@@ -109,10 +114,13 @@ describe("KeyboardShortcutsTabContent", () => {
     record("New chat", "j")
     record("Quick search", "n")
     mocks.success.mockClear()
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reset New chat shortcut" })
-    )
+    const reset = screen.getByRole("button", {
+      name: "Reset New chat shortcut",
+    })
+    reset.focus()
+    fireEvent.click(reset)
     flush()
+    expect(reset).toHaveFocus()
     expect(keyboardShortcut("new-chat")).toBe("Alt+[KeyJ]")
     expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyN]")
     expect(mocks.error).toHaveBeenCalledWith(

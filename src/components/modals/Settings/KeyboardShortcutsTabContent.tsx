@@ -164,7 +164,10 @@ const KeyboardShortcutsTabContent: Component = () => {
     recorder.startRecording()
   }
 
-  const resetShortcut = (action: KeyboardShortcutAction) => {
+  const resetShortcut = (
+    action: KeyboardShortcutAction,
+    returnFocusTo?: HTMLButtonElement
+  ) => {
     if (editingAction() === action) recorder.cancelRecording()
     const conflict = resetKeyboardShortcut(action)
     if (conflict) {
@@ -175,6 +178,7 @@ const KeyboardShortcutsTabContent: Component = () => {
       )
       return
     }
+    returnFocusTo?.focus()
     toast.success(t(msg("Shortcut restored to its default")))
   }
 
@@ -219,6 +223,7 @@ const KeyboardShortcutsTabContent: Component = () => {
                 )}
               >
                 {(shortcut) => {
+                  let changeButton: HTMLButtonElement | undefined
                   const isEditing = () => editingAction() === shortcut.id
                   return (
                     <div class="settings-shortcut-item">
@@ -250,6 +255,9 @@ const KeyboardShortcutsTabContent: Component = () => {
                                 ? "border-primary bg-primary/10 text-primary ring-1 ring-primary/30"
                                 : "border-border bg-muted/30 hover:bg-muted"
                             )}
+                            ref={(element) => {
+                              changeButton = element
+                            }}
                             onClick={() => startEditing(shortcut.id)}
                             aria-label={t(
                               msg(
@@ -290,7 +298,12 @@ const KeyboardShortcutsTabContent: Component = () => {
                               variant="ghost"
                               size="icon"
                               class="h-11 w-11 text-muted-foreground hover:text-foreground"
-                              onClick={() => resetShortcut(shortcut.id)}
+                              onClick={(event) =>
+                                resetShortcut(
+                                  shortcut.id,
+                                  event.detail === 0 ? changeButton : undefined
+                                )
+                              }
                               aria-label={t(msg("Reset {{label}} shortcut"), {
                                 label: t(shortcutCopy[shortcut.id][0]),
                               })}
