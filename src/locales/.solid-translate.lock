@@ -87525,6 +87525,62 @@
     "Refresh recipients when you change your search": {
       "hash": "1ff01ef486aac12f",
       "source": "Refresh recipients when you change your search"
+    },
+    "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings.": {
+      "source": "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings.",
+      "hash": "f58f98c7509a079e"
+    },
+    "Backfill up to 90 days of Slack history": {
+      "source": "Backfill up to 90 days of Slack history",
+      "hash": "bfcb3ed78d99080c"
+    },
+    "Free memory after the Memory Orb finishes": {
+      "source": "Free memory after the Memory Orb finishes",
+      "hash": "2a1dec2ed8c92272"
+    },
+    "Import recent Slack messages": {
+      "source": "Import recent Slack messages",
+      "hash": "900d13ebfaadd6de"
+    },
+    "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply.": {
+      "source": "The animated Memory Orb now shares its animation data and releases it shortly after the last orb finishes drawing, reducing the memory it keeps around after a reply.",
+      "hash": "626c0795c3a74005"
+    },
+    "Use less memory while replies play": {
+      "source": "Use less memory while replies play",
+      "hash": "7eae72db013a4ce2"
+    },
+    "Ditto checks every character of a handle you paste, and profile descriptions now preserve Unicode characters instead of losing part of what you entered.": {
+      "hash": "3b905f02e23f6e64",
+      "source": "Ditto checks every character of a handle you paste, and profile descriptions now preserve Unicode characters instead of losing part of what you entered."
+    },
+    "Ditto clears previous friend matches while your new search loads, so you can select from results that match your current search.": {
+      "hash": "343664733ab73f1d",
+      "source": "Ditto clears previous friend matches while your new search loads, so you can select from results that match your current search."
+    },
+    "Keep pasted handles and profile descriptions intact": {
+      "hash": "179be7de423d9473",
+      "source": "Keep pasted handles and profile descriptions intact"
+    },
+    "Manage your profile and friends more easily": {
+      "hash": "9c95fcaf4ed1576d",
+      "source": "Manage your profile and friends more easily"
+    },
+    "More reliable Discord messaging": {
+      "hash": "7ad4ec165aaf6156",
+      "source": "More reliable Discord messaging"
+    },
+    "See results from your latest friend search": {
+      "hash": "57178706ea905c6d",
+      "source": "See results from your latest friend search"
+    },
+    "Send messages while another chat uploads": {
+      "hash": "ba6cdf067f84f979",
+      "source": "Send messages while another chat uploads"
+    },
+    "Sending a Discord message in one conversation no longer has to wait for an upload in another. Ditto also explains connection errors more clearly and signs you out only when Discord refuses your account.": {
+      "hash": "e07c8a8efb746945",
+      "source": "Sending a Discord message in one conversation no longer has to wait for an upload in another. Ditto also explains connection errors more clearly and signs you out only when Discord refuses your account."
     }
   }
 }
