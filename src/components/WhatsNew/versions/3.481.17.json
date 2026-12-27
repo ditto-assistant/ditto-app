@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose what local chats can share",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Manage permissions for local chat content",
+          "description": "Ditto asks before sending file excerpts or coding chats to a cloud engine and explains what the engine will receive. Choose whether Ditto indexes Codex and Cursor chats, and remove those chats later. Models running on your computer can use file excerpts without permission to send them to a cloud engine."
+        }
+      ]
+    }
+  ]
+}

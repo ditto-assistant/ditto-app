@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer links and image previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See trusted images and load others on demand",
+          "description": "Links in messages and preview cards now use a consistent built-in icon. Images load automatically only from trusted hosts, and you can still choose to load an image from another site."
+        }
+      ]
+    }
+  ]
+}
