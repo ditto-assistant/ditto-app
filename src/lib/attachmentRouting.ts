@@ -22,6 +22,7 @@ import {
   isImageFile,
   isMarkdownFile,
   isPDFFile,
+  isPlainTextFile,
   validateFileSizeCallback,
 } from "@/lib/utils"
 
@@ -37,6 +38,17 @@ export type UploadedDocumentContentType =
 
 const isNativeJSON = (file: File) =>
   file.type === "application/json" && /[.]json$/i.test(file.name)
+
+/**
+ * Plain text is sent as Markdown, which every account can attach and the model
+ * reads word for word. The server takes `text/plain` only behind a flag. The
+ * file keeps its own name.
+ */
+const plainTextAsMarkdown = (file: File) =>
+  new File([file], file.name, {
+    type: "text/markdown",
+    lastModified: file.lastModified,
+  })
 
 function subtitleType(file: File) {
   const mime = file.type.split(";")[0]?.trim().toLowerCase()
@@ -162,8 +174,12 @@ export function routeAttachmentFiles(
     subtitlesDisabledCount: 0,
   }
 
-  for (const file of files) {
-    if (!validateFileSizeCallback(file)) continue
+  for (const picked of files) {
+    if (!validateFileSizeCallback(picked)) continue
+    const file =
+      isPlainTextFile(picked) && !subtitleType(picked)
+        ? plainTextAsMarkdown(picked)
+        : picked
 
     const wordFormatError = validateDocxFilename(file)
     if (wordFormatError) {

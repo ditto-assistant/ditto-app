@@ -17,6 +17,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
   jpeg: "image/jpeg",
   jpg: "image/jpeg",
   m4a: "audio/m4a",
+  txt: "text/plain",
+  text: "text/plain",
+  log: "text/plain",
   markdown: "text/markdown",
   md: "text/markdown",
   mdown: "text/markdown",
@@ -107,6 +110,10 @@ export function isDocxFile(file: File): boolean {
 export function isMarkdownFile(file: File): boolean {
   const type = getEffectiveFileType(file)
   return type === "text/markdown" || type === "text/x-markdown"
+}
+
+export function isPlainTextFile(file: File): boolean {
+  return getEffectiveFileType(file) === "text/plain"
 }
 
 export function isCsvFile(file: File): boolean {
