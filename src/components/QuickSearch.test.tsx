@@ -566,6 +566,35 @@ describe("QuickSearch keyboard navigation", () => {
     delete document.documentElement.dataset.interfaceInput
   })
 
+  it.each(["Enter", "ArrowDown", "ArrowUp", "Escape"])(
+    "leaves %s to the IME when only keyCode 229 signals composition",
+    async (key) => {
+      const dismiss = vi.fn()
+      render(() => (
+        <QuickSearch
+          isOpen
+          presentation="header"
+          onClose={mockOnClose}
+          onDismiss={dismiss}
+        />
+      ))
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "ditto" } })
+      flush()
+      const handled = !fireEvent.keyDown(input, { key, keyCode: 229 })
+      flush()
+
+      expect(handled).toBe(false)
+      expect(dismiss).not.toHaveBeenCalled()
+      expect(mockOnClose).not.toHaveBeenCalled()
+      expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+      fireEvent.keyDown(input, { key: "Enter" })
+      flush()
+      expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-1")
+    }
+  )
+
   it("opens the top agent result when Enter is pressed", async () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
