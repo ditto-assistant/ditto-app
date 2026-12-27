@@ -210,6 +210,8 @@ interface RegisterLocalBrowserOptions {
     taskLabel?: string
   }) => void
   onAutonomousSocialOriginsChange?: (origins: string[]) => void
+  /** Called after the person turns browser control on or off on this Mac. */
+  onBrowserControlChange?: () => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   isAppContents: (contents: WebContents) => boolean
   waitForWidevineReady?: () => Promise<void>
@@ -1175,6 +1177,7 @@ export function registerLocalBrowser(
             }
             emitStatus(statusValue)
             comp.updateLocalPolicyState()
+            options.onBrowserControlChange?.()
             return { ok: true, value: statusValue }
           }
           case "discover":

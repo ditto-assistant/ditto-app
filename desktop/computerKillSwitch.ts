@@ -48,6 +48,7 @@ export interface ComputerLocalLogEntry {
 export interface ComputerLocalPolicyLike {
   status(): {
     localStopped: boolean
+    browserControlEnabled?: boolean
     localStoppedAt: string | null
     localStoppedReason: string | null
     deniedApps: string[]
