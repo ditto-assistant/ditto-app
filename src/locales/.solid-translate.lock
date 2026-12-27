@@ -12338,6 +12338,30 @@
       "hash": "260f179060003ceb",
       "source": "Failed to download PDF"
     },
+    "Show preview": {
+      "source": "Show preview",
+      "hash": "0e53b6d8c9282646"
+    },
+    "Load this page's title and image": {
+      "source": "Load this page's title and image",
+      "hash": "578bbe7f2c858ab8"
+    },
+    "Include images from other websites?": {
+      "source": "Include images from other websites?",
+      "hash": "3e3d7acd4250df71"
+    },
+    "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": {
+      "source": "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.",
+      "hash": "6bb2483619395c20"
+    },
+    "Include images": {
+      "source": "Include images",
+      "hash": "eeb1e873130ac0a5"
+    },
+    "Leave them out": {
+      "source": "Leave them out",
+      "hash": "897edcbceba863f5"
+    },
     "Failed to download project": {
       "hash": "09ad32065f6ff318",
       "source": "Failed to download project"
@@ -88482,29 +88506,65 @@
       "hash": "009746c7723c7ea3",
       "source": "Keep pinned agents in place"
     },
-    "Show preview": {
-      "source": "Show preview",
-      "hash": "0e53b6d8c9282646"
+    "Browse labeled memories": {
+      "source": "Browse labeled memories",
+      "hash": "876540af13938910"
     },
-    "Load this page's title and image": {
-      "source": "Load this page's title and image",
-      "hash": "578bbe7f2c858ab8"
+    "Choose what local chats can share": {
+      "source": "Choose what local chats can share",
+      "hash": "276bc3a5916b6369"
     },
-    "Include images from other websites?": {
-      "source": "Include images from other websites?",
-      "hash": "3e3d7acd4250df71"
+    "Clearer links and image previews": {
+      "source": "Clearer links and image previews",
+      "hash": "011f06a4f86ea553"
     },
-    "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.": {
-      "source": "This document has images from {{hosts}}. To add them to the PDF, Ditto has to load them from there.",
-      "hash": "6bb2483619395c20"
+    "Ditto asks before sending file excerpts or coding chats to a cloud engine and explains what the engine will receive. Choose whether Ditto indexes Codex and Cursor chats, and remove those chats later. Models running on your computer can use file excerpts without permission to send them to a cloud engine.": {
+      "source": "Ditto asks before sending file excerpts or coding chats to a cloud engine and explains what the engine will receive. Choose whether Ditto indexes Codex and Cursor chats, and remove those chats later. Models running on your computer can use file excerpts without permission to send them to a cloud engine.",
+      "hash": "55df2440c6d102dd"
     },
-    "Include images": {
-      "source": "Include images",
-      "hash": "eeb1e873130ac0a5"
+    "Keep your inbox filter in place": {
+      "source": "Keep your inbox filter in place",
+      "hash": "281768ae5c312a2f"
     },
-    "Leave them out": {
-      "source": "Leave them out",
-      "hash": "897edcbceba863f5"
+    "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly.": {
+      "source": "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly.",
+      "hash": "8bc631cfcb868c2c"
+    },
+    "Links in messages and preview cards now use a consistent built-in icon. Images load automatically only from trusted hosts, and you can still choose to load an image from another site.": {
+      "source": "Links in messages and preview cards now use a consistent built-in icon. Images load automatically only from trusted hosts, and you can still choose to load an image from another site.",
+      "hash": "2d5aa5c797337e40"
+    },
+    "Manage permissions for local chat content": {
+      "source": "Manage permissions for local chat content",
+      "hash": "8edd3a8c8bf202db"
+    },
+    "Open a space’s Decisions page to review its decisions and other labeled memories, ordered by importance. Filter by kind, repository, author, or importance, and edit memory labels.": {
+      "source": "Open a space’s Decisions page to review its decisions and other labeled memories, ordered by importance. Filter by kind, repository, author, or importance, and edit memory labels.",
+      "hash": "04ccc75b4df5c493"
+    },
+    "Review decisions in a space": {
+      "source": "Review decisions in a space",
+      "hash": "1348637ff1443004"
+    },
+    "See trusted images and load others on demand": {
+      "source": "See trusted images and load others on demand",
+      "hash": "3ddead65c6f6214d"
+    },
+    "Use keyboard shortcuts without changing filters": {
+      "source": "Use keyboard shortcuts without changing filters",
+      "hash": "c73a6ba415b7e073"
+    },
+    "In mobile search, pressing Enter with a modifier key now keeps your agent filters in place instead of clearing them.": {
+      "hash": "8942baec5e8fdf7e",
+      "source": "In mobile search, pressing Enter with a modifier key now keeps your agent filters in place instead of clearing them."
+    },
+    "Keep agent search filters": {
+      "hash": "bb66c6f41afa0299",
+      "source": "Keep agent search filters"
+    },
+    "Use modified Enter without clearing filters": {
+      "hash": "614624fba918729a",
+      "source": "Use modified Enter without clearing filters"
     }
   }
 }
