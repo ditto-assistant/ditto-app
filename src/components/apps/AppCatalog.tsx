@@ -792,7 +792,10 @@ export const AppCatalog: Component<{
     if (!app || !searched || untrack(connectRequest)) return
     if (catalogSearchRank(app, searched) !== CATALOG_SEARCH_MISS) return
     const uid = untrack(() => authUser()?.uid)
-    if (untrack(() => connect.isPending)) return
+    const starting = untrack(
+      () => connect.isPending && connect.variables?.slug === app.slug
+    )
+    if (starting) return
     if (uid && pendingComposioAppConnect(uid, app.slug)) return
     setReviewApp(undefined)
   })
