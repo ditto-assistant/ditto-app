@@ -175,6 +175,12 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   const t = useT()
   const features = useFeatures()
   const appPageUrlsEnabled = useFeature(FLAG_APP_PAGE_URLS)
+  // An inline JSX conditional creates a memo when catalog queries read the
+  // prop from an effect callback, where there is no owner for that memo.
+  const catalogRouteAppId = () =>
+    appPageUrlsEnabled()
+      ? (appDetailRouteState()?.appId ?? undefined)
+      : undefined
   const chat = useChatApps()
   const githubStatus = useGitHubStatus()
   const googleStatus = useGoogleStatus()
@@ -1067,11 +1073,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
         manageApp={reviewedGoogleApp()}
         onCloseManageApp={() => setReviewedGoogleSlug("")}
         onCloseNativeApp={() => setOpenAppId(null)}
-        routeAppId={
-          appPageUrlsEnabled()
-            ? (appDetailRouteState()?.appId ?? undefined)
-            : undefined
-        }
+        routeAppId={catalogRouteAppId()}
         onOpenRouteApp={
           appPageUrlsEnabled()
             ? (appId) =>
