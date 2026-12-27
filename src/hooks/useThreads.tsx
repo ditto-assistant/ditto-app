@@ -51,6 +51,7 @@ import {
   SessionSchema,
   UpdateSessionParams,
 } from "@/api/sessions"
+import { toast } from "@/lib/toast"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
 import { getActiveAuth } from "@/lib/firebase"
@@ -772,7 +773,8 @@ export function ThreadProvider(props: {
       }),
     })
     if (!res.ok) throw new Error("Failed to create thread")
-    const data: unknown = await res.json()
+    const session = SessionSchema.parse(await res.json())
+    await saveNewThreadDescription(uid, kgID, session, params.metadata)
     // A brand-new agent is unpinned and has no unread counts yet, so only the
     // recent lane, authoritative counts, and page 1 of the agent directory need
     // refreshing (avoiding redundant pinned/unread refetches and multi-page
@@ -786,10 +788,45 @@ export function ThreadProvider(props: {
       exact: true,
     })
     void refreshAgentDirectoryHeads(queryClient)
-    const session = SessionSchema.parse(data)
     if (user()?.uid === uid && activeKgID() === kgID)
       registerThreadMetadata(session)
     return session
+  }
+
+  /**
+   * Creating a thread uses its description for the greeting only and does not
+   * store it, so save it the way Edit agent does (DITTO-4168). The agent exists
+   * by now: a failure here is reported, never thrown, or the caller would drop
+   * an agent that was created.
+   */
+  const saveNewThreadDescription = async (
+    uid: string,
+    kgID: string,
+    session: Session,
+    requested: CreateSessionParams["metadata"]
+  ) => {
+    const description = requested?.description
+    if (typeof description !== "string" || !description.trim()) return
+    if (session.metadata?.description === description) return
+    if (user()?.uid !== uid) return
+    // PATCH replaces the metadata, so keep what creation stored in it.
+    const metadata = { ...session.metadata, description }
+    const saved = await fetchWithDittoHeaders(
+      sessionEndpoint(uid, kgID, session.id),
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ metadata }),
+      }
+    ).then(
+      (res) => res.ok,
+      () => false
+    )
+    if (saved) session.metadata = metadata
+    else if (user()?.uid === uid)
+      toast.error(
+        t(msg("The description wasn't saved. Add it again from Edit agent."))
+      )
   }
 
   const applyThreadTitle = (sessionId: string, title: string) => {

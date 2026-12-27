@@ -51098,6 +51098,10 @@
       "source": "The deposit preview expired. Preview the deposit again.",
       "hash": "86cb6161b994e027"
     },
+    "The description wasn't saved. Add it again from Edit agent.": {
+      "hash": "3279ed93ebbd989f",
+      "source": "The description wasn't saved. Add it again from Edit agent."
+    },
     "The installed version keeps working.": {
       "source": "The installed version keeps working.",
       "hash": "f0a5cffdd66c0773"
