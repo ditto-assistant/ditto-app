@@ -86697,6 +86697,18 @@
     "Return to the folder you were browsing": {
       "hash": "65d5fdf06a797546",
       "source": "Return to the folder you were browsing"
+    },
+    "Keep your place when closing dialogs": {
+      "hash": "1ecb7b36fb153794",
+      "source": "Keep your place when closing dialogs"
+    },
+    "Return to the control that opened a dialog": {
+      "hash": "acd5ff09d8c1b4ee",
+      "source": "Return to the control that opened a dialog"
+    },
+    "When you close a child dialog, keyboard focus now returns to the control that opened it, making it easier to continue where you left off.": {
+      "hash": "a01b6e30426cec4f",
+      "source": "When you close a child dialog, keyboard focus now returns to the control that opened it, making it easier to continue where you left off."
     }
   }
 }
