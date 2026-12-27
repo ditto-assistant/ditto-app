@@ -1,0 +1,53 @@
+{
+  "slug": "chatgpt-export",
+  "output": "HeyDitto-What-Color-Is-This-Wall.mp4",
+  "film": {
+    "bpm": 114,
+    "mounts": {
+      "/brand/": "../../../../../public/assets/brand-kit",
+      "/kit/": "."
+    }
+  },
+  "tts": {
+    "provider": "elevenlabs",
+    "voiceId": "AaOhDHYJ1XLZk74lXhdE",
+    "model": "eleven_multilingual_v2",
+    "stability": 0.42,
+    "similarity": 0.8,
+    "style": 0.15,
+    "speed": 1.04
+  },
+  "vo": {
+    "hook": "Sam scuffed the hallway wall. Which color was it?",
+    "buried": "ChatGPT helped you pick it. Good luck finding that chat.",
+    "pick": "Give Ditto your ChatGPT export, and choose what to keep.",
+    "review": "Check what's coming in, then import.",
+    "ask": "Now just ask.",
+    "answer": "There's your paint, right down to the finish.",
+    "source": "And it opens the chat it came from, so you can check.",
+    "end": "Hey Ditto. Make a free account at heyditto dot A I."
+  },
+  "captions": {
+    "end": "HeyDitto. Make a free account at heyditto.ai."
+  },
+  "music": {
+    "file": "music/track.wav",
+    "gainDb": -11,
+    "duckDb": -9,
+    "voiceEq": true,
+    "offset": 0.04,
+    "fadeIn": 0.02,
+    "fadeOut": 1.8
+  },
+  "sfx": { "palette": "soft", "gainDb": -5, "types": { "key": { "enabled": false } } },
+  "scenes": [
+    { "name": "hook", "vo": "hook", "voOffset": 0.4 },
+    { "name": "buried", "vo": "buried", "voOffset": 0.35 },
+    { "name": "pick", "vo": "pick", "voOffset": 0.35 },
+    { "name": "review", "vo": "review", "voOffset": 0.4 },
+    { "name": "ask", "vo": "ask", "voOffset": 0.5 },
+    { "name": "answer", "vo": "answer", "voOffset": 0.5 },
+    { "name": "source", "vo": "source", "voOffset": 0.4 },
+    { "name": "end", "vo": "end", "voOffset": 0.4 }
+  ]
+}
