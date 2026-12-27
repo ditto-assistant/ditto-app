@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { ModelPicker } from "./ModelPicker"
@@ -128,6 +129,31 @@ describe("ModelPicker", () => {
     expect(submit).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Save" }))
     expect(submit).toHaveBeenCalledOnce()
+  })
+
+  it("announces an unmatched search and restores models when cleared", () => {
+    render(() => <ModelPicker value="" onSelect={vi.fn()} />)
+    const search = screen.getByRole("textbox", { name: "Search models" })
+    fireEvent.input(search, { target: { value: "missing-model" } })
+    flush()
+    expect(screen.queryByText("GPT-6 Luna")).not.toBeInTheDocument()
+    expect(screen.getByRole("status")).toHaveTextContent("No matching models.")
+
+    fireEvent.input(search, { target: { value: "" } })
+    flush()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: /GPT-6 Luna/ })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps TEE guidance when a search has no matches", () => {
+    render(() => <ModelPicker value="" teeOnly onSelect={vi.fn()} />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Search models" }), {
+      target: { value: "missing-model" },
+    })
+    flush()
+    expect(screen.getByRole("status")).toHaveTextContent("No TEE models match")
   })
 
   it("filters out non-TEE models and shows TEE catalog models when TEE-only mode is enabled", () => {

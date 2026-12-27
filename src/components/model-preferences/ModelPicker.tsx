@@ -274,6 +274,11 @@ export const ModelPicker: Component<{
             </T>
           </p>
         </Match>
+        <Match when={search().trim().length > 0 && visible().length === 0}>
+          <p class="px-1 py-3 text-xs text-muted-foreground" role="status">
+            <T>No matching models.</T>
+          </p>
+        </Match>
         <Match when={true}>
           <div class="flex max-h-72 flex-col gap-1.5 overflow-auto pr-1">
             <For each={visible()}>
