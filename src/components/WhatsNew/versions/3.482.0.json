@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review decisions in a space",
+      "features": [
+        {
+          "type": "new",
+          "title": "Browse labeled memories",
+          "description": "Open a space’s Decisions page to review its decisions and other labeled memories, ordered by importance. Filter by kind, repository, author, or importance, and edit memory labels."
+        }
+      ]
+    }
+  ]
+}
