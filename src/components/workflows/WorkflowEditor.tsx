@@ -1946,6 +1946,12 @@ export const WorkflowEditor: Component<{
     </Show>
   )
 
+  const seePlans = async () => {
+    if (!(await openPlansBeside())) {
+      toast.error(t(msg("Could not open heyditto.ai in your browser.")))
+    }
+  }
+
   // This view replaces whatever opened it (the list's "New workflow", a
   // template card, a workflow's Edit), so that control is gone and focus
   // falls to <body>. Land keyboard and screen reader users on the view's
@@ -3363,7 +3369,7 @@ export const WorkflowEditor: Component<{
             </Show>
             <ActionRow>
               <Show when={draftLimit() && canOpenPlansBeside()}>
-                <SecondaryAction onClick={openPlansBeside}>
+                <SecondaryAction onClick={() => void seePlans()}>
                   <T>See plans</T>
                 </SecondaryAction>
               </Show>
@@ -4130,7 +4136,7 @@ export const WorkflowEditor: Component<{
                     failure().error.action === "upgrade" && canOpenPlansBeside()
                   }
                 >
-                  <TextAction onClick={openPlansBeside}>
+                  <TextAction onClick={() => void seePlans()}>
                     <T>See plans</T>
                   </TextAction>
                 </Show>

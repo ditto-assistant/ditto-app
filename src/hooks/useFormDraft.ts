@@ -107,6 +107,7 @@ export function useFormDraft<
         scopeInvalidated = true
         stopped = true
         setDraftId(null)
+        setLastRefusal(null)
       }
     }
   )
