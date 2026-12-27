@@ -328,6 +328,7 @@ import {
 } from "@/lib/pendingMessageDeletes"
 import { messageRenderKey } from "@/lib/messageRenderKeys"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { retryFailedTurn } from "@/lib/retryFailedTurn"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { msg, T, useT } from "@/i18n"
@@ -2203,6 +2204,39 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       `${authUser()?.uid ?? ""}:${activeKgID()}:${activeThreadId() ?? "main"}`
   )
 
+  let coldRetryButton: HTMLButtonElement | undefined
+  let coldRetryGeneration = 0
+  onCleanup(() => coldRetryGeneration++)
+  const retryColdLoad = (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    const generation = ++coldRetryGeneration
+    const scope = feedKey()
+    const main =
+      event.detail === 0 && event.currentTarget === document.activeElement
+        ? event.currentTarget.closest<HTMLElement>("#main-content")
+        : null
+    const pending = conversationHistory.refetch()
+    if (!main) return
+
+    // Retrying replaces the button even on failure. Wait for its replacement
+    // and leave focus alone if the reader moved elsewhere while waiting.
+    const restore = () =>
+      scheduleRestoreFocusIfDropped(
+        () => {
+          if (
+            generation !== coldRetryGeneration ||
+            feedKey() !== scope ||
+            !main.isConnected
+          )
+            return
+          return coldRetryButton?.isConnected ? coldRetryButton : main
+        },
+        { preventScroll: true }
+      )
+    void pending.then(restore, restore)
+  }
+
   const [reveal, setReveal] = createSignal<{
     revision: number
     trimTo?: string
@@ -2921,18 +2955,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 "Something went wrong while loading your messages. Check your connection and try again."
                               )
                             )}
-                            onRetry={(event) => {
-                              // The retry button disappears when the feed reloads.
-                              if (
-                                event.detail === 0 &&
-                                event.currentTarget === document.activeElement
-                              ) {
-                                event.currentTarget
-                                  .closest<HTMLElement>("#main-content")
-                                  ?.focus({ preventScroll: true })
-                              }
-                              void conversationHistory.refetch()
+                            retryRef={(button) => {
+                              coldRetryButton = button
                             }}
+                            onRetry={retryColdLoad}
                           />
                         </Match>
 

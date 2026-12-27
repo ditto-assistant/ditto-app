@@ -10602,11 +10602,6 @@ async function main() {
               probe.mainContentAtError = document.getElementById("main-content")
             }
 
-            // Heal the endpoint so the retry succeeds.
-            window.__dittoSimulator!.clearEndpointOverrides()
-            localStorage.removeItem("ditto-simulator-endpoint-overrides")
-            sessionStorage.setItem("ditto-cold-load-healed", "1")
-
             return {
               hasProbe: !!probe,
               hasMainContent: !!probe?.mainContentAtError,
@@ -10634,10 +10629,29 @@ async function main() {
             )
           }
 
-          await page
+          const retry = page
             .locator("#main-content")
             .getByRole("button", { name: "Try Again" })
-            .press("Enter")
+          const originalRetry = await retry.elementHandle()
+          await retry.press("Enter")
+          await originalRetry.waitForElementState("hidden", { timeout: 45_000 })
+          await retry.waitFor({ state: "visible", timeout: 45_000 })
+          await page.waitForTimeout(600)
+          if (
+            !(await retry.evaluate(
+              (button) => button === document.activeElement
+            ))
+          ) {
+            throw new Error("Keyboard retry lost focus after another failure")
+          }
+
+          await page.evaluate(() => {
+            // Heal the endpoint so the retry succeeds.
+            window.__dittoSimulator!.clearEndpointOverrides()
+            localStorage.removeItem("ditto-simulator-endpoint-overrides")
+            sessionStorage.setItem("ditto-cold-load-healed", "1")
+          })
+          await retry.press("Enter")
 
           await page.locator('[data-message-id="sim-main-1"]').waitFor({
             state: "attached",
