@@ -724,6 +724,23 @@ describe("NewThreadModal", () => {
     expect(screen.getByLabelText("Remove subject React")).toBeInTheDocument()
   })
 
+  it.each([0, 1])(
+    "returns focus to memory search only for a keyboard clear (click detail %i)",
+    (detail) => {
+      render(() => <NewThreadModal />)
+      const input = screen.getByLabelText("Search subjects or memories")
+      fireEvent.input(input, { target: { value: "rea" } })
+      flush()
+      const clear = screen.getByRole("button", { name: "Clear search" })
+      clear.focus()
+      fireEvent.click(clear, { detail })
+      flush()
+      expect(input).toHaveValue("")
+      expect(clear).not.toBeInTheDocument()
+      expect(document.activeElement === input).toBe(detail === 0)
+    }
+  )
+
   it("keeps keyboard focus in the dialog while adding and removing context (DITTO-4334)", () => {
     render(() => <NewThreadModal />)
     const press = (name: string | RegExp) => {

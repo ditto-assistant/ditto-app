@@ -1549,7 +1549,10 @@ export function NewThreadModal() {
                   <Show when={searchTerm()}>
                     <button
                       type="button"
-                      onClick={() => setSearchTerm("")}
+                      onClick={(event) => {
+                        moveFocusFromPressed(event, { field: contextSearchRef })
+                        setSearchTerm("")
+                      }}
                       class="absolute top-1/2 right-1 flex size-10 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
                       aria-label={t(msg("Clear search"))}
                     >
