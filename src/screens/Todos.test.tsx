@@ -123,7 +123,13 @@ vi.mock("@/hooks/useTodos", () => ({
           to: "1",
           actorUid: "uid-gone",
         },
-        { at: "2026-12-04", field: "comment", to: "First post" },
+        {
+          at: "2026-12-04",
+          field: "comment",
+          to: "First post",
+          actorUid: "alice",
+          commentId: "c1",
+        },
       ],
     },
   }),
@@ -952,6 +958,40 @@ describe("Space to-dos", () => {
     expect(entries[3]).toMatch(/^You · .*Created this to-do$/)
     expect(container.textContent).not.toMatch(/uid-|alice|→/)
   })
+  it.each(["Comment", "Edit comment"])(
+    "keeps the %s draft across collapse",
+    (name) => {
+      mocks.query.data = {
+        items: [todo({ id: "abc" })],
+        extractionEnabled: false,
+      }
+      render(() => <Todos />)
+      expand("Untitled")
+      if (name === "Edit comment") {
+        fireEvent.click(screen.getByRole("button", { name }))
+        flush()
+      }
+      const field = () => screen.getByRole("textbox", { name })
+      const body = "Unsent\nsecond line"
+      fireEvent.input(field(), { target: { value: body } })
+      flush()
+      expand("Untitled")
+      expect(screen.queryByRole("textbox", { name })).toBeNull()
+      expand("Untitled")
+      expect(field()).toHaveValue(body)
+      expect(mocks.comment).not.toHaveBeenCalled()
+      if (name === "Edit comment") {
+        fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+        flush()
+        expect(screen.getByText("First post")).toBeTruthy()
+      } else {
+        fireEvent.input(field(), { target: { value: "" } })
+        flush()
+      }
+      expand("Untitled")
+      expect(screen.queryByLabelText("Comment")).toBeNull()
+    }
+  )
   it("shows comments and posts to the selected issue", () => {
     mocks.query.data = {
       items: [todo({ id: "abc" })],

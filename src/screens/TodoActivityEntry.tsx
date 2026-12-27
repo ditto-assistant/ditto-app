@@ -1,4 +1,4 @@
-import { createSignal, Show, untrack } from "solid-js"
+import { createSignal, onSettled, Show, untrack } from "solid-js"
 import type { TodoEvent } from "@/api/todos"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -29,6 +29,7 @@ export function TodoActivityEntry(props: {
   todoId: string
   event: TodoEvent
   writable: boolean
+  onEditingChange: (active: boolean) => void
   onDelete: (commentId: string) => void
 }) {
   const t = useT()
@@ -131,6 +132,7 @@ export function TodoActivityEntry(props: {
                   commentId={commentId()}
                   text={props.event.to ?? ""}
                   onClose={close}
+                  onEditingChange={props.onEditingChange}
                 />
               )}
             </Show>
@@ -158,7 +160,12 @@ function CommentEditor(props: {
   commentId: string
   text: string
   onClose: () => void
+  onEditingChange: (active: boolean) => void
 }) {
+  onSettled(() => {
+    props.onEditingChange(true)
+    return () => props.onEditingChange(false)
+  })
   const t = useT()
   const { user } = useAuth()
   const expectedUserID = user()?.uid
