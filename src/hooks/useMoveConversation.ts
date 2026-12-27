@@ -7,6 +7,7 @@ import {
 import { generateThreadTitle } from "@/api/threadTitles"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import {
@@ -170,7 +171,7 @@ export function useMoveConversation() {
         )
       }
       void queryClient.invalidateQueries({ queryKey: sourceKey })
-      void queryClient.invalidateQueries({ queryKey: ["sessions"] })
+      void refreshSessionsKeepingDirectoryPages(queryClient)
       void queryClient.invalidateQueries({
         queryKey: ["chatAgentThreads", agentId],
       })

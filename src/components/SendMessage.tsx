@@ -260,6 +260,7 @@ import { useAIDataConsent } from "@/hooks/useAIDataConsent"
 import { useAuth } from "@/hooks/useAuth"
 import { useAudioInputAvailability } from "@/hooks/useAudioInputAvailability"
 import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
+import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirectory"
 import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
@@ -7074,7 +7075,7 @@ export default function SendMessage(props: SendMessageProps) {
           placedChatName = placement.title.trim()
           targetThreadId = placement.threadId
           consumesPendingAgent = true
-          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          void refreshSessionsKeepingDirectoryPages(queryClient)
         } else if (!draftWritesMain) {
           // Main already has a conversation. Its thread is known unless Main
           // has no row yet, and then the branches below keep their behavior.
@@ -7106,7 +7107,7 @@ export default function SendMessage(props: SendMessageProps) {
           consumesPendingAgent = true
           // Through the alias the send may create Main's directory row.
           if (!mainThread) {
-            queryClient.invalidateQueries({ queryKey: ["sessions"] })
+            void refreshSessionsKeepingDirectoryPages(queryClient)
             queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
           }
         }
@@ -7202,7 +7203,7 @@ export default function SendMessage(props: SendMessageProps) {
           targetThreadId = ensured.ok.id
           registerThreadMetadata(ensured.ok, [studentAgent])
           composerSurfaces.openThread(ensured.ok.id)
-          queryClient.invalidateQueries({ queryKey: ["sessions"] })
+          void refreshSessionsKeepingDirectoryPages(queryClient)
           queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
           queryClient.invalidateQueries({
             queryKey: ["chatAgentThreads", studentAgent.id],
@@ -7384,7 +7385,7 @@ export default function SendMessage(props: SendMessageProps) {
       } else if (pendingAgent && draftWritesMain) {
         // Personal Main stays the `main` alias; that send creates its row.
         consumesPendingAgent = true
-        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        void refreshSessionsKeepingDirectoryPages(queryClient)
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
       } else if (pendingAgent && !targetThreadId) {
         // A send that failed after creating (an upload, say) left this target
@@ -7431,7 +7432,7 @@ export default function SendMessage(props: SendMessageProps) {
           messageText,
           target.kgID
         )
-        queryClient.invalidateQueries({ queryKey: ["sessions"] })
+        void refreshSessionsKeepingDirectoryPages(queryClient)
         queryClient.invalidateQueries({ queryKey: ["chatAgents"] })
         queryClient.invalidateQueries({
           queryKey: ["chatAgentThreads", pendingAgent.agentId],
