@@ -86573,6 +86573,18 @@
     "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you.": {
       "hash": "fece652fa84c5a00",
       "source": "Mobile home search now shows the same agents as your sidebar in student spaces, so you can find the conversations available to you."
+    },
+    "If opening a student chat from mobile search fails, your current conversation stays open and you’ll see an error so you can try again.": {
+      "hash": "3c63327d34ca388d",
+      "source": "If opening a student chat from mobile search fails, your current conversation stays open and you’ll see an error so you can try again."
+    },
+    "Keep your chat open when student search fails": {
+      "hash": "a09d09187783c956",
+      "source": "Keep your chat open when student search fails"
+    },
+    "Recover from student search errors": {
+      "hash": "d1fab712f5975685",
+      "source": "Recover from student search errors"
     }
   }
 }
