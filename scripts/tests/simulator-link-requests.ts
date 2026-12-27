@@ -197,6 +197,17 @@ try {
         editor.view.pasteHTML(html, new ClipboardEvent("paste"))
         if (!element.textContent?.includes("hi"))
           throw new Error("nothing was pasted")
+        // The attributes of a node, past every parser: nothing is pasted.
+        for (const type of [
+          ["heading", { level: 2, textAlign: "x" }],
+          ["paragraph", { lineHeight: "x" }],
+          ["table", null, "tableRow", null, "tableCell", { align: "x" }],
+          ["table", null, "tableRow", null, "tableCell", { colwidth: ["x"] }],
+        ])
+          editor.view.pasteHTML(
+            `<span data-pm-slice='0 0 ${JSON.stringify(type).replace(/"x"/g, '"left; background-image: url(https://img-y.example/y.png)"')}'>hi</span>`,
+            new ClipboardEvent("paste")
+          )
       }
     })
   )

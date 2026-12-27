@@ -1185,6 +1185,25 @@ it("turns no quoted style value into a style of its own", () => {
     editor.view.pasteText(html, new Event("paste") as ClipboardEvent)
     expect(editor.view.dom.querySelector("[style*='a.test']")).toBeNull()
   }
+  // The clipboard can set the attributes of a node past every parser.
+  for (const attribute of ["textAlign", "lineHeight"]) {
+    const slice = JSON.stringify([
+      "heading",
+      { level: 2, [attribute]: "left; background-image: url(//a.test/x)" },
+    ])
+    const direct = mount("Start")
+    direct.view.pasteHTML(
+      `<span data-pm-slice='0 0 ${slice}'>Slice</span>`,
+      new Event("paste") as ClipboardEvent
+    )
+    expect(direct.view.dom.innerHTML).not.toContain("a.test")
+  }
+  const centered = mount("Start")
+  centered.view.pasteHTML(
+    `<span data-pm-slice='0 0 ["heading",{"level":2,"textAlign":"center"}]'>Slice</span>`,
+    new Event("paste") as ClipboardEvent
+  )
+  expect(centered.view.dom.querySelector("h2")?.style.textAlign).toBe("center")
   const sheet = mount("Start")
   sheet.view.pasteHTML(
     `<div><style>span { font: 12px "a\\"; color: \\"; background-image: url(https://a.test/x);" }</style><span>Sheet</span></div>`,

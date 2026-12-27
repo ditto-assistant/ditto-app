@@ -16,6 +16,8 @@ const LOADING_ATTRIBUTES = new Set([
   "lowsrc",
   "xlink:href",
   "ping",
+  // Copied from here into the document editor, it would set attributes there.
+  "data-pm-slice",
 ])
 // A function that can name a file, or whose result isn't known here. var() only
 // reads the app's own values, as no custom property is let through.
@@ -107,7 +109,7 @@ const PLAIN_FUNCTIONS =
  * A color, a size, a font or a word, and nothing that could end the value. Its
  * quotes come in pairs, so a ";" that ended it was not within quotes.
  */
-const isPlainValue = (value: string) =>
+export const isPlainValue = (value: string) =>
   /^(?:[^"']|"[^"']*"|'[^"']*')*$/.test(value) &&
   /^[^();:\\{}!@<>/]+$/.test(value.replace(PLAIN_FUNCTIONS, "x"))
 

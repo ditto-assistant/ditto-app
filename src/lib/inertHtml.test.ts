@@ -19,6 +19,7 @@ describe("withoutOutsideLoads", () => {
       '<svg><image href="https://img.example/a.png"></image></svg>',
       '<svg><rect fill="url(https://img.example/a.svg#b)"></rect></svg>',
       '<template><img src="https://img.example/a.png"></template>',
+      `<span data-pm-slice='0 0 ["heading",{"textAlign":"x;background:url(//img.example/a)"}]'>a</span>`,
       '<noscript><p title="</noscript><img src=https://img.example/a.png>"></noscript>',
       "<style></style><noscript><!--</noscript><img src=https://img.example/a.png>--></noscript>",
       '<div style="background:var(--a, url(https://img.example/a.png))">a</div>',

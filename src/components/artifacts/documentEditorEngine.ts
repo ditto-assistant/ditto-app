@@ -2,6 +2,7 @@ import { Editor, Extension, Node as TiptapNode } from "@tiptap/core"
 import {
   DOMSerializer,
   Fragment,
+  type Mark,
   DOMParser as ProseMirrorDOMParser,
   type Node as ProseMirrorNode,
   Slice,
@@ -19,7 +20,7 @@ import { lexer, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
 import { parseDittoLink } from "@/lib/ditto-links"
-import { keepPlainStyles } from "@/lib/inertHtml"
+import { isPlainValue, keepPlainStyles } from "@/lib/inertHtml"
 import {
   externalImageLabel,
   isFirstPartyAutoLoadImageSrc,
@@ -621,6 +622,31 @@ function recoverRichClipboardMarkdown(
     )
 }
 
+// The attributes that hold text or addresses. They are never part of a style.
+const textAttributes: Record<string, string[]> = {
+  codeBlock: ["language", "sourceInfo", "sourceFence"],
+  dittoReference: ["href", "label", "title"],
+  documentImage: ["src", "alt", "title"],
+  link: ["href", "title", "target", "rel", "class"],
+}
+
+/**
+ * Whether no attribute could add to the style it is written into. HTML from the
+ * clipboard can set the attributes of a node directly, past every parser.
+ */
+const hasPlainAttributes = ({ type, attrs }: ProseMirrorNode | Mark) =>
+  Object.entries(attrs).every(
+    ([name, value]) =>
+      value === null ||
+      value === undefined ||
+      value === "" ||
+      typeof value === "boolean" ||
+      Number.isFinite(value) ||
+      !!textAttributes[type.name]?.includes(name) ||
+      (typeof value === "string" && isPlainValue(value)) ||
+      (Array.isArray(value) && value.every(Number.isFinite))
+  )
+
 const DocumentMetadata = Extension.create({
   name: "documentMetadata",
   addGlobalAttributes() {
@@ -670,6 +696,8 @@ const DocumentMetadata = Extension.create({
           if (!transaction.docChanged) return true
           let supported = true
           transaction.doc.descendants((node) => {
+            if (![node, ...node.marks].every(hasPlainAttributes))
+              supported = false
             if (
               ["paragraph", "heading"].includes(node.type.name) &&
               node.attrs.lineHeight !== null &&
