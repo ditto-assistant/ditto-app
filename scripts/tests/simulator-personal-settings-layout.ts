@@ -16,11 +16,12 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
       await page.evaluate(() =>
         window.__dittoSimulator!.openSettingsTab("general")
       )
-      for (const [tab, label] of [
-        ["general", "Profile"],
-        ["preferences", "Appearance"],
-        ["voice", "Voice & audio"],
-        ["keyboard", "Keyboard"],
+      // Account is a page of its own; the rest are tabs of the General page.
+      for (const [tab, label, section] of [
+        ["general", "Account", null],
+        ["preferences", "General", "Appearance"],
+        ["voice", "General", "Voice & audio"],
+        ["keyboard", "General", "Keyboard"],
       ] as const) {
         if (width >= 1024) {
           await page
@@ -29,6 +30,9 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
             .click()
         } else {
           await selectMobileSettingsSection(page, label)
+        }
+        if (section) {
+          await page.getByRole("tab", { name: section, exact: true }).click()
         }
         const scroller = page.locator(
           tab === "general"
@@ -169,7 +173,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
         }, tab)
         const fail = (reason: string): never => {
           throw new Error(
-            `${label} at ${width}px: ${reason}; ${JSON.stringify(metrics)}`
+            `${section ?? label} at ${width}px: ${reason}; ${JSON.stringify(metrics)}`
           )
         }
         const gutter = width >= 1024 ? 32 : 20
@@ -196,7 +200,7 @@ export async function runPersonalSettingsLayout(page: Page, viewport: string) {
         // Both layouts name the active section with its navigation label.
         if (metrics.title?.text !== label)
           fail("settings title does not match the active section")
-        const expectedTitle = width >= 1024 ? [12, 18, 600] : [28, 36, 800]
+        const expectedTitle = width >= 1024 ? [14, 21, 600] : [28, 36, 800]
         for (const [role, expected] of [
           ["title", expectedTitle],
           ["section", [22, 28, 600]],

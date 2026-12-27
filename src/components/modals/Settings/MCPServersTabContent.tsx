@@ -789,7 +789,7 @@ const MCPServersTabContent: Component = () => {
   >(new Set())
   const [showCreateForm, setShowCreateForm] = createSignal(false)
   const [editingServer, setEditingServer] = createSignal<MCPServer | null>(null)
-  // Where focus goes back to when the create/edit form closes. "Add Server"
+  // Where focus goes back to when the create/edit form closes. "Add server"
   // re-renders as a new node, so it is reached through its ref instead.
   let formTrigger: HTMLElement | null = null
   let addServerButton: HTMLButtonElement | undefined
@@ -1214,7 +1214,7 @@ const MCPServersTabContent: Component = () => {
 
   const handleDeleteServer = (id: string) => {
     showConfirmationDialog({
-      title: t(msg("Delete MCP Server")),
+      title: t(msg("Delete MCP server")),
       content: t(
         msg(
           "Are you sure you want to delete this server? This action cannot be undone."
@@ -1270,8 +1270,8 @@ const MCPServersTabContent: Component = () => {
           <Show when={showCreateForm() || editingServer()}>
             <SettingsGroup
               title={
-                <Show when={editingServer()} fallback={<T>Create Server</T>}>
-                  <T>Edit Server</T>
+                <Show when={editingServer()} fallback={<T>Create server</T>}>
+                  <T>Edit server</T>
                 </Show>
               }
               bodyClass="p-4"
@@ -1340,7 +1340,7 @@ const MCPServersTabContent: Component = () => {
                   onClick={() => openServerForm(null)}
                 >
                   <Plus class="h-4 w-4 mr-1" />
-                  <T>Add Server</T>
+                  <T>Add server</T>
                 </Button>
               </Show>
             }

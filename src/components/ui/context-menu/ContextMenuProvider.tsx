@@ -36,6 +36,8 @@ type OpenMenuState = {
   ariaLabel?: string
   returnFocusTo: HTMLElement | null
   anchorElement: HTMLElement | null
+  /** What the menu was opened on; it moves when a scroller around it does. */
+  origin: Element | null
   toggleOnAnchorClick: boolean
 }
 
@@ -322,7 +324,10 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     point: ContextMenuPoint,
     rawEntries: readonly ContextMenuEntry[],
     options: ContextMenuOpenOptions | undefined,
-    toggleOnAnchorClick: boolean
+    toggleOnAnchorClick: boolean,
+    origin: Element | null = options?.anchorElement ??
+      options?.returnFocusTo ??
+      null
   ) => {
     const entries = normalizeContextMenuEntries(rawEntries)
     if (!hasActionableEntry(entries)) {
@@ -347,6 +352,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       ariaLabel: options?.ariaLabel,
       returnFocusTo: fallbackFocus,
       anchorElement: options?.anchorElement ?? null,
+      origin,
       toggleOnAnchorClick,
     })
   }
@@ -381,7 +387,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
             ? options.returnFocusTo
             : trigger,
       },
-      false
+      false,
+      event.target instanceof Element ? event.target : trigger
     )
     return true
   }
@@ -573,6 +580,16 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
 
       const onWindowScroll = (event: Event) => {
         if (event.target instanceof Node && menuRef?.contains(event.target)) {
+          return
+        }
+        // A scroller elsewhere leaves the menu's own place alone. The chat
+        // scrolls many times a second while a reply streams, and that must not
+        // close a menu opened in the sidebar.
+        if (
+          current.origin?.isConnected &&
+          event.target instanceof Node &&
+          !event.target.contains(current.origin)
+        ) {
           return
         }
         close({ restoreFocus: true })

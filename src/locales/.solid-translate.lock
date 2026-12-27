@@ -1062,6 +1062,10 @@
       "hash": "ecb285d92dedaac6",
       "source": "Add one-time credits when your Ditto balance runs low."
     },
+    "Add server": {
+      "hash": "1099b2a9965f4c54",
+      "source": "Add server"
+    },
     "Add Server": {
       "hash": "da8993ec06540c48",
       "source": "Add Server"
@@ -2622,6 +2626,10 @@
       "hash": "6beaae11828bbe1c",
       "source": "Create one to connect legacy MCP clients to Ditto"
     },
+    "Create server": {
+      "hash": "cb569a5332e6004b",
+      "source": "Create server"
+    },
     "Create Server": {
       "hash": "7ac52b00d920b3de",
       "source": "Create Server"
@@ -2869,6 +2877,10 @@
     "Delete its app memories": {
       "hash": "34d9138135e30ce8",
       "source": "Delete its app memories"
+    },
+    "Delete MCP server": {
+      "hash": "1a969bef432d0543",
+      "source": "Delete MCP server"
     },
     "Delete MCP Server": {
       "hash": "da3473b94bfa5b29",
@@ -87889,6 +87901,106 @@
     "You can now clear a label from a connected account.": {
       "hash": "e640c9929ea99e15",
       "source": "You can now clear a label from a connected account."
+    },
+    "Attach plain text files to a message": {
+      "hash": "16e52ba5ef153e13",
+      "source": "Attach plain text files to a message"
+    },
+    "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": {
+      "hash": "bc247c1455c2c387",
+      "source": "Cancelling a subject edit now returns keyboard focus to the control you used to edit it."
+    },
+    "Choose a project for each secret": {
+      "hash": "0c7a190a01be17f1",
+      "source": "Choose a project for each secret"
+    },
+    "Ditto can open while it checks your Google sign-in in the background, so you can get back to the app sooner.": {
+      "hash": "0e68fdc7b61c7d89",
+      "source": "Ditto can open while it checks your Google sign-in in the background, so you can get back to the app sooner."
+    },
+    "Fix skill name issues before saving": {
+      "hash": "b29a1c80cff98f0f",
+      "source": "Fix skill name issues before saving"
+    },
+    "Get one clear result when inviting people": {
+      "hash": "eb2d8b0125ac4dd1",
+      "source": "Get one clear result when inviting people"
+    },
+    "Get started and share files more smoothly": {
+      "hash": "e35866b0ce0d5b04",
+      "source": "Get started and share files more smoothly"
+    },
+    "If some group chat invitations fail, Ditto now shows one message naming everyone the invite could not reach instead of a separate alert for each person.": {
+      "hash": "ecf9810a79e73989",
+      "source": "If some group chat invitations fail, Ditto now shows one message naming everyone the invite could not reach instead of a separate alert for each person."
+    },
+    "If you cancel leaving a group chat to start a new one, the group chat now stays open.": {
+      "hash": "83767903962be5ff",
+      "source": "If you cancel leaving a group chat to start a new one, the group chat now stays open."
+    },
+    "Keep group chats reliable": {
+      "hash": "9e3d7303e32faf35",
+      "source": "Keep group chats reliable"
+    },
+    "Keep messages visible while replies finish": {
+      "hash": "172759022901ee0c",
+      "source": "Keep messages visible while replies finish"
+    },
+    "Keep your group chat when you cancel starting a new chat": {
+      "hash": "ccdb032a5fa5a85a",
+      "source": "Keep your group chat when you cancel starting a new chat"
+    },
+    "Open the app sooner after signing in with Google": {
+      "hash": "19c7e0b59b7db030",
+      "source": "Open the app sooner after signing in with Google"
+    },
+    "Return to the subject editor after cancelling": {
+      "hash": "c378f3abdc5788ec",
+      "source": "Return to the subject editor after cancelling"
+    },
+    "Select a project when saving a secret": {
+      "hash": "c5b8c6ac4848a6d7",
+      "source": "Select a project when saving a secret"
+    },
+    "Start chats more quickly": {
+      "hash": "a7fb72e11e966851",
+      "source": "Start chats more quickly"
+    },
+    "Start or move a chat without reloading the full agent list": {
+      "hash": "1fc60af6e84f183e",
+      "source": "Start or move a chat without reloading the full agent list"
+    },
+    "Starting or moving a chat now refreshes only the first page of the agent list, making the action quicker when you have many agents.": {
+      "hash": "6c90a41c6ca46291",
+      "source": "Starting or moving a chat now refreshes only the first page of the agent list, making the action quicker when you have many agents."
+    },
+    "Task labels now use sentence case and wording that does not assume you are using a mouse.": {
+      "hash": "824ffca1d663d71a",
+      "source": "Task labels now use sentence case and wording that does not assume you are using a mouse."
+    },
+    "Understand task actions more easily": {
+      "hash": "2ba8fdd3e1af733e",
+      "source": "Understand task actions more easily"
+    },
+    "When a skill name is invalid, Ditto now explains the problem before you save it.": {
+      "hash": "f696edbbc1f34da2",
+      "source": "When a skill name is invalid, Ditto now explains the problem before you save it."
+    },
+    "When several replies are in progress, receiving one finished message no longer clears another reply that is still streaming.": {
+      "hash": "d28a90e9c083e2f2",
+      "source": "When several replies are in progress, receiving one finished message no longer clears another reply that is still streaming."
+    },
+    "When you save a secret, you can now choose its project.": {
+      "hash": "37751101a7e5b760",
+      "source": "When you save a secret, you can now choose its project."
+    },
+    "Work with tasks and skills more clearly": {
+      "hash": "9e95f5b9acd656d1",
+      "source": "Work with tasks and skills more clearly"
+    },
+    "You can now attach plain text files directly to your messages.": {
+      "hash": "e0603ed19119872a",
+      "source": "You can now attach plain text files directly to your messages."
     },
     "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.": {
       "source": "Copy your Personal Space conversations and current facts into Sovereign Memory. This device will encrypt them, sync them and check the downloaded copy. Originals stay on Ditto's servers, where Ditto can still read them. Shared Spaces are unchanged. Ditto sends your message, up to six recent exchanges and up to five relevant excerpts to a zero data retention model automatically. Your first search downloads a 30 MB model. Keep your recovery method safe. Ditto cannot recover your encrypted memories.",

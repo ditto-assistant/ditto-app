@@ -550,6 +550,7 @@ html[data-density="compact"] {
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-link: var(--text-link);
   --color-sidebar: var(--sidebar);
   --color-sidebar-foreground: var(--sidebar-foreground);
   --color-sidebar-primary: var(--sidebar-primary);
@@ -580,4 +581,22 @@ html[data-density="compact"] {
   --color-chart-4: var(--chart-4);
   --color-chart-5: var(--chart-5);
   --shadow-surface: var(--shadow-surface);
+
+  --animate-skeleton-pulse: skeleton-pulse 2s ease-in-out infinite;
+
+  @keyframes skeleton-pulse {
+    0%,
+    100% {
+      opacity: 0.6;
+    }
+    50% {
+      opacity: 0.3;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-skeleton-pulse {
+    animation: none;
+  }
 }

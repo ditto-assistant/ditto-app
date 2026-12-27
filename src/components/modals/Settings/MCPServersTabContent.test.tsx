@@ -172,7 +172,7 @@ describe("MCPServersTabContent", () => {
 
     const group = screen.getByRole("region", { name: "Connected servers" })
     expect(
-      within(group).getByRole("button", { name: "Add Server" })
+      within(group).getByRole("button", { name: "Add server" })
     ).toBeInTheDocument()
     expect(
       within(group).getByText("No third-party servers yet")
@@ -204,25 +204,25 @@ describe("MCPServersTabContent", () => {
     ).toBeInTheDocument()
   })
 
-  it("moves focus into the Create Server form and back to Add Server on Cancel", async () => {
+  it("moves focus into the Create server form and back to Add server on Cancel", async () => {
     renderTab()
 
-    const add = screen.getByRole("button", { name: "Add Server" })
+    const add = screen.getByRole("button", { name: "Add server" })
     add.focus()
     fireEvent.click(add)
     flush()
 
     const name = await screen.findByLabelText("Name *")
     await vi.waitFor(() => expect(document.activeElement).toBe(name))
-    expect(screen.queryByRole("button", { name: "Add Server" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add server" })).toBeNull()
 
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     flush()
 
-    // Add Server comes back as a new node; focus lands on it, not <body>.
+    // Add server comes back as a new node; focus lands on it, not <body>.
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Add Server" })
+        screen.getByRole("button", { name: "Add server" })
       )
     )
   })
@@ -402,7 +402,7 @@ describe("MCPServersTabContent branded connectors", () => {
   })
 
   const addServer = async (url: string) => {
-    await fireEvent.click(screen.getByRole("button", { name: "Add Server" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Add server" }))
     fireEvent.input(screen.getByLabelText("Name *"), {
       target: { value: "hand added" },
     })

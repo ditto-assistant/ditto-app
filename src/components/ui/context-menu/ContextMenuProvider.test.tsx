@@ -698,3 +698,59 @@ describe("ContextMenuProvider", () => {
     })
   })
 })
+
+describe("scrolling while a menu is open", () => {
+  afterEach(cleanup)
+
+  function Trigger() {
+    const contextMenu = useContextMenu()
+    const entries: ContextMenuEntry[] = [
+      { kind: "item", id: "a", label: "All chats", onSelect: () => {} },
+    ]
+    return (
+      <>
+        <div data-testid="chat">A reply is streaming here</div>
+        <div data-testid="sidebar">
+          <button
+            type="button"
+            onContextMenu={(event) => contextMenu.openFromEvent(event, entries)}
+            onClick={(event) =>
+              contextMenu.openFromAnchor(event.currentTarget, entries)
+            }
+          >
+            Research agent
+          </button>
+        </div>
+      </>
+    )
+  }
+
+  it.each(["contextmenu", "click"] as const)(
+    "stays open while another area scrolls, and closes when its own does (%s)",
+    async (open) => {
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <Trigger />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+      const trigger = screen.getByRole("button", { name: "Research agent" })
+      if (open === "click") fireEvent.click(trigger)
+      else fireEvent.contextMenu(trigger)
+      flush()
+      await screen.findByRole("menuitem", { name: "All chats" })
+
+      fireEvent.scroll(screen.getByTestId("chat"))
+      flush()
+      expect(
+        screen.getByRole("menuitem", { name: "All chats" })
+      ).toBeInTheDocument()
+
+      fireEvent.scroll(screen.getByTestId("sidebar"))
+      flush()
+      expect(screen.queryByRole("menuitem", { name: "All chats" })).toBeNull()
+    }
+  )
+})

@@ -44,6 +44,7 @@ describe("supportedDocumentFormats", () => {
   const samples: Record<string, File> = {
     PDF: new File(["x"], "a.pdf", { type: "application/pdf" }),
     Markdown: new File(["x"], "a.md", { type: "text/markdown" }),
+    TXT: new File(["x"], "a.txt", { type: "text/plain" }),
     CSV: new File(["x"], "a.csv", { type: "text/csv" }),
     DOCX: new File(["x"], "a.docx"),
     JSON: new File(["{}"], "a.json", { type: "application/json" }),
