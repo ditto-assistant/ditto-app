@@ -783,6 +783,22 @@ export const AppCatalog: Component<{
     const timer = window.setTimeout(() => setQuery(value.trim()), 250)
     return () => window.clearTimeout(timer)
   })
+  // Searching for another app puts this one's details away: its "Continue"
+  // button would otherwise sit above results it has nothing to do with
+  // (DITTO-3107). Focus stays in the search field. A sign-in under way keeps
+  // its details, because they hold the way to finish or cancel it.
+  createEffect(query, (searched) => {
+    const app = untrack(reviewApp)
+    if (!app || !searched || untrack(connectRequest)) return
+    if (catalogSearchRank(app, searched) !== CATALOG_SEARCH_MISS) return
+    const uid = untrack(() => authUser()?.uid)
+    const starting = untrack(
+      () => connect.isPending && connect.variables?.slug === app.slug
+    )
+    if (starting) return
+    if (uid && pendingComposioAppConnect(uid, app.slug)) return
+    setReviewApp(undefined)
+  })
 
   const catalog = useComposioApps(() => ({
     query: query(),
