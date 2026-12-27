@@ -1,4 +1,7 @@
-import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  isFocusDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import {
   type Component,
   createMemo,
@@ -606,6 +609,17 @@ const SubjectDetailContent: Component<{
   const [descValue, setDescValue] = createSignal("")
   const [isSaving, setIsSaving] = createSignal(false)
 
+  let nameTrigger: HTMLButtonElement | undefined
+  let descriptionTrigger: HTMLButtonElement | undefined
+  const cancelEdit = (field: "name" | "description") => {
+    if (field === "name") setEditingName(false)
+    else setEditingDesc(false)
+    scheduleRestoreFocusIfDropped(() => {
+      if (disposed) return
+      return field === "name" ? nameTrigger : descriptionTrigger
+    })
+  }
+
   const startEditName = () => {
     setNameValue(props.subject.name)
     setEditingName(true)
@@ -719,8 +733,11 @@ const SubjectDetailContent: Component<{
               <Show when={writable()}>
                 <button
                   type="button"
+                  ref={(button) => {
+                    nameTrigger = button
+                  }}
                   onClick={startEditName}
-                  class="opacity-0 group-hover:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+                  class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
                   aria-label={t(msg("Edit subject name"))}
                 >
                   <Pencil class="h-3.5 w-3.5" />
@@ -737,7 +754,7 @@ const SubjectDetailContent: Component<{
               onKeyDown={(e) => {
                 if (e.isComposing || e.keyCode === 229) return
                 if (e.key === "Enter") saveField("subjectText")
-                if (e.key === "Escape") setEditingName(false)
+                if (e.key === "Escape") cancelEdit("name")
               }}
               disabled={isSaving()}
               class={cn(
@@ -759,7 +776,7 @@ const SubjectDetailContent: Component<{
             </button>
             <button
               type="button"
-              onClick={() => setEditingName(false)}
+              onClick={() => cancelEdit("name")}
               disabled={isSaving()}
               class="p-1 rounded-md text-muted-foreground hover:bg-muted transition-colors disabled:opacity-50"
               aria-label={t(msg("Cancel editing"))}
@@ -781,6 +798,9 @@ const SubjectDetailContent: Component<{
                 <Show when={writable()}>
                   <button
                     type="button"
+                    ref={(button) => {
+                      descriptionTrigger = button
+                    }}
                     onClick={startEditDesc}
                     class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
                   >
@@ -822,8 +842,11 @@ const SubjectDetailContent: Component<{
                 <Show when={writable()}>
                   <button
                     type="button"
+                    ref={(button) => {
+                      descriptionTrigger = button
+                    }}
                     onClick={startEditDesc}
-                    class="opacity-0 group-hover:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
+                    class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
                     aria-label={t(msg("Edit description"))}
                   >
                     <Pencil class="h-3.5 w-3.5" />
@@ -842,7 +865,7 @@ const SubjectDetailContent: Component<{
               if (e.isComposing || e.keyCode === 229) return
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
                 saveField("description")
-              if (e.key === "Escape") setEditingDesc(false)
+              if (e.key === "Escape") cancelEdit("description")
             }}
             disabled={isSaving()}
             rows={3}
@@ -870,7 +893,7 @@ const SubjectDetailContent: Component<{
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setEditingDesc(false)}
+              onClick={() => cancelEdit("description")}
               disabled={isSaving()}
               class="text-xs h-7 text-muted-foreground"
             >
