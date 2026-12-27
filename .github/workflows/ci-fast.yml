@@ -60,8 +60,8 @@ jobs:
             -e '^(desktop/entitlements\.(mac|sidecar)\.plist|desktop/installer/.*|electron-builder\.yml)$' \
             -e '^(package\.json|bun\.lock|public/icons/desktop/(icon\.icns|source\.png))$' \
             -e '^public/assets/brand-kit/.*' \
-            -e '^scripts/(stage-desktop-package\.mjs|desktop-publish-verified\.sh|generate-desktop-(dmg-assets|icons)\.mjs)$' \
-            -e '^scripts/desktop/(notarize-dmg\.mjs|verify-dmg\.sh|sign-mac\.(cjs|test\.mjs)|verify-signatures\.(sh|test\.mjs))$' \
+            -e '^scripts/(stage-desktop-package\.mjs|desktop-publish-verified\.sh|desktop-release-superseded\.mjs|generate-desktop-(dmg-assets|icons)\.mjs)$' \
+            -e '^scripts/desktop/(notarize-dmg\.mjs|verify-dmg\.sh|notarize-built-dmg\.cjs|build-lanes\.mjs|release-speed\.test\.mjs|sign-mac\.(cjs|test\.mjs)|verify-signatures\.(sh|test\.mjs))$' \
             -e '^scripts/tests/desktop-(release-[^/]+|dmg-assets\.test)\.mjs$' <<< "$changed_files"; then
             echo "desktop_release=true" >> "$GITHUB_OUTPUT"
           fi

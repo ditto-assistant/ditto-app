@@ -91,7 +91,8 @@ bun run desktop:dist   # Apple silicon DMG + ZIP (release/desktop)
 
 `desktop:build` builds the Vite web renderer (`bun run desktop:build:renderer`),
 the Electron main/preload bundles, and the native desktop helpers (Go 1.25 or
-newer, because the channel helpers pin `GOTOOLCHAIN=local`). Both commands
+newer, because the channel helpers pin `GOTOOLCHAIN=local`). The Go helpers
+compile alongside the rest (`scripts/desktop/build-lanes.mjs`). Both commands
 package from an immutable snapshot (`scripts/stage-desktop-package.mjs`),
 staging `build/` into `dist-renderer/` (excluding web-only PWA service worker
 scripts and iOS splash screens) without the web app's `node_modules`.
@@ -122,8 +123,13 @@ stable designated requirement when copied outside the app bundle (TCC
 persistence for `Ditto Computer Use.app`, or user-triggered `/Applications`
 install for `Ditto Browser.app`; DITTO-3255, DITTO-3617).
 
+Only code gets its own signature: `sign-mac.cjs` skips fonts, images, models
+and other data under `Resources`, which the enclosing bundle's signature already
+seals by hash.
+
 The DMG is signed, notarized and stapled as well as the app inside it
-(`scripts/desktop/notarize-dmg.mjs`). The DMG uses LZFSE compression (`ULFO`),
+(`scripts/desktop/notarize-dmg.mjs`, started by `notarize-built-dmg.cjs` while
+the update ZIP is still compressing). The DMG uses LZFSE compression (`ULFO`),
 a badged macOS volume icon (`public/icons/desktop/icon.icns`, generated with
 macOS HIG squircle geometry via `bun run generate:desktop-icons`), and a Retina
 `660×400` (`1320×800` `@2x`) Tide Light brand-kit background generated from
@@ -149,7 +155,12 @@ keep `prerelease=true`.
 1. Run **Actions → Desktop Release** with the ref to ship. `signed` defaults to
    true. Stable and prerelease builds share a queue because they can target the
    same draft tag. GitHub can hold up to 100 pending dispatches per group and
-   runs the builds one at a time.
+   runs the builds one at a time. When a signed stable Mac run reaches the
+   front and a newer stable version is already waiting, it skips its build
+   (`scripts/desktop-release-superseded.mjs`), because the newer release
+   contains it. If the newer build then fails, dispatch it again or let the next
+   release carry the changes. Prereleases, dry runs and `platform=all` runs are
+   never skipped.
 2. The workflow builds, signs, notarizes, staples and verifies the app and the
    DMG that contains it. It then runs the packaged default-deny smoke and creates a **draft** release named
    `desktop-v<version>-<sha>` on the public

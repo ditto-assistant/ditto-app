@@ -393,9 +393,15 @@ if (release) {
     config.mac.notarize = notarizing
     // The DMG is the file people download, and Gatekeeper assesses it before
     // the app inside (DITTO-2435). Sign it with the same Developer ID here;
-    // it is notarized and stapled after electron-builder finishes. Stapling
-    // rewrites the DMG, so skip its blockmap, which nothing ships or reads.
+    // the hook notarizes and staples it while the ZIP is still compressing.
+    // Stapling rewrites the DMG, so skip its blockmap, which nothing ships or
+    // reads.
     config.dmg = { ...config.dmg, sign: true, writeUpdateInfo: false }
+    if (notarizing)
+      config.artifactBuildCompleted = join(
+        root,
+        "scripts/desktop/notarize-built-dmg.cjs"
+      )
   }
   if (isWin) {
     const winArch = process.arch === "arm64" ? "arm64" : "x64"
@@ -509,17 +515,23 @@ const result = spawnSync(
 if (result.error) throw result.error
 if (result.status !== 0) process.exit(result.status ?? 1)
 if (isMac && release && signing && notarizing) {
-  // electron-builder notarized the app only; notarize and staple the DMG too.
+  // Never hand over a DMG the hook above did not notarize and staple.
   const dmg = join(
     root,
     config.directories.output,
     `Ditto-${packageData.version}-mac-arm64.dmg`
   )
-  const notarized = spawnSync(
-    process.execPath,
-    [join(root, "scripts/desktop/notarize-dmg.mjs"), dmg],
-    { cwd: root, stdio: "inherit", env }
+  const stapled = spawnSync(
+    "/bin/bash",
+    [
+      join(root, "scripts/desktop/apple-online-check.sh"),
+      "xcrun",
+      "stapler",
+      "validate",
+      dmg,
+    ],
+    { cwd: root, stdio: "inherit" }
   )
-  if (notarized.error) throw new Error("Could not run DMG notarization")
-  process.exitCode = notarized.status ?? 1
+  if (stapled.error) throw new Error("Could not check the DMG's ticket")
+  process.exitCode = stapled.status ?? 1
 }
