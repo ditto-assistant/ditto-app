@@ -1058,10 +1058,17 @@ class CapabilityRuntime {
   }
   addCodingChats(context) {
     const removal = this.removals.get(context.key)
-    if (removal)
+    if (removal) {
+      // The last choice wins: a removal asked for after this one cancels it.
+      const asked = context.removalsAsked
       return removal
         .catch(() => {})
-        .then(() => (this.closing ? {} : this.addCodingChats(context)))
+        .then(() =>
+          this.closing || context.removalsAsked !== asked
+            ? {}
+            : this.addCodingChats(context)
+        )
+    }
     context.store.setSetting("indexCodingChats", true)
     const running = this.scans.get(context.key)
     if (!running) return this.scan(context)
@@ -1078,6 +1085,7 @@ class CapabilityRuntime {
   }
   /** One removal at a time: asking again waits for the one under way. */
   removeCodingChats(context) {
+    context.removalsAsked = (context.removalsAsked ?? 0) + 1
     const running = this.removals.get(context.key)
     if (running) return running
     if (this.scans.has(context.key))

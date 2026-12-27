@@ -255,6 +255,24 @@ test("a scan asked for during a removal runs after it, and asking twice removes 
   assert.equal((await host.call("memory.status", "account-a")).codingChats, true)
 })
 
+test("the last choice wins when chats are removed, added and removed again", async (t) => {
+  const { host } = runtime(t)
+  const { store } = host.account("account-a")
+  const scans = []
+  let finish
+  store.removeCodingChats = () => new Promise((resolve) => (finish = resolve))
+  store.scan = async ({ trajectoryRoots }) => {
+    scans.push(trajectoryRoots ? "scan" : "scan with chats")
+    return {}
+  }
+  const calls = ["remove", "add", "remove"].map((name) => host.call(`memory.${name}-coding-chats`, "account-a"))
+  await new Promise(setImmediate)
+  finish()
+  await Promise.all(calls)
+  assert.equal((await host.call("memory.status", "account-a")).codingChats, false)
+  assert.deepEqual(scans, [])
+})
+
 test("a failed removal reports its own error", async (t) => {
   const { host } = runtime(t)
   const { store } = host.account("account-a")
