@@ -1,6 +1,7 @@
 import { GitMerge } from "lucide-solid"
 import {
   type Component,
+  createEffect,
   createMemo,
   createSignal,
   Show,
@@ -79,9 +80,20 @@ export const MergeAgentsDialog: Component<{
     return !!found && bothInferenceEndpoints(props.agent, found)
   })
 
+  // A merge that finishes after its dialog was dismissed must not navigate or
+  // close whichever dialog is open by then.
+  let generation = 0
+  createEffect(
+    () => `${props.open}:${props.agent.id}`,
+    () => () => {
+      generation++
+    }
+  )
+
   const confirm = () => {
     const found = target()
     if (!found || merge.isPending) return
+    const submitted = generation
     merge
       .mutate({
         targetAgentId: found.id,
@@ -89,8 +101,14 @@ export const MergeAgentsDialog: Component<{
         kg: props.currentKgID || undefined,
       })
       .then(() => {
-        props.onMerged?.()
-        props.onOpenChange(false)
+        if (submitted !== generation) return
+        try {
+          props.onMerged?.()
+        } catch (error) {
+          console.error("onMerged handler failed", error)
+        } finally {
+          props.onOpenChange(false)
+        }
       })
       .catch(() => {})
   }

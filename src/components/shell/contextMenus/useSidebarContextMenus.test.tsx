@@ -690,6 +690,36 @@ describe("useSidebarContextMenus", () => {
     canWriteSpace = true
   })
 
+  it.each(["Merge into another agent…", "Transfer to another account…"])(
+    "blocks %s when write access is revoked while the menu is open",
+    async (name) => {
+      const { toast } = await import("@/lib/toast")
+      vi.mocked(toast.error).mockClear()
+      closeAgentActionModal()
+      canWriteSpace = true
+      renderHarness()
+      fireEvent.contextMenu(screen.getByTestId("agent-btn"), {
+        clientX: 40,
+        clientY: 260,
+      })
+      flush()
+      const item = screen.getByRole("menuitem", { name })
+
+      canWriteSpace = false
+      try {
+        fireEvent.click(item)
+        flush()
+        expect(agentActionTarget()).toBeNull()
+        expect(toast.error).toHaveBeenCalledWith(
+          "You no longer have permission to move this agent."
+        )
+      } finally {
+        canWriteSpace = true
+        closeAgentActionModal()
+      }
+    }
+  )
+
   it("reports a pin failure when updateThread rejects before advancing pinWriteSequence", async () => {
     const { toast } = await import("@/lib/toast")
     captureScopeReturnsUndefined = true
