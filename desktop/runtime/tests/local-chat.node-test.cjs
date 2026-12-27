@@ -563,6 +563,7 @@ test("a feature pause stops cloud engines right before sending, and only those",
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-chat-paused-"))
   const store = new MemoryStore(dir)
   const requests = []
+  const errors = []
   let paused = false
   let pauseDuring = null
   const tags = {
@@ -576,6 +577,11 @@ test("a feature pause stops cloud engines right before sending, and only those",
   const controller = new LocalChatController({
     env: { OPENAI_API_KEY: "sk-synthetic" },
     cloudPaused: () => paused,
+    emit: (event) => event.type === "error" && errors.push(event),
+    detectProxy: async () => {
+      requests.push("proxy")
+      return null
+    },
     fetchImpl: async (url) => {
       if (String(url).endsWith("/api/tags")) {
         if (pauseDuring === "tags") paused = true
@@ -615,7 +621,12 @@ test("a feature pause stops cloud engines right before sending, and only those",
   const saved = () => listLocalChatHistory(store).messages.length
   try {
     paused = true
-    for (const engine of ["env:OPENAI_API_KEY", "ollama:big:120b-cloud", "gamma"])
+    for (const engine of [
+      "env:OPENAI_API_KEY",
+      "ollama:big:120b-cloud",
+      "gamma",
+      "cli:claude",
+    ])
       await assert.rejects(send(engine), { code: "feature-paused" })
     assert.deepEqual(requests, [])
     // The refused message is not left in the chat.
@@ -632,6 +643,9 @@ test("a feature pause stops cloud engines right before sending, and only those",
       await assert.rejects(send(engine), { code: "feature-paused" }, moment)
     }
     assert.deepEqual(requests, [])
+
+    // The app says why from the refused call, not from an error event.
+    assert.deepEqual(errors, [])
 
     pauseDuring = null
     paused = true

@@ -15,18 +15,23 @@ const engine = (id: string, onDevice?: boolean) => ({
 const cloud = engine("env:OPENAI_API_KEY")
 const local = engine("ollama:small", true)
 
-function open(first: ReturnType<typeof engine>, pausedOverTime: string[][]) {
+function open(
+  first: ReturnType<typeof engine>,
+  pausedOverTime: string[][],
+  others: ReturnType<typeof engine>[] = []
+) {
   const localChatSend = vi
     .fn()
     .mockResolvedValue({ ok: false, code: "feature-paused" })
   let asked = 0
-  const localChatEnv = vi.fn(async () => ({
+  let hold: Promise<void> | undefined
+  const answer = () => ({
     ok: true,
     value: {
       clis: { claude: false, codex: false, t3: false, btcli: false },
       envKeys: [],
       ollamaModels: ["small"],
-      engines: [first],
+      engines: [first, ...others],
       recommendedEngineId: first.id,
       btcliDetected: false,
       t3Detected: false,
@@ -34,7 +39,19 @@ function open(first: ReturnType<typeof engine>, pausedOverTime: string[][]) {
       pausedFeatures:
         pausedOverTime[Math.min(asked++, pausedOverTime.length - 1)],
     },
-  }))
+  })
+  const localChatEnv = vi.fn(async () => {
+    await hold
+    return answer()
+  })
+  /** Keeps the next answer back until the returned function is called. */
+  const holdEnv = () => {
+    let release = () => {}
+    hold = new Promise((resolve) => {
+      release = resolve
+    })
+    return release
+  }
   ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
     platform: "electron",
     capabilities: {
@@ -69,7 +86,7 @@ function open(first: ReturnType<typeof engine>, pausedOverTime: string[][]) {
     await fireEvent.click(view.getByLabelText("Send message"))
     return box
   }
-  return { ...view, localChatSend, type }
+  return { ...view, localChatSend, holdEnv, type }
 }
 
 afterEach(() => {
@@ -107,6 +124,54 @@ it("sends once after the pause has ended, without a restart", async () => {
   await view.type()
   await fireEvent.click(view.getByLabelText("Send message"))
   await waitFor(() => expect(view.localChatSend).toHaveBeenCalledTimes(1))
+})
+
+it("does not send text that was changed while the pause was checked", async () => {
+  const view = open(cloud, [["local-chat-cloud-engines"], []])
+  await waitFor(() => view.getByTestId("cloud-engines-paused"))
+  const release = view.holdEnv()
+  const box = await view.type()
+  await fireEvent.input(box, { target: { value: "Something else" } })
+  release()
+  await waitFor(() =>
+    expect(view.queryByTestId("cloud-engines-paused")).toBeNull()
+  )
+  expect(view.localChatSend).not.toHaveBeenCalled()
+  expect(box.value).toBe("Something else")
+})
+
+it("sends once when the engine is switched while the pause is checked", async () => {
+  const view = open(cloud, [["local-chat-cloud-engines"], []], [local])
+  await waitFor(() => view.getByTestId("cloud-engines-paused"))
+  const release = view.holdEnv()
+  await view.type()
+  await fireEvent.pointerDown(view.getByTestId("local-engine-badge"), {
+    button: 0,
+    pointerType: "mouse",
+  })
+  await fireEvent.click(view.getByTestId("local-engine-badge"))
+  const option = await waitFor(() => {
+    const found = document.querySelector<HTMLElement>(
+      '[data-testid="local-engine-option-ollama:small"]'
+    )
+    expect(found).toBeTruthy()
+    return found!
+  })
+  await fireEvent.pointerUp(option, { button: 0, pointerType: "mouse" })
+  await fireEvent.click(option)
+  await waitFor(() =>
+    expect(view.getByTestId("local-engine-badge").textContent).toContain(
+      "ollama:small"
+    )
+  )
+  await fireEvent.click(view.getByLabelText("Send message"))
+  await waitFor(() => expect(view.localChatSend).toHaveBeenCalledTimes(1))
+  release()
+  await new Promise((resolve) => setTimeout(resolve, 50))
+  expect(view.localChatSend).toHaveBeenCalledTimes(1)
+  expect(view.localChatSend.mock.calls[0][1]).toMatchObject({
+    engineId: "ollama:small",
+  })
 })
 
 it("shows nothing when nothing is paused", async () => {

@@ -835,11 +835,26 @@ export default function DesktopLocalShell() {
       // The pause may have ended since. The main process decides.
       if (recheckingPause) return
       recheckingPause = true
-      const latest = await bridge.localChatEnv?.(LOCAL_UID).catch(() => null)
-      recheckingPause = false
+      const session = activeSessionId()
+      const latest = await bridge
+        .localChatEnv?.(LOCAL_UID)
+        .catch(() => null)
+        .finally(() => {
+          recheckingPause = false
+        })
       if (!latest?.ok) return
+      // Whatever the person changed while waiting wins over this click.
+      const unchanged =
+        !isSending() &&
+        prompt().trim() === text &&
+        activeSessionId() === session &&
+        activeEngine()?.id === engine.id &&
+        latest.value.engines.some((item) => item.id === engine.id)
       setEnv(latest.value)
-      if (latest.value.pausedFeatures?.includes("local-chat-cloud-engines"))
+      if (
+        !unchanged ||
+        latest.value.pausedFeatures?.includes("local-chat-cloud-engines")
+      )
         return
     }
 

@@ -555,6 +555,9 @@ class LocalChatController {
         engineId,
       })
 
+      // Only an Ollama model can run here, so the others need no lookup first.
+      if (!engineId.startsWith("ollama:") && this.cloudPaused())
+        throw cloudEnginesPaused()
       const cliProxy = engineId.startsWith("cli:")
         ? await this.detectProxy({ timeoutMs: LAUNCH_TIMEOUT_MS }).catch(
             () => null
@@ -853,6 +856,8 @@ class LocalChatController {
           // Best-effort cleanup.
         }
       }
+      // The app shows its own notice for this one, from the refused call.
+      if (error?.code === CLOUD_ENGINES_PAUSED) throw error
       const message =
         error instanceof Error ? error.message : "Local chat turn failed."
       this.emit({

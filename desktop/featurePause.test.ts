@@ -305,6 +305,31 @@ describe("feature pause", () => {
     }
   })
 
+  it("does not let a withdrawal dated far ahead block later pauses", async () => {
+    const far = withdraw(NOW + 3650 * DAY)
+    for (const first of [null, pause()]) {
+      const { world, start } = setup({ file: first })
+      const pauses = start()
+      await pauses.check()
+      world.file = far
+      await pauses.check()
+      expect(pauses.paused()).toEqual(first ? [feature] : [])
+      world.file = pause({ now: NOW + 1000 })
+      await pauses.check()
+      expect(pauses.paused()).toEqual([feature])
+    }
+  })
+
+  it("refuses a payload too long to save", async () => {
+    const { world, start } = setup({
+      file: signRaw(raw({ note: "x".repeat(5000) })),
+    })
+    const pauses = start()
+    await pauses.check()
+    expect(pauses.paused()).toEqual([])
+    expect(world.saved).toBeNull()
+  })
+
   it("lets overlapping checks share one, so an older file cannot win", async () => {
     const { world, start, fetchFile } = setup({ file: pause() })
     let release = () => {}

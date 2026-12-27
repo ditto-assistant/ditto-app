@@ -24,8 +24,10 @@ export const PAUSE_PLATFORMS = ["darwin-arm64"] as const
 /** What the signature covers starts with this, so it fits no other file. */
 export const SIGNATURE_CONTEXT = "ditto-desktop-feature-pause-v1\n"
 export const MAX_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000
-const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000
+export const MAX_CLOCK_SKEW_MS = 10 * 60 * 1000
 export const MAX_FILE_CHARS = 16_384
+// Well below MAX_FILE_CHARS, so that the saved copy fits as well.
+const MAX_PAYLOAD_CHARS = 4096
 const MAX_PAUSES = 8
 
 export interface FeaturePause {
@@ -124,6 +126,7 @@ export function verifyPauseFile(
     const { payload, signature } = JSON.parse(text) as Record<string, unknown>
     if (
       typeof payload !== "string" ||
+      payload.length > MAX_PAYLOAD_CHARS ||
       typeof signature !== "string" ||
       !/^[A-Za-z0-9+/]{86}==$/.test(signature)
     )
@@ -250,8 +253,15 @@ export function createFeaturePauses(
     const next =
       found && (!file || found.issuedAt > file.issuedAt) ? found : null
     // Ending a pause must not depend on the release lookup or on this
-    // computer's clock being right.
-    if (next && next.pauses.length === 0) return accept(next, foundText!)
+    // computer's clock being right. The limit keeps a file dated far ahead from
+    // blocking every later one.
+    const endsPause =
+      file !== null &&
+      file.pauses.length > 0 &&
+      next !== null &&
+      next.issuedAt <= file.issuedAt + MAX_LIFETIME_MS
+    if (next && next.pauses.length === 0 && (inForce(next) || endsPause))
+      return accept(next, foundText!)
 
     const candidate = next && inForce(next) ? next : null
     if (candidate && applying(candidate).length === 0)

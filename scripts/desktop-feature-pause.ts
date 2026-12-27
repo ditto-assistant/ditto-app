@@ -13,6 +13,7 @@ import { createPrivateKey, createPublicKey, sign } from "node:crypto"
 import { readFileSync } from "node:fs"
 import {
   FEATURE_PAUSE_PUBLIC_KEY,
+  MAX_CLOCK_SKEW_MS,
   parsePausePayload,
   PAUSABLE_FEATURES,
   PAUSE_PLATFORMS,
@@ -37,7 +38,7 @@ export function signPauseFile(options: {
   const published = verifyPauseFile(options.current, options.publicKey)
   // Computers ignore a file that is not newer than the last one they saw.
   const now = Math.max(clock, (published?.issuedAt ?? 0) + 1)
-  if (now - clock > 5 * 60 * 1000)
+  if (now - clock > MAX_CLOCK_SKEW_MS)
     throw new Error("The published file is dated in the future.")
   if (
     feature !== undefined &&

@@ -84,9 +84,13 @@ jobs:
         run: |
           set -euo pipefail
           # Only a missing file may be skipped; any other failure stops here.
-          if ! gh api -H "Accept: application/vnd.github.raw+json" repos/ditto-assistant/ditto-desktop-releases/contents/feature-pause.json > "$RUNNER_TEMP/current.json" 2> "$RUNNER_TEMP/error.txt"; then
+          if gh api repos/ditto-assistant/ditto-desktop-releases/contents/feature-pause.json > "$RUNNER_TEMP/published.json" 2> "$RUNNER_TEMP/error.txt"; then
+            jq -er '.content' "$RUNNER_TEMP/published.json" | base64 -d > "$RUNNER_TEMP/current.json"
+            jq -er '.sha' "$RUNNER_TEMP/published.json" > "$RUNNER_TEMP/current.sha"
+          else
             grep -q "HTTP 404" "$RUNNER_TEMP/error.txt" || { cat "$RUNNER_TEMP/error.txt"; exit 1; }
             : > "$RUNNER_TEMP/current.json"
+            : > "$RUNNER_TEMP/current.sha"
           fi
       - name: Sign the file
         env:
@@ -106,7 +110,8 @@ jobs:
         run: |
           set -euo pipefail
           target=repos/ditto-assistant/ditto-desktop-releases/contents/feature-pause.json
-          sha="$(gh api "$target" --jq .sha 2>/dev/null || true)"
+          # The file read before signing. GitHub refuses if it changed since.
+          sha="$(cat "$RUNNER_TEMP/current.sha")"
           args=(-f message="Update the feature pause file" -f content="$(base64 -w0 "$RUNNER_TEMP/feature-pause.json")")
-          if [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then args+=(-f sha="$sha"); fi
+          if [ -n "$sha" ]; then args+=(-f sha="$sha"); fi
           gh api --method PUT "$target" "${args[@]}" > /dev/null
