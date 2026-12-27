@@ -21726,6 +21726,18 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .top-drawer-backdrop {
   background: rgb(0 0 0 / 0.12);
 }
+/* A form at 200% zoom, or above a phone's keyboard: use the composer's room, and
+   leave most of the height to the fields. */
+#v2-top-drawer-root[data-short="true"]
+  .top-drawer-dialog[data-modal-root][aria-modal="true"] {
+  max-height: var(--drawer-form-height) !important;
+}
+#v2-top-drawer-root[data-short="true"]
+  .top-drawer-dialog[data-modal-root]
+  .agent-editor
+  > [data-slot="dialog-footer"] {
+  padding-block: 8px !important;
+}
 /* Adapt to the measured drawer width, including the space taken by sidebars. */
 #v2-top-drawer-root[data-layout="wide"]
   :is(

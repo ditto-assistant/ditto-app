@@ -56,6 +56,9 @@ export function acquireTopDrawerDialog(): () => void {
   }
 }
 
+/** At this height, a form that also makes room for the composer has none left. */
+const SHORT_VIEWPORT_PX = 500
+
 /** Measures chrome only; never moves or remounts the content underneath. */
 export function observeTopDrawerGeometry(): () => void {
   const root = getTopDrawerPortalRoot()
@@ -125,6 +128,16 @@ export function observeTopDrawerGeometry(): () => void {
     root.style.setProperty(
       "--drawer-available-height",
       `${Math.max(minAvailable, Math.round(availableBottom - top))}px`
+    )
+    // For a form that blocks the page: it may cover the composer, which can't be
+    // used until the form closes. Uses the visual viewport, so an on-screen
+    // keyboard counts as well as a zoomed page.
+    root.style.setProperty(
+      "--drawer-form-height",
+      `${Math.max(120, Math.round(viewportBottom - 16 - top))}px`
+    )
+    root.dataset.short = String(
+      viewportBottom - viewportTop <= SHORT_VIEWPORT_PX
     )
     root.dataset.attached = rect ? "true" : "false"
     root.dataset.edge = fromWindowEdge ? "window" : "header"

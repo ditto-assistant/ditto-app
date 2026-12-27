@@ -135,6 +135,12 @@ describe("neutral popup content in the shared drawer", () => {
     )
   })
 
+  it("lets a page-blocking form cover the composer in a short window", () => {
+    expect(styles).toMatch(
+      /#v2-top-drawer-root\[data-short="true"\]\s+\.top-drawer-dialog\[data-modal-root\]\[aria-modal="true"\] \{\s*max-height: var\(--drawer-form-height\) !important;/
+    )
+  })
+
   it("uses the shared neutral action for model details without recoloring provider badges", () => {
     const model = componentSource("model-preferences/ModelDetailSheet.tsx")
     expect(model).toContain("notification-action p-3 rounded-lg")
