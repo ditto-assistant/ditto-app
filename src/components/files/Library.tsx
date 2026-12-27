@@ -46,6 +46,7 @@ import {
 } from "@/components/files/FilesDirectory"
 import {
   formatLibraryActivity,
+  formatLibrarySize,
   LIBRARY_TABS,
   LIBRARY_TYPE_FILTERS,
   type LibraryEntry,
@@ -896,7 +897,11 @@ function LibraryEntries(props: { searchField: SearchField }) {
         <Match when={!isGrid()}>
           <div class="library-columns" aria-hidden="true">
             <span>{t(msg("Name"))}</span>
-            <span>{t(msg("Last activity"))}</span>
+            <span>
+              {directory.sort() === "size"
+                ? t(msg("Size"))
+                : t(msg("Last activity"))}
+            </span>
             <span />
           </div>
           <ul class="library-rows" aria-label={t(msg("Files"))}>
@@ -1224,7 +1229,9 @@ function LibraryRow(props: { entry: LibraryEntry; now: number }) {
           </Show>
         </span>
         <span class="library-row-activity">
-          {formatLibraryActivity(props.entry, t, props.now)}
+          {directory.sort() === "size"
+            ? formatLibrarySize(props.entry)
+            : formatLibraryActivity(props.entry, t, props.now)}
         </span>
       </button>
       <span class="library-row-actions">
@@ -1239,9 +1246,14 @@ export function LibraryCompactActivity(props: {
   entry: LibraryEntry
   now: number
   favorite: boolean
+  /** Shows the size instead, for a Library sorted by size. */
+  showSize?: boolean
 }) {
   const t = useT()
-  const activity = () => formatLibraryActivity(props.entry, t, props.now)
+  const activity = () =>
+    props.showSize
+      ? formatLibrarySize(props.entry)
+      : formatLibraryActivity(props.entry, t, props.now)
   return (
     <span
       class="library-card-compact-activity"
@@ -1257,7 +1269,11 @@ export function LibraryCompactActivity(props: {
           <FileStarIcon filled />
         </span>
       </Show>
-      <span>{formatLibraryActivity(props.entry, t, props.now, true)}</span>
+      <span>
+        {props.showSize
+          ? activity()
+          : formatLibraryActivity(props.entry, t, props.now, true)}
+      </span>
     </span>
   )
 }
@@ -1296,7 +1312,11 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
           </Show>
         </span>
         <span class="library-card-footer">
-          <span>{formatLibraryActivity(props.entry, t, props.now)}</span>
+          <span>
+            {directory.sort() === "size"
+              ? formatLibrarySize(props.entry)
+              : formatLibraryActivity(props.entry, t, props.now)}
+          </span>
           <Show when={props.entry.source === "google_drive"}>
             <DriveLogo size={14} aria-hidden="true" />
           </Show>
@@ -1307,6 +1327,7 @@ function LibraryCard(props: { entry: LibraryEntry; now: number }) {
           entry={props.entry}
           now={props.now}
           favorite={directory.isEntryFavorite(props.entry)}
+          showSize={directory.sort() === "size"}
         />
         <LibraryFavoriteButton entry={props.entry} />
         <LibraryEntryMenu entry={props.entry} />

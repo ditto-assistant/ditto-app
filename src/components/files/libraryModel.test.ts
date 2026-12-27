@@ -6,6 +6,7 @@ import {
   dittoLibraryEntry,
   driveLibraryEntry,
   formatLibraryActivity,
+  formatLibrarySize,
   libraryEntryMatchesQuery,
   libraryEntryMatchesTypes,
   sortLibraryEntries,
@@ -100,6 +101,18 @@ describe("libraryModel", () => {
     expect(
       entries.filter((entry) => libraryEntryMatchesQuery(entry, "plan"))
     ).toHaveLength(1)
+  })
+
+  it("sorts by size, largest first, with files of unknown size last", () => {
+    const entries = sortLibraryEntries(
+      [
+        driveLibraryEntry(drive({})),
+        dittoLibraryEntry(artifact({ id: "tiny", sizeBytes: 1 }), 0),
+        dittoLibraryEntry(artifact({ id: "large", sizeBytes: 2048 }), 0),
+      ],
+      "size"
+    )
+    expect(entries.map(formatLibrarySize)).toEqual(["2.0 KB", "1 B", "—"])
   })
 
   it("formats Last activity like the reference", () => {

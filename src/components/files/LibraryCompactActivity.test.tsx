@@ -39,4 +39,14 @@ describe("compact Library activity announcement", () => {
     flush()
     expect(screen.getByRole("img", { name: "Updated 2m ago" })).toBe(status)
   })
+
+  it("shows the size while the Library is sorted by size", () => {
+    const sized = { ...entry, artifact: { sizeBytes: 672 } as AgentArtifact }
+    render(() => (
+      <LibraryCompactActivity entry={sized} now={now} favorite showSize />
+    ))
+    expect(
+      screen.getByRole("img", { name: "Favorite, 672 B" })
+    ).toHaveTextContent("672 B")
+  })
 })
