@@ -96,7 +96,8 @@ export function releasePill(): void {
       activeElement = "fallback"
     }
     syncDomFocus()
-    if (activeElement === "body" || activeElement === "pill") {
+    const landed = activeElement as ActiveElement
+    if (landed === "body" || landed === "pill") {
       lastReleaseMovedToBodyFromPill = true
     }
     return
@@ -123,7 +124,8 @@ export function releasePill(): void {
     activeElement = "body"
     syncDomFocus()
   }
-  if (activeElement === "composer") {
+  const remaining = activeElement as ActiveElement
+  if (remaining === "composer") {
     lastTouchClosedLeftEditableFocused = true
   }
 }
