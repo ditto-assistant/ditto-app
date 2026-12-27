@@ -69,6 +69,33 @@ function Harness() {
 }
 
 describe("Notifications full view focus (DITTO-4020)", () => {
+  it.each([
+    { key: "Home", ctrlKey: true },
+    { key: "ArrowLeft", shiftKey: true },
+    { key: "ArrowRight", altKey: true },
+    { key: "ArrowLeft", metaKey: true },
+    { key: "ArrowRight", isComposing: true },
+    { key: "Home", keyCode: 229 },
+  ])("leaves shortcuts and composing keys to the browser (%o)", (init) => {
+    render(() => <Harness />)
+    showCards()
+    flush()
+    const all = screen.getByRole("tab", { name: "All" })
+    const needs = screen.getByRole("tab", { name: /Needs you/ })
+    fireEvent.click(all)
+    flush()
+    all.focus()
+    const allowed = fireEvent.keyDown(all, init)
+    flush()
+    expect(all).toHaveAttribute("aria-selected", "true")
+    expect(all).toHaveFocus()
+    expect(allowed).toBe(true)
+    fireEvent.keyDown(all, { key: init.key })
+    flush()
+    expect(needs).toHaveAttribute("aria-selected", "true")
+    expect(needs).toHaveFocus()
+  })
+
   it.each(["drawer", "all", "needs", "elsewhere"])(
     "keeps focus after Mark all read (%s)",
     async (mode) => {
