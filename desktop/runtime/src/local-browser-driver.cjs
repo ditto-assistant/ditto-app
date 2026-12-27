@@ -9,6 +9,7 @@ const { SiteSkillRegistry } = require("./browser-site-skills.cjs");
 const MAX_TEXT_CHARS = 20_000;
 const DEFAULT_MAX_CHARS = 8_000;
 const MAX_ELEMENTS = 150;
+const FIRST_PAINT_WAIT_MS = 2_000;
 const MAX_AX_NODES = 200;
 const MAX_PROBED_CHILD_FRAMES = 16;
 const DEFAULT_SCROLL_PX = 600;
@@ -2215,12 +2216,27 @@ class LocalBrowserDriver {
     return rect;
   }
 
+  /** Chromium throws away clicks on a page that has loaded but not yet been drawn. */
+  async _waitForFirstPaint(sessionId) {
+    await this._evalInTarget(
+      sessionId,
+      `new Promise((resolve) => {
+        const painted = () => document.hidden || performance.getEntriesByType("paint").length > 0;
+        const giveUpAt = Date.now() + ${FIRST_PAINT_WAIT_MS};
+        const check = () => (painted() || Date.now() >= giveUpAt ? resolve() : setTimeout(check, 20));
+        check();
+      })`,
+      { awaitPromise: true },
+    ).catch(() => {});
+  }
+
   async _dispatchMouseClick(
     sessionId,
     x,
     y,
     { button = "left", clickCount = 1, allowDuringHumanControl = false } = {},
   ) {
+    if (!allowDuringHumanControl) await this._waitForFirstPaint(sessionId);
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
     await this.runtime.sendCdp("Input.dispatchMouseEvent", { type: "mouseMoved", x, y }, { sessionId });
     if (!allowDuringHumanControl) this._throwIfHumanControlActive();
