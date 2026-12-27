@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A clearer view of this computer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Scan computer settings in one list",
+          "description": "The On this computer page now shows each area and its current state in a single list, with more details available in a side panel. Controls to stop activity and start sessions stay on the page, while Ditto lists inactive computers below the ones in use."
+        },
+        {
+          "type": "improved",
+          "title": "See when a computer check needs attention",
+          "description": "If a check fails, its status is now shown on the relevant row so you can spot the issue while scanning the list."
+        }
+      ]
+    }
+  ]
+}

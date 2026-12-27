@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable browser actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Wait for pages before clicking",
+          "description": "Ditto now checks page elements the same way it clicks them and waits for a page to finish drawing before interacting. This helps browser actions work more reliably, including when opening the first page after a cold start."
+        }
+      ]
+    }
+  ]
+}
