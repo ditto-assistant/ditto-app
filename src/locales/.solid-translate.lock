@@ -87493,6 +87493,50 @@
     "Wait for pages before interacting": {
       "hash": "e0e5bde9d9122efd",
       "source": "Wait for pages before interacting"
+    },
+    "A more reliable Ditto Browser": {
+      "source": "A more reliable Ditto Browser",
+      "hash": "df466c11a0d3ca0c"
+    },
+    "Browser interactions now recover more reliably when a page opens a dialog or takes longer to load. Sites also ask before using your camera or location.": {
+      "source": "Browser interactions now recover more reliably when a page opens a dialog or takes longer to load. Sites also ask before using your camera or location.",
+      "hash": "4cb807e94922684b"
+    },
+    "Changing your search in the agent transfer dialog now clears the previously selected recipient, so you can confirm the person shown by your latest results.": {
+      "source": "Changing your search in the agent transfer dialog now clears the previously selected recipient, so you can confirm the person shown by your latest results.",
+      "hash": "906f81dedf5ad730"
+    },
+    "Choose the right transfer recipient": {
+      "source": "Choose the right transfer recipient",
+      "hash": "8013009877c1d09a"
+    },
+    "Handle browser pages and permissions more smoothly": {
+      "source": "Handle browser pages and permissions more smoothly",
+      "hash": "0755c0ab8a6567fe"
+    },
+    "Keep the working Pixel avatar animation smooth": {
+      "source": "Keep the working Pixel avatar animation smooth",
+      "hash": "447a80c1aab4f050"
+    },
+    "Pixel's gentle movement now stays smooth while using fewer page resources, especially during streaming replies.": {
+      "source": "Pixel's gentle movement now stays smooth while using fewer page resources, especially during streaming replies.",
+      "hash": "a53da8ccf71d553c"
+    },
+    "Refresh recipients when you change your search": {
+      "source": "Refresh recipients when you change your search",
+      "hash": "1ff01ef486aac12f"
+    },
+    "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings.": {
+      "hash": "f58f98c7509a079e",
+      "source": "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings."
+    },
+    "Backfill up to 90 days of Slack history": {
+      "hash": "bfcb3ed78d99080c",
+      "source": "Backfill up to 90 days of Slack history"
+    },
+    "Import recent Slack messages": {
+      "hash": "900d13ebfaadd6de",
+      "source": "Import recent Slack messages"
     }
   }
 }

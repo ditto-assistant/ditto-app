@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Import recent Slack messages",
+      "features": [
+        {
+          "type": "new",
+          "title": "Backfill up to 90 days of Slack history",
+          "description": "Already connected Slack before history import was available? You can now choose to import your last 90 days of messages from the Slack connection settings."
+        }
+      ]
+    }
+  ]
+}
