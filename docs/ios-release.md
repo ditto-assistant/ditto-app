@@ -1,6 +1,6 @@
 # iOS releases (DITTO-1916)
 
-Like Android, this workflow runs after the Firebase merge workflow and uploads
+Unlike Android, this workflow runs after the Firebase merge workflow and uploads
 only when that exact main merge commit received a new release tag. It also
 supports manual builds of a ref with publishing opt-in. A PR-only test is
 limited to an explicitly selected head SHA. Both `IOS_RELEASE_ENABLED` and
