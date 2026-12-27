@@ -1201,9 +1201,16 @@ describe("mobile pane omits deprecated Home row", () => {
     ).toBeNull()
   })
 
-  it.each([{ isComposing: true }, { keyCode: 229 }])(
-    "keeps phone search open while confirming composed text (%o)",
-    async (composition) => {
+  it.each([
+    { isComposing: true },
+    { keyCode: 229 },
+    { ctrlKey: true },
+    { metaKey: true },
+    { shiftKey: true },
+    { altKey: true },
+  ])(
+    "keeps the phone search filter for shortcuts and composing Enter (%o)",
+    async (init) => {
       mocks.surface = "chat"
       render(() => <StudioSidebar mobile />)
       const name = "Search agents and chats"
@@ -1211,12 +1218,15 @@ describe("mobile pane omits deprecated Home row", () => {
       flush()
       const sheet = await screen.findByRole("dialog", { name })
       const search = within(sheet).getByRole("searchbox", { name })
+      const agents = within(sheet).getByRole("button", { name: "Agents" })
+      fireEvent.click(agents)
       fireEvent.input(search, { target: { value: "東" } })
       flush()
-      fireEvent.keyDown(search, { key: "Enter", ...composition })
+      fireEvent.keyDown(search, { key: "Enter", ...init })
       flush()
       expect(mocks.search).not.toHaveBeenCalled()
       expect(sheet).toBeVisible()
+      expect(agents).toHaveAttribute("aria-pressed", "true")
       expect(search).toHaveValue("東")
 
       fireEvent.input(search, { target: { value: "東京" } })

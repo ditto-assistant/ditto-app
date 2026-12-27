@@ -342,8 +342,17 @@ export default function MobileHomeSearch(props: {
               value={query()}
               onInput={(event) => setQuery(event.currentTarget.value)}
               onKeyDown={(event) => {
-                if (event.isComposing || event.keyCode === 229) return
-                if (event.key === "Enter" && query().trim()) searchEverything()
+                if (
+                  event.key !== "Enter" ||
+                  event.isComposing ||
+                  event.keyCode === 229 ||
+                  event.altKey ||
+                  event.ctrlKey ||
+                  event.metaKey ||
+                  event.shiftKey
+                )
+                  return
+                if (query().trim()) searchEverything()
               }}
             />
           </label>
