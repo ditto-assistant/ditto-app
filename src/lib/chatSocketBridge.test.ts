@@ -1,3 +1,5 @@
+import type { TranslateFn } from "@/i18n"
+import es from "@/locales/es.json"
 import { describe, expect, it, vi } from "vitest"
 import {
   beginSharedAgentsLoading,
@@ -2757,6 +2759,34 @@ describe("connectorTypingEventNotices", () => {
       SELF
     )
     expect(notices[0]?.action).toBe("typing")
+  })
+})
+
+describe("failure reasons in the reader's language", () => {
+  const spanish = es as Record<string, string>
+  const t: TranslateFn = (key) => spanish[key] ?? key
+
+  it("translates the whole reply, and says once that the message is saved", () => {
+    for (const code of ["space_archived", "response_not_saved"]) {
+      const plan = planStreamEvent(
+        ChatSocketEventSchema.parse({
+          type: "stream.error",
+          topic: "thread:t1",
+          threadID: "t1",
+          code,
+          error: "raw",
+        }),
+        { isLocalEcho: () => false, activeSessionId: "t1", t }
+      )
+      if (plan.kind !== "rehydrate") throw new Error(plan.kind)
+      const { title, message } = toUserFacingError({ code }, t)
+      expect(title).not.toBe(toUserFacingError({ code }).title)
+      expect(plan.errorMessage).toContain(`**${title}.** ${message}`)
+      expect(plan.errorMessage).not.toContain("message is saved")
+      expect(
+        plan.errorMessage?.endsWith(` ${spanish["Your message is saved."]}`)
+      ).toBe(!/message is saved/i.test(toUserFacingError({ code }).message))
+    }
   })
 })
 

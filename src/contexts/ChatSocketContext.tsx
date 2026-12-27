@@ -1185,6 +1185,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
             conversation.isLocalEcho(sessionId, clientMessageID, graphID),
           activeSessionId: activeThreadId() ?? MAIN_SESSION_ID,
           wasStopRequested: wasTurnStopRequested,
+          t,
         })
         if (streamPlan.kind === "suppress" || streamPlan.kind === "ignore") {
           return

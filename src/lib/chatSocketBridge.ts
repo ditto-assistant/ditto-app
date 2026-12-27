@@ -46,6 +46,7 @@ import {
   parseWorkflowSuggestionEvent,
   type WorkflowSuggestionEvent,
 } from "@/api/workflowSuggestions"
+import { msg, type TranslateFn } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
 
 /** Session id used for the default ("main") thread, matching useThreads. */
@@ -867,6 +868,8 @@ export interface StreamPlanScope {
    * requester can tell the two apart.
    */
   wasStopRequested?: (turnID: string | undefined) => boolean
+  /** Puts a failure's reason in the reader's language. English when absent. */
+  t?: TranslateFn
 }
 
 function sessionIDFromPayload(event: ChatSocketEvent): string {
@@ -1049,11 +1052,22 @@ const SHARED_COPY_FAILURE_CODES = new Set([
   "workflow_capacity_unavailable",
 ])
 
-export function streamErrorDisplayMessage(event: ChatSocketEvent): string {
+export function streamErrorDisplayMessage(
+  event: ChatSocketEvent,
+  t: TranslateFn = (key) => key
+): string {
   if (event.code && SHARED_COPY_FAILURE_CODES.has(event.code)) {
-    const { title, message } = toUserFacingError({ code: event.code })
-    const saved = /message is saved/i.test(message)
-    return `**${title}.** ${message}${saved ? "" : " Your message is saved."}`
+    const failure = { code: event.code }
+    const { title, message } = toUserFacingError(failure, t)
+    // Read from the English, which is the same in every language.
+    const saysSaved = /message is saved/i.test(
+      toUserFacingError(failure).message
+    )
+    return [
+      `**${title}.**`,
+      message,
+      ...(saysSaved ? [] : [t(msg("Your message is saved."))]),
+    ].join(" ")
   }
   switch (event.code) {
     case "turn_interrupted":
@@ -1220,7 +1234,7 @@ export function planStreamEvent(
       ...(isStoppedStreamTerminal(event, scope.wasStopRequested)
         ? { errorMessage: STOPPED_REPLY_MESSAGE }
         : event.type === "stream.error"
-          ? { errorMessage: streamErrorDisplayMessage(event) }
+          ? { errorMessage: streamErrorDisplayMessage(event, scope.t) }
           : {}),
       ...identity,
     }

@@ -44854,6 +44854,10 @@
       "hash": "14a27f8aaed9665f",
       "source": "Your message is queued for this session."
     },
+    "Your message is saved.": {
+      "hash": "2f04b8dffe9f955b",
+      "source": "Your message is saved."
+    },
     "Your message was accepted. Check the session before resending.": {
       "hash": "85907d5406cdbd78",
       "source": "Your message was accepted. Check the session before resending."
