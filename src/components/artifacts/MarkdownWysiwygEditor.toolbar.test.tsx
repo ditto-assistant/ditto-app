@@ -334,6 +334,16 @@ it("cleans formatted text before it is pasted", () => {
     false,
     "<b>hi</b>"
   )
+  // It goes where it is dropped, in Firefox too.
+  const text = editor.querySelector("p")!.firstChild!
+  Object.defineProperty(document, "caretPositionFromPoint", {
+    configurable: true,
+    value: () => ({ offsetNode: text, offset: 3 }),
+  })
+  expect(drop()).toBe(true)
+  Reflect.deleteProperty(document, "caretPositionFromPoint")
+  const range = window.getSelection()!.getRangeAt(0)
+  expect([range.startContainer, range.startOffset]).toEqual([text, 3])
   editor.dispatchEvent(new Event("dragstart", { bubbles: true }))
   expect(drop()).toBe(false)
   editor.dispatchEvent(new Event("dragend", { bubbles: true }))

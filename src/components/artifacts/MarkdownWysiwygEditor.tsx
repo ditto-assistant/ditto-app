@@ -1353,6 +1353,15 @@ const shouldInsertMarkdownPaste = (root: HTMLElement, markdown: string) => {
   return range.toString() === editorText
 }
 
+/** The place in the text under a point. Firefox only has the newer way. */
+const caretAt = (x: number, y: number): Range | null => {
+  const position = document.caretPositionFromPoint?.(x, y)
+  if (!position) return document.caretRangeFromPoint?.(x, y) ?? null
+  const range = document.createRange()
+  range.setStart(position.offsetNode, position.offset)
+  return range
+}
+
 /** Puts HTML from the clipboard at the cursor, with plain text styles only. */
 export const insertCleanHTML = (html: string) =>
   document.execCommand("insertHTML", false, sanitizeEmailHtml(html))
@@ -2082,7 +2091,7 @@ export const MarkdownWysiwygEditor: Component<{
     if (own || !html) return
     event.preventDefault()
     if (!editorRef || !props.canEdit) return
-    const caret = document.caretRangeFromPoint?.(event.clientX, event.clientY)
+    const caret = caretAt(event.clientX, event.clientY)
     editorRef.focus()
     if (caret && editorRef.contains(caret.startContainer)) {
       const selection = window.getSelection()
