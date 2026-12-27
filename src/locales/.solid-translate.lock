@@ -88217,6 +88217,62 @@
     "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it.": {
       "hash": "b1bf1f76c96a7de7",
       "source": "On iPhone, the keyboard now stays open when you long-press the message box, so you can continue typing without reopening it."
+    },
+    "Keep your to-do updates": {
+      "source": "Keep your to-do updates",
+      "hash": "96ff7e7d30a0a058"
+    },
+    "Preserve drafts when collapsing details": {
+      "source": "Preserve drafts when collapsing details",
+      "hash": "7001fa575b2cceee"
+    },
+    "Unsent comments and edits on a to-do now stay in place when you collapse its details, so you can pick up where you left off when you reopen it.": {
+      "source": "Unsent comments and edits on a to-do now stay in place when you collapse its details, so you can pick up where you left off when you reopen it.",
+      "hash": "74a32e6529621f30"
+    },
+    "Browse connectors smoothly": {
+      "hash": "1c9bb386afb425e5",
+      "source": "Browse connectors smoothly"
+    },
+    "If your connection drops during a live call, Ditto keeps trying to reconnect for up to five minutes so you can get back to the conversation.": {
+      "hash": "a102122900948382",
+      "source": "If your connection drops during a live call, Ditto keeps trying to reconnect for up to five minutes so you can get back to the conversation."
+    },
+    "Keep chat apps in order": {
+      "hash": "9ea5a045107cec0e",
+      "source": "Keep chat apps in order"
+    },
+    "Keep Settings stable while browsing apps": {
+      "hash": "a0a3bf0bf8dbbbe6",
+      "source": "Keep Settings stable while browsing apps"
+    },
+    "Prevent shortcuts from rearranging chat apps": {
+      "hash": "18ae761cab81eddf",
+      "source": "Prevent shortcuts from rearranging chat apps"
+    },
+    "Reconnect to a call that is still running": {
+      "hash": "b5bfc25685978f47",
+      "source": "Reconnect to a call that is still running"
+    },
+    "Select text in category search": {
+      "hash": "532605143cc3c044",
+      "source": "Select text in category search"
+    },
+    "Settings now handles app catalog refreshes without crashing.": {
+      "hash": "a5f34a3db24b0b3f",
+      "source": "Settings now handles app catalog refreshes without crashing."
+    },
+    "Stay connected to live calls": {
+      "hash": "333c293ec64c28b7",
+      "source": "Stay connected to live calls"
+    },
+    "Using keyboard shortcuts no longer unexpectedly changes the order of chat apps in the sidebar.": {
+      "hash": "b7996da14928d459",
+      "source": "Using keyboard shortcuts no longer unexpectedly changes the order of chat apps in the sidebar."
+    },
+    "You can now select text in connector category search without disrupting your selection.": {
+      "hash": "f31600da43ec31cc",
+      "source": "You can now select text in connector category search without disrupting your selection."
     }
   }
 }
