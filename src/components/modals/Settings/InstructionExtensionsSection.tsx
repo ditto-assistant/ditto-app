@@ -227,19 +227,23 @@ export default function InstructionExtensionsSection() {
   const [refusedBlank, setRefusedBlank] = createSignal<string[]>([])
   // A topic fills its own entry, and an entry the server already holds blank
   // must not stop an unrelated change from being saved.
+  const isBlank = (extension: { text: string; syncQuery?: string }) =>
+    !extension.text.trim() && !extension.syncQuery?.trim()
   const newlyBlank = () =>
     (draft.view?.settings.extensions ?? [])
       .filter(
         (extension) =>
-          !extension.text.trim() &&
-          !extension.syncQuery?.trim() &&
+          isBlank(extension) &&
           !saved?.extensions.some(
-            (before) => before.key === extension.key && !before.text.trim()
+            (before) => before.key === extension.key && isBlank(before)
           )
       )
       .map((extension) => extension.key)
-  const isRefusedBlank = (extension: { key: string; text: string }) =>
-    refusedBlank().includes(extension.key) && !extension.text.trim()
+  const isRefusedBlank = (extension: {
+    key: string
+    text: string
+    syncQuery?: string
+  }) => refusedBlank().includes(extension.key) && isBlank(extension)
   const saveDraft = async () => {
     const blank = newlyBlank()
     setRefusedBlank(blank)

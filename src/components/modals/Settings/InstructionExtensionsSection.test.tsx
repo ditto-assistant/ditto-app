@@ -1315,3 +1315,32 @@ it("still saves other changes beside an instruction stored blank", async () => {
   activate(screen.getByRole("button", { name: "Save instructions" }))
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce())
 })
+
+it("asks for text when the topic of a topic-only instruction is cleared", async () => {
+  const stored = initial()
+  const topicOnly = {
+    ...stored.settings.extensions[0],
+    key: "custom.topic",
+    title: "Family",
+    text: "",
+    syncQuery: "close family",
+  }
+  stored.settings.extensions.push(topicOnly)
+  const [data] = createStore(stored)
+  mocks.data = data
+  mount()
+  await screen.findByRole("textbox", { name: "Family" })
+  const topic = screen
+    .getAllByLabelText("Keep a topic in sync (optional)")
+    .at(-1)!
+  fireEvent.input(topic, { target: { value: "" } })
+  flush()
+  activate(screen.getByRole("button", { name: "Save instructions" }))
+  expect(mocks.save).not.toHaveBeenCalled()
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "Write this instruction or remove it."
+  )
+  fireEvent.input(topic, { target: { value: "close family" } })
+  flush()
+  expect(screen.queryByRole("alert")).toBeNull()
+})
