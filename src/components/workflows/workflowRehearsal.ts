@@ -1,3 +1,4 @@
+import { NO_TOOLS } from "@/api/automations"
 import { showTechnicalDetails } from "./technicalDetails"
 import type { RecipeRehearsal, RehearsalHeld } from "@/api/recipeRehearsals"
 import {
@@ -166,8 +167,9 @@ interface AuthorityStep {
 }
 
 const isAIStep = (s: AuthorityStep) => (s.type ?? s.kind) === "agentic"
+// NO_TOOLS turns the whole list off, including any names saved beside it.
 const stepTools = (s: AuthorityStep): string[] => [
-  ...(s.allowedTools ?? []),
+  ...(s.allowedTools?.includes(NO_TOOLS) ? [] : (s.allowedTools ?? [])),
   ...(s.script ? scriptToolCalls(s.script) : []),
 ]
 
