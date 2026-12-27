@@ -18,8 +18,13 @@ import {
 } from "@/desktop/liveLauncherState"
 import {
   LIVE_MODE_APPROVAL_RESOLUTION_DURATION_MS,
+  LIVE_MODE_HEARTBEAT_INTERVAL_MS,
+  LIVE_MODE_HEARTBEAT_TIMEOUT_MS,
   LIVE_MODE_MAX_RECONNECT_DELAY_MS,
+  LIVE_MODE_MAX_RESUME_DELAY_MS,
   LIVE_MODE_MIN_RECONNECT_DELAY_MS,
+  LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS,
+  LIVE_MODE_RESUME_WINDOW_MS,
   type LiveClientMessage,
   LiveModeProvider,
   liveModeReconnectDelayMs,
@@ -3089,27 +3094,22 @@ describe("LiveModeProvider websocket setup", () => {
     }
   })
 
-  it("stops after five failed reconnect dials and ignores foreground retry triggers", async () => {
+  it("stops after five failed dials when a call never started", async () => {
     vi.useFakeTimers()
 
     try {
       const liveMode = renderLiveModeProvider()
       await liveMode().startLiveMode()
-
-      closeSocket(openSocket(), 1006)
+      closeSocket(webSockets[0], 1006)
 
       for (let attempt = 0; attempt < 5; attempt += 1) {
-        await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+        // The fifth try waits at most 4 seconds, well inside the dial timeout.
+        await vi.advanceTimersByTimeAsync(4_000)
         flush()
-
-        const socket = webSockets.at(-1)!
-
-        flush()
+        expect(webSockets).toHaveLength(attempt + 2)
         expect(liveMode().isActive()).toBe(true)
-
-        flush()
         expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
-        closeSocket(socket, 1006)
+        closeSocket(webSockets.at(-1)!, 1006)
       }
 
       window.dispatchEvent(new Event("online"))
@@ -3122,6 +3122,182 @@ describe("LiveModeProvider websocket setup", () => {
       expect(liveMode().isActive()).toBe(false)
       expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
       expect(notifyError).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  /** Fails every dial for a while, the way a phone does without signal. */
+  async function loseSignalFor(ms: number): Promise<void> {
+    const until = Date.now() + ms
+    while (Date.now() < until) {
+      const dials = webSockets.length
+      await vi.advanceTimersByTimeAsync(1000)
+      flush()
+      if (webSockets.length > dials) closeSocket(webSockets.at(-1)!, 1006)
+    }
+  }
+
+  it("brings a running call back after four minutes without signal", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      closeSocket(openSocket(), 1006)
+
+      await loseSignalFor(4 * 60_000)
+      expect(live().state()).toBe("reconnecting")
+      expect(mocks.audio.stopCapture).not.toHaveBeenCalled()
+      expect(notifyError).not.toHaveBeenCalled()
+
+      const dials = webSockets.length
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RESUME_DELAY_MS)
+      flush()
+      expect(webSockets).toHaveLength(dials + 1)
+      expect(webSockets.at(-1)!.url).toContain("resume_token=resume-token-1")
+      openSocket(dials, true)
+      expect(live().state()).toBe("listening")
+
+      // The next loss gets the whole window again.
+      closeSocket(webSockets.at(-1)!, 1006)
+      await loseSignalFor(4 * 60_000)
+      expect(live().state()).toBe("reconnecting")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("ends a running call once the server no longer holds it", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      closeSocket(openSocket(), 1006)
+      await loseSignalFor(
+        LIVE_MODE_RESUME_WINDOW_MS + 2 * LIVE_MODE_MAX_RESUME_DELAY_MS
+      )
+      expect(live().state()).toBe("idle")
+      expect(mocks.audio.stopCapture).toHaveBeenCalledOnce()
+      expect(notifyError).toHaveBeenCalledOnce()
+
+      const dials = webSockets.length
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RECONNECT_DELAY_MS)
+      expect(webSockets).toHaveLength(dials)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("dials again when a reconnect hangs without answering", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      closeSocket(openSocket(), 1006)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MIN_RECONNECT_DELAY_MS)
+      flush()
+      expect(webSockets).toHaveLength(2)
+
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS)
+      flush()
+      expect(webSockets[1].close).toHaveBeenCalledOnce()
+      expect(live().state()).toBe("reconnecting")
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_MAX_RESUME_DELAY_MS)
+      flush()
+      expect(webSockets).toHaveLength(3)
+      openSocket(2, true)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_RECONNECT_DIAL_TIMEOUT_MS)
+      flush()
+      expect(webSockets).toHaveLength(3)
+      expect(live().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  function startHeartbeatSocket(): MockWebSocket {
+    const socket = webSockets[0]
+    socket.readyState = MockWebSocket.OPEN
+    socket.onopen?.()
+    receiveMessage(socket, {
+      type: "session_started",
+      sessionId: "live-session-1",
+      resumeToken: "resume-token-1",
+      resumed: false,
+      heartbeat: true,
+    })
+    return socket
+  }
+
+  function pings(socket: MockWebSocket): number {
+    return socket.send.mock.calls.filter(
+      ([frame]) => JSON.parse(frame as string).type === "ping"
+    ).length
+  }
+
+  it("reconnects when the server stops answering on an open socket", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = startHeartbeatSocket()
+
+      // Answered pings keep a silent call on its connection.
+      for (let tick = 0; tick < 12; tick += 1) {
+        await vi.advanceTimersByTimeAsync(LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+        receiveMessage(socket, { type: "pong" })
+      }
+      expect(pings(socket)).toBe(12)
+      expect(webSockets).toHaveLength(1)
+
+      await vi.advanceTimersByTimeAsync(
+        LIVE_MODE_HEARTBEAT_TIMEOUT_MS + 2 * LIVE_MODE_HEARTBEAT_INTERVAL_MS
+      )
+      flush()
+      expect(socket.close).toHaveBeenCalledOnce()
+      expect(webSockets).toHaveLength(2)
+      expect(webSockets[1].url).toContain("resume_token=resume-token-1")
+      expect(live().isActive()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("asks again after the page slept instead of dropping the call", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = startHeartbeatSocket()
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+      expect(pings(socket)).toBe(1)
+
+      vi.setSystemTime(Date.now() + 60_000)
+      await vi.advanceTimersByTimeAsync(LIVE_MODE_HEARTBEAT_INTERVAL_MS)
+      flush()
+      expect(pings(socket)).toBe(2)
+      expect(webSockets).toHaveLength(1)
+      expect(live().state()).toBe("listening")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not ping a server that does not answer pings", async () => {
+    vi.useFakeTimers()
+
+    try {
+      const live = renderLiveModeProvider()
+      await live().startLiveMode()
+      const socket = openSocket()
+      await vi.advanceTimersByTimeAsync(5 * LIVE_MODE_HEARTBEAT_TIMEOUT_MS)
+      expect(pings(socket)).toBe(0)
+      expect(webSockets).toHaveLength(1)
     } finally {
       vi.useRealTimers()
     }
@@ -3488,12 +3664,13 @@ describe("LiveModeProvider websocket setup", () => {
     })
   })
 
-  it("counts foreground dials and resets the retry budget only on session admission", async () => {
+  it("counts foreground dials while a call has not started yet", async () => {
     const live = renderLiveModeProvider()
     await live().startLiveMode()
-    closeSocket(openSocket(), 1006)
+    closeSocket(webSockets[0], 1006)
     // Visibility/online retries can skip backoff, but never the dial limit.
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      expect(live().isActive()).toBe(true)
       window.dispatchEvent(new Event("online"))
       await Promise.resolve()
       flush()
@@ -3502,16 +3679,9 @@ describe("LiveModeProvider websocket setup", () => {
       socket.onopen?.()
       closeSocket(socket, 1006)
     }
-    window.dispatchEvent(new Event("online"))
-    await Promise.resolve()
-    flush()
-    closeSocket(openSocket(5, true), 1006)
-    window.dispatchEvent(new Event("online"))
-    await Promise.resolve()
-    flush()
-    expect(webSockets).toHaveLength(7)
-    expect(live().isActive()).toBe(true)
-    expect(notifyError).not.toHaveBeenCalled()
+    expect(webSockets).toHaveLength(6)
+    expect(live().isActive()).toBe(false)
+    expect(notifyError).toHaveBeenCalledOnce()
   })
 
   it("retries a normal close when no terminal session message was received", async () => {
