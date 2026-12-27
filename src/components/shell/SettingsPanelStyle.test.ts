@@ -195,6 +195,17 @@ describe("V2 shared settings panel styles", () => {
     )
   })
 
+  // DITTO-3562: the rule below won, and its ring is clipped by the row's card.
+  it("keeps the row's own focus outline where Settings resets buttons", () => {
+    const reset = styles.indexOf(
+      ":where(button, input:not(.directory-search-input), textarea):focus-visible {"
+    )
+    expect(styles.slice(reset, reset + 200)).toContain("outline: 0 !important;")
+    expect(styles).toMatch(
+      /\.settings-surface-scroll\s+\.settings-row-open\.settings-row-open:focus-visible \{\s*outline: 2px solid var\(--app-ink\) !important;\s*outline-offset: -3px !important;/
+    )
+  })
+
   it("uses one native Luma-style scroll owner for composed Usage settings", () => {
     expect(styles).toMatch(
       /\.usage-page \{[\s\S]*?height: 100%;[\s\S]*?overflow-y: auto;[\s\S]*?scrollbar-width: thin;/
