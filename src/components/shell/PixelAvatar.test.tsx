@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs"
 import { render } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -232,5 +233,27 @@ describe("PixelAvatar", () => {
       ).toBeNull()
       expect(avatar.getAttribute("style")).toContain("--px-look-delay")
     }
+  })
+
+  it("bobs in a few small moves, not one per screen refresh", () => {
+    // Each move of an SVG part lays the page out again. A smooth curve here
+    // costs a streaming reply about 8 MB a second.
+    const css = readFileSync("src/components/shell/PixelAvatar.css", "utf8")
+    const rule = css.match(
+      /\.pixel-avatar--working \[data-sway\] \{([^}]*)\}/
+    )![1]
+    const moves = rule
+      .match(/animation-timing-function:\s*linear\(([^)]*)\)/)![1]
+      .split(",")
+      .map((move) => move.trim().split(/\s+/).map(parseFloat))
+    expect(moves.length).toBeLessThanOrEqual(12)
+    // Every move holds still from its start until the next one begins.
+    let at = 0
+    for (const [, from, to] of moves) {
+      expect(from).toBe(at)
+      expect(to).toBeGreaterThan(from)
+      at = to
+    }
+    expect(at).toBe(100)
   })
 })

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage standing approvals with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep approval controls within reach",
+          "description": "Always approve remains visible on collapsed approval cards, and you can still revoke an active standing approval during a pause. Actions with broader access or destructive effects open the card first so you can review the full details before approving."
+        }
+      ]
+    }
+  ]
+}

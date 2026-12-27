@@ -208,6 +208,26 @@ describe("parking far rows", () => {
     expect(row.style.height).toBe("")
   })
 
+  it("measures a whole batch before emptying any of it", () => {
+    const { rows } = feed(3)
+    const steps: string[] = []
+    rows.forEach((row) => skipRowWhenFar(row, () => steps.push("empty")))
+    observers[0].callback(
+      rows.map((target) => ({ target, isIntersecting: false }))
+    )
+    const read = window.getComputedStyle
+    vi.stubGlobal("getComputedStyle", (row: Element) => {
+      steps.push("measure")
+      return read(row)
+    })
+    vi.advanceTimersByTime(1000)
+    // Alternating would lay the chat out once per row.
+    expect(steps).toEqual([
+      ...rows.map(() => "measure"),
+      ...rows.map(() => "empty"),
+    ])
+  })
+
   it("draws a row again on request, once", () => {
     const { row, told } = farRow()
     wakeRow(row)

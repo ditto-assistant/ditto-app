@@ -109,9 +109,28 @@
   );
 }
 
-/* Working motion: gentle rhythmic bob. */
+/* Working motion: gentle rhythmic bob.
+
+   Moving a part of an SVG lays the page out again each time, which costs a
+   long reply tens of MB. So the bob follows its curve in 12 small moves each
+   way (about 15 a second, a fraction of a pixel each) rather than one per
+   screen refresh. Browsers without linear() keep the smooth curve. */
 .pixel-avatar--working [data-sway] {
   animation: pixel-av-work 1.55s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+  animation-timing-function: linear(
+    0.003 0% 8.3%,
+    0.028 8.3% 16.7%,
+    0.082 16.7% 25%,
+    0.167 25% 33.3%,
+    0.283 33.3% 41.7%,
+    0.425 41.7% 50%,
+    0.575 50% 58.3%,
+    0.717 58.3% 66.7%,
+    0.833 66.7% 75%,
+    0.918 75% 83.3%,
+    0.972 83.3% 91.7%,
+    0.997 91.7% 100%
+  );
 }
 
 /* Attention nudge when an agent needs user approval. */

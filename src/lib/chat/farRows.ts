@@ -105,24 +105,32 @@ function canPark(row: HTMLElement) {
 function parkFarRows(watch: Watch) {
   watch.parkTimer = undefined
   const now = performance.now()
-  let room = PARK_BATCH
+  const batch: { row: HTMLElement; setParked: SetParked; height: string }[] = []
   let waiting = false
   for (const row of [...watch.skipped.keys()]) {
     const watched = watch.rows.get(row)
     if (!watched?.setParked || !canPark(row)) continue
-    if (room === 0 || now - watched.farSince < PARK_AFTER_MS) {
+    if (batch.length === PARK_BATCH || now - watched.farSince < PARK_AFTER_MS) {
       waiting = true
       continue
     }
-    room--
     // The height it is held at now, before the contents go.
     const { height } = getComputedStyle(row)
+    batch.push({ row, setParked: watched.setParked, height })
+  }
+  // Written after every read. Emptying a row before measuring the next one
+  // would lay the chat out again for each of them.
+  for (const { row, setParked, height } of batch) {
     release(watch, row)
     row.style.setProperty("height", height)
     watch.parked.add(row)
-    watched.setParked(true)
+    setParked(true)
   }
-  if (waiting) parkLater(watch, room === 0 ? PARK_BATCH_GAP_MS : PARK_AFTER_MS)
+  if (waiting)
+    parkLater(
+      watch,
+      batch.length === PARK_BATCH ? PARK_BATCH_GAP_MS : PARK_AFTER_MS
+    )
 }
 
 function parkLater(watch: Watch, delay = PARK_AFTER_MS) {
