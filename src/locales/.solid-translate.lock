@@ -88337,6 +88337,18 @@
     "Keep pinned agents in place": {
       "hash": "009746c7723c7ea3",
       "source": "Keep pinned agents in place"
+    },
+    "Keep your inbox filter in place": {
+      "hash": "281768ae5c312a2f",
+      "source": "Keep your inbox filter in place"
+    },
+    "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly.": {
+      "hash": "8bc631cfcb868c2c",
+      "source": "Keyboard shortcuts in notifications no longer switch your inbox filter unexpectedly."
+    },
+    "Use keyboard shortcuts without changing filters": {
+      "hash": "c73a6ba415b7e073",
+      "source": "Use keyboard shortcuts without changing filters"
     }
   }
 }
