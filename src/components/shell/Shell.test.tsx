@@ -1084,6 +1084,11 @@ describe("Shell desktop sidebar", () => {
     expect(toggle.closest(".shell-sidebar-controls")).not.toBeNull()
     expect(studioSidebar).not.toContainElement(toggle)
     expect(sidebar).not.toContainElement(toggle)
+    // It sits above the sidebar's own controls, so Tab reaches it before them
+    // (DITTO-4084).
+    expect(
+      toggle.compareDocumentPosition(sidebar) & Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy()
     expect(
       screen.getAllByRole("button", { name: "Expand sidebar" })
     ).toHaveLength(1)
