@@ -614,4 +614,60 @@ describe("useComposioApps", () => {
       vi.useRealTimers()
     }
   })
+
+  it("asks only about the connecting app once several pages are loaded", async () => {
+    vi.useFakeTimers()
+    try {
+      let status = "connecting"
+      const calendar = () => ({
+        slug: "googlecalendar",
+        connectionStatus: status,
+        connections: [],
+      })
+      mocks.listComposioApps.mockImplementation(
+        async (_uid: string, params: { cursor?: string; slugs?: string[] }) =>
+          params.slugs
+            ? { ok: { ...secondPage, apps: [calendar()] } }
+            : params.cursor
+              ? { ok: secondPage }
+              : { ok: { ...firstPage, apps: [calendar()] } }
+      )
+      const requests = () => {
+        const made = mocks.listComposioApps.mock.calls.map(
+          ([, params]) =>
+            params.slugs?.join(",") ?? `page:${params.cursor ?? "first"}`
+        )
+        mocks.listComposioApps.mockClear()
+        return made
+      }
+      const catalog = renderWithClient(() => useComposioApps())
+      await vi.advanceTimersByTimeAsync(0)
+      expect(requests()).toEqual(["page:first"])
+      // One page is as cheap to read as the app alone.
+      await vi.advanceTimersByTimeAsync(3_100)
+      expect(requests()).toEqual(["page:first"])
+
+      void catalog().fetchNextPage()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(requests()).toEqual(["page:cursor-2", "googlecalendar"])
+      await vi.advanceTimersByTimeAsync(6_100)
+      expect(requests()).toEqual(["googlecalendar", "googlecalendar"])
+
+      // Connected: the lists are read once more, and the polling ends.
+      status = "connected"
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(requests()).toEqual([
+        "googlecalendar",
+        "page:first",
+        "page:cursor-2",
+      ])
+      expect(catalog().data?.pages[0]?.apps[0]?.connectionStatus).toBe(
+        "connected"
+      )
+      await vi.advanceTimersByTimeAsync(12_000)
+      expect(requests()).toEqual([])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
