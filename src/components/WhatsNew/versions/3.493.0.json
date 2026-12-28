@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm your identity with a passkey",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use a passkey for account confirmation",
+          "description": "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet."
+        }
+      ]
+    }
+  ]
+}
