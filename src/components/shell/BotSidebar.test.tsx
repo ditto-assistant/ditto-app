@@ -2095,6 +2095,8 @@ describe("BotSidebar", () => {
   })
 
   it("clears a history search on agent switches and keeps it on same-agent refresh", () => {
+    // Exercise direct rail snapshots for an agent outside the loaded pages.
+    mocks.agents = () => []
     const ops = agent("ops", { name: "Ops" })
     setSidebarDrill({ kind: "agent", agent: ops })
     flush()
@@ -2623,6 +2625,31 @@ describe("BotSidebar", () => {
       }
     }
   )
+
+  it("refreshes the open history from the agent directory without losing the search", () => {
+    const ops = agent("ops", { name: "Ops agent" })
+    const [directory, setDirectory] = createSignal([ops])
+    mocks.agents = directory
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const search = screen.getByRole("searchbox")
+    fireEvent.input(search, { target: { value: "incident" } })
+    flush()
+    setDirectory([{ ...ops, name: "Ops revised" }])
+    flush()
+    expect(screen.getByRole("heading", { name: "Ops revised" })).toBeVisible()
+    expect(
+      screen.getByRole("searchbox", { name: "Search Ops revised chats" })
+    ).toBe(search)
+    expect(search).toHaveValue("incident")
+    expect(
+      screen.getByRole("button", { name: "New chat with Ops revised" })
+    ).toBeVisible()
+    expect(
+      screen.getByRole("button", { name: "Agent actions for Ops revised" })
+    ).toBeVisible()
+  })
 
   it("opens a thread from an agent's history and returns to the agents", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]

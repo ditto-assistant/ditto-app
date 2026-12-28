@@ -1436,6 +1436,7 @@ export default function BotSidebar(props: {
           {(_key) => (
             <BotThreads
               drill={sidebarDrill()!}
+              agents={agents()}
               mobile={props.mobile}
               onBack={() => {
                 setPendingMessagingRoute(null)
@@ -2449,6 +2450,7 @@ function LocalChatPane(props: {
 
 function BotThreads(props: {
   drill: SidebarDrill
+  agents: readonly ChatAgent[]
   mobile?: boolean
   onBack: () => void
   /** Drops an agent open still pending in the parent pane. */
@@ -2465,8 +2467,18 @@ function BotThreads(props: {
   const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
   onCleanup(longPress.dispose)
   const [search, setSearch] = createSignal("")
-  const agent = () =>
-    props.drill.kind === "agent" ? props.drill.agent : undefined
+  // Customize refreshes the directory, not the open drill. Keep the drill
+  // identity stable for search and focus, including agents outside loaded pages.
+  const agent = createMemo(() => {
+    const drill = props.drill
+    if (drill.kind !== "agent") return undefined
+    const snapshot = drill.agent
+    return (
+      props.agents.find(
+        (item) => item.id === snapshot.id && item.kgId === snapshot.kgId
+      ) ?? snapshot
+    )
+  })
   const provider = () =>
     props.drill.kind === "app" ? props.drill.provider : ""
   const lane = useAppScopedThreads({
@@ -2651,11 +2663,7 @@ function BotThreads(props: {
       <header class="bot-threads__head">
         <BackToAgents
           onBack={props.onBack}
-          returnToThread={
-            props.drill.kind === "agent"
-              ? mainThreadIdOf(props.drill.agent)
-              : undefined
-          }
+          returnToThread={agent() ? mainThreadIdOf(agent()!) : undefined}
         />
         <span class="bot-threads__spacer" />
         <Show when={agent()}>
