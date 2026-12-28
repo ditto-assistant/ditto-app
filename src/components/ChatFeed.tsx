@@ -1505,31 +1505,38 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     }
   }
 
+  // Keep the inline retry mounted and its completion pending until a head
+  // refresh can run without dropping a pending or streaming message.
+  let deferredOlderRetry:
+    | {
+        scope: string
+        staleCursor: boolean
+        resolve: (retry?: Promise<void>) => void
+      }
+    | undefined
   const retryOlderMessages = async (
     scope = feedKey(),
     staleCursor = activeOlderLoadError()?.staleCursor ?? false
-  ) => {
-    autoLoadFailed.delete(scope)
-    if (olderLoadError()?.scope === scope) setOlderLoadError(null)
+  ): Promise<void> => {
+    if (feedKey() !== scope) return
     if (resumeReplyJumpTarget?.scope === scope)
       resumeReplyJumpTarget = undefined
-    if (feedKey() !== scope) return
-    // A retry pressed away from the transcript runs on return.
-    if (!canPageHistory()) {
-      resumeOlderPage = scope
-      resumeOlderPageStaleCursor = staleCursor
-      return
+    // A second press supersedes the previous queued request.
+    deferredOlderRetry?.resolve()
+    deferredOlderRetry = undefined
+    if (
+      !canPageHistory() ||
+      (staleCursor && conversationHistory.hasActivePendingMessage())
+    ) {
+      return new Promise<void>((resolve) => {
+        deferredOlderRetry = { scope, staleCursor, resolve }
+      })
     }
+    autoLoadFailed.delete(scope)
+    if (olderLoadError()?.scope === scope) setOlderLoadError(null)
     setRetryingOlderLoad(true)
     try {
       if (staleCursor) {
-        // Never refetch over an active pending/streaming message; defer until
-        // the pending turn settles so server data cannot drop the optimistic pair.
-        if (conversationHistory.hasActivePendingMessage()) {
-          resumeOlderPage = scope
-          resumeOlderPageStaleCursor = true
-          return
-        }
         // A 400 conversation_feed_invalid means the stored cursor no longer
         // points to a valid row. Refresh the head window first so the next
         // page request uses a fresh cursor instead of re-sending the dead one.
@@ -2388,6 +2395,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!shown || fetching) return
       requestAnimationFrame(() => {
         if (feedKey() !== scope || !feedScroll?.element.isConnected) return
+        if (deferredOlderRetry?.scope === scope) {
+          const queued = deferredOlderRetry
+          if (!canPageHistory() || (queued.staleCursor && hasPending)) return
+          deferredOlderRetry = undefined
+          queued.resolve(retryOlderMessages(scope, queued.staleCursor))
+          return
+        }
         if (resumeOlderPage === scope) {
           if (resumeOlderPageStaleCursor) {
             if (hasPending || conversationHistory.hasActivePendingMessage())
@@ -2461,6 +2475,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       underfillRounds.clear()
       setOlderLoadError(null)
       setRetryingOlderLoad(false)
+      deferredOlderRetry?.resolve()
+      deferredOlderRetry = undefined
       resumeOlderPage = undefined
       resumeOlderPageStaleCursor = false
       resumeReplyJumpTarget = undefined
@@ -3081,9 +3097,17 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 }
                                 olderLoadError={activeOlderLoadError()?.error}
                                 retryingOlderLoad={retryingOlderLoad()}
-                                onRetryOlderLoad={() =>
-                                  void retryOlderMessages()
-                                }
+                                onRetryOlderLoad={async () => {
+                                  const scope = feedKey()
+                                  await retryOlderMessages(scope)
+                                  // Recheck the conversation once the replacement row mounts.
+                                  await new Promise<void>((resolve) =>
+                                    requestAnimationFrame(() => resolve())
+                                  )
+                                  if (feedKey() !== scope || !canPageHistory())
+                                    return
+                                  return !!activeOlderLoadError()
+                                }}
                               />
                             </HistoryImportContext>
                           </AccessibleKnowledgeGraphsContext>
@@ -3524,7 +3548,7 @@ interface MessagesListProps {
   olderLoadError?: UserFacingError
   /** True while a manual retry of older history is running. */
   retryingOlderLoad?: boolean
-  onRetryOlderLoad?: () => void
+  onRetryOlderLoad?: () => Promise<boolean | undefined>
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
