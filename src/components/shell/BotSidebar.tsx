@@ -1399,21 +1399,39 @@ export default function BotSidebar(props: {
             )
           })()}
         >
-          <OptionalLazyBoundary
-            name="CloudDiscordPane"
-            fallback={(retry) => (
-              <DiscordPanePlaceholder onBack={leaveDrill} onRetry={retry} />
-            )}
+          {/* Keep the Back control mounted while the directory loads or retries. */}
+          <section
+            class="bot-threads bot-threads--discord"
+            aria-label={APP_LABELS.discord}
+            data-testid="cloud-discord-pane"
           >
-            <Loading fallback={<DiscordPanePlaceholder onBack={leaveDrill} />}>
-              <CloudDiscordPane
-                mobile={props.mobile}
-                onBack={leaveDrill}
-                onBeforeOpen={dropPendingOpen}
-                onNavigate={props.onNavigate}
-              />
-            </Loading>
-          </OptionalLazyBoundary>
+            <header class="bot-threads__head">
+              <BackToAgents onBack={leaveDrill} />
+            </header>
+            <div class="bot-threads__identity">
+              <ConnectorLogo provider="discord" size={28} />
+              <h3>{APP_LABELS.discord}</h3>
+            </div>
+            <OptionalLazyBoundary
+              name="CloudDiscordPane"
+              fallback={(retry) => (
+                <p class="bot-status" role="status">
+                  <T>Couldn’t load Discord chats.</T>{" "}
+                  <button type="button" onClick={() => retry()}>
+                    <T>Try again</T>
+                  </button>
+                </p>
+              )}
+            >
+              <Loading fallback={<BotSkeleton />}>
+                <CloudDiscordPane
+                  mobile={props.mobile}
+                  onBeforeOpen={dropPendingOpen}
+                  onNavigate={props.onNavigate}
+                />
+              </Loading>
+            </OptionalLazyBoundary>
+          </section>
         </Match>
         <Match
           when={(() => {
@@ -2207,35 +2225,6 @@ export default function BotSidebar(props: {
         {armedSectionDeleteLabel()}
       </span>
     </div>
-  )
-}
-
-/** The Discord directory while its code loads, or when it could not. */
-function DiscordPanePlaceholder(props: {
-  onBack: () => void
-  onRetry?: () => void
-}) {
-  return (
-    <section
-      class="bot-threads bot-threads--discord"
-      aria-label={APP_LABELS.discord}
-    >
-      <header class="bot-threads__head">
-        <BackToAgents onBack={props.onBack} />
-      </header>
-      <div class="bot-threads__identity">
-        <ConnectorLogo provider="discord" size={28} />
-        <h3>{APP_LABELS.discord}</h3>
-      </div>
-      <Show when={props.onRetry} fallback={<BotSkeleton />}>
-        <p class="bot-status" role="status">
-          <T>Couldn’t load Discord chats.</T>{" "}
-          <button type="button" onClick={() => props.onRetry?.()}>
-            <T>Try again</T>
-          </button>
-        </p>
-      </Show>
-    </section>
   )
 }
 
