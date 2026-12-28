@@ -4280,6 +4280,8 @@
   "Confirm hand back": "Confirmer la restitution du contrôle",
   "Confirm it in the chat": "Confirmez-la dans la discussion",
   "Confirm it's you": "Confirmez qu’il s’agit bien de vous",
+  "Couldn't delete your account": "Impossible de supprimer votre compte",
+  "Account deletion scheduled.": "La suppression du compte est planifiée.",
   "Continue with a passkey": "Continuer avec une clé d’accès",
   "Too many merges today": "Trop de fusions aujourd’hui",
   "This account has started several merges today. Try again tomorrow.": "Ce compte a déjà lancé plusieurs fusions aujourd’hui. Réessayez demain.",

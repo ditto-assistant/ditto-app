@@ -12,7 +12,11 @@ import { getErrorCode } from "@/types/errors"
  */
 
 /** What is confirmed, as the server names it. A passkey proof fits only one. */
-export type ConfirmStep = "account:sign-in-methods" | "account:merge"
+export type ConfirmStep =
+  | "account:sign-in-methods"
+  | "account:merge"
+  | "account:delete"
+  | "account:export"
 
 /** Who confirmed, and the passkey proof if they used one. */
 export type Confirmed = { user: User; passkeyProof?: string }

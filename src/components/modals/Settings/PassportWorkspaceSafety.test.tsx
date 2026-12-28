@@ -14,7 +14,19 @@ import {
 } from "@solidjs/testing-library"
 
 import { createSignal } from "solid-js"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
+import { setConfirmIdentityHandler } from "@/lib/confirmIdentity"
+import * as firebase from "@/lib/firebase"
+import { DittoHTTPError } from "@/types/errors"
 
 const passportMocks = vi.hoisted(() => ({
   listVendors: vi.fn(),
@@ -922,7 +934,7 @@ describe("passport workspace safety", () => {
     fireEvent.click(download)
     flush()
     await waitFor(() =>
-      expect(passportMocks.startExport).toHaveBeenCalledWith("app_a_owner")
+      expect(passportMocks.startExport.mock.lastCall?.[0]).toBe("app_a_owner")
     )
     await waitFor(() => expect(download).toHaveAttribute("aria-busy", "true"))
     expect(download).not.toHaveAttribute("aria-label", "Download your data")
@@ -944,9 +956,62 @@ describe("passport workspace safety", () => {
       ok: { id: "export-1", status: "done", output_bytes: 3 },
     })
     await waitFor(() =>
-      expect(passportMocks.download).toHaveBeenCalledWith("export-1")
+      expect(passportMocks.download.mock.lastCall?.[0]).toBe("export-1")
     )
-    expect(passportMocks.startExport).not.toHaveBeenCalledWith("app_b_owner")
+    expect(passportMocks.startExport).toHaveBeenCalledOnce()
+  })
+
+  it("asks to confirm, and exports for the account that confirmed", async () => {
+    const owner = { uid: "owner" } as User
+    const activeAuth = vi.spyOn(firebase, "getActiveAuth")
+    onTestFinished(() => activeAuth.mockRestore())
+    activeAuth.mockReturnValue({
+      currentUser: owner,
+    } as never)
+    const confirmed = { uid: "owner", fresh: true } as unknown as User
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ user: confirmed, passkeyProof: "proof" })
+    onTestFinished(setConfirmIdentityHandler(ask))
+    passportMocks.startExport.mockImplementation(async (_kg, _user, proof) =>
+      proof
+        ? { ok: { id: "export-1" } }
+        : {
+            err: new DittoHTTPError(428, "HTTP 428", {
+              payload: { code: "recent_sign_in_required" },
+            }),
+          }
+    )
+    passportMocks.poll.mockResolvedValue({
+      ok: { id: "export-1", status: "done", output_bytes: 3 },
+    })
+    passportMocks.download.mockResolvedValue({ ok: undefined })
+    render(() => <ExportPassportCard />)
+    const button = await screen.findByRole("button", {
+      name: "Download your data",
+    })
+    await waitFor(() => expect(button).toBeEnabled())
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(ask).toHaveBeenCalledWith(owner, "account:export")
+    )
+    // Closing the window is not a failed export.
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(passportMocks.poll).not.toHaveBeenCalled()
+
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(passportMocks.download).toHaveBeenCalledWith("export-1", confirmed)
+    )
+    expect(passportMocks.startExport.mock.lastCall?.slice(1)).toEqual([
+      confirmed,
+      "proof",
+    ])
+    expect(passportMocks.poll).toHaveBeenCalledWith("export-1", {
+      request: { user: confirmed },
+    })
   })
 
   it("explains a failed export without the server's error text", async () => {

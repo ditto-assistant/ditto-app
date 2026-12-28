@@ -58,6 +58,9 @@ import {
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
+import { ConfirmCancelledError, withConfirmation } from "@/lib/confirmIdentity"
+import { notifyError } from "@/lib/errors"
+import { getActiveAuth } from "@/lib/firebase"
 // Settings Components
 import SettingsSkeleton from "@/components/modals/skeletons/SettingsSkeleton"
 import { ModalButton } from "@/components/ui/buttons/ModalButton"
@@ -154,22 +157,30 @@ function useSettingsContent(
     }
 
     // The backend privacy pipeline handles Firebase auth deletion via the
-    // Admin SDK (no recent-login requirement, no client-side `deleteUser()`
-    // needed). We kick off the async deletion, then sign out locally. The
+    // Admin SDK (no client-side `deleteUser()` needed). We kick off the async deletion, then sign out locally. The
     // Admin SDK revokes refresh tokens but the current ID token remains
     // valid up to ~1 hour, so the explicit signOut() is required.
-    const result = await deleteUserAccount()
-    if (result instanceof Error) {
-      console.error("Error deleting account: ", result)
-      toast.error(
-        t(msg("Error deleting account: {{message}}"), {
-          message: result.message,
-        })
-      )
+    let deletedUid: string | undefined
+    try {
+      await withConfirmation("account:delete", async (as, passkeyProof) => {
+        const result = await deleteUserAccount(as, passkeyProof)
+        if (result.err) throw result.err
+        deletedUid = as?.uid
+        console.log("Account deletion scheduled:", result.ok?.id)
+      })
+    } catch (error) {
+      if (error instanceof ConfirmCancelledError) return
+      notifyError(error, t, {
+        operation: t(msg("Couldn't delete your account")),
+        where: "Settings › Account › Delete account",
+      })
       return
     }
-
-    console.log("Account deletion scheduled:", result.id)
+    // Another account can be active by now; leave that one signed in.
+    if (deletedUid !== getActiveAuth().currentUser?.uid) {
+      toast.success(t(msg("Account deletion scheduled.")))
+      return
+    }
     toast.success(t(msg("Account deletion scheduled. Signing you out…")))
     handleLogout()
   }

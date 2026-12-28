@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import { previewServiceURL } from "@/lib/previewEnvironment"
 import {
   AlertTriangle,
@@ -15,6 +16,10 @@ import {
   Show,
   untrack,
 } from "solid-js"
+import {
+  ConfirmCancelledError,
+  withConfirmationResult,
+} from "@/lib/confirmIdentity"
 import { toUserFacingError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
@@ -245,11 +250,23 @@ export function ExportPassportCard() {
       // The backend runs the build + sign + upload as an observable job. Start
       // it, poll its state, then download the finished artifact.
       setExportStatus(t(msg("Starting export…")))
-      const started = await startPassportExport(target.kgID)
-      if (started.err) return fail(toUserFacingError(started.err, t).message)
+      // All three steps act for the account that starts the export.
+      let account: User | undefined
+      const started = await withConfirmationResult(
+        "account:export",
+        (user, passkeyProof) => {
+          account = user
+          return startPassportExport(target.kgID, user, passkeyProof)
+        }
+      )
+      if (started.err instanceof ConfirmCancelledError) return
+      if (started.err || !started.ok)
+        return fail(toUserFacingError(started.err, t).message)
 
       setExportStatus(t(msg("Building your signed passport…")))
-      const polled = await pollPassportJob(started.ok.id)
+      const polled = await pollPassportJob(started.ok.id, {
+        request: account && { user: account },
+      })
       if (polled.err) return fail(toUserFacingError(polled.err, t).message)
       if (polled.ok.status !== "done") {
         // A non-terminal status here means pollPassportJob hit its timeout while
@@ -269,7 +286,7 @@ export function ExportPassportCard() {
       }
 
       setExportStatus(t(msg("Downloading…")))
-      const dl = await downloadPassportExport(started.ok.id)
+      const dl = await downloadPassportExport(started.ok.id, account)
       if (dl.err) return fail(toUserFacingError(dl.err, t).message)
 
       track("passport", {

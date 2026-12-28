@@ -20070,6 +20070,14 @@
       "hash": "6176eec272e87e7f",
       "source": "Confirm it's you"
     },
+    "Couldn't delete your account": {
+      "source": "Couldn't delete your account",
+      "hash": "667b2f6de6a2e4cd"
+    },
+    "Account deletion scheduled.": {
+      "source": "Account deletion scheduled.",
+      "hash": "7de793f5d5f02f76"
+    },
     "Continue with a passkey": {
       "source": "Continue with a passkey",
       "hash": "5af97b6cd5adf87d"

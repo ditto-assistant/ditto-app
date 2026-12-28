@@ -2,6 +2,7 @@ import type { User } from "firebase/auth"
 import { z } from "zod"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { fetchDittoAPI, parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
+import { passkeyProofHeaders } from "@/lib/confirmIdentity"
 import {
   fetchWithDittoHeaders,
   fetchWithDittoHeadersForUser,
@@ -15,6 +16,12 @@ import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
 // folder/zip path, before zipFilesToFile reads every file into memory (which
 // could OOM the tab on a multi-GB vault).
 export const MAX_PASSPORT_UPLOAD_BYTES = 200 * 1024 * 1024
+
+/** As the given account, or as the active one. */
+const fetchAs = (user: User | undefined, url: string, options: RequestInit) =>
+  user
+    ? fetchWithDittoHeadersForUser(user, url, options)
+    : fetchWithDittoHeaders(url, options)
 
 /** Pin a multi-step import to its original authenticated principal. */
 interface ImportRequest {
@@ -291,13 +298,18 @@ export function getPassportExportEstimate(
 export async function startPassportExport(
   // The active knowledge graph alias ("main"/omitted = main KG). The signed
   // passport then covers THAT graph's memories.
-  kg?: string
+  kg?: string,
+  user?: User,
+  passkeyProof?: string
 ): Promise<Result<PassportJob>> {
   try {
     const base = `${getAPIBaseURL()}/api/v5/passport/export`
     const url =
       kg && kg !== "main" ? `${base}?kg=${encodeURIComponent(kg)}` : base
-    const response = await fetchWithDittoHeaders(url, { method: "POST" })
+    const response = await fetchAs(user, url, {
+      method: "POST",
+      headers: passkeyProofHeaders(passkeyProof),
+    })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }
     }
@@ -341,11 +353,12 @@ export async function startPassportExport(
  * errors instead of an opaque HTTP string.
  */
 export async function downloadPassportExport(
-  jobID: string
+  jobID: string,
+  user?: User
 ): Promise<Result<void>> {
   try {
     const url = `${getAPIBaseURL()}/api/v5/passport/export/${encodeURIComponent(jobID)}/download`
-    const response = await fetchWithDittoHeaders(url, { method: "GET" })
+    const response = await fetchAs(user, url, { method: "GET" })
     if (response.status === 401) {
       return { err: new AuthRequiredError() }
     }
