@@ -63,6 +63,7 @@ export const AgentModelField: Component<{
   const [picking, setPicking] = createSignal(false)
   const [moving, setMoving] = createSignal(false)
 
+  let retryButton: HTMLButtonElement | undefined
   let changeButton: HTMLButtonElement | undefined
   const closePicker = () => {
     setPicking(false)
@@ -178,7 +179,19 @@ export const AgentModelField: Component<{
                 type="button"
                 variant="outline"
                 size="sm"
-                onClick={() => void query.refetch()}
+                ref={(button) => {
+                  retryButton = button
+                }}
+                onClick={async (event) => {
+                  const keyboard = event.detail === 0
+                  await query.refetch()
+                  // Loading unmounts Retry. Its replacement depends on the result.
+                  if (keyboard) {
+                    scheduleRestoreFocusIfDropped(() =>
+                      retryButton?.isConnected ? retryButton : changeButton
+                    )
+                  }
+                }}
               >
                 <T>Retry</T>
               </Button>
