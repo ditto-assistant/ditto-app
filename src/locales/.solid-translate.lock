@@ -206,6 +206,18 @@
       "source": "Outcome",
       "hash": "4e80abb5b14656d4"
     },
+    "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": {
+      "hash": "fc74aeb8d2587b7e",
+      "source": "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers."
+    },
+    "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider.": {
+      "hash": "82836629b5c2ca53",
+      "source": "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider."
+    },
+    "Model Data Policy": {
+      "hash": "4ee142db0a061bba",
+      "source": "Model Data Policy"
+    },
     "Planned work": {
       "source": "Planned work",
       "hash": "cc00653ab7546f07"
@@ -222,9 +234,17 @@
       "source": "Standing rule",
       "hash": "f0a1bf256c41c365"
     },
+    "{{model}} is not marked Zero Data Retention.": {
+      "hash": "ef5d117390b24d7a",
+      "source": "{{model}} is not marked Zero Data Retention."
+    },
     "{{person}} with {{agent}}": {
       "source": "{{person}} with {{agent}}",
       "hash": "5b788b5cdb0f716d"
+    },
+    "Use Model": {
+      "hash": "478d45a201376564",
+      "source": "Use Model"
     },
     "What this space decided, and why it must stay that way": {
       "source": "What this space decided, and why it must stay that way",
