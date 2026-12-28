@@ -89213,6 +89213,38 @@
     "Return to your choice after saving": {
       "hash": "83759864bc6e5ce7",
       "source": "Return to your choice after saving"
+    },
+    "Avoid confirming a section deletion by holding Enter": {
+      "source": "Avoid confirming a section deletion by holding Enter",
+      "hash": "ea801e8ccf199cf3"
+    },
+    "Holding Enter no longer repeats the confirmation action, helping prevent an unintended section deletion.": {
+      "source": "Holding Enter no longer repeats the confirmation action, helping prevent an unintended section deletion.",
+      "hash": "bbefba319d77932a"
+    },
+    "Safer keyboard confirmations": {
+      "source": "Safer keyboard confirmations",
+      "hash": "b2f434a75c481b2b"
+    },
+    "See what your provider key's privacy settings cover": {
+      "source": "See what your provider key's privacy settings cover",
+      "hash": "cfbe516dcdf06b0a"
+    },
+    "When you use your own or your organization's provider key, its privacy settings apply to the model's answer. Other features may still use Ditto's providers, and safety checks may use other providers when you restrict chat answers to TEE models.": {
+      "source": "When you use your own or your organization's provider key, its privacy settings apply to the model's answer. Other features may still use Ditto's providers, and safety checks may use other providers when you restrict chat answers to TEE models.",
+      "hash": "2857e0aaa7fb05b7"
+    },
+    "Find where to add provider credit": {
+      "hash": "fde42a8ef18858cb",
+      "source": "Find where to add provider credit"
+    },
+    "Open your provider's credit page from an alert": {
+      "hash": "766292b5375ca3af",
+      "source": "Open your provider's credit page from an alert"
+    },
+    "When a provider key runs out of credit, its notification can link directly to that provider's credit page or to Settings → Models. The credit link appears for supported providers with a known credit page.": {
+      "hash": "0aece58f08e23108",
+      "source": "When a provider key runs out of credit, its notification can link directly to that provider's credit page or to Settings → Models. The credit link appears for supported providers with a known credit page."
     }
   }
 }
