@@ -89245,6 +89245,18 @@
     "When a provider key runs out of credit, its notification can link directly to that provider's credit page or to Settings → Models. The credit link appears for supported providers with a known credit page.": {
       "hash": "0aece58f08e23108",
       "source": "When a provider key runs out of credit, its notification can link directly to that provider's credit page or to Settings → Models. The credit link appears for supported providers with a known credit page."
+    },
+    "Links in chat now open correctly on older iPhones, including devices running iOS 15 and 16.": {
+      "hash": "22503170a928cd74",
+      "source": "Links in chat now open correctly on older iPhones, including devices running iOS 15 and 16."
+    },
+    "Open links on older iPhones": {
+      "hash": "5092eeebe42348cb",
+      "source": "Open links on older iPhones"
+    },
+    "Use links in chat on iOS 15 and 16": {
+      "hash": "07c3be0e86120ba2",
+      "source": "Use links in chat on iOS 15 and 16"
     }
   }
 }
