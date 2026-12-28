@@ -12,9 +12,21 @@ export const BrowserEgressSchema = z.object({
 })
 export type BrowserEgress = z.infer<typeof BrowserEgressSchema>
 
+/**
+ * The one form the API gives a live view: a path on the API itself with a
+ * session name and a ticket. It is appended to the API's address, so anything
+ * else, such as a value starting with "@" or ".", could name another host.
+ */
+const VIEW_PATH =
+  /^\/api\/v5\/browser\/sessions\/[A-Za-z0-9_-]{1,128}\/view\/?(?:\?(?:target=[A-Za-z0-9_-]{1,256}&)?ticket=[A-Za-z0-9_-]{1,256}(?:&mobile=1)?)?$/
+
+/** Whether `value` is a live view's path; "" is a session without a view. */
+export const isBrowserViewPath = (value: string) =>
+  value === "" || VIEW_PATH.test(value)
+
 export const BrowserSessionSchema = z.object({
   id: z.string(),
-  viewUrl: z.string(),
+  viewUrl: z.string().refine(isBrowserViewPath),
   mode: z.enum(["browser", "desktop"]).optional(),
   egress: BrowserEgressSchema.optional(),
   page: z.object({ title: z.string(), url: z.string() }),
@@ -76,6 +88,7 @@ export const browserViewURL = (
   path: string,
   options?: { mobile?: boolean }
 ) => {
+  if (!VIEW_PATH.test(path)) return "about:blank"
   const base = `${getAPIBaseURL()}${path}`
   if (!options?.mobile) return base
   const sep = base.includes("?") ? "&" : "?"
