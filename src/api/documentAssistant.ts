@@ -2,7 +2,8 @@ import type { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/firebaseConfig"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
-import { AuthRequiredError, ResponseValidationError } from "@/types/errors"
+import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
+import { AuthRequiredError } from "@/types/errors"
 
 export interface DocumentAssistantRequest {
   user: User
@@ -35,14 +36,12 @@ export async function requestDocumentAssistant({
   if (!user?.uid) throw new AuthRequiredError()
   signal.throwIfAborted()
   if (!systemPrompt.trim() || !prompt.trim()) {
-    throw new ResponseValidationError("Add an instruction for this document.")
+    throw new DocumentAssistantValidationError("empty_request")
   }
   if (
     new TextEncoder().encode(systemPrompt + prompt).byteLength > MAX_INPUT_BYTES
   ) {
-    throw new ResponseValidationError(
-      "This document is too large for one edit. Select a smaller section."
-    )
+    throw new DocumentAssistantValidationError("document_too_large")
   }
 
   // Resolve both the principal and backend before awaiting token acquisition.
@@ -76,9 +75,7 @@ export async function requestDocumentAssistant({
       throw parseDittoErrorResponse(response, "")
     const reader = response.body?.getReader()
     if (!reader) {
-      throw new ResponseValidationError(
-        "Ditto returned an empty edit. Please try again."
-      )
+      throw new DocumentAssistantValidationError("empty_response")
     }
     const decoder = new TextDecoder()
     let bytes = 0
@@ -86,15 +83,19 @@ export async function requestDocumentAssistant({
     try {
       while (true) {
         controller.signal.throwIfAborted()
-        const { done, value } = await reader.read()
+        const { done, value } = await reader.read().catch((cause: unknown) => {
+          controller.signal.throwIfAborted()
+          // The server ends the connection when an answer breaks off.
+          if (response.ok && bytes > 0)
+            throw new DocumentAssistantValidationError("response_incomplete")
+          throw cause
+        })
         if (done) break
         bytes += value.byteLength
         if (bytes > MAX_RESPONSE_BYTES) {
           controller.abort()
           if (!response.ok) throw parseDittoErrorResponse(response, output)
-          throw new ResponseValidationError(
-            "The edit was too large. Try editing a smaller section."
-          )
+          throw new DocumentAssistantValidationError("response_too_large")
         }
         output += decoder.decode(value, { stream: true })
         if (response.ok && !controller.signal.aborted) onText?.(output)
@@ -108,9 +109,7 @@ export async function requestDocumentAssistant({
     controller.signal.throwIfAborted()
     if (!response.ok) throw parseDittoErrorResponse(response, output)
     if (!output.trim()) {
-      throw new ResponseValidationError(
-        "Ditto returned an empty edit. Please try again."
-      )
+      throw new DocumentAssistantValidationError("empty_response")
     }
     // The controller validates the complete structured response. Never return
     // a partial stream as an edit if cancellation or a network failure occurs.

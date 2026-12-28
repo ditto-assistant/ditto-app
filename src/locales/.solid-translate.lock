@@ -20074,6 +20074,22 @@
       "source": "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes.",
       "hash": "f371d7020594952a"
     },
+    "The AI help isn't available right now. Please try again in a few minutes.": {
+      "source": "The AI help isn't available right now. Please try again in a few minutes.",
+      "hash": "64910de484653a0d"
+    },
+    "This workbook is too large for one AI request. Use a smaller workbook.": {
+      "source": "This workbook is too large for one AI request. Use a smaller workbook.",
+      "hash": "2c4b916207d2caf3"
+    },
+    "The workbook changed while Ditto was working. Ask again using the current cells.": {
+      "source": "The workbook changed while Ditto was working. Ask again using the current cells.",
+      "hash": "4fd2a14bdd9c0089"
+    },
+    "Couldn't edit the workbook": {
+      "source": "Couldn't edit the workbook",
+      "hash": "5aed678c87a4bb06"
+    },
     "Your account can't be deleted yet": {
       "source": "Your account can't be deleted yet",
       "hash": "3c79b3e307605340"

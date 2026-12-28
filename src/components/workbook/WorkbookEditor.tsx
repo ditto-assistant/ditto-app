@@ -38,11 +38,13 @@ import {
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
-import { T } from "@/i18n"
+import { msg, T, useT } from "@/i18n"
+import {
+  DocumentAssistantValidationError,
+  documentAssistantValidationMessage,
+} from "@/lib/documentAssistant"
+import { notifyError } from "@/lib/errors"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
-import { useT } from "@/i18n"
-import { toUserFacingError } from "@/lib/errors"
-import { DittoHTTPError } from "@/types/errors"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
 import DocumentAssistantSheet, {
@@ -90,6 +92,16 @@ const escapeHTML = (value: unknown) =>
         char
       ]!
   )
+/** A failure whose message is already written for the person, in their language. */
+class WorkbookAssistantError extends Error {}
+/** Runs read, and says what its failure means in place of a parser's own words. */
+function readable<T>(read: () => T, message: (cause: unknown) => string): T {
+  try {
+    return read()
+  } catch (cause) {
+    throw new WorkbookAssistantError(message(cause), { cause })
+  }
+}
 interface StoredWorkbook {
   sourceIdentity?: string
   name: string
@@ -860,7 +872,15 @@ export default function WorkbookEditor(props: {
       requestVersion = ++version
     controller = new AbortController()
     try {
-      const context = workbookContext(book())
+      const context = readable(
+        () => workbookContext(book()),
+        () =>
+          t(
+            msg(
+              "This workbook is too large for one AI request. Use a smaller workbook."
+            )
+          )
+      )
       setMessages([
         ...messages().slice(-9),
         { role: "user", content: instruction },
@@ -873,10 +893,25 @@ export default function WorkbookEditor(props: {
       })
       if (requestVersion !== version || key !== scope()) return false
       if (revision() !== capturedRevision)
-        throw new Error(
-          "The workbook changed while Ditto was working. Ask again using the current cells."
+        throw new WorkbookAssistantError(
+          t(
+            msg(
+              "The workbook changed while Ditto was working. Ask again using the current cells."
+            )
+          )
         )
-      const response = parseWorkbookResponse(text, book())
+      const response = readable(
+        () => parseWorkbookResponse(text, book()),
+        (cause) =>
+          documentAssistantValidationMessage(
+            new DocumentAssistantValidationError(
+              cause instanceof SyntaxError
+                ? "response_incomplete"
+                : "response_invalid"
+            ),
+            t
+          )
+      )
       setMessages([
         ...messages(),
         { role: "assistant", content: response.message },
@@ -889,12 +924,14 @@ export default function WorkbookEditor(props: {
     } catch (cause) {
       if (requestVersion === version)
         setError(
-          // A refused request's own message is "HTTP 503: …".
-          cause instanceof DittoHTTPError
-            ? toUserFacingError(cause, t).message
-            : cause instanceof Error
-              ? cause.message
-              : "Ditto could not prepare an edit."
+          cause instanceof WorkbookAssistantError
+            ? cause.message
+            : cause instanceof DocumentAssistantValidationError
+              ? documentAssistantValidationMessage(cause, t)
+              : notifyError(cause, t, {
+                  operation: t(msg("Couldn't edit the workbook")),
+                  where: "workbook-assistant",
+                }).message
         )
       return false
     } finally {

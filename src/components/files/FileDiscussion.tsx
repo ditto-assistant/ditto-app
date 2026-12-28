@@ -33,7 +33,8 @@ import {
   saveDraft,
 } from "@/lib/composerDrafts"
 import DiscussionSources, { type ReferenceFile } from "./DiscussionSources"
-import { hasErrorStatus } from "@/types/errors"
+import { notifyError } from "@/lib/errors"
+import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
 import {
   type Discussion,
   discussionEntry,
@@ -73,7 +74,7 @@ export default function FileDiscussion(props: {
   const [postError, setPostError] = createSignal("")
   const [posting, setPosting] = createSignal(false)
   const [asking, setAsking] = createSignal(false)
-  const [askError, setAskError] = createSignal(false)
+  const [askError, setAskError] = createSignal("")
   const [references, setReferences] = createSignal<ReferenceFile[]>([])
   const [used, setUsed] = createSignal<ReferenceFile[]>([])
   const [answer, setAnswer] = createSignal("")
@@ -238,7 +239,7 @@ export default function FileDiscussion(props: {
     const previous = answer()
     const previousRevision = answerRevision()
     setAsking(true)
-    setAskError(false)
+    setAskError("")
     setAnswer("")
     try {
       const [source, comparisons] = await Promise.all([
@@ -303,8 +304,24 @@ export default function FileDiscussion(props: {
         setAnswer(result)
         if (question.revision() === revision) question.edit("")
       }
-    } catch {
-      if (!request.signal.aborted) setAskError(true)
+    } catch (cause) {
+      if (!request.signal.aborted)
+        setAskError(
+          // What fails here itself, or an answer that broke off, is named below.
+          cause instanceof DittoHTTPError ||
+            cause instanceof DOMException ||
+            cause instanceof TypeError
+            ? notifyError(cause, t, {
+                operation: t(msg("Ditto couldn't answer this one.")),
+                where: "file-discussion",
+                readOnly: true,
+              }).message
+            : t(
+                msg(
+                  "Ditto could not answer. Refresh the file, reselect any changed references or try a shorter question."
+                )
+              )
+        )
       setUsed(previousSources)
       setAnswer(previous)
       setAnswerRevision(previousRevision)
@@ -494,12 +511,7 @@ export default function FileDiscussion(props: {
               </Show>
             </Show>
             <Show when={askError()}>
-              <p role="alert">
-                <T>
-                  Ditto could not answer. Refresh the file, reselect any changed
-                  references or try a shorter question.
-                </T>
-              </p>
+              <p role="alert">{askError()}</p>
             </Show>
           </Show>
           <Show

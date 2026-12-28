@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import type { DocumentAssistantRequest } from "@/api/documentAssistant"
+import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
 import { DittoHTTPError } from "@/types/errors"
 import FileDiscussion from "./FileDiscussion"
 
@@ -123,6 +124,38 @@ describe("File discussion", () => {
     const entry = api.create.mock.calls[0][0].content
     expect(entry).toContain("Answer here")
     expect(entry).not.toContain("What changed?")
+  })
+  it.each([
+    [
+      "the help isn't available",
+      new DittoHTTPError(503, "HTTP 503: raw words", {
+        payload: { code: "prompt_unavailable", message: "raw words" },
+      }),
+      "The AI help isn't available right now. Please try again in a few minutes.",
+    ],
+    [
+      "the answer broke off",
+      new DocumentAssistantValidationError("response_incomplete"),
+      /^Ditto could not answer\./,
+    ],
+  ])("offers no half answer when %s", async (_name, failure, words) => {
+    api.ask.mockImplementationOnce(async (input: DocumentAssistantRequest) => {
+      input.onText?.("Half an ans")
+      await Promise.resolve()
+      throw failure
+    })
+    mount()
+    await click("Ask Ditto privately")
+    await enter("Private question", "What changed?")
+    await click("Ask Ditto")
+    expect(await screen.findByRole("alert")).toHaveTextContent(words)
+    expect(screen.queryByText(/Half an ans|raw words|503/)).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: "Add answer to reply draft" })
+    ).toBeNull()
+    expect(
+      await screen.findByRole("textbox", { name: "Private question" })
+    ).toHaveValue("What changed?")
   })
   it("renders an acknowledged reply before the list refresh returns", async () => {
     api.create.mockResolvedValueOnce({ id: "new", revision: 1 })

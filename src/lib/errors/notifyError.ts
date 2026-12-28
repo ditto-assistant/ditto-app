@@ -15,6 +15,8 @@ import {
 export type NotifyErrorOptions = {
   /** What failed, in the user's words; becomes the toast title. */
   operation?: string
+  /** The person only asked something (see UserFacingErrorOptions). */
+  readOnly?: boolean
   /** Where it happened, for the report ("Settings › Account"). */
   where?: string
   /** Offered as the action when the error is retryable. */
@@ -72,7 +74,10 @@ export function notifyError(
   t: TranslateFn,
   options: NotifyErrorOptions = {}
 ): UserFacingError {
-  const ue = toUserFacingError(error, t, { operation: options.operation })
+  const ue = toUserFacingError(error, t, {
+    operation: options.operation,
+    readOnly: options.readOnly,
+  })
   console.warn("[notifyError]", ue.referenceId ?? "", ue.technical)
 
   const primary = errorPrimaryAction(ue, t, options)

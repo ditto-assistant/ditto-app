@@ -66,6 +66,8 @@ export type UserFacingError = {
 export type UserFacingErrorOptions = {
   /** What failed, in the user's words: "Couldn't rename the chat". Becomes the title. */
   operation?: string
+  /** The person only asked something, so nothing of theirs could have changed. */
+  readOnly?: boolean
 }
 
 const identity: TranslateFn = (key, params) =>
@@ -282,6 +284,13 @@ export function toUserFacingError(
     (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
+  if (code === "prompt_unavailable" && options.readOnly) {
+    verdict.message = t(
+      msg(
+        "The AI help isn't available right now. Please try again in a few minutes."
+      )
+    )
+  }
   // Held funds are never a reason to buy credits, and always worth retrying,
   // whatever action or retryable flag rode along. Some merge refusals keep
   // their verdict the same way (PINNED_MERGE_VERDICTS).

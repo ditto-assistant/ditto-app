@@ -10,6 +10,7 @@ import {
 import { createSignal } from "solid-js"
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
 import { DittoHTTPError } from "@/types/errors"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
@@ -962,12 +963,56 @@ describe("Workbook editor persistence and permissions", () => {
       previewBar().getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
   })
-  it("says in plain words that the AI help isn't available", async () => {
-    mocks.request.mockRejectedValueOnce(
-      new DittoHTTPError(503, "HTTP 503: raw words", {
-        payload: { code: "prompt_unavailable", message: "raw words" },
-      })
-    )
+  it.each([
+    [
+      "a refusal",
+      () =>
+        Promise.reject(
+          new DittoHTTPError(503, "HTTP 503: raw words", {
+            payload: { code: "prompt_unavailable", message: "raw words" },
+          })
+        ),
+      /^The AI help isn't available right now\./,
+    ],
+    [
+      "a timeout",
+      () =>
+        Promise.reject(new DOMException("raw words timed out", "TimeoutError")),
+      /^Nothing was lost\./,
+    ],
+    [
+      "a lost connection",
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      /^Check your connection/,
+    ],
+    [
+      "an answer that broke off",
+      () =>
+        Promise.reject(
+          new DocumentAssistantValidationError("response_incomplete")
+        ),
+      /^Ditto returned an incomplete edit\./,
+    ],
+    [
+      "an answer that is no JSON",
+      () => Promise.resolve('{"type":"answer","message":"raw "words""}'),
+      /^Ditto returned an incomplete edit\./,
+    ],
+    [
+      "an answer of another shape",
+      () => Promise.resolve('{"type":"raw words"}'),
+      /^Ditto couldn't prepare that edit\./,
+    ],
+    [
+      "an edit of a sheet that isn't there",
+      () =>
+        Promise.resolve(
+          '{"type":"proposal","title":"T","message":"M","edits":[{"sheet":"raw words","address":"A1","value":1}]}'
+        ),
+      /^Ditto couldn't prepare that edit\./,
+    ],
+  ] as const)("puts %s in plain words", async (_name, answer, words) => {
+    mocks.request.mockImplementationOnce(answer)
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
     await fireEvent.click(
@@ -983,12 +1028,11 @@ describe("Workbook editor persistence and permissions", () => {
       screen.getByRole("button", { name: "Send editing request" })
     )
     flush()
-    await waitFor(() =>
-      expect(
-        screen.getByText(/^The AI help isn't available right now\./)
-      ).toBeVisible()
-    )
-    expect(screen.queryByText(/HTTP|503|raw words/)).toBeNull()
+    await waitFor(() => expect(screen.getByText(words)).toBeVisible())
+    expect(
+      screen.queryByText(/HTTP|503|raw words|JSON|Failed to fetch|worksheet:/)
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
   })
   it("rejects AI results after cells changed during the request", async () => {
     let finish!: (value: string) => void
