@@ -62,6 +62,37 @@ describe("useInlineActionConfirm", () => {
     expect(button).toHaveTextContent("Delete")
   })
 
+  it("requires a fresh Enter press to confirm a destructive action", () => {
+    const onConfirm = vi.fn()
+    function Harness() {
+      const confirm = useInlineActionConfirm("scope-a")
+      return (
+        <button type="button" {...confirm.props("delete", onConfirm)}>
+          Delete
+        </button>
+      )
+    }
+
+    render(() => <Harness />)
+    flush()
+    const button = screen.getByRole("button", { name: "Delete" })
+    // jsdom needs the native click simulated for uncanceled Enter keydowns.
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat })) {
+        fireEvent.click(button)
+      }
+      flush()
+    }
+
+    enter(false)
+    enter(true)
+    expect(onConfirm).not.toHaveBeenCalled()
+    fireEvent.keyUp(button, { key: "Enter" })
+    enter(false)
+    expect(onConfirm).toHaveBeenCalledTimes(1)
+    expect(fireEvent.keyDown(button, { key: " ", repeat: true })).toBe(true)
+  })
+
   it("auto-disarms after the timeout window", () => {
     vi.useFakeTimers()
     const onConfirm = vi.fn()
