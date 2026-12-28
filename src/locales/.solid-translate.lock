@@ -89493,6 +89493,102 @@
     "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": {
       "source": "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.",
       "hash": "3961327e8b573b0a"
+    },
+    "Bittensor Subnet Discord setup": {
+      "source": "Bittensor Subnet Discord setup",
+      "hash": "cd310dbeb9ab66bd"
+    },
+    "Checked Bittensor subnet Discord status": {
+      "source": "Checked Bittensor subnet Discord status",
+      "hash": "1202602f3e45a72b"
+    },
+    "Checked Finney remark for subnet Discord": {
+      "source": "Checked Finney remark for subnet Discord",
+      "hash": "aeca49e55edd9f73"
+    },
+    "Checking Bittensor subnet Discord status...": {
+      "source": "Checking Bittensor subnet Discord status...",
+      "hash": "7d69676d41f293df"
+    },
+    "Connect a Ditto agent to your official Bittensor subnet Discord channel via Finney ownership proof and signed HTTPS webhooks.": {
+      "source": "Connect a Ditto agent to your official Bittensor subnet Discord channel via Finney ownership proof and signed HTTPS webhooks.",
+      "hash": "11a8e10925551031"
+    },
+    "Couldn't load the Bittensor Subnet Discord setup. Reload to try again.": {
+      "source": "Couldn't load the Bittensor Subnet Discord setup. Reload to try again.",
+      "hash": "e3caa62afbbfea8a"
+    },
+    "Created Bittensor Discord thread": {
+      "source": "Created Bittensor Discord thread",
+      "hash": "7f9bea737d3817f3"
+    },
+    "Creating Bittensor Discord thread...": {
+      "source": "Creating Bittensor Discord thread...",
+      "hash": "009276389f1e9d84"
+    },
+    "Default responder:": {
+      "source": "Default responder:",
+      "hash": "c6f6c5f875b60845"
+    },
+    "Disconnected subnet Discord gateway": {
+      "source": "Disconnected subnet Discord gateway",
+      "hash": "2db2578d3881b02b"
+    },
+    "Disconnecting subnet Discord gateway...": {
+      "source": "Disconnecting subnet Discord gateway...",
+      "hash": "78072fe6bc1f2373"
+    },
+    "Generated Finney subnet Discord challenge": {
+      "source": "Generated Finney subnet Discord challenge",
+      "hash": "aba948d99a0e30a9"
+    },
+    "Generating Finney subnet Discord challenge...": {
+      "source": "Generating Finney subnet Discord challenge...",
+      "hash": "4d64033d2158bf79"
+    },
+    "Listed Bittensor Discord channels": {
+      "source": "Listed Bittensor Discord channels",
+      "hash": "383a3cf1e802881d"
+    },
+    "Listing Bittensor Discord channels...": {
+      "source": "Listing Bittensor Discord channels...",
+      "hash": "1c1e078e03da18e8"
+    },
+    "Opened Bittensor Subnet Discord setup": {
+      "source": "Opened Bittensor Subnet Discord setup",
+      "hash": "8eab50a1e9a42f09"
+    },
+    "Opening Bittensor Subnet Discord setup...": {
+      "source": "Opening Bittensor Subnet Discord setup...",
+      "hash": "a9ca64b030fbb31d"
+    },
+    "Posted to Bittensor subnet Discord": {
+      "source": "Posted to Bittensor subnet Discord",
+      "hash": "e0efa57410b69f5f"
+    },
+    "Posting to Bittensor subnet Discord...": {
+      "source": "Posting to Bittensor subnet Discord...",
+      "hash": "d2bd01a538ab68fa"
+    },
+    "Read Bittensor Discord channel": {
+      "source": "Read Bittensor Discord channel",
+      "hash": "231d11bf5d93554c"
+    },
+    "Reading Bittensor Discord channel...": {
+      "source": "Reading Bittensor Discord channel...",
+      "hash": "2b41ab998cc1a391"
+    },
+    "Updated subnet Discord webhook settings": {
+      "source": "Updated subnet Discord webhook settings",
+      "hash": "25cb26acbc8f376a"
+    },
+    "Updating subnet Discord webhook settings...": {
+      "source": "Updating subnet Discord webhook settings...",
+      "hash": "8e46c510a31ff802"
+    },
+    "Verifying Finney remark for subnet Discord...": {
+      "source": "Verifying Finney remark for subnet Discord...",
+      "hash": "b2a0945b1096b479"
     }
   }
 }
