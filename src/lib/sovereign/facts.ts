@@ -55,7 +55,9 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
     if (
       request.kind === "passkey" &&
       ((await store.loadState(uid)).pendingJoin === device.deviceId ||
-        (await deviceStanding(store, device)) !== "confirmed") &&
+        // Joining replaces only what has another root.
+        (device.identityPub !== bag.rootIdentityPub &&
+          (await deviceStanding(store, device)) !== "confirmed")) &&
       !bag.roster.some((row) => row.deviceId === device.deviceId)
     ) {
       await joinWithPasskey(ctx)

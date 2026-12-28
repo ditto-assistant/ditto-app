@@ -132,7 +132,11 @@ describe("browser device store with OPFS", () => {
     })
     expect((await store.loadState(uid)).pendingJoin).toBe(first.deviceId)
     // The state is written first, then the device can't be stored.
-    const second = { ...(await device()), platform: (() => {}) as never }
+    const second = {
+      ...(await device()),
+      deviceId: `dev_${"b".repeat(32)}`,
+      platform: (() => {}) as never,
+    }
     await expect(
       store.saveDevice(second, {
         ...emptyVaultState(),
