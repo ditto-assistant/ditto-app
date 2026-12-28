@@ -3234,9 +3234,9 @@
       "hash": "1183cb9082f7908d",
       "source": "Description cannot be empty"
     },
-    "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers.": {
-      "hash": "43605aac8610bbe5",
-      "source": "Desearch powers Ditto-managed Web, X, and TikTok search with a free daily allowance. Add search keys for more quota or alternate providers."
+    "Ditto includes Web and X search and uses several search providers. Add search keys to use your own provider accounts.": {
+      "hash": "cba2bf0ca2d89434",
+      "source": "Ditto includes Web and X search and uses several search providers. Add search keys to use your own provider accounts."
     },
     "Desktop": {
       "hash": "9bd88f2485acbb94",
@@ -3477,10 +3477,6 @@
     "Ditto handle": {
       "hash": "3d5257bff9ed110c",
       "source": "Ditto handle"
-    },
-    "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance.": {
-      "hash": "f962b73f3f92ef82",
-      "source": "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
     },
     "Ditto is already getting to know you better": {
       "hash": "e49932c350a70a38",
@@ -8766,9 +8762,13 @@
       "hash": "d351644c2cd27ae2",
       "source": "This removes the stored encrypted key from your account."
     },
-    "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider.": {
-      "hash": "43f1718aea8eeafd",
-      "source": "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider."
+    "Ditto already includes web search and uses several providers for it. With your own key, chat uses your account first and can still fall back to Ditto's providers.": {
+      "hash": "5fb28d2ccd0b84a9",
+      "source": "Ditto already includes web search and uses several providers for it. With your own key, chat uses your account first and can still fall back to Ditto's providers."
+    },
+    "Ditto already includes web search. Chat doesn't use your own Parallel key at the moment.": {
+      "hash": "65051609902a08fb",
+      "source": "Ditto already includes web search. Chat doesn't use your own Parallel key at the moment."
     },
     "This subject could not be loaded.": {
       "hash": "b4c8f2c1a343016b",
@@ -58718,9 +58718,9 @@
       "hash": "9926f75b9d4bc67a",
       "source": "TEE-only mode active"
     },
-    "TEE-only mode is active: Auto routes strictly to confidential TEE models without sending your messages to non-TEE providers.": {
-      "hash": "65bc28e78c0a7a0d",
-      "source": "TEE-only mode is active: Auto routes strictly to confidential TEE models without sending your messages to non-TEE providers."
+    "TEE-only mode is active. Your chat answers come only from TEE models. Other features, such as building memories, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers.": {
+      "hash": "ae869f146c886d58",
+      "source": "TEE-only mode is active. Your chat answers come only from TEE models. Other features, such as building memories, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers."
     },
     "TEE-only mode is enabled. Choose Auto or a TEE model, or turn off TEE-only mode in Settings → Models.": {
       "hash": "ad98d766b01eeb2b",
@@ -59074,9 +59074,9 @@
       "hash": "ff9fdfc4226323b1",
       "source": "Touch your security key now to complete verification…"
     },
-    "Trusted Execution Environments (TEEs) run inference inside hardware-isolated enclaves. Turning this on hides non-TEE models and keeps Auto strictly on TEE inference without sending prompts to non-TEE providers.": {
-      "hash": "b45603f0e4fd6970",
-      "source": "Trusted Execution Environments (TEEs) run inference inside hardware-isolated enclaves. Turning this on hides non-TEE models and keeps Auto strictly on TEE inference without sending prompts to non-TEE providers."
+    "A Trusted Execution Environment (TEE) is an isolated area of a server's hardware. Your chat answers come only from TEE models. Other features, such as building memories, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers.": {
+      "hash": "6d0a342ef9859a27",
+      "source": "A Trusted Execution Environment (TEE) is an isolated area of a server's hardware. Your chat answers come only from TEE models. Other features, such as building memories, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers."
     },
     "Try again, or sign in or create an account instead.": {
       "hash": "87657c6e0eec6781",
