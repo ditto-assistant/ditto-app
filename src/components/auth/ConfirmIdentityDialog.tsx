@@ -3,6 +3,7 @@ import {
   createSignal,
   createUniqueId,
   For,
+  onCleanup,
   onSettled,
   Show,
   untrack,
@@ -57,12 +58,20 @@ export default function ConfirmIdentityDialog(props: {
   // The wallet can only sign in to the active account again.
   const wallet =
     methods.isCustomAuthOnly && user.uid === getActiveAuth().currentUser?.uid
-  const [passkey, setPasskey] = createSignal(false)
-  onSettled(() => {
-    void canConfirmWithPasskey(user).then(setPasskey, () => {})
-  })
+  // Undefined until the passkeys are loaded.
+  const [passkey, setPasskey] = createSignal<boolean>()
   const anyMethod = () =>
     methods.hasPassword || providers.length > 0 || wallet || passkey()
+  const closed = new AbortController()
+  onCleanup(() => closed.abort())
+  onSettled(() => {
+    const show = (available: boolean) => {
+      if (!closed.signal.aborted) setPasskey(available)
+    }
+    void canConfirmWithPasskey(user, closed.signal).then(show, () =>
+      show(false)
+    )
+  })
   const name = () => user.email || user.displayName || ""
   const walletLabel = () => t(msg("Bittensor wallet"))
   const [password, setPassword] = createSignal("")
@@ -100,15 +109,20 @@ export default function ConfirmIdentityDialog(props: {
     setBusy(true)
     setError("")
     const step = untrack(() => props.step)
-    const proof = await requestPasskeyConfirmationProof(step, user).catch(
-      (err): { err: Error; ok?: undefined } => ({ err })
-    )
+    const proof = await requestPasskeyConfirmationProof(
+      step,
+      user,
+      closed.signal
+    ).catch((err): { err: Error; ok?: undefined } => ({ err }))
+    if (closed.signal.aborted) return
     if (proof.ok) {
       props.onDone({ user, passkeyProof: proof.ok })
       return
     }
-    console.error("Confirming with a passkey failed:", proof.err)
-    setError(formatPasskeyError(proof.err, t).message)
+    const { message, isUnexpected } = formatPasskeyError(proof.err, t)
+    if (isUnexpected)
+      console.error("Confirming with a passkey failed:", proof.err)
+    setError(message)
     setBusy(false)
   }
 
@@ -223,22 +237,24 @@ export default function ConfirmIdentityDialog(props: {
               {error()}
             </p>
           </Show>
-          <p class="text-xs text-muted-foreground">
-            <Show
-              when={anyMethod()}
-              fallback={
+          <Show when={anyMethod() || passkey() !== undefined}>
+            <p class="text-xs text-muted-foreground">
+              <Show
+                when={anyMethod()}
+                fallback={
+                  <T>
+                    This account can't be confirmed here. Sign out of it, sign
+                    in to it again and repeat the step within ten minutes.
+                  </T>
+                }
+              >
                 <T>
-                  This account can't be confirmed here. Sign out of it, sign in
-                  to it again and repeat the step within ten minutes.
+                  If none of this works, sign out, sign in again and repeat the
+                  step within ten minutes.
                 </T>
-              }
-            >
-              <T>
-                If none of this works, sign out, sign in again and repeat the
-                step within ten minutes.
-              </T>
-            </Show>
-          </p>
+              </Show>
+            </p>
+          </Show>
         </div>
       </DialogContent>
     </Dialog>

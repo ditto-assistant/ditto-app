@@ -71,13 +71,15 @@ export type DesktopSecurityKeyServerStatus = z.infer<
   typeof DesktopSecurityKeyServerStatusSchema
 >
 
-/** `user` is the account to act for here and below; the active one if omitted. */
+/** The account to act for, the active one if omitted, and a way to stop. */
+type PasskeyCall = { user?: User; signal?: AbortSignal }
+
 export function listPasskeys(
-  user?: User
+  call?: PasskeyCall
 ): Promise<Result<{ passkeys: UserPasskey[] }>> {
   return fetchDittoAPI("/api/v5/passkeys", PasskeyListSchema, {
     method: "GET",
-    user,
+    ...call,
   })
 }
 
@@ -121,7 +123,7 @@ type PasskeyPurpose = "approve_purchase" | "verify" | "confirm_step"
 export function beginPasskeyAuthentication(
   purpose: PasskeyPurpose = "verify",
   targetId?: string,
-  user?: User
+  call?: PasskeyCall
 ) {
   return fetchDittoAPI(
     "/api/v5/passkeys/authenticate/options",
@@ -132,7 +134,7 @@ export function beginPasskeyAuthentication(
         purpose,
         ...(targetId ? { targetId } : {}),
       },
-      user,
+      ...call,
     }
   )
 }
@@ -146,12 +148,12 @@ export function finishPasskeyAuthentication(
     signature: string
     userHandle?: string
   },
-  user?: User
+  call?: PasskeyCall
 ) {
   return fetchDittoAPI(
     "/api/v5/passkeys/authenticate/verify",
     PasskeyVerifySchema,
-    { method: "POST", body: payload, user }
+    { method: "POST", body: payload, ...call }
   )
 }
 
@@ -179,12 +181,12 @@ export function deletePasskey(passkeyId: string, passkeyProof?: string) {
 async function requestPasskeyProof(
   purpose: PasskeyPurpose,
   targetId: string,
-  user?: User
+  call?: PasskeyCall
 ): Promise<Result<string>> {
   if (isBundledDesktopPasskeyUnsupported()) {
     return { err: createBundledDesktopPasskeyError() }
   }
-  const opts = await beginPasskeyAuthentication(purpose, targetId, user)
+  const opts = await beginPasskeyAuthentication(purpose, targetId, call)
   if (opts.err || !opts.ok) {
     return {
       err: opts.err ?? new Error("Could not start passkey verification."),
@@ -192,7 +194,10 @@ async function requestPasskeyProof(
   }
   let assertion
   try {
-    assertion = await authenticateBrowserPasskey(opts.ok.publicKey)
+    assertion = await authenticateBrowserPasskey(
+      opts.ok.publicKey,
+      call?.signal
+    )
   } catch (error) {
     return {
       err:
@@ -210,7 +215,7 @@ async function requestPasskeyProof(
       signature: assertion.signature,
       userHandle: assertion.userHandle,
     },
-    user
+    call
   )
   if (verified.err || !verified.ok?.verified || !verified.ok.approvalProof) {
     return { err: verified.err ?? new Error("Passkey verification failed.") }
@@ -226,24 +231,32 @@ export const requestPasskeyVerificationProof = (
   targetId: string
 ): Promise<Result<string>> => requestPasskeyProof("verify", targetId)
 
-/** A single-use proof that confirms one kind of account step for `user`. */
+/**
+ * A single-use proof that confirms one kind of account step for `user`.
+ * Stopping it also closes the browser's passkey prompt.
+ */
 export const requestPasskeyConfirmationProof = (
   step: ConfirmStep,
-  user: User
-): Promise<Result<string>> => requestPasskeyProof("confirm_step", step, user)
+  user: User,
+  signal?: AbortSignal
+): Promise<Result<string>> =>
+  requestPasskeyProof("confirm_step", step, { user, signal })
 
 /** The server takes only passkeys this old for `confirm_step`. */
 const CONFIRM_PASSKEY_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000
 
 /** Whether `user` can confirm an account step with a passkey here. */
-export async function canConfirmWithPasskey(user: User): Promise<boolean> {
+export async function canConfirmWithPasskey(
+  user: User,
+  signal?: AbortSignal
+): Promise<boolean> {
   if (
     isNativePlatform() ||
     isBundledDesktopPasskeyUnsupported() ||
     !isWebAuthnSupported()
   )
     return false
-  const { ok } = await listPasskeys(user)
+  const { ok } = await listPasskeys({ user, signal })
   const newest = Date.now() - CONFIRM_PASSKEY_MIN_AGE_MS
   return (
     ok?.passkeys.some((key) => Date.parse(key.createdAt) <= newest) ?? false

@@ -146,10 +146,46 @@ describe("ConfirmIdentityHost", () => {
     await expect(result).resolves.toBe("done")
     expect(mocks.requestPasskeyConfirmationProof).toHaveBeenCalledWith(
       "account:merge",
-      other
+      other,
+      expect.any(AbortSignal)
     )
     expect(run).toHaveBeenLastCalledWith(other, "proof")
     expect(mocks.reauthenticateUser).not.toHaveBeenCalled()
+  })
+
+  it("stops the passkey prompt when the window closes", async () => {
+    mocks.current = user("password")
+    mocks.canConfirmWithPasskey.mockResolvedValue(true)
+    mocks.requestPasskeyConfirmationProof.mockReturnValue(new Promise(() => {}))
+    show()
+    const result = withConfirmation("account:merge", step())
+    const cancelled = expect(result).rejects.toThrow(ConfirmCancelledError)
+    await fireEvent.click(
+      await screen.findByRole("button", { name: /passkey/ })
+    )
+    const signal = mocks.requestPasskeyConfirmationProof.mock.lastCall?.[2]
+    expect(signal.aborted).toBe(false)
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    await cancelled
+    await waitFor(() => expect(signal.aborted).toBe(true))
+  })
+
+  it("doesn't say an account can't be confirmed before it knows", async () => {
+    mocks.current = user("password")
+    let loaded = (_available: boolean) => {}
+    mocks.canConfirmWithPasskey.mockReturnValue(
+      new Promise((resolve) => (loaded = resolve))
+    )
+    show()
+    const other = { ...user("phone"), uid: "b" }
+    const result = withConfirmation("account:merge", step(), other as never)
+    const cancelled = expect(result).rejects.toThrow(ConfirmCancelledError)
+    await screen.findByTestId("confirm-identity")
+    expect(screen.queryByText(/can't be confirmed here/)).toBeNull()
+    loaded(false)
+    expect(await screen.findByText(/can't be confirmed here/)).toBeVisible()
+    cleanup()
+    await cancelled
   })
 
   it("ignores a late answer to a question that was replaced", async () => {

@@ -61,9 +61,11 @@ describe("confirming an account step with a passkey", () => {
       .mockResolvedValueOnce({ ok: { challengeId: "c", publicKey: {} } })
       .mockResolvedValueOnce({ ok: { verified: true, approvalProof: "p" } })
     mocks.authenticate.mockResolvedValueOnce({ credentialId: "k" })
+    const { signal } = new AbortController()
     await expect(
-      requestPasskeyConfirmationProof("account:merge", user)
+      requestPasskeyConfirmationProof("account:merge", user, signal)
     ).resolves.toEqual({ ok: "p" })
+    expect(mocks.authenticate).toHaveBeenCalledWith({}, signal)
     const [options, verify] = mocks.fetchDittoAPI.mock.calls
     expect(options?.[2]).toMatchObject({
       user,
