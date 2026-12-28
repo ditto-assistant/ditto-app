@@ -1182,7 +1182,7 @@ export default function BotSidebar(props: {
           size={12}
         />
         <span aria-hidden="true">
-          {t(msg("Today · {{count}}"), { count: recentOf(row.agent).length })}
+          {t(msg("Recent"))} · {recentOf(row.agent).length}
         </span>
       </button>
     </Show>
@@ -1773,6 +1773,13 @@ export default function BotSidebar(props: {
                               const heading = event.currentTarget.parentElement
                               if (event.key === "Enter") {
                                 event.preventDefault()
+                                if (
+                                  event.shiftKey ||
+                                  event.altKey ||
+                                  event.ctrlKey ||
+                                  event.metaKey
+                                )
+                                  return
                                 event.currentTarget.blur()
                               } else {
                                 setEditingSection("")
