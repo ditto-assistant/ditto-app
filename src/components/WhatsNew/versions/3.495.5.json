@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep browser shortcuts working in Settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use modified navigation keys in your browser",
+          "description": "Settings no longer intercepts navigation keys when you hold a modifier, so your browser can handle those shortcuts as expected."
+        }
+      ]
+    }
+  ]
+}

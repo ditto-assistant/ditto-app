@@ -89749,6 +89749,18 @@
     "Keep sidebar section names editable": {
       "hash": "b78f7c80c74da594",
       "source": "Keep sidebar section names editable"
+    },
+    "Keep browser shortcuts working in Settings": {
+      "hash": "478352b33f12f42a",
+      "source": "Keep browser shortcuts working in Settings"
+    },
+    "Settings no longer intercepts navigation keys when you hold a modifier, so your browser can handle those shortcuts as expected.": {
+      "hash": "39704af0697929e2",
+      "source": "Settings no longer intercepts navigation keys when you hold a modifier, so your browser can handle those shortcuts as expected."
+    },
+    "Use modified navigation keys in your browser": {
+      "hash": "fb83f3c3ea46da35",
+      "source": "Use modified navigation keys in your browser"
     }
   }
 }
