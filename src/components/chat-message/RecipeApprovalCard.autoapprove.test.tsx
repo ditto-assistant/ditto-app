@@ -234,6 +234,27 @@ describe("RecipeApprovalCard with the autoApprove contract", () => {
     })
   })
 
+  it("shows a page with an unsafe address as text, never as a link", () => {
+    render(
+      withQuery(() => (
+        <RecipeApprovalCard
+          proposal={proposal({
+            pageLinks: [
+              {
+                title: "Odd page",
+                url: "javascript:alert(1)",
+                fingerprint: "print-odd",
+              },
+            ],
+          })}
+          idempotencyKey="c1"
+        />
+      ))
+    )
+    expect(screen.getByText("Odd page")).toBeInTheDocument()
+    expect(screen.queryByRole("link", { name: "Odd page" })).toBeNull()
+  })
+
   it("says nothing about pages when the workflow links to none", async () => {
     mocks.mutate.mockResolvedValue({ id: "r1" })
     const { container } = render(

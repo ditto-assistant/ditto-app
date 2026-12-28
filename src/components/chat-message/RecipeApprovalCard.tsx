@@ -116,6 +116,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { revealElement } from "@/lib/chat/scrollController"
 import { queryClient } from "@/lib/queryClient"
 import { queryData } from "@/lib/queryData"
+import { safeHttpUrl } from "@/lib/pluginSkills"
 import { msg, Plural, T, useT } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { useCardOutcome } from "./cardOutcome"
@@ -2072,14 +2073,25 @@ export const RecipeApprovalCard: Component<{
                   <For each={pageLinks()}>
                     {(page) => (
                       <li>
-                        <a
-                          href={page.url}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          class="break-words text-primary underline"
+                        <Show
+                          when={safeHttpUrl(page.url)}
+                          fallback={
+                            <span class="break-words">
+                              {page.title || t(msg("Someone else's page"))}
+                            </span>
+                          }
                         >
-                          {page.title || t(msg("Someone else's page"))}
-                        </a>
+                          {(href) => (
+                            <a
+                              href={href()}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              class="break-words text-primary underline"
+                            >
+                              {page.title || t(msg("Someone else's page"))}
+                            </a>
+                          )}
+                        </Show>
                       </li>
                     )}
                   </For>

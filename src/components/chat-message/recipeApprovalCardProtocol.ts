@@ -84,7 +84,9 @@ export const RecipeApprovalProposalSchema = z.object({
     .array(
       z.object({
         title: z.string().default(""),
-        url: z.string().url(),
+        // Any text: the card links only http(s) and shows the rest as text, so
+        // a page can never be approved without being shown.
+        url: z.string().default(""),
         fingerprint: z.string(),
       })
     )
