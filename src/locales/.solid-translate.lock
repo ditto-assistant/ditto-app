@@ -58738,6 +58738,14 @@
       "hash": "0962eb7caf7aa17d",
       "source": "TEE inference is unavailable right now"
     },
+    "The AI model isn't available right now": {
+      "hash": "ea5e5b5a306e07fc",
+      "source": "The AI model isn't available right now"
+    },
+    "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": {
+      "hash": "1a8c7282a24a9bba",
+      "source": "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text."
+    },
     "TEE only": {
       "hash": "d527d9d8f10996ea",
       "source": "TEE only"

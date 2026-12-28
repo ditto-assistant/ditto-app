@@ -18431,6 +18431,8 @@
   "Technical details & standing instructions": "技術的な詳細と常設指示",
   "Technical details about the files and signature.": "ファイルと署名に関する技術的な詳細。",
   "TEE inference is unavailable right now": "現在、TEE推論は利用できません",
+  "The AI model isn't available right now": "現在、AIモデルを利用できません",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "予備のモデルでは添付された内容を読み取れません。数分後にもう一度試すか、別のモデルを選ぶか、内容をテキストで送信してください。",
   "TEE only": "TEEのみ",
   "TEE-only mode": "TEE専用モード",
   "TEE-only mode active": "TEE専用モードが有効です",

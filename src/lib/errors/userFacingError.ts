@@ -714,6 +714,21 @@ function classify(
       reportable: false,
     }
   }
+  // DITTO-4662: the chosen model failed, and Ditto's backup model reads no sound
+  // or files of this kind. The turn is not sent on to a model that can't.
+  if (code === "fallback_attachment_unsupported") {
+    return {
+      title: t(msg("The AI model isn't available right now")),
+      message: t(
+        msg(
+          "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: false,
+    }
+  }
   if (code === "tee_inference_unavailable") {
     return {
       title: t(msg("TEE inference is unavailable right now")),

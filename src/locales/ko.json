@@ -18431,6 +18431,8 @@
   "Technical details & standing instructions": "기술 세부 정보 및 상시 지침",
   "Technical details about the files and signature.": "파일 및 서명에 대한 기술 세부 정보입니다.",
   "TEE inference is unavailable right now": "현재 TEE 추론을 사용할 수 없습니다",
+  "The AI model isn't available right now": "지금은 AI 모델을 사용할 수 없습니다",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "예비 모델은 첨부한 내용을 읽을 수 없습니다. 몇 분 후에 다시 시도하거나, 다른 모델을 선택하거나, 내용을 텍스트로 보내세요.",
   "TEE only": "TEE 전용",
   "TEE-only mode": "TEE 전용 모드",
   "TEE-only mode active": "TEE 전용 모드 활성화됨",
