@@ -2604,6 +2604,26 @@ describe("BotSidebar", () => {
     expect(mocks.openThread).not.toHaveBeenCalled()
   })
 
+  it.each(["chat", "archived"])(
+    "marks the active history row current only on the chat surface (%s)",
+    (surface) => {
+      mocks.activeThreadId = "incident-7"
+      mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
+      mocks.surface = surface
+      try {
+        render(() => <BotSidebar />)
+        fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+        flush()
+        const row = screen.getByRole("button", { name: /^Incident 7/ })
+        if (surface === "chat")
+          expect(row).toHaveAttribute("aria-current", "page")
+        else expect(row).not.toHaveAttribute("aria-current")
+      } finally {
+        mocks.surface = "chat"
+      }
+    }
+  )
+
   it("opens a thread from an agent's history and returns to the agents", async () => {
     mocks.laneRows = [thread("incident-7", { title: "Incident 7" })]
     render(() => <BotSidebar />)
