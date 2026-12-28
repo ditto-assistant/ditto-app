@@ -938,6 +938,10 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.queryByRole("tablist", { name: "Account" })).toBeNull()
     expect(screen.getAllByRole("tablist")).toEqual([tablist])
 
+    expect(
+      fireEvent.keyDown(tablist, { key: "ArrowDown", ctrlKey: true })
+    ).toBe(true)
+    expect(mocks.setSettingsSurfaceTab).not.toHaveBeenCalled()
     fireEvent.keyDown(tablist, { key: "ArrowDown" })
     flush()
 

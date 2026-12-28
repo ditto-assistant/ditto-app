@@ -1,3 +1,4 @@
+import { hasShortcutModifier } from "@/components/modals/Settings/settingsKeyboard"
 import { createMemo, For, Show } from "solid-js"
 import {
   Tooltip,
@@ -46,6 +47,7 @@ export default function StudioSettingsNav(props: StudioSettingsNavProps) {
     )
   )
   const selectWithKeyboard = (event: KeyboardEvent) => {
+    if (hasShortcutModifier(event)) return
     const ids = orderedItems().map((item) => item.id)
     const current = ids.indexOf(activeId())
     if (current < 0) return

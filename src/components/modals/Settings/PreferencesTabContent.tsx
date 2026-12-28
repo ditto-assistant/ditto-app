@@ -1,3 +1,4 @@
+import { hasShortcutModifier } from "./settingsKeyboard"
 import {
   ArrowRight,
   Check,
@@ -123,6 +124,7 @@ function RovingRadioGroup<T extends string>(props: {
     props.choices.some((choice) => choice.value === props.value)
 
   const moveSelection = (event: KeyboardEvent, index: number): void => {
+    if (hasShortcutModifier(event)) return
     const options = buttons()
     if (options.length === 0) return
 

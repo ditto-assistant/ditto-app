@@ -130,6 +130,10 @@ describe("mobile Settings section picker", () => {
     expect(screen.queryByRole("menuitemradio", { name: "Keyboard" })).toBeNull()
     // Choosing the page the active tab already sits on does not navigate.
     await waitFor(() => expect(general).toHaveFocus())
+    expect(
+      await fireEvent.keyDown(general, { key: "ArrowRight", altKey: true })
+    ).toBe(true)
+    expect(general).toHaveFocus()
     await fireEvent.keyDown(general, { key: "Enter" })
     await waitFor(() => expect(trigger).toHaveFocus())
     expect(change).not.toHaveBeenCalled()

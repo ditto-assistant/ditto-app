@@ -346,6 +346,10 @@ describe("PreferencesTabContent", () => {
     const system = themes.getByRole("radio", { name: /System/ })
     system.focus()
 
+    expect(
+      await fireEvent.keyDown(system, { key: "ArrowRight", altKey: true })
+    ).toBe(true)
+    expect(mocks.setAppearance).not.toHaveBeenCalled()
     await fireEvent.keyDown(system, { key: "ArrowRight" })
     expect(themes.getByRole("radio", { name: /Light/ })).toHaveFocus()
     expect(mocks.setAppearance).toHaveBeenLastCalledWith({ theme: "light" })

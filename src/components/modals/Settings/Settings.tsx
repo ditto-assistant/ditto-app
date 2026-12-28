@@ -1,3 +1,4 @@
+import { hasShortcutModifier } from "./settingsKeyboard"
 import { FLAG_SOVEREIGN_MEMORY } from "@/api/features"
 import { useFeature } from "@/hooks/useFeatures"
 import { toast } from "@/lib/toast"
@@ -542,6 +543,7 @@ export function SettingsSurfaceContent(props: {
   }
 
   const handleTabListKeyDown = (event: KeyboardEvent) => {
+    if (hasShortcutModifier(event)) return
     const items = visibleNavItems()
     const currentIndex = items.findIndex((item) => item.id === activeNavId())
     if (currentIndex < 0) return
