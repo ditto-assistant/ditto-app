@@ -18,6 +18,7 @@ import {
 import { sovereignHttpTransport } from "@/api/sovereignMemory"
 import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
 import { sovereignPlatform } from "@/hooks/useSovereignMemory"
+import { DittoBackendError } from "@/types/errors"
 type Session = Pick<ReturnType<typeof privateSession>, "ask" | "history">
 export function SovereignConversation(props: {
   thread?: string
@@ -37,6 +38,8 @@ export function SovereignConversation(props: {
   }>()
   const [draft, setDraft] = createSignal("")
   const [failed, setFailed] = createSignal(false)
+  // The server reached no provider: nothing on this device needs checking.
+  const [unavailable, setUnavailable] = createSignal(false)
   const [desktopPaused, setDesktopPaused] = createSignal(false)
   let editor: ComposerTextElement | undefined
   let end: HTMLDivElement | undefined
@@ -93,7 +96,13 @@ export function SovereignConversation(props: {
       if (!disposed) {
         if (error instanceof ApprovalRequired) setApproval(error.query)
         else if (error instanceof DesktopPaused) setDesktopPaused(true)
-        else setFailed(true)
+        else {
+          setUnavailable(
+            error instanceof DittoBackendError &&
+              error.payload.code === "private_answer_unavailable"
+          )
+          setFailed(true)
+        }
       }
     } finally {
       if (!disposed) {
@@ -164,10 +173,22 @@ export function SovereignConversation(props: {
         </Show>
         <Show when={failed()}>
           <p role="alert">
-            <T>
-              Chat paused. Check this device’s connection and unlock status.
-              Encrypted sync and a zero data retention model must be available.
-            </T>
+            <Show
+              when={unavailable()}
+              fallback={
+                <T>
+                  Chat paused. Check this device’s connection and unlock status.
+                  Encrypted sync and a zero data retention model must be
+                  available.
+                </T>
+              }
+            >
+              <T>
+                Private chat can’t answer right now. It only uses a provider
+                that keeps nothing you send, and never switches to another one.
+                Try again in a few minutes.
+              </T>
+            </Show>
           </p>
           <Show when={!turns()}>
             <Button onClick={() => void load()}>

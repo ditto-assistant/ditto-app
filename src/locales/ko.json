@@ -14195,6 +14195,7 @@
   "Private · Ditto": "비공개 · Ditto",
   "Private · thread included as context": "비공개 · 스레드가 컨텍스트로 포함됨",
   "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": "기본적으로 비공개입니다. 개인 에이전트가 수정 사항을 제안하고 사용자가 선택한 필드를 받도록 허용하세요. 전송할 때마다 사용자의 승인이 필요합니다.",
+  "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.": "지금은 비공개 채팅이 답변할 수 없습니다. 보낸 내용을 전혀 보관하지 않는 제공업체만 사용하며 다른 제공업체로 전환하지 않습니다. 몇 분 후 다시 시도해 주세요.",
   "Private chat with Ditto": "Ditto와의 비공개 채팅",
   "Private DittoStorage connection": "비공개 DittoStorage 연결",
   "Private exchange with Ditto": "Ditto와의 비공개 교환",

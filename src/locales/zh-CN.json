@@ -14195,6 +14195,7 @@
   "Private · Ditto": "私密 · Ditto",
   "Private · thread included as context": "私密 · 包含线程作为上下文",
   "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": "默认保持私密。允许个人代理建议修改，并接收您选择的字段。每次发送都需要您的批准。",
+  "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.": "私密聊天目前无法回答。它只使用不保留你所发送内容的提供商，绝不会切换到其他提供商。请几分钟后重试。",
   "Private chat with Ditto": "与 Ditto 的私密聊天",
   "Private DittoStorage connection": "私有 DittoStorage 连接",
   "Private exchange with Ditto": "与 Ditto 的私密交换",

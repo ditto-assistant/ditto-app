@@ -10,6 +10,7 @@ import {
 import { afterEach, expect, it, vi } from "vitest"
 import { PrivateRecall } from "./PrivateRecall"
 import { SovereignConversation } from "./PrivateChat"
+import { DittoBackendError } from "@/types/errors"
 vi.mock("@/hooks/useSovereignMemory", () => ({
   sovereignPlatform: () => "desktop",
 }))
@@ -161,4 +162,32 @@ it("shows the answer before it is saved, and keeps it if saving fails", async ()
   fail(new Error("Unavailable"))
   await screen.findByText(/Chat paused/)
   expect(screen.getByText("Texas")).toBeTruthy()
+})
+it("says when no provider can answer, without blaming the device", async () => {
+  const session = fixture()
+  const refuse = (code: string) =>
+    session.ask.mockRejectedValueOnce(
+      new DittoBackendError({ status: 503, message: code, code })
+    )
+  render(() => <SovereignConversation session={session} lock={vi.fn()} />)
+  flush()
+  await screen.findByText("Austin")
+  const input = screen.getByTestId("chat-composer-textarea")
+  const paste = new Event("paste", { bubbles: true, cancelable: true })
+  Object.defineProperty(paste, "clipboardData", {
+    value: {
+      files: [],
+      getData: (type: string) => (type === "text/plain" ? "What state?" : ""),
+    },
+  })
+  input.dispatchEvent(paste)
+  flush()
+  refuse("private_answer_unavailable")
+  fireEvent.click(screen.getByText("Send"))
+  await screen.findByText(/Private chat can’t answer right now/)
+  expect(screen.queryByText(/Chat paused/)).toBeNull()
+  refuse("internal")
+  fireEvent.click(screen.getByText("Send"))
+  await screen.findByText(/Chat paused/)
+  expect(screen.queryByText(/Private chat can’t answer right now/)).toBeNull()
 })

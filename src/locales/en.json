@@ -14195,6 +14195,7 @@
   "Private · Ditto": "Private · Ditto",
   "Private · thread included as context": "Private · thread included as context",
   "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.",
+  "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.": "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.",
   "Private chat with Ditto": "Private chat with Ditto",
   "Private DittoStorage connection": "Private DittoStorage connection",
   "Private exchange with Ditto": "Private exchange with Ditto",

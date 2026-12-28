@@ -14195,6 +14195,7 @@
   "Private · Ditto": "Privé · Ditto",
   "Private · thread included as context": "Privé · fil inclus comme contexte",
   "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": "Privé par défaut. Autorisez les agents personnels à suggérer des modifications et à recevoir les champs que vous choisissez. Chaque envoi nécessite votre approbation.",
+  "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.": "La conversation privée ne peut pas répondre pour le moment. Elle utilise uniquement un fournisseur qui ne conserve rien de ce que vous envoyez et ne passe jamais à un autre. Réessayez dans quelques minutes.",
   "Private chat with Ditto": "Discussion privée avec Ditto",
   "Private DittoStorage connection": "Connexion privée à DittoStorage",
   "Private exchange with Ditto": "Échange privé avec Ditto",

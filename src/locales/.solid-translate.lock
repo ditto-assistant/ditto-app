@@ -83314,6 +83314,10 @@
       "source": "Chat is paused because Ditto could not verify memory privacy.",
       "hash": "b9fce8bdcc7056a7"
     },
+    "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.": {
+      "hash": "5c1250735a092920",
+      "source": "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes."
+    },
     "Chat paused. Check this device’s connection and unlock status. Encrypted sync and a zero data retention model must be available.": {
       "source": "Chat paused. Check this device’s connection and unlock status. Encrypted sync and a zero data retention model must be available.",
       "hash": "ac00bcaea034500d"
