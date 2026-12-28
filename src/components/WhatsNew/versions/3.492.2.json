@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More reliable agent editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remove the note you chose",
+          "description": "When agent notes have names that start the same way, each Remove button now removes only its own note."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep an intentionally empty tool selection",
+          "description": "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection."
+        }
+      ]
+    }
+  ]
+}
