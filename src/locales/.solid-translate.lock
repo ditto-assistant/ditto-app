@@ -89193,6 +89193,18 @@
     "The sidebar keeps section drafts intact and labels recent agent chats more accurately.": {
       "hash": "efc433aab8c055f6",
       "source": "The sidebar keeps section drafts intact and labels recent agent chats more accurately."
+    },
+    "After saving notification preferences, keyboard focus now returns to the setting you changed so you can continue reviewing your options.": {
+      "hash": "b664a3994db3deda",
+      "source": "After saving notification preferences, keyboard focus now returns to the setting you changed so you can continue reviewing your options."
+    },
+    "Keep your place in notification settings": {
+      "hash": "73c4c732c9d7c483",
+      "source": "Keep your place in notification settings"
+    },
+    "Return to your choice after saving": {
+      "hash": "83759864bc6e5ce7",
+      "source": "Return to your choice after saving"
     }
   }
 }
