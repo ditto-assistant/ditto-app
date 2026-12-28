@@ -22,13 +22,17 @@
       "hash": "57370256594c7cc9",
       "source": "Couldn't clear your search history"
     },
-    "Ditto keeps the text of searches in your memory for up to 30 days to improve search. Searches in shared Spaces are not included here; they are deleted after 30 days.": {
-      "hash": "141e49af3fc803e3",
-      "source": "Ditto keeps the text of searches in your memory for up to 30 days to improve search. Searches in shared Spaces are not included here; they are deleted after 30 days."
+    "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.": {
+      "hash": "1410015eb4b7dd7d",
+      "source": "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days."
     },
-    "This deletes the saved text of searches in your own memory. Your memories stay, and searching them works as before. You can't undo this.": {
-      "hash": "7896bc9da7c74596",
-      "source": "This deletes the saved text of searches in your own memory. Your memories stay, and searching them works as before. You can't undo this."
+    "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.": {
+      "hash": "73ab344c2d07b728",
+      "source": "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this."
+    },
+    "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.": {
+      "hash": "9c14c7f21ba6c564",
+      "source": "Ditto's server doesn't support this yet. Nothing was deleted. Try again later."
     },
     "Anyone this workflow sends a link to can open the page.": {
       "hash": "6b7a41829f337b97",

@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { ConfirmationDialogConfig } from "@/hooks/useConfirmationDialog"
+import { DittoHTTPError } from "@/types/errors"
 import ClearSearchHistory from "./ClearSearchHistory"
 
 const mocks = vi.hoisted(() => ({
@@ -15,12 +16,15 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  toastError: vi.fn(),
 }))
 vi.mock("@/api/searchHistory", () => ({ clearSearchHistory: mocks.clear }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: mocks.confirm }),
 }))
-vi.mock("@/lib/toast", () => ({ toast: { success: mocks.success } }))
+vi.mock("@/lib/toast", () => ({
+  toast: { success: mocks.success, error: mocks.toastError },
+}))
 vi.mock("@/lib/errors", () => ({ notifyError: mocks.error }))
 
 const dialog = () =>
@@ -34,13 +38,14 @@ describe("ClearSearchHistory", () => {
 
   it("asks first and deletes nothing until the person confirms", () => {
     render(() => <ClearSearchHistory uid="me" />)
-    expect(screen.getByText(/shared Spaces are not included/)).toBeVisible()
+    expect(screen.getByText(/your other Spaces are not included/)).toBeVisible()
     fireEvent.click(
       screen.getByRole("button", { name: "Clear search history" })
     )
     expect(mocks.confirm).toHaveBeenCalledOnce()
     expect(dialog().variant).toBe("destructive")
     expect(dialog().content).toMatch(/Your memories stay/)
+    expect(dialog().content).toMatch(/other Spaces are not cleared/)
     expect(mocks.clear).not.toHaveBeenCalled()
   })
 
@@ -65,5 +70,35 @@ describe("ClearSearchHistory", () => {
     await dialog().onConfirm?.()
     expect(mocks.success).not.toHaveBeenCalled()
     await waitFor(() => expect(mocks.error).toHaveBeenCalledOnce())
+  })
+
+  it("says nothing was deleted when the server is too old", async () => {
+    mocks.clear.mockResolvedValue({
+      err: new DittoHTTPError(404, "404 page not found"),
+    })
+    render(() => <ClearSearchHistory uid="me" />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear search history" })
+    )
+    await dialog().onConfirm?.()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Couldn't clear your search history",
+      { description: expect.stringMatching(/Nothing was deleted/) }
+    )
+    expect(mocks.error).not.toHaveBeenCalled()
+    expect(mocks.success).not.toHaveBeenCalled()
+  })
+
+  it("cannot be started twice while it is clearing", async () => {
+    let finish = (_: unknown) => {}
+    mocks.clear.mockReturnValue(new Promise((resolve) => (finish = resolve)))
+    render(() => <ClearSearchHistory uid="me" />)
+    const button = screen.getByRole("button", { name: "Clear search history" })
+    fireEvent.click(button)
+    const done = dialog().onConfirm?.()
+    await waitFor(() => expect(button).toBeDisabled())
+    finish({ ok: { deleted: 0 }, err: undefined })
+    await done
+    await waitFor(() => expect(button).toBeEnabled())
   })
 })
