@@ -33,7 +33,7 @@ const CODES: Array<[string, RegExp]> = [
   ["backfill_in_progress", /still being encrypted/],
   ["already_enrolled", /already encrypted/],
   ["unattended_unavailable", /Background access needs to be restored/],
-  ["mode_irreversible", /can't be turned off from the app/],
+  ["mode_irreversible", /can't be turned off once it's on/],
   ["kdf_busy", /busy checking passphrases/],
   ["wallet_sr25519_not_deterministic", /randomized signatures/],
   ["bittensor_signature_malformed", /64-byte signature/],

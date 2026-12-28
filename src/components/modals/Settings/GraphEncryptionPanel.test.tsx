@@ -295,7 +295,7 @@ describe("one Memory encryption flow", async () => {
       screen.getByLabelText("Your passphrase").getAttribute("autocomplete")
     ).toBe("current-password")
     expect(screen.getByText(/Keyword search will be unavailable/)).toBeTruthy()
-    expect(screen.getByText(/remove this extra protection/)).toBeTruthy()
+    expect(screen.getByText(/it can't be turned off/)).toBeTruthy()
     confirm()
     expect(mocks.enable).toHaveBeenCalledTimes(1)
     expect(mocks.enable.mock.calls[0][0]).toEqual({
