@@ -10,6 +10,10 @@ import {
   useTermsOfService,
 } from "@/hooks/useTermsOfService"
 import { msg, useT } from "@/i18n"
+import {
+  accountExistsLine,
+  isAccountExistsError,
+} from "@/lib/errors/accountExistsRefusal"
 import { track } from "@/lib/analytics"
 import { getErrorMessage } from "@/types/errors"
 import { recordTermsAndAIConsent } from "./recordConsent"
@@ -144,11 +148,13 @@ export function useAcceptTerms(options: {
     } catch (error) {
       // The cause stays in the console; the person gets what to do about it.
       console.error("Saving consent failed:", getErrorMessage(error))
-      const message = t(
-        msg(
-          "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
-        )
-      )
+      const message = isAccountExistsError(error)
+        ? accountExistsLine(t)
+        : t(
+            msg(
+              "We couldn't save your agreement. Try again. If it keeps failing, check your connection: a VPN or firewall can block Ditto."
+            )
+          )
       setSaveError(message)
       toast.error(message)
       return false

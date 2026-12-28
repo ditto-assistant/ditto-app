@@ -17236,6 +17236,7 @@
   "Sign out of Slack and Discord with Ditto": "使用 Ditto 退出 Slack 和 Discord",
   "Sign out of this account": "退出此账户",
   "Sign out without switching accounts": "退出登录且不切换账户",
+  "Sign out, then sign in with the method you used before. If you can't, contact support.": "请先退出登录，然后使用您之前的方式登录。如果无法登录，请联系支持团队。",
   "Sign out?": "要退出登录吗？",
   "Sign the exact message with the coldkey whose address you entered, then try again.": "使用与你输入的地址对应的冷密钥对完全相同的消息进行签名，然后重试。",
   "Sign this with the payment key, then paste the signature:": "使用支付密钥为此内容签名，然后粘贴签名：",

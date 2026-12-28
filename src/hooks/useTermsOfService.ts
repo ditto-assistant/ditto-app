@@ -1,3 +1,4 @@
+import { isAccountExistsError } from "@/lib/errors/accountExistsRefusal"
 import { queryData } from "@/lib/queryData"
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
@@ -188,6 +189,8 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
       })
     } catch (error) {
       console.error(`Error accepting TOS: ${error}`)
+      // Trying again cannot help, so the caller has to say what does.
+      if (isAccountExistsError(error)) throw error
       return false
     }
   }

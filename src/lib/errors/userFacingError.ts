@@ -9,6 +9,7 @@ import {
   isUsageAccessError,
   ResponseValidationError,
 } from "@/types/errors"
+import { accountExistsRefusal } from "./accountExistsRefusal"
 import { bittensorRefusal } from "./bittensorRefusal"
 import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
@@ -454,6 +455,8 @@ function classify(
   // fallbacks below, which would call a Space limit "out of credits".
   const template = spaceTemplateRefusal(error, code, t)
   if (template) return template
+  const accountExists = accountExistsRefusal(code, t)
+  if (accountExists) return accountExists
   // Archived Spaces are read-only on purpose; nothing is broken or lost.
   if (code === "space_archived") {
     return {

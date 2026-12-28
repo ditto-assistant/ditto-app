@@ -17236,6 +17236,7 @@
   "Sign out of Slack and Discord with Ditto": "DittoでSlackとDiscordからサインアウト",
   "Sign out of this account": "このアカウントからサインアウト",
   "Sign out without switching accounts": "アカウントを切り替えずにサインアウト",
+  "Sign out, then sign in with the method you used before. If you can't, contact support.": "サインアウトしてから、以前使用した方法でサインインしてください。できない場合は、サポートにお問い合わせください。",
   "Sign out?": "サインアウトしますか？",
   "Sign the exact message with the coldkey whose address you entered, then try again.": "入力したアドレスのコールドキーでメッセージに正確に署名してから、もう一度お試しください。",
   "Sign this with the payment key, then paste the signature:": "支払いキーでこれに署名してから、署名を貼り付けてください：",

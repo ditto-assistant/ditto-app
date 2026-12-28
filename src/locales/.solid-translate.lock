@@ -46,6 +46,10 @@
       "source": "{{from}} to {{to}} of {{total}}",
       "hash": "58f1ca541b928255"
     },
+    "Sign out, then sign in with the method you used before. If you can't, contact support.": {
+      "hash": "46e72f3eb920fadd",
+      "source": "Sign out, then sign in with the method you used before. If you can't, contact support."
+    },
     "Someone else's page": {
       "hash": "7039e116e129244f",
       "source": "Someone else's page"

@@ -17236,6 +17236,7 @@
   "Sign out of Slack and Discord with Ditto": "Cierra sesión en Slack y Discord con Ditto",
   "Sign out of this account": "Cerrar sesión en esta cuenta",
   "Sign out without switching accounts": "Cerrar sesión sin cambiar de cuenta",
+  "Sign out, then sign in with the method you used before. If you can't, contact support.": "Cierra sesión y vuelve a iniciarla con el método que usaste antes. Si no puedes, contacta con soporte.",
   "Sign out?": "¿Cerrar sesión?",
   "Sign the exact message with the coldkey whose address you entered, then try again.": "Firma el mensaje exacto con la coldkey cuya dirección introdujiste y vuelve a intentarlo.",
   "Sign this with the payment key, then paste the signature:": "Firma esto con la clave de pago y, a continuación, pega la firma:",
