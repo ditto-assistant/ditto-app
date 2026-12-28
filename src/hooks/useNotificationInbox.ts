@@ -28,6 +28,7 @@ import {
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
   toolApprovalAnswerText,
+  toolApprovalCheck,
   toolApprovalNoticeSummary,
 } from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
@@ -406,7 +407,12 @@ export function inboxEntries(
       : answer?.closed
         ? answer.text
         : undefined
-    return body ? { ...entry, body } : entry
+    if (!body) return entry
+    return {
+      ...entry,
+      body,
+      approvalCheck: approval && toolApprovalCheck(uid, approvalId, approval),
+    }
   }
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)

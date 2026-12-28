@@ -19705,6 +19705,8 @@
   "This tool now runs at another address. Nothing was run. Please check it again.": "Esta ferramenta agora funciona em outro endereço. Nada foi executado. Verifique novamente.",
   "Couldn't check this tool right now. Nothing was run. You can try again in a moment.": "Não foi possível verificar esta ferramenta agora. Nada foi executado. Você pode tentar novamente em instantes.",
   "This request wasn't run and is open again. Please check it before you approve.": "Esta solicitação não foi executada e está aberta novamente. Verifique-a antes de aprovar.",
+  "Check in chat": "Verificar no chat",
+  "Check {{tool}} in chat": "Verificar {{tool}} no chat",
   "This tool's server is no longer there, so this request is closed. Nothing was run.": "O servidor desta ferramenta não existe mais, então esta solicitação foi encerrada. Nada foi executado.",
   "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!": "Isso geralmente leva de 3 a 5 minutos. Sinta-se à vontade para fechar o aplicativo e verificar mais tarde - o Ditto continua aprendendo em segundo plano!",
   "This update can't be installed": "Não é possível instalar esta atualização",

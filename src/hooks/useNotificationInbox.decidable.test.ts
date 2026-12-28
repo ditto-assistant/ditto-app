@@ -146,13 +146,19 @@ describe("Needs you projection", () => {
           note: "server sentence",
           noteCode: "tool_approval_tool_address_changed",
           toolHost: "other.example",
+          toolDescription: "Create a note",
         } as ToolApproval,
       ],
       useT()
     )
     expect(reopened.body).toBe(
-      "This tool now runs at another address. Nothing was run. Please check it again. Address now: other.example"
+      "This tool now runs at another address. Nothing was run. Please check it again."
     )
+    expect(reopened.approvalCheck).toEqual({
+      host: "other.example",
+      description: "Create a note",
+    })
+    expect(closed.approvalCheck).toBeUndefined()
     expect(reopened.approvalId).toBe("reopened")
     expect(closed.body).toMatch(/so this request is closed\. Nothing was run\./)
     expect(closed.approvalId).toBeUndefined()

@@ -51,6 +51,21 @@ export function requestWorkflowQuestion(
   })
 }
 
+/** Open the chat at the card that asks for this approval. */
+export function requestApprovalCard(
+  target: RequestedThread,
+  approvalId: string,
+  pairId: string
+) {
+  const uid = notificationScopeUserId()
+  if (!uid || !approvalId || !pairId) return
+  requestThread({
+    graphId: target.graphId,
+    sessionId: target.sessionId,
+    question: { uid, approvalId, pairId },
+  })
+}
+
 /** Hold a scoped jump through auth hydration. Discard it on an account change. */
 export function consumeChatThreadRequest(
   kgID: string | undefined,

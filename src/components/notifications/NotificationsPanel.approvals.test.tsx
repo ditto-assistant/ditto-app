@@ -1,6 +1,7 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import { QueryClient } from "@tanstack/solid-query"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
   getNotification,
@@ -10,10 +11,16 @@ import {
   notificationScopeUserId,
   notificationsPopoverOpen,
   resetNotificationsForTest,
+  setNotificationScope,
   toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
 import { rememberToolApprovalAnswer } from "@/components/chat-message/toolApprovalNotices"
+import {
+  clearHydratedChatCardStates,
+  hydrateChatCardStates,
+  toolApprovalCardKey,
+} from "@/lib/chatCardState"
 import { NotificationList } from "./NotificationsPanel"
 
 // A gated tool call is answered IN the notification row.
@@ -44,7 +51,7 @@ vi.mock("@/hooks/useHomeScreen", () => ({
 
 vi.mock("@/hooks/useWorkspaceDirectory", () => ({
   useWorkspaceDirectory: () => ({
-    activeWorkspace: () => undefined,
+    activeWorkspace: () => ({ isMain: true, kgID: "" }),
     isPending: () => false,
     workspaces: () => [],
     selectWorkspace: vi.fn(),
@@ -74,6 +81,8 @@ const seedApproval = (overrides: Record<string, unknown> = {}): void => {
 
 describe("V2 notification tool approvals", () => {
   afterEach(() => {
+    clearHydratedChatCardStates()
+    setNotificationScope("")
     resetNotificationsForTest()
     flush()
     vi.clearAllMocks()
@@ -133,31 +142,95 @@ describe("V2 notification tool approvals", () => {
     expect(mocks.reject).not.toHaveBeenCalled()
   })
 
+  const allow = { name: /allow notion__delete_page/i }
+  const decline = { name: /don't run notion__delete_page/i }
+  const check = { name: "Check notion__delete_page in chat" }
+  const refuseWith = (code: string) =>
+    mocks.approve.mockImplementation(async (id: string) => {
+      rememberToolApprovalAnswer(notificationScopeUserId(), id, code)
+      return false
+    })
+  const knowChat = () =>
+    hydrateChatCardStates(
+      new QueryClient(),
+      "person",
+      {
+        card: {
+          cardKey: toolApprovalCardKey("approval-1"),
+          kind: "tool_approval_proposal",
+          cardId: "approval-1",
+          status: "pending",
+          pairId: "pair-1",
+        },
+      },
+      { graphId: "", sessionId: "chat-1" }
+    )
+
   it.each([
-    ["tool_approval_tool_changed", "This tool has changed", true],
-    ["tool_approval_tool_unchecked", "Couldn't check this tool", true],
-    ["tool_approval_tool_keeps_changing", "This tool keeps changing", false],
+    ["tool_approval_tool_changed", "This tool has changed", [0, 1]],
+    ["tool_approval_tool_address_changed", "at another address", [0, 1]],
+    ["tool_approval_tool_options_changed", "What this tool accepts", [0, 1]],
+    ["tool_approval_check_again", "Ditto now checks a tool", [0, 1]],
+    ["tool_approval_tool_unchecked", "Couldn't check this tool", [1, 1]],
+    ["tool_approval_tool_reconnect", "needs to be reconnected", [1, 1]],
+    ["tool_approval_tool_keeps_changing", "keeps changing", [0, 0]],
   ])(
     "says that the call was not run, as its card does (%s)",
-    async (code, text, open) => {
-      mocks.approve.mockImplementation(async (id: string) => {
-        rememberToolApprovalAnswer(notificationScopeUserId(), id, code)
-        return false
-      })
+    async (code, text, [allows, declines]) => {
+      refuseWith(code)
       seedApproval()
       flush()
       render(() => <NotificationList />)
-      const allow = { name: /allow notion__delete_page/i }
       fireEvent.click(screen.getByRole("button", allow))
       flush()
       await waitFor(() =>
         expect(screen.getByText(new RegExp(text))).toBeTruthy()
       )
-      expect(screen.getByText(/Nothing was run\./)).toBeTruthy()
+      expect(screen.getByText(/Nothing was run/)).toBeTruthy()
       expect(screen.queryByText(/Couldn’t confirm/)).toBeNull()
-      expect(screen.queryAllByRole("button", allow)).toHaveLength(open ? 1 : 0)
+      expect(screen.queryAllByRole("button", allow)).toHaveLength(allows)
+      expect(screen.queryAllByRole("button", decline)).toHaveLength(declines)
+      expect(screen.queryAllByRole("button", check)).toHaveLength(0)
     }
   )
+
+  it("leads to the card in its chat instead of allowing a changed tool", () => {
+    setNotificationScope("person")
+    knowChat()
+    seedApproval({
+      approvalCheck: { host: "other.example", description: "Delete a page" },
+    })
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.queryByRole("button", allow)).toBeNull()
+    expect(screen.queryByText("other.example")).toBeNull()
+    expect(screen.getByRole("button", decline)).toBeTruthy()
+
+    fireEvent.click(screen.getByRole("button", check))
+    flush()
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "chat-1",
+      question: {
+        uid: "person",
+        approvalId: "approval-1",
+        pairId: "pair-1",
+      },
+    })
+    expect(mocks.approve).not.toHaveBeenCalled()
+  })
+
+  it("shows what the tool is now when there is no chat to open", () => {
+    seedApproval({
+      approvalCheck: { host: "other.example", description: "Delete a page" },
+    })
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.getByText("other.example")).toHaveAttribute("dir", "ltr")
+    expect(screen.getByText("Delete a page")).toBeTruthy()
+    expect(screen.getByRole("button", allow)).toBeTruthy()
+    expect(screen.queryByRole("button", check)).toBeNull()
+  })
 
   it("declines without running the tool", async () => {
     mocks.reject.mockResolvedValue({ id: "approval-1", status: "rejected" })

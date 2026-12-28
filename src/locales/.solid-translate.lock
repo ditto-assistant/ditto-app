@@ -29070,6 +29070,14 @@
       "hash": "9118725ccb0efb83",
       "source": "This request wasn't run and is open again. Please check it before you approve."
     },
+    "Check in chat": {
+      "hash": "eb391d788e52f063",
+      "source": "Check in chat"
+    },
+    "Check {{tool}} in chat": {
+      "hash": "7b410198e362f186",
+      "source": "Check {{tool}} in chat"
+    },
     "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again.": {
       "hash": "21d1dde2d6052cec",
       "source": "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again."

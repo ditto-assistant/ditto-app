@@ -645,16 +645,24 @@ export function syncToolApprovalCardState(
  *
  * Preserves any newer realtime state already mirrored via WebSocket so a
  * late-resolving history fetch never reverts a decided card back to pending.
+ *
+ * A history page doesn't repeat which chat its cards are in, so the caller says
+ * which one it read.
  */
 export function hydrateChatCardStates(
   queryClient: QueryClient,
   uid: string,
-  cardStates: Readonly<Record<string, ChatCardState>> | undefined
+  cardStates: Readonly<Record<string, ChatCardState>> | undefined,
+  thread?: { graphId: string; sessionId: string }
 ): void {
   if (!uid || !cardStates) return
   for (const state of Object.values(cardStates)) {
     if (!state?.cardKey || !state.cardId) continue
-    patchCardStateIntoQueryCaches(queryClient, uid, state)
+    patchCardStateIntoQueryCaches(
+      queryClient,
+      uid,
+      thread && !state.sessionId ? { ...state, ...thread } : state
+    )
   }
 }
 

@@ -4,7 +4,12 @@ import {
   workflowRunFromHref,
 } from "@/components/workflows/workflowNavigation"
 import { Dynamic } from "@solidjs/web"
-import { requestWorkflowQuestion } from "@/components/workflows/workflowQuestionNavigation"
+import {
+  requestApprovalCard,
+  requestWorkflowQuestion,
+} from "@/components/workflows/workflowQuestionNavigation"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
+import { hydratedCardState, toolApprovalCardKey } from "@/lib/chatCardState"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import {
   type Component,
@@ -343,6 +348,103 @@ export const NotificationActionLabel: Component<{
   )
 }
 
+type WorkspaceDirectory = ReturnType<typeof useWorkspaceDirectory>
+
+const workspaceMatchesGraphScope = (
+  workspace: ReturnType<WorkspaceDirectory["activeWorkspace"]>,
+  kgID: string
+): boolean =>
+  !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
+
+/** Open a conversation, switching to the space it belongs to first. */
+function openThreadInItsSpace(
+  workspaceDirectory: WorkspaceDirectory,
+  from: { graphId: string; sessionId: string },
+  t: TranslateFn,
+  open: (target: { graphId: string; sessionId: string }) => void
+): void {
+  // A row stored before the signed-in uid was known keeps the owner's
+  // canonical `user_memories_<uid>` id; ChatFeed scopes Main as "".
+  // Normalize with the uid the store is bound to (even when the directory
+  // has no Main entry), and again when the id matches the Main workspace.
+  const thread = {
+    ...from,
+    graphId: notificationGraphId(
+      from.graphId,
+      notificationScopeUserId() || undefined
+    ),
+  }
+  const targetWorkspace = workspaceDirectory
+    .workspaces()
+    .find((workspace) => workspaceMatchesGraphScope(workspace, thread.graphId))
+  const target = targetWorkspace?.isMain ? { ...thread, graphId: "" } : thread
+  const openThread = () => {
+    toggleNotificationsPopover(false)
+    open(target)
+  }
+  // ChatFeed only opens a session in the graph it belongs to, so a reply
+  // in another space must switch to that space first; without the switch
+  // the request waited for a graph the person never selected and the tap
+  // did nothing. The request survives the switch, like a task's.
+  if (
+    !workspaceMatchesGraphScope(
+      workspaceDirectory.activeWorkspace(),
+      target.graphId
+    )
+  ) {
+    if (!targetWorkspace) {
+      // Personal Space needs no directory entry to switch to, so a reply
+      // on Main still opens when the directory failed to load.
+      if (target.graphId === "") {
+        setActiveGraphAlias("main")
+        openThread()
+        return
+      }
+      // Revoked, or the directory failed to load. A request parked for a
+      // space that is not on screen would open this conversation later,
+      // the next time the person happens to enter it, so say why nothing
+      // opened instead.
+      toast.info(t(msg("Couldn't open that conversation's space")))
+      return
+    }
+    workspaceDirectory.selectWorkspace(targetWorkspace)
+  }
+  openThread()
+}
+
+/** Leads to the card, which shows what the tool is now. */
+const CheckInChatButton: Component<{
+  entry: Notification
+  chat: { graphId: string; sessionId: string; pairId: string }
+}> = (props) => {
+  const t = useT()
+  const workspaceDirectory = useWorkspaceDirectory()
+  const busy = () =>
+    isNotificationPending(props.entry.id) || workspaceDirectory.isPending()
+  return (
+    <button
+      type="button"
+      class="notification-action is-primary"
+      {...busyControlAttrs(busy())}
+      aria-label={t(msg("Check {{tool}} in chat"), {
+        tool: props.entry.approvalTool || props.entry.title,
+      })}
+      onClick={() => {
+        const { pairId, ...thread } = props.chat
+        const approvalId = props.entry.approvalId
+        if (!approvalId || busy()) return
+        markNotificationSeen(props.entry.id)
+        dismissNotificationPeek(props.entry.id, "action")
+        openThreadInItsSpace(workspaceDirectory, thread, t, (target) =>
+          requestApprovalCard(target, approvalId, pairId)
+        )
+      }}
+    >
+      {t(msg("Check in chat"))}
+    </button>
+  )
+}
+
 /** The same production decision path serves the arrival drawer and history. */
 export async function runNotificationApproval(
   entry: Notification,
@@ -376,7 +478,13 @@ export async function runNotificationApproval(
             body: notRun.text,
             ...(notRun.closed
               ? { approvalId: undefined, actionable: false, done: true }
-              : {}),
+              : {
+                  approvalCheck:
+                    current.approvalCheck ??
+                    (notRun.mustCheck
+                      ? { host: "", description: "" }
+                      : undefined),
+                }),
           })
         return false
       }
@@ -419,66 +527,132 @@ export const NotificationApprovalActions: Component<{
       props.entry.approvalRequiresPasskey &&
       (isNativePlatform() || isBundledDesktopPasskeyUnsupported())
     )
+  // The chat that holds the card, when this device knows it.
+  const chat = () => {
+    const card = hydratedCardState(
+      notificationScopeUserId(),
+      toolApprovalCardKey(props.entry.approvalId ?? "")
+    )
+    return card?.pairId && card.sessionId
+      ? {
+          graphId: card.graphId ?? "",
+          sessionId: card.sessionId,
+          pairId: card.pairId,
+        }
+      : undefined
+  }
+  // Without a chat to open, what the tool is now is shown right here.
+  const shownHere = () => {
+    const check = props.entry.approvalCheck
+    return check && !chat() && (check.host || check.description)
+      ? check
+      : undefined
+  }
+  const canAllow = () => !props.entry.approvalCheck || Boolean(shownHere())
   return (
     <>
-      <button
-        type="button"
-        class="notification-action is-primary"
-        disabled={
-          isNotificationPending(props.entry.id) || nativePasskeyBlocked()
-        }
-        title={
-          bundledDesktopPasskeyBlocked()
-            ? t(msg("Approve this purchase on heyditto.ai in your browser."))
-            : nativePasskeyBlocked()
-              ? t(
-                  msg(
-                    "Approve this purchase on heyditto.ai or in Ditto Desktop."
+      <Show when={shownHere()}>
+        {(check) => (
+          <div class="w-full min-w-0 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
+            <Show when={check().host}>
+              {(host) => (
+                <div>
+                  {t(msg("Address now"))}:{" "}
+                  <bdi dir="ltr" class="font-mono text-foreground">
+                    {host()}
+                  </bdi>
+                </div>
+              )}
+            </Show>
+            <Show when={check().description}>
+              {(description) => (
+                <>
+                  <div class="mt-2">
+                    {t(msg("What the tool says about itself now"))}
+                  </div>
+                  <div
+                    role="group"
+                    aria-label={t(msg("What the tool says about itself now"))}
+                    tabindex="0"
+                    dir="auto"
+                    class="mt-1 max-h-40 overflow-y-auto overscroll-contain rounded-sm whitespace-pre-wrap text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                  >
+                    {description()}
+                  </div>
+                </>
+              )}
+            </Show>
+          </div>
+        )}
+      </Show>
+      <Show when={props.entry.approvalCheck && chat()}>
+        {(target) => <CheckInChatButton entry={props.entry} chat={target()} />}
+      </Show>
+      <Show when={canAllow()}>
+        <button
+          type="button"
+          class="notification-action is-primary"
+          disabled={
+            isNotificationPending(props.entry.id) || nativePasskeyBlocked()
+          }
+          title={
+            bundledDesktopPasskeyBlocked()
+              ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+              : nativePasskeyBlocked()
+                ? t(
+                    msg(
+                      "Approve this purchase on heyditto.ai or in Ditto Desktop."
+                    )
                   )
-                )
-              : undefined
-        }
-        aria-busy={
-          isNotificationActionPending(props.entry.id, "approve")
-            ? "true"
-            : "false"
-        }
-        aria-label={
-          bundledDesktopPasskeyBlocked()
-            ? t(
-                msg("Allow {{tool}} (approve on heyditto.ai in your browser)"),
-                { tool: props.entry.approvalTool || props.entry.title }
-              )
-            : nativePasskeyBlocked()
+                : undefined
+          }
+          aria-busy={
+            isNotificationActionPending(props.entry.id, "approve")
+              ? "true"
+              : "false"
+          }
+          aria-label={
+            bundledDesktopPasskeyBlocked()
               ? t(
                   msg(
-                    "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
+                    "Allow {{tool}} (approve on heyditto.ai in your browser)"
                   ),
                   { tool: props.entry.approvalTool || props.entry.title }
                 )
-              : t(
-                  isNotificationActionPending(props.entry.id, "approve")
-                    ? msg("Allowing {{tool}}…")
-                    : msg("Allow {{tool}}"),
-                  { tool: props.entry.approvalTool || props.entry.title }
-                )
-        }
-        onClick={() => void runNotificationApproval(props.entry, "approve", t)}
-      >
-        <NotificationActionLabel
-          label={
-            bundledDesktopPasskeyBlocked()
-              ? t(msg("Approve in browser"))
               : nativePasskeyBlocked()
-                ? t(msg("Approve on web/Desktop"))
-                : t(msg("Allow"))
+                ? t(
+                    msg(
+                      "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)"
+                    ),
+                    { tool: props.entry.approvalTool || props.entry.title }
+                  )
+                : t(
+                    isNotificationActionPending(props.entry.id, "approve")
+                      ? msg("Allowing {{tool}}…")
+                      : msg("Allow {{tool}}"),
+                    { tool: props.entry.approvalTool || props.entry.title }
+                  )
           }
-          pendingLabel={t(msg("Allowing…"))}
-          pending={isNotificationActionPending(props.entry.id, "approve")}
-        />
-      </button>
+          onClick={() =>
+            void runNotificationApproval(props.entry, "approve", t)
+          }
+        >
+          <NotificationActionLabel
+            label={
+              bundledDesktopPasskeyBlocked()
+                ? t(msg("Approve in browser"))
+                : nativePasskeyBlocked()
+                  ? t(msg("Approve on web/Desktop"))
+                  : t(msg("Allow"))
+            }
+            pendingLabel={t(msg("Allowing…"))}
+            pending={isNotificationActionPending(props.entry.id, "approve")}
+          />
+        </button>
+      </Show>
       <Show
         when={
+          canAllow() &&
           props.entry.approvalCanGrantScoped &&
           Boolean(
             props.entry.approvalTargetApp || props.entry.approvalTargetOrigin
@@ -772,12 +946,6 @@ export const NotificationList: Component<{
     })
   }
 
-  const workspaceMatchesGraphScope = (
-    workspace: ReturnType<typeof workspaceDirectory.activeWorkspace>,
-    kgID: string
-  ): boolean =>
-    !!workspace && (kgID === "" ? workspace.isMain : workspace.kgID === kgID)
-
   // Settings, Friends and Tasks render behind the full inbox. Close it with
   // the destination change, only once any editor underneath lets us leave.
   const navigate = (open: () => void) => {
@@ -919,27 +1087,7 @@ export const NotificationList: Component<{
     // ThreadProvider, so assigning the URL would reload the whole app and still
     // land on whichever thread was already active.
     if (entry.thread) {
-      // A row stored before the signed-in uid was known keeps the owner's
-      // canonical `user_memories_<uid>` id; ChatFeed scopes Main as "".
-      // Normalize with the uid the store is bound to (even when the directory
-      // has no Main entry), and again when the id matches the Main workspace.
-      const thread = {
-        ...entry.thread,
-        graphId: notificationGraphId(
-          entry.thread.graphId,
-          notificationScopeUserId() || undefined
-        ),
-      }
-      const targetWorkspace = workspaceDirectory
-        .workspaces()
-        .find((workspace) =>
-          workspaceMatchesGraphScope(workspace, thread.graphId)
-        )
-      const target = targetWorkspace?.isMain
-        ? { ...thread, graphId: "" }
-        : thread
-      const openThread = () => {
-        toggleNotificationsPopover(false)
+      openThreadInItsSpace(workspaceDirectory, entry.thread, t, (target) => {
         const question = entry.workflowQuestion
         if (question && needsYou(entry)) {
           requestWorkflowQuestion(
@@ -951,35 +1099,7 @@ export const NotificationList: Component<{
         } else {
           requestThread(target)
         }
-      }
-      // ChatFeed only opens a session in the graph it belongs to, so a reply
-      // in another space must switch to that space first; without the switch
-      // the request waited for a graph the person never selected and the tap
-      // did nothing. The request survives the switch, like a task's.
-      if (
-        !workspaceMatchesGraphScope(
-          workspaceDirectory.activeWorkspace(),
-          target.graphId
-        )
-      ) {
-        if (!targetWorkspace) {
-          // Personal Space needs no directory entry to switch to, so a reply
-          // on Main still opens when the directory failed to load.
-          if (target.graphId === "") {
-            setActiveGraphAlias("main")
-            openThread()
-            return
-          }
-          // Revoked, or the directory failed to load. A request parked for a
-          // space that is not on screen would open this conversation later,
-          // the next time the person happens to enter it, so say why nothing
-          // opened instead.
-          toast.info(t(msg("Couldn't open that conversation's space")))
-          return
-        }
-        workspaceDirectory.selectWorkspace(targetWorkspace)
-      }
-      openThread()
+      })
       return
     }
     if (entry.href) {

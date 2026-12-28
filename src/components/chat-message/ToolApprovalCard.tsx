@@ -2180,6 +2180,7 @@ export const ToolApprovalCard: Component<{
                     tabindex="-1"
                     class="mt-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
                     data-testid="tool-approval-notice"
+                    data-tool-approval-reason
                   >
                     <div
                       role={

@@ -3,6 +3,7 @@ import { ToolApprovalSchema } from "@/api/chatToolApprovals"
 import {
   rememberToolApprovalAnswer,
   toolApprovalAnswer,
+  toolApprovalCheck,
   visibleToolHost,
   visibleToolText,
 } from "./toolApprovalNotices"
@@ -27,6 +28,42 @@ describe("why an approved call did not run", () => {
     expect(
       ToolApprovalSchema.parse({ ...row, noteCode: 7, toolHost: null })
     ).toMatchObject({ id: "a", noteCode: undefined, toolHost: null })
+  })
+
+  it("asks for a new check only when the tool may be different", () => {
+    const row = { status: "pending" }
+    const after = (code: string) => {
+      rememberToolApprovalAnswer("u", "card", code)
+      return toolApprovalCheck("u", "card", row)
+    }
+    for (const code of [
+      "tool_approval_tool_changed",
+      "tool_approval_tool_address_changed",
+      "tool_approval_tool_options_changed",
+      "tool_approval_check_again",
+    ])
+      expect(after(code)).toEqual({ host: "", description: "" })
+    for (const code of [
+      "tool_approval_tool_unchecked",
+      "tool_approval_tool_reconnect",
+    ])
+      expect(after(code)).toBeUndefined()
+    // What the server keeps on the card counts, also after such an answer and
+    // for a code from a later version.
+    for (const noteCode of ["tool_approval_tool_changed", "a_later_code"])
+      expect(
+        toolApprovalCheck("u", "card", {
+          ...row,
+          noteCode,
+          toolHost: "bücher.example",
+          toolDescription: "Create a note",
+        })
+      ).toEqual({
+        host: "xn--bcher-kva.example",
+        description: "Create a note",
+      })
+    rememberToolApprovalAnswer("u", "card", undefined)
+    expect(toolApprovalCheck("u", "card", row)).toBeUndefined()
   })
 
   it("removes characters nobody can see and keeps line breaks", () => {

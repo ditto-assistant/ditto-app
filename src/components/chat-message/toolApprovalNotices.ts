@@ -162,17 +162,25 @@ export function toolApprovalAnswer(
   return answer.row === rowMark(row) ? answer.code : undefined
 }
 
+// The tool itself is not known to be different, so trying again is enough.
+const RETRY_CODES = new Set([
+  "tool_approval_tool_unchecked",
+  "tool_approval_tool_reconnect",
+])
+
 /** What an approval was just answered with, for a list without its row. */
 export function toolApprovalAnswerText(
   t: Translate,
   uid: string,
   approvalId: string
-): { text: string; closed: boolean } | undefined {
+): { text: string; closed: boolean; mustCheck: boolean } | undefined {
   const code = answers.get(`${uid}:${approvalId}`)?.code
   const closed = closedToolApprovalText(t, code)
-  if (closed) return { text: closed, closed: true }
+  if (closed) return { text: closed, closed: true, mustCheck: false }
   const open = openToolApprovalText(t, code)
-  return open ? { text: open, closed: false } : undefined
+  return open && code
+    ? { text: open, closed: false, mustCheck: !RETRY_CODES.has(code) }
+    : undefined
 }
 
 /** The same reasons as on the card, as one text for the notifications. */
@@ -182,13 +190,35 @@ export function toolApprovalNoticeSummary(
   approvalId: string,
   row: NoticeRow
 ): string | undefined {
-  const host = wasReopened(row) ? visibleToolHost(row.toolHost) : ""
   const parts = [
     reopenedToolApprovalText(t, row),
-    host && `${t(msg("Address now"))}: ${host}`,
     openToolApprovalText(t, toolApprovalAnswer(uid, approvalId, row)),
   ].filter(Boolean)
   return parts.length ? parts.join(" ") : undefined
+}
+
+/** What there is to check about a tool before it can be approved again. */
+export type ToolApprovalCheck = { host: string; description: string }
+
+/**
+ * Set while a pending call has to be checked again because its tool is
+ * different or was not compared yet. Empty until the server's row says what
+ * the tool is now.
+ */
+export function toolApprovalCheck(
+  uid: string,
+  approvalId: string,
+  row: NoticeRow
+): ToolApprovalCheck | undefined {
+  if (wasReopened(row))
+    return {
+      host: visibleToolHost(row.toolHost),
+      description: visibleToolText(row.toolDescription),
+    }
+  const code = toolApprovalAnswer(uid, approvalId, row)
+  return code && !RETRY_CODES.has(code)
+    ? { host: "", description: "" }
+    : undefined
 }
 
 // Characters that are not visible or that change the reading direction.

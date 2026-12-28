@@ -787,7 +787,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!pair) return null
       // The row can precede its async form. The exact pair is still a
       // valid target while it loads, or after another device answered.
-      const { runId, stepRunId } = target.question
+      const { runId, stepRunId, approvalId } = target.question
+      if (approvalId) {
+        const card = Array.from(
+          pair.querySelectorAll<HTMLElement>("[data-tool-approval]")
+        ).find((el) => el.dataset.toolApproval === approvalId)
+        // Why it is open again can be far below the top of a long card.
+        return (
+          card?.querySelector<HTMLElement>("[data-tool-approval-reason]") ??
+          card ??
+          pair
+        )
+      }
       return (
         Array.from(
           pair.querySelectorAll<HTMLElement>("[data-workflow-run-id]")

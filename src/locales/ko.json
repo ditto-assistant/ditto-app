@@ -19705,6 +19705,8 @@
   "This tool now runs at another address. Nothing was run. Please check it again.": "이 도구는 이제 다른 주소에서 실행됩니다. 아무것도 실행되지 않았습니다. 다시 확인해 주세요.",
   "Couldn't check this tool right now. Nothing was run. You can try again in a moment.": "지금은 이 도구를 확인할 수 없습니다. 아무것도 실행되지 않았습니다. 잠시 후 다시 시도해 주세요.",
   "This request wasn't run and is open again. Please check it before you approve.": "이 요청은 실행되지 않았으며 다시 열려 있습니다. 승인하기 전에 확인해 주세요.",
+  "Check in chat": "채팅에서 확인",
+  "Check {{tool}} in chat": "채팅에서 {{tool}} 확인",
   "This tool's server is no longer there, so this request is closed. Nothing was run.": "이 도구의 서버가 더 이상 없어 이 요청이 종료되었습니다. 아무것도 실행되지 않았습니다.",
   "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!": "일반적으로 3-5분 정도 소요됩니다. 앱을 닫고 나중에 다시 확인하셔도 됩니다. Ditto는 백그라운드에서 계속 학습합니다!",
   "This update can't be installed": "이 업데이트를 설치할 수 없습니다",

@@ -1988,7 +1988,10 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       if (attempt && !cursor) startReadAhead(attempt)
       const page = await request
       signal?.throwIfAborted()
-      hydrateChatCardStates(queryClient, uid, page.cardStates)
+      hydrateChatCardStates(queryClient, uid, page.cardStates, {
+        graphId: graphID,
+        sessionId: sessionID,
+      })
       for (const item of page.items) {
         if (!seen.has(item.id)) {
           result.items.push(item)
