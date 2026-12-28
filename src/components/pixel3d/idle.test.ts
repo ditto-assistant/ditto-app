@@ -22,6 +22,18 @@ it("gets round to every move before it repeats one", () => {
   expect(new Set(SEEDS.map((s) => moveFor(s, 0).id)).size).toBeGreaterThan(4)
 })
 
+it("glances at the neighbour, whichever way it stands", () => {
+  for (const seed of SEEDS) {
+    const rest = atEase(seed)
+    const { frame: right } = moving(glanceAt(1, 0), seed, 1.2)
+    const { frame: up } = moving(glanceAt(0, -1), seed, 1.2)
+    expect(right.gx).toBeGreaterThan(4)
+    expect(right.turn).toBeGreaterThan(rest.turn)
+    expect(up.gy).toBeGreaterThan(4)
+    expect(up.nod).toBeLessThan(rest.nod)
+  }
+})
+
 const ALL = [...MOVES, glanceAt(0.6, -0.8)]
 
 describe.each(ALL.map((move) => [move.id, move] as const))("%s", (_, move) => {

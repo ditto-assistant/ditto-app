@@ -35,12 +35,15 @@ const PLAIN: Scene["view"] = {
 const frontOf = (m: PixelModel, y: number) => m.beside(1, y, 0, 0, 1)
 
 // ── Bubble gum ───────────────────────────────────────────────────────────
-/** Two slow breaths make a small bubble, and then it goes back in. */
+/**
+ * Two slow breaths make a small bubble, and then it goes back in. It has no
+ * outline, which in front of the mouth would look like one.
+ */
 export const gum: SceneMaker = (m) => {
   const group = new THREE.Group()
-  const bubble = m.softPart(ball(10), TINT.coral)
+  const bubble = m.propPart(ball(10), TINT.coral, false)
   bubble.add(put(m.propPart(ball(1.8), TINT.paper, false), -3.6, 4.4, 7.4))
-  group.add(airborne(m.joinParts(bubble, 1)))
+  group.add(airborne(bubble))
   return {
     group,
     view: PLAIN,
@@ -63,7 +66,7 @@ export const gum: SceneMaker = (m) => {
           nod: -2.5 * breathe + 2 * blow,
           squash: -0.03 * breathe + 0.025 * blow,
         },
-        gaze: [0, 1.5 * hold(t, 1, 1.6, 4, 4.6)],
+        gaze: [0, -1.5 * hold(t, 1, 1.6, 4, 4.6)],
       }
     },
   }
@@ -132,7 +135,7 @@ export const top: SceneMaker = (m) => {
           lean: (3 + 0.7 * Math.sin(roam)) * see,
           squash: 0.02 * see + 0.025 * sorry,
         },
-        gaze: [(3 + Math.sin(roam)) * see, 3 * see],
+        gaze: [(3 + Math.sin(roam)) * see, -3 * see],
       }
     },
   }
@@ -176,7 +179,7 @@ export const roll: SceneMaker = (m) => {
           shift: 1.5 * swing,
           nod: 1.5 * hold(t, 0.1, 0.8, 5, 5.7),
         },
-        gaze: [3.5 * swing, 0.5 * hold(t, 0.1, 0.8, 5, 5.7)],
+        gaze: [3.5 * swing, -0.5 * hold(t, 0.1, 0.8, 5, 5.7)],
         l: holds(-1),
         r: holds(1),
       }
@@ -185,10 +188,11 @@ export const roll: SceneMaker = (m) => {
 }
 
 // ── Cocoa ────────────────────────────────────────────────────────────────
+/** No outline on the mug either: it would sit on the lip like a moustache. */
 export const cocoa: SceneMaker = (m) => {
   const group = new THREE.Group()
   const mug = new THREE.Group()
-  const cup = m.softPart(
+  const cup = m.propPart(
     new THREE.LatheGeometry(
       [
         [0.01, -9.5],
@@ -202,7 +206,8 @@ export const cocoa: SceneMaker = (m) => {
       ].map(([x, y]) => new THREE.Vector2(x, y)),
       36
     ),
-    TINT.indigo
+    TINT.indigo,
+    false
   )
   const drink = put(
     m.propPart(new THREE.CylinderGeometry(7.4, 7.4, 1, 30), TINT.wood, false),
@@ -211,7 +216,7 @@ export const cocoa: SceneMaker = (m) => {
     0
   )
   const ear = put(
-    m.softPart(new THREE.TorusGeometry(4.8, 1.7, 12, 24), TINT.indigo),
+    m.propPart(new THREE.TorusGeometry(4.8, 1.7, 12, 24), TINT.indigo, false),
     11,
     0,
     0
@@ -227,14 +232,14 @@ export const cocoa: SceneMaker = (m) => {
     9
   )
   mug.add(ear, cup, drink, mark)
-  group.add(airborne(m.joinParts(mug, 5)))
+  group.add(airborne(mug))
   return {
     group,
     view: PLAIN,
     at(t) {
       const sip = hold(t, 1.1, 1.9, 3.1, 3.9)
       const low = 18
-      const y = lerp(low, 34, sip)
+      const y = lerp(low, 38, sip)
       const z = lerp(frontOf(m, low) + 14, frontOf(m, 42) + 15, sip)
       put(mug, 0, y, z)
       mug.rotation.set(-0.5 * sip, 0, 0)
@@ -253,7 +258,7 @@ export const cocoa: SceneMaker = (m) => {
           nod: 4 * hold(t, 0.1, 0.6, 0.9, 1.5) - 6 * sip - 3 * ahh,
           squash: -0.03 * sip + 0.02 * gulp + 0.05 * ahh,
         },
-        gaze: [0, 3 * hold(t, 0.1, 0.6, 0.9, 1.5)],
+        gaze: [0, -3 * hold(t, 0.1, 0.6, 0.9, 1.5)],
         l: holds(-1),
         r: holds(1),
       }

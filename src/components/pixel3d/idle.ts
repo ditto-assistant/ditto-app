@@ -25,6 +25,8 @@ export type Move = {
   at?: (t: number, pose: Frame) => Partial<Frame>
   /** Something to play with, which says how the body goes too. */
   scene?: SceneMaker
+  /** Goes a certain way, so it is never mirrored. */
+  aimed?: boolean
 }
 
 const { clamp, lerp } = THREE.MathUtils
@@ -69,7 +71,7 @@ export const MOVES: Move[] = [
         lean: p.lean + 5 * away * over,
         turn: p.turn + 5 * away * over,
         gx: 3 * away * hold(t, 0.1, 0.5, 3.4, 3.9),
-        gy: 1.5 * over,
+        gy: -1.5 * over,
         squash:
           0.03 * (hold(t, 0.4, 1, 1.1, 1.8) + hold(t, 3.8, 4.4, 4.5, 5.2)),
         la: p.la + 10 * over,
@@ -89,7 +91,7 @@ export const MOVES: Move[] = [
       return {
         nod: p.nod + 11 * sink,
         lean: p.lean + 4 * sink,
-        gy: 1.5 * sink,
+        gy: -1.5 * sink,
         la: p.la - 10 * sink,
         ra: p.ra - 10 * sink,
         squash: 0.05 * sink,
@@ -184,13 +186,14 @@ export const glanceAt = (x: number, y: number): Move => ({
   label: "Glances at a neighbour",
   mood: "happy",
   seconds: 2.8,
+  aimed: true,
   // The eyes go first, and the body follows a little.
   at: (t, p) => {
     const eyes = hold(t, 0.1, 0.4, 1.7, 2.1)
     const body = hold(t, 0.3, 1, 1.8, 2.6)
     return {
       gx: 5 * x * eyes,
-      gy: 4.5 * y * eyes,
+      gy: -4.5 * y * eyes,
       turn: lerp(p.turn, 16 * x, body * Math.abs(x)),
       nod: p.nod + 7 * y * body,
       lean: p.lean + 2 * x * body,
@@ -263,7 +266,8 @@ const BLINK = 0.1
 export function moving(move: Move, seed: number, t: number): AtEase {
   const rest = atEase(seed)
   // Every other one faces the other way, and so do its moves.
-  const side = scramble(scramble(Math.round(seed * 10))) % 2 ? flip : same
+  const mirrored = !move.aimed && scramble(scramble(Math.round(seed * 10))) % 2
+  const side = mirrored ? flip : same
   const pose = side(rest)
   const doing = (at: number) => ({
     ...pose,

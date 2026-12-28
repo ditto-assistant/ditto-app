@@ -438,7 +438,7 @@ class Studio {
       const { x, y, width, height } = canvas.getBoundingClientRect()
       return [x + width / 2, y + height / 2]
     }
-    const free = [...this.seats].filter((seat) => seat.atEase)
+    const free = [...this.seats].filter((seat) => seat !== busy && seat.atEase)
     if (!free.length || free.some((seat) => seat.moving)) return
     const [x, y] = middle(busy)
     const [first] = free
@@ -449,7 +449,7 @@ class Studio {
       })
       .sort((a, b) => a.far - b.far)
     const { seat, dx, dy, far } = first
-    if (!far || far > NEAR || seat.covered) return
+    if (far > NEAR || seat.covered) return
     seat.takeTurn(now, glanceAt(dx / far, dy / far))
   }
 
@@ -781,6 +781,8 @@ class Seat {
     }
     if (doing) {
       this.doing = undefined
+      // A move ends in a blink of its own.
+      this.blinkAt = now + between(BLINKS)
       this.stale = true
     }
     if (this.refresh()) studio.rest(wish, canvas)
