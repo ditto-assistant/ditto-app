@@ -21557,6 +21557,7 @@
   "Workflow updated": "ワークフローが更新されました",
   "Workflow workers dispatched": "ワークフローワーカーがディスパッチされました",
   "Workflows": "ワークフロー",
+  "Workflows in this Space receive the text of searches made here. Ditto deletes it from finished workflow runs after 30 days.": "このスペースのワークフローは、ここで行われた検索のテキストを受け取ります。Dittoは、終了したワークフローの実行からこのテキストを30日後に削除します。",
   "Workflows › Review": "ワークフロー › 確認",
   "Workflows › Suggested for you": "ワークフロー › あなたへのおすすめ",
   "Workflows ({0})": "ワークフロー（{0}）",

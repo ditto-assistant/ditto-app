@@ -21557,6 +21557,7 @@
   "Workflow updated": "工作流已更新",
   "Workflow workers dispatched": "工作流工作器已调度",
   "Workflows": "工作流",
+  "Workflows in this Space receive the text of searches made here. Ditto deletes it from finished workflow runs after 30 days.": "此空间中的工作流会收到在这里进行的搜索的文本。Ditto 会在 30 天后从已结束的工作流运行中删除这些文本。",
   "Workflows › Review": "工作流 › 审核",
   "Workflows › Suggested for you": "工作流 › 为你推荐",
   "Workflows ({0})": "工作流（{0}）",

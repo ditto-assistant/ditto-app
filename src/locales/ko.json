@@ -21557,6 +21557,7 @@
   "Workflow updated": "워크플로 업데이트됨",
   "Workflow workers dispatched": "워크플로 작업자 파견됨",
   "Workflows": "워크플로",
+  "Workflows in this Space receive the text of searches made here. Ditto deletes it from finished workflow runs after 30 days.": "이 스페이스의 워크플로는 여기에서 수행한 검색의 텍스트를 받습니다. Ditto는 완료된 워크플로 실행에서 이 텍스트를 30일 후에 삭제합니다.",
   "Workflows › Review": "워크플로 › 검토",
   "Workflows › Suggested for you": "워크플로 › 회원님을 위한 추천",
   "Workflows ({0})": "워크플로({0})",
