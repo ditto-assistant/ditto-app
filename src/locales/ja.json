@@ -8347,6 +8347,7 @@
   "Font size change ready": "フォントサイズの変更準備完了",
   "Font size in points": "ポイント単位のフォントサイズ",
   "Footer": "フッター",
+  "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.": "現在、保管庫のコピーに含まれるのはテキストのみです。日付、ファイル、画像、ツールの結果、エージェント自身のチャット、接続アプリから同期されたチャットは含まれません。これらは引き続きDittoのサーバーにあります。",
   "for {{agent}}": "{{agent}}用",
   "for {0}": "{0}向け",
   "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute.": "15分間、このデバイスでこのワークフロー内の次回の同一スケジュール検索を1回実行できます。この画面を表示したままにしてください。共有されるのは完了情報のみです。結果は1分間ここに表示されます。",

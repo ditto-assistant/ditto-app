@@ -63,6 +63,18 @@ export function PrivateRecall(props: {
       <h3 class="text-base font-semibold">
         <T>Sovereign Memory</T>
       </h3>
+      <Show when={enabled() !== undefined}>
+        <p
+          class="text-sm text-muted-foreground"
+          data-testid="private-copy-leaves-out"
+        >
+          <T>
+            For now, the copy in your vault holds text only. It leaves out
+            dates, files, images, tool results, your agents' own chats and chats
+            synced from connected apps. Ditto's servers still have those.
+          </T>
+        </p>
+      </Show>
       <Show when={enabled() === false}>
         <p class="text-sm text-muted-foreground">
           <T>

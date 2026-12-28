@@ -4518,6 +4518,10 @@
       "hash": "3d0c1d097dd566d6",
       "source": "File them"
     },
+    "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.": {
+      "source": "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.",
+      "hash": "1a39cd3ead755986"
+    },
     "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you.": {
       "hash": "4a240f2399482c07",
       "source": "For runs that start on their own. Every run is still in your notifications, and failures, questions and approvals always reach you."
