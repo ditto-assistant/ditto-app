@@ -55,6 +55,10 @@ import {
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
+import {
+  connectorMemoryDisplay,
+  memorySearchDisplay,
+} from "@/lib/memory-display"
 import { Memory } from "@/types/memory"
 import { track } from "@/lib/analytics"
 import {
@@ -480,6 +484,12 @@ export function NewThreadModal() {
   }
 
   const contextQuery = () => searchTerm().trim()
+  const contextReady = () =>
+    contextQuery().length >= 2 &&
+    search.searchTerm === contextQuery() &&
+    !search.isSearching
+  const hasResults = () =>
+    search.subjects.length > 0 || search.memories.length > 0
   createEffect(contextQuery, (term) => {
     // Retire the previous request before debouncing its replacement.
     search.clear()
@@ -1031,12 +1041,26 @@ export function NewThreadModal() {
     return detail.timestampFormatted || null
   }
 
+  // Keep excerpts local to the picker. Seed labels are sent to the server.
+  const chipExcerpts = new WeakMap<ThoughtTrainSeedItem, string>()
+  const memoryExcerpt = (m: Memory) => {
+    if (search.pairDetails[m.id]) return ""
+    // Never fall back to a raw connector envelope when parsing fails.
+    if (m.source?.startsWith("chat:") && !connectorMemoryDisplay(m)) return ""
+    return memorySearchDisplay(m, contextQuery()).excerpt
+  }
   const toggleMemoryFromResult = (m: Memory) => {
-    const label = getMemoryLabel(m) || t(msg("Memory"))
+    const item: ThoughtTrainSeedItem = {
+      type: "memory",
+      referenceId: m.id,
+      label: getMemoryLabel(m) || t(msg("Memory")),
+    }
+    const excerpt = memoryExcerpt(m)
+    if (excerpt) chipExcerpts.set(item, excerpt)
     setMemories((prev) =>
       prev.some((x) => x.referenceId === m.id)
         ? prev.filter((x) => x.referenceId !== m.id)
-        : [...prev, { type: "memory", referenceId: m.id, label }]
+        : [...prev, item]
     )
   }
 
@@ -1542,7 +1566,9 @@ export function NewThreadModal() {
                       {(item, i) => (
                         <span class="flex items-center gap-1 px-2 py-0.5 bg-accent text-accent-foreground border border-border rounded-full text-xs font-medium max-w-[200px]">
                           <Brain class="h-2.5 w-2.5 flex-shrink-0" />
-                          <span class="truncate">{item.label}</span>
+                          <span class="truncate">
+                            {chipExcerpts.get(item) ?? item.label}
+                          </span>
                           <button
                             type="button"
                             onClick={(event) => {
@@ -1553,7 +1579,7 @@ export function NewThreadModal() {
                             }}
                             class="ml-0.5 hover:text-destructive flex-shrink-0 transition-colors"
                             aria-label={t(msg("Remove memory {{label}}"), {
-                              label: item.label,
+                              label: chipExcerpts.get(item) ?? item.label,
                             })}
                           >
                             <X class="h-3 w-3" />
@@ -1654,12 +1680,18 @@ export function NewThreadModal() {
                 </Show>
 
                 {/* Search results */}
+                <div role="status">
+                  <Show when={contextReady() && !search.error && !hasResults()}>
+                    <p class="text-xs text-muted-foreground py-2 text-center">
+                      <T>
+                        No results for "<Var>{contextQuery()}</Var>"
+                      </T>
+                    </p>
+                  </Show>
+                </div>
                 <Show when={contextQuery().length >= 2}>
                   <Show
-                    when={
-                      search.searchTerm === contextQuery() &&
-                      !search.isSearching
-                    }
+                    when={contextReady()}
                     fallback={
                       <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
                         <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -1667,22 +1699,8 @@ export function NewThreadModal() {
                       </div>
                     }
                   >
-                    <Switch
-                      fallback={
-                        <p class="text-xs text-muted-foreground py-2 text-center">
-                          <T>
-                            No results for "<Var>{contextQuery()}</Var>"
-                          </T>
-                        </p>
-                      }
-                    >
-                      <Match
-                        when={
-                          search.error &&
-                          search.subjects.length === 0 &&
-                          search.memories.length === 0
-                        }
-                      >
+                    <Switch>
+                      <Match when={search.error && !hasResults()}>
                         <div class="flex flex-col items-center gap-2 py-2">
                           <p class="text-xs text-destructive text-center">
                             {search.error}
@@ -1701,12 +1719,7 @@ export function NewThreadModal() {
                           </Button>
                         </div>
                       </Match>
-                      <Match
-                        when={
-                          search.subjects.length > 0 ||
-                          search.memories.length > 0
-                        }
-                      >
+                      <Match when={hasResults()}>
                         <div class="rounded-lg border border-border/60 overflow-hidden">
                           {/* Subject results */}
                           <Show when={search.subjects.length > 0}>
@@ -1804,14 +1817,21 @@ export function NewThreadModal() {
                                           when={subjectTags().length > 0}
                                           fallback={
                                             <span class="text-xs text-muted-foreground italic">
-                                              <T>
-                                                Memory from{" "}
-                                                <Var>
-                                                  {detail()
-                                                    ?.timestampFormatted ||
-                                                    t(msg("unknown date"))}
-                                                </Var>
-                                              </T>
+                                              <Show
+                                                when={memoryExcerpt(m)}
+                                                fallback={
+                                                  <T>
+                                                    Memory from{" "}
+                                                    <Var>
+                                                      {detail()
+                                                        ?.timestampFormatted ||
+                                                        t(msg("unknown date"))}
+                                                    </Var>
+                                                  </T>
+                                                }
+                                              >
+                                                {(excerpt) => excerpt()}
+                                              </Show>
                                             </span>
                                           }
                                         >

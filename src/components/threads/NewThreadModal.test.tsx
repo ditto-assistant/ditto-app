@@ -742,6 +742,84 @@ describe("NewThreadModal", () => {
     expect(screen.getByRole("button", { name: "Finance" })).toBeInTheDocument()
   })
 
+  it("announces settled empty context results and clears them on input", () => {
+    const initial = { ...mockSearchState }
+    try {
+      Object.assign(mockSearchState, { subjects: [], memories: [] })
+      render(() => <NewThreadModal />)
+      const input = screen.getByLabelText("Search subjects or memories")
+      const statuses = screen.queryAllByRole("status")
+      fireEvent.input(input, { target: { value: "  missing  " } })
+      flush()
+      expect(screen.queryByText(/No results for/)).toBeNull()
+      vi.advanceTimersByTime(300)
+      flush()
+      const status = screen
+        .getByText('No results for "missing"')
+        .closest('[role="status"]')
+      expect(statuses).toContain(status)
+      fireEvent.input(input, { target: { value: "other" } })
+      flush()
+      expect(status).toBeEmptyDOMElement()
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
+  it("distinguishes memories without pair details using the displayed message", () => {
+    const initial = { ...mockSearchState }
+    try {
+      const messages = ["Pricing starts at $20", "Pricing review on Friday"]
+      Object.assign(mockSearchState, {
+        subjects: [],
+        memories: [
+          ...messages.map((message, i) => ({
+            id: "pricing-" + i,
+            source: "chat:telegram:group",
+            input: [
+              {
+                type: "text",
+                content:
+                  '[telegram conversation="Launch crew" · 2026-09-19 12:00; conversation title is context, never an author]',
+              },
+            ],
+            output: [
+              {
+                type: "text",
+                content:
+                  'author="Maya Chen" | provider_user_id="12345" | direction=peer | message=' +
+                  JSON.stringify(message),
+              },
+            ],
+          })),
+          { id: "empty" },
+        ],
+      })
+      render(() => <NewThreadModal />)
+      const input = screen.getByLabelText("Search subjects or memories")
+      fireEvent.input(input, { target: { value: "Pricing" } })
+      flush()
+      vi.advanceTimersByTime(300)
+      flush()
+      expect(screen.queryByText(/provider_user_id|12345/)).toBeNull()
+      expect(
+        screen.queryAllByRole("button", { name: "Memory from unknown date" })
+      ).toHaveLength(1)
+      for (const message of messages) {
+        fireEvent.click(screen.getByRole("button", { name: message }))
+        flush()
+      }
+      fireEvent.input(input, { target: { value: "" } })
+      flush()
+      for (const message of messages)
+        expect(
+          screen.getByLabelText("Remove memory " + message)
+        ).toBeInTheDocument()
+    } finally {
+      Object.assign(mockSearchState, initial)
+    }
+  })
+
   it("keeps the query and restores keyboard focus on context search retry", () => {
     const initial = { ...mockSearchState }
     try {
