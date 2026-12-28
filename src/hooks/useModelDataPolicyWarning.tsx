@@ -36,7 +36,9 @@ export function useModelDataPolicyWarning() {
 
   const hasAcknowledgement = (model: LLMModel) => {
     const key = modelDataPolicyAcknowledgementKey(model)
-    if (acknowledgements.isLoading || acknowledgements.isPending) return false
+    // Not known yet: don't ask someone who may have answered already. Nothing
+    // is saved then, so the question still comes the next time.
+    if (acknowledgements.isLoading || acknowledgements.isPending) return true
     return (acknowledgements.data?.acknowledgements ?? []).some(
       (item) => item.acknowledgementKey === key
     )
@@ -51,7 +53,6 @@ export function useModelDataPolicyWarning() {
       return
     }
 
-    let dontShowAgain = false
     const acknowledgementKey = modelDataPolicyAcknowledgementKey(model)
 
     showConfirmationDialog({
@@ -70,31 +71,21 @@ export function useModelDataPolicyWarning() {
               </p>
             </div>
           </div>
-          <label class="flex items-center gap-2 text-sm text-[var(--app-muted)]">
-            <input
-              type="checkbox"
-              class="h-4 w-4 rounded border-[var(--app-line)]"
-              onChange={(event) => {
-                dontShowAgain = event.currentTarget.checked
-              }}
-            />
-            Do not show this again for this model
-          </label>
         </div>
       ),
       confirmLabel: "Use Model",
       cancelLabel: "Cancel",
       onConfirm: () => {
-        if (dontShowAgain) {
-          saveAcknowledgement.mutate({
-            acknowledgementKey,
-            metadata: {
-              modelId: model.name,
-              openrouterName: model.openrouterName,
-              provider: model.provider,
-            },
-          })
-        }
+        // Asked once per model: choosing it is the answer. It doesn't wait for the
+        // save; if that fails, the question comes again.
+        saveAcknowledgement.mutate({
+          acknowledgementKey,
+          metadata: {
+            modelId: model.name,
+            openrouterName: model.openrouterName,
+            provider: model.provider,
+          },
+        })
         onConfirm()
       },
     })

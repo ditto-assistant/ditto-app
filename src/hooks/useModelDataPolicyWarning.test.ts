@@ -8,16 +8,18 @@ import {
 } from "./useModelDataPolicyWarning"
 
 const confirm = vi.hoisted(() => vi.fn())
+const save = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
 }))
+const acknowledged = vi.hoisted(() => ({
+  isLoading: false,
+  isPending: false,
+  data: { acknowledgements: [] as { acknowledgementKey: string }[] },
+}))
 vi.mock("@/hooks/useModelCuration", () => ({
-  useUserAcknowledgements: () => ({
-    isLoading: false,
-    isPending: false,
-    data: { acknowledgements: [] },
-  }),
-  useSaveUserAcknowledgement: () => ({ mutate: vi.fn() }),
+  useUserAcknowledgements: () => acknowledged,
+  useSaveUserAcknowledgement: () => ({ mutate: save }),
 }))
 
 const baseModel: LLMModel = {
@@ -120,6 +122,65 @@ describe("useModelDataPolicyWarning", () => {
     expect(onConfirm).not.toHaveBeenCalled()
     expect(confirm).toHaveBeenCalledOnce()
     expect(confirm.mock.calls[0]![0].content).toBeTypeOf("function")
+    expect(save).not.toHaveBeenCalled()
+
+    // Choosing the model is remembered, so it isn't asked again.
+    confirm.mock.calls[0]![0].onConfirm()
+    expect(onConfirm).toHaveBeenCalledOnce()
+    expect(save).toHaveBeenCalledWith(
+      expect.objectContaining({
+        acknowledgementKey: "model-data-policy:openai/gpt-oss-120b",
+      })
+    )
+  })
+})
+
+describe("when the question is asked", () => {
+  const pick = (model: LLMModel) => {
+    confirm.mockClear()
+    save.mockClear()
+    const onConfirm = vi.fn()
+    createRoot((dispose) => {
+      useModelDataPolicyWarning().maybeWarnBeforeModelSelect(model, onConfirm)
+      dispose()
+    })
+    return onConfirm
+  }
+  const unlabelled = { ...baseModel, zeroDataRetentionSupported: false }
+
+  it("remembers nothing when it is cancelled or closed", () => {
+    const onConfirm = pick(unlabelled)
+    expect(confirm.mock.calls[0]![0].onCancel).toBeUndefined()
+    expect(save).not.toHaveBeenCalled()
+    expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it("doesn't ask when the label isn't known", () => {
+    const onConfirm = pick({
+      ...baseModel,
+      zeroDataRetentionSupported: undefined,
+    })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(onConfirm).toHaveBeenCalledOnce()
+  })
+
+  it("doesn't ask again, also for an answer from the old tick box", () => {
+    acknowledged.data.acknowledgements = [
+      { acknowledgementKey: "model-data-policy:openai/gpt-oss-120b" },
+    ]
+    const onConfirm = pick(unlabelled)
+    acknowledged.data.acknowledgements = []
+    expect(confirm).not.toHaveBeenCalled()
+    expect(onConfirm).toHaveBeenCalledOnce()
+  })
+
+  it("picks the model without asking while the answers are loading", () => {
+    acknowledged.isPending = true
+    const onConfirm = pick(unlabelled)
+    acknowledged.isPending = false
+    expect(confirm).not.toHaveBeenCalled()
+    expect(save).not.toHaveBeenCalled()
+    expect(onConfirm).toHaveBeenCalledOnce()
   })
 })
 
