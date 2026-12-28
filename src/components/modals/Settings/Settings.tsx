@@ -178,11 +178,18 @@ function useSettingsContent(
     if (isSimulator) return gate()
     showConfirmationDialog({
       title: t(msg("Confirm account deletion")),
-      content: t(
-        msg(
-          "Are you sure you want to delete your account? This action cannot be undone."
-        )
-      ),
+      // Nobody can bring the vault back: the server never had its key.
+      content: sovereign()
+        ? t(
+            msg(
+              "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back."
+            )
+          )
+        : t(
+            msg(
+              "Are you sure you want to delete your account? This action cannot be undone."
+            )
+          ),
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: handleDeleteAccount,

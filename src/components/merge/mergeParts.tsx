@@ -460,6 +460,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "sovereign_vault":
+      return {
+        title: t(msg("It has a Sovereign Vault")),
+        fix: t(
+          msg(
+            "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead."
+          )
+        ),
+      }
     case "retained_traffic_encrypted":
       return {
         title: t(msg("It encrypts its retained AI traffic with its own key")),

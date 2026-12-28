@@ -22265,5 +22265,8 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "Möchten Sie Ihr Konto wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden. Falls Sie einen Sovereign Vault haben, wird er ebenfalls gelöscht, mitsamt den Unterhaltungen und Geheimnissen darin. Ihr Passkey, Ihre Passphrase und Ihr Wiederherstellungscode können ihn nicht zurückholen.",
+  "It has a Sovereign Vault": "Es hat einen Sovereign Vault",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "Nur die eigenen Geräte dieses Kontos können den Vault öffnen, daher kann er nicht in ein anderes Konto umziehen. Melde dich stattdessen bei diesem Konto an und führe das andere damit zusammen."
 }

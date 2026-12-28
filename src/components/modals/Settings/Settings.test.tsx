@@ -31,6 +31,7 @@ async function press(element: HTMLElement) {
 const mocks = vi.hoisted(() => ({
   closeSettingsModal: vi.fn(),
   showConfirmationDialog: vi.fn(),
+  featureOn: true,
   signOut: vi.fn(),
   gate: vi.fn(),
   track: vi.fn(),
@@ -296,7 +297,7 @@ vi.mock("@/hooks/useFeatures", () => ({
       return { features: mocks.featureFlags }
     },
   }),
-  useFeature: () => () => true,
+  useFeature: () => () => mocks.featureOn,
 }))
 
 vi.mock("@/components/modals/Settings/ConsolesTabContent", () => ({
@@ -759,6 +760,21 @@ describe("SettingsSurfaceContent", () => {
     expect(screen.getByText("Groups settings content")).toBeInTheDocument()
     expect(screen.queryByText("Account settings content")).toBeNull()
   })
+
+  it.each([true, false])(
+    "says that a Sovereign Vault goes too, where there can be one: %s",
+    (on) => {
+      mocks.featureOn = on
+      mocks.settingsTab = "danger"
+      mocks.showConfirmationDialog.mockClear()
+      render(() => <SettingsSurfaceContent />)
+      fireEvent.click(screen.getByRole("button", { name: "Delete account" }))
+      mocks.featureOn = true
+      const { content } = mocks.showConfirmationDialog.mock.calls[0]![0]
+      expect(content).toContain("This action cannot be undone.")
+      expect(content.includes("Sovereign Vault")).toBe(on)
+    }
+  )
 
   // Delete account opens from the Account page (DITTO-2597): an export comes
   // first, and sharing and sign-in are left to their own pages.

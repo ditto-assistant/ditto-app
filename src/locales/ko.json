@@ -22265,5 +22265,8 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "계정을 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다. Sovereign Vault가 있으면 그 안의 대화와 비밀 정보까지 함께 삭제됩니다. 패스키, 암호 문구, 복구 코드로도 되돌릴 수 없습니다.",
+  "It has a Sovereign Vault": "Sovereign Vault가 있습니다",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "이 보관함은 해당 계정의 기기에서만 열 수 있어 다른 계정으로 옮길 수 없습니다. 대신 해당 계정에 로그인한 뒤 다른 계정을 그 계정으로 병합하세요."
 }

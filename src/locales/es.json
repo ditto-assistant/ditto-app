@@ -22265,5 +22265,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "¿Estás seguro de que quieres eliminar tu cuenta? Esta acción no se puede deshacer. Si tienes una bóveda soberana, también se elimina, junto con las conversaciones y los secretos que contiene. Tu llave de acceso, tu frase de contraseña y tu código de recuperación no pueden recuperarla.",
+  "It has a Sovereign Vault": "Tiene una bóveda soberana",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "Solo sus propios dispositivos pueden abrir la bóveda, así que no puede pasar a otra cuenta. Inicia sesión en esa cuenta y fusiona la otra con ella."
 }
