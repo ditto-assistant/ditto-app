@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find where to add provider credit",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open your provider's credit page from an alert",
+          "description": "When a provider key runs out of credit, its notification can link directly to that provider's credit page or to Settings → Models. The credit link appears for supported providers with a known credit page."
+        }
+      ]
+    }
+  ]
+}

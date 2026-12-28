@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Clearer model privacy details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what your provider key's privacy settings cover",
+          "description": "When you use your own or your organization's provider key, its privacy settings apply to the model's answer. Other features may still use Ditto's providers, and safety checks may use other providers when you restrict chat answers to TEE models."
+        }
+      ]
+    },
+    {
+      "title": "Safer keyboard confirmations",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid confirming a section deletion by holding Enter",
+          "description": "Holding Enter no longer repeats the confirmation action, helping prevent an unintended section deletion."
+        }
+      ]
+    }
+  ]
+}
