@@ -1,5 +1,6 @@
 import type { User } from "firebase/auth"
 import { z } from "zod"
+import { passkeyProofHeaders } from "@/lib/confirmIdentity"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -128,7 +129,8 @@ export function createBittensorChallenge(
     codeChallenge?: string
   },
   /** The account to act for; the active one when omitted. */
-  user?: User
+  user?: User,
+  passkeyProof?: string
 ): Promise<BittensorChallenge> {
   // Linking and vault challenges are bound to the signed-in account, so they
   // must carry its token: the function-form URL refuses to send without one.
@@ -139,6 +141,7 @@ export function createBittensorChallenge(
     method: "POST",
     body: request,
     user,
+    headers: passkeyProofHeaders(passkeyProof),
   })
 }
 
@@ -218,11 +221,12 @@ export async function listBittensorIdentities(): Promise<BittensorIdentity[]> {
 
 export async function unlinkBittensorIdentity(
   identityID: string,
-  user?: User
+  user?: User,
+  passkeyProof?: string
 ): Promise<void> {
   await fetchDittoAPIOrThrow(
     () => `${BASE}/identities/${encodeURIComponent(identityID)}`,
     z.unknown(),
-    { method: "DELETE", user }
+    { method: "DELETE", user, headers: passkeyProofHeaders(passkeyProof) }
   )
 }

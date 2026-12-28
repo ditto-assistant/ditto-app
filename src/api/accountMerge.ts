@@ -5,6 +5,7 @@ import {
   MergeCountsSchema,
   SpaceMergeSummarySchema,
 } from "@/api/spaceMerge"
+import { passkeyProofHeaders } from "@/lib/confirmIdentity"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
@@ -187,36 +188,50 @@ export async function previewAccountMerge(
 
 export async function createAccountMerge(
   user: MergePrincipal,
-  input: CreateAccountMergeInput
+  input: CreateAccountMergeInput,
+  passkeyProof?: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(ACCOUNT_MERGE_PATH, AccountMergeRequestSchema, {
     method: "POST",
     user,
     body: input,
+    headers: passkeyProofHeaders(passkeyProof),
   })
 }
 
 export async function approveAccountMerge(
   user: MergePrincipal,
   id: string,
-  confirmEmail: string
+  confirmEmail: string,
+  passkeyProof?: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/approve`,
     AccountMergeRequestSchema,
-    { method: "POST", user, body: { confirmEmail } }
+    {
+      method: "POST",
+      user,
+      body: { confirmEmail },
+      headers: passkeyProofHeaders(passkeyProof),
+    }
   )
 }
 
 /** Re-run the finish (file copy, then deletion) of a merge whose data moved. */
 export async function retryAccountMerge(
   user: MergePrincipal,
-  id: string
+  id: string,
+  passkeyProof?: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/retry`,
     AccountMergeRequestSchema,
-    { method: "POST", user, body: {} }
+    {
+      method: "POST",
+      user,
+      body: {},
+      headers: passkeyProofHeaders(passkeyProof),
+    }
   )
 }
 

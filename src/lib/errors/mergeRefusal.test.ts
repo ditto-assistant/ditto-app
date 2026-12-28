@@ -76,6 +76,12 @@ describe("merge error copy", () => {
       "Ditto is still saving this account's latest memories",
     ],
     [409, "account_merge_finishing", "A merge is still finishing"],
+    [429, "account_merge_too_many", "Too many merges today"],
+    [
+      409,
+      "account_merge_encrypted_target_sovereign",
+      "Encrypted Spaces can't move to that account",
+    ],
     [
       500,
       "account_merge_status_unavailable",
@@ -96,6 +102,7 @@ describe("merge error copy", () => {
     "space_merge_encrypted_shared",
     "space_merge_encryption_unavailable",
     "account_merge_encrypted_target_vault",
+    "account_merge_encrypted_target_sovereign",
     "account_merge_encrypted_target_shared",
     "account_merge_encryption_unavailable",
     "space_merge_team_encrypted",

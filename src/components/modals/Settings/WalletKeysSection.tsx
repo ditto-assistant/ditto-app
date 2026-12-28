@@ -76,8 +76,8 @@ function WalletKeysCard() {
     if (removing()) return
     setRemoving(identity.id)
     try {
-      await withConfirmation((user) =>
-        unlinkBittensorIdentity(identity.id, user)
+      await withConfirmation("account:sign-in-methods", (user, passkeyProof) =>
+        unlinkBittensorIdentity(identity.id, user, passkeyProof)
       )
       setConfirming(null)
       toast.success(t(msg("Coldkey removed.")))

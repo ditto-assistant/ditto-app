@@ -1,5 +1,17 @@
 import type { User } from "firebase/auth"
-import { createSignal, createUniqueId, For, Show, untrack } from "solid-js"
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js"
+import {
+  canConfirmWithPasskey,
+  formatPasskeyError,
+  requestPasskeyConfirmationProof,
+} from "@/api/passkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,17 +32,20 @@ import {
 } from "@/lib/authCredentials"
 import { providerLabel } from "@/lib/authProviders"
 import { WalletError } from "@/lib/bittensorWallet"
+import type { Confirmed, ConfirmStep } from "@/lib/confirmIdentity"
 import { toUserFacingError } from "@/lib/errors"
 import { getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 
 /**
- * Signs the same account in again, with any method it has. The buttons start
- * the sign-in directly from the click, or browsers block its window.
+ * Signs the same account in again with any method it has, or takes a passkey
+ * for this step. The buttons start the sign-in directly from the click, or
+ * browsers block its window.
  */
 export default function ConfirmIdentityDialog(props: {
   user: User
-  onDone: (user: User | null) => void
+  step: ConfirmStep
+  onDone: (confirmed: Confirmed | null) => void
 }) {
   const t = useT()
   const passwordId = createUniqueId()
@@ -42,7 +57,12 @@ export default function ConfirmIdentityDialog(props: {
   // The wallet can only sign in to the active account again.
   const wallet =
     methods.isCustomAuthOnly && user.uid === getActiveAuth().currentUser?.uid
-  const anyMethod = methods.hasPassword || providers.length > 0 || wallet
+  const [passkey, setPasskey] = createSignal(false)
+  onSettled(() => {
+    void canConfirmWithPasskey(user).then(setPasskey, () => {})
+  })
+  const anyMethod = () =>
+    methods.hasPassword || providers.length > 0 || wallet || passkey()
   const name = () => user.email || user.displayName || ""
   const walletLabel = () => t(msg("Bittensor wallet"))
   const [password, setPassword] = createSignal("")
@@ -55,7 +75,7 @@ export default function ConfirmIdentityDialog(props: {
     setBusy(true)
     setError("")
     try {
-      props.onDone(await reauthenticateUser(user, input))
+      props.onDone({ user: await reauthenticateUser(user, input) })
     } catch (caught) {
       if (!isCancelledCredentialError(caught)) {
         console.error("Confirming the account failed:", caught)
@@ -73,6 +93,23 @@ export default function ConfirmIdentityDialog(props: {
       }
       setBusy(false)
     }
+  }
+
+  const confirmWithPasskey = async () => {
+    if (busy()) return
+    setBusy(true)
+    setError("")
+    const step = untrack(() => props.step)
+    const proof = await requestPasskeyConfirmationProof(step, user).catch(
+      (err): { err: Error; ok?: undefined } => ({ err })
+    )
+    if (proof.ok) {
+      props.onDone({ user, passkeyProof: proof.ok })
+      return
+    }
+    console.error("Confirming with a passkey failed:", proof.err)
+    setError(formatPasskeyError(proof.err, t).message)
+    setBusy(false)
   }
 
   return (
@@ -170,6 +207,17 @@ export default function ConfirmIdentityDialog(props: {
               </T>
             </Button>
           </Show>
+          <Show when={passkey()}>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11 w-full"
+              disabled={busy()}
+              onClick={() => void confirmWithPasskey()}
+            >
+              <T>Continue with a passkey</T>
+            </Button>
+          </Show>
           <Show when={error()}>
             <p id={errorId} role="alert" class="text-sm text-destructive">
               {error()}
@@ -177,7 +225,7 @@ export default function ConfirmIdentityDialog(props: {
           </Show>
           <p class="text-xs text-muted-foreground">
             <Show
-              when={anyMethod}
+              when={anyMethod()}
               fallback={
                 <T>
                   This account can't be confirmed here. Sign out of it, sign in

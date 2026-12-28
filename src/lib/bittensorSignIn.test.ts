@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto"
+import type { User } from "firebase/auth"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { toUserFacingError } from "@/lib/errors"
+import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
 import { DittoBackendError } from "@/types/errors"
 import { resetWalletConnections, utf8ToHex } from "./bittensorWallet"
 
@@ -77,6 +79,7 @@ const {
   cmdQuote,
   createPkcePair,
   desktopLocalWallet,
+  finishPastedSignatureLink,
   finishPastedSignatureSignIn,
   linkBrowserWallet,
   parseBittensorNativeCallbackURL,
@@ -306,6 +309,27 @@ describe("Sign in with Bittensor flows", () => {
     expect(identity?.id).toBe("identity-1")
     expect(mocks.requests[0]!.body).toMatchObject({ purpose: "link" })
     expect(mocks.requests.every((r) => r.authed)).toBe(true)
+  })
+
+  it("link with btcli: ends for the account it was started for", async () => {
+    challengeRoute()
+    mocks.routes.set(`POST ${BASE}/verify`, () => ({ status: 200, body: {} }))
+    const user = { uid: "uid-1" } as User
+    const flow = await startPastedSignatureSignIn({
+      address: ALICE,
+      purpose: "link",
+      user,
+      passkeyProof: "proof",
+    })
+    await finishPastedSignatureLink(flow.challengeId, SIG, "link", flow.user)
+    const calls = vi.mocked(fetchWithDittoHeadersForUser).mock.calls.slice(-2)
+    expect(calls.map(([as]) => as)).toEqual([user, user])
+    // The proof works once, so only the request that needs it carries it.
+    expect(
+      calls.map(([, , init]) =>
+        new Headers(init?.headers).get("X-Ditto-Passkey-Proof")
+      )
+    ).toEqual(["proof", null])
   })
 
   it("sign-in requests do not require a signed-in account", async () => {

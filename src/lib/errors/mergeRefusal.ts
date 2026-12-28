@@ -60,6 +60,8 @@ const failed = (t: TranslateFn): Verdict => ({
  */
 export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_encrypted_target_vault",
+  "account_merge_encrypted_target_sovereign",
+  "account_merge_too_many",
   "space_merge_team_encrypted",
   "space_merge_encryption_unsupported",
   "space_merge_encrypted",
@@ -215,6 +217,15 @@ export function mergeRefusal(
           )
         )
       )
+    case "account_merge_too_many":
+      return refused(
+        t(msg("Too many merges today")),
+        t(
+          msg(
+            "This account has started several merges today. Try again tomorrow."
+          )
+        )
+      )
     case "account_merge_target_own_storage":
       return refused(
         t(msg("That account can't receive files yet")),
@@ -238,6 +249,15 @@ export function mergeRefusal(
         t(
           msg(
             "Encrypted Spaces stay encrypted, so that account needs a vault to keep their keys. Sign in to it, set one up in Settings › Privacy & security › Secrets, then try again."
+          )
+        )
+      )
+    case "account_merge_encrypted_target_sovereign":
+      return refused(
+        t(msg("Encrypted Spaces can't move to that account")),
+        t(
+          msg(
+            "It has a Sovereign Vault, so Ditto can't keep the keys of your encrypted Spaces there. Choose a different account to keep."
           )
         )
       )
