@@ -1015,6 +1015,55 @@ describe("useSidebarContextMenus", () => {
     expect(onNewSection).toHaveBeenCalledOnce()
   })
 
+  it.each(["Main chat", undefined])(
+    "labels the thread menu with the row title (%s)",
+    (displayTitle) => {
+      const queryClient = new QueryClient()
+      const chat: Session = {
+        ...sampleConnectorSession,
+        id: "main",
+        title: "Weekly planning",
+        type: "chat",
+        metadata: {},
+      }
+      function ThreadMenu() {
+        const menus = useSidebarContextMenus()
+        return (
+          <button
+            type="button"
+            onContextMenu={(event) =>
+              menus.openThreadContextMenu(event, chat, {
+                isMain: true,
+                displayTitle,
+              })
+            }
+          >
+            Open menu
+          </button>
+        )
+      }
+      render(() => (
+        <QueryClientProvider client={queryClient}>
+          <AppTranslationProvider>
+            <ContextMenuProvider>
+              <ThreadMenu />
+            </ContextMenuProvider>
+          </AppTranslationProvider>
+        </QueryClientProvider>
+      ))
+      flush()
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Open menu" }), {
+        clientX: 40,
+        clientY: 200,
+      })
+      flush()
+      const expected = displayTitle ?? "Weekly planning"
+      expect(
+        screen.getByRole("menu", { name: `Chat actions for ${expected}` })
+      ).toHaveTextContent(expected)
+    }
+  )
+
   it("renders Archive agent and Archive chat as non-destructive and archives immediately with undo", async () => {
     const onArchiveAgent = vi.fn()
     const queryClient = new QueryClient()

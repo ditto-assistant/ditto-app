@@ -3705,13 +3705,14 @@ describe("BotSidebar", () => {
         )!
         expect.soft(row).toHaveTextContent(isMain ? "Main chat" : "Original")
         fireEvent.keyDown(row, { key: "F10", shiftKey: true })
-        expect
-          .soft(openThreadContextMenu)
-          .toHaveBeenCalledWith(
-            expect.anything(),
-            expect.objectContaining({ id }),
-            expect.objectContaining({ isMain })
-          )
+        expect.soft(openThreadContextMenu).toHaveBeenCalledWith(
+          expect.anything(),
+          expect.objectContaining({ id }),
+          expect.objectContaining({
+            isMain,
+            displayTitle: isMain ? "Main chat" : undefined,
+          })
+        )
       } finally {
         spy.mockRestore()
       }
