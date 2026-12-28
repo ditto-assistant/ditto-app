@@ -89845,6 +89845,18 @@
     "Spot unread chats in history": {
       "hash": "7117cbbc8bf79a48",
       "source": "Spot unread chats in history"
+    },
+    "Filtering your tasks now preserves unsaved changes to task details and links.": {
+      "hash": "43005e4fc2d3a796",
+      "source": "Filtering your tasks now preserves unsaved changes to task details and links."
+    },
+    "Keep your task edits while filtering": {
+      "hash": "dbbba01e2dee873f",
+      "source": "Keep your task edits while filtering"
+    },
+    "Preserve unsaved task details and links": {
+      "hash": "962f790519b3a8c8",
+      "source": "Preserve unsaved task details and links"
     }
   }
 }
