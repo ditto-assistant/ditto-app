@@ -89421,6 +89421,30 @@
     "Return focus to task search after clearing filters": {
       "hash": "82e456cd719a7dc5",
       "source": "Return focus to task search after clearing filters"
+    },
+    "Clearer guidance when a model is unavailable": {
+      "source": "Clearer guidance when a model is unavailable",
+      "hash": "73d5cea4666b8ad4"
+    },
+    "If your selected model is unavailable and the backup model can’t read an attached file or audio, Ditto now explains why it can’t continue. You can retry later, choose another model, or send the content as text.": {
+      "source": "If your selected model is unavailable and the backup model can’t read an attached file or audio, Ditto now explains why it can’t continue. You can retry later, choose another model, or send the content as text.",
+      "hash": "4b340ff0ca12167c"
+    },
+    "Know when a backup model can’t read an attachment": {
+      "source": "Know when a backup model can’t read an attachment",
+      "hash": "815bf231870c7111"
+    },
+    "Get clear guidance when a model isn't available locally": {
+      "hash": "243bd381ab19052f",
+      "source": "Get clear guidance when a model isn't available locally"
+    },
+    "If your selected model isn't offered in your region, Ditto now explains the limitation and points you to Settings to choose another model.": {
+      "hash": "4c9ede5c1cbf9950",
+      "source": "If your selected model isn't offered in your region, Ditto now explains the limitation and points you to Settings to choose another model."
+    },
+    "Know when a model isn't offered in your region": {
+      "hash": "5e5289122566758d",
+      "source": "Know when a model isn't offered in your region"
     }
   }
 }
