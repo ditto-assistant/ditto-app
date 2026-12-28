@@ -89761,6 +89761,18 @@
     "Use modified navigation keys in your browser": {
       "hash": "fb83f3c3ea46da35",
       "source": "Use modified navigation keys in your browser"
+    },
+    "Holding Enter while navigating the sidebar no longer opens an older conversation unexpectedly.": {
+      "hash": "bd27934c41daf667",
+      "source": "Holding Enter while navigating the sidebar no longer opens an older conversation unexpectedly."
+    },
+    "Keep keyboard navigation predictable": {
+      "hash": "b58876398fa5ecec",
+      "source": "Keep keyboard navigation predictable"
+    },
+    "Press Enter without opening an older chat": {
+      "hash": "8faa1d7148acdbff",
+      "source": "Press Enter without opening an older chat"
     }
   }
 }

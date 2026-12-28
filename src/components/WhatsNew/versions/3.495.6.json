@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard navigation predictable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Press Enter without opening an older chat",
+          "description": "Holding Enter while navigating the sidebar no longer opens an older conversation unexpectedly."
+        }
+      ]
+    }
+  ]
+}
