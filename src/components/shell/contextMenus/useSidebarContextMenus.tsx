@@ -51,6 +51,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { isSupersededPinError, useThreads } from "@/hooks/useThreads"
 import { msg, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { countRepeatedNames } from "@/lib/attachmentRemoval"
 import {
   isFocusDropped,
   restoreFocusIfDropped,
@@ -750,19 +751,42 @@ export function useSidebarContextMenus() {
         ]
       : []
 
+    // A section can have the same name as an action in this submenu.
+    const destinations = options?.onMoveSection
+      ? (options.sections ?? []).filter(
+          (section) => section.id !== options.sectionId
+        )
+      : []
+    const actions = new Set<string>()
+    if (options?.onNewSection) actions.add(t(msg("New section")))
+    if (options?.sectionId) actions.add(t(msg("Unassigned")))
+    if (canMoveSpace) actions.add(t(msg("Another Space…")))
+    const labels = countRepeatedNames(
+      destinations.map(({ name }) =>
+        actions.has(name) ? t(msg("Move to {{name}}"), { name }) : name
+      )
+    )
+    const usedLabels = new Set(actions)
     const sectionItems: ContextMenuSubmenuChildEntry[] = [
-      ...(options?.onMoveSection
-        ? (options.sections ?? [])
-            .filter((section) => section.id !== options.sectionId)
-            .map((section) => ({
-              kind: "item" as const,
-              id: `move-section-${section.id}`,
-              label: section.name,
-              icon: () => <BrandIcon name="folder" />,
-              beforeKeyboardSelect: watchSectionFocus,
-              onSelect: () => options.onMoveSection?.(section.id),
-            }))
-        : []),
+      ...destinations.map((section, index) => {
+        const { name, n, total } = labels[index]!
+        let label =
+          total > 1
+            ? t(msg("{{name}} ({{n}} of {{total}})"), { name, n, total })
+            : name
+        // A literal section name may itself match a numbered label.
+        while (usedLabels.has(label))
+          label = t(msg("Move to {{name}}"), { name: label })
+        usedLabels.add(label)
+        return {
+          kind: "item" as const,
+          id: `move-section-${section.id}`,
+          label,
+          icon: () => <BrandIcon name="folder" />,
+          beforeKeyboardSelect: watchSectionFocus,
+          onSelect: () => options?.onMoveSection?.(section.id),
+        }
+      }),
       ...(options?.sectionId && options?.onMoveSection
         ? [
             {
