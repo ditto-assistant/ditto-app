@@ -135,6 +135,9 @@ describe("FamilyCard", () => {
     ["engy", { zeroDataRetentionSupported: false }, []],
     ["chutes", { zeroDataRetentionSupported: false, tee: false }, []],
     ["chutes", { zeroDataRetentionSupported: true, tee: true }, ["TEE"]],
+    // SayGM's own confidential models, not just Chutes'.
+    ["gm", { zeroDataRetentionSupported: false, tee: true }, ["TEE"]],
+    ["gm", { zeroDataRetentionSupported: false, tee: false }, []],
   ] as const)(
     "badges a %s model reported as %o with %j",
     (catalogProvider, reported, badges) => {

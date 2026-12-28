@@ -716,7 +716,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 function modelBadges(model: LLMModel) {
   const badges: string[] = []
   // Only what the server reports, so the badges and the details agree.
-  if (model.catalogProvider === "chutes" && isTEEModel(model)) {
+  if (isTEEModel(model)) {
     badges.push("TEE")
   } else if (model.zeroDataRetentionSupported === true) {
     badges.push(msg("No data retention"))

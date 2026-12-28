@@ -4,9 +4,9 @@ import type { LLMModel } from "@/api/services"
  * What the model details screen can truthfully say about a model's data
  * handling on Ditto's own key (DITTO-2772):
  *
- * - `zero-retention`: the model is ZDR-badged. Ditto sends it only to
- *   endpoints that keep no copy (OpenRouter `zdr: true`), or it runs on a
- *   provider's confidential (TEE) tier.
+ * - `zero-retention`: the server reports the model as zero retention. Ditto
+ *   sends it only to endpoints that keep no copy (OpenRouter `zdr: true`).
+ *   A confidential (TEE) model is not zero retention because of its TEE.
  * - `no-training`: Ditto sends it only to providers that do not train on
  *   prompts: through OpenRouter with `data_collection: "deny"`, or to the
  *   vendor's own API. They may still keep prompts for a limited time.

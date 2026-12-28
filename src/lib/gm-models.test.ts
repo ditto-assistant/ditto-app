@@ -2,6 +2,39 @@ import { describe, expect, it } from "vitest"
 import { gmModelToLLMModel, isGMModelId } from "@/lib/gm-models"
 
 describe("GM model helpers", () => {
+  it("calls a model confidential from what the server says about its TEE, never from retention", () => {
+    const base = {
+      id: "gm/zai/GLM-5.3-Flash-TEE",
+      canonicalSlug: "zai/GLM-5.3-Flash-TEE",
+      name: "GLM 5.3 Flash",
+      pricing: {},
+      free: false,
+      recommended: false,
+      supportedParameters: ["tools"],
+    }
+    // The server says so.
+    expect(
+      gmModelToLLMModel({
+        ...base,
+        zeroDataRetentionSupported: false,
+        tee: true,
+      }).modelFlavor
+    ).toBe("Confidential")
+    // Not a word about it: fall back to the name (an older server).
+    expect(
+      gmModelToLLMModel({ ...base, zeroDataRetentionSupported: undefined })
+        .modelFlavor
+    ).toBe("Confidential")
+    // The server says no, even though the name says yes.
+    expect(
+      gmModelToLLMModel({
+        ...base,
+        zeroDataRetentionSupported: true,
+        tee: false,
+      }).modelFlavor
+    ).toBe("Frontier")
+  })
+
   it("maps GM catalog models without treating them as OpenRouter slugs", () => {
     const model = gmModelToLLMModel({
       id: "gm/moonshotai/Kimi-K2.6-TEE",

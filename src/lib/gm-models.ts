@@ -10,7 +10,8 @@ export function isGMModelId(modelId: string) {
 export function gmModelToLLMModel(model: OpenRouterModel): LLMModel {
   const nativeId = model.canonicalSlug || model.id.replace(/^gm\//, "")
   const displayName = stripProviderNamePrefix(model.name || nativeId)
-  const confidential = model.zeroDataRetentionSupported === true
+  const confidential =
+    typeof model.tee === "boolean" ? model.tee : isTEEModelId(model.id)
   return {
     name: model.id,
     displayName,
