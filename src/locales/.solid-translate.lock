@@ -88953,6 +88953,42 @@
     "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut.": {
       "hash": "aef55e19e376a9f8",
       "source": "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut."
+    },
+    "Clearer navigation in Archive": {
+      "source": "Clearer navigation in Archive",
+      "hash": "a6bea04021ac1676"
+    },
+    "Edit numbered lists reliably": {
+      "source": "Edit numbered lists reliably",
+      "hash": "b084943e0bcb76b3"
+    },
+    "Keep unusual list starts editable": {
+      "source": "Keep unusual list starts editable",
+      "hash": "866c2ddb69e65923"
+    },
+    "Lists whose starting value isn’t a number can now be edited. If a list starts with a value Markdown can’t represent, it saves with a valid start and stays a list.": {
+      "source": "Lists whose starting value isn’t a number can now be edited. If a list starts with a value Markdown can’t represent, it saves with a valid start and stays a list.",
+      "hash": "30bfeed83a4fdd52"
+    },
+    "Remove the chat highlight while viewing Archive": {
+      "source": "Remove the chat highlight while viewing Archive",
+      "hash": "bd69b7bb3246ac7e"
+    },
+    "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations.": {
+      "source": "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations.",
+      "hash": "287eb14653bcb1df"
+    },
+    "Know when workflows receive search text": {
+      "hash": "150221d3bc96cd47",
+      "source": "Know when workflows receive search text"
+    },
+    "See how Spaces use your searches": {
+      "hash": "8af1e10d703b7738",
+      "source": "See how Spaces use your searches"
+    },
+    "Settings now explains when workflows in a Space receive the text of searches made there, and that Ditto deletes it from finished workflow runs after 30 days.": {
+      "hash": "768a2ef01db108f9",
+      "source": "Settings now explains when workflows in a Space receive the text of searches made there, and that Ditto deletes it from finished workflow runs after 30 days."
     }
   }
 }

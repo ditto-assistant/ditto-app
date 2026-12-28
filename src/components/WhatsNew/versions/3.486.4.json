@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer navigation in Archive",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Remove the chat highlight while viewing Archive",
+          "description": "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations."
+        }
+      ]
+    }
+  ]
+}
