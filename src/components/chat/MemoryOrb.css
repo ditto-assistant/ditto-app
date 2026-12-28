@@ -41,6 +41,11 @@
   animation-play-state: running;
 }
 
+/* The device can't keep up (calm.ts). */
+:root[data-pixels="still"] .ditto-memory-orb .ditto-memory-orb-idle {
+  animation: none;
+}
+
 .ditto-memory-orb canvas {
   position: absolute;
   inset: 0;
