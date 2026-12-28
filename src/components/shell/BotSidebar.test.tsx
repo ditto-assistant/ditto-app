@@ -96,6 +96,7 @@ const mocks = vi.hoisted(() => ({
   laneError: (): boolean => false,
   laneNext: vi.fn(),
   sessions: [] as Session[],
+  recentSessions: undefined as (() => Session[]) | undefined,
   streaming: [] as string[],
   activeThreadId: null as string | null,
   surface: "chat",
@@ -225,7 +226,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
-    sessions: () => mocks.sessions,
+    sessions: () => mocks.recentSessions?.() ?? mocks.sessions,
     isThreadUnread: () => false,
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
@@ -427,6 +428,7 @@ describe("BotSidebar", () => {
     mocks.fetching = () => false
     mocks.counts = null
     mocks.sessions = []
+    mocks.recentSessions = undefined
     mocks.streaming = []
     mocks.activeThreadId = null
     mocks.laneOptions = []
@@ -3752,22 +3754,31 @@ describe("BotSidebar", () => {
   )
 
   it.each([
-    [false, "next"],
-    [true, "next"],
-    [false, "previous"],
-    [true, "last"],
-    [true, "moved"],
-    [false, "press"],
-    [true, "changed"],
+    [false, "next", false],
+    [true, "next", false],
+    [false, "previous", false],
+    [true, "last", false],
+    [true, "moved", false],
+    [false, "press", false],
+    [true, "changed", false],
+    [false, "next", true],
+    [true, "next", true],
+    [false, "previous", true],
+    [true, "last", true],
+    [false, "last", true],
+    [true, "moved", true],
   ] as const)(
-    "returns chat history focus after Archive and Undo (mobile %s, %s)",
-    async (mobile, scenario) => {
+    "returns chat history focus after Archive and Undo (mobile %s, %s, recent %s)",
+    async (mobile, scenario, recent) => {
       mocks.realThreadMenu = true
-      const original = [thread("first"), thread("second"), thread("third")]
+      const original = ["first", "second", "third"].map((id) =>
+        thread(id, recent ? { agentId: "ops", pinned: true } : {})
+      )
       if (scenario === "last") original.splice(0, 1)
       if (scenario === "last" || scenario === "previous") original.pop()
       const [rows, setRows] = createSignal(original)
-      mocks.laneSessions = rows
+      if (recent) mocks.recentSessions = rows
+      else mocks.laneSessions = rows
       render(() => (
         <QueryClientProvider client={new QueryClient()}>
           <ContextMenuProvider>
@@ -3775,7 +3786,7 @@ describe("BotSidebar", () => {
           </ContextMenuProvider>
         </QueryClientProvider>
       ))
-      setSidebarDrill({ kind: "agent", agent: agent("ops") })
+      if (!recent) setSidebarDrill({ kind: "agent", agent: agent("ops") })
       flush()
       const control = (id: string) => {
         const open = document.querySelector<HTMLButtonElement>(
@@ -3813,10 +3824,10 @@ describe("BotSidebar", () => {
         )
       )
       await waitFor(() => expect(trigger).toHaveFocus())
-      const search = document.querySelector<HTMLInputElement>(
-        ".bot-threads__search"
+      const fallback = document.querySelector<HTMLElement>(
+        recent ? '[data-agent-thread="ops-main"]' : ".bot-threads__search"
       )!
-      if (scenario === "moved") search.focus()
+      if (scenario === "moved") fallback.focus()
       if (scenario === "press") fireEvent.pointerDown(document.body)
       if (scenario === "changed")
         setSidebarDrill({ kind: "agent", agent: agent("billing") })
@@ -3824,7 +3835,7 @@ describe("BotSidebar", () => {
       flush()
       await new Promise(requestAnimationFrame)
       if (scenario === "moved" || scenario === "last")
-        expect(search).toHaveFocus()
+        expect(fallback).toHaveFocus()
       else if (scenario === "press" || scenario === "changed")
         expect(document.body).toHaveFocus()
       else
