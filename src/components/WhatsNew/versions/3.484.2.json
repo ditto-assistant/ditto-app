@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Choose when to load link previews",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Request previews when you want them",
+          "description": "Link previews now load only when you ask, and you can try again if a preview fails. Outside images identify their source so you know which site they come from."
+        }
+      ]
+    },
+    {
+      "title": "Paste clean content into documents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep pasted text and formatting tidy",
+          "description": "Ditto cleans pasted or dropped content before adding it to a document, keeping supported text and simple formatting without bringing along unwanted page styles."
+        }
+      ]
+    }
+  ]
+}
