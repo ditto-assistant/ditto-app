@@ -130,6 +130,26 @@ describe("FamilyCard", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("shows no retention badge for a provider that is not reported as zero retention", () => {
+    const base = {
+      ...model("Qwen 3.8", 1, 6),
+      catalogProvider: "engy" as const,
+      zeroDataRetentionSupported: false,
+    }
+    render(() => (
+      <FamilyCard
+        family={groupIntoFamilies([base])[0]}
+        currentModelName={base.name}
+        userTier={0}
+        isPending={false}
+        pendingModel={undefined}
+        {...callbacks()}
+      />
+    ))
+    flush()
+    expect(screen.queryByText("No data retention")).not.toBeInTheDocument()
+  })
+
   it("retains variant/Pro selection and updates selected metadata reactively", () => {
     const luna = model("GPT-5.6 Luna", 1, 6)
     const pro = model("GPT-5.6 Luna Pro", 2, 12)

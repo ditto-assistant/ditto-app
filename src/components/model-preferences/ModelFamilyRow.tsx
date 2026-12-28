@@ -716,10 +716,8 @@ function modelBadges(model: LLMModel) {
   const badges: string[] = []
   if (model.catalogProvider === "chutes") {
     badges.push("TEE")
-  } else if (
-    model.catalogProvider === "engy" ||
-    model.zeroDataRetentionSupported === true
-  ) {
+  } else if (model.zeroDataRetentionSupported === true) {
+    // Only what the server reports, so the badge and the details agree.
     badges.push(msg("No data retention"))
   }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
