@@ -1016,6 +1016,7 @@ export function useSidebarContextMenus() {
     session: Session,
     options?: {
       beforeArchive?: () => () => void
+      beforeUnpin?: () => void
       isMain?: boolean
       displayTitle?: string
       onOpen?: () => void
@@ -1040,6 +1041,7 @@ export function useSidebarContextMenus() {
       const errorToastId = `thread-pin-error-${session.id}`
       toast.dismiss?.(errorToastId)
       try {
+        if (!pinned) options?.beforeUnpin?.()
         const req = deps.threads.updateThread(session.id, { pinned })
         guard.trackRequest()
         await req

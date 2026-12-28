@@ -224,6 +224,7 @@ vi.mock("@/hooks/useChatAgentDirectory", () => ({
   }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
+  isSupersededPinError: () => false,
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
     sessions: () => mocks.recentSessions?.() ?? mocks.sessions,
@@ -3767,13 +3768,19 @@ describe("BotSidebar", () => {
     [true, "last", true],
     [false, "last", true],
     [true, "moved", true],
+    [false, "unpin", true],
+    [true, "unpin", true],
+    [false, "retained", true],
+    [true, "retained", true],
   ] as const)(
-    "returns chat history focus after Archive and Undo (mobile %s, %s, recent %s)",
+    "keeps chat history focus after Archive, Undo and Unpin (mobile %s, %s, recent %s)",
     async (mobile, scenario, recent) => {
       mocks.realThreadMenu = true
       const original = ["first", "second", "third"].map((id) =>
         thread(id, recent ? { agentId: "ops", pinned: true } : {})
       )
+      if (scenario === "unpin")
+        original.push(thread("z", { agentId: "ops", pinned: true }))
       if (scenario === "last") original.splice(0, 1)
       if (scenario === "last" || scenario === "previous") original.pop()
       const [rows, setRows] = createSignal(original)
@@ -3805,10 +3812,18 @@ describe("BotSidebar", () => {
         mobile ? { key: "F10", shiftKey: true } : { key: "Enter" }
       )
       flush()
-      const item = await screen.findByRole("menuitem", { name: "Archive" })
+      const unpin = scenario === "unpin" || scenario === "retained"
+      const item = await screen.findByRole("menuitem", {
+        name: unpin ? "Unpin" : "Archive",
+      })
       if (mobile) {
         const menu = screen.getByRole("menu")
-        fireEvent.keyDown(menu, { key: "End" })
+        if (unpin) {
+          // Open chat, then Unpin.
+          fireEvent.keyDown(menu, { key: "ArrowDown" })
+          flush()
+          fireEvent.keyDown(menu, { key: "ArrowDown" })
+        } else fireEvent.keyDown(menu, { key: "End" })
         flush()
         fireEvent.keyDown(menu, { key: "Enter" })
       } else {
@@ -3817,12 +3832,17 @@ describe("BotSidebar", () => {
         fireEvent.keyUp(item, { key: "Enter" })
       }
       flush()
-      await waitFor(() =>
-        expect(mocks.toastSuccess).toHaveBeenCalledWith(
-          "Chat archived",
-          expect.anything()
+      if (unpin)
+        await waitFor(() =>
+          expect(mocks.toastSuccess).toHaveBeenCalledWith("Chat unpinned")
         )
-      )
+      else
+        await waitFor(() =>
+          expect(mocks.toastSuccess).toHaveBeenCalledWith(
+            "Chat archived",
+            expect.anything()
+          )
+        )
       await waitFor(() => expect(trigger).toHaveFocus())
       const fallback = document.querySelector<HTMLElement>(
         recent ? '[data-agent-thread="ops-main"]' : ".bot-threads__search"
@@ -3831,10 +3851,25 @@ describe("BotSidebar", () => {
       if (scenario === "press") fireEvent.pointerDown(document.body)
       if (scenario === "changed")
         setSidebarDrill({ kind: "agent", agent: agent("billing") })
-      setRows(original.filter((row) => row.id !== "second"))
+      if (unpin) {
+        setRows(
+          original.map((row) =>
+            row.id === "second"
+              ? {
+                  ...row,
+                  pinned: false,
+                  updatedAt: new Date(
+                    scenario === "retained" ? Date.now() : 0
+                  ).toISOString(),
+                }
+              : row
+          )
+        )
+      } else setRows(original.filter((row) => row.id !== "second"))
       flush()
       await new Promise(requestAnimationFrame)
-      if (scenario === "moved" || scenario === "last")
+      if (scenario === "retained") expect(trigger).toHaveFocus()
+      else if (scenario === "moved" || scenario === "last")
         expect(fallback).toHaveFocus()
       else if (scenario === "press" || scenario === "changed")
         expect(document.body).toHaveFocus()

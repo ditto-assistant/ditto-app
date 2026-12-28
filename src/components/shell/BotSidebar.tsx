@@ -193,9 +193,9 @@ function WorkingLabel(props: { name: string; needsYou?: boolean }) {
 
 // Both the history drill and the agent card can lose their focused row.
 // Capture neighbors before the write, but find the restored row at Undo time.
-function createChatArchiveFocus() {
-  let releaseArchiveFocus: (() => void) | undefined
-  onCleanup(() => releaseArchiveFocus?.())
+function createChatRemovalFocus() {
+  let releaseRemovalFocus: (() => void) | undefined
+  onCleanup(() => releaseRemovalFocus?.())
   return (
     id: string,
     rows: readonly Session[],
@@ -217,9 +217,9 @@ function createChatArchiveFocus() {
     const trigger = control(id)
     const neighbors = [ids[index + 1], ids[index - 1]]
     if (index < 0 || !trigger) return () => {}
-    releaseArchiveFocus?.()
+    releaseRemovalFocus?.()
     let pending = true
-    releaseArchiveFocus = holdFocusWhileDropped(() => {
+    releaseRemovalFocus = holdFocusWhileDropped(() => {
       if (!pending || !current() || trigger.isConnected) return
       pending = false
       for (const neighbor of neighbors) {
@@ -230,9 +230,9 @@ function createChatArchiveFocus() {
     })
     return () => {
       if (!current()) return
-      releaseArchiveFocus?.()
+      releaseRemovalFocus?.()
       let restoring = true
-      releaseArchiveFocus = holdFocusWhileDropped(() => {
+      releaseRemovalFocus = holdFocusWhileDropped(() => {
         if (!restoring || !current() || !isFocusDropped()) return
         const restored = control(id)
         if (restored) restoring = false
@@ -1188,14 +1188,14 @@ export default function BotSidebar(props: {
     </Show>
   )
 
-  const planRecentArchive = createChatArchiveFocus()
-  const beforeRecentArchive = (agent: ChatAgent, id: string) => {
+  const planRecentRemoval = createChatRemovalFocus()
+  const beforeRecentRemoval = (agent: ChatAgent, id: string) => {
     const root = sidebarRoot
     if (!root) return () => {}
     const parent = agentButtons().find(
       (button) => button.dataset.agentThread === mainThreadOf(agent)
     )
-    return planRecentArchive(
+    return planRecentRemoval(
       id,
       recentOf(agent),
       root,
@@ -1217,12 +1217,14 @@ export default function BotSidebar(props: {
             const isMain = () =>
               session().id === mainThreadOf(row.agent) ||
               session().id === row.agent.id
-            const beforeArchive = () =>
-              beforeRecentArchive(row.agent, session().id)
+            // Unpin can also push a chat out of the limited recent list.
+            const beforeRemoval = () =>
+              beforeRecentRemoval(row.agent, session().id)
             const press = longPress.rowHandlers((trigger) =>
               contextMenus.openThreadContextMenu(trigger, session(), {
                 isMain: isMain(),
-                beforeArchive,
+                beforeArchive: beforeRemoval,
+                beforeUnpin: beforeRemoval,
                 onOpen: () => openRecent(row.agent, session()),
                 onNavigate: props.onNavigate,
               })
@@ -1271,7 +1273,8 @@ export default function BotSidebar(props: {
                   <ThreadRowMenu
                     session={session()}
                     isMain={isMain()}
-                    beforeArchive={beforeArchive}
+                    beforeArchive={beforeRemoval}
+                    beforeUnpin={beforeRemoval}
                     onNavigate={props.onNavigate}
                   />
                 </Show>
@@ -2565,7 +2568,7 @@ function BotThreads(props: {
         })
     }
   )
-  const planArchive = createChatArchiveFocus()
+  const planArchive = createChatRemovalFocus()
   const beforeArchive = (id: string) => {
     const drill = props.drill
     const query = search()
