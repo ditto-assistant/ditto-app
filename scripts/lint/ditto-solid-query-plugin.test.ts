@@ -1089,6 +1089,16 @@ tester.run("no-inline-composing-key", rule("no-inline-composing-key"), {
       errors: [{ messageId: "inlineComposingKey" }],
     },
     {
+      filename: "src/components/agents/PixelAvatarPicker.tsx",
+      code: `if (event["keyCode"] === 229) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
+      filename: "src/components/agents/PixelAvatarPicker.tsx",
+      code: `if (event.keyCode === 0xe5) return`,
+      errors: [{ messageId: "inlineComposingKey" }],
+    },
+    {
       filename: "src/components/workflows/WorkflowEditor.tsx",
       code: `function isComposingKey(event) {
         return event.isComposing || event.keyCode === 229

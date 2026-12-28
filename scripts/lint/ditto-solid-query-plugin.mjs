@@ -1486,7 +1486,13 @@ function isKeyCode229Literal(node) {
 }
 
 function isKeyCodeMember(node) {
-  return isMemberExpression(node) && node.property?.name === "keyCode"
+  if (!isMemberExpression(node)) return false
+  if (node.property?.name === "keyCode") return true
+  return (
+    node.computed === true &&
+    node.property?.type === "Literal" &&
+    node.property.value === "keyCode"
+  )
 }
 
 function isInlineKeyCode229Check(node) {
