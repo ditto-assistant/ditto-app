@@ -89473,6 +89473,30 @@
     "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": {
       "source": "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.",
       "hash": "3961327e8b573b0a"
+    },
+    "Confirm your identity with a passkey": {
+      "hash": "72b81516ab3fc0f9",
+      "source": "Confirm your identity with a passkey"
+    },
+    "Keep section actions visible while renaming": {
+      "hash": "2c82f27368a25a6e",
+      "source": "Keep section actions visible while renaming"
+    },
+    "Keep sidebar actions handy": {
+      "hash": "fb900cf8e187c2ea",
+      "source": "Keep sidebar actions handy"
+    },
+    "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions.": {
+      "hash": "19222fad9a7d83dc",
+      "source": "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions."
+    },
+    "Use a passkey for account confirmation": {
+      "hash": "ed548844824f3ca0",
+      "source": "Use a passkey for account confirmation"
+    },
+    "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet.": {
+      "hash": "0ff38c0516337c38",
+      "source": "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet."
     }
   }
 }

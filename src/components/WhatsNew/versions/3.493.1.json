@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep sidebar actions handy",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep section actions visible while renaming",
+          "description": "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions."
+        }
+      ]
+    }
+  ]
+}
