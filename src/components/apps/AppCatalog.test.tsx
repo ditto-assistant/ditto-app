@@ -3024,6 +3024,52 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it.each([
+    "original",
+    "filtered",
+    "moved",
+    "pointer",
+    "escape",
+    "settings escape",
+  ])(
+    "returns focus after closing connection details (%s)",
+    async (scenario) => {
+      render(() => <AppCatalog connectionDirectory />)
+      const trigger = await screen.findByRole("button", {
+        name: "Connect Notion",
+      })
+      trigger.focus()
+      fireEvent.click(trigger)
+      flush()
+      const close = await screen.findByRole("button", {
+        name: "Close connection details",
+      })
+      const connected = screen.getByRole("button", { name: "Connected" })
+      const search = screen.getByRole("searchbox", {
+        name: "Search connections",
+      })
+      if (scenario !== "original" && scenario !== "moved") {
+        fireEvent.click(connected)
+        flush()
+        expect(trigger.isConnected).toBe(false)
+      }
+      close.focus()
+      if (scenario === "escape") fireEvent.keyDown(close, { key: "Escape" })
+      else if (scenario === "settings escape")
+        expect(runSettingsEscapeStep()).toBe(true)
+      else fireEvent.click(close, { detail: scenario === "pointer" ? 1 : 0 })
+      flush()
+      expect(close.isConnected).toBe(false)
+      if (scenario === "moved") connected.focus()
+      await Promise.resolve()
+      if (scenario === "pointer") expect(search).not.toHaveFocus()
+      else if (scenario === "original") expect(trigger).toHaveFocus()
+      else if (scenario === "moved") expect(connected).toHaveFocus()
+      else expect(search).toHaveFocus()
+      expect(mocks.connect).not.toHaveBeenCalled()
+    }
+  )
+
   it("closes the connection panel on Escape after focus has left it (DITTO-4458)", async () => {
     render(() => <AppCatalog connectionDirectory />)
     fireEvent.click(
