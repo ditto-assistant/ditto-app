@@ -226,7 +226,12 @@ export function NewThreadModal() {
   let editorScope: { uid?: string; kgID?: string } = {}
   onCleanup(() => contextGeneration++)
   const [toolMode, setToolMode] = createSignal<AgentToolMode>("all")
-  const [selectedTools, setSelectedTools] = createSignal<string[]>([])
+  // Undefined means this draft has never chosen a limited set. An empty
+  // array is a deliberate selection that must stay invalid until edited.
+  const [limitedDraft, setSelectedTools] = createSignal<string[] | undefined>(
+    undefined
+  )
+  const selectedTools = () => limitedDraft() ?? []
   const [capabilityDialog, setCapabilityDialog] = createSignal<
     "projects" | "skills" | null
   >(null)
@@ -332,7 +337,7 @@ export function NewThreadModal() {
         setThoughtTrainId(null)
         setOriginalItemIds(new Map())
         setToolMode("all")
-        setSelectedTools([])
+        setSelectedTools(undefined)
         setToolPermissionsOpen(false)
         return
       }
@@ -406,7 +411,7 @@ export function NewThreadModal() {
       setAvatarShape(initialLook.shape)
       const allowedTools = session.metadata?.allowed_tools ?? []
       setToolMode(allowedTools.length > 0 ? "custom" : "all")
-      setSelectedTools(allowedTools)
+      setSelectedTools(allowedTools.length ? allowedTools : undefined)
       setToolPermissionsOpen(allowedTools.length > 0)
       const ttId = session.metadata?.thought_train_id
       if (ttId) {
@@ -852,7 +857,7 @@ export function NewThreadModal() {
         setNotes([])
         setSearchTerm("")
         setToolMode("all")
-        setSelectedTools([])
+        setSelectedTools(undefined)
         setIsSaving(false)
         // Schedule composer focus in a microtask so Solid's normal batch
         // commits modal teardown (lifting inert on #root and queuing modal
@@ -966,7 +971,7 @@ export function NewThreadModal() {
       setNotes([])
       setSearchTerm("")
       setToolMode("all")
-      setSelectedTools([])
+      setSelectedTools(undefined)
       if (!editing) {
         focusMainInput()
       }
@@ -1967,7 +1972,7 @@ export function NewThreadModal() {
                     loading={agentToolsQuery.isLoading}
                     error={agentToolsQuery.isError}
                     mode={toolMode()}
-                    selected={selectedTools()}
+                    selected={limitedDraft()}
                     onModeChange={setToolMode}
                     onSelectedChange={setSelectedTools}
                     requestingConnectionId={requestingConnectionId()}
