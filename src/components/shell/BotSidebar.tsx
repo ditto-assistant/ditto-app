@@ -1176,6 +1176,9 @@ export default function BotSidebar(props: {
         aria-label={t(msg("Recent {{name}} chats"), {
           name: agentName(row.agent),
         })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         onClick={() => toggleCollapsed(row.agent)}
       >
         <BrandIcon
