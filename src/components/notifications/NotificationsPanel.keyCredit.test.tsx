@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ingestSocketNotification,
   isNotificationUnread,
+  keyCreditFromMetadata,
   resetNotificationsForTest,
   setNotificationScope,
 } from "@/components/notifications/notificationList"
@@ -114,6 +115,24 @@ describe("a provider key out of credit", () => {
     expect(
       screen.getByRole("button", { name: "Settings → Models" })
     ).toBeInTheDocument()
+  })
+
+  it("checks the address on a browser without URL.canParse", () => {
+    const canParse = Object.getOwnPropertyDescriptor(URL, "canParse")
+    // Shadowed, not deleted: the test environment's URL may inherit it.
+    Object.defineProperty(URL, "canParse", {
+      value: undefined,
+      configurable: true,
+    })
+    try {
+      const read = (creditUrl: string) =>
+        keyCreditFromMetadata("provider_key_out_of_credit", { creditUrl })
+      expect(read(CREDIT_URL)).toEqual({ creditUrl: CREDIT_URL })
+      expect(read("not a url")).toEqual({ creditUrl: undefined })
+    } finally {
+      if (canParse) Object.defineProperty(URL, "canParse", canParse)
+      else Reflect.deleteProperty(URL, "canParse")
+    }
   })
 
   it("reads the same link from the saved inbox, and for no other kind", () => {

@@ -235,8 +235,14 @@ const CREDIT_PAGE_HOSTS: ReadonlySet<string> = new Set([
 ])
 
 function knownCreditUrl(value: unknown): string | undefined {
-  if (typeof value !== "string" || !URL.canParse(value)) return undefined
-  const url = new URL(value)
+  if (typeof value !== "string") return undefined
+  let url: URL
+  try {
+    // Not URL.canParse: Safari has it since 17, and the iOS app runs on 15.
+    url = new URL(value)
+  } catch {
+    return undefined
+  }
   // `host` includes a port, and an origin alone would hide a user name.
   return url.protocol === "https:" &&
     CREDIT_PAGE_HOSTS.has(url.host) &&
