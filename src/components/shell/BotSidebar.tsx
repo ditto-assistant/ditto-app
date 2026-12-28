@@ -1800,6 +1800,9 @@ export default function BotSidebar(props: {
                                   return
                                 event.currentTarget.blur()
                               } else {
+                                // Cancel the rename without closing the app menu.
+                                event.preventDefault()
+                                event.stopPropagation()
                                 setEditingSection("")
                               }
                               queueMicrotask(() =>

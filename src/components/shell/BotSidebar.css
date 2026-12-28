@@ -121,9 +121,21 @@
 .bot-heading__label {
   display: flex;
   align-items: center;
+  min-width: 0;
+}
+
+.bot-heading__label > button {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}
+
+.bot-heading__label > input {
+  min-width: 0;
 }
 
 .bot-section-remove {
+  flex-shrink: 0;
   opacity: 0;
 }
 
