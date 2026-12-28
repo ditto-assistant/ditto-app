@@ -523,6 +523,41 @@ describe("FriendsSurface", () => {
     expect(samConnect).toHaveTextContent("Connect")
   })
 
+  it("tells two people without a uid apart", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      { uid: "", username: "sampatel" },
+      { uid: "", username: "SamRivera" },
+      { uid: "", username: "samlee" },
+    ]
+    mocks.friendRequests = [
+      {
+        id: 12,
+        status: "pending",
+        direction: "outgoing",
+        recipient: { uid: "known-now", username: "samrivera" },
+      },
+    ]
+    render(() => <FriendsSurface />)
+
+    // An earlier request is recognized by its handle.
+    expect(
+      screen.getByRole("button", { name: /Friend request sent to .*SamRivera/ })
+    ).toBeDisabled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Connect with .*sampatel/ })
+    )
+    expect(
+      await screen.findByRole("button", {
+        name: /Friend request sent to .*sampatel/,
+      })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Connect with .*samlee/ })
+    ).toBeEnabled()
+  })
+
   it("closes Add friend without switching to another Friends page", async () => {
     mocks.friendSearchOpen = true
     render(() => <FriendsSurface />)

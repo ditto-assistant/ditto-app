@@ -628,6 +628,12 @@ function ContactsView(props: {
   )
 }
 
+/** The names that identify a person: the handle, and the uid when known. */
+function namesFor(person: FriendUser): string[] {
+  const handle = person.username ? `@${person.username.toLowerCase()}` : ""
+  return [handle, person.uid].filter(Boolean)
+}
+
 function FriendSearch(props: {
   requests: Friendship[]
   requestsPending: boolean
@@ -641,21 +647,19 @@ function FriendSearch(props: {
 
   const search = useUserSearch(term)
   const sendRequest = useSendFriendRequest()
-  const [sendingProfileUID, setSendingProfileUID] = createSignal<string | null>(
-    null
-  )
-  const [sentProfileUIDs, setSentProfileUIDs] = createSignal<string[]>([])
+  const [sendingTo, setSendingTo] = createSignal<string | null>(null)
+  const [sentTo, setSentTo] = createSignal<string[]>([])
   const results = createMemo<FriendUser[]>(() =>
     search.isPending ? [] : (queryData(search) ?? [])
   )
-  const outgoingPendingUIDs = createMemo<string[]>(() => {
+  const outgoingPending = createMemo<string[]>(() => {
     if (props.requestsPending) return []
     return props.requests.flatMap((request) => {
       if (request.status !== "pending" || request.direction !== "outgoing") {
         return []
       }
       const person = friendshipCounterpart(request)
-      return person?.uid ? [person.uid] : []
+      return person ? namesFor(person) : []
     })
   })
 
@@ -681,9 +685,13 @@ function FriendSearch(props: {
     const email = searchedEmail()
     return email ? { email } : null
   }
+  // What a request to this row is remembered by. For somebody the person
+  // doesn't know, the server sends no real uid, so the handle comes first.
+  const keyFor = (profile: FriendUser): string =>
+    namesFor(profile)[0] ?? searchedEmail().toLowerCase()
   const requestSentFor = (profile: FriendUser): boolean =>
-    sentProfileUIDs().includes(profile.uid) ||
-    outgoingPendingUIDs().includes(profile.uid)
+    sentTo().includes(keyFor(profile)) ||
+    namesFor(profile).some((name) => outgoingPending().includes(name))
 
   return (
     <div class="contact-directory">
@@ -731,7 +739,7 @@ function FriendSearch(props: {
             {(profile) => {
               const isSent = (): boolean => requestSentFor(profile)
               const isSending = (): boolean =>
-                sendingProfileUID() === profile.uid && sendRequest.isPending
+                sendingTo() === keyFor(profile) && sendRequest.isPending
               const actionLabel = (): string => {
                 const identity = profileIdentity(profile)
                 if (isSent()) return `Friend request sent to ${identity}`
@@ -778,19 +786,16 @@ function FriendSearch(props: {
                     onClick={async () => {
                       const target = requestTargetFor(profile)
                       if (!target || isSent()) return
-                      setSendingProfileUID(profile.uid)
+                      const key = keyFor(profile)
+                      setSendingTo(key)
                       flush()
                       try {
                         await sendRequest.mutate(target)
-                        setSentProfileUIDs((uids) =>
-                          uids.includes(profile.uid)
-                            ? uids
-                            : [...uids, profile.uid]
-                        )
+                        setSentTo((keys) => [...new Set([...keys, key])])
                       } catch {
                         // The mutation hook reports the request failure.
                       } finally {
-                        setSendingProfileUID(null)
+                        setSendingTo(null)
                       }
                     }}
                   >
