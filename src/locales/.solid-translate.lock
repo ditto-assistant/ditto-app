@@ -89317,6 +89317,62 @@
     "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": {
       "source": "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.",
       "hash": "674767748194d92f"
+    },
+    "Avoid accidental message deletion": {
+      "source": "Avoid accidental message deletion",
+      "hash": "bba0253c5871b040"
+    },
+    "Confirm deletion with a fresh key press": {
+      "source": "Confirm deletion with a fresh key press",
+      "hash": "083ce8b8bb2007e6"
+    },
+    "Confirm your identity in the app": {
+      "source": "Confirm your identity in the app",
+      "hash": "7670d0b3c7e1e1e3"
+    },
+    "Holding Enter or Space while opening the message menu will no longer confirm a delete action accidentally.": {
+      "source": "Holding Enter or Space while opening the message menu will no longer confirm a delete action accidentally.",
+      "hash": "c9250783d9fe72ce"
+    },
+    "Recover interrupted Sovereign Memory setup": {
+      "source": "Recover interrupted Sovereign Memory setup",
+      "hash": "0014404162e100c5"
+    },
+    "Resume setup with verified devices": {
+      "source": "Resume setup with verified devices",
+      "hash": "d490443d51376c2a"
+    },
+    "Sovereign Memory now signs device setup steps and can recover when setup stops before enrollment completes. Device checks also stay visible when they fail, so you can see the issue and try again.": {
+      "source": "Sovereign Memory now signs device setup steps and can recover when setup stops before enrollment completes. Device checks also stay visible when they fail, so you can see the issue and try again.",
+      "hash": "3ccf9e44ee103d01"
+    },
+    "Verify your account without leaving your task": {
+      "source": "Verify your account without leaving your task",
+      "hash": "42e86ad239cf3d2c"
+    },
+    "When an account change needs extra confirmation, sign in again with that account's password, supported provider, or Bittensor wallet in a dialog. Your confirmation stays tied to the account and request you started.": {
+      "source": "When an account change needs extra confirmation, sign in again with that account's password, supported provider, or Bittensor wallet in a dialog. Your confirmation stays tied to the account and request you started.",
+      "hash": "bc52faca326cb8ca"
+    },
+    "Clearer settings and steadier keyboard navigation": {
+      "hash": "e51a31e6f179835f",
+      "source": "Clearer settings and steadier keyboard navigation"
+    },
+    "Keep your place while browsing chats": {
+      "hash": "551597d33e1de829",
+      "source": "Keep your place while browsing chats"
+    },
+    "Keyboard focus now stays in the chat list when you load the last page of chat details, and returns to the sidebar when you open or leave Discord.": {
+      "hash": "7a205e7be9754a3e",
+      "source": "Keyboard focus now stays in the chat list when you load the last page of chat details, and returns to the sidebar when you open or leave Discord."
+    },
+    "Know when prompt suggestions use what you type": {
+      "hash": "91e566a74de38e77",
+      "source": "Know when prompt suggestions use what you type"
+    },
+    "Settings now explains that sentence-completion suggestions send what you type to AI providers before you press Send. Ditto saves this preference on your device.": {
+      "hash": "1f1fbd127021d509",
+      "source": "Settings now explains that sentence-completion suggestions send what you type to AI providers before you press Send. Ditto saves this preference on your device."
     }
   }
 }

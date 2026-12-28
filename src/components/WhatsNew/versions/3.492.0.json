@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm your identity in the app",
+      "features": [
+        {
+          "type": "new",
+          "title": "Verify your account without leaving your task",
+          "description": "When an account change needs extra confirmation, sign in again with that account's password, supported provider, or Bittensor wallet in a dialog. Your confirmation stays tied to the account and request you started."
+        }
+      ]
+    }
+  ]
+}

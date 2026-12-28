@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer settings and steadier keyboard navigation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when prompt suggestions use what you type",
+          "description": "Settings now explains that sentence-completion suggestions send what you type to AI providers before you press Send. Ditto saves this preference on your device."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your place while browsing chats",
+          "description": "Keyboard focus now stays in the chat list when you load the last page of chat details, and returns to the sidebar when you open or leave Discord."
+        }
+      ]
+    }
+  ]
+}
