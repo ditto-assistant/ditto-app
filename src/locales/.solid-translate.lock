@@ -89213,6 +89213,26 @@
     "Return to your choice after saving": {
       "hash": "83759864bc6e5ce7",
       "source": "Return to your choice after saving"
+    },
+    "Avoid confirming a section deletion by holding Enter": {
+      "hash": "ea801e8ccf199cf3",
+      "source": "Avoid confirming a section deletion by holding Enter"
+    },
+    "Holding Enter no longer repeats the confirmation action, helping prevent an unintended section deletion.": {
+      "hash": "bbefba319d77932a",
+      "source": "Holding Enter no longer repeats the confirmation action, helping prevent an unintended section deletion."
+    },
+    "Safer keyboard confirmations": {
+      "hash": "b2f434a75c481b2b",
+      "source": "Safer keyboard confirmations"
+    },
+    "See what your provider key's privacy settings cover": {
+      "hash": "cfbe516dcdf06b0a",
+      "source": "See what your provider key's privacy settings cover"
+    },
+    "When you use your own or your organization's provider key, its privacy settings apply to the model's answer. Other features may still use Ditto's providers, and safety checks may use other providers when you restrict chat answers to TEE models.": {
+      "hash": "2857e0aaa7fb05b7",
+      "source": "When you use your own or your organization's provider key, its privacy settings apply to the model's answer. Other features may still use Ditto's providers, and safety checks may use other providers when you restrict chat answers to TEE models."
     }
   }
 }
