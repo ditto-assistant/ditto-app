@@ -1,12 +1,9 @@
 import { toast } from "@/lib/toast"
 import {
-  rememberToolApprovalAnswer,
-  toolApprovalAnswerText,
+  type ToolApprovalRefusal,
+  toolApprovalRefusal,
 } from "@/components/chat-message/toolApprovalNotices"
-import {
-  getNotificationScopeRevision,
-  notificationScopeUserId,
-} from "@/components/notifications/notificationList"
+import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
 import type { TranslateFn } from "@/i18n"
 import {
   approveToolApproval,
@@ -20,12 +17,7 @@ import {
 } from "@/api/passkeys"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
-import {
-  decidableApproval,
-  refreshNotificationInbox,
-} from "@/hooks/useNotificationInbox"
-import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
-import { queryClient } from "@/lib/queryClient"
+import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
 
 const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
   "Approve this purchase on heyditto.ai or in Ditto Desktop."
@@ -64,7 +56,8 @@ function passkeyErrorText(error: unknown): string {
  * invalidate, and `refreshNotificationInbox` does the invalidate through the
  * module-level client.
  *
- * Both return whether the server accepted the decision and never throw.
+ * Both return whether the server accepted the decision and never throw. An
+ * approval that ran nothing for a known reason returns the reason.
  * A decision that failed has already been reported to
  * the user and re-read from the server, and there is nothing a caller could
  * usefully do with the error that this has not already done.
@@ -87,25 +80,12 @@ export async function allowToolApproval(
     requiresPasskey?: boolean
     grantDurationMinutes?: number
     fromNotification?: boolean
+    /** The mark of the row the person decided on. */
+    shownMark?: string
   },
   t: TranslateFn = (text) => text
-): Promise<boolean> {
+): Promise<boolean | ToolApprovalRefusal> {
   const revision = getNotificationScopeRevision()
-  const uid = notificationScopeUserId()
-  const card = queryClient.getQueryState<ToolApproval>([
-    ...toolApprovalQueryKey(id),
-    uid,
-  ])
-  const row = card?.data ?? decidableApproval(uid, id)
-  const before = {
-    noteCode: row && (row.noteCode ?? ""),
-    readAt: card?.dataUpdatedAt,
-  }
-  // An earlier answer counts until a new request goes out.
-  const approve = (options?: Parameters<typeof approveToolApproval>[1]) => {
-    rememberToolApprovalAnswer(uid, id, undefined)
-    return options ? approveToolApproval(id, options) : approveToolApproval(id)
-  }
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
@@ -125,16 +105,18 @@ export async function allowToolApproval(
     }
     const approveOpts: {
       passkeyProof?: string
+      shownMark?: string
       grantDurationMinutes?: number
       fromNotification?: boolean
     } = { passkeyProof: proof.ok }
+    if (options?.shownMark) approveOpts.shownMark = options.shownMark
     if (options?.grantDurationMinutes !== undefined) {
       approveOpts.grantDurationMinutes = options.grantDurationMinutes
     }
     if (options?.fromNotification !== undefined) {
       approveOpts.fromNotification = options.fromNotification
     }
-    return approve(approveOpts)
+    return approveToolApproval(id, approveOpts)
   }
   try {
     let approval: ToolApproval | null
@@ -143,9 +125,11 @@ export async function allowToolApproval(
       if (!approval) return false
     } else {
       const approveOpts: {
+        shownMark?: string
         grantDurationMinutes?: number
         fromNotification?: boolean
       } = {}
+      if (options?.shownMark) approveOpts.shownMark = options.shownMark
       if (options?.grantDurationMinutes !== undefined) {
         approveOpts.grantDurationMinutes = options.grantDurationMinutes
       }
@@ -153,9 +137,10 @@ export async function allowToolApproval(
         approveOpts.fromNotification = options.fromNotification
       }
       try {
-        approval = await approve(
-          Object.keys(approveOpts).length > 0 ? approveOpts : undefined
-        )
+        approval =
+          Object.keys(approveOpts).length > 0
+            ? await approveToolApproval(id, approveOpts)
+            : await approveToolApproval(id)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()
@@ -166,17 +151,16 @@ export async function allowToolApproval(
     reportDecision(approval)
     return true
   } catch (error) {
-    if (revision === getNotificationScopeRevision()) {
-      rememberToolApprovalAnswer(uid, id, getErrorCode(error), before)
-      toast.error(
-        toolApprovalAnswerText(t, uid, id)?.text ??
-          (isPasskeyRequiredError(error) ||
-          getErrorCode(error) === "passkey_origin_rejected"
-            ? passkeyErrorText(error)
-            : errorText(error, "Could not run that tool"))
-      )
-    }
-    return false
+    if (revision !== getNotificationScopeRevision()) return false
+    const refusal = toolApprovalRefusal(t, getErrorCode(error))
+    toast.error(
+      refusal?.notRun ??
+        (isPasskeyRequiredError(error) ||
+        getErrorCode(error) === "passkey_origin_rejected"
+          ? passkeyErrorText(error)
+          : errorText(error, "Could not run that tool"))
+    )
+    return refusal ?? false
   } finally {
     if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
   }

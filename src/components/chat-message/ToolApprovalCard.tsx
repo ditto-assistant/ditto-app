@@ -95,11 +95,10 @@ import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
-  answerInAddition,
   closedToolApprovalText,
-  rememberToolApprovalAnswer,
+  openAgainText,
   reopenedToolApprovalText,
-  toolApprovalAnswer,
+  toolApprovalRefusal,
   visibleToolHost,
   visibleToolText,
   wasReopened,
@@ -460,6 +459,7 @@ export const ToolApprovalCard: Component<{
       setConfirmed(undefined)
       setDeciding(null)
       setDecisionError("")
+      setAnswer(undefined)
       setRefused(false)
       setDecidedHere(false)
       setProvingPasskey(false)
@@ -496,13 +496,15 @@ export const ToolApprovalCard: Component<{
     return local ?? current
   }
 
-  // Why the server closed the card in its answer to an approval. It counts
-  // until the row is read again or a live update brings one: that row decides.
-  const answer = () => toolApprovalAnswer(auth.user()?.uid ?? "", approvalId())
+  // Why the last approval here ran nothing. It is about the row as it was read
+  // then: a later read or a live update brings what the server says now.
+  const [answer, setAnswer] = createSignal<{ code?: string; readAt: number }>()
+  const refusal = () => toolApprovalRefusal(t, answer()?.code)
+  const rowIsFromBefore = () => answer()?.readAt === query.dataUpdatedAt
   const closedByAnswer = () =>
-    answer()?.readAt === query.dataUpdatedAt
-      ? closedToolApprovalText(t, answer()?.code)
-      : undefined
+    refusal()?.closed && rowIsFromBefore() ? refusal()?.notRun : undefined
+  // The current tool is not on the card yet, so it can't be approved.
+  const toolNotShown = () => !!refusal()?.toolChanged && rowIsFromBefore()
 
   const state = createMemo<CardState>(() => {
     const local = deciding()
@@ -972,7 +974,14 @@ export const ToolApprovalCard: Component<{
   const reopenedNotice = () =>
     state() === "pending" ? reopenedToolApprovalText(t, row()) : undefined
   const answerNotice = () =>
-    state() === "pending" ? answerInAddition(t, answer(), row()) : undefined
+    state() !== "pending" || answer()?.code === row()?.noteCode
+      ? undefined
+      : refusal()?.closed
+        ? // Closed by its answer, yet still open on the server.
+          wasReopened(row())
+          ? undefined
+          : openAgainText(t)
+        : refusal()?.notRun
   const currentToolDescription = () =>
     wasReopened(row()) ? visibleToolText(row()?.toolDescription) : ""
   const currentToolHost = () =>
@@ -1028,6 +1037,7 @@ export const ToolApprovalCard: Component<{
     send: { edits?: SendEdits; expectedSender?: string } = {}
   ) => {
     if (decisionInFlight || deciding() || state() !== "pending") return
+    if (decision !== "reject" && toolNotShown()) return
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
@@ -1081,11 +1091,9 @@ export const ToolApprovalCard: Component<{
         setAwaitingServerGate(false)
     }
     if (gated) setAwaitingServerGate(true)
-    const before = {
-      noteCode: row()?.noteCode ?? "",
-      readAt: query.dataUpdatedAt,
-    }
-    rememberToolApprovalAnswer(uid, id, undefined)
+    // The server compares this with the card, so it is what is shown here.
+    const shownMark = row()?.shownMark ?? undefined
+    setAnswer(undefined)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
@@ -1093,6 +1101,7 @@ export const ToolApprovalCard: Component<{
           edits: send.edits,
           expectedSender: send.expectedSender,
           passkeyProof,
+          shownMark,
         }))
 
     // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
@@ -1142,6 +1151,7 @@ export const ToolApprovalCard: Component<{
         edits: send.edits,
         expectedSender: send.expectedSender,
         passkeyProof,
+        shownMark,
       })
     }
     // Whatever the outcome, the server row moved (or was already settled), so
@@ -1210,8 +1220,12 @@ export const ToolApprovalCard: Component<{
     }
     if (response.err) {
       setResponseRef(toUserFacingError(response.err, t).referenceId)
-      rememberToolApprovalAnswer(uid, id, getErrorCode(response.err), before)
-      if (toolApprovalAnswer(uid, id))
+      setAnswer({
+        code: getErrorCode(response.err),
+        readAt: query.dataUpdatedAt,
+      })
+      flush()
+      if (refusal())
         void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
       if (closedByAnswer()) {
         // It closes at once, even if the row can't be read again now.
@@ -1238,7 +1252,7 @@ export const ToolApprovalCard: Component<{
         setDecisionError(
           t(msg("Passkey verification is required to approve this purchase."))
         )
-      } else if (!toolApprovalAnswer(uid, id)) {
+      } else if (!refusal()) {
         setDecisionError(decisionErrorText(response.err))
         if (decision !== "reject")
           setRefused(
@@ -1312,22 +1326,6 @@ export const ToolApprovalCard: Component<{
       if (seen.has(key)) return
       seen.add(key)
       invalidateSpaceQueries(queryClient)
-    }
-  )
-
-  // A settled card no longer needs what an earlier approval was answered with.
-  createEffect(
-    () =>
-      TERMINAL_STATES.has(state())
-        ? ([auth.user()?.uid ?? "", approvalId()] as const)
-        : undefined,
-    (settled) => {
-      // A closing reason stays for the notifications.
-      if (
-        settled?.[0] &&
-        !closedToolApprovalText(t, toolApprovalAnswer(...settled)?.code)
-      )
-        rememberToolApprovalAnswer(...settled, undefined)
     }
   )
 
@@ -2232,6 +2230,17 @@ export const ToolApprovalCard: Component<{
                   </p>
                 )}
               </Show>
+              <Show when={state() === "pending" && toolNotShown()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="mt-2 min-h-11 sm:min-h-9"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  <T>Reload</T>
+                </Button>
+              </Show>
 
               <Show when={decisionError() && state() === "pending"}>
                 <p
@@ -2291,7 +2300,9 @@ export const ToolApprovalCard: Component<{
                     class="min-h-11 sm:min-h-9"
                     onClick={() => void decide("approve")}
                     disabled={
-                      state() !== "pending" || !githubReviewDetailsComplete()
+                      state() !== "pending" ||
+                      !githubReviewDetailsComplete() ||
+                      toolNotShown()
                     }
                   >
                     <Show

@@ -60,6 +60,8 @@ const ToolApprovalSchema = z.object({
   /** Set on a pending call that was opened again (see chatToolApprovals). */
   note: z.string().nullish().catch(undefined),
   noteCode: z.string().nullish().catch(undefined),
+  /** Stands for the tool this row describes. Approving sends it back. */
+  shownMark: z.string().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
@@ -109,16 +111,19 @@ export async function approveToolApproval(
   id: string,
   options?: {
     passkeyProof?: string
+    shownMark?: string
     grantDurationMinutes?: number
     fromNotification?: boolean
   }
 ): Promise<ToolApproval> {
   const body: {
     passkeyProof?: string
+    shownMark?: string
     grantDurationMinutes?: number
     fromNotification?: boolean
   } = {}
   if (options?.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (options?.shownMark) body.shownMark = options.shownMark
   if (
     typeof options?.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0

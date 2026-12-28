@@ -208,6 +208,8 @@ export type Notification = {
   approvalTool?: string
   /** True when approving this row requires a WebAuthn passkey ceremony. */
   approvalRequiresPasskey?: boolean
+  /** The mark of the approval's row, sent back when it is allowed here. */
+  approvalMark?: string
   /** Set while the call can only be approved on its card in the chat. */
   approvedOnCardOnly?: boolean
   /** The chat its own notification names, if any. */

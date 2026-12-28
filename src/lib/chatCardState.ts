@@ -665,17 +665,12 @@ export function hydrateChatCardStates(
   if (!uid || !cardStates) return
   for (const state of Object.values(cardStates)) {
     if (!state?.cardKey || !state.cardId) continue
-    patchCardStateIntoQueryCaches(
-      queryClient,
-      uid,
-      thread
-        ? {
-            ...state,
-            graphId: state.graphId ?? thread.graphId,
-            sessionId: state.sessionId ?? thread.sessionId,
-          }
-        : state
-    )
+    const known = hydratedCardMap.get(scopedKey(uid, state.cardKey))
+    patchCardStateIntoQueryCaches(queryClient, uid, {
+      ...state,
+      graphId: state.graphId ?? known?.graphId ?? thread?.graphId,
+      sessionId: state.sessionId ?? known?.sessionId ?? thread?.sessionId,
+    })
   }
 }
 

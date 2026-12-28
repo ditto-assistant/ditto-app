@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest"
 import { InboxRowSchema } from "@/api/notifications"
 import type { ToolApproval } from "@/api/toolApprovals"
 import { useT } from "@/i18n"
-import { rememberToolApprovalAnswer } from "@/components/chat-message/toolApprovalNotices"
 import {
   canDismissNotification,
   needsYou,
@@ -117,7 +116,7 @@ describe("Needs you projection", () => {
     })
   })
 
-  it("says why an approved call is open again, or closed", () => {
+  it("says why a call is open again, and has the mark of any other", () => {
     const row = InboxRowSchema.parse({
       id: "approval-alert",
       type: "tool_approval_requested",
@@ -128,51 +127,40 @@ describe("Needs you projection", () => {
       agentId: "agent",
       actionable: true,
     })
-    rememberToolApprovalAnswer(
-      "person",
-      "closed",
-      "tool_approval_tool_keeps_changing"
-    )
-    const [reopened, closed, untouched] = inboxEntries(
+    const approval = {
+      id: "reopened",
+      status: "pending",
+      toolName: "notes__create_note",
+      note: "server sentence",
+      noteCode: "tool_approval_tool_address_changed",
+      shownMark: "mark-2",
+    } as ToolApproval
+    const [reopened, plain, closed] = inboxEntries(
       [
         row,
+        { ...row, id: "plain-alert", resourceId: "plain" },
         { ...row, id: "closed-alert", resourceId: "closed" },
-        { ...row, id: "other-alert", resourceId: "other" },
       ],
       "person",
       [
-        {
-          id: "reopened",
-          status: "pending",
-          toolName: "notes__create_note",
-          note: "server sentence",
-          noteCode: "tool_approval_tool_address_changed",
-        } as ToolApproval,
+        approval,
+        { ...approval, id: "plain", note: "", noteCode: "", shownMark: "mark" },
       ],
       useT()
     )
     expect(reopened.body).toBe(
       "This tool now runs at another address. Nothing was run. Please check it again."
     )
-    expect(reopened.approvedOnCardOnly).toBe(true)
-    expect(reopened.approvalChat).toEqual({
-      graphId: "space",
-      sessionId: "agent",
+    // It is approved on its card, so there is no mark to send from here.
+    expect(reopened).toMatchObject({
+      approvalId: "reopened",
+      approvedOnCardOnly: true,
+      approvalChat: { graphId: "space", sessionId: "agent" },
     })
-    expect(reopened.approvalId).toBe("reopened")
-    expect(closed.body).toMatch(/so this request is closed\. Nothing was run\./)
+    expect(reopened.approvalMark).toBeUndefined()
+    expect(plain).toMatchObject({ body: "Create note", approvalMark: "mark" })
+    expect(plain.approvedOnCardOnly).toBeUndefined()
     expect(closed.approvalId).toBeUndefined()
-    expect(untouched.body).toBe("Create note")
-
-    // Closed by its answer, but the server lists it as open.
-    const [listed] = inboxEntries(
-      [{ ...row, resourceId: "closed" }],
-      "person",
-      [{ id: "closed", status: "pending", toolName: "x" } as ToolApproval],
-      useT()
-    )
-    expect(listed.body).toMatch(/is open again/)
-    expect(listed.approvalId).toBe("closed")
   })
 
   it("exposes one decision per held call, retaining passkey and grant restrictions beyond the history page", () => {

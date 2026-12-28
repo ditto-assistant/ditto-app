@@ -60,6 +60,8 @@ export const ToolApprovalSchema = z.object({
    */
   note: z.string().nullish().catch(undefined),
   noteCode: z.string().nullish().catch(undefined),
+  /** Stands for the tool this row describes. Approving sends it back. */
+  shownMark: z.string().nullish().catch(undefined),
   toolHost: z.string().nullish().catch(undefined),
   toolDescription: z.string().nullish().catch(undefined),
   /**
@@ -128,6 +130,7 @@ export function approveToolApproval(
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    shownMark?: string
     grantDurationMinutes?: number
   } = {}
 ): Promise<Result<ToolApproval>> {
@@ -136,6 +139,7 @@ export function approveToolApproval(
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    shownMark?: string
     grantDurationMinutes?: number
   } = {}
   if (options.always && !options.passkeyProof) body.always = true
@@ -143,6 +147,7 @@ export function approveToolApproval(
     body.edits = options.edits
   if (options.expectedSender) body.expectedSender = options.expectedSender
   if (options.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (options.shownMark) body.shownMark = options.shownMark
   if (
     typeof options.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0

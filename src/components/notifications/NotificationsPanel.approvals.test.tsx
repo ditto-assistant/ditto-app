@@ -8,14 +8,13 @@ import {
   isNotificationPending,
   isNotificationUnread,
   needsYouList,
-  notificationScopeUserId,
   notificationsPopoverOpen,
   resetNotificationsForTest,
   setNotificationScope,
   toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
-import { rememberToolApprovalAnswer } from "@/components/chat-message/toolApprovalNotices"
+import { toolApprovalRefusal } from "@/components/chat-message/toolApprovalNotices"
 import {
   type ChatCardState,
   clearHydratedChatCardStates,
@@ -84,8 +83,6 @@ const seedApproval = (overrides: Record<string, unknown> = {}): void => {
 describe("V2 notification tool approvals", () => {
   afterEach(() => {
     clearHydratedChatCardStates()
-    for (const uid of ["", "person"])
-      rememberToolApprovalAnswer(uid, "approval-1", undefined)
     setNotificationScope("")
     resetNotificationsForTest()
     flush()
@@ -151,10 +148,7 @@ describe("V2 notification tool approvals", () => {
   const check = { name: "Check in chat" }
   const waiting = "This request is waiting in its chat."
   const refuseWith = (code: string) =>
-    mocks.approve.mockImplementation(async (id: string) => {
-      rememberToolApprovalAnswer(notificationScopeUserId(), id, code)
-      return false
-    })
+    mocks.approve.mockResolvedValue(toolApprovalRefusal((text) => text, code))
   const knowCard = (
     more: Partial<ChatCardState>,
     thread?: { graphId: string; sessionId: string }
@@ -259,14 +253,12 @@ describe("V2 notification tool approvals", () => {
     expect(screen.getByText(waiting)).toBeTruthy()
 
     // The history adds what is missing and leaves what is known.
-    knowCard(
-      { graphId: "space", pairId: "pair-1" },
-      { graphId: "other", sessionId: "chat-1" }
-    )
+    knowCard({ graphId: "space" })
+    knowCard({ pairId: "pair-1" }, { graphId: "other", sessionId: "chat-9" })
     flush()
     expect(
       hydratedCardState("person", toolApprovalCardKey("approval-1"))
-    ).toMatchObject({ graphId: "space", sessionId: "chat-1" })
+    ).toMatchObject({ graphId: "space", sessionId: "chat-1", pairId: "pair-1" })
     expect(screen.getByRole("button", check)).toBeTruthy()
   })
 
@@ -283,30 +275,20 @@ describe("V2 notification tool approvals", () => {
     expect(isNotificationUnread("srv:notification-1")).toBe(true)
   })
 
-  it("never offers to allow it again, whatever was answered next or elsewhere", () => {
-    seedApproval()
+  it("sends the mark of the row it was allowed on", async () => {
+    mocks.approve.mockResolvedValue(true)
+    seedApproval({ approvalMark: "mark-1" })
     flush()
     render(() => <NotificationList />)
-    expect(screen.getByRole("button", allow)).toBeTruthy()
-    // Refused on the card in the chat, first for one reason, then another.
-    for (const code of [
-      "tool_approval_check_again",
-      "tool_approval_tool_address_changed",
-    ]) {
-      rememberToolApprovalAnswer(notificationScopeUserId(), "approval-1", code)
-      flush()
-      expect(screen.queryByRole("button", allow)).toBeNull()
-      expect(screen.getByText(waiting)).toBeTruthy()
-    }
-    // The server keeps the reason even if the last answer was another one.
-    rememberToolApprovalAnswer(
-      notificationScopeUserId(),
-      "approval-1",
-      "tool_approval_tool_unchecked"
-    )
-    seedApproval({ approvedOnCardOnly: true })
+    fireEvent.click(screen.getByRole("button", allow))
     flush()
-    expect(screen.queryByRole("button", allow)).toBeNull()
+    await waitFor(() =>
+      expect(mocks.approve).toHaveBeenCalledWith(
+        "approval-1",
+        { shownMark: "mark-1" },
+        expect.any(Function)
+      )
+    )
   })
 
   it("declines without running the tool", async () => {

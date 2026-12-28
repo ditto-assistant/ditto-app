@@ -1031,7 +1031,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     for (let attempt = 0; attempt < 10; attempt++) {
       if (!targetEl?.closest("[inert]")) break
       await waitForBusyHistoryMs(100)
-      if (runId !== replyJumpRunId || feedKey() !== scope) return
+      if (
+        runId !== replyJumpRunId ||
+        feedKey() !== scope ||
+        !view.isConnected ||
+        !transcriptShown()
+      )
+        return
     }
     if (targetEl) {
       highlightReplyTargetElement(targetEl)

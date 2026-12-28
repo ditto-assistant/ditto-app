@@ -27,7 +27,6 @@ vi.mock("@/api/passkeys", () => ({
 
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: mocks.refreshNotificationInbox,
-  decidableApproval: () => undefined,
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -54,7 +53,12 @@ describe("allowToolApproval passkey support", () => {
         payload: { code: "tool_approval_tool_changed" },
       })
     )
-    expect(await allowToolApproval("apr-0")).toBe(false)
+    expect(
+      await allowToolApproval("apr-0", { shownMark: "mark" })
+    ).toMatchObject({ closed: false, toolChanged: true })
+    expect(mocks.approveToolApproval).toHaveBeenCalledWith("apr-0", {
+      shownMark: "mark",
+    })
     expect(mocks.toastError).toHaveBeenCalledWith(
       "This tool has changed since the card appeared. Nothing was run. Please check it again."
     )

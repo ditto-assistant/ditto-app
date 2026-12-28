@@ -26,10 +26,7 @@ import {
   type ToolApproval,
 } from "@/api/toolApprovals"
 import { msg, type TranslateFn, useT } from "@/i18n"
-import {
-  toolApprovalNotificationText,
-  wasReopened,
-} from "@/components/chat-message/toolApprovalNotices"
+import { reopenedToolApprovalText } from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -216,12 +213,6 @@ export const NOTIFICATION_KINDS = [
   },
 ] as const
 
-/** The open approval as the notifications last read it. */
-export const decidableApproval = (uid: string, id: string) =>
-  queryClient
-    .getQueryData<ToolApproval[]>([...decidableApprovalsKey, uid])
-    ?.find((approval) => approval.id === id)
-
 /**
  * Whether this row is an approval this person can still answer.
  *
@@ -406,22 +397,23 @@ export function inboxEntries(
     : null
   const open = openById ? new Set(openById.keys()) : null
   const result: Notification[] = []
-  // A call that was approved but not run says why, as its card does.
-  const withNotRunReason = (
+  // An open approval as the server lists it. One that opened again says why and
+  // is approved on its card, which shows what changed.
+  const asListed = (
     entry: Notification,
     approvalId: string | null | undefined
   ): Notification => {
-    if (entry.kind !== "tool_approval" || !approvalId || !openById) return entry
-    const approval = openById.get(approvalId)
-    const body = toolApprovalNotificationText(t, uid, approvalId, approval)
+    const approval = openById?.get(approvalId ?? "")
+    if (!approval || !entry.approvalId) return entry
+    const body = reopenedToolApprovalText(t, approval)
     return body
-      ? { ...entry, body, approvedOnCardOnly: wasReopened(approval) }
-      : entry
+      ? { ...entry, body, approvedOnCardOnly: true }
+      : { ...entry, approvalMark: approval.shownMark ?? undefined }
   }
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
     if (entry.approvalId) open?.delete(entry.approvalId)
-    result.push(withNotRunReason(entry, row.resourceId))
+    result.push(asListed(entry, row.resourceId))
   }
   for (const id of open ?? []) {
     const approval = openById?.get(id)
@@ -440,10 +432,7 @@ export function inboxEntries(
       metadata: { toolName: approval.toolName, severity: "warning" },
     })
     result.push(
-      withNotRunReason(
-        toStoreEntry(normalizeInboxRow(row), uid, open, openById),
-        id
-      )
+      asListed(toStoreEntry(normalizeInboxRow(row), uid, open, openById), id)
     )
   }
   return result

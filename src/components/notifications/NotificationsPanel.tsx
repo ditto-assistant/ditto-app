@@ -117,10 +117,6 @@ import {
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
-import {
-  approvedOnCardOnly,
-  toolApprovalAnswerText,
-} from "@/components/chat-message/toolApprovalNotices"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -458,33 +454,30 @@ export async function runNotificationApproval(
   if (!approvalId) return
   const revision = getNotificationScopeRevision()
   await runNotificationTask(entry.id, decision, async () => {
-    const accepted = await (decision === "approve"
+    const shown = entry.approvalMark && { shownMark: entry.approvalMark }
+    const answer = await (decision === "approve"
       ? entry.approvalRequiresPasskey
-        ? allowToolApproval(approvalId, { requiresPasskey: true }, t)
-        : allowToolApproval(approvalId, undefined, t)
+        ? allowToolApproval(approvalId, { requiresPasskey: true, ...shown }, t)
+        : allowToolApproval(approvalId, shown || undefined, t)
       : decision === "approve-15m"
         ? allowToolApproval(approvalId, { grantDurationMinutes: 15 }, t)
         : declineToolApproval(approvalId))
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
-    if (!accepted) {
-      const notRun =
-        decision === "reject"
-          ? undefined
-          : toolApprovalAnswerText(t, notificationScopeUserId(), approvalId)
-      if (notRun) {
-        // The server says that nothing was run, and whether it can still be
-        // approved.
-        if (current)
-          upsertNotification({
-            ...current,
-            body: notRun.text,
-            ...(notRun.closed
-              ? { approvalId: undefined, actionable: false, done: true }
-              : {}),
-          })
-        return false
-      }
+    if (typeof answer === "object" && "notRun" in answer) {
+      // The server says that nothing was run, and whether it can still be
+      // approved.
+      if (current)
+        upsertNotification({
+          ...current,
+          body: answer.notRun,
+          ...(answer.closed
+            ? { approvalId: undefined, actionable: false, done: true }
+            : answer.toolChanged && { approvedOnCardOnly: true }),
+        })
+      return false
+    }
+    if (!answer) {
       if (decision === "approve" && entry.approvalRequiresPasskey) {
         return false
       }
@@ -529,9 +522,6 @@ export const NotificationApprovalActions: Component<{
       notificationScopeUserId(),
       toolApprovalCardKey(props.entry.approvalId ?? "")
     )
-  const onCardOnly = () =>
-    props.entry.approvedOnCardOnly ||
-    approvedOnCardOnly(notificationScopeUserId(), props.entry.approvalId ?? "")
   const chat = (): ApprovalChat | undefined => {
     const { pairId, sessionId, graphId } = card() ?? {}
     return pairId && sessionId && graphId !== undefined
@@ -540,7 +530,7 @@ export const NotificationApprovalActions: Component<{
   }
   return (
     <>
-      <Show when={onCardOnly()}>
+      <Show when={props.entry.approvedOnCardOnly}>
         <Show when={!chat()?.pairId}>
           <p class="m-0 w-full text-xs text-muted-foreground">
             {t(msg("This request is waiting in its chat."))}
@@ -552,7 +542,7 @@ export const NotificationApprovalActions: Component<{
           )}
         </Show>
       </Show>
-      <Show when={!onCardOnly()}>
+      <Show when={!props.entry.approvedOnCardOnly}>
         <button
           type="button"
           class="notification-action is-primary"
@@ -616,7 +606,7 @@ export const NotificationApprovalActions: Component<{
       </Show>
       <Show
         when={
-          !onCardOnly() &&
+          !props.entry.approvedOnCardOnly &&
           props.entry.approvalCanGrantScoped &&
           Boolean(
             props.entry.approvalTargetApp || props.entry.approvalTargetOrigin

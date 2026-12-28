@@ -3,9 +3,7 @@ import type { z } from "zod"
 import { ToolApprovalSchema } from "@/api/chatToolApprovals"
 import { listDecidableToolApprovals } from "@/api/toolApprovals"
 import {
-  approvedOnCardOnly,
-  rememberToolApprovalAnswer,
-  toolApprovalAnswer,
+  toolApprovalRefusal,
   visibleToolHost,
   visibleToolText,
 } from "./toolApprovalNotices"
@@ -28,6 +26,7 @@ describe("why an approved call did not run", () => {
       noteCode: "tool_approval_tool_address_changed",
       toolHost: "notes.example",
       toolDescription: "Create a note",
+      shownMark: "mark",
     }
     expect(ToolApprovalSchema.parse(row)).toMatchObject(row)
     // An older server sends none of them, and a wrong type never hides a card.
@@ -45,6 +44,7 @@ describe("why an approved call did not run", () => {
       toolName: "notes__create_note",
       note: "server sentence",
       noteCode: "tool_approval_tool_changed",
+      shownMark: "mark",
     }
     api.get.mockImplementation(async (_url: unknown, schema: z.ZodType) =>
       schema.parse({
@@ -56,29 +56,27 @@ describe("why an approved call did not run", () => {
     expect(unreadable).toMatchObject({ id: "b", noteCode: undefined })
   })
 
-  it("allows a call away from its card only while its tool is the same", () => {
-    const after = (code?: string, noteCode?: string) => {
-      rememberToolApprovalAnswer("u", "card", code)
-      return approvedOnCardOnly("u", "card", { status: "pending", noteCode })
+  it("tells a closed card, another tool and a failed check apart", () => {
+    const t = (text: string) => text
+    const kinds = (code?: string) => {
+      const refusal = toolApprovalRefusal(t, code)
+      return refusal && [refusal.closed, refusal.toolChanged]
     }
-    expect(after()).toBe(false)
-    expect(after("some_other_error")).toBe(false)
-    expect(after("tool_approval_tool_unchecked")).toBe(false)
-    expect(after("tool_approval_tool_reconnect")).toBe(false)
     for (const code of [
       "tool_approval_tool_changed",
       "tool_approval_tool_address_changed",
       "tool_approval_tool_options_changed",
       "tool_approval_check_again",
-      "tool_approval_tool_keeps_changing",
     ])
-      expect(after(code)).toBe(true)
-    // What the server keeps on the card counts, whatever was answered last.
-    expect(
-      after("tool_approval_tool_unchecked", "tool_approval_tool_changed")
-    ).toBe(true)
-    expect(after(undefined, "a_later_code")).toBe(true)
-    rememberToolApprovalAnswer("u", "card", undefined)
+      expect(kinds(code)).toEqual([false, true])
+    for (const code of [
+      "tool_approval_tool_unchecked",
+      "tool_approval_tool_reconnect",
+    ])
+      expect(kinds(code)).toEqual([false, false])
+    expect(kinds("tool_approval_tool_keeps_changing")).toEqual([true, false])
+    expect(kinds("some_other_error")).toBeUndefined()
+    expect(kinds()).toBeUndefined()
   })
 
   it("removes characters nobody can see and keeps line breaks", () => {
@@ -99,15 +97,5 @@ describe("why an approved call did not run", () => {
     expect(visibleToolHost("192.0.2.1")).toBe("192.0.2.1")
     expect(visibleToolHost("not a host é %")).toMatch(/^[\x21-\x7e]+$/)
     expect(visibleToolHost("")).toBe("")
-  })
-
-  it("keeps a limited number of answers, the latest ones", () => {
-    const code = "tool_approval_tool_unchecked"
-    for (let i = 0; i <= 200; i++)
-      rememberToolApprovalAnswer("u", `card-${i}`, code)
-    expect(toolApprovalAnswer("u", "card-0")).toBeUndefined()
-    expect(toolApprovalAnswer("u", "card-1")?.code).toBe(code)
-    expect(toolApprovalAnswer("u", "card-200")?.code).toBe(code)
-    expect(toolApprovalAnswer("someone-else", "card-200")).toBeUndefined()
   })
 })
