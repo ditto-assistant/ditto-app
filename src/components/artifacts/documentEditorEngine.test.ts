@@ -1216,6 +1216,11 @@ it("turns no quoted style value into a style of its own", () => {
   )
   expect(colored.view.dom.querySelectorAll("span[style]")).toHaveLength(2)
 })
+it("edits a document with a list start that isn't a number", () => {
+  const editor = mount('<ol start="abc"><li>First</li></ol>\n\nText')
+  editor.commands.insertContentAt(editor.state.doc.content.size - 1, " more")
+  expect(editor.state.doc.textContent).toContain("Text more")
+})
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
     { length: 1000 },

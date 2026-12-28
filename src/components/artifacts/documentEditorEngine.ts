@@ -641,10 +641,11 @@ const hasPlainAttributes = ({ type, attrs }: ProseMirrorNode | Mark) =>
       value === undefined ||
       value === "" ||
       typeof value === "boolean" ||
-      Number.isFinite(value) ||
+      // <ol start="x"> is NaN.
+      typeof value === "number" ||
       !!textAttributes[type.name]?.includes(name) ||
       (typeof value === "string" && isPlainValue(value)) ||
-      (Array.isArray(value) && value.every(Number.isFinite))
+      (Array.isArray(value) && value.every((item) => typeof item === "number"))
   )
 
 const DocumentMetadata = Extension.create({
