@@ -89081,6 +89081,66 @@
     "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": {
       "source": "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.",
       "hash": "dd481b1981d198e4"
+    },
+    "Attach files with more models": {
+      "source": "Attach files with more models",
+      "hash": "9cf7c2098bf2e61b"
+    },
+    "Attachment availability now follows the trusted execution environment status reported for each model. Non-TEE Chutes models can accept attachments, while TEE models remain text-only.": {
+      "source": "Attachment availability now follows the trusted execution environment status reported for each model. Non-TEE Chutes models can accept attachments, while TEE models remain text-only.",
+      "hash": "8d6b77479a049709"
+    },
+    "Choose memory context more clearly": {
+      "source": "Choose memory context more clearly",
+      "hash": "d8014171162b5925"
+    },
+    "Keep memory dates in your private copy": {
+      "source": "Keep memory dates in your private copy",
+      "hash": "1e5be3638302c571"
+    },
+    "Know where your Sovereign Vault stays": {
+      "source": "Know where your Sovereign Vault stays",
+      "hash": "8ae466b86d1445e2"
+    },
+    "Preserve when each memory is from": {
+      "source": "Preserve when each memory is from",
+      "hash": "5dccc154050427e5"
+    },
+    "Settings now explains that a Sovereign Vault belongs to its account. When merging accounts, the vault can’t move, so keep its account if you want to retain access to it.": {
+      "source": "Settings now explains that a Sovereign Vault belongs to its account. When merging accounts, the vault can’t move, so keep its account if you want to retain access to it.",
+      "hash": "f6e6588afd2bc08b"
+    },
+    "Sovereign Memory now keeps each memory’s date in your private copy, including when syncing with a server version that does not include that date.": {
+      "source": "Sovereign Memory now keeps each memory’s date in your private copy, including when syncing with a server version that does not include that date.",
+      "hash": "c9fd8a998331ad91"
+    },
+    "Tell subjects and memories apart": {
+      "source": "Tell subjects and memories apart",
+      "hash": "0957f19fa8e97a1c"
+    },
+    "Use attachments with non-TEE Chutes models": {
+      "source": "Use attachments with non-TEE Chutes models",
+      "hash": "761999877825222f"
+    },
+    "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results.": {
+      "source": "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results.",
+      "hash": "26f9266c8df00388"
+    },
+    "Your vault stays with its account": {
+      "source": "Your vault stays with its account",
+      "hash": "9fecd9541e9a9e9b"
+    },
+    "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": {
+      "hash": "a5be921e968a7c01",
+      "source": "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed."
+    },
+    "Keep agent chats up to date": {
+      "hash": "250029de7b8b19b0",
+      "source": "Keep agent chats up to date"
+    },
+    "Refresh agent details and find its Main chat": {
+      "hash": "4e69aef1dd1651b2",
+      "source": "Refresh agent details and find its Main chat"
     }
   }
 }

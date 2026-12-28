@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep memory dates in your private copy",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve when each memory is from",
+          "description": "Sovereign Memory now keeps each memory’s date in your private copy, including when syncing with a server version that does not include that date."
+        }
+      ]
+    }
+  ]
+}
