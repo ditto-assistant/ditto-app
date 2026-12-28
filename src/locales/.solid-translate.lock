@@ -89373,6 +89373,26 @@
     "Settings now explains that sentence-completion suggestions send what you type to AI providers before you press Send. Ditto saves this preference on your device.": {
       "hash": "1f1fbd127021d509",
       "source": "Settings now explains that sentence-completion suggestions send what you type to AI providers before you press Send. Ditto saves this preference on your device."
+    },
+    "Keep an intentionally empty tool selection": {
+      "hash": "335e61bdfdca1ca5",
+      "source": "Keep an intentionally empty tool selection"
+    },
+    "More reliable agent editing": {
+      "hash": "d58771f49a75ceaa",
+      "source": "More reliable agent editing"
+    },
+    "Remove the note you chose": {
+      "hash": "a21c32e7a68deec6",
+      "source": "Remove the note you chose"
+    },
+    "When agent notes have names that start the same way, each Remove button now removes only its own note.": {
+      "hash": "4876fd3260b27477",
+      "source": "When agent notes have names that start the same way, each Remove button now removes only its own note."
+    },
+    "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection.": {
+      "hash": "0b822dc7134f307a",
+      "source": "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection."
     }
   }
 }
