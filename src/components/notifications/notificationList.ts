@@ -1,6 +1,7 @@
 import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
+import { parseUrl } from "@/lib/parseUrl"
 import { plainText } from "@/lib/plainText"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
@@ -218,6 +219,41 @@ export type Notification = {
    * and its buttons. Never raw error text — only what the toast could show.
    */
   error?: NotificationError
+  /** The person's own provider key ran out of credit (DITTO-4622). */
+  keyCredit?: NotificationKeyCredit
+}
+
+export type NotificationKeyCredit = {
+  /** The provider's page for adding credit. Unset when it has none to link. */
+  creditUrl?: string
+}
+
+/** The credit pages the server may link (backend keystorage.go, CreditURL). */
+const CREDIT_PAGE_HOSTS: ReadonlySet<string> = new Set([
+  "openrouter.ai",
+  "platform.openai.com",
+  "platform.claude.com",
+])
+
+function knownCreditUrl(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined
+  const url = parseUrl(value)
+  // `host` includes a port, and an origin alone would hide a user name.
+  return url?.protocol === "https:" &&
+    CREDIT_PAGE_HOSTS.has(url.host) &&
+    !url.username &&
+    !url.password
+    ? url.href
+    : undefined
+}
+
+/** Set for the out-of-credit kind only, with its link to a known credit page. */
+export function keyCreditFromMetadata(
+  serverKind: string,
+  metadata: Record<string, unknown> | undefined
+): NotificationKeyCredit | undefined {
+  if (serverKind !== "provider_key_out_of_credit") return undefined
+  return { creditUrl: knownCreditUrl(metadata?.creditUrl) }
 }
 
 export type NotificationFeedback = {
@@ -1364,6 +1400,7 @@ export function ingestSocketNotification(
         serverKind === "error"
           ? errorDetailFromMetadata(data.metadata, data.resourceId)
           : undefined,
+      keyCredit: keyCreditFromMetadata(serverKind, data.metadata),
       timestamp: at,
     })
     return

@@ -1585,6 +1585,29 @@ describe("FilesDirectory", () => {
       }
     })
 
+    it.each([
+      ["Source", "button", "Uploaded"],
+      ["Agent", "radio", "All agents and chat apps"],
+      ["File type", "button", "Images"],
+    ])(
+      "keeps focus in the %s section after clearing it",
+      async (name, role, first) => {
+        const directory = setup()
+        directory.toggleTypeFilter("document")
+        directory.selectSourceFilter("generated")
+        directory.selectAgentFilter("agent-9")
+        flush()
+        pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+        const section = within(await screen.findByRole("region", { name }))
+        const target = section.getByRole(role, { name: first })
+        const clear = section.getByRole("button", { name: "Clear" })
+        pressKey(clear)
+        expect(clear.isConnected).toBe(false)
+        await Promise.resolve()
+        expect(target).toHaveFocus()
+      }
+    )
+
     it("moves focus from a removed filter chip to its neighbor, then to the search field", () => {
       const directory = setup()
       directory.toggleTypeFilter("document")
