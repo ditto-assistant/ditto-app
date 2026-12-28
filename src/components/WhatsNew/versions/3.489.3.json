@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your Todo drafts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep unsent comments and edits while filtering",
+          "description": "Draft comments and edits on the Todo board now stay in place when you change filters, so you can come back to them without losing your work."
+        }
+      ]
+    }
+  ]
+}

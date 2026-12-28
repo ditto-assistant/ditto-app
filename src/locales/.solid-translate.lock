@@ -89141,6 +89141,18 @@
     "Refresh agent details and find its Main chat": {
       "source": "Refresh agent details and find its Main chat",
       "hash": "4e69aef1dd1651b2"
+    },
+    "Draft comments and edits on the Todo board now stay in place when you change filters, so you can come back to them without losing your work.": {
+      "hash": "1735b78b52729bf6",
+      "source": "Draft comments and edits on the Todo board now stay in place when you change filters, so you can come back to them without losing your work."
+    },
+    "Keep unsent comments and edits while filtering": {
+      "hash": "71d822f71d0ec3bc",
+      "source": "Keep unsent comments and edits while filtering"
+    },
+    "Keep your Todo drafts": {
+      "hash": "5a220277a7ea13c2",
+      "source": "Keep your Todo drafts"
     }
   }
 }
