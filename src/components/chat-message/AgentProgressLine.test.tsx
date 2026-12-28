@@ -72,6 +72,11 @@ describe("AgentProgressLine", () => {
     expect(
       container.querySelector(".chat-progress-text-out")?.textContent
     ).toBe("Thinking it through")
+    // The light passes over the same words, which are read out only once.
+    const copy = container.querySelector(".chat-progress-light > span")
+    expect(copy).toHaveAttribute("data-text", "Opening the webpage")
+    expect(copy?.textContent).toBe("")
+    expect(copy?.closest("[aria-hidden='true']")).not.toBeNull()
   })
 
   it("refreshes catalog iconUrl reactively when composio-apps loads after mount", () => {

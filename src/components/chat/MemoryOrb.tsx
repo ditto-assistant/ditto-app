@@ -1,4 +1,5 @@
 import { createEffect, createSignal, onCleanup } from "solid-js"
+import { isCalm } from "@/components/pixel3d/calm"
 import "./MemoryOrb.css"
 
 interface SpriteSheetSpec {
@@ -43,6 +44,9 @@ async function loadRecall(): Promise<SpriteSource | null> {
   // Unpacked ahead of time, so drawing a frame never waits for it.
   return createImageBitmap(img).catch(() => img)
 }
+
+/** Wakes this long before a frame is due, so no screen refresh is missed. */
+const EARLY_MS = 10
 
 /** How long the sheet stays unpacked, so a run of replies unpacks it once. */
 const LINGER_MS = 5000
@@ -135,6 +139,7 @@ export function MemoryOrb(props: MemoryOrbProps) {
   let recallImg: SpriteSource | null = null
   let recallRaf = 0
   let settleTimer: ReturnType<typeof setTimeout> | undefined
+  let frameTimer: ReturnType<typeof setTimeout> | undefined
   let isPaused = false
   let pendingRecall = false
   let disposed = false
@@ -172,8 +177,9 @@ export function MemoryOrb(props: MemoryOrbProps) {
   }
 
   const reducedMotion = () =>
-    typeof window !== "undefined" &&
-    window.matchMedia?.("(prefers-reduced-motion: reduce)").matches
+    isCalm() ||
+    (typeof window !== "undefined" &&
+      window.matchMedia?.("(prefers-reduced-motion: reduce)").matches)
 
   const safeCtx = (
     canvas: HTMLCanvasElement | undefined
@@ -186,6 +192,7 @@ export function MemoryOrb(props: MemoryOrbProps) {
   }
 
   const cancelRecall = () => {
+    clearTimeout(frameTimer)
     if (recallRaf) {
       cancelAnimationFrame(recallRaf)
       recallRaf = 0
@@ -227,7 +234,10 @@ export function MemoryOrb(props: MemoryOrbProps) {
         recallRaf = 0
         return
       }
-      const frame = Math.floor(((now - t0) / 1000) * RECALL_SHEET.fps)
+      // The device may run short of time while this plays: go to the end.
+      const frame = isCalm()
+        ? RECALL_SHEET.frames
+        : Math.floor(((now - t0) / 1000) * RECALL_SHEET.fps)
       if (frame >= RECALL_SHEET.frames - 1) {
         if (lastFrame !== RECALL_SHEET.frames - 1) {
           drawFrame(ctx, recallImg, RECALL_SHEET, RECALL_SHEET.frames - 1)
@@ -246,7 +256,15 @@ export function MemoryOrb(props: MemoryOrbProps) {
         lastFrame = frame
         drawFrame(ctx, recallImg, RECALL_SHEET, frame)
       }
-      recallRaf = requestAnimationFrame(step)
+      // Asking for every screen refresh would have the page put together again
+      // each time, with nothing new to show for most of them.
+      const next = t0 + ((frame + 1) * 1000) / RECALL_SHEET.fps
+      frameTimer = setTimeout(
+        () => {
+          recallRaf = requestAnimationFrame(step)
+        },
+        Math.max(0, next - EARLY_MS - performance.now())
+      )
     }
     recallRaf = requestAnimationFrame(step)
   }
