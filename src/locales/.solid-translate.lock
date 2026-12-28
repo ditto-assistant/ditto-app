@@ -89153,6 +89153,14 @@
     "Keep your Todo drafts": {
       "hash": "5a220277a7ea13c2",
       "source": "Keep your Todo drafts"
+    },
+    "Keep agent name drafts when using modified Enter": {
+      "hash": "79cce1e1ad380be0",
+      "source": "Keep agent name drafts when using modified Enter"
+    },
+    "Using Enter with a modifier key while editing an agent’s name no longer saves the draft unexpectedly.": {
+      "hash": "7569170bdcbc8c96",
+      "source": "Using Enter with a modifier key while editing an agent’s name no longer saves the draft unexpectedly."
     }
   }
 }
