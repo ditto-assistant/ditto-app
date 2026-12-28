@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep agent name drafts when using modified Enter",
+          "description": "Using Enter with a modifier key while editing an agent’s name no longer saves the draft unexpectedly."
+        }
+      ]
+    }
+  ]
+}

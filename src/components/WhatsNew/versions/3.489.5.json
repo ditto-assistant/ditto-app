@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Complete Sovereign Memory device removal",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Finish removing a device from your vault",
+          "description": "Removing a device now properly authorizes the final key change, helping the vault complete the removal and keep its remaining devices in sync."
+        }
+      ]
+    }
+  ]
+}
