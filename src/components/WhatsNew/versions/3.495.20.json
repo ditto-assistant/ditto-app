@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the next chat closed after dismissing a notification",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from opening another chat",
+          "description": "After you dismiss a notification, holding Enter no longer opens the next chat unexpectedly."
+        }
+      ]
+    }
+  ]
+}
