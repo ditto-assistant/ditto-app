@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Pixel avatars light on your device",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show motion when it helps",
+          "description": "Pixels now stay still when they have nothing to do, while working Pixels use less animation. Motion also pauses when your device is under pressure or set to reduce motion."
+        }
+      ]
+    }
+  ]
+}
