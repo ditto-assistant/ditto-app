@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in notification settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to your choice after saving",
+          "description": "After saving notification preferences, keyboard focus now returns to the setting you changed so you can continue reviewing your options."
+        }
+      ]
+    }
+  ]
+}
