@@ -1319,6 +1319,28 @@ function classify(
       reportable: true,
     }
   }
+  if (
+    code === "account_delete_owns_organization" ||
+    code === "account_delete_manages_organization"
+  ) {
+    return {
+      title: t(msg("Your account can't be deleted yet")),
+      message:
+        code === "account_delete_owns_organization"
+          ? t(
+              msg(
+                "You're the only owner of one of your organizations. Make somebody else an owner or delete the organization first, then delete your account."
+              )
+            )
+          : t(
+              msg(
+                "Without you, nobody could manage access in one of your organizations. Give another owner full access or delete the organization first, then delete your account."
+              )
+            ),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (status === 409 || code === "conflict") {
     return {
       title: t(msg("That changed while you were working")),
