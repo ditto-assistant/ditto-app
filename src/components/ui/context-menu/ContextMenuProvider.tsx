@@ -729,6 +729,8 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
     }
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault()
+      // A held key must not both arm and confirm a destructive action.
+      if (event.repeat) return
       const target = currentTarget ?? targets[0]
       if (!target) return
       if (target.kind === "submenu") {
