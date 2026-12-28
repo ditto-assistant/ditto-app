@@ -449,7 +449,7 @@ class Studio {
       })
       .sort((a, b) => a.far - b.far)
     const { seat, dx, dy, far } = first
-    if (far > NEAR || seat.covered) return
+    if (!far || far > NEAR || seat.covered) return
     seat.takeTurn(now, glanceAt(dx / far, dy / far))
   }
 

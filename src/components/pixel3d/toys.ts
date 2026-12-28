@@ -41,14 +41,14 @@ const frontOf = (m: PixelModel, y: number) => m.beside(1, y, 0, 0, 1)
  */
 export const gum: SceneMaker = (m) => {
   const group = new THREE.Group()
-  const bubble = m.propPart(ball(10), TINT.coral, false)
+  const bubble = m.propPart(ball(10), "#ffc2d6", false)
   bubble.add(put(m.propPart(ball(1.8), TINT.paper, false), -3.6, 4.4, 7.4))
   group.add(airborne(bubble))
   return {
     group,
     view: PLAIN,
     at(t) {
-      const y = 30
+      const y = 27
       const size =
         0.55 * smoothstep(t, 0.7, 1.7) +
         0.45 * smoothstep(t, 2.2, 3.1) -
