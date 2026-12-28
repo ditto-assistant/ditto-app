@@ -940,6 +940,7 @@ describe("useSidebarContextMenus", () => {
   )
 
   it("opens from point coordinates (touch long-press) and consolidates section moves into a Move to submenu", () => {
+    canWriteSpace = true
     const onNewSection = vi.fn()
     const onMoveSection = vi.fn()
     const queryClient = new QueryClient()
@@ -962,6 +963,12 @@ describe("useSidebarContextMenus", () => {
                 sections: [
                   { id: "sec-1", name: "Work" },
                   { id: "sec-2", name: "Home" },
+                  { id: "sec-3", name: "New section" },
+                  { id: "sec-4", name: "Unassigned" },
+                  { id: "sec-5", name: "Another Space…" },
+                  { id: "sec-6", name: "Projects" },
+                  { id: "sec-7", name: "Projects" },
+                  { id: "sec-8", name: "Projects (1 of 2)" },
                 ],
                 sectionId: "sec-1",
                 onNewSection,
@@ -1013,6 +1020,22 @@ describe("useSidebarContextMenus", () => {
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "New section" }))
     expect(onNewSection).toHaveBeenCalledOnce()
+
+    for (const [name, id] of [
+      ["Move to New section", "sec-3"],
+      ["Move to Unassigned", "sec-4"],
+      ["Move to Another Space…", "sec-5"],
+      ["Projects (1 of 2)", "sec-6"],
+      ["Projects (2 of 2)", "sec-7"],
+      ["Move to Projects (1 of 2)", "sec-8"],
+    ]) {
+      fireEvent.click(trigger)
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+      flush()
+      fireEvent.click(screen.getByRole("menuitem", { name }))
+      expect(onMoveSection).toHaveBeenLastCalledWith(id)
+    }
   })
 
   it.each(["Main chat", undefined])(
