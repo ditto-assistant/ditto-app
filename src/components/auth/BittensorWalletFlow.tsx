@@ -191,7 +191,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     })
     await finish(
       props.purpose === "link"
-        ? await withConfirmation(() => linkBrowserWallet(account))
+        ? await withConfirmation((user) => linkBrowserWallet(account, user))
         : await signInWithBrowserWallet(account)
     )
   }
@@ -232,12 +232,13 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
 
   const startBtcli = () =>
     run(async () => {
-      const flow = await withConfirmation(() =>
-        startPastedSignatureSignIn({
-          address: address(),
-          purpose: props.purpose,
-        })
-      )
+      const input = { address: address(), purpose: props.purpose }
+      const flow =
+        props.purpose === "link"
+          ? await withConfirmation((user) =>
+              startPastedSignatureSignIn({ ...input, user })
+            )
+          : await startPastedSignatureSignIn(input)
       setPasted("")
       setStep({ kind: "btcli", flow })
     })

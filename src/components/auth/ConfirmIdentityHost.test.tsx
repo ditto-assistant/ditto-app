@@ -113,22 +113,39 @@ describe("ConfirmIdentityHost", () => {
     })
   })
 
-  it("does not run the step for an account that became active meanwhile", async () => {
+  it("ignores a late answer to a question that was replaced", async () => {
     mocks.current = user("google.com")
-    mocks.reauthenticateUser.mockImplementation(async (u) => {
-      mocks.current = { ...user("google.com"), uid: "b" }
-      return u
-    })
+    let late = (_user: unknown) => {}
+    mocks.reauthenticateUser.mockImplementationOnce(
+      () => new Promise((resolve) => (late = resolve))
+    )
     show()
     const run = step()
-    const result = withConfirmation(run)
+    const first = withConfirmation(run)
+    const cancelled = expect(first).rejects.toThrow(ConfirmCancelledError)
     await fireEvent.click(await screen.findByRole("button", { name: /Google/ }))
-    expect(await screen.findByRole("alert")).toBeVisible()
+    const second = withConfirmation(step())
+    await cancelled
+    late(mocks.current)
+    // The second question is still there and still answers.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /Google/ })).toBeEnabled()
+    )
     expect(run).toHaveBeenCalledOnce()
-    await fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
-    })
-    await expect(result).rejects.toThrow(ConfirmCancelledError)
+    await fireEvent.click(screen.getByRole("button", { name: /Google/ }))
+    await expect(second).resolves.toBe("done")
+  })
+
+  it("says what to do when nothing can confirm the account", async () => {
+    mocks.current = user("password")
+    const other = { ...user("phone"), uid: "b" }
+    show()
+    const result = withConfirmation(step(), other as never)
+    const cancelled = expect(result).rejects.toThrow(ConfirmCancelledError)
+    expect(await screen.findByText(/can't be confirmed here/)).toBeVisible()
+    expect(screen.queryByLabelText("Password")).toBeNull()
+    cleanup()
+    await cancelled
   })
 
   it("cancels an open question when it goes away", async () => {

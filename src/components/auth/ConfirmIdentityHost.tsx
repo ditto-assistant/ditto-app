@@ -1,17 +1,17 @@
 import type { User } from "firebase/auth"
-import { createSignal, lazy, Loading, onCleanup, Show, untrack } from "solid-js"
+import { createSignal, lazy, Loading, onCleanup, Show } from "solid-js"
 import { setConfirmIdentityHandler } from "@/lib/confirmIdentity"
 import { handleLazyLoadError } from "@/lib/updateService"
 
 const loadDialog = () => import("@/components/auth/ConfirmIdentityDialog")
 const ConfirmIdentityDialog = lazy(loadDialog)
 
+type Question = { user: User; finish: (user: User | null) => void }
+
 /** Shows "Confirm it's you" when a step asks for it. Renders nothing before. */
 export function ConfirmIdentityHost() {
-  const [request, setRequest] = createSignal<{
-    user: User | undefined
-    finish: (user: User | null) => void
-  } | null>(null)
+  const [shown, setShown] = createSignal<Question | null>(null)
+  let open: Question | null = null
   let gone = false
   const unregister = setConfirmIdentityHandler(async (user) => {
     // First, so that a part that can't load fails the step, not the screen.
@@ -23,27 +23,36 @@ export function ConfirmIdentityHost() {
     }
     if (gone) return null
     // One question at a time: a newer one replaces an open one.
-    untrack(request)?.finish(null)
+    open?.finish(null)
     return new Promise((resolve) => {
-      setRequest({
+      const question: Question = {
         user,
+        // A late answer to a closed question must not close the next one.
         finish: (confirmed) => {
-          setRequest(null)
+          if (open === question) {
+            open = null
+            setShown(null)
+          }
           resolve(confirmed)
         },
-      })
+      }
+      open = question
+      setShown(question)
     })
   })
   onCleanup(() => {
     gone = true
     unregister()
-    untrack(request)?.finish(null)
+    open?.finish(null)
   })
   return (
-    <Show when={request()} keyed>
-      {(current) => (
+    <Show when={shown()} keyed>
+      {(question) => (
         <Loading>
-          <ConfirmIdentityDialog user={current.user} onDone={current.finish} />
+          <ConfirmIdentityDialog
+            user={question.user}
+            onDone={question.finish}
+          />
         </Loading>
       )}
     </Show>

@@ -9,6 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import type { AccountMergeRequest } from "@/api/accountMerge"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
@@ -281,6 +282,33 @@ describe("AccountMergeRequests", () => {
     )
     expect(notice).toHaveTextContent("Connection interrupted")
     expect(notice).not.toHaveTextContent("You're offline")
+  })
+
+  it("stays quiet when the person closes the confirmation", async () => {
+    state.requests = [
+      makeRequest({
+        id: "req-pending",
+        status: "pending",
+        stage: "",
+        role: "target",
+        completedAt: undefined,
+      }),
+    ]
+    state.approveMutate.mockRejectedValue(new ConfirmCancelledError())
+
+    renderRequests()
+    await fireEvent.click(screen.getByRole("button", { name: "Review" }))
+    flush()
+    await fireEvent.input(screen.getByTestId("approve-merge-email"), {
+      target: { value: "christian@gmail.com" },
+    })
+    flush()
+    await fireEvent.click(screen.getByTestId("approve-merge-submit"))
+
+    await waitFor(() => expect(state.approveMutate).toHaveBeenCalledOnce())
+    flush()
+    expect(screen.queryByTestId("approve-merge-notice")).toBeNull()
+    expect(screen.getByTestId("approve-merge-dialog")).toBeInTheDocument()
   })
 
   it("does not show an approval failure notice when post-approval cleanup throws", async () => {

@@ -1,5 +1,5 @@
 import type { User } from "firebase/auth"
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   ConfirmCancelledError,
   setConfirmIdentityHandler,
@@ -7,6 +7,11 @@ import {
   withConfirmationResult,
 } from "@/lib/confirmIdentity"
 import { DittoHTTPError } from "@/types/errors"
+
+const active = vi.hoisted(() => ({ user: null as unknown }))
+vi.mock("@/lib/firebase", () => ({
+  getActiveAuth: () => ({ currentUser: active.user }),
+}))
 
 const refused = new DittoHTTPError(428, "HTTP 428", {
   payload: { code: "recent_sign_in_required" },
@@ -19,6 +24,9 @@ const answer = (user: User | null) => {
   unregister = setConfirmIdentityHandler(ask)
   return ask
 }
+beforeEach(() => {
+  active.user = old
+})
 afterEach(() => unregister())
 
 describe("withConfirmation", () => {
@@ -37,6 +45,31 @@ describe("withConfirmation", () => {
     await expect(withConfirmation(step, old)).resolves.toBe("done")
     expect(ask).toHaveBeenCalledExactlyOnceWith(old)
     expect(step.mock.calls).toEqual([[old], [fresh]])
+  })
+
+  it("keeps to the account that was active at the start", async () => {
+    const ask = vi.fn(async () => {
+      active.user = { uid: "b" }
+      return fresh
+    })
+    unregister = setConfirmIdentityHandler(ask)
+    const step = vi
+      .fn<(user?: User) => Promise<string>>()
+      .mockRejectedValueOnce(refused)
+      .mockResolvedValueOnce("done")
+    await withConfirmation(step)
+    expect(step.mock.calls).toEqual([[old], [fresh]])
+  })
+
+  it("never runs the step for another account than the one asked for", async () => {
+    answer({ uid: "b" } as User)
+    const step = vi.fn(async () => {
+      throw refused
+    })
+    await expect(withConfirmation(step, old)).rejects.toThrow(
+      ConfirmCancelledError
+    )
+    expect(step).toHaveBeenCalledOnce()
   })
 
   it("never asks twice for one step", async () => {

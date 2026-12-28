@@ -287,6 +287,8 @@ export function toUserFacingError(
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
+    // "Sign in again" only reloads, which keeps the old sign-in.
+    code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned

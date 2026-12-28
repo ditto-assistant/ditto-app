@@ -22305,5 +22305,7 @@
   "Sign in again to finish this step.": "请重新登录以完成此步骤。",
   "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "如果都无法使用，请退出登录后重新登录，并在十分钟内重试此步骤。",
   "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "请退出登录后重新登录，并在十分钟内重试此步骤。未做任何更改。",
-  "Sign in to {0} again to finish this step.": "请重新登录 {0} 以完成此步骤。"
+  "Sign in to {0} again to finish this step.": "请重新登录 {0} 以完成此步骤。",
+  "That's a different account. Try again and choose the right one.": "这是另一个账户。请重试并选择正确的账户。",
+  "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": "无法在此处确认此账户。请退出该账户并重新登录，然后在十分钟内重试此步骤。"
 }

@@ -10,6 +10,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
 import { DittoBackendError } from "@/types/errors"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -557,6 +558,27 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
       "Approve merge"
     )
+  })
+
+  it("keeps the request and stays quiet when the person closes the confirmation", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ err: new ConfirmCancelledError() })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.displayName)
+    await waitFor(() =>
+      expect(screen.getByTestId("merge-accounts-submit")).toHaveTextContent(
+        "Approve merge"
+      )
+    )
+    expect(state.notifyError).not.toHaveBeenCalled()
+    expect(screen.queryByText(/Something went wrong/)).toBeNull()
   })
 
   it("shows the delete confirmation over the open wizard and returns to it on cancel", async () => {

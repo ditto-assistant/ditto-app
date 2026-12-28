@@ -22305,5 +22305,7 @@
   "Sign in again to finish this step.": "Melde dich noch einmal an, um diesen Schritt abzuschließen.",
   "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "Wenn nichts davon klappt, melde dich ab und wieder an und wiederhole den Schritt innerhalb von zehn Minuten.",
   "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "Melde dich ab und wieder an und wiederhole den Schritt innerhalb von zehn Minuten. Es wurde nichts geändert.",
-  "Sign in to {0} again to finish this step.": "Melde dich noch einmal bei {0} an, um diesen Schritt abzuschließen."
+  "Sign in to {0} again to finish this step.": "Melde dich noch einmal bei {0} an, um diesen Schritt abzuschließen.",
+  "That's a different account. Try again and choose the right one.": "Das ist ein anderes Konto. Versuche es noch einmal und wähle das richtige aus.",
+  "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": "Dieses Konto lässt sich hier nicht bestätigen. Melde dich davon ab und wieder an und wiederhole den Schritt innerhalb von zehn Minuten."
 }

@@ -22305,5 +22305,7 @@
   "Sign in again to finish this step.": "Reconnectez-vous pour terminer cette étape.",
   "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "Si rien ne fonctionne, déconnectez-vous, reconnectez-vous et recommencez l’étape dans les dix minutes.",
   "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "Déconnectez-vous, reconnectez-vous et recommencez l’étape dans les dix minutes. Rien n’a été modifié.",
-  "Sign in to {0} again to finish this step.": "Reconnectez-vous à {0} pour terminer cette étape."
+  "Sign in to {0} again to finish this step.": "Reconnectez-vous à {0} pour terminer cette étape.",
+  "That's a different account. Try again and choose the right one.": "Ce n’est pas le bon compte. Réessayez et choisissez le bon.",
+  "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": "Ce compte ne peut pas être confirmé ici. Déconnectez-vous-en, reconnectez-vous et recommencez l’étape dans les dix minutes."
 }

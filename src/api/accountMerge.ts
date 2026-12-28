@@ -210,12 +210,13 @@ export async function approveAccountMerge(
 
 /** Re-run the finish (file copy, then deletion) of a merge whose data moved. */
 export async function retryAccountMerge(
+  user: MergePrincipal,
   id: string
 ): Promise<Result<AccountMergeRequest>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/retry`,
     AccountMergeRequestSchema,
-    { method: "POST", body: {} }
+    { method: "POST", user, body: {} }
   )
 }
 

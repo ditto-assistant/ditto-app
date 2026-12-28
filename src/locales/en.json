@@ -22305,5 +22305,7 @@
   "Sign in again to finish this step.": "Sign in again to finish this step.",
   "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "If none of this works, sign out, sign in again and repeat the step within ten minutes.",
   "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.",
-  "Sign in to {0} again to finish this step.": "Sign in to {0} again to finish this step."
+  "Sign in to {0} again to finish this step.": "Sign in to {0} again to finish this step.",
+  "That's a different account. Try again and choose the right one.": "That's a different account. Try again and choose the right one.",
+  "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes."
 }

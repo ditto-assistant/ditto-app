@@ -44,6 +44,7 @@ import {
   toUserFacingError,
   type UserFacingError,
 } from "@/lib/errors"
+import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import {
@@ -554,6 +555,7 @@ function ApproveMergeDialog(props: {
         confirmEmail: typed().trim(),
       })
     } catch (err) {
+      if (err instanceof ConfirmCancelledError) return
       // Show mutation failures inside this open dialog as well as in the toast,
       // because a toast can sit behind the drawer.
       if (isMergeConnectionInterrupted(err)) {

@@ -123,7 +123,7 @@ describe("BittensorWalletFlow on Ditto Desktop", () => {
     expect(await screen.findByTestId("btcli-command")).toHaveTextContent(
       `btcli wallet sign --message '${MESSAGE}'`
     )
-    expect(api.createBittensorChallenge).toHaveBeenCalledWith({
+    expect(api.createBittensorChallenge.mock.calls[0]?.[0]).toEqual({
       address: ALICE,
       cryptoType: "sr25519",
       purpose: "sign-in",

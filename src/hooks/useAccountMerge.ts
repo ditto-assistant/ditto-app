@@ -453,7 +453,10 @@ export function useRetryAccountMerge() {
   const queryClient = useQueryClient()
   const mutation = useMutation<AccountMergeRequest, Error, { id: string }>(
     () => ({
-      mutationFn: async ({ id }) => unwrap(await retryAccountMerge(id)),
+      mutationFn: async ({ id }) =>
+        unwrap(
+          await withConfirmationResult((user) => retryAccountMerge(user, id))
+        ),
       onSuccess: async (retried) => {
         recordAccountMergeRequestState(auth.user()?.uid ?? "", retried)
         if (isPostMoveMergeState(retried.status, retried.stage)) {
@@ -465,6 +468,7 @@ export function useRetryAccountMerge() {
         })
       },
       onError: (error, vars) => {
+        if (error instanceof ConfirmCancelledError) return
         notifyError(error, t, {
           operation: t(msg("Couldn't restart finishing the merge")),
           where: WHERE,

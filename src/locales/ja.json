@@ -22305,5 +22305,7 @@
   "Sign in again to finish this step.": "この手順を完了するには、もう一度サインインしてください。",
   "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "どの方法も使えない場合は、サインアウトして再度サインインし、10分以内にもう一度お試しください。",
   "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "サインアウトして再度サインインし、10分以内にもう一度お試しください。変更は行われていません。",
-  "Sign in to {0} again to finish this step.": "この手順を完了するには、{0} にもう一度サインインしてください。"
+  "Sign in to {0} again to finish this step.": "この手順を完了するには、{0} にもう一度サインインしてください。",
+  "That's a different account. Try again and choose the right one.": "別のアカウントです。もう一度試して、正しいアカウントを選択してください。",
+  "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": "このアカウントはここでは確認できません。このアカウントからサインアウトして再度サインインし、10分以内にもう一度お試しください。"
 }

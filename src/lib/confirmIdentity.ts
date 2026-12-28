@@ -1,4 +1,5 @@
 import type { User } from "firebase/auth"
+import { getActiveAuth } from "@/lib/firebase"
 import type { Result } from "@/types/common"
 import { getErrorCode } from "@/types/errors"
 
@@ -18,8 +19,8 @@ export class ConfirmCancelledError extends Error {
   }
 }
 
-/** Resolves with the signed-in user after the confirmation, or null. */
-type Ask = (user: User | undefined) => Promise<User | null>
+/** Resolves with the user to act as after the confirmation, or null. */
+type Ask = (user: User) => Promise<User | null>
 
 let ask: Ask | null = null
 
@@ -35,23 +36,24 @@ const needsConfirmation = (error: unknown) =>
 
 /**
  * Runs `step`, and once more after a confirmation if the server asks for one.
- * `step` gets the user to act as: signing in again can replace the user object.
- * Without `user` the active account confirms.
+ * Both times it acts as `user`, or as the account that is active now: pass the
+ * given user on to every request, so that switching accounts can't move the
+ * step to another one. Signing in again can replace the user object.
  */
 export async function withConfirmation<T>(
   step: (user: User | undefined) => Promise<T>,
-  user?: User
+  user: User | undefined = getActiveAuth().currentUser ?? undefined
 ): Promise<T> {
   try {
     return await step(user)
   } catch (error) {
-    if (!needsConfirmation(error) || !ask) throw error
+    if (!needsConfirmation(error) || !ask || !user) throw error
     const confirmed = await ask(user).catch(() => {
       // The dialog couldn't open. The refusal says what to do instead.
       throw error
     })
-    if (!confirmed) throw new ConfirmCancelledError()
-    return step(user && confirmed)
+    if (confirmed?.uid !== user.uid) throw new ConfirmCancelledError()
+    return step(confirmed)
   }
 }
 

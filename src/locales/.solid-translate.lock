@@ -89229,6 +89229,14 @@
     "Sign in to {0} again to finish this step.": {
       "source": "Sign in to {0} again to finish this step.",
       "hash": "058290de4ef0ab7d"
+    },
+    "That's a different account. Try again and choose the right one.": {
+      "source": "That's a different account. Try again and choose the right one.",
+      "hash": "02964c71e60e085c"
+    },
+    "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": {
+      "source": "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.",
+      "hash": "3c038117ea5d4be2"
     }
   }
 }

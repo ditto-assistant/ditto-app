@@ -11,7 +11,6 @@ import {
 import { PasswordInput } from "@/components/ui/password-input"
 import { msg, T, useT, Var } from "@/i18n"
 import {
-  ActiveAccountChangedError,
   confirmableProviders,
   describeProviders,
   isCancelledCredentialError,
@@ -20,26 +19,31 @@ import {
   type ReauthInput,
 } from "@/lib/authCredentials"
 import { providerLabel } from "@/lib/authProviders"
+import { WalletError } from "@/lib/bittensorWallet"
+import { toUserFacingError } from "@/lib/errors"
 import { getActiveAuth } from "@/lib/firebase"
+import { firebaseErrorCode } from "@/lib/firebaseErrors"
 
 /**
  * Signs the same account in again, with any method it has. The buttons start
  * the sign-in directly from the click, or browsers block its window.
  */
 export default function ConfirmIdentityDialog(props: {
-  /** The account to confirm. The active one when missing. */
-  user: User | undefined
+  user: User
   onDone: (user: User | null) => void
 }) {
   const t = useT()
   const passwordId = createUniqueId()
   const errorId = createUniqueId()
   // Fixed for this question: switching accounts must not confirm another one.
-  const user = untrack(() => props.user) ?? getActiveAuth().currentUser
+  const user = untrack(() => props.user)
   const methods = describeProviders(user)
   const providers = confirmableProviders(user)
-  const active = user?.uid === getActiveAuth().currentUser?.uid
-  const name = () => user?.email || user?.displayName || ""
+  // The wallet can only sign in to the active account again.
+  const wallet =
+    methods.isCustomAuthOnly && user.uid === getActiveAuth().currentUser?.uid
+  const anyMethod = methods.hasPassword || providers.length > 0 || wallet
+  const name = () => user.email || user.displayName || ""
   const walletLabel = () => t(msg("Bittensor wallet"))
   const [password, setPassword] = createSignal("")
   const [shown, setShown] = createSignal(false)
@@ -47,19 +51,25 @@ export default function ConfirmIdentityDialog(props: {
   const [error, setError] = createSignal("")
 
   const confirm = async (input: ReauthInput) => {
-    if (busy() || !user) return
+    if (busy()) return
     setBusy(true)
     setError("")
     try {
-      const confirmed = await reauthenticateUser(user, input)
-      // Without a given user the step runs as whoever is active then.
-      if (!props.user && getActiveAuth().currentUser?.uid !== user.uid)
-        throw new ActiveAccountChangedError()
-      props.onDone(confirmed)
+      props.onDone(await reauthenticateUser(user, input))
     } catch (caught) {
       if (!isCancelledCredentialError(caught)) {
         console.error("Confirming the account failed:", caught)
-        setError(t(mapCredentialError(caught)))
+        setError(
+          firebaseErrorCode(caught) === "auth/user-mismatch"
+            ? t(
+                msg(
+                  "That's a different account. Try again and choose the right one."
+                )
+              )
+            : caught instanceof WalletError
+              ? toUserFacingError(caught, t).message
+              : t(mapCredentialError(caught))
+        )
       }
       setBusy(false)
     }
@@ -89,7 +99,7 @@ export default function ConfirmIdentityDialog(props: {
             </Show>
           </DialogDescription>
         </DialogHeader>
-        <div class="space-y-4">
+        <div class="space-y-4" aria-busy={busy() ? "true" : "false"}>
           <Show when={methods.hasPassword}>
             <form
               class="space-y-3"
@@ -99,6 +109,14 @@ export default function ConfirmIdentityDialog(props: {
                   void confirm({ kind: "password", password: password() })
               }}
             >
+              {/* Tells password managers which account this is. */}
+              <input
+                type="text"
+                autocomplete="username"
+                value={user.email ?? ""}
+                readonly
+                hidden
+              />
               <PasswordInput
                 id={passwordId}
                 label={t(msg("Password"))}
@@ -140,7 +158,7 @@ export default function ConfirmIdentityDialog(props: {
               )
             }}
           </For>
-          <Show when={methods.isCustomAuthOnly && active}>
+          <Show when={wallet}>
             <Button
               type="button"
               class="min-h-11 w-full"
@@ -158,10 +176,20 @@ export default function ConfirmIdentityDialog(props: {
             </p>
           </Show>
           <p class="text-xs text-muted-foreground">
-            <T>
-              If none of this works, sign out, sign in again and repeat the step
-              within ten minutes.
-            </T>
+            <Show
+              when={anyMethod}
+              fallback={
+                <T>
+                  This account can't be confirmed here. Sign out of it, sign in
+                  to it again and repeat the step within ten minutes.
+                </T>
+              }
+            >
+              <T>
+                If none of this works, sign out, sign in again and repeat the
+                step within ten minutes.
+              </T>
+            </Show>
           </p>
         </div>
       </DialogContent>
