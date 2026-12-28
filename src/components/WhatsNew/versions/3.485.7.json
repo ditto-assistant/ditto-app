@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find sidebar actions more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Main chat actions match your history",
+          "description": "The context menu for Main chat now uses the same labels as chat history, making its actions easier to recognize."
+        }
+      ]
+    }
+  ]
+}

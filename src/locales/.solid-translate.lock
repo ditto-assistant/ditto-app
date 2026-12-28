@@ -88833,6 +88833,18 @@
     "When you move an agent between sidebar sections, keyboard focus stays with it. You can keep navigating without having to find your place again.": {
       "hash": "0d03225b6eeffd8d",
       "source": "When you move an agent between sidebar sections, keyboard focus stays with it. You can keep navigating without having to find your place again."
+    },
+    "Find sidebar actions more easily": {
+      "hash": "51644015a2b9c2a0",
+      "source": "Find sidebar actions more easily"
+    },
+    "Main chat actions match your history": {
+      "hash": "bb240b93c88893ef",
+      "source": "Main chat actions match your history"
+    },
+    "The context menu for Main chat now uses the same labels as chat history, making its actions easier to recognize.": {
+      "hash": "68f34f3d1ed361e4",
+      "source": "The context menu for Main chat now uses the same labels as chat history, making its actions easier to recognize."
     }
   }
 }
