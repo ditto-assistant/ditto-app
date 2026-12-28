@@ -227,17 +227,32 @@ export type NotificationKeyCredit = {
   creditUrl?: string
 }
 
-/** Set for the out-of-credit kind only, with its link when that is https. */
+/** The credit pages the server may link (backend keystorage.go, CreditURL). */
+const CREDIT_PAGE_HOSTS: ReadonlySet<string> = new Set([
+  "openrouter.ai",
+  "platform.openai.com",
+  "platform.claude.com",
+])
+
+function knownCreditUrl(value: unknown): string | undefined {
+  if (typeof value !== "string" || !URL.canParse(value)) return undefined
+  const url = new URL(value)
+  // `host` includes a port, and an origin alone would hide a user name.
+  return url.protocol === "https:" &&
+    CREDIT_PAGE_HOSTS.has(url.host) &&
+    !url.username &&
+    !url.password
+    ? url.href
+    : undefined
+}
+
+/** Set for the out-of-credit kind only, with its link to a known credit page. */
 export function keyCreditFromMetadata(
   serverKind: string,
   metadata: Record<string, unknown> | undefined
 ): NotificationKeyCredit | undefined {
   if (serverKind !== "provider_key_out_of_credit") return undefined
-  const url = metadata?.creditUrl
-  return {
-    creditUrl:
-      typeof url === "string" && url.startsWith("https://") ? url : undefined,
-  }
+  return { creditUrl: knownCreditUrl(metadata?.creditUrl) }
 }
 
 export type NotificationFeedback = {

@@ -836,6 +836,11 @@ export const NotificationList: Component<{
       reviveGenUICard(entry.cardUI)
       return
     }
+    if (entry.keyCredit) {
+      // In place: its href would reload the app and cut off a running chat.
+      navigate(() => openProviderKeys())
+      return
+    }
     if (entry.taskTarget) {
       const task = entry.taskTarget
       // AgentJobsList addresses Personal Space as the empty graph, while
@@ -1252,11 +1257,7 @@ export const NotificationList: Component<{
                       <button
                         type="button"
                         class="notification-action"
-                        onClick={() => {
-                          toggleNotificationsPopover(false)
-                          markNotificationSeen(entry().id)
-                          navigate(() => openProviderKeys())
-                        }}
+                        onClick={() => activate(entry())}
                       >
                         {t(msg("Settings → Models"))}
                       </button>

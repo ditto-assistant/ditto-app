@@ -69,17 +69,52 @@ describe("a provider key out of credit", () => {
     expect(isNotificationUnread("srv:n1")).toBe(false)
   })
 
-  it.each([undefined, "javascript:alert(1)", "http://example.com", 7])(
-    "keeps only the settings link when the credit page is %s",
-    (creditUrl) => {
-      receive({ creditUrl })
-      render(() => <NotificationList />)
-      expect(screen.queryByRole("link", { name: "Add credit" })).toBeNull()
-      expect(
-        screen.getByRole("button", { name: "Settings → Models" })
-      ).toBeInTheDocument()
-    }
-  )
+  it("opens Settings → Models in place when the row is tapped", () => {
+    const assign = vi.fn()
+    vi.stubGlobal("location", { ...window.location, assign })
+    receive({ creditUrl: CREDIT_URL })
+    render(() => <NotificationList />)
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Your OpenRouter key/ })
+    )
+    flush()
+    expect(mocks.requestSettings).toHaveBeenCalledWith("models")
+    expect(assign).not.toHaveBeenCalled()
+    expect(isNotificationUnread("srv:n1")).toBe(false)
+  })
+
+  it.each([
+    "https://platform.openai.com/settings/organization/billing/overview",
+    "https://platform.claude.com/settings/billing",
+  ])("links the known credit page %s", (creditUrl) => {
+    receive({ creditUrl })
+    render(() => <NotificationList />)
+    expect(screen.getByRole("link", { name: "Add credit" })).toHaveAttribute(
+      "href",
+      creditUrl
+    )
+  })
+
+  it.each([
+    undefined,
+    7,
+    "not a url",
+    "javascript:alert(1)",
+    "http://openrouter.ai/settings/credits",
+    "https://example.com/settings/credits",
+    "https://openrouter.ai.evil.example/settings/credits",
+    "https://evil.openrouter.ai/settings/credits",
+    "https://openrouter.ai@evil.example/settings/credits",
+    "https://openrouter.ai:8443/settings/credits",
+    "https://user@openrouter.ai/settings/credits",
+  ])("keeps only the settings link when the credit page is %s", (creditUrl) => {
+    receive({ creditUrl })
+    render(() => <NotificationList />)
+    expect(screen.queryByRole("link", { name: "Add credit" })).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Settings → Models" })
+    ).toBeInTheDocument()
+  })
 
   it("reads the same link from the saved inbox, and for no other kind", () => {
     const row = (type: string) =>
