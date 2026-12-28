@@ -247,7 +247,8 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         )}{" "}
                         <T>
                           With your own or your organization's provider key,
-                          that account's privacy settings apply instead.
+                          that account's privacy settings apply to the answer.
+                          Other features may still use Ditto's providers.
                         </T>
                       </p>
                     </Show>

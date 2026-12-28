@@ -21509,7 +21509,7 @@
   "with one of the options below.": "使用以下选项之一。",
   "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": "按此设置，最近 {{runs}} 次运行中有 {{interrupts}} 次会打断你。",
   "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.": "使用您自己的密钥（设置 → 用量），Ditto 会代理您密钥上的调用，并仍然添加内存、工具和跟踪。OpenRouter 密钥服务于所有模型；GM 密钥服务于 Claude（通过 GM 的 Anthropic 兼容端点）、GPT 和 Gemini；Anthropic 和 OpenAI 密钥服务于它们自己的模型。",
-  "With your own or your organization's provider key, that account's privacy settings apply instead.": "如果使用你本人或组织的提供商密钥，则改为适用该账户的隐私设置。",
+  "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": "如果使用你本人或组织的提供商密钥，回答将适用该账户的隐私设置。其他功能可能仍会使用 Ditto 的提供商。",
   "Withdraw": "撤回",
   "Withdraw share with {{name}}": "撤回与 {{name}} 的共享",
   "Woke agent": "唤醒代理",

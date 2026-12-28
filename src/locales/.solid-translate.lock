@@ -52622,9 +52622,9 @@
       "hash": "185beea43d3e4728",
       "source": "Understand model privacy"
     },
-    "With your own or your organization's provider key, that account's privacy settings apply instead.": {
-      "hash": "38f3983ef4919554",
-      "source": "With your own or your organization's provider key, that account's privacy settings apply instead."
+    "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": {
+      "hash": "f32e7825cf33356f",
+      "source": "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers."
     },
     "{{count}} files attached": {
       "hash": "65c6260f13d68d19",

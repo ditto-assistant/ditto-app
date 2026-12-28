@@ -21509,7 +21509,7 @@
   "with one of the options below.": "以下のいずれかのオプションで。",
   "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": "この設定なら、直近{{runs}}回の実行のうち{{interrupts}}回が通知されていました。",
   "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.": "独自のキー（設定 → 使用状況）を使用すると、Dittoはあなたのキーで呼び出しをプロキシし、メモリ、ツール、トレースを追加します。OpenRouterキーはすべてのモデルに対応し、GMキーはClaude（GMのAnthropic互換エンドポイント経由）、GPT、Geminiに対応し、AnthropicおよびOpenAIキーはそれぞれのモデルに対応します。",
-  "With your own or your organization's provider key, that account's privacy settings apply instead.": "ご自身または組織のプロバイダーキーを使用する場合は、代わりにそのアカウントのプライバシー設定が適用されます。",
+  "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": "ご自身または組織のプロバイダーキーを使用する場合、回答にはそのアカウントのプライバシー設定が適用されます。その他の機能では、引き続きDittoのプロバイダーが使われることがあります。",
   "Withdraw": "取り消す",
   "Withdraw share with {{name}}": "{{name}}との共有を取り消す",
   "Woke agent": "エージェントを起動しました",

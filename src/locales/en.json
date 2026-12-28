@@ -21509,7 +21509,7 @@
   "with one of the options below.": "with one of the options below.",
   "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.",
   "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.": "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.",
-  "With your own or your organization's provider key, that account's privacy settings apply instead.": "With your own or your organization's provider key, that account's privacy settings apply instead.",
+  "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.",
   "Withdraw": "Withdraw",
   "Withdraw share with {{name}}": "Withdraw share with {{name}}",
   "Woke agent": "Woke agent",
