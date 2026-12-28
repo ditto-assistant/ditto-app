@@ -697,23 +697,26 @@ export const AppCatalog: Component<{
   let connectionReview: HTMLElement | undefined
   let filters: HTMLDivElement | undefined
   let reviewTrigger: HTMLElement | undefined
-  const dismissReviewPanel = () => {
+  const dismissReviewPanel = (keyboard = false) => {
     const trigger = reviewTrigger
     reviewTrigger = undefined
     setReviewApp(undefined)
     queueMicrotask(() => {
       if (!filters?.isConnected || filters.closest("[hidden], [inert]")) return
       // Changing the directory filter can remove the button that opened the panel.
-      restoreFocusIfDropped(
-        trigger?.isConnected && trigger !== document.body
-          ? trigger
-          : filters.querySelector<HTMLInputElement>('input[type="search"]')
-      )
+      if (trigger?.isConnected && trigger !== document.body) {
+        restoreFocusIfDropped(trigger)
+      } else if (keyboard) {
+        // Focusing a text field on a tap can bring up the software keyboard.
+        restoreFocusIfDropped(
+          filters.querySelector<HTMLInputElement>('input[type="search"]')
+        )
+      }
     })
   }
   let routeOpenedReviewSlug = ""
   let dismissedRouteReviewSlug = ""
-  const closeReview = () => {
+  const closeReview = (keyboard = false) => {
     const currentReview = reviewApp()
     const uid = authUser()?.uid
     if (gscRecovery() && uid && currentReview?.slug === GSC_CONNECTOR_SLUG) {
@@ -758,7 +761,7 @@ export const AppCatalog: Component<{
       routeOpenedReviewSlug = ""
       untrack(closeRouteApp)?.()
     }
-    dismissReviewPanel()
+    dismissReviewPanel(keyboard)
   }
   // The panel handles Escape itself while focus is inside it. Cancelling a
   // sign-in removes the pressed button, and focus with it, so Escape then
@@ -767,7 +770,7 @@ export const AppCatalog: Component<{
     () => !!reviewApp(),
     (open) => {
       if (!open) return
-      return registerSettingsEscapeStep(closeReview)
+      return registerSettingsEscapeStep(() => closeReview(true))
     }
   )
   const reviewConnection = (app: ComposioApp) => {
@@ -2602,7 +2605,7 @@ export const AppCatalog: Component<{
               onKeyDown={(event) => {
                 if (event.key === "Escape") {
                   event.stopPropagation()
-                  closeReview()
+                  closeReview(true)
                 }
               }}
               aria-label={t(msg("Review {{name}} connection"), {
@@ -2624,7 +2627,7 @@ export const AppCatalog: Component<{
                 <Button
                   variant="ghost"
                   class="min-h-11 min-w-11"
-                  onClick={closeReview}
+                  onClick={(event) => closeReview(event.detail === 0)}
                   aria-label={t(msg("Close connection details"))}
                 >
                   ×

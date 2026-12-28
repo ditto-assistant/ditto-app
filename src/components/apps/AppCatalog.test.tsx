@@ -3024,7 +3024,14 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
-  it.each(["original", "filtered", "moved"])(
+  it.each([
+    "original",
+    "filtered",
+    "moved",
+    "pointer",
+    "escape",
+    "settings escape",
+  ])(
     "returns focus after closing connection details (%s)",
     async (scenario) => {
       render(() => <AppCatalog connectionDirectory />)
@@ -3041,23 +3048,24 @@ describe("AppCatalog", () => {
       const search = screen.getByRole("searchbox", {
         name: "Search connections",
       })
-      if (scenario === "filtered") {
+      if (scenario !== "original" && scenario !== "moved") {
         fireEvent.click(connected)
         flush()
         expect(trigger.isConnected).toBe(false)
       }
       close.focus()
-      fireEvent.click(close)
+      if (scenario === "escape") fireEvent.keyDown(close, { key: "Escape" })
+      else if (scenario === "settings escape")
+        expect(runSettingsEscapeStep()).toBe(true)
+      else fireEvent.click(close, { detail: scenario === "pointer" ? 1 : 0 })
       flush()
+      expect(close.isConnected).toBe(false)
       if (scenario === "moved") connected.focus()
       await Promise.resolve()
-      expect(
-        scenario === "filtered"
-          ? search
-          : scenario === "moved"
-            ? connected
-            : trigger
-      ).toHaveFocus()
+      if (scenario === "pointer") expect(search).not.toHaveFocus()
+      else if (scenario === "original") expect(trigger).toHaveFocus()
+      else if (scenario === "moved") expect(connected).toHaveFocus()
+      else expect(search).toHaveFocus()
       expect(mocks.connect).not.toHaveBeenCalled()
     }
   )
