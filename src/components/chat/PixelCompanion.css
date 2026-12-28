@@ -769,6 +769,12 @@
   transform-origin: center;
 }
 
+/* With nothing going on, Pixel holds still and costs nothing. */
+.pixel-companion-clip[data-pixel-resting] .pixel-companion-svg *,
+:root[data-pixels="still"] .pixel-companion-svg * {
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .pixel-companion-rig,
   .pixel-companion-ledge {

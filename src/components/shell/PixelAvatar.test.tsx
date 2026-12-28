@@ -231,7 +231,7 @@ describe("PixelAvatar", () => {
           "pattern, stop, .pixel-avatar__bits, .pixel-avatar__halo"
         )
       ).toBeNull()
-      expect(avatar.getAttribute("style")).toContain("--px-look-delay")
+      expect(avatar.getAttribute("style")).toContain("--px-blink-delay")
     }
   })
 

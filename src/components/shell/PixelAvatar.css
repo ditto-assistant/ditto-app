@@ -32,10 +32,13 @@
   transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* Staggered organic blink (offset per agent via --px-blink-delay). */
+/* Only a working Pixel moves. A page full of agents at rest is a set of still
+   pictures, which cost nothing. */
 .pixel-avatar__eyes {
   transform-box: fill-box;
   transform-origin: center;
+}
+.pixel-avatar--working .pixel-avatar__eyes {
   animation: pixel-av-blink 5.8s ease-in-out var(--px-blink-delay, 0s) infinite;
 }
 
@@ -45,46 +48,8 @@
   transform: translate(11px, -6px) rotate(-10deg) scaleX(0.9);
 }
 
-.pixel-companion-idle .pixel-avatar__face,
-.pixel-avatar[data-pixel-face="calm"] .pixel-avatar__face:not([data-readers]) {
-  animation: pixel-av-look 13.7s cubic-bezier(0.32, 0, 0.2, 1)
-    var(--px-look-delay, 0s) infinite;
-}
-
 .pixel-avatar__face[data-readers] {
   transform: translate(1px, 1px) rotate(-3deg);
-}
-
-@keyframes pixel-av-look {
-  0%,
-  32%,
-  87%,
-  100% {
-    transform: translate(11px, -6px) rotate(-10deg) scaleX(0.9);
-  }
-  35%,
-  52% {
-    transform: translate(12px, 3px) rotate(5deg) scaleX(0.9);
-  }
-  56%,
-  83% {
-    transform: translate(-10px, -4px) rotate(8deg) scaleX(0.9);
-  }
-}
-
-/* In a long agent list, dozens of infinite SVG transforms keep the
-   compositor busy even between blinks. Keep idle motion on interaction,
-   working agents and the selected avatar. */
-.bot-row__open:not(:hover):not(:focus-visible)
-  .pixel-avatar:not(.pixel-avatar--active):not(.pixel-avatar--working)
-  :is(.pixel-avatar__face, .pixel-avatar__eyes) {
-  animation: none;
-}
-
-/* A freeze frame, as in the avatar picker, where two dozen show at once. */
-.pixel-avatar--still:not(.pixel-avatar--working)
-  :is(.pixel-avatar__face, .pixel-avatar__eyes) {
-  animation: none;
 }
 
 /* Subtle, snappy hover perk-up when pointing at a sidebar row or rail item. */
@@ -144,6 +109,11 @@
   .pixel-avatar:not(.pixel-avatar--working)
   :is([data-sway], .pixel-avatar__3d) {
   animation: pixel-av-nudge 2.4s ease-in-out infinite;
+}
+
+/* Short on memory or processor time (calm.ts): being quick comes first. */
+:root[data-pixels="still"] .pixel-avatar * {
+  animation: none !important;
 }
 
 /* Pause all looping motion while off-screen (IntersectionObserver). */
