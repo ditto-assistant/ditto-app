@@ -1473,6 +1473,35 @@ function isSharedFocusRestoreFile(filename) {
   )
 }
 
+function isSharedComposingKeyFile(filename) {
+  return /(?:^|\/)src\/lib\/isComposingKey\.[cm]?[jt]sx?$/.test(filename)
+}
+
+function isLintTestFile(filename) {
+  return /\.test\.[cm]?[jt]sx?$/.test(filename)
+}
+
+function isKeyCode229Literal(node) {
+  return node?.type === "Literal" && node.value === 229
+}
+
+function isKeyCodeMember(node) {
+  return isMemberExpression(node) && node.property?.name === "keyCode"
+}
+
+function isInlineKeyCode229Check(node) {
+  if (node?.type !== "BinaryExpression") return false
+  if (!["===", "!==", "==", "!="].includes(node.operator)) return false
+  return (
+    (isKeyCodeMember(node.left) && isKeyCode229Literal(node.right)) ||
+    (isKeyCode229Literal(node.left) && isKeyCodeMember(node.right))
+  )
+}
+
+function isLocalComposingKeyName(name) {
+  return name === "isComposingKey"
+}
+
 function isMemberExpression(node) {
   return (
     node?.type === "MemberExpression" || node?.type === "StaticMemberExpression"
@@ -1960,6 +1989,41 @@ const noRawErrorMessageRule = {
   },
 }
 
+const noInlineComposingKeyRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow inline IME composition checks; use isComposingKey from @/lib/isComposingKey.",
+    },
+    messages: {
+      inlineComposingKey:
+        "Do not copy the IME composition check (isComposing / keyCode 229). Call isComposingKey(event) from @/lib/isComposingKey so confirming Enter during composition is never treated as a command.",
+    },
+  },
+  create(context) {
+    const filename = lintFilename(context)
+    if (isSharedComposingKeyFile(filename) || isLintTestFile(filename)) {
+      return {}
+    }
+
+    return {
+      BinaryExpression(node) {
+        if (!isInlineKeyCode229Check(node)) return
+        context.report({ node, messageId: "inlineComposingKey" })
+      },
+      FunctionDeclaration(node) {
+        if (!isLocalComposingKeyName(nodeName(node.id))) return
+        context.report({ node: node.id, messageId: "inlineComposingKey" })
+      },
+      VariableDeclarator(node) {
+        if (!isLocalComposingKeyName(nodeName(node.id))) return
+        context.report({ node: node.id, messageId: "inlineComposingKey" })
+      },
+    }
+  },
+}
+
 const noLocalFocusRestoreRule = {
   meta: {
     type: "problem",
@@ -2037,6 +2101,8 @@ export const rules = {
   "no-for-key-map-lookup": noForKeyMapLookupRule,
 
   "no-local-focus-restore": noLocalFocusRestoreRule,
+
+  "no-inline-composing-key": noInlineComposingKeyRule,
 
   "no-loading-disabled-button": noLoadingDisabledButtonRule,
 

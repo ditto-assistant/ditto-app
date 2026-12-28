@@ -11,6 +11,7 @@ import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import type { CodeWorkspace } from "./codeModeState"
 import { NO_REPO_KEY, repoRefFromUrl } from "./codeTasks"
 import type { JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export interface RepoOption {
   key: string
@@ -262,8 +263,7 @@ export function CodeWorkspacePicker(props: {
     if (option) toggle(option)
   }
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.defaultPrevented || event.isComposing || event.keyCode === 229)
-      return
+    if (event.defaultPrevented || isComposingKey(event)) return
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()

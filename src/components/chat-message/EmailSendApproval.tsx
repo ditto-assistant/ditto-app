@@ -15,10 +15,10 @@ import type { JSX } from "@solidjs/web"
 import type { SendPresentation } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import {
   type EmailDraft,
   emailProblem,
-  isComposingKey,
   MAX_SUBJECT_CHARS,
   type RecipientList,
   resolvePending,

@@ -20,6 +20,7 @@ import {
   closeCustomizeAgentModal,
   customizeAgentTarget,
 } from "./customizeAgentModalState"
+import { isComposingKey } from "@/lib/isComposingKey"
 import "./CustomizeAgentModal.css"
 
 /**
@@ -235,7 +236,7 @@ export function CustomizeAgentModal() {
               if (event.key !== "Enter" || event.isComposing) return
               // Modified Enter can also trigger the form's implicit submit.
               if (
-                event.keyCode === 229 ||
+                isComposingKey(event) ||
                 event.shiftKey ||
                 event.altKey ||
                 event.ctrlKey ||

@@ -202,6 +202,7 @@ import {
 } from "@/components/recipes/RecipeForm"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 import type { JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 // One editable step: an AI goal or a bit of code. This is the whole vocabulary
 // of a workflow — no "recipe", no "automation", no modes to choose between.
@@ -1803,7 +1804,7 @@ export const WorkflowEditor: Component<{
     // The Enter that commits text being composed (an IME) belongs to the
     // composition: holding it would drop what was typed. Some browsers report
     // that key as 229 without setting isComposing.
-    if (e.isComposing || e.keyCode === 229) return
+    if (isComposingKey(e)) return
     if (tryFirst()) e.preventDefault()
   }
   // A try of this very draft that fell short: said once, above Create.
@@ -3209,7 +3210,7 @@ export const WorkflowEditor: Component<{
                     })
                   }}
                   onKeyDown={(e) => {
-                    if (e.isComposing || e.keyCode === 229) {
+                    if (isComposingKey(e)) {
                       // Settings would blur the field on Escape and commit the draft.
                       if (e.key === "Escape") e.stopPropagation()
                       return

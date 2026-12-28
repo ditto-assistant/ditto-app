@@ -128,6 +128,7 @@ import {
   useAgentPaneDirectory,
   workingAgentIds,
 } from "./agentPane"
+import { isComposingKey } from "@/lib/isComposingKey"
 import "./BotSidebar.css"
 
 const CloudDiscordPane = lazy(() => import("./CloudDiscordDirectory"), {
@@ -1778,7 +1779,7 @@ export default function BotSidebar(props: {
                             }
                             onBlur={saveSectionName}
                             onKeyDown={(event) => {
-                              if (event.isComposing || event.keyCode === 229) {
+                              if (isComposingKey(event)) {
                                 if (event.key === "Escape")
                                   event.stopPropagation()
                                 return

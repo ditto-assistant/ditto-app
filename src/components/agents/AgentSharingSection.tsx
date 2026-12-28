@@ -17,6 +17,7 @@ import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const inputClass =
   "w-full min-w-0 rounded-xl border border-input bg-background px-3.5 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
@@ -139,7 +140,7 @@ export const AgentSharingSection: Component<{
               // IME confirmation can clear isComposing before keydown.
               // Cancel implicit editor submission without sharing.
               event.preventDefault()
-              if (event.keyCode !== 229) void handleShare()
+              if (!isComposingKey(event)) void handleShare()
             }}
             placeholder={t(msg("@username or email"))}
             aria-label={t(msg("Person's @username or email"))}

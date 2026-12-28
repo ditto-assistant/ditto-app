@@ -275,10 +275,4 @@ export function emailDraftFromFields(
   return draft
 }
 
-/**
- * A keystroke that belongs to an IME composition (its confirming Enter
- * included, and the legacy keyCode 229): never a command to add a
- * recipient or send.
- */
-export const isComposingKey = (event: KeyboardEvent) =>
-  event.isComposing || event.keyCode === 229
+export { isComposingKey } from "./isComposingKey"

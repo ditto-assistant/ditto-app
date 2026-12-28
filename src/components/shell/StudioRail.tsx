@@ -81,6 +81,7 @@ import {
   useAgentPaneDirectory,
   workingAgentIds,
 } from "./agentPane"
+import { isComposingKey } from "@/lib/isComposingKey"
 import "./StudioRail.css"
 
 /** Agents built on the first frame; the rest follow as the rail scrolls. */
@@ -757,8 +758,7 @@ function RailItem(props: {
             event.altKey ||
             event.ctrlKey ||
             event.metaKey ||
-            event.isComposing ||
-            event.keyCode === 229 ||
+            isComposingKey(event) ||
             event.defaultPrevented
           )
             return

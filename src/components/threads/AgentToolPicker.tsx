@@ -16,6 +16,7 @@ import {
 } from "@/lib/brandedConnectors"
 import { Switch } from "@/components/ui/switch"
 import { msg, T, useT, Var } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export type AgentToolMode = "all" | "custom"
 
@@ -306,7 +307,7 @@ export function AgentToolPicker(props: {
   let allTools: HTMLButtonElement | undefined
   let limitedTools: HTMLButtonElement | undefined
   const onModeKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return
+    if (isComposingKey(event)) return
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
     let next: AgentToolMode
     switch (event.key) {

@@ -33,6 +33,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /** A chosen recipient: a handle from search, or one of the user's own accounts. */
 interface Recipient {
@@ -197,7 +198,7 @@ export const TransferAgentDialog: Component<{
                       setRecipient(null)
                     }}
                     onKeyDown={(e) => {
-                      if (e.isComposing || e.keyCode === 229) return
+                      if (isComposingKey(e)) return
                       if (e.key === "Enter") {
                         e.preventDefault()
                         if (searching()) return

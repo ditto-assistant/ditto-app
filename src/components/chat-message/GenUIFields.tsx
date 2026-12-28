@@ -16,6 +16,7 @@ import {
   isGenUIOptionControl,
   resolveGenUIControl,
 } from "./genUIProtocol"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
  * The controls a Gen UI card can ask with.
@@ -189,7 +190,7 @@ const GenUIComboBox: Component<
             settle()
           }}
           onKeyDown={(event) => {
-            if (event.isComposing || event.keyCode === 229) return
+            if (isComposingKey(event)) return
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault()
               setOpen(true)

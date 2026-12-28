@@ -20,6 +20,7 @@ import { msg, type TranslateFn, useT } from "@/i18n"
 import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import type { JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export type {
   FileCategory,
@@ -189,8 +190,7 @@ export function FileFilterMenu(props: {
     index: number
   ): void => {
     if (
-      event.isComposing ||
-      event.keyCode === 229 ||
+      isComposingKey(event) ||
       event.altKey ||
       event.ctrlKey ||
       event.metaKey ||

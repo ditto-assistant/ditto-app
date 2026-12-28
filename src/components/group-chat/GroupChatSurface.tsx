@@ -23,6 +23,7 @@ import { groupChatStreamsFor } from "@/lib/groupChatState"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import GroupChatParticipantsPanel from "./GroupChatParticipantsPanel"
+import { isComposingKey } from "@/lib/isComposingKey"
 import "./GroupChatSurface.css"
 
 function agentForMessage(
@@ -228,7 +229,7 @@ export default function GroupChatSurface(props: {
   }
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return
+    if (isComposingKey(event)) return
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault()
       void handleSend()
