@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep search in place when retrying",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Retry Quick Search without opening a chat",
+          "description": "If you hold Enter while retrying a search, Quick Search no longer opens a chat unexpectedly."
+        }
+      ]
+    }
+  ]
+}
