@@ -2469,25 +2469,74 @@ function BotThreads(props: {
     props.drill.kind === "agent" ? props.drill.agent : undefined
   const provider = () =>
     props.drill.kind === "app" ? props.drill.provider : ""
+  const { locale } = useAppLocale()
+  const isMainThread = (session: Session): boolean => {
+    const current = agent()
+    return (
+      !!current &&
+      (session.id === mainThreadIdOf(current) || session.id === current.id)
+    )
+  }
+  const agentId = () =>
+    agent()?.kind === "main" ? "main" : (agent()?.id ?? "")
   const lane = useAppScopedThreads({
     provider,
-    agentId: () => (agent()?.kind === "main" ? "main" : (agent()?.id ?? "")),
+    agentId,
     search,
     enabled: () => !!provider() || !!agent(),
   })
+  // Server search knows the stored title, not our localized label. Reuse
+  // this agent's unfiltered history only for queries matching that label.
+  const matchesMainLabel = () => {
+    const query = search().trim()
+    return (
+      !!agent() &&
+      !!query &&
+      t(msg("Main chat"))
+        .toLocaleLowerCase(locale())
+        .includes(query.toLocaleLowerCase(locale()))
+    )
+  }
+  const historyLane = useAppScopedThreads({
+    provider: () => "",
+    agentId,
+    search: () => "",
+    enabled: matchesMainLabel,
+  })
+  const matchingSessions = () => {
+    const results = lane.sessions()
+    if (
+      !matchesMainLabel() ||
+      lane.isError() ||
+      historyLane.isError() ||
+      results.some(isMainThread)
+    )
+      return results
+    const main = historyLane.sessions().find(isMainThread)
+    return main ? [main, ...results] : results
+  }
+  const needsHistory = () =>
+    matchesMainLabel() && !lane.isError() && !lane.sessions().some(isMainThread)
+  const pending = () =>
+    lane.isPending() ||
+    (needsHistory() && !lane.hasNextPage() && historyLane.isPending())
+  const historyFailed = () => needsHistory() && historyLane.isError()
+  const failed = () => lane.isError() || historyFailed()
   let history: HTMLElement
-  const loadChats = async () => {
+  const loadChats = async (retryHistory = false) => {
     const sentinelFocused =
       document.activeElement?.closest("[data-infinite-sentinel]")
         ?.parentElement === history
     // The final page removes Load older. Resume at the first new chat,
     // but keep Retry's existing first-row fallback.
-    const offset = sentinelFocused && !lane.isError() ? rows().length : 0
-    await lane.fetchNextPage()
+    const offset =
+      sentinelFocused && !retryHistory && !lane.isError() ? rows().length : 0
+    if (retryHistory) await historyLane.refetch()
+    else await lane.fetchNextPage()
     if (!sentinelFocused) return
     scheduleRestoreFocusIfDropped(() => {
       if (!history.isConnected || history.closest("[hidden], [inert]")) return
-      if (lane.isError())
+      if (lane.isError() || (retryHistory && historyFailed()))
         return history.querySelector<HTMLButtonElement>(
           "[data-infinite-sentinel] button"
         )
@@ -2522,8 +2571,7 @@ function BotThreads(props: {
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
   // main chat; its sessions (MCP, coding clients) and an app's chats stay.
   const rows = createMemo(() =>
-    lane
-      .sessions()
+    matchingSessions()
       .filter(
         (session) => !(threadsFolded() && agent() && isFoldedChat(session))
       )
@@ -2536,8 +2584,8 @@ function BotThreads(props: {
   )
   const emptyHistory = () =>
     !lane.isSearchPending() &&
-    !lane.isPending() &&
-    !lane.isError() &&
+    !pending() &&
+    !failed() &&
     !lane.hasNextPage() &&
     !rows().length
   const noMatches = () =>
@@ -2622,14 +2670,6 @@ function BotThreads(props: {
     props.onBeforeOpen?.()
     surfaces.openNewChat({ agentId: current.id, agentName: current.name })
     props.onNavigate?.()
-  }
-  const { locale } = useAppLocale()
-  const isMainThread = (session: Session): boolean => {
-    const current = agent()
-    return (
-      !!current &&
-      (session.id === mainThreadIdOf(current) || session.id === current.id)
-    )
   }
   const when = (session: Session): string => {
     const at = Date.parse(session.lastActivityAt || session.updatedAt)
@@ -2760,7 +2800,7 @@ function BotThreads(props: {
         </Show>
       </p>
       <Show
-        when={!lane.isSearchPending() && (!lane.isPending() || rows().length)}
+        when={!lane.isSearchPending() && (!pending() || rows().length)}
         fallback={<BotSkeleton />}
       >
         <Show when={!search().trim() && emptyHistory()}>
@@ -2838,6 +2878,18 @@ function BotThreads(props: {
             }}
           </For>
         </ul>
+        {/* Retry the missing Main chat independently so a failed lookup
+            never replaces Load older for the server search results. */}
+        <Show when={historyFailed()}>
+          <InfiniteListSentinel
+            hasMore={() => false}
+            isFetching={historyLane.isFetching}
+            isError={historyFailed}
+            fetchNext={() => void loadChats(true)}
+            label={t(msg("chats"))}
+            quiet
+          />
+        </Show>
         <InfiniteListSentinel
           hasMore={lane.hasNextPage}
           isFetching={lane.isFetching}
