@@ -69,15 +69,9 @@ function keyStatusLabel(status?: KeyStorageStatus) {
 
 function providerHelpText(provider: KeyStorageProvider) {
   if (provider.category !== "search") return null
-  if (provider.id === "desearch") {
-    return msg(
-      "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
-    )
-  }
-  // Saved, but no search reads a person's own Parallel key.
   if (provider.id === "parallel") {
     return msg(
-      "Ditto already uses Parallel for search. Chat doesn't use your own Parallel key at the moment."
+      "Ditto already includes web search. Chat doesn't use your own Parallel key at the moment."
     )
   }
   return msg(
@@ -564,9 +558,8 @@ const APIKeysTabContent: Component<{
       description={
         activeCategory() === "search" ? (
           <T>
-            Ditto includes Web, X, and TikTok search with a free daily allowance
-            and uses several search providers. Add search keys to use your own
-            provider accounts.
+            Ditto includes Web and X search and uses several search providers.
+            Add search keys to use your own provider accounts.
           </T>
         ) : (
           <T>

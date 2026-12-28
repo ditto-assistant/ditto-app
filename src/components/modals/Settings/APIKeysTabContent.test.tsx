@@ -192,6 +192,7 @@ describe("APIKeysTabContent", () => {
       "Brave Search",
       /uses several providers.*your account first/,
     ],
+    ["desearch", "Desearch", /your account first/],
     ["parallel", "Parallel", /Chat doesn't use your own Parallel key/],
   ])("says how an own %s key is used", async (id, displayName, help) => {
     mocks.providers = [
