@@ -938,6 +938,29 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps the section name editable on modified Enter", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Rename Work" }))
+    flush()
+    const field = screen.getByRole("textbox", { name: "Section name" })
+    await waitFor(() => expect(field).toHaveFocus())
+    fireEvent.input(field, { target: { value: "Roadmap" } })
+    for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) {
+      fireEvent.keyDown(field, { key: "Enter", [modifier]: true })
+      flush()
+      expect(mocks.renameSection).not.toHaveBeenCalled()
+      expect(field).toHaveFocus()
+      expect(field).toHaveValue("Roadmap")
+    }
+    fireEvent.keyDown(field, { key: "Enter" })
+    flush()
+    expect(mocks.renameSection).toHaveBeenCalledWith("s1", "Roadmap")
+  })
+
   it.each(["Work", "Personal"])(
     "returns focus to section rename after Enter with %s",
     async (name) => {
@@ -3131,6 +3154,20 @@ describe("BotSidebar", () => {
     expect(screen.getByLabelText("2 unread messages")).toHaveTextContent("2")
     const quiet = screen.getByText("Quiet").closest("button")!
     expect(quiet).not.toHaveAttribute("data-needs-you")
+  })
+
+  it("labels older pinned chats as recent rather than today", () => {
+    mocks.sessions = [
+      thread("ops-pinned", {
+        agentId: "ops",
+        pinned: true,
+        lastActivityAt: "2020-01-01T00:00:00Z",
+      }),
+    ]
+    render(() => <BotSidebar />)
+    expect(
+      screen.getByRole("button", { name: "Recent Ops agent chats" })
+    ).toHaveTextContent("Recent · 1")
   })
 
   it("folds an agent's recent threads and remembers it", () => {
