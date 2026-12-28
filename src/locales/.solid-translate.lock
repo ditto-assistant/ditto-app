@@ -20070,6 +20070,26 @@
       "hash": "6176eec272e87e7f",
       "source": "Confirm it's you"
     },
+    "Continue with a passkey": {
+      "source": "Continue with a passkey",
+      "hash": "5af97b6cd5adf87d"
+    },
+    "Too many merges today": {
+      "source": "Too many merges today",
+      "hash": "d7ed9793e5d562de"
+    },
+    "This account has started several merges today. Try again tomorrow.": {
+      "source": "This account has started several merges today. Try again tomorrow.",
+      "hash": "9bd89186386a311a"
+    },
+    "Encrypted Spaces can't move to that account": {
+      "source": "Encrypted Spaces can't move to that account",
+      "hash": "9f048531163f673b"
+    },
+    "It has a Sovereign Vault, so Ditto can't keep the keys of your encrypted Spaces there. Choose a different account to keep.": {
+      "source": "It has a Sovereign Vault, so Ditto can't keep the keys of your encrypted Spaces there. Choose a different account to keep.",
+      "hash": "800e84be2d438366"
+    },
     "Sign in again to finish this step.": {
       "source": "Sign in again to finish this step.",
       "hash": "358b5e3edba98f89"

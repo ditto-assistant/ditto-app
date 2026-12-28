@@ -124,7 +124,8 @@ export async function createBrowserPasskey(
 }
 
 export async function authenticateBrowserPasskey(
-  publicKey: PasskeyAssertionPublicKeyJSON
+  publicKey: PasskeyAssertionPublicKeyJSON,
+  signal?: AbortSignal
 ): Promise<SerializedAssertionCredential> {
   if (!isWebAuthnSupported()) {
     throw new Error("Passkeys are not supported in this browser.")
@@ -143,6 +144,7 @@ export async function authenticateBrowserPasskey(
 
   const cred = (await navigator.credentials.get({
     publicKey: options,
+    signal,
   })) as PublicKeyCredential | null
   if (!cred) {
     throw new Error("Passkey verification was cancelled.")

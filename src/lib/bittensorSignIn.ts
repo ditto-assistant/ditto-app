@@ -311,7 +311,8 @@ export async function provisionDesktopFreeTrialSession(
 /** Settings: link a browser-wallet coldkey to the signed-in account. */
 export async function linkBrowserWallet(
   account: WalletAccount,
-  user?: User
+  user?: User,
+  passkeyProof?: string
 ): Promise<BittensorIdentity | undefined> {
   const challenge = await createBittensorChallenge(
     {
@@ -319,7 +320,8 @@ export async function linkBrowserWallet(
       cryptoType: account.cryptoType,
       purpose: "link",
     },
-    user
+    user,
+    passkeyProof
   )
   const signature = await signWithWallet(account, challenge.message)
   const result = await verifyBittensorChallenge(
@@ -392,6 +394,8 @@ export type PastedSignatureFlow = {
   /** The shell `command` is written for, so the screen can name it. */
   shell: BtcliShell
   command: string
+  /** Link: the account it was started for, so it also ends there. */
+  user?: User
 }
 
 /** Desktop btcli: the challenge whose line the person signs. */
@@ -402,6 +406,7 @@ export async function startPastedSignatureSignIn(input: {
   shell?: BtcliShell
   /** Link: the account to act for. */
   user?: User
+  passkeyProof?: string
 }): Promise<PastedSignatureFlow> {
   const challenge = await createBittensorChallenge(
     {
@@ -409,11 +414,13 @@ export async function startPastedSignatureSignIn(input: {
       cryptoType: input.cryptoType ?? "sr25519",
       purpose: input.purpose ?? "sign-in",
     },
-    input.user
+    input.user,
+    input.passkeyProof
   )
   const shell = input.shell ?? btcliShell()
   return {
     ...challenge,
+    user: input.user,
     shell,
     command: btcliSignCommand(challenge.message, shell),
   }
@@ -443,13 +450,14 @@ export async function finishPastedSignatureSignIn(
 export async function finishPastedSignatureLink(
   challengeId: string,
   pasted: string,
-  purpose: "link" | "link-deposit-key" = "link"
+  purpose: "link" | "link-deposit-key" = "link",
+  user?: User
 ): Promise<BittensorIdentity | undefined> {
   const signature = parsePastedSignature(pasted)
   if (!signature) throw new PastedSignatureError()
   const result = await verifyBittensorChallenge(
     { challengeId, signature },
-    { purpose }
+    { purpose, user }
   )
   return result.identity
 }

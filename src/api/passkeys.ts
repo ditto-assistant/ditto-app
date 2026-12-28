@@ -1,4 +1,6 @@
+import type { User } from "firebase/auth"
 import { z } from "zod"
+import type { ConfirmStep } from "@/lib/confirmIdentity"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { toUserFacingError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
@@ -6,6 +8,7 @@ import { DittoBackendError, getErrorCode, getErrorStatus } from "@/types/errors"
 import {
   authenticateBrowserPasskey,
   createBrowserPasskey,
+  isWebAuthnSupported,
   type PasskeyAssertionPublicKeyJSON,
   type PasskeyCreationPublicKeyJSON,
 } from "@/lib/webauthn"
@@ -68,8 +71,16 @@ export type DesktopSecurityKeyServerStatus = z.infer<
   typeof DesktopSecurityKeyServerStatusSchema
 >
 
-export function listPasskeys(): Promise<Result<{ passkeys: UserPasskey[] }>> {
-  return fetchDittoAPI("/api/v5/passkeys", PasskeyListSchema, { method: "GET" })
+/** The account to act for, the active one if omitted, and a way to stop. */
+type PasskeyCall = { user?: User; signal?: AbortSignal }
+
+export function listPasskeys(
+  call?: PasskeyCall
+): Promise<Result<{ passkeys: UserPasskey[] }>> {
+  return fetchDittoAPI("/api/v5/passkeys", PasskeyListSchema, {
+    method: "GET",
+    ...call,
+  })
 }
 
 export function getDesktopSecurityKeyServerStatus(): Promise<
@@ -107,9 +118,12 @@ export function finishPasskeyRegistration(payload: {
   )
 }
 
+type PasskeyPurpose = "approve_purchase" | "verify" | "confirm_step"
+
 export function beginPasskeyAuthentication(
-  purpose: "approve_purchase" | "verify" = "verify",
-  targetId?: string
+  purpose: PasskeyPurpose = "verify",
+  targetId?: string,
+  call?: PasskeyCall
 ) {
   return fetchDittoAPI(
     "/api/v5/passkeys/authenticate/options",
@@ -120,22 +134,26 @@ export function beginPasskeyAuthentication(
         purpose,
         ...(targetId ? { targetId } : {}),
       },
+      ...call,
     }
   )
 }
 
-export function finishPasskeyAuthentication(payload: {
-  challengeId: string
-  credentialId: string
-  clientDataJSON: string
-  authenticatorData: string
-  signature: string
-  userHandle?: string
-}) {
+export function finishPasskeyAuthentication(
+  payload: {
+    challengeId: string
+    credentialId: string
+    clientDataJSON: string
+    authenticatorData: string
+    signature: string
+    userHandle?: string
+  },
+  call?: PasskeyCall
+) {
   return fetchDittoAPI(
     "/api/v5/passkeys/authenticate/verify",
     PasskeyVerifySchema,
-    { method: "POST", body: payload }
+    { method: "POST", body: payload, ...call }
   )
 }
 
@@ -160,17 +178,15 @@ export function deletePasskey(passkeyId: string, passkeyProof?: string) {
   )
 }
 
-/**
- * Prompts the user to verify with an existing passkey for a management step-up
- * target (e.g. "passkey:register" or "passkey:delete:<id>").
- */
-export async function requestPasskeyVerificationProof(
-  targetId: string
+async function requestPasskeyProof(
+  purpose: PasskeyPurpose,
+  targetId: string,
+  call?: PasskeyCall
 ): Promise<Result<string>> {
   if (isBundledDesktopPasskeyUnsupported()) {
     return { err: createBundledDesktopPasskeyError() }
   }
-  const opts = await beginPasskeyAuthentication("verify", targetId)
+  const opts = await beginPasskeyAuthentication(purpose, targetId, call)
   if (opts.err || !opts.ok) {
     return {
       err: opts.err ?? new Error("Could not start passkey verification."),
@@ -178,7 +194,10 @@ export async function requestPasskeyVerificationProof(
   }
   let assertion
   try {
-    assertion = await authenticateBrowserPasskey(opts.ok.publicKey)
+    assertion = await authenticateBrowserPasskey(
+      opts.ok.publicKey,
+      call?.signal
+    )
   } catch (error) {
     return {
       err:
@@ -187,18 +206,61 @@ export async function requestPasskeyVerificationProof(
           : new Error("Passkey verification was cancelled."),
     }
   }
-  const verified = await finishPasskeyAuthentication({
-    challengeId: opts.ok.challengeId,
-    credentialId: assertion.credentialId,
-    clientDataJSON: assertion.clientDataJSON,
-    authenticatorData: assertion.authenticatorData,
-    signature: assertion.signature,
-    userHandle: assertion.userHandle,
-  })
+  const verified = await finishPasskeyAuthentication(
+    {
+      challengeId: opts.ok.challengeId,
+      credentialId: assertion.credentialId,
+      clientDataJSON: assertion.clientDataJSON,
+      authenticatorData: assertion.authenticatorData,
+      signature: assertion.signature,
+      userHandle: assertion.userHandle,
+    },
+    call
+  )
   if (verified.err || !verified.ok?.verified || !verified.ok.approvalProof) {
     return { err: verified.err ?? new Error("Passkey verification failed.") }
   }
   return { ok: verified.ok.approvalProof }
+}
+
+/**
+ * Prompts the user to verify with an existing passkey for a management step-up
+ * target (e.g. "passkey:register" or "passkey:delete:<id>").
+ */
+export const requestPasskeyVerificationProof = (
+  targetId: string
+): Promise<Result<string>> => requestPasskeyProof("verify", targetId)
+
+/**
+ * A single-use proof that confirms one kind of account step for `user`.
+ * Stopping it also closes the browser's passkey prompt.
+ */
+export const requestPasskeyConfirmationProof = (
+  step: ConfirmStep,
+  user: User,
+  signal?: AbortSignal
+): Promise<Result<string>> =>
+  requestPasskeyProof("confirm_step", step, { user, signal })
+
+/** The server takes only passkeys this old for `confirm_step`. */
+const CONFIRM_PASSKEY_MIN_AGE_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Whether `user` can confirm an account step with a passkey here. */
+export async function canConfirmWithPasskey(
+  user: User,
+  signal?: AbortSignal
+): Promise<boolean> {
+  if (
+    isNativePlatform() ||
+    isBundledDesktopPasskeyUnsupported() ||
+    !isWebAuthnSupported()
+  )
+    return false
+  const { ok } = await listPasskeys({ user, signal })
+  const newest = Date.now() - CONFIRM_PASSKEY_MIN_AGE_MS
+  return (
+    ok?.passkeys.some((key) => Date.parse(key.createdAt) <= newest) ?? false
+  )
 }
 
 /**
@@ -346,42 +408,9 @@ export function formatPasskeyError(
  * Prompts the user to verify with a registered passkey and returns a
  * short-lived, single-use, target-bound proof token for purchase approval.
  */
-export async function requestPasskeyApprovalProof(
+export const requestPasskeyApprovalProof = (
   targetId: string
-): Promise<Result<string>> {
-  if (isBundledDesktopPasskeyUnsupported()) {
-    return { err: createBundledDesktopPasskeyError() }
-  }
-  const opts = await beginPasskeyAuthentication("approve_purchase", targetId)
-  if (opts.err || !opts.ok) {
-    return {
-      err: opts.err ?? new Error("Could not start passkey verification."),
-    }
-  }
-  let assertion
-  try {
-    assertion = await authenticateBrowserPasskey(opts.ok.publicKey)
-  } catch (error) {
-    return {
-      err:
-        error instanceof Error
-          ? error
-          : new Error("Passkey verification was cancelled."),
-    }
-  }
-  const verified = await finishPasskeyAuthentication({
-    challengeId: opts.ok.challengeId,
-    credentialId: assertion.credentialId,
-    clientDataJSON: assertion.clientDataJSON,
-    authenticatorData: assertion.authenticatorData,
-    signature: assertion.signature,
-    userHandle: assertion.userHandle,
-  })
-  if (verified.err || !verified.ok?.verified || !verified.ok.approvalProof) {
-    return { err: verified.err ?? new Error("Passkey verification failed.") }
-  }
-  return { ok: verified.ok.approvalProof }
-}
+): Promise<Result<string>> => requestPasskeyProof("approve_purchase", targetId)
 
 export const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
   "Approve this purchase on heyditto.ai or in Ditto Desktop."

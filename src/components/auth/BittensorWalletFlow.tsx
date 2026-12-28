@@ -191,7 +191,11 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     })
     await finish(
       props.purpose === "link"
-        ? await withConfirmation((user) => linkBrowserWallet(account, user))
+        ? await withConfirmation(
+            "account:sign-in-methods",
+            (user, passkeyProof) =>
+              linkBrowserWallet(account, user, passkeyProof)
+          )
         : await signInWithBrowserWallet(account)
     )
   }
@@ -235,8 +239,10 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
       const input = { address: address(), purpose: props.purpose }
       const flow =
         props.purpose === "link"
-          ? await withConfirmation((user) =>
-              startPastedSignatureSignIn({ ...input, user })
+          ? await withConfirmation(
+              "account:sign-in-methods",
+              (user, passkeyProof) =>
+                startPastedSignatureSignIn({ ...input, user, passkeyProof })
             )
           : await startPastedSignatureSignIn(input)
       setPasted("")
@@ -247,7 +253,12 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     run(async () => {
       await finish(
         props.purpose === "link"
-          ? await finishPastedSignatureLink(flow.challengeId, pasted())
+          ? await finishPastedSignatureLink(
+              flow.challengeId,
+              pasted(),
+              "link",
+              flow.user
+            )
           : await finishPastedSignatureSignIn(flow.challengeId, pasted())
       )
     })

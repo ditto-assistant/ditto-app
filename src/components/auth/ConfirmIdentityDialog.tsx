@@ -1,5 +1,18 @@
 import type { User } from "firebase/auth"
-import { createSignal, createUniqueId, For, Show, untrack } from "solid-js"
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  onCleanup,
+  onSettled,
+  Show,
+  untrack,
+} from "solid-js"
+import {
+  canConfirmWithPasskey,
+  formatPasskeyError,
+  requestPasskeyConfirmationProof,
+} from "@/api/passkeys"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,17 +33,20 @@ import {
 } from "@/lib/authCredentials"
 import { providerLabel } from "@/lib/authProviders"
 import { WalletError } from "@/lib/bittensorWallet"
+import type { Confirmed, ConfirmStep } from "@/lib/confirmIdentity"
 import { toUserFacingError } from "@/lib/errors"
 import { getActiveAuth } from "@/lib/firebase"
 import { firebaseErrorCode } from "@/lib/firebaseErrors"
 
 /**
- * Signs the same account in again, with any method it has. The buttons start
- * the sign-in directly from the click, or browsers block its window.
+ * Signs the same account in again with any method it has, or takes a passkey
+ * for this step. The buttons start the sign-in directly from the click, or
+ * browsers block its window.
  */
 export default function ConfirmIdentityDialog(props: {
   user: User
-  onDone: (user: User | null) => void
+  step: ConfirmStep
+  onDone: (confirmed: Confirmed | null) => void
 }) {
   const t = useT()
   const passwordId = createUniqueId()
@@ -42,7 +58,20 @@ export default function ConfirmIdentityDialog(props: {
   // The wallet can only sign in to the active account again.
   const wallet =
     methods.isCustomAuthOnly && user.uid === getActiveAuth().currentUser?.uid
-  const anyMethod = methods.hasPassword || providers.length > 0 || wallet
+  // Undefined until the passkeys are loaded.
+  const [passkey, setPasskey] = createSignal<boolean>()
+  const anyMethod = () =>
+    methods.hasPassword || providers.length > 0 || wallet || passkey()
+  const closed = new AbortController()
+  onCleanup(() => closed.abort())
+  onSettled(() => {
+    const show = (available: boolean) => {
+      if (!closed.signal.aborted) setPasskey(available)
+    }
+    void canConfirmWithPasskey(user, closed.signal).then(show, () =>
+      show(false)
+    )
+  })
   const name = () => user.email || user.displayName || ""
   const walletLabel = () => t(msg("Bittensor wallet"))
   const [password, setPassword] = createSignal("")
@@ -55,7 +84,7 @@ export default function ConfirmIdentityDialog(props: {
     setBusy(true)
     setError("")
     try {
-      props.onDone(await reauthenticateUser(user, input))
+      props.onDone({ user: await reauthenticateUser(user, input) })
     } catch (caught) {
       if (!isCancelledCredentialError(caught)) {
         console.error("Confirming the account failed:", caught)
@@ -73,6 +102,28 @@ export default function ConfirmIdentityDialog(props: {
       }
       setBusy(false)
     }
+  }
+
+  const confirmWithPasskey = async () => {
+    if (busy()) return
+    setBusy(true)
+    setError("")
+    const step = untrack(() => props.step)
+    const proof = await requestPasskeyConfirmationProof(
+      step,
+      user,
+      closed.signal
+    ).catch((err): { err: Error; ok?: undefined } => ({ err }))
+    if (closed.signal.aborted) return
+    if (proof.ok) {
+      props.onDone({ user, passkeyProof: proof.ok })
+      return
+    }
+    const { message, isUnexpected } = formatPasskeyError(proof.err, t)
+    if (isUnexpected)
+      console.error("Confirming with a passkey failed:", proof.err)
+    setError(message)
+    setBusy(false)
   }
 
   return (
@@ -170,27 +221,40 @@ export default function ConfirmIdentityDialog(props: {
               </T>
             </Button>
           </Show>
+          <Show when={passkey()}>
+            <Button
+              type="button"
+              variant="outline"
+              class="min-h-11 w-full"
+              disabled={busy()}
+              onClick={() => void confirmWithPasskey()}
+            >
+              <T>Continue with a passkey</T>
+            </Button>
+          </Show>
           <Show when={error()}>
             <p id={errorId} role="alert" class="text-sm text-destructive">
               {error()}
             </p>
           </Show>
-          <p class="text-xs text-muted-foreground">
-            <Show
-              when={anyMethod}
-              fallback={
+          <Show when={anyMethod() || passkey() !== undefined}>
+            <p class="text-xs text-muted-foreground">
+              <Show
+                when={anyMethod()}
+                fallback={
+                  <T>
+                    This account can't be confirmed here. Sign out of it, sign
+                    in to it again and repeat the step within ten minutes.
+                  </T>
+                }
+              >
                 <T>
-                  This account can't be confirmed here. Sign out of it, sign in
-                  to it again and repeat the step within ten minutes.
+                  If none of this works, sign out, sign in again and repeat the
+                  step within ten minutes.
                 </T>
-              }
-            >
-              <T>
-                If none of this works, sign out, sign in again and repeat the
-                step within ten minutes.
-              </T>
-            </Show>
-          </p>
+              </Show>
+            </p>
+          </Show>
         </div>
       </DialogContent>
     </Dialog>

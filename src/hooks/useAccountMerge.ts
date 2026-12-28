@@ -263,8 +263,8 @@ export function useApproveAccountMerge() {
   >(() => ({
     mutationFn: async ({ id, confirmEmail }) =>
       unwrap(
-        await withConfirmationResult((user) =>
-          approveAccountMerge(user, id, confirmEmail)
+        await withConfirmationResult("account:merge", (user, passkeyProof) =>
+          approveAccountMerge(user, id, confirmEmail, passkeyProof)
         )
       ),
     onSuccess: async (approved) => {
@@ -359,18 +359,30 @@ export function useRunAccountMerge() {
         existingRequestId: vars.existingRequestId,
         create: () =>
           withConfirmationResult(
-            (user) =>
-              createAccountMerge(user, {
-                ...vars.targetRef,
-                confirmEmail: vars.confirmEmail,
-                plan: vars.plan,
-              }),
+            "account:merge",
+            (user, passkeyProof) =>
+              createAccountMerge(
+                user,
+                {
+                  ...vars.targetRef,
+                  confirmEmail: vars.confirmEmail,
+                  plan: vars.plan,
+                },
+                passkeyProof
+              ),
             vars.source.user
           ),
         approve: vars.target
           ? (id) =>
               withConfirmationResult(
-                (user) => approveAccountMerge(user, id, vars.confirmEmail),
+                "account:merge",
+                (user, passkeyProof) =>
+                  approveAccountMerge(
+                    user,
+                    id,
+                    vars.confirmEmail,
+                    passkeyProof
+                  ),
                 vars.target!.user
               )
           : null,
@@ -455,7 +467,9 @@ export function useRetryAccountMerge() {
     () => ({
       mutationFn: async ({ id }) =>
         unwrap(
-          await withConfirmationResult((user) => retryAccountMerge(user, id))
+          await withConfirmationResult("account:merge", (user, passkeyProof) =>
+            retryAccountMerge(user, id, passkeyProof)
+          )
         ),
       onSuccess: async (retried) => {
         recordAccountMergeRequestState(auth.user()?.uid ?? "", retried)
