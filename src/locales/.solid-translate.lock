@@ -29062,9 +29062,13 @@
       "hash": "81937a15db913827",
       "source": "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again."
     },
-    "This tool's server didn't answer. Nothing was run. You can try again in a moment.": {
-      "hash": "a29ef67aa78214c8",
-      "source": "This tool's server didn't answer. Nothing was run. You can try again in a moment."
+    "Couldn't check this tool right now. Nothing was run. You can try again in a moment.": {
+      "hash": "132025d5f13c5bbf",
+      "source": "Couldn't check this tool right now. Nothing was run. You can try again in a moment."
+    },
+    "This request wasn't run and is open again. Please check it before you approve.": {
+      "hash": "9118725ccb0efb83",
+      "source": "This request wasn't run and is open again. Please check it before you approve."
     },
     "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again.": {
       "hash": "21d1dde2d6052cec",

@@ -111,7 +111,8 @@ import {
   allowToolApproval,
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
-import { msg, useT } from "@/i18n"
+import { msg, type TranslateFn, useT } from "@/i18n"
+import { toolApprovalAnswerText } from "@/components/chat-message/toolApprovalNotices"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -345,7 +346,8 @@ export const NotificationActionLabel: Component<{
 /** The same production decision path serves the arrival drawer and history. */
 export async function runNotificationApproval(
   entry: Notification,
-  decision: "approve" | "approve-15m" | "reject"
+  decision: "approve" | "approve-15m" | "reject",
+  t: TranslateFn = (text) => text
 ): Promise<void> {
   const approvalId = entry.approvalId
   if (!approvalId) return
@@ -353,14 +355,31 @@ export async function runNotificationApproval(
   await runNotificationTask(entry.id, decision, async () => {
     const accepted = await (decision === "approve"
       ? entry.approvalRequiresPasskey
-        ? allowToolApproval(approvalId, { requiresPasskey: true })
-        : allowToolApproval(approvalId)
+        ? allowToolApproval(approvalId, { requiresPasskey: true }, t)
+        : allowToolApproval(approvalId, undefined, t)
       : decision === "approve-15m"
-        ? allowToolApproval(approvalId, { grantDurationMinutes: 15 })
+        ? allowToolApproval(approvalId, { grantDurationMinutes: 15 }, t)
         : declineToolApproval(approvalId))
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
     if (!accepted) {
+      const notRun =
+        decision === "reject"
+          ? undefined
+          : toolApprovalAnswerText(t, notificationScopeUserId(), approvalId)
+      if (notRun) {
+        // The server says that nothing was run, and whether it can still be
+        // approved.
+        if (current)
+          upsertNotification({
+            ...current,
+            body: notRun.text,
+            ...(notRun.closed
+              ? { approvalId: undefined, actionable: false, done: true }
+              : {}),
+          })
+        return false
+      }
       if (decision === "approve" && entry.approvalRequiresPasskey) {
         return false
       }
@@ -444,7 +463,7 @@ export const NotificationApprovalActions: Component<{
                   { tool: props.entry.approvalTool || props.entry.title }
                 )
         }
-        onClick={() => void runNotificationApproval(props.entry, "approve")}
+        onClick={() => void runNotificationApproval(props.entry, "approve", t)}
       >
         <NotificationActionLabel
           label={
@@ -477,7 +496,7 @@ export const NotificationApprovalActions: Component<{
               : "false"
           }
           onClick={() =>
-            void runNotificationApproval(props.entry, "approve-15m")
+            void runNotificationApproval(props.entry, "approve-15m", t)
           }
         >
           <NotificationActionLabel

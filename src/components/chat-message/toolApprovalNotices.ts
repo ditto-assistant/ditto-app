@@ -1,31 +1,20 @@
 import { msg } from "@/i18n"
 import type { useT } from "@/i18n"
+import type { ToolApproval } from "@/api/chatToolApprovals"
 
 type Translate = ReturnType<typeof useT>
 
-// The chat rebuilds a card when it closes and when its thread is opened again.
-// The code an approval was answered with is only in that answer, so it is kept
-// here for the rest of the session.
-const noticeCodes = new Map<string, string>()
-
-/** The code the last approval of this card was answered with, if any. */
-export const toolApprovalNoticeCode = (cardKey: string): string | undefined =>
-  noticeCodes.get(cardKey)
-
-export function rememberToolApprovalNotice(
-  cardKey: string,
-  code: string | undefined
-): void {
-  if (code) noticeCodes.set(cardKey, code)
-  else noticeCodes.delete(cardKey)
-}
+type NoticeRow = { status: string } & Pick<
+  ToolApproval,
+  "note" | "noteCode" | "toolHost" | "toolDescription"
+>
 
 /**
  * Why an approved call did not run, chosen by the server's machine code
  * (DITTO-4686): right before a call runs, the server compares it with its
- * card. Undefined for any other code.
+ * card. These codes leave the card open, so it can be approved again.
  */
-export function toolApprovalNoticeText(
+export function openToolApprovalText(
   t: Translate,
   code: string | null | undefined
 ): string | undefined {
@@ -57,7 +46,7 @@ export function toolApprovalNoticeText(
     case "tool_approval_tool_unchecked":
       return t(
         msg(
-          "This tool's server didn't answer. Nothing was run. You can try again in a moment."
+          "Couldn't check this tool right now. Nothing was run. You can try again in a moment."
         )
       )
     case "tool_approval_tool_reconnect":
@@ -66,6 +55,17 @@ export function toolApprovalNoticeText(
           "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again."
         )
       )
+    default:
+      return undefined
+  }
+}
+
+/** The codes that closed the card without running anything. */
+export function closedToolApprovalText(
+  t: Translate,
+  code: string | null | undefined
+): string | undefined {
+  switch (code) {
     case "tool_approval_tool_keeps_changing":
       return t(
         msg(
@@ -93,4 +93,124 @@ export function toolApprovalNoticeText(
     default:
       return undefined
   }
+}
+
+/** Whether the server says that this pending card was opened again. */
+export const wasReopened = (row: NoticeRow | undefined): boolean =>
+  row?.status === "pending" && Boolean(row.noteCode?.trim() || row.note?.trim())
+
+/**
+ * What the server keeps on a card it opened again. A code this version does
+ * not know gets a general sentence, never the server's own text.
+ */
+export function reopenedToolApprovalText(
+  t: Translate,
+  row: NoticeRow | undefined
+): string | undefined {
+  if (!row || !wasReopened(row)) return undefined
+  return (
+    openToolApprovalText(t, row.noteCode) ??
+    t(
+      msg(
+        "This request wasn't run and is open again. Please check it before you approve."
+      )
+    )
+  )
+}
+
+type Answer = { code: string; row?: string }
+
+const rowMark = (row: NoticeRow): string =>
+  JSON.stringify([row.status, row.noteCode, row.toolHost, row.toolDescription])
+
+// Some codes are only in the answer to an approval, and the chat rebuilds a
+// card when its thread is opened again, so the last answer of each card is kept
+// for this session. A decision clears it.
+const answers = new Map<string, Answer>()
+const MAX_ANSWERS = 200
+
+/**
+ * `row` is the card's row as it was when the answer arrived. Without it, the
+ * first row the answer is read with counts as that.
+ */
+export function rememberToolApprovalAnswer(
+  uid: string,
+  approvalId: string,
+  code: string | undefined,
+  row?: NoticeRow
+): void {
+  const key = `${uid}:${approvalId}`
+  answers.delete(key)
+  if (!code) return
+  answers.set(key, { code, row: row && rowMark(row) })
+  const oldest = answers.keys().next().value
+  if (answers.size > MAX_ANSWERS && oldest) answers.delete(oldest)
+}
+
+/**
+ * The code the last approval of this open card was answered with, unless the
+ * server's row has changed since or already says the same.
+ */
+export function toolApprovalAnswer(
+  uid: string,
+  approvalId: string,
+  row: NoticeRow | undefined
+): string | undefined {
+  const answer = answers.get(`${uid}:${approvalId}`)
+  if (!row || !answer || answer.code === row.noteCode) return undefined
+  answer.row ??= rowMark(row)
+  return answer.row === rowMark(row) ? answer.code : undefined
+}
+
+/** What an approval was just answered with, for a list without its row. */
+export function toolApprovalAnswerText(
+  t: Translate,
+  uid: string,
+  approvalId: string
+): { text: string; closed: boolean } | undefined {
+  const code = answers.get(`${uid}:${approvalId}`)?.code
+  const closed = closedToolApprovalText(t, code)
+  if (closed) return { text: closed, closed: true }
+  const open = openToolApprovalText(t, code)
+  return open ? { text: open, closed: false } : undefined
+}
+
+/** The same reasons as on the card, as one text for the notifications. */
+export function toolApprovalNoticeSummary(
+  t: Translate,
+  uid: string,
+  approvalId: string,
+  row: NoticeRow
+): string | undefined {
+  const host = wasReopened(row) ? visibleToolHost(row.toolHost) : ""
+  const parts = [
+    reopenedToolApprovalText(t, row),
+    host && `${t(msg("Address now"))}: ${host}`,
+    openToolApprovalText(t, toolApprovalAnswer(uid, approvalId, row)),
+  ].filter(Boolean)
+  return parts.length ? parts.join(" ") : undefined
+}
+
+// Characters that are not visible or that change the reading direction.
+const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![\n\t])\p{Cc}/gu
+
+/** Text from a tool's server as plain, visible characters. */
+export const visibleToolText = (text: string | null | undefined): string =>
+  (text ?? "")
+    .replace(/\r\n?|[\u2028\u2029]/g, "\n")
+    .replace(HIDDEN, "")
+    .trim()
+
+/** The host a tool's server names, in the ASCII form it is reached at. */
+export function visibleToolHost(host: string | null | undefined): string {
+  const name = visibleToolText(host).replace(/\s+/g, "")
+  if (!name) return ""
+  for (const authority of [name, `[${name}]`]) {
+    try {
+      return new URL(`https://${authority}`).hostname
+    } catch {
+      // Not a host in this form.
+    }
+  }
+  return encodeURI(name)
 }

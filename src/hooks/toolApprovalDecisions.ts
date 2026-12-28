@@ -1,5 +1,13 @@
 import { toast } from "@/lib/toast"
-import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
+import {
+  rememberToolApprovalAnswer,
+  toolApprovalAnswerText,
+} from "@/components/chat-message/toolApprovalNotices"
+import {
+  getNotificationScopeRevision,
+  notificationScopeUserId,
+} from "@/components/notifications/notificationList"
+import type { TranslateFn } from "@/i18n"
 import {
   approveToolApproval,
   rejectToolApproval,
@@ -74,9 +82,16 @@ export async function allowToolApproval(
     requiresPasskey?: boolean
     grantDurationMinutes?: number
     fromNotification?: boolean
-  }
+  },
+  t: TranslateFn = (text) => text
 ): Promise<boolean> {
   const revision = getNotificationScopeRevision()
+  const uid = notificationScopeUserId()
+  // An earlier answer counts until a new request goes out.
+  const approve = (options?: Parameters<typeof approveToolApproval>[1]) => {
+    rememberToolApprovalAnswer(uid, id, undefined)
+    return options ? approveToolApproval(id, options) : approveToolApproval(id)
+  }
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
@@ -105,7 +120,7 @@ export async function allowToolApproval(
     if (options?.fromNotification !== undefined) {
       approveOpts.fromNotification = options.fromNotification
     }
-    return approveToolApproval(id, approveOpts)
+    return approve(approveOpts)
   }
   try {
     let approval: ToolApproval | null
@@ -124,10 +139,9 @@ export async function allowToolApproval(
         approveOpts.fromNotification = options.fromNotification
       }
       try {
-        approval =
-          Object.keys(approveOpts).length > 0
-            ? await approveToolApproval(id, approveOpts)
-            : await approveToolApproval(id)
+        approval = await approve(
+          Object.keys(approveOpts).length > 0 ? approveOpts : undefined
+        )
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()
@@ -138,13 +152,18 @@ export async function allowToolApproval(
     reportDecision(approval)
     return true
   } catch (error) {
-    if (revision === getNotificationScopeRevision())
+    if (revision === getNotificationScopeRevision()) {
+      rememberToolApprovalAnswer(uid, id, getErrorCode(error))
+      const notRun = toolApprovalAnswerText(t, uid, id)
+      if (!notRun) rememberToolApprovalAnswer(uid, id, undefined)
       toast.error(
-        isPasskeyRequiredError(error) ||
+        notRun?.text ??
+          (isPasskeyRequiredError(error) ||
           getErrorCode(error) === "passkey_origin_rejected"
-          ? passkeyErrorText(error)
-          : errorText(error, "Could not run that tool")
+            ? passkeyErrorText(error)
+            : errorText(error, "Could not run that tool"))
       )
+    }
     return false
   } finally {
     if (revision === getNotificationScopeRevision()) refreshNotificationInbox()

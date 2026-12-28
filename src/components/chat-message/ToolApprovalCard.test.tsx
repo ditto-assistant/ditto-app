@@ -23,7 +23,7 @@ import {
   parseToolApprovalProposal,
   type ToolApprovalProposal,
 } from "./toolApprovalCardProtocol"
-import { rememberToolApprovalNotice } from "./toolApprovalNotices"
+import { rememberToolApprovalAnswer } from "./toolApprovalNotices"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -48,6 +48,12 @@ vi.mock("@/api/chatToolApprovals", async (importOriginal) => {
     rejectToolApproval: api.reject,
   }
 })
+
+const passkey = vi.hoisted(() => ({ proof: vi.fn() }))
+vi.mock("@/api/passkeys", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/api/passkeys")>()),
+  requestPasskeyApprovalProof: passkey.proof,
+}))
 
 const retryReply = vi.hoisted(() => ({
   request: vi.fn(async (_: { prompt: string }) => ({ status: "started" })),
@@ -158,7 +164,7 @@ describe("ToolApprovalCard", () => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(row("pending"))
     clearHydratedChatCardStates()
-    rememberToolApprovalNotice("user-1:approval-1", undefined)
+    rememberToolApprovalAnswer("user-1", "approval-1", undefined)
   })
 
   afterEach(() => {
@@ -620,7 +626,7 @@ describe("ToolApprovalCard", () => {
     [
       503,
       "tool_approval_tool_unchecked",
-      "This tool's server didn't answer. Nothing was run. You can try again in a moment.",
+      "Couldn't check this tool right now. Nothing was run. You can try again in a moment.",
     ],
     [
       412,
@@ -630,7 +636,17 @@ describe("ToolApprovalCard", () => {
   ])(
     "stays open and says why the call did not run (%s %s)",
     async (status, code, text) => {
-      api.get.mockResolvedValue(mcpRow("pending"))
+      // The server keeps the reason on the card, except when it could not
+      // check the tool at all.
+      const kept = !/unchecked|reconnect/.test(code)
+      api.get
+        .mockResolvedValueOnce(mcpRow("pending"))
+        .mockResolvedValue(
+          mcpRow(
+            "pending",
+            kept ? { note: "server sentence", noteCode: code } : {}
+          )
+        )
       api.approve.mockResolvedValueOnce(refusal(status, code))
       renderCards()
       await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
@@ -640,8 +656,9 @@ describe("ToolApprovalCard", () => {
         expect(screen.getByRole("alert")).toHaveTextContent(text)
       )
       expect(approveButtons()[0]).toBeEnabled()
+      expect(screen.getAllByText(text)).toHaveLength(1)
 
-      // The next answer replaces it.
+      // The next answer is the only alert. What the server keeps stays shown.
       api.approve.mockResolvedValueOnce({
         ok: undefined,
         err: new Error("offline"),
@@ -653,9 +670,209 @@ describe("ToolApprovalCard", () => {
           "Couldn't reach Ditto. Nothing was changed — try again."
         )
       )
-      expect(screen.queryByText(text)).not.toBeInTheDocument()
+      expect(screen.queryAllByText(text)).toHaveLength(kept ? 1 : 0)
     }
   )
+
+  it("shows a failed check in addition to a new address, on both rebuilds", async () => {
+    const moved = mcpRow("pending", {
+      noteCode: "tool_approval_tool_address_changed",
+      toolHost: "other.example",
+      toolDescription: "Create a note",
+    })
+    api.get.mockResolvedValue(moved)
+    api.approve.mockResolvedValue(refusal(503, "tool_approval_tool_unchecked"))
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    const both = async () => {
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Couldn't check this tool right now."
+        )
+      )
+      const notice = screen.getByTestId("tool-approval-notice")
+      expect(notice).toHaveTextContent("This tool now runs at another address.")
+      expect(notice).toHaveTextContent("other.example")
+    }
+    await both()
+    cleanup()
+    renderCards(envelope(), 1, client)
+    await both()
+  })
+
+  it("drops the answer to an earlier tap when another device moves the card on", async () => {
+    api.get.mockResolvedValue(mcpRow("pending"))
+    api.approve.mockResolvedValue(refusal(503, "tool_approval_tool_unchecked"))
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't check")
+    )
+
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: mcpRow("pending", {
+          note: "server sentence",
+          noteCode: "tool_approval_tool_address_changed",
+          toolHost: "other.example",
+        }),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This tool now runs at another address."
+      )
+    )
+    expect(screen.queryByText(/Couldn't check/)).not.toBeInTheDocument()
+    expect(screen.getByText("other.example")).toBeInTheDocument()
+  })
+
+  it.each([
+    [409, "tool_approval_tool_keeps_changing"],
+    [409, "tool_approval_tool_server_gone"],
+    [409, "tool_approval_tool_unverifiable"],
+    [500, "tool_approval_call_differs"],
+  ])(
+    "closes on the answer itself when the card can't be read again (%s %s)",
+    async (status, code) => {
+      api.get
+        .mockResolvedValueOnce(mcpRow("pending"))
+        .mockRejectedValue(new Error("offline"))
+      api.approve.mockResolvedValue(refusal(status, code))
+      const client = newClient()
+      renderCards(envelope(), 1, client)
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent("Nothing was run.")
+      )
+      expect(approveButtons()).toHaveLength(0)
+      expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
+
+      cleanup()
+      renderCards(envelope(), 1, client)
+      await waitFor(() =>
+        expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
+      )
+      expect(approveButtons()).toHaveLength(0)
+    }
+  )
+
+  it("never shows a closing reason above working buttons", async () => {
+    api.get.mockResolvedValue(
+      mcpRow("pending", { noteCode: "tool_approval_tool_keeps_changing" })
+    )
+    renderCards()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This request wasn't run and is open again."
+      )
+    )
+    expect(approveButtons()[0]).toBeEnabled()
+  })
+
+  it("shows text from the tool's server as plain visible characters", async () => {
+    const [rlo, zwsp, lri] = [0x202e, 0x200b, 0x2066].map((code) =>
+      String.fromCodePoint(code)
+    )
+    api.get.mockResolvedValue(
+      mcpRow("pending", {
+        noteCode: "tool_approval_tool_address_changed",
+        toolHost: `n${zwsp}\u043Etes.example\n${rlo}`,
+        toolDescription: `Create ${rlo}a${zwsp} note${lri} <b>now</b>\n[link](https://x.example)`,
+      })
+    )
+    renderCards()
+    const notice = await screen.findByTestId("tool-approval-notice")
+    const host = notice.querySelector("bdi")
+    expect(host?.textContent).toMatch(/^xn--[a-z0-9-]+\.example$/)
+    expect(host).toHaveAttribute("dir", "ltr")
+    const description = screen.getByRole("group", {
+      name: "What the tool says about itself now",
+      hidden: true,
+    })
+    expect(description.textContent).toBe(
+      "Create a note <b>now</b>\n[link](https://x.example)"
+    )
+    expect(description.childElementCount).toBe(0)
+    expect(description).toHaveAttribute("dir", "auto")
+  })
+
+  it("puts the focus on the reason, and leaves it alone afterwards", async () => {
+    const pending = mcpRow("pending", {
+      noteCode: "tool_approval_tool_changed",
+    })
+    api.get.mockResolvedValueOnce(mcpRow("pending")).mockResolvedValue(pending)
+    api.approve.mockImplementation(async () => {
+      // A browser drops the focus of a button that gets disabled.
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      return refusal(412, "tool_approval_tool_changed")
+    })
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    approveButtons()[0].focus()
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByTestId("tool-approval-notice")).toHaveFocus()
+    )
+
+    const composer = document.createElement("textarea")
+    document.body.append(composer)
+    composer.focus()
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "expired",
+        toolApproval: mcpRow("expired"),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() => expect(approveButtons()).toHaveLength(0))
+    await Promise.resolve()
+    expect(composer).toHaveFocus()
+    composer.remove()
+  })
+
+  it("keeps the reason while no new request goes out", async () => {
+    api.get.mockResolvedValue(mcpRow("pending", { requiresPasskey: true }))
+    rememberToolApprovalAnswer(
+      "user-1",
+      "approval-1",
+      "tool_approval_tool_unchecked"
+    )
+    passkey.proof.mockResolvedValue({
+      err: new DOMException("cancelled", "NotAllowedError"),
+    })
+    renderCards()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Couldn't check")
+    )
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() => expect(passkey.proof).toHaveBeenCalled())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(screen.getByText(/Couldn't check this tool/)).toBeInTheDocument()
+    expect(screen.getAllByRole("alert")).toHaveLength(1)
+  })
 
   it("closes with the reason when the tool keeps changing", async () => {
     api.approve.mockResolvedValue(
@@ -740,7 +957,9 @@ describe("ToolApprovalCard", () => {
     expect(
       screen.getByText("The approved action could not be completed.")
     ).toBeInTheDocument()
-    expect(screen.queryByText(/didn't answer/)).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(/Couldn't check this tool/)
+    ).not.toBeInTheDocument()
   })
 
   it("says on a closed GitHub review that nothing was run", async () => {
@@ -761,7 +980,7 @@ describe("ToolApprovalCard", () => {
   })
 
   it("keeps the reason of a reopened card after a reload", async () => {
-    // Known code: the app's own words. Unknown or none: the server's note.
+    // Known code: the app's own words. Unknown or none: a general sentence.
     api.get.mockResolvedValue(
       mcpRow("pending", {
         note: "The server's note.",
@@ -787,9 +1006,10 @@ describe("ToolApprovalCard", () => {
       const view = renderCards()
       await waitFor(() =>
         expect(screen.getByRole("alert")).toHaveTextContent(
-          "The server's note."
+          "This request wasn't run and is open again. Please check it before you approve."
         )
       )
+      expect(screen.queryByText("The server's note.")).not.toBeInTheDocument()
       expect(approveButtons()[0]).toBeEnabled()
       view.unmount()
     }

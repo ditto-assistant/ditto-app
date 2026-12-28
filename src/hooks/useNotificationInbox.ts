@@ -26,6 +26,10 @@ import {
   type ToolApproval,
 } from "@/api/toolApprovals"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import {
+  toolApprovalAnswerText,
+  toolApprovalNoticeSummary,
+} from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -389,10 +393,25 @@ export function inboxEntries(
     : null
   const open = openById ? new Set(openById.keys()) : null
   const result: Notification[] = []
+  // A call that was approved but not run says why, as its card does.
+  const withNotRunReason = (
+    entry: Notification,
+    approvalId: string | null | undefined
+  ): Notification => {
+    if (entry.kind !== "tool_approval" || !approvalId || !openById) return entry
+    const approval = openById.get(approvalId)
+    const answer = toolApprovalAnswerText(t, uid, approvalId)
+    const body = approval
+      ? toolApprovalNoticeSummary(t, uid, approvalId, approval)
+      : answer?.closed
+        ? answer.text
+        : undefined
+    return body ? { ...entry, body } : entry
+  }
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
     if (entry.approvalId) open?.delete(entry.approvalId)
-    result.push(entry)
+    result.push(withNotRunReason(entry, row.resourceId))
   }
   for (const id of open ?? []) {
     const approval = openById?.get(id)
@@ -410,7 +429,12 @@ export function inboxEntries(
       createdAt: approval.createdAt,
       metadata: { toolName: approval.toolName, severity: "warning" },
     })
-    result.push(toStoreEntry(normalizeInboxRow(row), uid, open, openById))
+    result.push(
+      withNotRunReason(
+        toStoreEntry(normalizeInboxRow(row), uid, open, openById),
+        id
+      )
+    )
   }
   return result
 }

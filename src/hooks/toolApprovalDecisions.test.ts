@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { allowToolApproval } from "./toolApprovalDecisions"
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +45,18 @@ describe("allowToolApproval passkey support", () => {
     vi.clearAllMocks()
     mocks.isNativePlatform.mockReturnValue(false)
     mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(false)
+  })
+
+  it("says in the app's words that a changed tool was not run", async () => {
+    mocks.approveToolApproval.mockRejectedValue(
+      new DittoHTTPError(412, "server sentence", {
+        payload: { code: "tool_approval_tool_changed" },
+      })
+    )
+    expect(await allowToolApproval("apr-0")).toBe(false)
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "This tool has changed since the card appeared. Nothing was run. Please check it again."
+    )
   })
 
   it("runs WebAuthn passkey ceremony and submits passkeyProof when requiresPasskey is set", async () => {

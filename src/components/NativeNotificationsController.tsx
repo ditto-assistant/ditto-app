@@ -24,6 +24,7 @@ import {
 } from "@/hooks/toolApprovalDecisions"
 import type { FileNotification } from "@/api/notifications"
 import { useAuth } from "@/hooks/useAuth"
+import { useT } from "@/i18n"
 import {
   refreshInboxNotification,
   refreshNotificationInbox,
@@ -129,6 +130,7 @@ export default function NativeNotificationsController() {
   if (!isNativePlatform()) return null
 
   const auth = useAuth()
+  const t = useT()
   const jobsQuery = useDittoQuery({
     queryKey: "native-live-activity-jobs",
     url: (userID) => `/api/v2/users/${userID}/agent/jobs?limit=50`,
@@ -376,18 +378,26 @@ export default function NativeNotificationsController() {
               notificationData(event.notification.data)
             )
             if (resolved?.kind === "approve") {
-              void allowToolApproval(resolved.approvalId, {
-                fromNotification: true,
-              }).finally(() => {
+              void allowToolApproval(
+                resolved.approvalId,
+                {
+                  fromNotification: true,
+                },
+                t
+              ).finally(() => {
                 void refreshNotificationInbox()
               })
               return
             }
             if (resolved?.kind === "approve-15m") {
-              void allowToolApproval(resolved.approvalId, {
-                fromNotification: true,
-                grantDurationMinutes: resolved.grantDurationMinutes,
-              }).finally(() => {
+              void allowToolApproval(
+                resolved.approvalId,
+                {
+                  fromNotification: true,
+                  grantDurationMinutes: resolved.grantDurationMinutes,
+                },
+                t
+              ).finally(() => {
                 void refreshNotificationInbox()
               })
               return

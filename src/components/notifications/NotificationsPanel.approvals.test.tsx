@@ -7,11 +7,13 @@ import {
   isNotificationPending,
   isNotificationUnread,
   needsYouList,
+  notificationScopeUserId,
   notificationsPopoverOpen,
   resetNotificationsForTest,
   toggleNotificationsPopover,
   upsertNotification,
 } from "@/components/notifications/notificationList"
+import { rememberToolApprovalAnswer } from "@/components/chat-message/toolApprovalNotices"
 import { NotificationList } from "./NotificationsPanel"
 
 // A gated tool call is answered IN the notification row.
@@ -122,10 +124,40 @@ describe("V2 notification tool approvals", () => {
     )
     flush()
     await waitFor(() =>
-      expect(mocks.approve).toHaveBeenCalledWith("approval-1")
+      expect(mocks.approve).toHaveBeenCalledWith(
+        "approval-1",
+        undefined,
+        expect.any(Function)
+      )
     )
     expect(mocks.reject).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["tool_approval_tool_changed", "This tool has changed", true],
+    ["tool_approval_tool_unchecked", "Couldn't check this tool", true],
+    ["tool_approval_tool_keeps_changing", "This tool keeps changing", false],
+  ])(
+    "says that the call was not run, as its card does (%s)",
+    async (code, text, open) => {
+      mocks.approve.mockImplementation(async (id: string) => {
+        rememberToolApprovalAnswer(notificationScopeUserId(), id, code)
+        return false
+      })
+      seedApproval()
+      flush()
+      render(() => <NotificationList />)
+      const allow = { name: /allow notion__delete_page/i }
+      fireEvent.click(screen.getByRole("button", allow))
+      flush()
+      await waitFor(() =>
+        expect(screen.getByText(new RegExp(text))).toBeTruthy()
+      )
+      expect(screen.getByText(/Nothing was run\./)).toBeTruthy()
+      expect(screen.queryByText(/Couldn’t confirm/)).toBeNull()
+      expect(screen.queryAllByRole("button", allow)).toHaveLength(open ? 1 : 0)
+    }
+  )
 
   it("declines without running the tool", async () => {
     mocks.reject.mockResolvedValue({ id: "approval-1", status: "rejected" })

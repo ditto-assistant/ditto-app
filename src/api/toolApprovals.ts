@@ -57,6 +57,11 @@ const ToolApprovalSchema = z.object({
   computerTargetOrigin: z.string().nullish().catch("").default(""),
   screenshotUrl: z.string().nullish().catch("").default(""),
   canGrantScoped: z.boolean().nullish().catch(false).default(false),
+  /** Set on a pending call that was opened again (see chatToolApprovals). */
+  note: z.string().nullish().catch(undefined),
+  noteCode: z.string().nullish().catch(undefined),
+  toolHost: z.string().nullish().catch(undefined),
+  toolDescription: z.string().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
