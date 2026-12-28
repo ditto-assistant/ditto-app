@@ -1069,6 +1069,85 @@ describe("restack rich clipboard and insertion regressions", () => {
   })
 })
 
+describe("a proposed list item beside another one", () => {
+  const bullets = "- Compare three tanks\n- Ask the council"
+  const numbers = "1. Compare three tanks\n2. Ask the council"
+  const tasks = "- [x] Compare three tanks\n- [ ] Ask the council"
+  const propose = (
+    source: string,
+    type: "insert_after" | "insert_before",
+    content: string,
+    target = "Ask the council"
+  ) => {
+    const editor = mount(`## Next steps\n\n${source}\n\nAfter the list`)
+    const bridge = createDocumentAssistantEditorBridge(editor)
+    const snapshot = bridge.getSnapshot()
+    const item = snapshot.blocks.find(
+      (block) => /Item$/.test(block.type) && block.text === target
+    )!
+    bridge.applyPreparedProposal(
+      bridge.prepareProposal(snapshot, [{ type, blockId: item.id, content }])
+    )
+    return editor
+  }
+  it.each([
+    ["HTML in a bullet list", bullets, "<li><p>Find a place</p></li>"],
+    ["HTML with its list", bullets, "<ul><li>Find a place</li></ul>"],
+    ["Markdown", bullets, "- Find a place"],
+    ["HTML in a numbered list", numbers, "<li><p>Find a place</p></li>"],
+    ["a task", tasks, "- [ ] Find a place"],
+  ])("joins the list and survives saving: %s", (_name, source, content) => {
+    const editor = propose(source, "insert_after", content)
+    const list = editor.state.doc.child(1)
+    expect(
+      Array.from({ length: list.childCount }, (_, index) =>
+        list.child(index).textContent.trim()
+      )
+    ).toEqual(["Compare three tanks", "Ask the council", "Find a place"])
+    expect(editor.state.doc.childCount).toBe(3)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  it("goes before the item, and takes several items in order", () => {
+    const editor = propose(
+      bullets,
+      "insert_before",
+      "- Find a place\n- Measure it",
+      "Compare three tanks"
+    )
+    expect(
+      Array.from(editor.view.dom.querySelectorAll("li"), (item) =>
+        item.textContent?.trim()
+      )
+    ).toEqual([
+      "Find a place",
+      "Measure it",
+      "Compare three tanks",
+      "Ask the council",
+    ])
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  it("keeps the marks and nested items of the new item", () => {
+    const editor = propose(
+      bullets,
+      "insert_after",
+      "<li><p>Find a <strong>dry</strong> place</p><ul><li><p>Near the shed</p></li></ul></li>"
+    )
+    expect(editor.view.dom.querySelector("li strong")?.textContent).toBe("dry")
+    expect(editor.view.dom.querySelector("li li")?.textContent).toBe(
+      "Near the shed"
+    )
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
+  it("leaves other content as proposed, and refuses what cannot be saved", () => {
+    const editor = propose(bullets, "insert_after", "A closing sentence.")
+    expect(editor.state.doc.child(1).childCount).toBe(2)
+    expect(editor.state.doc.child(2).textContent).toBe("A closing sentence.")
+    expect(() =>
+      propose(bullets, "insert_after", "- Find a place\n\nA closing sentence.")
+    ).toThrow(/cannot be safely saved/)
+  })
+})
+
 describe("late document review regressions", () => {
   it("counts text rather than block positions for multi-paragraph replacement and insertion", () => {
     const editor = mount("Original")

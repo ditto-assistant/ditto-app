@@ -373,7 +373,7 @@ export default function EncryptionSetupCard() {
             <p class="text-xs text-muted-foreground">
               <T>
                 Search by meaning still works. Keyword search will be
-                unavailable. Encryption can't be turned off from the app.
+                unavailable. Once encryption is on, it can't be turned off.
               </T>
             </p>
             <Show

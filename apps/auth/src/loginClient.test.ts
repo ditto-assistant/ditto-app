@@ -295,6 +295,20 @@ describe("auth sign-in client", () => {
     expect(assign).toHaveBeenCalledWith("/oauth/consent?state=qa-state")
   })
 
+  it("tells the page when the account is blocked", async () => {
+    fetchMock.mockReset()
+    fetchMock.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: "account_blocked" }), {
+        status: 401,
+      })
+    )
+    sdk.popup.mockResolvedValueOnce({ user: sdk.user })
+    const client = await import("./loginClient")
+    await expect(
+      client.providerSignIn("google", fields())
+    ).rejects.toMatchObject({ code: "account_blocked" })
+  })
+
   it("maps Bittensor hotkey refusals to fixed user-facing copy", async () => {
     const client = await import("./loginClient")
     const message = client.formatBittensorAuthError({

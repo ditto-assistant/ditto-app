@@ -1,3 +1,7 @@
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountError,
+} from "@/lib/blockedAccount"
 import { Loader2, XCircle } from "lucide-solid"
 import { createSignal, Match, Show, Switch } from "solid-js"
 import { getApps, initializeApp } from "firebase/app"
@@ -26,7 +30,13 @@ import {
 
 const POPUP_APP_NAME = "ditto-desktop-sign-in-handoff"
 
-type Phase = "confirm" | "working" | "sent" | "error" | "account-exists"
+type Phase =
+  | "confirm"
+  | "working"
+  | "sent"
+  | "error"
+  | "account-exists"
+  | "blocked"
 
 export type DesktopSignInProvider =
   | "google"
@@ -243,7 +253,9 @@ export default function DesktopSignInHandoff() {
       setPhase(
         code === "auth/account-exists-with-different-credential"
           ? "account-exists"
-          : "error"
+          : isBlockedAccountError(error)
+            ? "blocked"
+            : "error"
       )
     }
   }
@@ -308,6 +320,12 @@ export default function DesktopSignInHandoff() {
                   "An account with this email already exists. In the Ditto app, sign in with the method you used before."
                 )
               )}
+            </p>
+          </Match>
+          <Match when={phase() === "blocked"}>
+            <XCircle class="h-8 w-8 text-destructive" />
+            <p class="text-sm text-muted-foreground">
+              {t(BLOCKED_ACCOUNT_MESSAGE)}
             </p>
           </Match>
           <Match when={phase() === "error"}>

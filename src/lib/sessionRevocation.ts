@@ -36,8 +36,8 @@ export function isRevokedCredentialError(error: unknown): boolean {
   return hasFirebaseErrorCode(error, ...REVOKED_CREDENTIAL_CODES)
 }
 
-/** Called with the uid whose credential Firebase has revoked. */
-export type RevokedCredentialHandler = (uid: string) => void
+/** Called with the uid whose credential Firebase has revoked, and its answer. */
+export type RevokedCredentialHandler = (uid: string, error: unknown) => void
 
 const handlers = new Set<RevokedCredentialHandler>()
 
@@ -85,7 +85,7 @@ export function revalidateCredential(user: User): Promise<boolean> {
       }
       for (const handler of [...handlers]) {
         try {
-          handler(user.uid)
+          handler(user.uid, error)
         } catch (handlerError) {
           console.error("[auth] revocation handler failed", handlerError)
         }

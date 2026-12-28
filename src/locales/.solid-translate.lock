@@ -206,6 +206,18 @@
       "source": "Outcome",
       "hash": "4e80abb5b14656d4"
     },
+    "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": {
+      "hash": "fc74aeb8d2587b7e",
+      "source": "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers."
+    },
+    "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider.": {
+      "hash": "82836629b5c2ca53",
+      "source": "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider."
+    },
+    "Model Data Policy": {
+      "hash": "4ee142db0a061bba",
+      "source": "Model Data Policy"
+    },
     "Planned work": {
       "source": "Planned work",
       "hash": "cc00653ab7546f07"
@@ -222,9 +234,17 @@
       "source": "Standing rule",
       "hash": "f0a1bf256c41c365"
     },
+    "{{model}} is not marked Zero Data Retention.": {
+      "hash": "ef5d117390b24d7a",
+      "source": "{{model}} is not marked Zero Data Retention."
+    },
     "{{person}} with {{agent}}": {
       "source": "{{person}} with {{agent}}",
       "hash": "5b788b5cdb0f716d"
+    },
+    "Use Model": {
+      "hash": "478d45a201376564",
+      "source": "Use Model"
     },
     "What this space decided, and why it must stay that way": {
       "source": "What this space decided, and why it must stay that way",
@@ -17834,6 +17854,10 @@
       "hash": "45a50634d174aba1",
       "source": "I couldn't start that Word edit. Please try sending it again."
     },
+    "Keep this code even while you have your wallet. If something goes badly wrong on our side, your wallet alone may not be enough to unlock your vault.": {
+      "hash": "ac8e4c8fad705864",
+      "source": "Keep this code even while you have your wallet. If something goes badly wrong on our side, your wallet alone may not be enough to unlock your vault."
+    },
     "Keep this connection authorized for": {
       "hash": "c2d757651ca81e85",
       "source": "Keep this connection authorized for"
@@ -20070,6 +20094,26 @@
       "hash": "6176eec272e87e7f",
       "source": "Confirm it's you"
     },
+    "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes.": {
+      "source": "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes.",
+      "hash": "f371d7020594952a"
+    },
+    "The AI help isn't available right now. Please try again in a few minutes.": {
+      "source": "The AI help isn't available right now. Please try again in a few minutes.",
+      "hash": "64910de484653a0d"
+    },
+    "This workbook is too large for one AI request. Use a smaller workbook.": {
+      "source": "This workbook is too large for one AI request. Use a smaller workbook.",
+      "hash": "2c4b916207d2caf3"
+    },
+    "The workbook changed while Ditto was working. Ask again using the current cells.": {
+      "source": "The workbook changed while Ditto was working. Ask again using the current cells.",
+      "hash": "4fd2a14bdd9c0089"
+    },
+    "Couldn't edit the workbook": {
+      "source": "Couldn't edit the workbook",
+      "hash": "5aed678c87a4bb06"
+    },
     "Your account can't be deleted yet": {
       "source": "Your account can't be deleted yet",
       "hash": "3c79b3e307605340"
@@ -21130,9 +21174,13 @@
       "hash": "9cf2dd06056bd4ab",
       "source": "This account already has a password. Use Change password instead."
     },
-    "This account has been disabled.": {
-      "hash": "1eee54a5da69896f",
-      "source": "This account has been disabled."
+    "This account is blocked": {
+      "hash": "8a6c4523429ef7be",
+      "source": "This account is blocked"
+    },
+    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai.": {
+      "hash": "a1f7e115fd4f0203",
+      "source": "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
     },
     "This change isn't available right now. Please contact support.": {
       "hash": "6838ccc90f1f0f57",
@@ -38970,9 +39018,9 @@
       "hash": "4aa0c2a01eab1963",
       "source": "Search by meaning still works, but may take longer for large Memories. Keyword search is unavailable. AI providers still receive readable text to answer you."
     },
-    "Search by meaning still works. Keyword search will be unavailable. Encryption can't be turned off from the app.": {
-      "hash": "e7d7248e58199a9a",
-      "source": "Search by meaning still works. Keyword search will be unavailable. Encryption can't be turned off from the app."
+    "Search by meaning still works. Keyword search will be unavailable. Once encryption is on, it can't be turned off.": {
+      "hash": "4ddeedeacd349d96",
+      "source": "Search by meaning still works. Keyword search will be unavailable. Once encryption is on, it can't be turned off."
     },
     "Search by meaning stops using an index and gets slower. Above {0} memories it turns off entirely, leaving concepts and recency. This can't be turned off from the app once it's on.": {
       "hash": "8454d5a926bfc206",
@@ -39842,9 +39890,9 @@
       "hash": "6aa6a3da9001beee",
       "source": "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit."
     },
-    "This can't be turned off from the app once it's on.": {
-      "hash": "f628d6f1daa782ef",
-      "source": "This can't be turned off from the app once it's on."
+    "This can't be turned off once it's on.": {
+      "hash": "9db6f2e6a26be999",
+      "source": "This can't be turned off once it's on."
     },
     "This does not encrypt every copy of your data, and Ditto and its AI providers still process your messages in readable form.": {
       "hash": "1feb9991332f2dbb",
@@ -79673,10 +79721,6 @@
     "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose.": {
       "hash": "d9a4845d91cb203a",
       "source": "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose."
-    },
-    "Search by meaning still works. Keyword search will be unavailable. You can’t remove this extra protection in the app.": {
-      "hash": "65e2468a65a9b2b3",
-      "source": "Search by meaning still works. Keyword search will be unavailable. You can’t remove this extra protection in the app."
     },
     "Set up Secrets": {
       "hash": "a707c1600041eb20",

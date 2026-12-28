@@ -2281,6 +2281,40 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each([false, true])(
+    "distinguishes namesake agent actions (mobile %s)",
+    (mobile) => {
+      const ops = agent("ops", { name: "Research", pinned: true })
+      const plan = agent("plan", { name: "Research" })
+      mocks.agents = () => [ops, plan]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={mobile} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const row = screen.getByRole("button", { name: "Research · ops" })
+      expect(
+        screen.getByRole("button", { name: "Research · plan" })
+      ).toBeVisible()
+      if (!mobile) {
+        expect(
+          screen.getByRole("button", {
+            name: "Agent actions for Research · ops",
+          })
+        ).toBeVisible()
+      }
+      fireEvent.contextMenu(row)
+      flush()
+      const menu = screen.getByRole("menu", {
+        name: "Agent actions for Research · ops",
+      })
+      expect(menu).toHaveTextContent("Research · ops")
+      expect(ops.name).toBe("Research")
+    }
+  )
+
   it("loads no thread lane until an agent's history is opened", async () => {
     render(() => <BotSidebar />)
     expect(mocks.laneOptions).toHaveLength(0)
@@ -3232,6 +3266,24 @@ describe("BotSidebar", () => {
     expect(
       screen.getByRole("button", { name: "Recent Ops agent chats" })
     ).toHaveTextContent("Recent · 1")
+  })
+
+  it("suppresses only repeated Enter on the recent chats toggle", () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date().toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const toggle = screen.getByRole("button", {
+      name: "Recent Ops agent chats",
+    })
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(toggle, { key: " ", repeat: true })).toBe(true)
   })
 
   it("folds an agent's recent threads and remembers it", () => {

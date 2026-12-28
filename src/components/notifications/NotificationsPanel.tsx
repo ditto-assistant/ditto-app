@@ -1216,6 +1216,11 @@ export const NotificationList: Component<{
                     entry().error ? (expanded() ? "true" : "false") : undefined
                   }
                   aria-controls={expanded() ? detailId : undefined}
+                  onKeyDown={(event) => {
+                    // Dismissal can move focus here before Enter is released.
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={() => {
                     if (revision !== getNotificationScopeRevision()) return
                     setPendingWorkspaceEntry(null)

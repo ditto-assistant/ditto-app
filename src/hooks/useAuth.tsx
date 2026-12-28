@@ -1,6 +1,10 @@
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
 import { Auth, User } from "firebase/auth"
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountError,
+} from "@/lib/blockedAccount"
 import { toast } from "@/lib/toast"
 import { forgetSurfaceDrafts } from "@/lib/surfaceDraftSession"
 import { forgetAccountDrafts } from "@/lib/draftSessionRetention"
@@ -827,7 +831,7 @@ export const AuthProvider = (props: AuthProviderProps) => {
    * can no longer reach. Firebase already revokes the session — the app's job
    * is to stop pretending otherwise.
    */
-  const handleRevokedCredential = (uid: string) => {
+  const handleRevokedCredential = (uid: string, error?: unknown) => {
     const accountID = listAccountSessions().find(
       (account) => account.uid === uid
     )?.id
@@ -835,7 +839,11 @@ export const AuthProvider = (props: AuthProviderProps) => {
     if (!accountID && !isActiveUser) return
     toast.error(
       t(
-        msg("You were signed out. Your password was changed on another device.")
+        isBlockedAccountError(error)
+          ? BLOCKED_ACCOUNT_MESSAGE
+          : msg(
+              "You were signed out. Your password was changed on another device."
+            )
       )
     )
     void (accountID ? removeAccount(accountID) : signOut())

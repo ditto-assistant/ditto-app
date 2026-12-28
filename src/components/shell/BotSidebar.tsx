@@ -1,3 +1,4 @@
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { useAuth } from "@/hooks/useAuth"
 import { createMobileAgentPins } from "./mobileAgentPins"
 import {
@@ -873,10 +874,19 @@ export default function BotSidebar(props: {
       ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
-  const agentName = (agent: ChatAgent): string =>
+  const baseName = (agent: ChatAgent): string =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
+
+  // Include pins and collapsed sections so hiding a namesake keeps the label.
+  const labels = createMemo(() => {
+    const main = primary()
+    const list = main ? [main, ...others()] : others()
+    return agentDisplayLabels(list, baseName)
+  })
+  const agentName = (agent: ChatAgent) =>
+    labels().get(agent.id) ?? baseName(agent)
 
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
@@ -1176,6 +1186,9 @@ export default function BotSidebar(props: {
         aria-label={t(msg("Recent {{name}} chats"), {
           name: agentName(row.agent),
         })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         onClick={() => toggleCollapsed(row.agent)}
       >
         <BrandIcon
@@ -1296,6 +1309,7 @@ export default function BotSidebar(props: {
       (trigger) => {
         if (isOptimisticAgentId(agent().id)) return
         contextMenus.openAgentContextMenu(trigger, agent(), {
+          displayName: agentName(agent()),
           onShowHistory: () =>
             setSidebarDrill({
               kind: "agent",
@@ -1482,6 +1496,7 @@ export default function BotSidebar(props: {
                     agent().kind === "main"
                       ? longPress.rowHandlers((trigger) =>
                           contextMenus.openAgentContextMenu(trigger, agent(), {
+                            displayName: agentName(agent()),
                             onShowHistory: () =>
                               setSidebarDrill({
                                 kind: "agent",
@@ -1574,6 +1589,7 @@ export default function BotSidebar(props: {
               const mainPress = longPress.rowHandlers(
                 (trigger) =>
                   contextMenus.openAgentContextMenu(trigger, main(), {
+                    displayName: agentName(main()),
                     onShowHistory: () =>
                       setSidebarDrill({ kind: "agent", agent: main() }),
                     onNavigate: props.onNavigate,
@@ -2006,7 +2022,7 @@ export default function BotSidebar(props: {
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
-                                    {agent().name}
+                                    {agentName(agent())}
                                   </span>{" "}
                                   <Show when={subtitle(agent())}>
                                     <span class="bot-row__subtitle">
@@ -2046,7 +2062,7 @@ export default function BotSidebar(props: {
                                   <AgentRowMenu
                                     agent={agent()}
                                     agentId={agent().id}
-                                    agentName={agent().name}
+                                    agentName={agentName(agent())}
                                     mainThreadId={
                                       agent().mainThreadId || undefined
                                     }

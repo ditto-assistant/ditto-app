@@ -335,6 +335,20 @@ function preservesRichContent(
   )
 }
 
+const LIST_ITEMS = new Set(["listItem", "taskItem"])
+
+/**
+ * One list item in HTML or Markdown parses as a list of its own, which inside another
+ * list is a shape no saved document has. Beside an item it means more items, so this
+ * returns those. Anything else stays as proposed.
+ */
+function besideListItem(content: Fragment, item: ProseMirrorNode): Fragment {
+  const list = content.childCount === 1 ? content.firstChild! : null
+  return LIST_ITEMS.has(item.type.name) && list?.firstChild?.type === item.type
+    ? list.content
+    : content
+}
+
 /** The bridge keeps private immutable model snapshots. AI output never mutates a draft. */
 export function createDocumentAssistantEditorBridge(
   editor: Editor
@@ -596,6 +610,7 @@ export function createDocumentAssistantEditorBridge(
             block.node.textContent.length +
             content.textBetween(0, content.size).length
         } else {
+          content = besideListItem(content, block.node)
           const position =
             operation.type === "insert_before" ? block.from : block.to
           constrain(position, position)

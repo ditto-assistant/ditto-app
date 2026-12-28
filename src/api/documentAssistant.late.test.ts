@@ -1,7 +1,8 @@
 import { afterEach, expect, it, vi } from "vitest"
 import type { User } from "firebase/auth"
 import { requestDocumentAssistant } from "./documentAssistant"
-import { DittoHTTPError, ResponseValidationError } from "@/types/errors"
+import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
+import { DittoHTTPError } from "@/types/errors"
 
 const mocks = vi.hoisted(() => ({ fetch: vi.fn(), parse: vi.fn() }))
 vi.mock("@/firebaseConfig", () => ({
@@ -38,7 +39,9 @@ it.each([200, 503])(
       signal: new AbortController().signal,
     })
     if (status === 200) {
-      await expect(request).rejects.toBeInstanceOf(ResponseValidationError)
+      await expect(request).rejects.toEqual(
+        new DocumentAssistantValidationError("response_too_large")
+      )
       expect(mocks.parse).not.toHaveBeenCalled()
     } else {
       await expect(request).rejects.toBe(serverError)
@@ -64,5 +67,35 @@ it.each([undefined, "gpt-4.1"] as const)(
     expect(JSON.parse(mocks.fetch.mock.calls[0][2].body).model).toBe(
       model ?? "gpt-4o"
     )
+  }
+)
+
+it.each([
+  ["after some text", ["An answer that"], "response_incomplete"],
+  ["before any text", [], undefined],
+] as const)(
+  "tells an answer that broke off from a lost connection: %s",
+  async (_name, pieces, code) => {
+    const lost = new TypeError("network error")
+    const left = [...pieces]
+    mocks.fetch.mockResolvedValue(
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            const piece = left.shift()
+            if (piece) controller.enqueue(new TextEncoder().encode(piece))
+            else controller.error(lost)
+          },
+        })
+      )
+    )
+    await expect(
+      requestDocumentAssistant({
+        user: { uid: "qa" } as User,
+        prompt: "question",
+        systemPrompt: "system",
+        signal: new AbortController().signal,
+      })
+    ).rejects.toEqual(code ? new DocumentAssistantValidationError(code) : lost)
   }
 )

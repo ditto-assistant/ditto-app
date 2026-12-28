@@ -1,3 +1,7 @@
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountCode,
+} from "@/lib/blockedAccount"
 import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
@@ -66,6 +70,8 @@ export type UserFacingError = {
 export type UserFacingErrorOptions = {
   /** What failed, in the user's words: "Couldn't rename the chat". Becomes the title. */
   operation?: string
+  /** The person only asked something, so nothing of theirs could have changed. */
+  readOnly?: boolean
 }
 
 const identity: TranslateFn = (key, params) =>
@@ -282,6 +288,13 @@ export function toUserFacingError(
     (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
+  if (code === "prompt_unavailable" && options.readOnly) {
+    verdict.message = t(
+      msg(
+        "The AI help isn't available right now. Please try again in a few minutes."
+      )
+    )
+  }
   // Held funds are never a reason to buy credits, and always worth retrying,
   // whatever action or retryable flag rode along. Some merge refusals keep
   // their verdict the same way (PINNED_MERGE_VERDICTS).
@@ -290,6 +303,7 @@ export function toUserFacingError(
     // "Sign in again" only reloads, which keeps the old sign-in.
     code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
+    isBlockedAccountCode(code) ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -355,6 +369,16 @@ function classify(
           "Due to regulatory restrictions, Ditto can't be used from your current location."
         )
       ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  if (isBlockedAccountCode(code)) {
+    return {
+      title: t(msg("This account is blocked")),
+      // Whole, because a caller's own title can replace the one above.
+      message: t(BLOCKED_ACCOUNT_MESSAGE),
       retryable: false,
       reportable: false,
     }
@@ -712,6 +736,21 @@ function classify(
       action: "update_settings",
       retryable: false,
       reportable: false,
+    }
+  }
+  // The help inside a document or workbook: no model answered. Nobody picks a model
+  // there, so there is none to change.
+  if (code === "prompt_unavailable") {
+    return {
+      title: t(msg("A service Ditto depends on is having trouble")),
+      message: t(
+        msg(
+          "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
     }
   }
   // DITTO-4667: the chosen model's provider doesn't offer it in the person's country.

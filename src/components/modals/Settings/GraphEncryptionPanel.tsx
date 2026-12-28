@@ -518,7 +518,7 @@ export function GraphEncryptionPanel(props: {
             <p id={consentID} class="text-sm text-muted-foreground">
               <T>
                 Search by meaning still works. Keyword search will be
-                unavailable. You can’t remove this extra protection in the app.
+                unavailable. Once encryption is on, it can't be turned off.
               </T>
             </p>
             <Show
