@@ -95,6 +95,8 @@ const mocks = vi.hoisted(() => ({
   laneSessions: undefined as ((search: string) => Session[]) | undefined,
   laneError: (): boolean => false,
   laneNext: vi.fn(),
+  historyPhase: (): string => "settled",
+  historyRetry: vi.fn(),
   sessions: [] as Session[],
   recentSessions: undefined as (() => Session[]) | undefined,
   streaming: [] as string[],
@@ -286,17 +288,21 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
     search: () => string
     enabled?: () => boolean
   }) => {
+    const history = mocks.laneOptions.length === 1
     mocks.laneOptions.push(options)
     return {
       sessions: () => mocks.laneSessions?.(options.search()) ?? mocks.laneRows,
-      isPending: () => mocks.lanePhase() === "pending",
+      isPending: () =>
+        (history ? mocks.historyPhase() : mocks.lanePhase()) === "pending",
       isFetching: () => mocks.lanePhase() === "fetching",
-      isError: mocks.laneError,
+      isError: history
+        ? () => mocks.historyPhase() === "error"
+        : mocks.laneError,
       hasNextPage: () => mocks.lanePhase() === "more",
       fetchNextPage: mocks.laneNext,
       isSearchPending: () =>
         !!options.search().trim() && mocks.lanePhase() === "debounce",
-      refetch: vi.fn(),
+      refetch: history ? mocks.historyRetry : vi.fn(),
     }
   },
 }))
@@ -433,6 +439,8 @@ describe("BotSidebar", () => {
     mocks.streaming = []
     mocks.activeThreadId = null
     mocks.laneOptions = []
+    mocks.historyPhase = () => "settled"
+    mocks.historyRetry.mockReset()
     mocks.laneSessions = undefined
     mocks.laneRows = []
     mocks.lanePhase = () => "debounce"
@@ -1949,6 +1957,54 @@ describe("BotSidebar", () => {
       if (scenario === "other")
         expect(screen.getByText("Maintenance")).toBeVisible()
       if (count) expect(screen.queryByText("No chats match.")).toBeNull()
+    }
+  )
+
+  it.each(["pending", "error", "primary error", "unrelated", "partial"])(
+    "handles the supplemental Main chat lookup (%s)",
+    (scenario) => {
+      mocks.lanePhase = () => "settled"
+      mocks.historyPhase = () =>
+        scenario === "pending" || scenario === "partial" ? "pending" : "error"
+      mocks.laneError = () => scenario === "primary error"
+      if (scenario === "partial") mocks.laneRows = [thread("Maintenance")]
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      const search = screen.getByRole("searchbox")
+      fireEvent.input(search, {
+        target: { value: scenario === "unrelated" ? "other" : "Main" },
+      })
+      flush()
+      const retry = screen.queryByRole("button", {
+        name: "Retry loading chats",
+      })
+      const skeleton = search
+        .closest(".bot-threads")!
+        .querySelector(".bot-skeleton")
+      if (scenario === "unrelated") {
+        expect(screen.getByText("No chats match.")).toBeVisible()
+        expect(retry).toBeNull()
+        return
+      }
+      expect(screen.queryByText("No chats match.")).toBeNull()
+      if (scenario === "pending") {
+        expect(skeleton).toBeInTheDocument()
+        return
+      }
+      expect(skeleton).toBeNull()
+      if (scenario === "partial") {
+        expect(screen.getByText("Maintenance")).toBeVisible()
+        return
+      }
+      expect(retry).toBeVisible()
+      fireEvent.click(retry!)
+      expect(mocks.historyRetry).toHaveBeenCalledTimes(
+        scenario === "error" ? 1 : 0
+      )
+      expect(mocks.laneNext).toHaveBeenCalledTimes(
+        scenario === "primary error" ? 1 : 0
+      )
     }
   )
 

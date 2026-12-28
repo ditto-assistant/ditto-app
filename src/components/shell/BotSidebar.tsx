@@ -2515,6 +2515,17 @@ function BotThreads(props: {
     const main = historyLane.sessions().find(isMainThread)
     return main ? [main, ...results] : results
   }
+  // Search results and pagination take priority. Only an otherwise empty
+  // search needs the supplemental lookup to settle before reporting no hits.
+  const needsHistory = () =>
+    matchesMainLabel() &&
+    !lane.isError() &&
+    !lane.hasNextPage() &&
+    !rows().length
+  const pending = () =>
+    lane.isPending() || (needsHistory() && historyLane.isPending())
+  const failed = () =>
+    lane.isError() || (needsHistory() && historyLane.isError())
   let history: HTMLElement
   const loadChats = async () => {
     const sentinelFocused =
@@ -2522,12 +2533,13 @@ function BotThreads(props: {
         ?.parentElement === history
     // The final page removes Load older. Resume at the first new chat,
     // but keep Retry's existing first-row fallback.
-    const offset = sentinelFocused && !lane.isError() ? rows().length : 0
-    await lane.fetchNextPage()
+    const offset = sentinelFocused && !failed() ? rows().length : 0
+    if (needsHistory() && historyLane.isError()) await historyLane.refetch()
+    else await lane.fetchNextPage()
     if (!sentinelFocused) return
     scheduleRestoreFocusIfDropped(() => {
       if (!history.isConnected || history.closest("[hidden], [inert]")) return
-      if (lane.isError())
+      if (failed())
         return history.querySelector<HTMLButtonElement>(
           "[data-infinite-sentinel] button"
         )
@@ -2575,9 +2587,8 @@ function BotThreads(props: {
   )
   const emptyHistory = () =>
     !lane.isSearchPending() &&
-    !lane.isPending() &&
-    !(matchesMainLabel() && historyLane.isPending()) &&
-    !lane.isError() &&
+    !pending() &&
+    !failed() &&
     !lane.hasNextPage() &&
     !rows().length
   const noMatches = () =>
@@ -2792,7 +2803,7 @@ function BotThreads(props: {
         </Show>
       </p>
       <Show
-        when={!lane.isSearchPending() && (!lane.isPending() || rows().length)}
+        when={!lane.isSearchPending() && (!pending() || rows().length)}
         fallback={<BotSkeleton />}
       >
         <Show when={!search().trim() && emptyHistory()}>
@@ -2873,7 +2884,7 @@ function BotThreads(props: {
         <InfiniteListSentinel
           hasMore={lane.hasNextPage}
           isFetching={lane.isFetching}
-          isError={lane.isError}
+          isError={failed}
           fetchNext={() => void loadChats()}
           label={t(msg("chats"))}
           quiet
