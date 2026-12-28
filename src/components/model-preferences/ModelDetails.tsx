@@ -226,10 +226,14 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         </T>
                       </p>
                     </Show>
-                    <Show when={routedWithDittoPrivacy(model() as LLMModel)}>
+                    <Show
+                      when={
+                        dataPolicy() !== "tee" &&
+                        routedWithDittoPrivacy(model() as LLMModel)
+                      }
+                    >
                       <p class="text-muted-foreground">
-                        {dataPolicy() === "tee" ? null : dataPolicy() ===
-                          "zero-retention" ? (
+                        {dataPolicy() === "zero-retention" ? (
                           <T>
                             Ditto sends this model only to providers that keep
                             no copy of your prompts and don't train on them.

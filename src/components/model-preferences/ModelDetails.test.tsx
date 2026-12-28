@@ -336,14 +336,18 @@ describe("ModelDetails", () => {
     expect(screen.queryByText(/prompts may be kept/)).not.toBeInTheDocument()
   })
 
-  it.each([true, false, undefined])(
-    "states only what the provider says about a TEE model (retention %s)",
-    async (zeroDataRetentionSupported) => {
+  it.each(
+    (["gm", "openrouter"] as const).flatMap((id) =>
+      ([true, false, undefined] as const).map((flag) => [id, flag] as const)
+    )
+  )(
+    "states only what the provider says about a %s TEE model (retention %s)",
+    async (catalogProvider, zeroDataRetentionSupported) => {
       renderDetails({
         ...baseModel,
-        name: "gm/some-model-tee" as LLMModel["name"],
+        name: `${catalogProvider}/some-model` as LLMModel["name"],
         openrouterName: undefined,
-        catalogProvider: "gm",
+        catalogProvider,
         tee: true,
         zeroDataRetentionSupported,
       })
