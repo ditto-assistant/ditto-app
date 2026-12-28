@@ -234,7 +234,8 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
     sessions: () => mocks.recentSessions?.() ?? mocks.sessions,
-    isThreadUnread: () => false,
+    isThreadUnread: (session: Session) =>
+      !!session.unread || (session.unreadMessages ?? 0) > 0,
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
     unregisterThreadMetadata: mocks.unregister,
@@ -2824,6 +2825,26 @@ describe("BotSidebar", () => {
       }
     }
   )
+
+  it("updates the unread marker in All chats even without a pin or timestamp", () => {
+    const [unread, setUnread] = createSignal(true)
+    mocks.laneSessions = () => [
+      thread("Incident 7", { unread: unread(), updatedAt: "" }),
+      thread("Incident 8", { unreadMessages: unread() ? 0 : 2 }),
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const marker = () => screen.getByRole("img", { name: "Unread" })
+    expect(
+      screen.getByRole("button", { name: /^Incident 7/ })
+    ).toContainElement(marker())
+    setUnread(false)
+    flush()
+    expect(
+      screen.getByRole("button", { name: /^Incident 8/ })
+    ).toContainElement(marker())
+  })
 
   it("refreshes the open history from the agent directory without losing the search", () => {
     const ops = agent("ops", { name: "Ops agent" })
