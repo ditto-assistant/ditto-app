@@ -1333,7 +1333,7 @@ export const FEED_FIXTURES: FeedFixture[] = [
           { url: "https://example.com" },
           {
             id: "sess-1",
-            viewUrl: "https://example.com/view",
+            viewUrl: "/api/v5/browser/sessions/sess-1/view?ticket=qa",
             page: { title: "QA browser page", url: "https://example.com" },
           }
         )
