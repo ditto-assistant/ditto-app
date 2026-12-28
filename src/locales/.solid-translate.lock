@@ -58738,6 +58738,14 @@
       "hash": "0962eb7caf7aa17d",
       "source": "TEE inference is unavailable right now"
     },
+    "The AI model isn't available right now": {
+      "hash": "ea5e5b5a306e07fc",
+      "source": "The AI model isn't available right now"
+    },
+    "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": {
+      "hash": "1a8c7282a24a9bba",
+      "source": "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text."
+    },
     "TEE only": {
       "hash": "d527d9d8f10996ea",
       "source": "TEE only"
@@ -89374,13 +89382,25 @@
       "hash": "1f1fbd127021d509",
       "source": "Settings now explains that sentence-completion suggestions send what you type to AI providers before you press Send. Ditto saves this preference on your device."
     },
-    "The AI model isn't available right now": {
-      "hash": "ea5e5b5a306e07fc",
-      "source": "The AI model isn't available right now"
+    "Keep an intentionally empty tool selection": {
+      "hash": "335e61bdfdca1ca5",
+      "source": "Keep an intentionally empty tool selection"
     },
-    "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": {
-      "hash": "1a8c7282a24a9bba",
-      "source": "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text."
+    "More reliable agent editing": {
+      "hash": "d58771f49a75ceaa",
+      "source": "More reliable agent editing"
+    },
+    "Remove the note you chose": {
+      "hash": "a21c32e7a68deec6",
+      "source": "Remove the note you chose"
+    },
+    "When agent notes have names that start the same way, each Remove button now removes only its own note.": {
+      "hash": "4876fd3260b27477",
+      "source": "When agent notes have names that start the same way, each Remove button now removes only its own note."
+    },
+    "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection.": {
+      "hash": "0b822dc7134f307a",
+      "source": "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection."
     }
   }
 }

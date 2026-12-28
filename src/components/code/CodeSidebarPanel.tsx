@@ -1,4 +1,5 @@
 import { useCachedFeature } from "@/hooks/useFeatures"
+import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
 import { activeTodoRoute } from "@/lib/todoRoute"
 import "./Code.css"
 import {
@@ -134,6 +135,11 @@ export function CodeSidebarPanel(props: {
     createSignal<CodeRoutersStatus>("empty")
   const [showEmpty, setShowEmpty] = createSignal(false)
   const [searchQuery, setSearchQuery] = createSignal("")
+  let taskSearch: HTMLInputElement | undefined
+  const clearSearch = (event: MouseEvent) => {
+    moveFocusFromPressed(event, { field: taskSearch })
+    setSearchQuery("")
+  }
   const [statusFilter, setStatusFilter] = createSignal<CodeTaskFilter>("all")
   const [workflowExpanded, setWorkflowExpanded] = createSignal<
     Record<string, boolean>
@@ -713,6 +719,7 @@ export function CodeSidebarPanel(props: {
           <div class="code-filter-search">
             <Search class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             <input
+              ref={taskSearch}
               type="search"
               value={searchQuery()}
               placeholder={t(msg("Search tasks…"))}
@@ -725,7 +732,7 @@ export function CodeSidebarPanel(props: {
                 type="button"
                 class="code-filter-clear"
                 aria-label={t(msg("Clear search"))}
-                onClick={() => setSearchQuery("")}
+                onClick={clearSearch}
               >
                 <X class="h-3 w-3" aria-hidden="true" />
               </button>
@@ -812,8 +819,8 @@ export function CodeSidebarPanel(props: {
               type="button"
               class="code-link"
               data-testid="code-filter-reset"
-              onClick={() => {
-                setSearchQuery("")
+              onClick={(event) => {
+                clearSearch(event)
                 setStatusFilter("all")
               }}
             >

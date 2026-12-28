@@ -132,6 +132,35 @@ function task(id: string, runId?: string): AgentJob {
 
 describe("workflow-created Code tasks", () => {
   beforeEach(() => mocks.open.mockClear())
+  it.each([
+    ["Clear search", 0],
+    ["Clear filters", 0],
+    ["Clear search", 1],
+    ["Clear filters", 1],
+  ] as const)(
+    "handles focus after %s with click detail %i",
+    async (name, detail) => {
+      mocks.jobs = () => [task("manual")]
+      render(() => (
+        <TestRouter
+          routes={[{ path: "/", component: CodeSidebarPanel }]}
+          url="/"
+        />
+      ))
+      const search = screen.getByRole("searchbox", {
+        name: "Search code tasks",
+      })
+      await fireEvent.input(search, { target: { value: "no matching task" } })
+      const clear = screen.getByRole("button", { name })
+      clear.focus()
+      await fireEvent.click(clear, { detail })
+      expect(search).toHaveValue("")
+      expect(clear).not.toBeInTheDocument()
+      if (detail === 0) expect(search).toHaveFocus()
+      else expect(search).not.toHaveFocus()
+    }
+  )
+
   it("folds repeated workflow runs, exposes their source and date, and opens the selected task", async () => {
     const [jobs, setJobs] = createSignal([
       task("yesterday", "one"),
