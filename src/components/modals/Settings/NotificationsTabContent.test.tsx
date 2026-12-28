@@ -13,6 +13,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
+  pending: () => false as boolean,
   platform: "web",
   pwa: false,
   physical: false,
@@ -43,7 +44,12 @@ vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => {
         preferences: normalized,
         isEnabled: (kind: string) =>
           actual.resolveNotificationPreference(normalized(), kind),
-        update: { mutate: mocks.update },
+        update: {
+          mutate: mocks.update,
+          get isPending() {
+            return mocks.pending()
+          },
+        },
       }
     },
   }
@@ -57,6 +63,7 @@ vi.mock("@/components/NativeNotificationsController", () => ({
 }))
 
 beforeEach(() => {
+  mocks.pending = () => false
   mocks.storedPreferences = {}
   mocks.platform = "web"
   mocks.pwa = false
@@ -271,3 +278,35 @@ it("offers separate in-app and email switches for paused workflows, both on by d
   flush()
   expect(mocks.update).toHaveBeenCalledWith({ workflow_paused_email: false })
 })
+
+it.each(["dropped", "moved", "unmounted"])(
+  "restores notification switch focus after saving only when dropped (%s)",
+  async (scenario) => {
+    const [pending, setPending] = createSignal(false)
+    mocks.pending = pending
+    const view = render(() => (
+      <TranslationProvider translations={{}}>
+        <NotificationsTabContent />
+      </TranslationProvider>
+    ))
+    const replies = screen.getByRole("switch", { name: "Replies" })
+    const preview = screen.getByRole("button", { name: "Preview notification" })
+    replies.focus()
+    fireEvent.click(replies)
+    flush()
+    expect(mocks.update).toHaveBeenCalledWith({ turn_completed: false })
+    // Model the browser blur before jsdom makes the input non-focusable.
+    replies.blur()
+    setPending(true)
+    flush()
+    expect(replies).toBeDisabled()
+    if (scenario === "moved") preview.focus()
+    if (scenario === "unmounted") view.unmount()
+    setPending(false)
+    flush()
+    await new Promise(requestAnimationFrame)
+    if (scenario === "dropped") expect(replies).toHaveFocus()
+    else if (scenario === "moved") expect(preview).toHaveFocus()
+    else expect(document.body).toHaveFocus()
+  }
+)

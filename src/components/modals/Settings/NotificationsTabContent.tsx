@@ -1,4 +1,14 @@
-import { type Component, For, Match, onSettled, Show, Switch } from "solid-js"
+import {
+  type Component,
+  createEffect,
+  For,
+  Match,
+  onCleanup,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
@@ -201,7 +211,33 @@ const NotificationsTabContent: Component = () => {
     if (nativeIOS) void refreshDittoLiveActivityCapabilities()
   })
 
-  const toggle = (kind: string, next: boolean): void => {
+  // Disabling the switches during a save blurs the focused input. Wait for
+  // re-enable, then return only if the user has not focused another control.
+  let savingSwitch: HTMLInputElement | undefined
+  let cancelRestore: (() => void) | undefined
+  onCleanup(() => cancelRestore?.())
+  createEffect(
+    () => update.isPending,
+    (pending) => {
+      if (pending || !savingSwitch) return
+      const target = savingSwitch
+      savingSwitch = undefined
+      cancelRestore = scheduleRestoreFocusIfDropped(
+        () => (target.closest("[hidden], [inert]") ? undefined : target),
+        { preventScroll: true }
+      )
+    }
+  )
+
+  const toggle = (kind: keyof typeof notificationCopy, next: boolean): void => {
+    cancelRestore?.()
+    const active = document.activeElement
+    savingSwitch =
+      active instanceof HTMLInputElement &&
+      active.getAttribute("role") === "switch" &&
+      active.getAttribute("aria-label") === t(notificationCopy[kind].label)
+        ? active
+        : undefined
     // A PARTIAL write: only this kind is sent, so toggling one switch can never
     // clobber a change made in another tab or on another device.
     update.mutate({ [kind]: next })
