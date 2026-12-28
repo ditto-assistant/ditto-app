@@ -40,6 +40,7 @@ const SETTINGS_TAB_BY_TARGET: Record<string, SettingsSurfaceTab> = {
   "preferences.enter-key": "preferences",
   "apps.github": "apps",
   "apps.discord-bot": "apps",
+  "apps.bittensor-discord": "apps",
   "models.main": "models",
   "voice.read-aloud": "voice",
   "ditto-code.model": "ditto-code",
@@ -61,6 +62,7 @@ export function settingsTabForUIActionTarget(
 /** Targets that open one app's dialog at a section, not just its tab. */
 const SETTINGS_APP_BY_TARGET: Record<string, SettingsAppRequest> = {
   "apps.discord-bot": { appId: "discord", section: "own-bot" },
+  "apps.bittensor-discord": { appId: "__bittensor_discord" },
 }
 
 export function settingsAppForUIActionTarget(

@@ -82,9 +82,33 @@ export const BittensorSubnetGlyph: Component<{ class?: string }> = (props) => (
   </div>
 )
 
+export interface BittensorDiscordPanelProps {
+  active?: boolean
+  inline?: boolean
+  defaultNetuid?: number
+  defaultAgentId?: string
+  defaultKgId?: string
+  authorName?: string
+}
+
 export interface BittensorDiscordDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+}
+
+function computeBittensorOverallStatus(
+  list: readonly BittensorDiscordConnection[]
+): SettingsAppStatus {
+  if (
+    list.some(
+      (c) =>
+        Boolean(c.lastError) || (c.webhookHealth?.consecutive_failures ?? 0) > 0
+    )
+  ) {
+    return "attention"
+  }
+  if (list.some((c) => c.status === "active")) return "connected"
+  return "available"
 }
 
 function formatCountdown(remainingSeconds: number): string {
@@ -835,13 +859,20 @@ const ConnectedSubnetCard: Component<{
   )
 }
 
-export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
+export const BittensorDiscordPanel: Component<BittensorDiscordPanelProps> = (
   props
 ) => {
   const t = useT()
+  const isActive = () => props.active ?? true
+  const initialNetuid = () =>
+    props.defaultNetuid !== undefined ? String(props.defaultNetuid) : "118"
+  const initialKg = () => normalizeKg(props.defaultKgId)
+  const initialAgent = () =>
+    normalizeAgentIdForSpace(props.defaultAgentId, initialKg())
+
   const connectionsQuery = useBittensorDiscordConnections({
-    enabled: () => props.open,
-    live: () => props.open,
+    enabled: isActive,
+    live: isActive,
   })
   const connectionsData = useRetainedQueryData(connectionsQuery)
   const connections = createMemo(() => connectionsData()?.connections ?? [])
@@ -866,11 +897,11 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
   const confirmMut = useConfirmBittensorDiscordConnection()
 
   // Wizard state
-  const [showWizard, setShowWizard] = createSignal(false)
+  const [showWizard, setShowWizard] = createSignal(Boolean(props.inline))
   const [step, setStep] = createSignal<WizardStep>("configure")
-  const [netuidInput, setNetuidInput] = createSignal("118")
-  const [wizardKgId, setWizardKgId] = createSignal("")
-  const [agentId, setAgentId] = createSignal("main")
+  const [netuidInput, setNetuidInput] = createSignal(initialNetuid())
+  const [wizardKgId, setWizardKgId] = createSignal(initialKg())
+  const [agentId, setAgentId] = createSignal(initialAgent())
   const [mentionRoleName, setMentionRoleName] = createSignal("")
   const [onlyWhenMentioned, setOnlyWhenMentioned] = createSignal(false)
   const [includeThreads, setIncludeThreads] = createSignal(true)
@@ -878,7 +909,7 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
   const [instructions, setInstructions] = createSignal("")
 
   const wizardAgentsQuery = useChatAgents({
-    enabled: () => props.open,
+    enabled: isActive,
     kg: wizardKgId,
     dittoAgentsOnly: true,
   })
@@ -895,7 +926,7 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
 
   createEffect(
     () => ({
-      open: props.open,
+      open: isActive(),
       settled: wizardAgentsQuery.isSuccess || wizardAgentsQuery.isError,
       options: wizardAgentOptions(),
       current: agentId(),
@@ -910,7 +941,9 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
 
   // Active challenge state
   const [activeConnectionId, setActiveConnectionId] = createSignal("")
-  const [activeNetuid, setActiveNetuid] = createSignal<number>(118)
+  const [activeNetuid, setActiveNetuid] = createSignal<number>(
+    props.defaultNetuid ?? 118
+  )
   const [activeRemark, setActiveRemark] = createSignal("")
   const [activeExpiresAt, setActiveExpiresAt] = createSignal<string>("")
   const [activeCommands, setActiveCommands] =
@@ -935,7 +968,7 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
 
   // Live 1-second countdown ticker during Step 2 & Step 3.
   createEffect(
-    () => props.open && (step() === "sign" || step() === "verify"),
+    () => isActive() && (step() === "sign" || step() === "verify"),
     (ticking) => {
       if (!ticking) return
       setNowMs(Date.now())
@@ -961,16 +994,17 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
         )
       }
     } catch (err) {
-      if (remainingSeconds() <= 0) {
+      const verdict = toUserFacingError(err)
+      if (remainingSeconds() <= 0 || !verdict.retryable) {
         setPolling(false)
       }
-      setWizardError(toUserFacingError(err).message)
+      setWizardError(verdict.message)
     }
   }
 
   // Auto-poll every 4s while in Step 3 waiting for Finney finalization.
   createEffect(
-    () => props.open && step() === "verify" && polling(),
+    () => isActive() && step() === "verify" && polling(),
     (active) => {
       if (!active) return
       const id = setInterval(() => {
@@ -991,10 +1025,10 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
     }
   )
 
-  // Reset transient state when dialog closes; open wizard automatically when no subnets connected.
+  // Reset transient state when panel becomes inactive; open wizard automatically when no subnets connected.
   createEffect(
     () => ({
-      open: props.open,
+      open: isActive(),
       count: connections().length,
       pending: connectionsQuery.isPending,
       wizardOpen: showWizard(),
@@ -1012,20 +1046,8 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
     }
   )
 
-  const overallStatus = (): SettingsAppStatus => {
-    const list = connections()
-    if (
-      list.some(
-        (c) =>
-          Boolean(c.lastError) ||
-          (c.webhookHealth?.consecutive_failures ?? 0) > 0
-      )
-    ) {
-      return "attention"
-    }
-    if (list.some((c) => c.status === "active")) return "connected"
-    return "available"
-  }
+  const overallStatus = (): SettingsAppStatus =>
+    computeBittensorOverallStatus(connections())
 
   const handleStartChallenge = async (e: Event) => {
     e.preventDefault()
@@ -1111,8 +1133,9 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
     setWizardError(null)
     setConfirmResult(null)
     setPolling(false)
-    setWizardKgId("")
-    setAgentId("main")
+    setNetuidInput(initialNetuid())
+    setWizardKgId(initialKg())
+    setAgentId(initialAgent())
     setStep("configure")
     setShowWizard(true)
   }
@@ -1123,21 +1146,37 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
   })
 
   return (
-    <SettingsAppDialog
-      open={props.open}
-      onOpenChange={props.onOpenChange}
-      icon={<BittensorSubnetGlyph />}
-      name="Bittensor Subnet Discord"
-      description={
-        <T>
-          Connect a Ditto agent directly to your official Bittensor Discord
-          subnet channel via the OpenTensor Subnet Discord Gateway — with live
-          signed webhooks, @Agent mention role, and read access to #owners and
-          all public channels.
-        </T>
-      }
-      status={overallStatus()}
-    >
+    <div class="space-y-4">
+      <Show when={props.inline}>
+        <div class="flex items-start gap-3">
+          <BittensorSubnetGlyph />
+          <div class="min-w-0 flex-1 space-y-1">
+            <div class="flex flex-wrap items-center gap-2">
+              <h3 class="text-sm font-semibold text-foreground">
+                Bittensor Subnet Discord
+              </h3>
+              <SettingsAppStatusPill status={overallStatus()} />
+            </div>
+            <p class="text-xs text-muted-foreground">
+              <T>
+                Connect a Ditto agent to your official Bittensor subnet Discord
+                channel via Finney ownership proof and signed HTTPS webhooks.
+              </T>
+              <Show when={props.authorName}>
+                {(name) => (
+                  <>
+                    {" "}
+                    <span>
+                      <T>Default responder:</T>{" "}
+                      <span class="font-medium text-foreground">{name()}</span>
+                    </span>
+                  </>
+                )}
+              </Show>
+            </p>
+          </div>
+        </div>
+      </Show>
       <Show when={connections().length > 0}>
         <SettingsAppSection
           title={<T>Connected subnets</T>}
@@ -1179,7 +1218,7 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
               {(conn) => (
                 <ConnectedSubnetCard
                   connection={conn}
-                  dialogOpen={props.open}
+                  dialogOpen={isActive()}
                   accessibleGraphs={accessibleGraphs()}
                   writableSpaceGroups={writableSpaceGroups()}
                   onResumeChallenge={resumeChallenge}
@@ -1696,6 +1735,38 @@ export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
           </Show>
         </SettingsAppSection>
       </Show>
+    </div>
+  )
+}
+
+export const BittensorDiscordDialog: Component<BittensorDiscordDialogProps> = (
+  props
+) => {
+  const connectionsQuery = useBittensorDiscordConnections({
+    enabled: () => props.open,
+    live: () => props.open,
+  })
+  const connectionsData = useRetainedQueryData(connectionsQuery)
+  const overallStatus = (): SettingsAppStatus =>
+    computeBittensorOverallStatus(connectionsData()?.connections ?? [])
+
+  return (
+    <SettingsAppDialog
+      open={props.open}
+      onOpenChange={props.onOpenChange}
+      icon={<BittensorSubnetGlyph />}
+      name="Bittensor Subnet Discord"
+      description={
+        <T>
+          Connect a Ditto agent directly to your official Bittensor Discord
+          subnet channel via the OpenTensor Subnet Discord Gateway — with live
+          signed webhooks, @Agent mention role, and read access to #owners and
+          all public channels.
+        </T>
+      }
+      status={overallStatus()}
+    >
+      <BittensorDiscordPanel active={props.open} />
     </SettingsAppDialog>
   )
 }

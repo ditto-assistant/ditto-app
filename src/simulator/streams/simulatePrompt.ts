@@ -204,6 +204,37 @@ export async function simulatePrompt(opts: PromptOptions): Promise<string> {
   const guide = guideTurn(opts.sessionId ?? undefined, inputText)
   if (guide) return runGuideTurn(opts, guide, recordSimulatorTurn)
 
+  // "connect my Bittensor subnet Discord": the subnet_discord_setup tool's card.
+  if (
+    /\b(bittensor|subnet|sn\d+)\b.*\bdiscord\b|\bsubnet discord setup\b/i.test(
+      inputText
+    )
+  ) {
+    await new Promise((resolve) => setTimeout(resolve, 400))
+    const netuidMatch = inputText.match(/\bsn(\d+)\b/i)
+    const netuid = netuidMatch ? Number.parseInt(netuidMatch[1], 10) : undefined
+    opts.onToolResult?.({
+      id: `sim-subnet-discord-setup-${Date.now()}`,
+      originToolName: "subnet_discord_setup",
+      output: JSON.stringify({
+        kind: "subnet_discord_setup",
+        version: "1",
+        ...(netuid !== undefined && netuid >= 0 && netuid <= 65535
+          ? { netuid }
+          : {}),
+        author: { agentId: "main", name: "Main Ditto" },
+        steps: [],
+        troubleshooting: [],
+      }),
+    })
+    const text =
+      "Follow the Bittensor Subnet Discord setup card right here: confirm your subnet netuid and responder agent, generate the 15-minute Finney remark challenge, sign it with your owner coldkey or ProxyType::Owner wallet, and verify finality to auto-provision the signed webhook."
+    opts.textCallback?.(text)
+    const memory = recordSimulatorTurn(opts.sessionId, opts.input, text)
+    opts.onPairID?.(memory.id)
+    return text
+  }
+
   // "connect my own Discord bot": the discord_bot_setup tool's card, so the
   // inline setup can be exercised in a real chat turn.
   if (
