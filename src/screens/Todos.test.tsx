@@ -330,6 +330,21 @@ describe("Todos", () => {
       expect(toggle()).toBeTruthy()
     })
 
+    it("keeps a comment draft when clearing a search folds the section", () => {
+      onlyDropped()
+      render(() => <Todos />)
+      search("rust")
+      expand("Learn Rust")
+      const field = () => screen.getByRole("textbox", { name: "Comment" })
+      fireEvent.input(field(), { target: { value: "Keep this" } })
+      flush()
+      search("")
+      expect(screen.queryByRole("textbox", { name: "Comment" })).toBeNull()
+      fireEvent.click(toggle())
+      flush()
+      expect(field()).toHaveValue("Keep this")
+    })
+
     it("shows and counts what a search finds there", () => {
       render(() => <Todos />)
       search("rust")
@@ -958,6 +973,52 @@ describe("Space to-dos", () => {
     expect(entries[3]).toMatch(/^You · .*Created this to-do$/)
     expect(container.textContent).not.toMatch(/uid-|alice|→/)
   })
+  it.each(["Comment", "Edit comment"])(
+    "keeps an unsaved %s on its own card while filtering",
+    (name) => {
+      mocks.query.data = {
+        items: [
+          todo({ id: "a", title: "First task" }),
+          todo({ id: "b", title: "Other task" }),
+        ],
+        extractionEnabled: false,
+      }
+      render(() => <Todos />)
+      expand("First task")
+      if (name === "Edit comment") {
+        fireEvent.click(screen.getByRole("button", { name }))
+        flush()
+      }
+      const body = "Draft\nsecond line"
+      const field = () => screen.getByRole("textbox", { name })
+      fireEvent.input(field(), { target: { value: body } })
+      flush()
+      const filter = (value: string) => {
+        fireEvent.input(screen.getByLabelText("Search to-dos"), {
+          target: { value },
+        })
+        flush()
+      }
+      filter("Other task")
+      expect(screen.getByTestId("todos-result-count")).toHaveTextContent(
+        "1 result"
+      )
+      expect(screen.queryByRole("textbox", { name })).toBeNull()
+      expand("Other task")
+      expect(screen.getByRole("textbox", { name: "Comment" })).toHaveValue("")
+      expand("Other task")
+      filter("missing")
+      expect(screen.getByTestId("todos-result-count")).toHaveTextContent(
+        "0 results"
+      )
+      expect(
+        screen.queryByRole("button", { name: "Details for First task" })
+      ).toBeNull()
+      filter("")
+      expect(field()).toHaveValue(body)
+      expect(mocks.comment).not.toHaveBeenCalled()
+    }
+  )
   it.each(["Comment", "Edit comment"])(
     "keeps the %s draft across collapse",
     (name) => {
