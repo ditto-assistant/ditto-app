@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import {
   keyboardShortcut,
   resetAllKeyboardShortcuts,
+  setKeyboardShortcut,
 } from "@/lib/keyboardShortcuts"
 import KeyboardShortcutsTabContent from "./KeyboardShortcutsTabContent"
 
@@ -50,6 +51,34 @@ describe("KeyboardShortcutsTabContent", () => {
     mocks.success.mockReset()
     mocks.error.mockReset()
   })
+
+  it.each(["Backspace", "Delete"])(
+    "exits recording on plain %s without clearing the saved shortcut",
+    (key) => {
+      setKeyboardShortcut("quick-search", "Alt+[KeyJ]")
+      render(() => <KeyboardShortcutsTabContent />)
+      const change = () =>
+        screen.getByRole("button", { name: /Change Quick search shortcut/i })
+      fireEvent.click(change())
+      flush()
+      fireEvent.keyDown(document, { key: "n", code: "KeyN", altKey: true })
+      flush()
+      const conflict = "Already used by New chat. Try another."
+      expect(screen.getByText(conflict)).toBeInTheDocument()
+
+      fireEvent.keyDown(document, { key, code: key })
+      flush()
+      expect(screen.queryByText("Press new keys…")).toBeNull()
+      expect(screen.queryByText(conflict)).toBeNull()
+      expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyJ]")
+
+      fireEvent.click(change())
+      flush()
+      fireEvent.keyDown(document, { key: "y", code: "KeyY", altKey: true })
+      flush()
+      expect(keyboardShortcut("quick-search")).toBe("Alt+[KeyY]")
+    }
+  )
 
   it.each([0, 1])(
     "restores focus to Change only for keyboard resets (detail %i)",
