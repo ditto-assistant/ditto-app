@@ -479,12 +479,11 @@ export function NewThreadModal() {
     }
   }
 
-  // Debounce search
-  createEffect(searchTerm, (term) => {
-    if (term.length < 2) {
-      search.clear()
-      return
-    }
+  const contextQuery = () => searchTerm().trim()
+  createEffect(contextQuery, (term) => {
+    // Retire the previous request before debouncing its replacement.
+    search.clear()
+    if (term.length < 2) return
     const id = setTimeout(() => search.search(term), 300)
     return () => clearTimeout(id)
   })
@@ -1598,7 +1597,7 @@ export function NewThreadModal() {
 
                 {/* No search: top subjects, or an empty-state hint when the user
                   has no top subjects yet (the search above still works). */}
-                <Show when={!searchTerm()}>
+                <Show when={!contextQuery()}>
                   <Show
                     when={
                       topSubjectsResult.isLoading() ||
@@ -1655,9 +1654,12 @@ export function NewThreadModal() {
                 </Show>
 
                 {/* Search results */}
-                <Show when={searchTerm().length >= 2}>
+                <Show when={contextQuery().length >= 2}>
                   <Show
-                    when={!search.isSearching}
+                    when={
+                      search.searchTerm === contextQuery() &&
+                      !search.isSearching
+                    }
                     fallback={
                       <div class="flex items-center gap-2 text-xs text-muted-foreground py-2 px-1">
                         <div class="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-t-transparent" />
@@ -1669,7 +1671,7 @@ export function NewThreadModal() {
                       fallback={
                         <p class="text-xs text-muted-foreground py-2 text-center">
                           <T>
-                            No results for "<Var>{searchTerm()}</Var>"
+                            No results for "<Var>{contextQuery()}</Var>"
                           </T>
                         </p>
                       }
@@ -1692,7 +1694,7 @@ export function NewThreadModal() {
                               moveFocusFromPressed(event, {
                                 field: contextSearchRef,
                               })
-                              void search.search(searchTerm())
+                              void search.search(contextQuery())
                             }}
                           >
                             <T>Retry</T>
