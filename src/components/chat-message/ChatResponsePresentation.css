@@ -275,6 +275,11 @@ html:not(.dark) .chat-progress-text {
   animation: chat-progress-wipe-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+.chat-progress-text-out {
+  pointer-events: none;
+  animation: chat-progress-wipe-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+
 /* The light passing over the text: a window onto a brighter copy of it. The
    copy moves against the window, so it stays exactly over the text. Both only
    move by transform, which the graphics card does by itself, in about 15 steps

@@ -234,7 +234,10 @@ export function MemoryOrb(props: MemoryOrbProps) {
         recallRaf = 0
         return
       }
-      const frame = Math.floor(((now - t0) / 1000) * RECALL_SHEET.fps)
+      // The device may run short of time while this plays: go to the end.
+      const frame = isCalm()
+        ? RECALL_SHEET.frames
+        : Math.floor(((now - t0) / 1000) * RECALL_SHEET.fps)
       if (frame >= RECALL_SHEET.frames - 1) {
         if (lastFrame !== RECALL_SHEET.frames - 1) {
           drawFrame(ctx, recallImg, RECALL_SHEET, RECALL_SHEET.frames - 1)
