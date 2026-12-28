@@ -88845,6 +88845,30 @@
     "The context menu for Main chat now uses the same labels as chat history, making its actions easier to recognize.": {
       "hash": "68f34f3d1ed361e4",
       "source": "The context menu for Main chat now uses the same labels as chat history, making its actions easier to recognize."
+    },
+    "A steadier Android layout": {
+      "hash": "b7c17392a3bf10e4",
+      "source": "A steadier Android layout"
+    },
+    "After you archive or restore a recent chat, focus stays in the chat list so you can continue navigating without losing your place.": {
+      "hash": "8f807c02d5c47c03",
+      "source": "After you archive or restore a recent chat, focus stays in the chat list so you can continue navigating without losing your place."
+    },
+    "Keep content positioned around system bars": {
+      "hash": "36fa7e02d29cc194",
+      "source": "Keep content positioned around system bars"
+    },
+    "Keep keyboard focus after archiving or restoring a chat": {
+      "hash": "db412b1a3b3ce1fb",
+      "source": "Keep keyboard focus after archiving or restoring a chat"
+    },
+    "On Android, the app now keeps its layout in place as the system bars change, avoiding unexpected shifts in the available screen area.": {
+      "hash": "0a67321d1382c162",
+      "source": "On Android, the app now keeps its layout in place as the system bars change, avoiding unexpected shifts in the available screen area."
+    },
+    "Stay in place while managing chats": {
+      "hash": "5be4bf8cc5e3ea52",
+      "source": "Stay in place while managing chats"
     }
   }
 }
