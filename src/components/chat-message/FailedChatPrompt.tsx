@@ -20,6 +20,7 @@ import { requestSettings } from "@/hooks/useHomeScreen"
 import { useOrgSpendLimitsLink } from "@/hooks/useOrgSpendLimitsLink"
 import { cn } from "@/lib/utils"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { parseUrl } from "@/lib/parseUrl"
 import {
   formatErrorDetails,
   isOrgFundingErrorCode,
@@ -111,9 +112,8 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
   const workflowRun = createMemo(() => {
     const href = props.message.metadata?.href
     if (!workflowWake() || typeof href !== "string") return undefined
-    return URL.canParse(href, window.location.href)
-      ? workflowRunFromHref(new URL(href, window.location.href))
-      : undefined
+    const url = parseUrl(href, window.location.href)
+    return url && workflowRunFromHref(url)
   })
   // Out-of-credits and spend-limit turns can always be retried once credits,
   // a BYOK key or a raised limit are in place, even when a row omits the

@@ -12,6 +12,7 @@ import {
 import { inboxEntries } from "@/hooks/useNotificationInbox"
 import { InboxRowSchema } from "@/api/notifications"
 import { NotificationList } from "./NotificationsPanel"
+import { withoutUrlCanParse } from "@/test/withoutUrlCanParse"
 
 const mocks = vi.hoisted(() => ({ requestSettings: vi.fn() }))
 
@@ -117,23 +118,13 @@ describe("a provider key out of credit", () => {
     ).toBeInTheDocument()
   })
 
-  it("checks the address on a browser without URL.canParse", () => {
-    const canParse = Object.getOwnPropertyDescriptor(URL, "canParse")
-    // Shadowed, not deleted: the test environment's URL may inherit it.
-    Object.defineProperty(URL, "canParse", {
-      value: undefined,
-      configurable: true,
-    })
-    try {
+  it("checks the address on a browser without URL.canParse", () =>
+    withoutUrlCanParse(() => {
       const read = (creditUrl: string) =>
         keyCreditFromMetadata("provider_key_out_of_credit", { creditUrl })
       expect(read(CREDIT_URL)).toEqual({ creditUrl: CREDIT_URL })
       expect(read("not a url")).toEqual({ creditUrl: undefined })
-    } finally {
-      if (canParse) Object.defineProperty(URL, "canParse", canParse)
-      else Reflect.deleteProperty(URL, "canParse")
-    }
-  })
+    }))
 
   it("reads the same link from the saved inbox, and for no other kind", () => {
     const row = (type: string) =>
