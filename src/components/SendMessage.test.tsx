@@ -321,6 +321,7 @@ let mockModelDetailsData:
       attachableImageCount?: number
       attachableFileCount?: number
       attachableAudioFiles?: number
+      tee?: boolean
     }
   | undefined = {
   displayName: "Claude Sonnet 4",
@@ -8688,6 +8689,35 @@ describe("SendMessage", () => {
       expect(
         container.querySelector('input[aria-label="Upload audio"]')
       ).toBeDisabled()
+    })
+
+    it.each([
+      ["a Chutes model outside a TEE", "chutes/Qwen/Qwen3-VL-32B", false, true],
+      ["a Chutes TEE model", "chutes/Qwen/Qwen3-VL-32B-TEE", true, false],
+      ["a SayGM TEE model", "gm/qwen3.8-27b-tee", true, false],
+      // The server's word counts, not the name.
+      ["a model only named TEE", "chutes/Qwen/Qwen3-VL-32B-TEE", false, true],
+    ] as const)("attachments for %s", (_label, name, tee, accepted) => {
+      mockModelDetailsData = {
+        displayName: "Qwen3 VL 32B",
+        name,
+        provider: name.startsWith("gm/") ? "gm" : "chutes",
+        catalogProvider: name.startsWith("gm/") ? "gm" : "chutes",
+        tee,
+        attachableImageCount: 5,
+        attachableFileCount: 5,
+        attachableAudioFiles: 5,
+      }
+
+      const { container } = renderSendMessage()
+
+      for (const kind of ["image", "document", "audio"]) {
+        const input = container.querySelector(
+          `input[aria-label="Upload ${kind}"]`
+        )
+        if (accepted) expect(input).toBeEnabled()
+        else expect(input).toBeDisabled()
+      }
     })
 
     it("disables document and audio uploads when the model reports no support", () => {
