@@ -1,4 +1,3 @@
-import type { ToolApprovalCheck } from "@/components/chat-message/toolApprovalNotices"
 import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
@@ -209,8 +208,10 @@ export type Notification = {
   approvalTool?: string
   /** True when approving this row requires a WebAuthn passkey ceremony. */
   approvalRequiresPasskey?: boolean
-  /** Set while the approval's tool has to be checked before it is allowed. */
-  approvalCheck?: ToolApprovalCheck
+  /** Set while the call can only be approved on its card in the chat. */
+  approvedOnCardOnly?: boolean
+  /** The chat its own notification names, if any. */
+  approvalChat?: { graphId: string; sessionId: string }
   /** Local computer approval metadata (DITTO-3258). */
   approvalCanGrantScoped?: boolean
   approvalComputerName?: string

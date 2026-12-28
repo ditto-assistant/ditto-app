@@ -998,7 +998,13 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
     }
-    if (target.question && targetEl?.matches(".message-pair")) {
+    const onlyNear = (el: HTMLElement | null) =>
+      !!el?.matches(
+        target.question?.approvalId
+          ? ":not([data-tool-approval-reason])"
+          : ".message-pair"
+      )
+    if (target.question && targetEl && onlyNear(targetEl)) {
       const active = () =>
         runId === replyJumpRunId &&
         feedKey() === scope &&
@@ -1009,15 +1015,23 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         target.question.uid,
         targetEl
       )
-      // The run detail loads after the receipt. Wait briefly for the exact
-      // step, retaining the pair fallback for a resolved or missing step.
+      // The run detail loads after the receipt, and an approval's reason with
+      // its card. Wait briefly for the exact element, retaining the fallback
+      // for one that is resolved or missing.
       for (let attempt = 0; attempt < 10 && active(); attempt++) {
         await (attempt === 0 ? waitForPaintFrame() : waitForBusyHistoryMs(100))
         if (!active()) return
         targetEl = findReplyTargetElement(view, target)
-        if (!targetEl?.matches(".message-pair")) break
+        if (!onlyNear(targetEl)) break
       }
       if (!active()) return
+    }
+    // The drawer this jump came from may still cover the transcript, which
+    // can't take the focus until it has closed.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (!targetEl?.closest("[inert]")) break
+      await waitForBusyHistoryMs(100)
+      if (runId !== replyJumpRunId || feedKey() !== scope) return
     }
     if (targetEl) {
       highlightReplyTargetElement(targetEl)

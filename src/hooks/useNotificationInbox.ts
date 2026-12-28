@@ -27,9 +27,8 @@ import {
 } from "@/api/toolApprovals"
 import { msg, type TranslateFn, useT } from "@/i18n"
 import {
-  toolApprovalAnswerText,
-  toolApprovalCheck,
-  toolApprovalNoticeSummary,
+  toolApprovalNotificationText,
+  wasReopened,
 } from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
@@ -217,6 +216,12 @@ export const NOTIFICATION_KINDS = [
   },
 ] as const
 
+/** The open approval as the notifications last read it. */
+export const decidableApproval = (uid: string, id: string) =>
+  queryClient
+    .getQueryData<ToolApproval[]>([...decidableApprovalsKey, uid])
+    ?.find((approval) => approval.id === id)
+
 /**
  * Whether this row is an approval this person can still answer.
  *
@@ -321,6 +326,13 @@ function toStoreEntry(
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
+    approvalChat:
+      approval && (row.kgId || row.agentId)
+        ? {
+            graphId: notificationGraphId(row.kgId, userId),
+            sessionId: row.agentId || "main",
+          }
+        : undefined,
     approvalRequiresPasskey:
       approval && decidableById?.get(row.resourceId)?.requiresPasskey
         ? true
@@ -401,18 +413,10 @@ export function inboxEntries(
   ): Notification => {
     if (entry.kind !== "tool_approval" || !approvalId || !openById) return entry
     const approval = openById.get(approvalId)
-    const answer = toolApprovalAnswerText(t, uid, approvalId)
-    const body = approval
-      ? toolApprovalNoticeSummary(t, uid, approvalId, approval)
-      : answer?.closed
-        ? answer.text
-        : undefined
-    if (!body) return entry
-    return {
-      ...entry,
-      body,
-      approvalCheck: approval && toolApprovalCheck(uid, approvalId, approval),
-    }
+    const body = toolApprovalNotificationText(t, uid, approvalId, approval)
+    return body
+      ? { ...entry, body, approvedOnCardOnly: wasReopened(approval) }
+      : entry
   }
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)

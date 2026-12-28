@@ -27,6 +27,7 @@ vi.mock("@/api/passkeys", () => ({
 
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: mocks.refreshNotificationInbox,
+  decidableApproval: () => undefined,
 }))
 
 vi.mock("@/lib/platform", () => ({

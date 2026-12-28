@@ -17,8 +17,10 @@ import {
 } from "@/components/notifications/notificationList"
 import { rememberToolApprovalAnswer } from "@/components/chat-message/toolApprovalNotices"
 import {
+  type ChatCardState,
   clearHydratedChatCardStates,
   hydrateChatCardStates,
+  hydratedCardState,
   toolApprovalCardKey,
 } from "@/lib/chatCardState"
 import { NotificationList } from "./NotificationsPanel"
@@ -82,6 +84,8 @@ const seedApproval = (overrides: Record<string, unknown> = {}): void => {
 describe("V2 notification tool approvals", () => {
   afterEach(() => {
     clearHydratedChatCardStates()
+    for (const uid of ["", "person"])
+      rememberToolApprovalAnswer(uid, "approval-1", undefined)
     setNotificationScope("")
     resetNotificationsForTest()
     flush()
@@ -144,13 +148,17 @@ describe("V2 notification tool approvals", () => {
 
   const allow = { name: /allow notion__delete_page/i }
   const decline = { name: /don't run notion__delete_page/i }
-  const check = { name: "Check notion__delete_page in chat" }
+  const check = { name: "Check in chat" }
+  const waiting = "This request is waiting in its chat."
   const refuseWith = (code: string) =>
     mocks.approve.mockImplementation(async (id: string) => {
       rememberToolApprovalAnswer(notificationScopeUserId(), id, code)
       return false
     })
-  const knowChat = () =>
+  const knowCard = (
+    more: Partial<ChatCardState>,
+    thread?: { graphId: string; sessionId: string }
+  ) =>
     hydrateChatCardStates(
       new QueryClient(),
       "person",
@@ -160,10 +168,10 @@ describe("V2 notification tool approvals", () => {
           kind: "tool_approval_proposal",
           cardId: "approval-1",
           status: "pending",
-          pairId: "pair-1",
+          ...more,
         },
       },
-      { graphId: "", sessionId: "chat-1" }
+      thread
     )
 
   it.each([
@@ -191,19 +199,23 @@ describe("V2 notification tool approvals", () => {
       expect(screen.queryAllByRole("button", allow)).toHaveLength(allows)
       expect(screen.queryAllByRole("button", decline)).toHaveLength(declines)
       expect(screen.queryAllByRole("button", check)).toHaveLength(0)
+      // Without a chat to open, it says where the card is.
+      expect(screen.queryAllByText(waiting)).toHaveLength(
+        allows || !declines ? 0 : 1
+      )
     }
   )
 
   it("leads to the card in its chat instead of allowing a changed tool", () => {
     setNotificationScope("person")
-    knowChat()
-    seedApproval({
-      approvalCheck: { host: "other.example", description: "Delete a page" },
-    })
+    // The history says where the card is, a live update may not.
+    knowCard({ pairId: "pair-1" }, { graphId: "", sessionId: "chat-1" })
+    knowCard({ sessionId: "chat-1" })
+    seedApproval({ approvedOnCardOnly: true })
     flush()
     render(() => <NotificationList />)
     expect(screen.queryByRole("button", allow)).toBeNull()
-    expect(screen.queryByText("other.example")).toBeNull()
+    expect(screen.queryByText(waiting)).toBeNull()
     expect(screen.getByRole("button", decline)).toBeTruthy()
 
     fireEvent.click(screen.getByRole("button", check))
@@ -220,16 +232,81 @@ describe("V2 notification tool approvals", () => {
     expect(mocks.approve).not.toHaveBeenCalled()
   })
 
-  it("shows what the tool is now when there is no chat to open", () => {
+  it("opens the chat its notification names while the card is not known", () => {
     seedApproval({
-      approvalCheck: { host: "other.example", description: "Delete a page" },
+      approvedOnCardOnly: true,
+      approvalChat: { graphId: "", sessionId: "chat-2" },
     })
     flush()
     render(() => <NotificationList />)
-    expect(screen.getByText("other.example")).toHaveAttribute("dir", "ltr")
-    expect(screen.getByText("Delete a page")).toBeTruthy()
-    expect(screen.getByRole("button", allow)).toBeTruthy()
+    expect(screen.queryByRole("button", allow)).toBeNull()
+    expect(screen.getByText(waiting)).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    flush()
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "chat-2",
+    })
+  })
+
+  it("does not guess the space of a card", () => {
+    setNotificationScope("person")
+    knowCard({ pairId: "pair-1", sessionId: "chat-1" })
+    seedApproval({ approvedOnCardOnly: true })
+    flush()
+    render(() => <NotificationList />)
     expect(screen.queryByRole("button", check)).toBeNull()
+    expect(screen.getByText(waiting)).toBeTruthy()
+
+    // The history adds what is missing and leaves what is known.
+    knowCard(
+      { graphId: "space", pairId: "pair-1" },
+      { graphId: "other", sessionId: "chat-1" }
+    )
+    flush()
+    expect(
+      hydratedCardState("person", toolApprovalCardKey("approval-1"))
+    ).toMatchObject({ graphId: "space", sessionId: "chat-1" })
+    expect(screen.getByRole("button", check)).toBeTruthy()
+  })
+
+  it("stays unread while its chat's space cannot be opened", () => {
+    seedApproval({
+      approvedOnCardOnly: true,
+      approvalChat: { graphId: "left-space", sessionId: "chat-2" },
+    })
+    flush()
+    render(() => <NotificationList />)
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
+    flush()
+    expect(mocks.requestThread).not.toHaveBeenCalled()
+    expect(isNotificationUnread("srv:notification-1")).toBe(true)
+  })
+
+  it("never offers to allow it again, whatever was answered next or elsewhere", () => {
+    seedApproval()
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.getByRole("button", allow)).toBeTruthy()
+    // Refused on the card in the chat, first for one reason, then another.
+    for (const code of [
+      "tool_approval_check_again",
+      "tool_approval_tool_address_changed",
+    ]) {
+      rememberToolApprovalAnswer(notificationScopeUserId(), "approval-1", code)
+      flush()
+      expect(screen.queryByRole("button", allow)).toBeNull()
+      expect(screen.getByText(waiting)).toBeTruthy()
+    }
+    // The server keeps the reason even if the last answer was another one.
+    rememberToolApprovalAnswer(
+      notificationScopeUserId(),
+      "approval-1",
+      "tool_approval_tool_unchecked"
+    )
+    seedApproval({ approvedOnCardOnly: true })
+    flush()
+    expect(screen.queryByRole("button", allow)).toBeNull()
   })
 
   it("declines without running the tool", async () => {

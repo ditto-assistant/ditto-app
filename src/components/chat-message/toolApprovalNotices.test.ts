@@ -1,12 +1,20 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
+import type { z } from "zod"
 import { ToolApprovalSchema } from "@/api/chatToolApprovals"
+import { listDecidableToolApprovals } from "@/api/toolApprovals"
 import {
+  approvedOnCardOnly,
   rememberToolApprovalAnswer,
   toolApprovalAnswer,
-  toolApprovalCheck,
   visibleToolHost,
   visibleToolText,
 } from "./toolApprovalNotices"
+
+const api = vi.hoisted(() => ({ get: vi.fn() }))
+vi.mock("@/lib/fetchDittoAPI", async (original) => ({
+  ...(await original<typeof import("@/lib/fetchDittoAPI")>()),
+  fetchDittoAPIOrThrow: api.get,
+}))
 
 const char = (code: number) => String.fromCodePoint(code)
 
@@ -30,40 +38,47 @@ describe("why an approved call did not run", () => {
     ).toMatchObject({ id: "a", noteCode: undefined, toolHost: null })
   })
 
-  it("asks for a new check only when the tool may be different", () => {
-    const row = { status: "pending" }
-    const after = (code: string) => {
-      rememberToolApprovalAnswer("u", "card", code)
-      return toolApprovalCheck("u", "card", row)
+  it("reads the same reason from the notifications' list", async () => {
+    const approval = {
+      id: "a",
+      status: "pending",
+      toolName: "notes__create_note",
+      note: "server sentence",
+      noteCode: "tool_approval_tool_changed",
     }
+    api.get.mockImplementation(async (_url: unknown, schema: z.ZodType) =>
+      schema.parse({
+        approvals: [approval, { ...approval, id: "b", noteCode: 7 }],
+      })
+    )
+    const [reopened, unreadable] = await listDecidableToolApprovals()
+    expect(reopened).toMatchObject(approval)
+    expect(unreadable).toMatchObject({ id: "b", noteCode: undefined })
+  })
+
+  it("allows a call away from its card only while its tool is the same", () => {
+    const after = (code?: string, noteCode?: string) => {
+      rememberToolApprovalAnswer("u", "card", code)
+      return approvedOnCardOnly("u", "card", { status: "pending", noteCode })
+    }
+    expect(after()).toBe(false)
+    expect(after("some_other_error")).toBe(false)
+    expect(after("tool_approval_tool_unchecked")).toBe(false)
+    expect(after("tool_approval_tool_reconnect")).toBe(false)
     for (const code of [
       "tool_approval_tool_changed",
       "tool_approval_tool_address_changed",
       "tool_approval_tool_options_changed",
       "tool_approval_check_again",
+      "tool_approval_tool_keeps_changing",
     ])
-      expect(after(code)).toEqual({ host: "", description: "" })
-    for (const code of [
-      "tool_approval_tool_unchecked",
-      "tool_approval_tool_reconnect",
-    ])
-      expect(after(code)).toBeUndefined()
-    // What the server keeps on the card counts, also after such an answer and
-    // for a code from a later version.
-    for (const noteCode of ["tool_approval_tool_changed", "a_later_code"])
-      expect(
-        toolApprovalCheck("u", "card", {
-          ...row,
-          noteCode,
-          toolHost: "bücher.example",
-          toolDescription: "Create a note",
-        })
-      ).toEqual({
-        host: "xn--bcher-kva.example",
-        description: "Create a note",
-      })
+      expect(after(code)).toBe(true)
+    // What the server keeps on the card counts, whatever was answered last.
+    expect(
+      after("tool_approval_tool_unchecked", "tool_approval_tool_changed")
+    ).toBe(true)
+    expect(after(undefined, "a_later_code")).toBe(true)
     rememberToolApprovalAnswer("u", "card", undefined)
-    expect(toolApprovalCheck("u", "card", row)).toBeUndefined()
   })
 
   it("removes characters nobody can see and keeps line breaks", () => {
@@ -87,13 +102,12 @@ describe("why an approved call did not run", () => {
   })
 
   it("keeps a limited number of answers, the latest ones", () => {
-    const row = { status: "pending" }
     const code = "tool_approval_tool_unchecked"
     for (let i = 0; i <= 200; i++)
-      rememberToolApprovalAnswer("u", `card-${i}`, code, row)
-    expect(toolApprovalAnswer("u", "card-0", row)).toBeUndefined()
-    expect(toolApprovalAnswer("u", "card-1", row)).toBe(code)
-    expect(toolApprovalAnswer("u", "card-200", row)).toBe(code)
-    expect(toolApprovalAnswer("someone-else", "card-200", row)).toBeUndefined()
+      rememberToolApprovalAnswer("u", `card-${i}`, code)
+    expect(toolApprovalAnswer("u", "card-0")).toBeUndefined()
+    expect(toolApprovalAnswer("u", "card-1")?.code).toBe(code)
+    expect(toolApprovalAnswer("u", "card-200")?.code).toBe(code)
+    expect(toolApprovalAnswer("someone-else", "card-200")).toBeUndefined()
   })
 })

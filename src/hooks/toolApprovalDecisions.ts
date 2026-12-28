@@ -20,7 +20,12 @@ import {
 } from "@/api/passkeys"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
-import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+import {
+  decidableApproval,
+  refreshNotificationInbox,
+} from "@/hooks/useNotificationInbox"
+import { toolApprovalQueryKey } from "@/hooks/useToolApproval"
+import { queryClient } from "@/lib/queryClient"
 
 const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
   "Approve this purchase on heyditto.ai or in Ditto Desktop."
@@ -87,6 +92,15 @@ export async function allowToolApproval(
 ): Promise<boolean> {
   const revision = getNotificationScopeRevision()
   const uid = notificationScopeUserId()
+  const card = queryClient.getQueryState<ToolApproval>([
+    ...toolApprovalQueryKey(id),
+    uid,
+  ])
+  const row = card?.data ?? decidableApproval(uid, id)
+  const before = {
+    noteCode: row && (row.noteCode ?? ""),
+    readAt: card?.dataUpdatedAt,
+  }
   // An earlier answer counts until a new request goes out.
   const approve = (options?: Parameters<typeof approveToolApproval>[1]) => {
     rememberToolApprovalAnswer(uid, id, undefined)
@@ -153,11 +167,9 @@ export async function allowToolApproval(
     return true
   } catch (error) {
     if (revision === getNotificationScopeRevision()) {
-      rememberToolApprovalAnswer(uid, id, getErrorCode(error))
-      const notRun = toolApprovalAnswerText(t, uid, id)
-      if (!notRun) rememberToolApprovalAnswer(uid, id, undefined)
+      rememberToolApprovalAnswer(uid, id, getErrorCode(error), before)
       toast.error(
-        notRun?.text ??
+        toolApprovalAnswerText(t, uid, id)?.text ??
           (isPasskeyRequiredError(error) ||
           getErrorCode(error) === "passkey_origin_rejected"
             ? passkeyErrorText(error)

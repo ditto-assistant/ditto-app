@@ -1,13 +1,11 @@
+import { createSignal } from "solid-js"
 import { msg } from "@/i18n"
 import type { useT } from "@/i18n"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 
 type Translate = ReturnType<typeof useT>
 
-type NoticeRow = { status: string } & Pick<
-  ToolApproval,
-  "note" | "noteCode" | "toolHost" | "toolDescription"
->
+type NoticeRow = { status: string } & Pick<ToolApproval, "note" | "noteCode">
 
 /**
  * Why an approved call did not run, chosen by the server's machine code
@@ -95,6 +93,13 @@ export function closedToolApprovalText(
   }
 }
 
+const openAgainText = (t: Translate): string =>
+  t(
+    msg(
+      "This request wasn't run and is open again. Please check it before you approve."
+    )
+  )
+
 /** Whether the server says that this pending card was opened again. */
 export const wasReopened = (row: NoticeRow | undefined): boolean =>
   row?.status === "pending" && Boolean(row.noteCode?.trim() || row.note?.trim())
@@ -108,59 +113,77 @@ export function reopenedToolApprovalText(
   row: NoticeRow | undefined
 ): string | undefined {
   if (!row || !wasReopened(row)) return undefined
-  return (
-    openToolApprovalText(t, row.noteCode) ??
-    t(
-      msg(
-        "This request wasn't run and is open again. Please check it before you approve."
-      )
-    )
-  )
+  return openToolApprovalText(t, row.noteCode) ?? openAgainText(t)
 }
 
-type Answer = { code: string; row?: string }
+type Answer = {
+  code: string
+  /** The card's `noteCode` before the approval, if known. Another is newer. */
+  noteCode?: string
+  /** When the card's row had last been read before the approval. */
+  readAt?: number
+}
 
-const rowMark = (row: NoticeRow): string =>
-  JSON.stringify([row.status, row.noteCode, row.toolHost, row.toolDescription])
-
-// Some codes are only in the answer to an approval, and the chat rebuilds a
-// card when its thread is opened again, so the last answer of each card is kept
-// for this session. A decision clears it.
+// Some codes are only in the answer to an approval, so the last answer of each
+// card is kept for this session. The card and the notifications read it here.
 const answers = new Map<string, Answer>()
 const MAX_ANSWERS = 200
+const [answersChanged, noteAnswersChanged] = createSignal(0, {
+  ownedWrite: true,
+})
 
-/**
- * `row` is the card's row as it was when the answer arrived. Without it, the
- * first row the answer is read with counts as that.
- */
+/** Keeps the answer to an approval if it says why the call did not run. */
 export function rememberToolApprovalAnswer(
   uid: string,
   approvalId: string,
   code: string | undefined,
-  row?: NoticeRow
+  before?: Omit<Answer, "code">
 ): void {
   const key = `${uid}:${approvalId}`
-  answers.delete(key)
-  if (!code) return
-  answers.set(key, { code, row: row && rowMark(row) })
-  const oldest = answers.keys().next().value
-  if (answers.size > MAX_ANSWERS && oldest) answers.delete(oldest)
+  const known = answers.delete(key)
+  const same = (text: string) => text
+  if (
+    code &&
+    (openToolApprovalText(same, code) ?? closedToolApprovalText(same, code))
+  ) {
+    answers.set(key, { code, ...before })
+    const oldest = answers.keys().next().value
+    if (answers.size > MAX_ANSWERS && oldest) answers.delete(oldest)
+  } else if (!known) return
+  noteAnswersChanged((count) => count + 1)
 }
 
-/**
- * The code the last approval of this open card was answered with, unless the
- * server's row has changed since or already says the same.
- */
 export function toolApprovalAnswer(
   uid: string,
-  approvalId: string,
-  row: NoticeRow | undefined
-): string | undefined {
-  const answer = answers.get(`${uid}:${approvalId}`)
-  if (!row || !answer || answer.code === row.noteCode) return undefined
-  answer.row ??= rowMark(row)
-  return answer.row === rowMark(row) ? answer.code : undefined
+  approvalId: string
+): Answer | undefined {
+  answersChanged()
+  return answers.get(`${uid}:${approvalId}`)
 }
+
+/** What the last approval was answered with, and whether that closed it. */
+export function toolApprovalAnswerText(
+  t: Translate,
+  uid: string,
+  approvalId: string
+): { text: string; closed: boolean } | undefined {
+  const code = toolApprovalAnswer(uid, approvalId)?.code
+  const closed = closedToolApprovalText(t, code)
+  const text = closed ?? openToolApprovalText(t, code)
+  return text ? { text, closed: !!closed } : undefined
+}
+
+/** What to say about the last answer in addition to the open card's own note. */
+export const answerInAddition = (
+  t: Translate,
+  answer: Answer | undefined,
+  row: NoticeRow | undefined
+): string | undefined =>
+  answer &&
+  answer.code !== row?.noteCode &&
+  (answer.noteCode ?? row?.noteCode ?? "") === (row?.noteCode ?? "")
+    ? openToolApprovalText(t, answer.code)
+    : undefined
 
 // The tool itself is not known to be different, so trying again is enough.
 const RETRY_CODES = new Set([
@@ -168,57 +191,32 @@ const RETRY_CODES = new Set([
   "tool_approval_tool_reconnect",
 ])
 
-/** What an approval was just answered with, for a list without its row. */
-export function toolApprovalAnswerText(
-  t: Translate,
+/** Whether a call can only be approved on its card, which says what changed. */
+export function approvedOnCardOnly(
   uid: string,
-  approvalId: string
-): { text: string; closed: boolean; mustCheck: boolean } | undefined {
-  const code = answers.get(`${uid}:${approvalId}`)?.code
-  const closed = closedToolApprovalText(t, code)
-  if (closed) return { text: closed, closed: true, mustCheck: false }
-  const open = openToolApprovalText(t, code)
-  return open && code
-    ? { text: open, closed: false, mustCheck: !RETRY_CODES.has(code) }
-    : undefined
+  approvalId: string,
+  row?: NoticeRow
+): boolean {
+  const answer = toolApprovalAnswer(uid, approvalId)
+  return wasReopened(row) || (!!answer && !RETRY_CODES.has(answer.code))
 }
 
-/** The same reasons as on the card, as one text for the notifications. */
-export function toolApprovalNoticeSummary(
+/** Why a call was not run, for its notification. `row` while it is open. */
+export function toolApprovalNotificationText(
   t: Translate,
   uid: string,
   approvalId: string,
-  row: NoticeRow
+  row: NoticeRow | undefined
 ): string | undefined {
-  const parts = [
+  const answer = toolApprovalAnswer(uid, approvalId)
+  if (!row) return closedToolApprovalText(t, answer?.code)
+  const texts = [
     reopenedToolApprovalText(t, row),
-    openToolApprovalText(t, toolApprovalAnswer(uid, approvalId, row)),
+    answerInAddition(t, answer, row),
   ].filter(Boolean)
-  return parts.length ? parts.join(" ") : undefined
-}
-
-/** What there is to check about a tool before it can be approved again. */
-export type ToolApprovalCheck = { host: string; description: string }
-
-/**
- * Set while a pending call has to be checked again because its tool is
- * different or was not compared yet. Empty until the server's row says what
- * the tool is now.
- */
-export function toolApprovalCheck(
-  uid: string,
-  approvalId: string,
-  row: NoticeRow
-): ToolApprovalCheck | undefined {
-  if (wasReopened(row))
-    return {
-      host: visibleToolHost(row.toolHost),
-      description: visibleToolText(row.toolDescription),
-    }
-  const code = toolApprovalAnswer(uid, approvalId, row)
-  return code && !RETRY_CODES.has(code)
-    ? { host: "", description: "" }
-    : undefined
+  if (texts.length) return texts.join(" ")
+  // Closed by its answer, yet still open on the server.
+  return closedToolApprovalText(t, answer?.code) && openAgainText(t)
 }
 
 // Characters that are not visible or that change the reading direction.

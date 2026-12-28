@@ -118,9 +118,16 @@ export function isCardHydrated(
 function recordHydratedCard(uid: string, state: ChatCardState): void {
   if (!uid || !state.cardKey) return
   const key = scopedKey(uid, state.cardKey)
-  const isNewKey = !hydratedCardMap.has(key)
+  const previous = hydratedCardMap.get(key)
+  const isNewKey = !previous
   hydratedCardMap.delete(key)
-  hydratedCardMap.set(key, state)
+  // An update may leave out where the card is. It doesn't move.
+  hydratedCardMap.set(key, {
+    ...state,
+    graphId: state.graphId ?? previous?.graphId,
+    sessionId: state.sessionId ?? previous?.sessionId,
+    pairId: state.pairId ?? previous?.pairId,
+  })
   while (hydratedCardMap.size > MAX_HYDRATED_CARDS) {
     const oldestKey = hydratedCardMap.keys().next().value
     if (oldestKey === undefined) break
@@ -661,7 +668,13 @@ export function hydrateChatCardStates(
     patchCardStateIntoQueryCaches(
       queryClient,
       uid,
-      thread && !state.sessionId ? { ...state, ...thread } : state
+      thread
+        ? {
+            ...state,
+            graphId: state.graphId ?? thread.graphId,
+            sessionId: state.sessionId ?? thread.sessionId,
+          }
+        : state
     )
   }
 }

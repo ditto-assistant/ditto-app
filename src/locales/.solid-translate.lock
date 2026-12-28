@@ -29074,9 +29074,9 @@
       "hash": "eb391d788e52f063",
       "source": "Check in chat"
     },
-    "Check {{tool}} in chat": {
-      "hash": "7b410198e362f186",
-      "source": "Check {{tool}} in chat"
+    "This request is waiting in its chat.": {
+      "hash": "6acf4c83b87a5dd2",
+      "source": "This request is waiting in its chat."
     },
     "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again.": {
       "hash": "21d1dde2d6052cec",

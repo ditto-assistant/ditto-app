@@ -117,7 +117,10 @@ import {
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
-import { toolApprovalAnswerText } from "@/components/chat-message/toolApprovalNotices"
+import {
+  approvedOnCardOnly,
+  toolApprovalAnswerText,
+} from "@/components/chat-message/toolApprovalNotices"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -412,10 +415,12 @@ function openThreadInItsSpace(
   openThread()
 }
 
-/** Leads to the card, which shows what the tool is now. */
-const CheckInChatButton: Component<{
+type ApprovalChat = { graphId: string; sessionId: string; pairId?: string }
+
+/** Leads to the card, or at least to the chat it is in. */
+const ApprovalChatButton: Component<{
   entry: Notification
-  chat: { graphId: string; sessionId: string; pairId: string }
+  chat: ApprovalChat
 }> = (props) => {
   const t = useT()
   const workspaceDirectory = useWorkspaceDirectory()
@@ -426,21 +431,19 @@ const CheckInChatButton: Component<{
       type="button"
       class="notification-action is-primary"
       {...busyControlAttrs(busy())}
-      aria-label={t(msg("Check {{tool}} in chat"), {
-        tool: props.entry.approvalTool || props.entry.title,
-      })}
       onClick={() => {
         const { pairId, ...thread } = props.chat
         const approvalId = props.entry.approvalId
         if (!approvalId || busy()) return
-        markNotificationSeen(props.entry.id)
-        dismissNotificationPeek(props.entry.id, "action")
-        openThreadInItsSpace(workspaceDirectory, thread, t, (target) =>
-          requestApprovalCard(target, approvalId, pairId)
-        )
+        openThreadInItsSpace(workspaceDirectory, thread, t, (target) => {
+          markNotificationSeen(props.entry.id)
+          dismissNotificationPeek(props.entry.id, "action")
+          if (pairId) requestApprovalCard(target, approvalId, pairId)
+          else requestThread(target)
+        })
       }}
     >
-      {t(msg("Check in chat"))}
+      {props.chat.pairId ? t(msg("Check in chat")) : t(msg("Open chat"))}
     </button>
   )
 }
@@ -478,13 +481,7 @@ export async function runNotificationApproval(
             body: notRun.text,
             ...(notRun.closed
               ? { approvalId: undefined, actionable: false, done: true }
-              : {
-                  approvalCheck:
-                    current.approvalCheck ??
-                    (notRun.mustCheck
-                      ? { host: "", description: "" }
-                      : undefined),
-                }),
+              : {}),
           })
         return false
       }
@@ -527,68 +524,35 @@ export const NotificationApprovalActions: Component<{
       props.entry.approvalRequiresPasskey &&
       (isNativePlatform() || isBundledDesktopPasskeyUnsupported())
     )
-  // The chat that holds the card, when this device knows it.
-  const chat = () => {
-    const card = hydratedCardState(
+  const card = () =>
+    hydratedCardState(
       notificationScopeUserId(),
       toolApprovalCardKey(props.entry.approvalId ?? "")
     )
-    return card?.pairId && card.sessionId
-      ? {
-          graphId: card.graphId ?? "",
-          sessionId: card.sessionId,
-          pairId: card.pairId,
-        }
-      : undefined
+  const onCardOnly = () =>
+    props.entry.approvedOnCardOnly ||
+    approvedOnCardOnly(notificationScopeUserId(), props.entry.approvalId ?? "")
+  const chat = (): ApprovalChat | undefined => {
+    const { pairId, sessionId, graphId } = card() ?? {}
+    return pairId && sessionId && graphId !== undefined
+      ? { graphId, sessionId, pairId }
+      : props.entry.approvalChat
   }
-  // Without a chat to open, what the tool is now is shown right here.
-  const shownHere = () => {
-    const check = props.entry.approvalCheck
-    return check && !chat() && (check.host || check.description)
-      ? check
-      : undefined
-  }
-  const canAllow = () => !props.entry.approvalCheck || Boolean(shownHere())
   return (
     <>
-      <Show when={shownHere()}>
-        {(check) => (
-          <div class="w-full min-w-0 pb-2 text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            <Show when={check().host}>
-              {(host) => (
-                <div>
-                  {t(msg("Address now"))}:{" "}
-                  <bdi dir="ltr" class="font-mono text-foreground">
-                    {host()}
-                  </bdi>
-                </div>
-              )}
-            </Show>
-            <Show when={check().description}>
-              {(description) => (
-                <>
-                  <div class="mt-2">
-                    {t(msg("What the tool says about itself now"))}
-                  </div>
-                  <div
-                    role="group"
-                    aria-label={t(msg("What the tool says about itself now"))}
-                    tabindex="0"
-                    dir="auto"
-                    class="mt-1 max-h-40 overflow-y-auto overscroll-contain rounded-sm whitespace-pre-wrap text-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                  >
-                    {description()}
-                  </div>
-                </>
-              )}
-            </Show>
-          </div>
-        )}
+      <Show when={onCardOnly()}>
+        <Show when={!chat()?.pairId}>
+          <p class="m-0 w-full text-xs text-muted-foreground">
+            {t(msg("This request is waiting in its chat."))}
+          </p>
+        </Show>
+        <Show when={chat()}>
+          {(target) => (
+            <ApprovalChatButton entry={props.entry} chat={target()} />
+          )}
+        </Show>
       </Show>
-      <Show when={props.entry.approvalCheck && chat()}>
-        {(target) => <CheckInChatButton entry={props.entry} chat={target()} />}
-      </Show>
-      <Show when={canAllow()}>
+      <Show when={!onCardOnly()}>
         <button
           type="button"
           class="notification-action is-primary"
@@ -652,7 +616,7 @@ export const NotificationApprovalActions: Component<{
       </Show>
       <Show
         when={
-          canAllow() &&
+          !onCardOnly() &&
           props.entry.approvalCanGrantScoped &&
           Boolean(
             props.entry.approvalTargetApp || props.entry.approvalTargetOrigin

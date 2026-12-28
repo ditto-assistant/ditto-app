@@ -771,6 +771,99 @@ describe("ToolApprovalCard", () => {
     }
   )
 
+  it("follows the server when it still has a card open that an answer closed", async () => {
+    const live = (toolApproval: ToolApproval) => ({
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: toolApproval.status,
+        toolApproval,
+      },
+    })
+    api.get
+      .mockResolvedValueOnce(mcpRow("pending"))
+      .mockRejectedValue(new Error("offline"))
+    api.approve.mockResolvedValue(
+      refusal(409, "tool_approval_tool_keeps_changing")
+    )
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
+    )
+    // Nothing of it is shared as if the server had said so.
+    expect(
+      hydratedCardState("user-1", toolApprovalCardKey("approval-1"))
+    ).toBeUndefined()
+
+    hydrateChatCardStates(client, "user-1", live(mcpRow("pending")))
+    flush()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(
+      screen.queryByText("Closed. Nothing was run.")
+    ).not.toBeInTheDocument()
+  })
+
+  it("opens again when the row read after a closing answer is open", async () => {
+    api.get.mockResolvedValue(mcpRow("pending"))
+    api.approve.mockResolvedValue(
+      refusal(409, "tool_approval_tool_server_gone")
+    )
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(1))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    expect(screen.queryByText(/this request is closed/)).not.toBeInTheDocument()
+  })
+
+  it("shows what a tap in the notifications was answered with", async () => {
+    api.get.mockResolvedValue(mcpRow("pending"))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    rememberToolApprovalAnswer(
+      "user-1",
+      "approval-1",
+      "tool_approval_tool_unchecked"
+    )
+    flush()
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't check")
+  })
+
+  it("focuses the note that is on the card when a retry ends in it", async () => {
+    const reopened = mcpRow("pending", {
+      noteCode: "tool_approval_tool_changed",
+    })
+    api.get.mockResolvedValue(reopened)
+    const blurred = (answer: unknown) => async () => {
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      return answer
+    }
+    api.approve
+      .mockImplementationOnce(
+        blurred({ ok: undefined, err: new Error("offline") })
+      )
+      .mockImplementationOnce(
+        blurred(refusal(412, "tool_approval_tool_changed"))
+      )
+    renderCards()
+    for (const focused of [/Couldn't reach Ditto/, /This tool has changed/]) {
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      approveButtons()[0].focus()
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(document.activeElement).toHaveTextContent(focused)
+      )
+      expect(document.activeElement).not.toBe(document.body)
+    }
+  })
+
   it("never shows a closing reason above working buttons", async () => {
     api.get.mockResolvedValue(
       mcpRow("pending", { noteCode: "tool_approval_tool_keeps_changing" })

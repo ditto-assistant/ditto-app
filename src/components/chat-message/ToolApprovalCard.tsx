@@ -22,7 +22,6 @@ import {
   onCleanup,
   onSettled,
   Show,
-  snapshot,
 } from "solid-js"
 import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
@@ -96,8 +95,8 @@ import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
+  answerInAddition,
   closedToolApprovalText,
-  openToolApprovalText,
   rememberToolApprovalAnswer,
   reopenedToolApprovalText,
   toolApprovalAnswer,
@@ -108,7 +107,8 @@ import {
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
-import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
+import { decidableApprovalsKey } from "@/hooks/useNotificationInbox"
+import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { agentHandoffFromApproval } from "@/lib/agentHandoff"
@@ -384,8 +384,6 @@ export const ToolApprovalCard: Component<{
   const [reviewAlways, setReviewAlways] = createSignal(false)
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
-  // Counts the answers kept for this card (toolApprovalNotices).
-  const [answersKept, setAnswersKept] = createSignal(0)
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
@@ -450,7 +448,6 @@ export const ToolApprovalCard: Component<{
   }
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let statusRef!: HTMLElement
-  let feedbackRef: HTMLElement | undefined
 
   let decisionInFlight = false
   const [confirmed, setConfirmed] = createSignal<ToolApproval | undefined>()
@@ -499,6 +496,14 @@ export const ToolApprovalCard: Component<{
     return local ?? current
   }
 
+  // Why the server closed the card in its answer to an approval. It counts
+  // until the row is read again or a live update brings one: that row decides.
+  const answer = () => toolApprovalAnswer(auth.user()?.uid ?? "", approvalId())
+  const closedByAnswer = () =>
+    answer()?.readAt === query.dataUpdatedAt
+      ? closedToolApprovalText(t, answer()?.code)
+      : undefined
+
   const state = createMemo<CardState>(() => {
     const local = deciding()
     if (local) return local === "reject" ? "rejecting" : "approving"
@@ -530,6 +535,7 @@ export const ToolApprovalCard: Component<{
     if (current) {
       const fromRow = stateFromRow(current)
       if (fromRow === "pending") {
+        if (closedByAnswer()) return "failed"
         // Server-authoritative hydrated card state (from history or realtime
         // chat.card.updated) outranks a stale cached pending row so a decided
         // card never stays actionable.
@@ -965,15 +971,8 @@ export const ToolApprovalCard: Component<{
   // what the approval here was just answered with.
   const reopenedNotice = () =>
     state() === "pending" ? reopenedToolApprovalText(t, row()) : undefined
-  const answerNotice = () => {
-    answersKept()
-    return state() === "pending"
-      ? openToolApprovalText(
-          t,
-          toolApprovalAnswer(auth.user()?.uid ?? "", approvalId(), row())
-        )
-      : undefined
-  }
+  const answerNotice = () =>
+    state() === "pending" ? answerInAddition(t, answer(), row()) : undefined
   const currentToolDescription = () =>
     wasReopened(row()) ? visibleToolText(row()?.toolDescription) : ""
   const currentToolHost = () =>
@@ -981,7 +980,7 @@ export const ToolApprovalCard: Component<{
   // Why this card is closed without having run anything.
   const closedNotice = () =>
     state() === "failed"
-      ? closedToolApprovalText(t, row()?.noteCode)
+      ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
       : undefined
 
   // A signed proposal is immutable. Require a confirmed discard before
@@ -1036,9 +1035,7 @@ export const ToolApprovalCard: Component<{
     decisionInFlight = true
     const generation = decisionGeneration
     // A disabled button loses the focus; it returns if the card stays open.
-    const decidedWithFocus = Boolean(
-      document.activeElement?.closest("[data-tool-approval]")
-    )
+    const focusedCard = document.activeElement?.closest("[data-tool-approval]")
     setDecisionError("")
     setDeciding(decision)
     let passkeyProof: string | undefined
@@ -1084,6 +1081,10 @@ export const ToolApprovalCard: Component<{
         setAwaitingServerGate(false)
     }
     if (gated) setAwaitingServerGate(true)
+    const before = {
+      noteCode: row()?.noteCode ?? "",
+      readAt: query.dataUpdatedAt,
+    }
     rememberToolApprovalAnswer(uid, id, undefined)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
@@ -1207,27 +1208,16 @@ export const ToolApprovalCard: Component<{
       flush()
       return response.ok.status === "rejected"
     }
-    const answerCode = getErrorCode(response.err)
     if (response.err) {
       setResponseRef(toUserFacingError(response.err, t).referenceId)
-      const closing = row()
-      if (closing && closedToolApprovalText(t, answerCode)) {
-        // The answer itself says that the card is closed, so it closes here
-        // even if the row can't be read again now.
-        const closed: ToolApproval = {
-          ...snapshot(closing),
-          status: "failed",
-          error: undefined,
-          note: undefined,
-          noteCode: answerCode,
-        }
-        setConfirmed(closed)
-        syncToolApprovalCardState(queryClient, uid, closed)
+      rememberToolApprovalAnswer(uid, id, getErrorCode(response.err), before)
+      if (toolApprovalAnswer(uid, id))
+        void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
+      if (closedByAnswer()) {
+        // It closes at once, even if the row can't be read again now.
         setDecidedHere(true)
-        releaseGate()
         setDeciding(null)
         flush()
-        return
       }
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
@@ -1248,9 +1238,7 @@ export const ToolApprovalCard: Component<{
         setDecisionError(
           t(msg("Passkey verification is required to approve this purchase."))
         )
-      } else if (openToolApprovalText(t, answerCode)) {
-        rememberToolApprovalAnswer(uid, id, answerCode, row())
-      } else {
+      } else if (!toolApprovalAnswer(uid, id)) {
         setDecisionError(decisionErrorText(response.err))
         if (decision !== "reject")
           setRefused(
@@ -1287,15 +1275,20 @@ export const ToolApprovalCard: Component<{
       setDecidedHere(true)
       if (decision !== "reject") setApprovedHere(true)
     }
-    if (refreshedStatus === "pending" && openToolApprovalText(t, answerCode)) {
-      rememberToolApprovalAnswer(uid, id, answerCode, refreshed ?? row())
-      setAnswersKept((count) => count + 1)
-    }
     releaseGate()
     setDeciding(null)
     flush()
-    if (decidedWithFocus && state() === "pending" && isFocusDropped())
-      feedbackRef?.focus({ preventScroll: true })
+    if (state() !== "pending") return
+    setDecidedHere(false)
+    // The error, the answer or the note, whichever is on the card now.
+    restoreFocusIfDropped(
+      Array.from(
+        focusedCard?.querySelectorAll<HTMLElement>(
+          "[data-tool-approval-feedback]"
+        ) ?? []
+      ).at(-1),
+      { preventScroll: true }
+    )
   }
 
   // Refresh Space switcher/settings caches when an approval reaches confirmed
@@ -1326,11 +1319,15 @@ export const ToolApprovalCard: Component<{
   createEffect(
     () =>
       TERMINAL_STATES.has(state())
-        ? ([auth.user()?.uid, approvalId()] as const)
+        ? ([auth.user()?.uid ?? "", approvalId()] as const)
         : undefined,
     (settled) => {
-      if (settled?.[0])
-        rememberToolApprovalAnswer(settled[0], settled[1], undefined)
+      // A closing reason stays for the notifications.
+      if (
+        settled?.[0] &&
+        !closedToolApprovalText(t, toolApprovalAnswer(...settled)?.code)
+      )
+        rememberToolApprovalAnswer(...settled, undefined)
     }
   )
 
@@ -2176,7 +2173,7 @@ export const ToolApprovalCard: Component<{
               <Show when={reopenedNotice()}>
                 {(notice) => (
                   <div
-                    ref={(el: HTMLElement) => (feedbackRef = el)}
+                    data-tool-approval-feedback
                     tabindex="-1"
                     class="mt-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
                     data-testid="tool-approval-notice"
@@ -2226,7 +2223,7 @@ export const ToolApprovalCard: Component<{
               <Show when={answerNotice()}>
                 {(answer) => (
                   <p
-                    ref={(el: HTMLElement) => (feedbackRef = el)}
+                    data-tool-approval-feedback
                     tabindex="-1"
                     class="m-0 mt-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
                     role={decisionError() ? undefined : "alert"}
@@ -2238,7 +2235,7 @@ export const ToolApprovalCard: Component<{
 
               <Show when={decisionError() && state() === "pending"}>
                 <p
-                  ref={(el: HTMLElement) => (feedbackRef = el)}
+                  data-tool-approval-feedback
                   tabindex="-1"
                   class="mt-2 rounded-sm text-xs text-destructive [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
                   role="alert"

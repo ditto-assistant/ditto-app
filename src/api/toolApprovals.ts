@@ -60,8 +60,6 @@ const ToolApprovalSchema = z.object({
   /** Set on a pending call that was opened again (see chatToolApprovals). */
   note: z.string().nullish().catch(undefined),
   noteCode: z.string().nullish().catch(undefined),
-  toolHost: z.string().nullish().catch(undefined),
-  toolDescription: z.string().nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

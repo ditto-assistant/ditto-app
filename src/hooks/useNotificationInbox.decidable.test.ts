@@ -124,6 +124,8 @@ describe("Needs you projection", () => {
       resourceType: "tool_approval",
       resourceId: "reopened",
       body: "Create note",
+      kgId: "space",
+      agentId: "agent",
       actionable: true,
     })
     rememberToolApprovalAnswer(
@@ -145,8 +147,6 @@ describe("Needs you projection", () => {
           toolName: "notes__create_note",
           note: "server sentence",
           noteCode: "tool_approval_tool_address_changed",
-          toolHost: "other.example",
-          toolDescription: "Create a note",
         } as ToolApproval,
       ],
       useT()
@@ -154,15 +154,25 @@ describe("Needs you projection", () => {
     expect(reopened.body).toBe(
       "This tool now runs at another address. Nothing was run. Please check it again."
     )
-    expect(reopened.approvalCheck).toEqual({
-      host: "other.example",
-      description: "Create a note",
+    expect(reopened.approvedOnCardOnly).toBe(true)
+    expect(reopened.approvalChat).toEqual({
+      graphId: "space",
+      sessionId: "agent",
     })
-    expect(closed.approvalCheck).toBeUndefined()
     expect(reopened.approvalId).toBe("reopened")
     expect(closed.body).toMatch(/so this request is closed\. Nothing was run\./)
     expect(closed.approvalId).toBeUndefined()
     expect(untouched.body).toBe("Create note")
+
+    // Closed by its answer, but the server lists it as open.
+    const [listed] = inboxEntries(
+      [{ ...row, resourceId: "closed" }],
+      "person",
+      [{ id: "closed", status: "pending", toolName: "x" } as ToolApproval],
+      useT()
+    )
+    expect(listed.body).toMatch(/is open again/)
+    expect(listed.approvalId).toBe("closed")
   })
 
   it("exposes one decision per held call, retaining passkey and grant restrictions beyond the history page", () => {
