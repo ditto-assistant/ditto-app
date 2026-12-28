@@ -465,6 +465,42 @@ describe("AccountTabContent", () => {
     expect(screen.getByLabelText("Link 1 title")).toHaveValue("Website")
   })
 
+  it("identifies a whitespace-only first name on save and clears the error on correction", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const first = screen.getByLabelText("First name")
+    await fireEvent.input(first, { target: { value: "   " } })
+    expect(first).not.toHaveAttribute("aria-invalid")
+    const save = screen.getByRole("button", { name: "Save profile" })
+    save.focus()
+    await fireEvent.click(save)
+    expect(first).toHaveFocus()
+    expect(first).toHaveAttribute("aria-invalid", "true")
+    expect(first).toHaveAccessibleDescription("First name is required")
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+    await fireEvent.input(first, { target: { value: "Maya" } })
+    expect(first).not.toHaveAttribute("aria-invalid")
+    expect(first).not.toHaveAttribute("aria-describedby")
+    expect(screen.queryByText("First name is required")).toBeNull()
+  })
+
+  it("focuses an over-limit description before writing any profile changes", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    await fireEvent.input(screen.getByLabelText("First name"), {
+      target: { value: "Changed" },
+    })
+    const description = screen.getByLabelText("Description")
+    await fireEvent.input(description, { target: { value: "x".repeat(281) } })
+    const save = screen.getByRole("button", { name: "Save profile" })
+    save.focus()
+    await fireEvent.click(save)
+    expect(description).toHaveFocus()
+    expect(description).toHaveAccessibleDescription("281/280")
+    expect(mocks.updateUserName).not.toHaveBeenCalled()
+    expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
+  })
+
   it("flags an over-limit description on the field and its counter", async () => {
     renderAccount()
 
@@ -492,23 +528,37 @@ describe("AccountTabContent", () => {
     expect(field).toHaveAttribute("aria-invalid", "true")
   })
 
-  it("caps both name fields at the backend's 255-character limit (DITTO-4119)", async () => {
-    renderAccount()
-    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
-    const first = screen.getByRole("textbox", { name: "First name" })
-    const last = screen.getByRole("textbox", { name: "Last name" })
-    expect(first).toHaveAttribute("maxlength", "255")
-    expect(last).toHaveAttribute("maxlength", "255")
-    expect(screen.queryByTestId("settings-name-limit")).toBeNull()
+  it.each(["First name", "Last name"])(
+    "allows 255 Unicode code points in %s and blocks longer names (DITTO-4119)",
+    async (name) => {
+      renderAccount()
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Edit profile" })
+      )
+      const field = screen.getByRole("textbox", { name }) as HTMLInputElement
+      expect(screen.queryByTestId("settings-name-limit")).toBeNull()
 
-    // Typing stops at the limit; say so next to the field.
-    await fireEvent.input(last, { target: { value: "x".repeat(255) } })
-    const hint = screen.getByTestId("settings-name-limit")
-    expect(hint).toHaveTextContent("Use 255 characters or fewer.")
-    expect(hint).toHaveClass("text-muted-foreground")
-    expect(last).toHaveAttribute("aria-describedby", hint.id)
-    expect(last).not.toHaveAttribute("aria-invalid")
-  })
+      // A browser applies maxlength in UTF-16 units before firing input.
+      const full = "𐐀".repeat(255)
+      await fireEvent.input(field, {
+        target: { value: full.slice(0, field.maxLength) },
+      })
+      expect(field).toHaveValue(full)
+      const hint = screen.getByTestId("settings-name-limit")
+      expect(hint).toHaveTextContent("Use 255 characters or fewer.")
+      expect(hint).toHaveClass("text-muted-foreground")
+      expect(field).toHaveAttribute("aria-describedby", hint.id)
+      expect(field).not.toHaveAttribute("aria-invalid")
+
+      await fireEvent.input(field, { target: { value: "x".repeat(256) } })
+      expect(field).toHaveAttribute("aria-invalid", "true")
+      await fireEvent.click(
+        screen.getByRole("button", { name: "Save profile" })
+      )
+      expect(mocks.updateUserName).not.toHaveBeenCalled()
+      expect(field).toHaveFocus()
+    }
+  )
 
   it("keeps an over-limit saved name out of the request and points at the field", async () => {
     mocks.userQuery.data = makeUser({ lastName: "y".repeat(256) })

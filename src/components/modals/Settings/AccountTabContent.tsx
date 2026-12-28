@@ -80,8 +80,8 @@ import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
 // Backend limit per name part (pkg/services/userapi/name.go,
-// maxUserNamePartRunes). maxlength counts UTF-16 units, which never lets more
-// than this many code points through.
+// maxUserNamePartRunes). Allow two UTF-16 units per code point in the
+// inputs, then enforce the code point limit before saving.
 const MAX_NAME_PART_LENGTH = 255
 const namePartTooLong = (value: string) =>
   [...value.trim()].length > MAX_NAME_PART_LENGTH
@@ -269,6 +269,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const lastNameId = createUniqueId()
   const firstNameHintId = createUniqueId()
   const lastNameHintId = createUniqueId()
+  const [firstNameMissing, setFirstNameMissing] = createSignal(false)
+  let descriptionInput: HTMLTextAreaElement | undefined
   let firstNameInput: HTMLInputElement | undefined
   let lastNameInput: HTMLInputElement | undefined
   onSettled(() => {
@@ -409,6 +411,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     const profileDescription = profileForm.profileDescription
 
     if (!firstName) {
+      setFirstNameMissing(true)
+      flush()
+      firstNameInput?.focus()
       toast.error(t(msg("First name is required")))
       return
     }
@@ -427,6 +432,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
     if (descriptionTooLong()) {
+      descriptionInput?.focus()
       toast.error(t(msg("Profile description is too long")))
       return
     }
@@ -565,23 +571,31 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             placeholder={t(msg("First name"))}
             value={profileForm.firstName}
             required
-            maxlength={MAX_NAME_PART_LENGTH}
+            maxlength={MAX_NAME_PART_LENGTH * 2}
             aria-invalid={
-              namePartTooLong(profileForm.firstName) ? "true" : undefined
+              firstNameMissing() || namePartTooLong(profileForm.firstName)
+                ? "true"
+                : undefined
             }
             aria-describedby={
-              nameLimitShown(profileForm.firstName)
+              firstNameMissing() || nameLimitShown(profileForm.firstName)
                 ? firstNameHintId
                 : undefined
             }
             class="h-9"
             onInput={(event) => {
               const value = event.currentTarget.value
+              if (value.trim()) setFirstNameMissing(false)
               setProfileForm((form) => {
                 form.firstName = value
               })
             }}
           />
+          <Show when={firstNameMissing()}>
+            <p id={firstNameHintId} class="text-xs text-destructive">
+              <T>First name is required</T>
+            </p>
+          </Show>
           <NameLimitHint id={firstNameHintId} value={profileForm.firstName} />
         </div>
         <div class="space-y-2">
@@ -597,7 +611,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             autocomplete="family-name"
             placeholder={t(msg("Last name"))}
             value={profileForm.lastName}
-            maxlength={MAX_NAME_PART_LENGTH}
+            maxlength={MAX_NAME_PART_LENGTH * 2}
             aria-invalid={
               namePartTooLong(profileForm.lastName) ? "true" : undefined
             }
@@ -700,6 +714,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
             </span>
           </div>
           <Textarea
+            ref={(element) => {
+              descriptionInput = element
+            }}
             id="profile-description"
             value={profileForm.profileDescription}
             // maxlength counts UTF-16 units. Each code point can occupy two.
