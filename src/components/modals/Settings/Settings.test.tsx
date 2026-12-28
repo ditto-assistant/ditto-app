@@ -794,7 +794,7 @@ describe("SettingsSurfaceContent", () => {
   it("confirms before deleting, and signs out only that account", async () => {
     mocks.settingsTab = "danger"
     const owner = { uid: "owner" } as User
-    let active = owner
+    let active: User | null = owner
     const activeAuth = vi.spyOn(firebase, "getActiveAuth")
     onTestFinished(() => activeAuth.mockRestore())
     activeAuth.mockImplementation(() => ({ currentUser: active }) as never)
@@ -835,6 +835,12 @@ describe("SettingsSurfaceContent", () => {
     })
     await onConfirm()
     expect(mocks.signOut).toHaveBeenCalledOnce()
+
+    // Without an account there is nothing to delete.
+    active = null
+    mocks.deleteUserAccount.mockClear()
+    await onConfirm()
+    expect(mocks.deleteUserAccount).not.toHaveBeenCalled()
   })
 
   it("offers an export before deleting the account", async () => {

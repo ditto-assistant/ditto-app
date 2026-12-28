@@ -133,7 +133,7 @@ function useSettingsContent(
   const sovereign = useFeature(FLAG_SOVEREIGN_MEMORY)
   const t = useT()
   const navigate = useNavigate()
-  const { signOut, user } = useAuth()
+  const { signOut } = useAuth()
   const { showConfirmationDialog } = useConfirmationDialog()
   const { gate, isSimulator } = useSimulatorGate()
 
@@ -147,7 +147,9 @@ function useSettingsContent(
   }
 
   const handleDeleteAccount = async () => {
-    if (!user) {
+    // Fixed from here on: only this account may be deleted.
+    const account = getActiveAuth().currentUser
+    if (!account) {
       console.error("No user currently signed in")
       toast.error(
         t(msg("You are not currently signed in. Please sign in and try again."))
@@ -160,14 +162,16 @@ function useSettingsContent(
     // Admin SDK (no client-side `deleteUser()` needed). We kick off the async deletion, then sign out locally. The
     // Admin SDK revokes refresh tokens but the current ID token remains
     // valid up to ~1 hour, so the explicit signOut() is required.
-    let deletedUid: string | undefined
     try {
-      await withConfirmation("account:delete", async (as, passkeyProof) => {
-        const result = await deleteUserAccount(as, passkeyProof)
-        if (result.err) throw result.err
-        deletedUid = as?.uid
-        console.log("Account deletion scheduled:", result.ok?.id)
-      })
+      await withConfirmation(
+        "account:delete",
+        async (as, passkeyProof) => {
+          const result = await deleteUserAccount(as, passkeyProof)
+          if (result.err) throw result.err
+          console.log("Account deletion scheduled:", result.ok?.id)
+        },
+        account
+      )
     } catch (error) {
       if (error instanceof ConfirmCancelledError) return
       notifyError(error, t, {
@@ -177,7 +181,7 @@ function useSettingsContent(
       return
     }
     // Another account can be active by now; leave that one signed in.
-    if (deletedUid !== getActiveAuth().currentUser?.uid) {
+    if (getActiveAuth().currentUser?.uid !== account.uid) {
       toast.success(t(msg("Account deletion scheduled.")))
       return
     }
