@@ -88761,6 +88761,18 @@
     "When a workflow links to private pages, you can give each page a name on its save card. Ditto accepts page links only when their addresses use HTTP or HTTPS.": {
       "hash": "05341548a86b66c9",
       "source": "When a workflow links to private pages, you can give each page a name on its save card. Ditto accepts page links only when their addresses use HTTP or HTTPS."
+    },
+    "Memory results stay in sync": {
+      "hash": "2935ecc6a0af2703",
+      "source": "Memory results stay in sync"
+    },
+    "More reliable memory search": {
+      "hash": "4cd150119f3e7bfc",
+      "source": "More reliable memory search"
+    },
+    "When you change the context search while starting a thread, Ditto now hides results from the previous search so you can choose from the current results.": {
+      "hash": "918beacd2b46a626",
+      "source": "When you change the context search while starting a thread, Ditto now hides results from the previous search so you can choose from the current results."
     }
   }
 }

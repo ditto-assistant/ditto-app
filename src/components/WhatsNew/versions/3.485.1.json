@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable memory search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Memory results stay in sync",
+          "description": "When you change the context search while starting a thread, Ditto now hides results from the previous search so you can choose from the current results."
+        }
+      ]
+    }
+  ]
+}
