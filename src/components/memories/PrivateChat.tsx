@@ -20,6 +20,16 @@ import { createBrowserDeviceStore } from "@/lib/sovereign/opfsStore"
 import { sovereignPlatform } from "@/hooks/useSovereignMemory"
 import { DittoBackendError } from "@/types/errors"
 type Session = Pick<ReturnType<typeof privateSession>, "ask" | "history">
+/** What a person can do about a failed chat: check this device, wait for the
+ * model provider, or look at the paired desktop. */
+type Failure = "device" | "provider" | "desktop"
+// No provider that keeps nothing: found while asking, or in the check before it.
+const NO_PROVIDER = ["private_answer_unavailable", "sovereign_model_not_zdr"]
+function failureOf(error: unknown): Failure {
+  if (error instanceof DesktopPaused) return "desktop"
+  const code = error instanceof DittoBackendError ? error.payload.code : ""
+  return code && NO_PROVIDER.includes(code) ? "provider" : "device"
+}
 export function SovereignConversation(props: {
   thread?: string
   remote?: boolean
@@ -37,10 +47,7 @@ export function SovereignConversation(props: {
     answer: string
   }>()
   const [draft, setDraft] = createSignal("")
-  const [failed, setFailed] = createSignal(false)
-  // The server reached no provider: nothing on this device needs checking.
-  const [unavailable, setUnavailable] = createSignal(false)
-  const [desktopPaused, setDesktopPaused] = createSignal(false)
+  const [failure, setFailure] = createSignal<Failure>()
   let editor: ComposerTextElement | undefined
   let end: HTMLDivElement | undefined
   let disposed = false
@@ -48,12 +55,12 @@ export function SovereignConversation(props: {
     disposed = true
   })
   async function load() {
-    setFailed(false)
+    setFailure(undefined)
     try {
       const rows = await props.session.history(props.thread ?? "main")
       if (!disposed) setTurns(rows)
     } catch {
-      if (!disposed) setFailed(true)
+      if (!disposed) setFailure("device")
     }
   }
   createEffect(
@@ -75,8 +82,7 @@ export function SovereignConversation(props: {
     setApproval("")
     setPending(question)
     setLatest(undefined)
-    setFailed(false)
-    setDesktopPaused(false)
+    setFailure(undefined)
     try {
       const rows = await props.session.ask(
         question,
@@ -95,14 +101,7 @@ export function SovereignConversation(props: {
     } catch (error) {
       if (!disposed) {
         if (error instanceof ApprovalRequired) setApproval(error.query)
-        else if (error instanceof DesktopPaused) setDesktopPaused(true)
-        else {
-          setUnavailable(
-            error instanceof DittoBackendError &&
-              error.payload.code === "private_answer_unavailable"
-          )
-          setFailed(true)
-        }
+        else setFailure(failureOf(error))
       }
     } finally {
       if (!disposed) {
@@ -162,7 +161,7 @@ export function SovereignConversation(props: {
         </div>
       </div>
       <div class="primary-compose-shell mx-auto w-full max-w-3xl p-3">
-        <Show when={desktopPaused()}>
+        <Show when={failure() === "desktop"}>
           <p role="alert">
             <T>
               Your desktop received this message but could not answer. On the
@@ -171,10 +170,10 @@ export function SovereignConversation(props: {
             </T>
           </p>
         </Show>
-        <Show when={failed()}>
+        <Show when={failure() === "device" || failure() === "provider"}>
           <p role="alert">
             <Show
-              when={unavailable()}
+              when={failure() === "provider"}
               fallback={
                 <T>
                   Chat paused. Check this device’s connection and unlock status.
@@ -199,7 +198,7 @@ export function SovereignConversation(props: {
         <Show
           when={turns()}
           fallback={
-            <Show when={!failed()}>
+            <Show when={!failure()}>
               <p role="status">
                 <T>Syncing messages…</T>
               </p>
