@@ -18431,6 +18431,8 @@
   "Technical details & standing instructions": "技术详情和长期指令",
   "Technical details about the files and signature.": "有关文件和签名的技术详细信息。",
   "TEE inference is unavailable right now": "TEE 推理目前不可用",
+  "The AI model isn't available right now": "AI 模型目前不可用",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "备用模型无法读取你添加的附件。请几分钟后重试、选择其他模型，或以文字形式发送内容。",
   "TEE only": "仅 TEE",
   "TEE-only mode": "仅 TEE 模式",
   "TEE-only mode active": "仅 TEE 模式已启用",

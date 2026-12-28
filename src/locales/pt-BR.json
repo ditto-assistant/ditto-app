@@ -18431,6 +18431,8 @@
   "Technical details & standing instructions": "Detalhes técnicos e instruções permanentes",
   "Technical details about the files and signature.": "Detalhes técnicos sobre os arquivos e a assinatura.",
   "TEE inference is unavailable right now": "A inferência TEE está indisponível no momento",
+  "The AI model isn't available right now": "O modelo de IA não está disponível no momento",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "O modelo reserva não consegue ler o que você anexou. Tente novamente em alguns minutos, escolha outro modelo ou envie o conteúdo como texto.",
   "TEE only": "Somente TEE",
   "TEE-only mode": "Modo somente TEE",
   "TEE-only mode active": "Modo somente TEE ativo",

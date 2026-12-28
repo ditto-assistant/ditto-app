@@ -259,6 +259,23 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
+  it("says that the backup model can't read an attachment, and what to do", () => {
+    const [res, body] = response(503, {
+      status: 503,
+      message: RAW,
+      code: "fallback_attachment_unsupported",
+      action: "retry",
+      ref: "attachment-ref",
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("The AI model isn't available right now")
+    expect(ue.message).toContain("can't read what you attached")
+    expect(ue.message).toContain("choose another model")
+    expect(ue.action).toBe("retry")
+    expect(ue.retryable).toBe(true)
+    expect(ue.reportable).toBe(false)
+  })
+
   it("says who can raise a reached spending limit, and for which organization", () => {
     const ue = toUserFacingError({
       type: "error",

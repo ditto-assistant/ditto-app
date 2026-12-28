@@ -18431,6 +18431,8 @@
   "Technical details & standing instructions": "Technical details & standing instructions",
   "Technical details about the files and signature.": "Technical details about the files and signature.",
   "TEE inference is unavailable right now": "TEE inference is unavailable right now",
+  "The AI model isn't available right now": "The AI model isn't available right now",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.",
   "TEE only": "TEE only",
   "TEE-only mode": "TEE-only mode",
   "TEE-only mode active": "TEE-only mode active",
