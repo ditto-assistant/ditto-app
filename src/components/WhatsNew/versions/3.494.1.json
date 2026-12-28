@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother Pixel animations",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Reduce redraws while Pixels are at ease",
+          "description": "Small Pixels now redraw half as often while at ease, matching their slower movement with less frequent updates."
+        }
+      ]
+    }
+  ]
+}

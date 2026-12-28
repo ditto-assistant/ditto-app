@@ -89497,6 +89497,78 @@
     "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": {
       "source": "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.",
       "hash": "3961327e8b573b0a"
+    },
+    "Confirm sensitive account actions": {
+      "source": "Confirm sensitive account actions",
+      "hash": "e627fa6b781bec0c"
+    },
+    "Confirm your identity before deleting an account or exporting its data. When you manage multiple accounts, Ditto deletes only the account you confirmed.": {
+      "source": "Confirm your identity before deleting an account or exporting its data. When you manage multiple accounts, Ditto deletes only the account you confirmed.",
+      "hash": "db1dc47016dac523"
+    },
+    "Confirm your identity with a passkey": {
+      "source": "Confirm your identity with a passkey",
+      "hash": "72b81516ab3fc0f9"
+    },
+    "Holding Enter while editing a message no longer sends the draft before Ditto saves your latest changes.": {
+      "source": "Holding Enter while editing a message no longer sends the draft before Ditto saves your latest changes.",
+      "hash": "d5974aac58985781"
+    },
+    "Keep message drafts from sending unexpectedly": {
+      "source": "Keep message drafts from sending unexpectedly",
+      "hash": "ee6cd47cf810b5d2"
+    },
+    "Keep section actions visible while renaming": {
+      "source": "Keep section actions visible while renaming",
+      "hash": "2c82f27368a25a6e"
+    },
+    "Keep sidebar actions handy": {
+      "source": "Keep sidebar actions handy",
+      "hash": "fb900cf8e187c2ea"
+    },
+    "Prevent held Enter from sending an unsent draft": {
+      "source": "Prevent held Enter from sending an unsent draft",
+      "hash": "a9c21a8f36a4a57f"
+    },
+    "Reduce redraws while Pixels are at ease": {
+      "source": "Reduce redraws while Pixels are at ease",
+      "hash": "ce16e034261b9c57"
+    },
+    "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions.": {
+      "source": "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions.",
+      "hash": "19222fad9a7d83dc"
+    },
+    "Small Pixels now redraw half as often while at ease, matching their slower movement with less frequent updates.": {
+      "source": "Small Pixels now redraw half as often while at ease, matching their slower movement with less frequent updates.",
+      "hash": "51e2e5affa8e70eb"
+    },
+    "Smoother Pixel animations": {
+      "source": "Smoother Pixel animations",
+      "hash": "e9d88a1d030d911e"
+    },
+    "Use a passkey for account confirmation": {
+      "source": "Use a passkey for account confirmation",
+      "hash": "ed548844824f3ca0"
+    },
+    "Verify before deleting or exporting account data": {
+      "source": "Verify before deleting or exporting account data",
+      "hash": "42fb8e7dfa74076b"
+    },
+    "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet.": {
+      "source": "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet.",
+      "hash": "0ff38c0516337c38"
+    },
+    "Get clear steps before deleting your account": {
+      "hash": "94606468bfa18ac1",
+      "source": "Get clear steps before deleting your account"
+    },
+    "If your account still owns an organization or manages its access, Ditto explains what needs to change before it can delete your account. Assign another owner or delete the organization before trying again.": {
+      "hash": "68498a255b408610",
+      "source": "If your account still owns an organization or manages its access, Ditto explains what needs to change before it can delete your account. Assign another owner or delete the organization before trying again."
+    },
+    "See what to resolve before deleting your account": {
+      "hash": "4dc11b926bdc1208",
+      "source": "See what to resolve before deleting your account"
     }
   }
 }
