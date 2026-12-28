@@ -89861,6 +89861,18 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "Find the list of uncovered content": {
+      "hash": "d39b21af2f27b9d4",
+      "source": "Find the list of uncovered content"
+    },
+    "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.": {
+      "hash": "bd8d411fe2b5a57e",
+      "source": "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list."
+    },
+    "See what encryption doesn't cover": {
+      "hash": "f733c41b4a31d9ff",
+      "source": "See what encryption doesn't cover"
     }
   }
 }
