@@ -380,6 +380,56 @@ const TOOL_META: Record<
     activeLabel: msg("Getting Discord bot setup steps..."),
     doneLabel: msg("Got Discord bot setup steps"),
   },
+  subnet_discord_setup: {
+    icon: Hash,
+    activeLabel: msg("Opening Bittensor Subnet Discord setup..."),
+    doneLabel: msg("Opened Bittensor Subnet Discord setup"),
+  },
+  subnet_discord_connect: {
+    icon: Hash,
+    activeLabel: msg("Generating Finney subnet Discord challenge..."),
+    doneLabel: msg("Generated Finney subnet Discord challenge"),
+  },
+  subnet_discord_confirm: {
+    icon: Hash,
+    activeLabel: msg("Verifying Finney remark for subnet Discord..."),
+    doneLabel: msg("Checked Finney remark for subnet Discord"),
+  },
+  subnet_discord_status: {
+    icon: Hash,
+    activeLabel: msg("Checking Bittensor subnet Discord status..."),
+    doneLabel: msg("Checked Bittensor subnet Discord status"),
+  },
+  subnet_discord_configure_webhook: {
+    icon: Hash,
+    activeLabel: msg("Updating subnet Discord webhook settings..."),
+    doneLabel: msg("Updated subnet Discord webhook settings"),
+  },
+  subnet_discord_disconnect: {
+    icon: Hash,
+    activeLabel: msg("Disconnecting subnet Discord gateway..."),
+    doneLabel: msg("Disconnected subnet Discord gateway"),
+  },
+  subnet_discord_list_channels: {
+    icon: Hash,
+    activeLabel: msg("Listing Bittensor Discord channels..."),
+    doneLabel: msg("Listed Bittensor Discord channels"),
+  },
+  subnet_discord_read: {
+    icon: Hash,
+    activeLabel: msg("Reading Bittensor Discord channel..."),
+    doneLabel: msg("Read Bittensor Discord channel"),
+  },
+  subnet_discord_post: {
+    icon: Hash,
+    activeLabel: msg("Posting to Bittensor subnet Discord..."),
+    doneLabel: msg("Posted to Bittensor subnet Discord"),
+  },
+  subnet_discord_create_thread: {
+    icon: Hash,
+    activeLabel: msg("Creating Bittensor Discord thread..."),
+    doneLabel: msg("Created Bittensor Discord thread"),
+  },
   present_provider_key_card: {
     icon: KeyRound,
     activeLabel: msg("Preparing a secure API key card..."),

@@ -14,6 +14,7 @@ import {
   RecipeRunProposalCard,
   SettingsProposalCard,
   SkillImportCard,
+  SubnetDiscordSetupCard,
   UIActionCard,
   ViewCard,
   WorkflowActionProposalCard,
@@ -24,6 +25,10 @@ import {
   WorkflowTemplateListCard,
 } from "./feedCards"
 import { DiscordBotSetupCardSchema } from "./discordBotSetupCardProtocol"
+import {
+  SUBNET_DISCORD_SETUP_TOOL,
+  SubnetDiscordSetupCardSchema,
+} from "./subnetDiscordSetupCardProtocol"
 import {
   PRESENT_PROVIDER_KEY_CARD_TOOL,
   ProviderKeyCardSchema,
@@ -233,6 +238,15 @@ const CARD_ADAPTERS = [
     DiscordBotSetupCardSchema,
     (card) => <DiscordBotSetupCard author={card.author} />,
     (_, context) => context.originToolName === "discord_bot_setup"
+  ),
+  // Origin-verified inline setup card for Bittensor Subnet Discord Gateway.
+  defineCardAdapter(
+    "subnet_discord_setup",
+    SubnetDiscordSetupCardSchema,
+    (card) => (
+      <SubnetDiscordSetupCard netuid={card.netuid} author={card.author} />
+    ),
+    (_, context) => context.originToolName === SUBNET_DISCORD_SETUP_TOOL
   ),
   // A provider's API key goes in this card's masked field (DITTO-2731), so it
   // is drawn only for present_provider_key_card's own result.
@@ -817,6 +831,11 @@ export function renderGenerativeCard(
   if (
     match.kind === "discord_bot_setup" &&
     context.originToolName !== "discord_bot_setup"
+  )
+    return null
+  if (
+    match.kind === "subnet_discord_setup" &&
+    context.originToolName !== SUBNET_DISCORD_SETUP_TOOL
   )
     return null
   if (

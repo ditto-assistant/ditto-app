@@ -240,6 +240,7 @@ describe("GenerativeCardRuntime", () => {
       "ui_action",
       "present_telegram_bot_setup",
       "discord_bot_setup",
+      "subnet_discord_setup",
       "provider_key_card",
       "login_secret_card",
       "settings_proposal",
@@ -320,6 +321,26 @@ describe("GenerativeCardRuntime", () => {
       renderGenerativeCard(value, { originToolName: "ui_action" })
     ).toBeNull()
     expect(renderGenerativeCard(value, {})).toBeNull()
+  })
+
+  it("draws the Subnet Discord setup card only for its own tool's result", () => {
+    const value = {
+      kind: "subnet_discord_setup",
+      version: "1",
+      netuid: 118,
+      author: { agentId: "main", name: "Main Ditto" },
+    }
+    expect(
+      renderGenerativeCard(value, { originToolName: "ui_action" })
+    ).toBeNull()
+    expect(
+      renderGenerativeCard(value, { originToolName: "discord_bot_setup" })
+    ).toBeNull()
+    expect(renderGenerativeCard(value, {})).toBeNull()
+    const { container } = render(() =>
+      renderGenerativeCard(value, { originToolName: "subnet_discord_setup" })
+    )
+    expect(container.querySelector(".generative-card-runtime")).not.toBeNull()
   })
 
   it("draws the login card only for its own tool's valid result", () => {

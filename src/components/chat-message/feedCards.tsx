@@ -207,6 +207,12 @@ export const SkillImportCard = feedCard(
   "SkillImportCard",
   lazy(() => import("./SkillImportCard"), { export: "SkillImportCard" })
 )
+export const SubnetDiscordSetupCard = feedCard(
+  "SubnetDiscordSetupCard",
+  lazy(() => import("./SubnetDiscordSetupCard"), {
+    export: "SubnetDiscordSetupCard",
+  })
+)
 export const ToolApprovalCard = feedCard(
   "ToolApprovalCard",
   lazy(() => import("./ToolApprovalCard"), { export: "ToolApprovalCard" })

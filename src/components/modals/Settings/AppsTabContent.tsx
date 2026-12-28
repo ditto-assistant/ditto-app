@@ -260,7 +260,10 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
   createEffect(
     () => {
       const request = pendingSettingsApp()
-      const found = !!request && chat.apps().some((a) => a.id === request.appId)
+      const found =
+        !!request &&
+        (request.appId === BITTENSOR_DISCORD_APP_ID ||
+          chat.apps().some((a) => a.id === request.appId))
       return found ? request : undefined
     },
     (request) => {
