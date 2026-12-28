@@ -19451,6 +19451,8 @@
   "This message was held, so the agent didn't answer it.": "このメッセージは保留されたため、エージェントは回答しませんでした。",
   "This message's workspace could not be verified": "このメッセージのワークスペースを確認できませんでした",
   "This model isn't available privately right now": "このモデルは現在、プライベートに利用できません",
+  "This model isn't available in your region": "このモデルはお住まいの地域では利用できません",
+  "Choose a different model in Settings.": "設定で別のモデルを選択してください。",
   "This month": "今月",
   "This offer is unavailable for this account. Check your email preferences.": "このアカウントではこのオファーをご利用いただけません。メール設定を確認してください。",
   "This one-time run's time has passed": "この一度限りの実行時刻は過ぎています",

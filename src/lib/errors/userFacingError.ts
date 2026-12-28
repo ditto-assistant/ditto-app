@@ -714,6 +714,16 @@ function classify(
       reportable: false,
     }
   }
+  // DITTO-4667: the chosen model's provider doesn't offer it in the person's country.
+  if (code === "model_region_unavailable") {
+    return {
+      title: t(msg("This model isn't available in your region")),
+      message: t(msg("Choose a different model in Settings.")),
+      action: "update_settings",
+      retryable: false,
+      reportable: false,
+    }
+  }
   // DITTO-4662: the chosen model failed, and Ditto's backup model reads no sound
   // or files of this kind. The turn is not sent on to a model that can't.
   if (code === "fallback_attachment_unsupported") {

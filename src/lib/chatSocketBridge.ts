@@ -1042,6 +1042,7 @@ const SHARED_COPY_FAILURE_CODES = new Set([
   "invalid_prompt",
   "provider_content_filtered",
   "model_privacy_unavailable",
+  "model_region_unavailable",
   "fallback_attachment_unsupported",
   "tee_inference_unavailable",
   "space_archived",
