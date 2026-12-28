@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother replies on busy devices",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep chat animations from slowing the screen",
+          "description": "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices."
+        }
+      ]
+    }
+  ]
+}

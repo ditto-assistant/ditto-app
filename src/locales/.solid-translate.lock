@@ -89861,6 +89861,42 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "Choose the right agent to merge": {
+      "source": "Choose the right agent to merge",
+      "hash": "730d39f835d6a804"
+    },
+    "Find the list of uncovered content": {
+      "source": "Find the list of uncovered content",
+      "hash": "d39b21af2f27b9d4"
+    },
+    "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.": {
+      "source": "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.",
+      "hash": "bd8d411fe2b5a57e"
+    },
+    "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load.": {
+      "source": "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load.",
+      "hash": "a32cdf6ea39f353e"
+    },
+    "See what encryption doesn't cover": {
+      "source": "See what encryption doesn't cover",
+      "hash": "f733c41b4a31d9ff"
+    },
+    "Tell apart agents with the same name": {
+      "source": "Tell apart agents with the same name",
+      "hash": "f64b1d04600c1d28"
+    },
+    "Keep chat animations from slowing the screen": {
+      "hash": "1272c00e7fc68de8",
+      "source": "Keep chat animations from slowing the screen"
+    },
+    "Smoother replies on busy devices": {
+      "hash": "9fbba0e3bc2433c5",
+      "source": "Smoother replies on busy devices"
+    },
+    "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices.": {
+      "hash": "f2263c2a8c3dc275",
+      "source": "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices."
     }
   }
 }
