@@ -1529,7 +1529,6 @@
   "After you archive a chat, keyboard focus stays in the sidebar instead of returning to the page. Undo returns focus to the chat you restored.": "Después de archivar un chat, el foco del teclado permanece en la barra lateral en lugar de volver a la página. Deshacer devuelve el foco al chat que restauraste.",
   "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.": "Después de archivar un agente, el foco del teclado se mueve al mismo control del siguiente agente o al del anterior si era la última fila. Deshacer devuelve el foco al agente restaurado.",
   "After you archive or restore a recent chat, focus stays in the chat list so you can continue navigating without losing your place.": "Después de archivar o restaurar un chat reciente, el foco permanece en la lista de chats para que puedas seguir navegando sin perder tu posición.",
-  "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": "Después de personalizar un agente, sus detalles ahora se actualizan en el historial de chats abierto. La barra lateral también encuentra el chat principal del agente por el nombre que se muestra, indica cuándo la búsqueda está pendiente y te permite volver a intentarlo cuando sea necesario.",
   "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again.": "Después de cerrar un flujo de trabajo o salir de una ejecución, el foco del teclado ahora se mueve al siguiente control de la vista. Puedes seguir navegando sin tener que volver a buscar dónde estabas.",
   "After you hide a file from Drive, keyboard focus stays in the file list so you can continue navigating.": "Después de ocultar un archivo de Drive, el foco del teclado permanece en la lista de archivos para que puedas seguir navegando.",
   "After you rename an image, its new name now appears in the viewer as well as in the Library list.": "Después de cambiar el nombre de una imagen, su nuevo nombre ahora aparece tanto en el visor como en la lista de la biblioteca.",
@@ -9875,7 +9874,6 @@
   "Keep activity labels alongside agent names": "Mantener las etiquetas de actividad junto a los nombres de los agentes",
   "Keep adding titles while to-dos save": "Sigue añadiendo títulos mientras se guardan las tareas",
   "Keep agent chats in sync": "Mantén sincronizados los chats de los agentes",
-  "Keep agent chats up to date": "Mantén actualizados los chats de los agentes",
   "Keep agent filters in sync with chat visibility": "Mantén los filtros de agentes sincronizados con la visibilidad de los chats",
   "Keep agent moves on course": "Mantén los traslados de agentes en curso",
   "Keep agent project attachments up to date": "Mantén actualizados los archivos adjuntos del proyecto del agente",
@@ -14773,7 +14771,6 @@
   "Refined Memory Visualization": "Visualización de memoria mejorada",
   "Refresh": "Actualizar",
   "Refresh {{title}}": "Actualizar {{title}}",
-  "Refresh agent details and find its Main chat": "Actualiza los detalles del agente y encuentra su chat principal",
   "Refresh and try again.": "Actualiza la página y vuelve a intentarlo.",
   "Refresh app connection status more efficiently": "Actualiza el estado de conexión de las aplicaciones de forma más eficiente",
   "Refresh attachments after saving projects": "Actualiza los archivos adjuntos después de guardar los proyectos",
@@ -22283,5 +22280,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": "Después de personalizar un agente, sus detalles ahora se actualizan en el historial de chats abierto. La barra lateral también encuentra el chat principal del agente por el nombre que se muestra, indica cuándo la búsqueda está pendiente y te permite volver a intentarlo cuando sea necesario.",
+  "Keep agent chats up to date": "Mantén actualizados los chats de los agentes",
+  "Refresh agent details and find its Main chat": "Actualiza los detalles del agente y encuentra su chat principal"
 }

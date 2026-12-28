@@ -1529,7 +1529,6 @@
   "After you archive a chat, keyboard focus stays in the sidebar instead of returning to the page. Undo returns focus to the chat you restored.": "归档聊天后，键盘焦点会停留在侧边栏，而不会返回页面。撤销操作会将焦点返回到你恢复的聊天。",
   "After you archive an agent, keyboard focus moves to the same control on the next agent, or the previous one if it was the last row. Undo returns focus to the restored agent.": "归档代理后，键盘焦点会移至下一代理上的相同控件；如果该代理位于最后一行，则移至上一代理上的相同控件。撤消操作会将焦点返回到已恢复的代理。",
   "After you archive or restore a recent chat, focus stays in the chat list so you can continue navigating without losing your place.": "归档或恢复最近的聊天后，焦点会保留在聊天列表中，让你可以继续浏览而不会丢失当前位置。",
-  "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": "自定义智能体后，其详细信息现在会在已打开的聊天记录中更新。侧边栏还会根据智能体显示的名称查找其“主聊天”，显示查找待处理状态，并在需要时允许你重试。",
   "After you dismiss a workflow or leave a run, keyboard focus now moves to the next control in the view. You can continue navigating without having to find your place again.": "关闭工作流或离开运行后，键盘焦点现在会移至视图中的下一个控件。您可以继续导航，无需再次寻找当前位置。",
   "After you hide a file from Drive, keyboard focus stays in the file list so you can continue navigating.": "在 Drive 中隐藏文件后，键盘焦点会保留在文件列表中，以便你继续导航。",
   "After you rename an image, its new name now appears in the viewer as well as in the Library list.": "重命名图片后，新名称现在也会显示在查看器和图库列表中。",
@@ -9875,7 +9874,6 @@
   "Keep activity labels alongside agent names": "将活动标签保留在代理名称旁",
   "Keep adding titles while to-dos save": "保存待办事项时继续添加标题",
   "Keep agent chats in sync": "保持客服聊天同步",
-  "Keep agent chats up to date": "保持智能体聊天内容最新",
   "Keep agent filters in sync with chat visibility": "让代理筛选条件与聊天可见性保持同步",
   "Keep agent moves on course": "确保智能体移动顺利进行",
   "Keep agent project attachments up to date": "及时更新智能体项目附件",
@@ -14773,7 +14771,6 @@
   "Refined Memory Visualization": "优化内存可视化效果",
   "Refresh": "刷新",
   "Refresh {{title}}": "刷新 {{title}}",
-  "Refresh agent details and find its Main chat": "刷新智能体详细信息并查找其“主聊天”",
   "Refresh and try again.": "刷新后重试。",
   "Refresh app connection status more efficiently": "更高效地刷新应用连接状态",
   "Refresh attachments after saving projects": "保存项目后刷新附件",
@@ -22283,5 +22280,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": "自定义智能体后，其详细信息现在会在已打开的聊天记录中更新。侧边栏还会根据智能体显示的名称查找其“主聊天”，显示查找待处理状态，并在需要时允许你重试。",
+  "Keep agent chats up to date": "保持智能体聊天内容最新",
+  "Refresh agent details and find its Main chat": "刷新智能体详细信息并查找其“主聊天”"
 }
