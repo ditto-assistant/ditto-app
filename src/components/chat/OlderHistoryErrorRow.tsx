@@ -12,8 +12,8 @@ export interface OlderHistoryErrorRowProps {
   error: UserFacingError
   /** A retry is currently in flight. */
   retrying?: boolean
-  /** Retry loading older messages for the current conversation. */
-  onRetry: () => void
+  /** Resolve true only if the same feed needs another retry. */
+  onRetry: () => void | Promise<boolean>
 }
 
 /**
@@ -42,13 +42,26 @@ export const OlderHistoryErrorRow: Component<OlderHistoryErrorRowProps> = (
 
   const isRetrying = () => Boolean(props.retrying && !nonRetryAction())
 
-  const handleAction = () => {
+  const handleAction = async (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ) => {
     const action = nonRetryAction()
     if (action) {
       action.onClick()
       return
     }
-    props.onRetry()
+    // Retry immediately removes this row. Keep the reader at the same
+    // scroll position, then return to the replacement only on another error.
+    const main =
+      event.detail === 0 && event.currentTarget === document.activeElement
+        ? event.currentTarget.closest<HTMLElement>("#main-content")
+        : null
+    main?.focus({ preventScroll: true })
+    const failed = await props.onRetry()
+    if (!main || !failed || document.activeElement !== main) return
+    main
+      .querySelector<HTMLButtonElement>('[data-testid="older-history-retry"]')
+      ?.focus({ preventScroll: true })
   }
 
   return (

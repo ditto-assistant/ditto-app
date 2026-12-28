@@ -3081,9 +3081,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
                                 }
                                 olderLoadError={activeOlderLoadError()?.error}
                                 retryingOlderLoad={retryingOlderLoad()}
-                                onRetryOlderLoad={() =>
-                                  void retryOlderMessages()
-                                }
+                                onRetryOlderLoad={async () => {
+                                  const scope = feedKey()
+                                  await retryOlderMessages(scope)
+                                  // Recheck the conversation once the replacement row mounts.
+                                  await new Promise<void>((resolve) =>
+                                    requestAnimationFrame(() => resolve())
+                                  )
+                                  return (
+                                    feedKey() === scope &&
+                                    !!activeOlderLoadError()
+                                  )
+                                }}
                               />
                             </HistoryImportContext>
                           </AccessibleKnowledgeGraphsContext>
@@ -3524,7 +3533,7 @@ interface MessagesListProps {
   olderLoadError?: UserFacingError
   /** True while a manual retry of older history is running. */
   retryingOlderLoad?: boolean
-  onRetryOlderLoad?: () => void
+  onRetryOlderLoad?: () => Promise<boolean>
 }
 
 const MessagesList: Component<MessagesListProps> = (props) => {
