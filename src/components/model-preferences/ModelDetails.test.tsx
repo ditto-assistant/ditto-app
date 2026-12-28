@@ -296,7 +296,7 @@ describe("ModelDetails", () => {
     ).toBeVisible()
     expect(
       screen.getByText(
-        /your organization.s provider key, that account.s privacy settings apply instead/
+        /your organization.s provider key, that account.s privacy settings apply to the answer/
       )
     ).toBeVisible()
     cleanup()
@@ -325,7 +325,7 @@ describe("ModelDetails", () => {
       screen.getByText("Provider may retain or train on prompts")
     ).toBeVisible()
     expect(
-      screen.queryByText(/that account.s privacy settings apply instead/)
+      screen.queryByText(/that account.s privacy settings apply to the answer/)
     ).not.toBeInTheDocument()
   })
 
@@ -366,7 +366,7 @@ describe("ModelDetails", () => {
       ).toBeVisible()
       expect(
         screen.queryByText(
-          /train on|Zero Data Retention|privacy settings apply instead/
+          /train on|Zero Data Retention|privacy settings apply to the answer/
         )
       ).not.toBeInTheDocument()
     }

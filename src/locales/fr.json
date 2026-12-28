@@ -21517,7 +21517,7 @@
   "with one of the options below.": "avec l'une des options ci-dessous.",
   "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": "Avec ce réglage, {{interrupts}} de vos {{runs}} dernières exécutions vous auraient interrompu.",
   "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.": "Avec vos propres clés (Paramètres → Utilisation), Ditto proxyfie l'appel sur votre clé et ajoute toujours de la mémoire, des outils et des traces. Une clé OpenRouter sert tous les modèles ; une clé GM sert Claude (via le point de terminaison compatible Anthropic de GM), GPT et Gemini ; les clés Anthropic et OpenAI servent leurs propres modèles.",
-  "With your own or your organization's provider key, that account's privacy settings apply instead.": "Avec votre clé de fournisseur ou celle de votre organisation, ce sont plutôt les paramètres de confidentialité de ce compte qui s'appliquent.",
+  "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": "Avec votre clé de fournisseur ou celle de votre organisation, les paramètres de confidentialité de ce compte s'appliquent à la réponse. D'autres fonctions peuvent encore passer par les fournisseurs utilisés par Ditto.",
   "Withdraw": "Retirer",
   "Withdraw share with {{name}}": "Retirer le partage avec {{name}}",
   "Woke agent": "Agent réveillé",
