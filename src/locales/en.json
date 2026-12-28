@@ -8347,6 +8347,7 @@
   "Font size change ready": "Font size change ready",
   "Font size in points": "Font size in points",
   "Footer": "Footer",
+  "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.": "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.",
   "for {{agent}}": "for {{agent}}",
   "for {0}": "for {0}",
   "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute.": "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute.",

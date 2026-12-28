@@ -40,6 +40,19 @@ it("shows activation status without a separate question form", async () => {
   await screen.findByText(/Message Ditto as usual/)
   expect(screen.queryByRole("textbox")).toBeNull()
 })
+it("says what the copy leaves out before and after turning it on", async () => {
+  for (const on of [false, true]) {
+    render(() => (
+      <PrivateRecall session={{ ...fixture(), read: async () => on }} />
+    ))
+    flush()
+    const text = (await screen.findByTestId("private-copy-leaves-out"))
+      .textContent
+    for (const part of ["dates", "files", "images", "Ditto's servers"])
+      expect(text).toContain(part)
+    cleanup()
+  }
+})
 it("leaves server ordering off until the owner turns it on", async () => {
   const session = fixture()
   render(() => <PrivateRecall session={session} />)

@@ -8347,6 +8347,7 @@
   "Font size change ready": "Changement de taille de police prêt",
   "Font size in points": "Taille de police en points",
   "Footer": "Pied de page",
+  "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.": "Pour l’instant, la copie dans votre coffre ne contient que du texte. Elle n’inclut pas les dates, les fichiers, les images, les résultats d’outils, les conversations propres à vos agents ni les conversations synchronisées depuis les applications connectées. Ils restent sur les serveurs de Ditto.",
   "for {{agent}}": "pour {{agent}}",
   "for {0}": "pour {0}",
   "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute.": "Pendant 15 minutes, cet appareil peut exécuter une fois la prochaine recherche planifiée identique dans ce flux de travail. Gardez cette vue à l’écran. Seule la fin de l’exécution est partagée. Les résultats restent ici pendant une minute.",

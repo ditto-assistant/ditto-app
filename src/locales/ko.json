@@ -8347,6 +8347,7 @@
   "Font size change ready": "글꼴 크기 변경 준비 완료",
   "Font size in points": "포인트 단위 글꼴 크기",
   "Footer": "바닥글",
+  "For now, the copy in your vault holds text only. It leaves out dates, files, images, tool results, your agents' own chats and chats synced from connected apps. Ditto's servers still have those.": "현재 보관함의 사본에는 텍스트만 들어 있습니다. 날짜, 파일, 이미지, 도구 결과, 에이전트 자체 채팅, 연결된 앱에서 동기화된 채팅은 포함되지 않습니다. 이 항목들은 계속 Ditto 서버에 있습니다.",
   "for {{agent}}": "{{agent}}용",
   "for {0}": "{0}에 대해",
   "For 15 minutes, this device can run the next identical scheduled search in this workflow once. Keep this view visible. Only completion is shared. Results stay here for one minute.": "15분 동안 이 기기에서 이 워크플로의 다음 동일한 예약 검색을 한 번 실행할 수 있습니다. 이 화면을 계속 표시해 두세요. 완료 여부만 공유됩니다. 결과는 1분 동안 여기에 표시됩니다.",
