@@ -1698,6 +1698,14 @@ export default function KnowledgeGraphsTabContent(props: {
   const activeAccessGraph = createMemo(() => {
     return findKnowledgeGraphByAlias(retainedAccess, activeGraphAlias())
   })
+  // A person's main memory that an organization took over is listed twice: as
+  // their own "main" and as the organization's Space with the same storage.
+  const ownMainUID = createMemo(() => {
+    const graph = activeAccessGraph()
+    if (!graph?.isMain || graph.companyID || graph.mode !== "personal") return
+    if (retainedAccess.some((g) => g.companyID && g.kgID === graph.kgID)) return
+    return user()?.uid
+  })
   const manageableCompanies = createMemo(() =>
     retainedCompanies.map((company) => ({ id: company.id, role: company.role }))
   )
@@ -1909,15 +1917,7 @@ export default function KnowledgeGraphsTabContent(props: {
             </Show>
           </Show>
           <Show when={!isEncryptionView()}>
-            <Show
-              when={
-                activeAccessGraph()?.isMain &&
-                !activeAccessGraph()?.companyID &&
-                activeAccessGraph()?.mode === "personal" &&
-                user()?.uid
-              }
-              keyed
-            >
+            <Show when={ownMainUID()} keyed>
               {(uid) => <ClearSearchHistory uid={uid} />}
             </Show>
             {/* Personal and company child graphs use their authoritative graph

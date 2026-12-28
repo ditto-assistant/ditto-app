@@ -6,6 +6,7 @@
   "Couldn't clear your search history": "검색 기록을 지우지 못했습니다",
   "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.": "Ditto는 검색을 개선하기 위해 개인 스페이스에서 수행한 검색의 텍스트를 최대 30일 동안 보관합니다. 다른 스페이스에서의 검색은 여기에 포함되지 않으며 30일 후에 삭제됩니다.",
   "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.": "개인 스페이스에서 수행한 검색의 저장된 텍스트를 삭제합니다. 다른 스페이스에서의 검색은 지워지지 않습니다. 기억은 그대로 남고 검색도 이전처럼 작동합니다. 이 작업은 되돌릴 수 없습니다.",
+  "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted.": "이 기억은 조직에 속해 있어 여기에서 검색 기록을 지울 수 없습니다. 삭제된 내용은 없습니다.",
   "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.": "Ditto 서버가 아직 이 기능을 지원하지 않습니다. 삭제된 내용은 없습니다. 나중에 다시 시도하세요.",
   " · inside the range": " · 범위 내",
   " · outside the range": " · 범위 밖",

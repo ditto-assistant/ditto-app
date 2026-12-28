@@ -89,6 +89,24 @@ describe("ClearSearchHistory", () => {
     expect(mocks.success).not.toHaveBeenCalled()
   })
 
+  it("says why an organization's memory is refused", async () => {
+    mocks.clear.mockResolvedValue({
+      err: new DittoHTTPError(403, "refused", {
+        payload: { code: "search_history_org_memory" },
+      }),
+    })
+    render(() => <ClearSearchHistory uid="me" />)
+    fireEvent.click(
+      screen.getByRole("button", { name: "Clear search history" })
+    )
+    await dialog().onConfirm?.()
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "Couldn't clear your search history",
+      { description: expect.stringMatching(/belongs to your organization/) }
+    )
+    expect(mocks.error).not.toHaveBeenCalled()
+  })
+
   it("cannot be started twice while it is clearing", async () => {
     let finish = (_: unknown) => {}
     mocks.clear.mockReturnValue(new Promise((resolve) => (finish = resolve)))
@@ -97,6 +115,8 @@ describe("ClearSearchHistory", () => {
     fireEvent.click(button)
     const done = dialog().onConfirm?.()
     await waitFor(() => expect(button).toBeDisabled())
+    await dialog().onConfirm?.()
+    expect(mocks.clear).toHaveBeenCalledOnce()
     finish({ ok: { deleted: 0 }, err: undefined })
     await done
     await waitFor(() => expect(button).toBeEnabled())

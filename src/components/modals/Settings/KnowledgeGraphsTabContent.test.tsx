@@ -77,6 +77,7 @@ const {
       // Overrides on the one accessible Space, the caller's Personal Space.
       graph: {} as Record<string, unknown>,
       graphsPending: false,
+      otherGraphs: [] as Record<string, unknown>[],
     },
     mockUpdateSettingsMutate: vi.fn(),
     mockRevokeFriendShareMutate: vi.fn(),
@@ -181,6 +182,7 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
               canWrite: true,
               ...state.graph,
             },
+            ...state.otherGraphs,
           ],
         }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
@@ -302,6 +304,7 @@ describe("Search history", () => {
   afterEach(() => {
     state.graph = {}
     state.graphsPending = false
+    state.otherGraphs = []
   })
 
   it("can be cleared for the Personal Space", async () => {
@@ -313,13 +316,33 @@ describe("Search history", () => {
   // Space would promise something it does not do.
   it.each([
     ["an organization's main Space", { companyID: "org", mode: "company" }],
-    ["a main Space an organization took over", { companyID: "org" }],
     ["a Space of my own", { isMain: false, appID: "mine" }],
     ["a Space shared with me", { isMain: false, mode: "subscription" }],
   ])("is not offered for %s", async (_, graph) => {
     state.graph = graph
     mount()
     // The rest of the page is there, so the section is left out, not late.
+    expect(
+      await screen.findAllByText(/^Space (adoption|sharing)$/)
+    ).not.toHaveLength(0)
+    expect(section()).not.toBeInTheDocument()
+  })
+
+  it("is not offered for a main Space an organization took over", async () => {
+    state.otherGraphs = [
+      {
+        alias: "org",
+        kgID: "user_memories_test-uid",
+        mode: "company",
+        role: "owner",
+        isMain: true,
+        appID: "",
+        companyID: "org",
+        canRead: true,
+        canWrite: true,
+      },
+    ]
+    mount()
     expect(
       await screen.findAllByText(/^Space (adoption|sharing)$/)
     ).not.toHaveLength(0)

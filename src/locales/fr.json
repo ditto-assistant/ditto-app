@@ -6,6 +6,7 @@
   "Couldn't clear your search history": "Impossible d'effacer votre historique de recherche",
   "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.": "Ditto conserve le texte des recherches dans votre Espace personnel pendant 30 jours au maximum afin d'améliorer la recherche. Les recherches dans vos autres Espaces ne sont pas incluses ici ; elles sont supprimées après 30 jours.",
   "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.": "Cela supprime le texte enregistré des recherches dans votre Espace personnel. Les recherches dans les autres Espaces ne sont pas effacées. Vos souvenirs sont conservés et la recherche dans vos souvenirs fonctionne comme avant. Cette action est irréversible.",
+  "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted.": "Ces souvenirs appartiennent à votre organisation ; leur historique de recherche ne peut donc pas être effacé ici. Rien n'a été supprimé.",
   "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.": "Le serveur de Ditto ne prend pas encore cela en charge. Rien n'a été supprimé. Réessayez plus tard.",
   " · inside the range": " · dans la plage",
   " · outside the range": " · hors de la plage",

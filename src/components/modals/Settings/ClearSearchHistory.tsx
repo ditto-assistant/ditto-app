@@ -1,4 +1,4 @@
-import { createSignal, createUniqueId } from "solid-js"
+import { createSignal, createUniqueId, untrack } from "solid-js"
 import { clearSearchHistory } from "@/api/searchHistory"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
@@ -14,7 +14,12 @@ export default function ClearSearchHistory(props: { uid: string }) {
   const { showConfirmationDialog } = useConfirmationDialog()
   const [clearing, setClearing] = createSignal(false)
 
+  const refuse = (description: string) =>
+    toast.error(t(msg("Couldn't clear your search history")), { description })
+
   const clear = async () => {
+    // "Try again" in an older notification can start it a second time.
+    if (untrack(clearing)) return
     setClearing(true)
     try {
       const result = await clearSearchHistory(props.uid)
@@ -24,13 +29,23 @@ export default function ClearSearchHistory(props: { uid: string }) {
       // A server from before this endpoint answers 404 without a code. The
       // usual 404 text ("moved or deleted") would read as if it had worked.
       if (getErrorStatus(error) === 404 && !getErrorCode(error)) {
-        toast.error(t(msg("Couldn't clear your search history")), {
-          description: t(
+        refuse(
+          t(
             msg(
               "Ditto's server doesn't support this yet. Nothing was deleted. Try again later."
             )
-          ),
-        })
+          )
+        )
+        return
+      }
+      if (getErrorCode(error) === "search_history_org_memory") {
+        refuse(
+          t(
+            msg(
+              "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted."
+            )
+          )
+        )
         return
       }
       notifyError(error, t, {

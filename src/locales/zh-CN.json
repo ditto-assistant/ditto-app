@@ -6,6 +6,7 @@
   "Couldn't clear your search history": "无法清除你的搜索历史",
   "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.": "为了改进搜索，Ditto 会将你在个人空间中搜索的文本保留最多 30 天。你在其他空间中的搜索不包含在内，它们会在 30 天后删除。",
   "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.": "这会删除你在个人空间中搜索时保存的文本。其他空间中的搜索不会被清除。你的记忆会保留，仍可照常搜索记忆。此操作无法撤销。",
+  "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted.": "此记忆属于你的组织，因此无法在这里清除其搜索历史。未删除任何内容。",
   "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.": "Ditto 的服务器尚不支持此功能。未删除任何内容。请稍后再试。",
   " · inside the range": " · 在范围内",
   " · outside the range": " · 超出范围",
