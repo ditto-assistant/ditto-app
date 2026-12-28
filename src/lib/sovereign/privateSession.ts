@@ -54,6 +54,14 @@ function boundedText(text: string) {
   return result
 }
 const prefix = "personal-import:v1:"
+/**
+ * What a copied memory has besides its text, in a record of its own: a released
+ * app refuses a copied memory with a field it does not know, but skips a record
+ * whose prefix it does not know.
+ */
+const detailPrefix = "personal-import-detail:v1:"
+/** Raised when copies hold more than before, so each device completes its copy. */
+const COPY_VERSION = 1
 const row = z
   .object({
     id: z.string().min(1),
@@ -64,12 +72,27 @@ const row = z
     response: z.string(),
   })
   .strict()
+const detail = z
+  .object({ id: z.string().min(1), at: z.string().min(1) })
+  .strict()
 const page = z.object({
   records: z.array(row),
+  /** When each record is from, by id. Servers before DITTO-4625 leave it out. */
+  dates: z.record(z.string(), z.string()).optional(),
   next: z.string(),
   asOf: z.string().optional(),
 })
 type Row = z.infer<typeof row>
+/** A record to keep in the vault, with the value it must have there. */
+type Copy = { id: string; value: Record<string, unknown> }
+/** The records one cloud memory becomes. */
+function copiesOf(r: Row, dates: Record<string, string> | undefined): Copy[] {
+  const at = dates?.[r.id]
+  return [
+    { id: prefix + r.id, value: r },
+    ...(at ? [{ id: detailPrefix + r.id, value: { id: r.id, at } }] : []),
+  ]
+}
 /** Run requests together. Wait for all, so none outlives the device lock. */
 async function together<A, B>(a: Promise<A>, b: Promise<B>): Promise<[A, B]> {
   await Promise.allSettled([a, b])
@@ -205,7 +228,15 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     )
   }
   // Rows are listed by id, so a row that exists throughout is never skipped.
-  async function list(since: string, visit: (rows: Row[]) => Promise<void>) {
+  // Answers when the listing started, and whether the server sent dates.
+  async function list(
+    since: string,
+    visit: (
+      rows: Row[],
+      dates: Record<string, string> | undefined
+    ) => Promise<void>
+  ) {
+    let dated = true
     const cursors = new Set<string>()
     let after = ""
     let asOf: string | undefined
@@ -220,21 +251,25 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       check()
       asOf ??= data.asOf
       after = advance(cursors, data.next)
-      await visit(data.records)
+      dated &&= data.dates !== undefined
+      await visit(data.records, data.dates)
     } while (after)
-    return asOf
+    return { asOf, dated }
   }
-  async function copiedAt(asOf: string | undefined) {
+  async function copiedAt(asOf: string | undefined, complete: boolean) {
     if (!asOf) return
     const state = await ctx.store.loadState(ctx.uid)
     check()
     state.recallCopiedAt = asOf
+    if (complete) state.recallCopyVersion = COPY_VERSION
     await ctx.store.saveState(ctx.uid, state)
   }
-  const imported = (records: LocalMemory[]) =>
+  const starting = (records: LocalMemory[], start: string) =>
     records.filter(
-      (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(prefix)
+      (r) => r.namespaceId === ns && !r.deleted && r.id.startsWith(start)
     )
+  const imported = (records: LocalMemory[]) => starting(records, prefix)
+  const details = (records: LocalMemory[]) => starting(records, detailPrefix)
   const push = async (ops: LogicalOp[], records: LocalMemory[]) => {
     check()
     if (!ops.length) return
@@ -271,7 +306,8 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       },
     }
   }
-  const canonicalRow = (value: unknown) => JSON.stringify(row.parse(value))
+  const canonical = (id: string, value: unknown) =>
+    JSON.stringify((id.startsWith(detailPrefix) ? detail : row).parse(value))
 
   async function migrate(progress: (n: number) => void) {
     await withDeviceLock(ctx.uid, async () => {
@@ -279,25 +315,27 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       const known = new Map(records.map((r) => [r.id, r]))
       const expected = new Map<string, string>()
       const batch = batches(records)
-      const asOf = await list("", async (rows) => {
+      let listed = 0
+      const { asOf, dated } = await list("", async (rows, dates) => {
         const ops: LogicalOp[] = []
-        for (const r of rows) {
-          const id = prefix + r.id
+        for (const { id, value } of rows.flatMap((r) => copiesOf(r, dates))) {
           if (expected.has(id)) throw new Error("Duplicate")
-          expected.set(id, canonicalRow(r))
+          expected.set(id, canonical(id, value))
           const prev = known.get(id)
           if (prev?.deleted) throw new Error("Removed locally")
-          if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
-            ops.push({ id, value: r })
+          if (!prev || canonical(id, prev.value) !== expected.get(id))
+            ops.push({ id, value })
         }
         await batch.add(ops)
-        progress(expected.size)
+        listed += rows.length
+        progress(listed)
       })
+      const all = (from: LocalMemory[]) => [...imported(from), ...details(from)]
       await batch.flush()
       // Until the switch the cloud is the original, so a row it dropped after
       // an interrupted attempt is dropped here too.
       await push(
-        imported(records)
+        all(records)
           .filter((r) => !expected.has(r.id))
           .map((r) => ({ id: r.id, value: null, deleted: true })),
         records
@@ -307,26 +345,24 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       check()
       // Compare the complete set, including extra rows left by interrupted attempts.
       const restored = new Map<string, string>()
-      for (const r of imported(verified)) {
-        const canonical = canonicalRow(r.value)
-        if (expected.get(r.id) !== canonical)
-          throw new Error("Verification failed")
-        restored.set(r.id, canonical)
+      for (const r of all(verified)) {
+        const value = canonical(r.id, r.value)
+        if (expected.get(r.id) !== value) throw new Error("Verification failed")
+        restored.set(r.id, value)
       }
       if (restored.size !== expected.size)
         throw new Error("Verification failed")
       // Detect edits and insertions behind the cursor while encryption ran.
       // No cutover on a partial read, account switch or changed source.
-      await list("", async (rows) => {
-        for (const r of rows) {
-          const id = prefix + r.id
-          if (restored.get(id) !== canonicalRow(r))
+      await list("", async (rows, dates) => {
+        for (const { id, value } of rows.flatMap((r) => copiesOf(r, dates))) {
+          if (restored.get(id) !== canonical(id, value))
             throw new Error("Cloud records changed")
           restored.delete(id)
         }
       })
       if (restored.size) throw new Error("Cloud records changed")
-      await copiedAt(asOf)
+      await copiedAt(asOf, dated)
       await getSovereignHybridPolicy(model)
       check()
       const result = await fetchDittoAPIOrThrow(base + "/private-mode", mode, {
@@ -353,37 +389,57 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   ) {
     const known = new Map(records.map((r) => [r.id, r]))
     const listed = new Set<string>()
-    const since = full
-      ? ""
-      : ((await ctx.store.loadState(ctx.uid)).recallCopiedAt ?? "")
+    const state = await ctx.store.loadState(ctx.uid)
+    // A copy made by an earlier version has less in it. List everything once,
+    // so that what is missing is added.
+    const since =
+      full || (state.recallCopyVersion ?? 0) < COPY_VERSION
+        ? ""
+        : (state.recallCopiedAt ?? "")
     let copied = 0
     const batch = batches(records)
-    const asOf = await list(since, async (rows) => {
+    const { asOf, dated } = await list(since, async (rows, dates) => {
       const ops: LogicalOp[] = []
       for (const r of rows) {
-        const id = prefix + r.id
-        listed.add(id)
-        const prev = known.get(id)
+        listed.add(prefix + r.id)
         // The owner removed this one from their devices. Keep it removed.
-        if (prev?.deleted) continue
-        if (!prev || canonicalRow(prev.value) !== canonicalRow(r))
-          ops.push({ id, value: r })
+        if (known.get(prefix + r.id)?.deleted) continue
+        const changed = copiesOf(r, dates).filter(({ id, value }) => {
+          const prev = known.get(id)
+          return (
+            !prev ||
+            prev.deleted ||
+            canonical(id, prev.value) !== canonical(id, value)
+          )
+        })
+        ops.push(...changed)
+        if (changed.length) copied++
       }
       await batch.add(ops)
-      copied += ops.length
       progress?.(listed.size)
     })
     await batch.flush()
     const missing = imported(records).filter((r) => !listed.has(r.id))
     // Every listing ends with all current facts. One that is gone was replaced
     // by a newer fact, so the old one must not be recalled any more.
+    const retired = missing.filter((r) => r.id.startsWith(prefix + "fact:"))
+    const gone = new Set([
+      ...retired.map((r) => r.id),
+      ...records.filter((r) => r.deleted).map((r) => r.id),
+    ])
+    // An app from before details removes only the memory. Remove the rest here.
+    const orphans = details(records).filter((r) =>
+      gone.has(prefix + r.id.slice(detailPrefix.length))
+    )
     await push(
-      missing
-        .filter((r) => r.id.startsWith(prefix + "fact:"))
-        .map((r) => ({ id: r.id, value: null, deleted: true })),
+      [...retired, ...orphans].map((r) => ({
+        id: r.id,
+        value: null,
+        deleted: true,
+      })),
       records
     )
-    await copiedAt(asOf)
+    await copiedAt(asOf, since === "" && dated)
     return {
       copied,
       // A partial listing says nothing about what it leaves out. For a full
@@ -408,9 +464,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
   async function forget(ids: string[]) {
     return withDeviceLock(ctx.uid, async () => {
       const records = await sync()
-      const chosen = new Set(ids)
+      const chosen = new Set(
+        ids.flatMap((id) => [id, detailPrefix + id.slice(prefix.length)])
+      )
       await push(
-        imported(records)
+        [...imported(records), ...details(records)]
           .filter((r) => chosen.has(r.id))
           .map((r) => ({ id: r.id, value: null, deleted: true })),
         records

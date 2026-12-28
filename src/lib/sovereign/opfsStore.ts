@@ -65,6 +65,8 @@ export interface VaultState {
   pendingRecallTurns?: string[]
   /** Server time of the last copy of cloud memories to this device's vault. */
   recallCopiedAt?: string
+  /** What that copy holds. Missing: text only, from before dates were copied. */
+  recallCopyVersion?: number
   /** The owner lets Ditto's server order excerpts this device found. */
   recallRerank?: boolean
   recallGrant?: { head: string; peers: string[] }

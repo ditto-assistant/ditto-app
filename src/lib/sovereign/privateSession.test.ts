@@ -300,6 +300,7 @@ it("copies memories saved to the cloud after the switch", async () => {
           next: "",
           asOf: "t" + since.length,
           records: cursor ? changed : cloud,
+          dates: {},
         }
       }
       if (url.includes("private-mode")) {
@@ -626,4 +627,139 @@ it("does not save the vector of a memory removed while it was prepared", async (
   const vectors = unpackVectors(await saved.promise)
   expect(vectors.size).toBe(99)
   expect(vectors.has("personal-import:v1:r7")).toBe(false)
+})
+
+it("keeps when each memory is from, and completes a copy that lacks it", async () => {
+  const uid = "synthetic-dates",
+    kgId = "user_memories_" + uid
+  const relay = createMemoryRelay(uid)
+  const code = generateRecoveryCode()
+  const ctx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: relay.transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const request = { kind: "recovery" as const, code }
+  const { recall } = await openFactSession(ctx, request)
+  const record = (id: string) => ({
+    id,
+    prompt: "note " + id,
+    response: "r",
+    title: "",
+    description: "",
+  })
+  let cloud = [record("a"), record("b"), record("fact:1")]
+  // The server at first sends no dates, like the one before DITTO-4625.
+  let dates: Record<string, string> | undefined
+  let enabled = false
+  const since: (string | null)[] = []
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page")) {
+        since.push(new URL(url, "https://x").searchParams.get("since"))
+        return { next: "", asOf: "t", records: cloud, dates }
+      }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      return {}
+    }
+  )
+  const detail = "personal-import-detail:v1:"
+  const saved = async (store = ctx.store) =>
+    Object.fromEntries(
+      (await store.readMemories(uid))
+        .filter((r) => !r.deleted && r.id.startsWith(detail))
+        .map((r) => [r.id.slice(detail.length), (r.value as { at: string }).at])
+    )
+  await recall.migrate(() => {})
+  expect(await saved()).toEqual({})
+
+  // The next open lists everything once and adds what the first copy lacked.
+  dates = {
+    a: "2026-05-01T08:30:00Z",
+    b: "2026-05-02T00:00:00Z",
+    "fact:1": "x",
+  }
+  await recall.history()
+  await recall.refresh()
+  expect(await saved()).toEqual(dates)
+  const pushed = relay.state.envelopes.length
+  // After that, only what changed is asked for, and nothing is saved twice.
+  await recall.history()
+  await vi.waitFor(() => expect(since.at(-1)).toBe("t"))
+  await recall.refresh()
+  expect(relay.state.envelopes.length).toBe(pushed)
+
+  // A second device gets the dates, and memories read as they did before.
+  const phone = {
+    ...ctx,
+    platform: "web" as const,
+    store: createMemoryDeviceStore(),
+  }
+  await restoreFromRecovery({ ...phone, code, kgIds: [kgId] })
+  expect(await saved(phone.store)).toEqual(dates)
+  const rows = await phone.store.readMemories(uid)
+  const ns = rows[0]!.namespaceId
+  expect(recallSources(rows, ns).map((r) => r.id)).toEqual([
+    "personal-import:v1:a",
+    "personal-import:v1:b",
+    "personal-import:v1:fact:1",
+  ])
+
+  // A removed memory and a replaced fact take their dates with them.
+  await recall.forget(["personal-import:v1:a"])
+  cloud = [record("a"), record("b"), record("fact:2")]
+  dates = { ...dates, "fact:2": "y" }
+  await recall.refresh()
+  expect(await saved()).toEqual({ b: dates.b, "fact:2": "y" })
+})
+it("switches with dates, and not while they change", async () => {
+  const uid = "synthetic-dates-first",
+    kgId = "user_memories_" + uid
+  const code = generateRecoveryCode()
+  const ctx = {
+    uid,
+    store: createMemoryDeviceStore(),
+    transport: createMemoryRelay(uid).transport,
+    current: () => true,
+    platform: "desktop" as const,
+  }
+  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const records = [
+    { id: "a", prompt: "p", response: "r", title: "", description: "" },
+  ]
+  let enabled = false
+  let stable = false
+  let listings = 0
+  api.mockImplementation(
+    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
+      if (url.includes("private-memory-page")) {
+        listings++
+        return {
+          next: "",
+          asOf: "t",
+          records,
+          dates: { a: stable ? "same" : "at " + listings },
+        }
+      }
+      if (url.includes("private-mode")) {
+        if (opts?.body) enabled = true
+        return { enabled }
+      }
+      return {}
+    }
+  )
+  await expect(recall.migrate(() => {})).rejects.toThrow("changed")
+  expect(enabled).toBe(false)
+  stable = true
+  await recall.migrate(() => {})
+  expect(enabled).toBe(true)
+  // The copy is complete, so the next open does not list everything again.
+  expect((await ctx.store.loadState(uid)).recallCopyVersion).toBe(1)
 })
