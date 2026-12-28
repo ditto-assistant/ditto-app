@@ -994,6 +994,35 @@ describe("AccountTabContent", () => {
     }
   )
 
+  it("blocks held Enter after link actions move focus without swallowing fresh Enter or line breaks", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    const add = screen.getByRole("button", { name: "Add" })
+    const held = { key: "Enter", repeat: true }
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Remove link 1" }),
+      { detail: 0 }
+    )
+    expect(add).toHaveFocus()
+    expect(await fireEvent.keyDown(add, held)).toBe(false)
+    expect(await fireEvent.keyDown(add, { key: "Enter" })).toBe(true)
+    await fireEvent.click(add, { detail: 0 })
+    const title = screen.getByLabelText("Link 1 title")
+    expect(title).toHaveFocus()
+    expect(await fireEvent.keyDown(title, held)).toBe(false)
+    expect(await fireEvent.keyDown(title, { key: "Enter" })).toBe(true)
+    expect(await fireEvent.keyDown(title, { ...held, isComposing: true })).toBe(
+      true
+    )
+    expect(await fireEvent.keyDown(title, { ...held, keyCode: 229 })).toBe(true)
+    expect(
+      await fireEvent.keyDown(screen.getByLabelText("Description"), held)
+    ).toBe(true)
+  })
+
   it("focuses each new profile link title from the keyboard, including the last slot", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
