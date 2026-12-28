@@ -92,7 +92,9 @@ describe("ModelDetails", () => {
     await Promise.resolve()
 
     expect(screen.getByText("Data Policy")).toBeInTheDocument()
-    expect(screen.getByText("Not used for training")).toBeInTheDocument()
+    expect(
+      screen.getByText("Not used for training, but prompts may be kept")
+    ).toBeInTheDocument()
     expect(
       screen.queryByText("Provider may retain or train on prompts")
     ).not.toBeInTheDocument()
@@ -302,7 +304,9 @@ describe("ModelDetails", () => {
 
     renderDetails(baseModel)
     await Promise.resolve()
-    expect(screen.getByText("Not used for training")).toBeVisible()
+    expect(
+      screen.getByText("Not used for training, but prompts may be kept")
+    ).toBeVisible()
     expect(
       screen.getByText(/They may keep prompts for a limited time/)
     ).toBeVisible()
@@ -324,6 +328,49 @@ describe("ModelDetails", () => {
       screen.queryByText(/that account.s privacy settings apply instead/)
     ).not.toBeInTheDocument()
   })
+
+  it("keeps the shorter headline when retention is unknown", async () => {
+    renderDetails({ ...baseModel, zeroDataRetentionSupported: undefined })
+    await Promise.resolve()
+    expect(screen.getByText("Not used for training")).toBeVisible()
+    expect(screen.queryByText(/prompts may be kept/)).not.toBeInTheDocument()
+  })
+
+  it.each(
+    (["gm", "openrouter"] as const).flatMap((id) =>
+      ([true, false, undefined] as const).map((flag) => [id, flag] as const)
+    )
+  )(
+    "states only what the provider says about a %s TEE model (retention %s)",
+    async (catalogProvider, zeroDataRetentionSupported) => {
+      renderDetails({
+        ...baseModel,
+        name: `${catalogProvider}/some-model` as LLMModel["name"],
+        openrouterName: undefined,
+        catalogProvider,
+        tee: true,
+        zeroDataRetentionSupported,
+      })
+      await Promise.resolve()
+      const headline = screen.getByText(
+        "Runs in a Trusted Execution Environment"
+      )
+      expect(headline).toBeVisible()
+      expect(
+        headline.parentElement!.querySelector(".text-muted-foreground")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept."
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByText(
+          /train on|Zero Data Retention|privacy settings apply instead/
+        )
+      ).not.toBeInTheDocument()
+    }
+  )
 
   it("keeps image size, orientation and actual image pricing", async () => {
     const imageModel: ImageModel = {

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import type { LLMModel } from "@/api/services"
-import { modelDataPolicy, routedWithDittoPrivacy } from "./modelDataPolicy"
+import {
+  mayKeepPrompts,
+  modelDataPolicy,
+  routedWithDittoPrivacy,
+} from "./modelDataPolicy"
 
 type Fields = Parameters<typeof modelDataPolicy>[0]
 
@@ -73,4 +77,66 @@ describe("modelDataPolicy", () => {
       )
     ).toBe("unknown")
   })
+})
+
+describe("mayKeepPrompts", () => {
+  it("speaks only when the catalog says there is no zero retention", () => {
+    expect(mayKeepPrompts(model({ zeroDataRetentionSupported: false }))).toBe(
+      true
+    )
+    expect(mayKeepPrompts(model({ zeroDataRetentionSupported: true }))).toBe(
+      false
+    )
+    expect(
+      mayKeepPrompts(model({ zeroDataRetentionSupported: undefined }))
+    ).toBe(false)
+  })
+
+  it.each([
+    ["openrouter", true],
+    ["openai", true],
+    ["anthropic", true],
+    ["gm", true],
+    ["instant", true],
+    ["google-ai", true],
+    ["chutes", true],
+    ["engy", true],
+  ] as const)("follows the flag for a %s model: %s", (id, expected) => {
+    const name = `${id}/some-model`
+    const row = { name: name as LLMModel["name"], openrouterName: undefined }
+    expect(mayKeepPrompts(model({ ...row, catalogProvider: id }))).toBe(
+      expected
+    )
+    expect(mayKeepPrompts(model({ ...row, catalogProvider: undefined }))).toBe(
+      expected
+    )
+  })
+
+  it("adds nothing to a confidential model", () => {
+    const gm = model({
+      name: "gm/some-model-tee" as LLMModel["name"],
+      openrouterName: undefined,
+      catalogProvider: "gm",
+    })
+    expect(mayKeepPrompts(gm)).toBe(false)
+    expect(mayKeepPrompts({ ...gm, tee: true })).toBe(false)
+    // The server's answer wins over the name.
+    expect(mayKeepPrompts({ ...gm, tee: false })).toBe(true)
+  })
+
+  it.each([true, false, undefined])(
+    "puts the TEE statement first with the retention flag %s",
+    (zeroDataRetentionSupported) => {
+      for (const catalogProvider of ["gm", "chutes"] as const) {
+        const row = model({
+          name: `${catalogProvider}/some-model` as LLMModel["name"],
+          openrouterName: undefined,
+          catalogProvider,
+          zeroDataRetentionSupported,
+        })
+        expect(modelDataPolicy({ ...row, tee: true })).toBe("tee")
+        expect(modelDataPolicy({ ...row, tee: false })).not.toBe("tee")
+      }
+    }
+  )
 })

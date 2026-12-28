@@ -439,6 +439,15 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* The privacy label is never cut short: it wraps on a line of its own. */
+  [data-model-browser] .model-family-privacy {
+    display: block;
+    white-space: normal;
+  }
+  [data-model-browser] .model-family-privacy::before,
+  [data-model-browser] .model-family-privacy + span::before {
+    content: none;
+  }
   [data-model-browser] .model-family-cost {
     display: block;
     overflow: hidden;

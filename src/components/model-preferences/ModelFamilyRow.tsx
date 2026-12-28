@@ -7,7 +7,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { isTEEModel } from "@/lib/tee"
 import { msg, T, useT } from "@/i18n"
 import {
   Tooltip,
@@ -30,6 +29,7 @@ import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
+import { mayKeepPrompts, modelDataPolicy } from "./modelDataPolicy"
 import "./ModelCard.css"
 
 const LONG_PRESS_DURATION = 400
@@ -319,6 +319,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 <span>
                   {modelFamilyFlavorLabel(props.family, displayModel())}
                 </span>
+              </Show>
+              <Show when={privacyBadge(displayModel())}>
+                {(badge) => (
+                  <span class="model-family-privacy">{t(badge())}</span>
+                )}
               </Show>
               <For each={modelBadges(displayModel())}>
                 {(badge) => <span>{t(badge)}</span>}
@@ -713,14 +718,16 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
   )
 }
 
+function privacyBadge(model: LLMModel): string | undefined {
+  // Only what the server reports, so the badges and the details agree.
+  const policy = modelDataPolicy(model)
+  if (policy === "tee") return "TEE"
+  if (policy === "zero-retention") return msg("No data retention")
+  return mayKeepPrompts(model) ? msg("May keep prompts") : undefined
+}
+
 function modelBadges(model: LLMModel) {
   const badges: string[] = []
-  // Only what the server reports, so the badges and the details agree.
-  if (isTEEModel(model)) {
-    badges.push("TEE")
-  } else if (model.zeroDataRetentionSupported === true) {
-    badges.push(msg("No data retention"))
-  }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
   if (model.supportsTools) badges.push(msg("Tools"))
   if (

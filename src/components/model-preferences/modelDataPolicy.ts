@@ -1,12 +1,17 @@
 import type { LLMModel } from "@/api/services"
+import { isTEEModel } from "@/lib/tee"
 
 /**
  * What the model details screen can truthfully say about a model's data
  * handling on Ditto's own key (DITTO-2772):
  *
- * - `zero-retention`: the server reports the model as zero retention. Ditto
- *   sends it only to endpoints that keep no copy (OpenRouter `zdr: true`).
- *   A confidential (TEE) model is not zero retention because of its TEE.
+ * - `tee`: the server marks the model as running in a Trusted Execution
+ *   Environment. That is the provider's statement, which Ditto does not check,
+ *   so it says nothing about retention or training. It comes before the rest,
+ *   whatever the retention flag says.
+ * - `zero-retention`: the server reports the model as zero retention. Through
+ *   OpenRouter, Ditto sends it only to endpoints that keep no copy
+ *   (`zdr: true`).
  * - `no-training`: Ditto sends it only to providers that do not train on
  *   prompts: through OpenRouter with `data_collection: "deny"`, or to the
  *   vendor's own API. They may still keep prompts for a limited time.
@@ -26,6 +31,7 @@ import type { LLMModel } from "@/api/services"
  * - Backend routing: ditto-assistant/backend#4560 (DITTO-2772).
  */
 export type ModelDataPolicy =
+  | "tee"
   | "zero-retention"
   | "no-training"
   | "provider-terms"
@@ -33,7 +39,11 @@ export type ModelDataPolicy =
 
 type PolicyFields = Pick<
   LLMModel,
-  "name" | "openrouterName" | "catalogProvider" | "zeroDataRetentionSupported"
+  | "name"
+  | "openrouterName"
+  | "catalogProvider"
+  | "zeroDataRetentionSupported"
+  | "tee"
 >
 
 /** Providers a person picks by prefix; they serve under their own terms. */
@@ -54,7 +64,17 @@ export function routedWithDittoPrivacy(model: PolicyFields): boolean {
   return !PREFIX_PROVIDERS.some((prefix) => id.startsWith(`${prefix}/`))
 }
 
+/**
+ * Whether to say that prompts may be kept. True only when the catalog says the
+ * model has no zero retention; missing metadata says nothing, and a TEE model
+ * is described by its provider's statement instead.
+ */
+export function mayKeepPrompts(model: PolicyFields): boolean {
+  return model.zeroDataRetentionSupported === false && !isTEEModel(model)
+}
+
 export function modelDataPolicy(model: PolicyFields): ModelDataPolicy {
+  if (isTEEModel(model)) return "tee"
   if (model.zeroDataRetentionSupported === true) return "zero-retention"
   if (routedWithDittoPrivacy(model)) return "no-training"
   if (model.zeroDataRetentionSupported === false) return "provider-terms"

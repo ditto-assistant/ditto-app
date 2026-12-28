@@ -1,5 +1,5 @@
 import { Component, Show } from "solid-js"
-import { CircleAlert, ShieldCheck } from "lucide-solid"
+import { CircleAlert, Info, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -11,7 +11,11 @@ import {
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
-import { modelDataPolicy, routedWithDittoPrivacy } from "./modelDataPolicy"
+import {
+  mayKeepPrompts,
+  modelDataPolicy,
+  routedWithDittoPrivacy,
+} from "./modelDataPolicy"
 
 interface ModelDetailsProps {
   model: LLMModel | ImageModel | null
@@ -46,6 +50,10 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const dataPolicy = () => {
     const model = llmModel()
     return model ? modelDataPolicy(model) : "unknown"
+  }
+  const promptsMayBeKept = () => {
+    const model = llmModel()
+    return !!model && mayKeepPrompts(model)
   }
   const inputDescription = () => {
     const model = llmModel()
@@ -165,25 +173,44 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                       <Show
                         when={
                           dataPolicy() === "zero-retention" ||
-                          dataPolicy() === "no-training"
+                          (dataPolicy() === "no-training" &&
+                            !promptsMayBeKept())
                         }
                         fallback={
-                          <CircleAlert
-                            class="h-4 w-4 text-amber-500"
-                            aria-hidden="true"
-                          />
+                          <Show
+                            when={dataPolicy() === "tee"}
+                            fallback={
+                              <CircleAlert
+                                class="h-4 w-4 shrink-0 text-amber-500"
+                                aria-hidden="true"
+                              />
+                            }
+                          >
+                            <Info
+                              class="h-4 w-4 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          </Show>
                         }
                       >
                         <ShieldCheck
-                          class="h-4 w-4 text-primary"
+                          class="h-4 w-4 shrink-0 text-primary"
                           aria-hidden="true"
                         />
                       </Show>
                       <span>
-                        {dataPolicy() === "zero-retention" ? (
+                        {dataPolicy() === "tee" ? (
+                          <T>Runs in a Trusted Execution Environment</T>
+                        ) : dataPolicy() === "zero-retention" ? (
                           <T>Zero Data Retention</T>
                         ) : dataPolicy() === "no-training" ? (
-                          <T>Not used for training</T>
+                          promptsMayBeKept() ? (
+                            <T>
+                              Not used for training, but prompts may be kept
+                            </T>
+                          ) : (
+                            <T>Not used for training</T>
+                          )
                         ) : dataPolicy() === "provider-terms" ? (
                           <T>Provider may retain or train on prompts</T>
                         ) : (
@@ -191,7 +218,20 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         )}
                       </span>
                     </div>
-                    <Show when={routedWithDittoPrivacy(model() as LLMModel)}>
+                    <Show when={dataPolicy() === "tee"}>
+                      <p class="text-muted-foreground">
+                        <T>
+                          This is what the provider states. Ditto doesn't check
+                          it itself, and can't confirm whether prompts are kept.
+                        </T>
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        dataPolicy() !== "tee" &&
+                        routedWithDittoPrivacy(model() as LLMModel)
+                      }
+                    >
                       <p class="text-muted-foreground">
                         {dataPolicy() === "zero-retention" ? (
                           <T>
