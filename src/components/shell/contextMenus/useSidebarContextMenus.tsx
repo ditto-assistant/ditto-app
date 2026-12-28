@@ -1017,12 +1017,14 @@ export function useSidebarContextMenus() {
     options?: {
       beforeArchive?: () => () => void
       isMain?: boolean
+      displayTitle?: string
       onOpen?: () => void
       onNavigate?: () => void
     }
   ) => {
     const deps = getDeps()
-    const title = session.title?.trim() || t(msg("Chat"))
+    const title =
+      options?.displayTitle || session.title?.trim() || t(msg("Chat"))
     const isMain = options?.isMain ?? isMainThread(session)
     const unread = deps.threads.isThreadUnread(session)
     const connected = isConnectedChatSession(session)

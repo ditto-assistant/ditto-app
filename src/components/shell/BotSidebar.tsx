@@ -2728,9 +2728,12 @@ function BotThreads(props: {
         <ul class="bot-list" aria-label={t(msg("Chats"))}>
           <For each={rows()} keyed={(session) => session.id}>
             {(session) => {
+              const mainLabel = () =>
+                isMainThread(session()) ? t(msg("Main chat")) : undefined
               const press = longPress.rowHandlers((trigger) =>
                 contextMenus.openThreadContextMenu(trigger, session(), {
                   isMain: isMainThread(session()),
+                  displayTitle: mainLabel(),
                   beforeArchive: () => beforeArchive(session().id),
                   onOpen: () => open(session()),
                   onNavigate: props.onNavigate,
@@ -2761,11 +2764,7 @@ function BotThreads(props: {
                   >
                     <ThreadTitle
                       threadId={session().id}
-                      title={
-                        isMainThread(session())
-                          ? t(msg("Main chat"))
-                          : session().title
-                      }
+                      title={mainLabel() ?? session().title}
                       streaming={props.isStreaming(session().id)}
                     />
                     <Show when={session().pinned || when(session())}>
