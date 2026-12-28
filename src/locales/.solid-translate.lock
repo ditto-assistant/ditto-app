@@ -89773,6 +89773,30 @@
     "Press Enter without opening an older chat": {
       "hash": "8faa1d7148acdbff",
       "source": "Press Enter without opening an older chat"
+    },
+    "Avoid repeated actions while holding Enter": {
+      "source": "Avoid repeated actions while holding Enter",
+      "hash": "157e97ceb8e15112"
+    },
+    "Holding Enter while editing a subject no longer saves the change unexpectedly or reopens the editor when focus moves.": {
+      "source": "Holding Enter while editing a subject no longer saves the change unexpectedly or reopens the editor when focus moves.",
+      "hash": "c39914d8c1229c6e"
+    },
+    "Keep subject edits under your control": {
+      "source": "Keep subject edits under your control",
+      "hash": "800aafcf1471b7b6"
+    },
+    "Browse Pixel avatars with less waiting": {
+      "hash": "64b5d9f58df99d03",
+      "source": "Browse Pixel avatars with less waiting"
+    },
+    "Customize agents more smoothly": {
+      "hash": "f9a494e147d5c91e",
+      "source": "Customize agents more smoothly"
+    },
+    "The avatar picker now builds still Pixel previews in small rounds, so opening agent customization doesn't have to wait for every option to render. Once drawn, still previews stay put instead of continuing to animate.": {
+      "hash": "efa8622612e2b943",
+      "source": "The avatar picker now builds still Pixel previews in small rounds, so opening agent customization doesn't have to wait for every option to render. Once drawn, still previews stay put instead of continuing to animate."
     }
   }
 }

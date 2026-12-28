@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep subject edits under your control",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated actions while holding Enter",
+          "description": "Holding Enter while editing a subject no longer saves the change unexpectedly or reopens the editor when focus moves."
+        }
+      ]
+    }
+  ]
+}

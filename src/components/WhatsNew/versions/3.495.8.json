@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents more smoothly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Browse Pixel avatars with less waiting",
+          "description": "The avatar picker now builds still Pixel previews in small rounds, so opening agent customization doesn't have to wait for every option to render. Once drawn, still previews stay put instead of continuing to animate."
+        }
+      ]
+    }
+  ]
+}
