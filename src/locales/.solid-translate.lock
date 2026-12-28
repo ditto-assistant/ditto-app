@@ -89701,6 +89701,30 @@
     "When Ditto presents the Bittensor Subnet Discord setup card, you can choose a subnet and agent and follow the guided steps to verify ownership and connect a Discord webhook, without leaving the conversation.": {
       "hash": "6f357c8690d02f83",
       "source": "When Ditto presents the Bittensor Subnet Discord setup card, you can choose a subnet and agent and follow the guided steps to verify ownership and connect a Discord webhook, without leaving the conversation."
+    },
+    "If you hold Enter while retrying a search, Quick Search no longer opens a chat unexpectedly.": {
+      "source": "If you hold Enter while retrying a search, Quick Search no longer opens a chat unexpectedly.",
+      "hash": "eb30c69691fcdfa2"
+    },
+    "Keep search in place when retrying": {
+      "source": "Keep search in place when retrying",
+      "hash": "9f2996465552211f"
+    },
+    "Retry Quick Search without opening a chat": {
+      "source": "Retry Quick Search without opening a chat",
+      "hash": "85dd6a2bb93261d9"
+    },
+    "Keep context menus in sync with keyboard navigation": {
+      "hash": "dd0f4b6d1a0610d8",
+      "source": "Keep context menus in sync with keyboard navigation"
+    },
+    "Keep the selected submenu after moving through a menu": {
+      "hash": "5d16ff317a0cdecc",
+      "source": "Keep the selected submenu after moving through a menu"
+    },
+    "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose.": {
+      "hash": "f1e2d0a380881d8d",
+      "source": "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose."
     }
   }
 }

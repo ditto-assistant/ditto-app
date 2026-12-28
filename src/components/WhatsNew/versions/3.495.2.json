@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep context menus in sync with keyboard navigation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the selected submenu after moving through a menu",
+          "description": "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose."
+        }
+      ]
+    }
+  ]
+}
