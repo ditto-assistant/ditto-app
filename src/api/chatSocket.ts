@@ -41,6 +41,7 @@ import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -453,6 +454,8 @@ function handleChatReadError(
     }
     return "disabled"
   }
+  // Asking again won't unblock the account; a wakeup or reload may try once.
+  if (isBlockedAccountError(error)) return "disabled"
   if (import.meta.env.DEV) {
     console.warn(`[chatSocket] Chat read failed for ${scope}:`, error)
   }

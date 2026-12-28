@@ -287,7 +287,13 @@ export default async function authMiddleware(
       if (session.status < 200 || session.status >= 300)
         return finish(
           json(
-            { error: "sign_in_failed", referenceId: session.referenceId },
+            {
+              error:
+                session.code === "account_blocked"
+                  ? "account_blocked"
+                  : "sign_in_failed",
+              referenceId: session.referenceId,
+            },
             session.status === 429 ? 429 : 401
           )
         )

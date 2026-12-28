@@ -11,6 +11,7 @@ import {
   SiTao,
   SiTwitter,
 } from "@/lib/brand-icons"
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 import { bittensorRefusal } from "@/lib/errors/bittensorRefusal"
 import { oauthClientDisplayName } from "@/lib/oauthConsent"
 import type { AuthPageData } from "./contracts"
@@ -178,6 +179,7 @@ export default function Login(props: { page: AuthPageData }) {
             "An account with this email already exists using another sign-in method. Sign in with your existing method to link"
           )
         )}
+        data-auth-blocked={t(BLOCKED_ACCOUNT_MESSAGE)}
         data-auth-conflict-mismatch={t(
           msg(
             "Sign in with the same email address to finish linking your account."

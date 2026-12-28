@@ -1,4 +1,5 @@
 import { signInWithCustomToken, type User } from "firebase/auth"
+import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { getActiveAuth } from "@/lib/firebase"
 
 export function generateDesktopPairingCode(): string {
@@ -13,7 +14,10 @@ export function generateDesktopPairingCode(): string {
 
 export type DesktopDittoSignInOutcome =
   | { ok: true; user: User }
-  | { ok: false; code: "unsupported" | "cancelled" | "timeout" | "failed" }
+  | {
+      ok: false
+      code: "unsupported" | "cancelled" | "timeout" | "blocked" | "failed"
+    }
 
 /**
  * Runs the deduplicated single-button "Sign in with Ditto" desktop flow:
@@ -49,8 +53,11 @@ export async function runDesktopDittoSignIn(
       result.customToken
     )
     return { ok: true, user: credential.user }
-  } catch {
-    return { ok: false, code: "failed" }
+  } catch (error) {
+    return {
+      ok: false,
+      code: isBlockedAccountError(error) ? "blocked" : "failed",
+    }
   }
 }
 

@@ -1,3 +1,7 @@
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountCode,
+} from "@/lib/blockedAccount"
 import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
@@ -299,6 +303,7 @@ export function toUserFacingError(
     // "Sign in again" only reloads, which keeps the old sign-in.
     code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
+    isBlockedAccountCode(code) ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -364,6 +369,16 @@ function classify(
           "Due to regulatory restrictions, Ditto can't be used from your current location."
         )
       ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  if (isBlockedAccountCode(code)) {
+    return {
+      title: t(msg("This account is blocked")),
+      // Whole, because a caller's own title can replace the one above.
+      message: t(BLOCKED_ACCOUNT_MESSAGE),
       retryable: false,
       reportable: false,
     }

@@ -21174,9 +21174,13 @@
       "hash": "9cf2dd06056bd4ab",
       "source": "This account already has a password. Use Change password instead."
     },
-    "This account has been disabled.": {
-      "hash": "1eee54a5da69896f",
-      "source": "This account has been disabled."
+    "This account is blocked": {
+      "hash": "8a6c4523429ef7be",
+      "source": "This account is blocked"
+    },
+    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai.": {
+      "hash": "a1f7e115fd4f0203",
+      "source": "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
     },
     "This change isn't available right now. Please contact support.": {
       "hash": "6838ccc90f1f0f57",

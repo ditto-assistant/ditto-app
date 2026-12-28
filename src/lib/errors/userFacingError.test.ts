@@ -860,6 +860,35 @@ describe("expected conflicts", () => {
   })
 })
 
+describe("a blocked account", () => {
+  it("names the contact and offers no retry", () => {
+    const err = parseDittoErrorResponse(
+      ...response(403, {
+        code: "account_blocked",
+        message: "This account is blocked.",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.title).toBe("This account is blocked")
+    expect(ue.message).toContain("support@heyditto.ai")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("still says so under a caller's own title, also for Firebase's answer", () => {
+    const ue = toUserFacingError(
+      Object.assign(new Error("disabled"), { code: "auth/user-disabled" }),
+      undefined,
+      { operation: "Couldn't sign in with ChatGPT" }
+    )
+    expect(ue.title).toBe("Couldn't sign in with ChatGPT")
+    expect(ue.message).toBe(
+      "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+    )
+    expect(ue.retryable).toBe(false)
+  })
+})
+
 describe("region blocks (backend#1702)", () => {
   const blocked = {
     type: "https://heyditto.ai/problems/region-blocked",

@@ -9,6 +9,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 import { markStudioShell } from "@/lib/studioShellMark"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import ComposerFrame from "@/components/shell/ComposerFrame"
@@ -788,9 +789,11 @@ export default function DesktopLocalShell() {
       if (!outcome.ok) {
         if (outcome.code !== "cancelled") {
           toast.error(
-            outcome.code === "timeout"
-              ? t(msg("Sign-in timed out. Try again."))
-              : t(msg("Could not complete Ditto sign-in. Try again."))
+            outcome.code === "blocked"
+              ? t(BLOCKED_ACCOUNT_MESSAGE)
+              : outcome.code === "timeout"
+                ? t(msg("Sign-in timed out. Try again."))
+                : t(msg("Could not complete Ditto sign-in. Try again."))
           )
         }
       } else {

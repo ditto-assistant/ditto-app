@@ -8,6 +8,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import { createSignal, onCleanup } from "solid-js"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { Result } from "@/types/common"
 import {
   hasAcceptedCurrentTOS,
@@ -83,6 +84,7 @@ interface UseTermsOfServiceResult {
   tosLoading: boolean
   statusLoading: boolean
   error: string | null
+  blocked: boolean
   acceptTOS: (
     tosId: number,
     ageAcknowledged: boolean,
@@ -261,6 +263,13 @@ export function useTermsOfService(version?: string): UseTermsOfServiceResult {
     },
     get error() {
       return tosQuery.error?.message || statusQuery.error?.message || null
+    },
+    /** The read failed because the account is blocked: reading again can't help. */
+    get blocked() {
+      return (
+        isBlockedAccountError(tosQuery.error) ||
+        isBlockedAccountError(statusQuery.error)
+      )
     },
     acceptTOS: handleAcceptTOS,
   }
