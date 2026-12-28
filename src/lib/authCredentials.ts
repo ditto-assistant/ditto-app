@@ -773,6 +773,7 @@ const CREDENTIAL_ERROR_MESSAGES: Record<string, string> = {
   ),
   "auth/user-token-expired": msg("Your session expired. Please sign in again."),
   "auth/user-disabled": BLOCKED_ACCOUNT_MESSAGE,
+  account_blocked: BLOCKED_ACCOUNT_MESSAGE,
   "auth/network-request-failed": msg(
     "Network error. Check your connection and try again."
   ),

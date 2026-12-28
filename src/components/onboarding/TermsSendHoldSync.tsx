@@ -5,7 +5,6 @@ import {
   hasAcceptedCurrentTOS,
   useTermsOfService,
 } from "@/hooks/useTermsOfService"
-import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { writeTermsConsentSnapshot } from "@/lib/tosConsentSnapshot"
 import {
   answerTermsRetry,
@@ -89,7 +88,7 @@ export default function TermsSendHoldSync() {
       writeTermsConsentSnapshot(uid, "owed")
     }
     if (terms !== "error") return
-    if (isBlockedAccountError(untrack(() => tos.error))) return
+    if (untrack(() => tos.blocked)) return
     // Re-read with backoff while the read keeps failing; an answer stops it.
     let attempt = 0
     let timer: ReturnType<typeof setTimeout>
