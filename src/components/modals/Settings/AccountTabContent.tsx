@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { queryData } from "@/lib/queryData"
 import { untrackedSettled } from "@/lib/untrackedQueryData"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
@@ -541,6 +542,17 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   return (
     <form
       onSubmit={saveProfile}
+      onKeyDown={(event) => {
+        // Link actions move focus while Enter may still be held.
+        if (
+          event.key === "Enter" &&
+          event.repeat &&
+          !isComposingKey(event) &&
+          !(event.target instanceof HTMLTextAreaElement)
+        ) {
+          event.preventDefault()
+        }
+      }}
       class={["space-y-5", { "studio-profile-form": !!props.embedded }]}
     >
       <div class="flex min-w-0 flex-wrap items-center gap-3">
