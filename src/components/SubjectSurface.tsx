@@ -611,7 +611,7 @@ const SubjectDetailContent: Component<{
 
   let nameTrigger: HTMLButtonElement | undefined
   let descriptionTrigger: HTMLButtonElement | undefined
-  const cancelEdit = (field: "name" | "description") => {
+  const finishEdit = (field: "name" | "description") => {
     if (field === "name") setEditingName(false)
     else setEditingDesc(false)
     scheduleRestoreFocusIfDropped(() => {
@@ -692,8 +692,7 @@ const SubjectDetailContent: Component<{
         subjectText: updated.subjectText,
         description: updated.description,
       })
-      if (field === "subjectText") setEditingName(false)
-      else setEditingDesc(false)
+      finishEdit(field === "subjectText" ? "name" : "description")
       toast.success(t(msg("Subject updated")))
     } catch (e) {
       if (!current()) return
@@ -754,7 +753,7 @@ const SubjectDetailContent: Component<{
               onKeyDown={(e) => {
                 if (e.isComposing || e.keyCode === 229) return
                 if (e.key === "Enter") saveField("subjectText")
-                if (e.key === "Escape") cancelEdit("name")
+                if (e.key === "Escape") finishEdit("name")
               }}
               disabled={isSaving()}
               class={cn(
@@ -776,7 +775,7 @@ const SubjectDetailContent: Component<{
             </button>
             <button
               type="button"
-              onClick={() => cancelEdit("name")}
+              onClick={() => finishEdit("name")}
               disabled={isSaving()}
               class="p-1 rounded-md text-muted-foreground hover:bg-muted transition-colors disabled:opacity-50"
               aria-label={t(msg("Cancel editing"))}
@@ -865,7 +864,7 @@ const SubjectDetailContent: Component<{
               if (e.isComposing || e.keyCode === 229) return
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
                 saveField("description")
-              if (e.key === "Escape") cancelEdit("description")
+              if (e.key === "Escape") finishEdit("description")
             }}
             disabled={isSaving()}
             rows={3}
@@ -893,7 +892,7 @@ const SubjectDetailContent: Component<{
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => cancelEdit("description")}
+              onClick={() => finishEdit("description")}
               disabled={isSaving()}
               class="text-xs h-7 text-muted-foreground"
             >
