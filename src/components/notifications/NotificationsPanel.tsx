@@ -127,6 +127,7 @@ import { FLAG_DESKTOP_SYSTEM_BROWSER_OAUTH } from "@/api/features"
 import { isBundledDesktopPasskeyUnsupported } from "@/api/passkeys"
 import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /** Its form fields are only needed by a notification that asks a question. */
 const NotificationRunQuestion = lazy(
@@ -1423,8 +1424,7 @@ export const NotificationsPopover: Component<{
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.key !== "Escape" ||
-        event.isComposing ||
-        event.keyCode === 229 ||
+        isComposingKey(event) ||
         event.defaultPrevented
       )
         return
@@ -1678,8 +1678,7 @@ export const NotificationsSurface: Component<{ onDone?: () => void }> = (
                 onClick={() => setTab(filter)}
                 onKeyDown={(event) => {
                   if (
-                    event.isComposing ||
-                    event.keyCode === 229 ||
+                    isComposingKey(event) ||
                     event.altKey ||
                     event.ctrlKey ||
                     event.metaKey ||

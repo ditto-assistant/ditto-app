@@ -2,6 +2,7 @@ import { ariaHideOutside } from "@/lib/ariaHideOutside"
 import { afterNextPaint } from "@/lib/deferredOpen"
 import { isInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { CHAT_SCROLL_SELECTOR } from "@/lib/chat/scrollController"
+import { isComposingKey } from "./isComposingKey"
 
 const FOCUSABLE_SELECTOR = [
   "a[href]",
@@ -454,7 +455,7 @@ export function activateModalFocusTrap({
 
     if (event.key === "Escape") {
       // Let the input method dismiss its candidate list first.
-      if (event.isComposing || event.keyCode === 229) return
+      if (isComposingKey(event)) return
       event.preventDefault()
       onClose()
       return

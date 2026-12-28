@@ -9,13 +9,14 @@ import { pressedControl, useFocusHold } from "./todoFocus"
 import { TodoAction } from "./TodoGlyph"
 import { parseScreenshot, ScreenshotPreview } from "./TodoScreenshot"
 import { ImportedEvent } from "./TodoSource"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /** Cmd+Enter or Ctrl+Enter sends the form a comment field is in. */
 export function submitOnModEnter(
   event: KeyboardEvent & { currentTarget: HTMLTextAreaElement }
 ) {
   if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return
-  if (event.isComposing || event.keyCode === 229) return
+  if (isComposingKey(event)) return
   event.preventDefault()
   if (!event.repeat) event.currentTarget.form?.requestSubmit()
 }

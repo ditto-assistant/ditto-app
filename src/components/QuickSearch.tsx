@@ -93,6 +93,7 @@ import {
   searchWorkflowRows,
   type WorkflowSearchResult,
 } from "@/components/workflows/workflowSearch"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 // The capability manifest (about 90 KB) is only read once someone searches, so
 // it loads when the panel opens, not with the app (DITTO-2802).
@@ -747,12 +748,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
     (panel) => {
       if (!panel) return
       const onKeyDown = (event: KeyboardEvent) => {
-        if (
-          event.key !== "Escape" ||
-          event.isComposing ||
-          event.keyCode === 229
-        )
-          return
+        if (event.key !== "Escape" || isComposingKey(event)) return
         event.preventDefault()
         event.stopPropagation()
         dismiss()
@@ -1061,7 +1057,7 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
   }
 
   const prepareSearchHotkeyEvent = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return
+    if (isComposingKey(event)) return
     event.preventDefault()
     event.stopPropagation()
     return true

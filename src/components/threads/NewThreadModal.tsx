@@ -101,6 +101,7 @@ import {
   replaceOptimisticAgentInCache,
 } from "@/lib/optimisticAgentCreation"
 import { isRequestTimeout } from "@/lib/requestDeadline"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const LazyAgentProjectsDialog = lazy(() =>
   import("@/components/agents/AgentProjectsDialog").then((module) => ({
@@ -1201,7 +1202,7 @@ export function NewThreadModal() {
                   // Modified Enter can still submit the form through the browser.
                   event.preventDefault()
                   if (
-                    event.keyCode !== 229 &&
+                    !isComposingKey(event) &&
                     !event.shiftKey &&
                     !event.altKey &&
                     !event.ctrlKey &&
@@ -1400,8 +1401,7 @@ export function NewThreadModal() {
                     onKeyDown={(event) => {
                       if (
                         event.key === "Enter" &&
-                        !event.isComposing &&
-                        event.keyCode !== 229 &&
+                        !isComposingKey(event) &&
                         (event.ctrlKey || event.metaKey)
                       ) {
                         event.preventDefault()

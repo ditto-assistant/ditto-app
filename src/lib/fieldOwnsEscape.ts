@@ -1,3 +1,5 @@
+import { isComposingKey } from "./isComposingKey"
+
 /**
  * Escape from inside a text field that holds text belongs to that field, not
  * to a page-level "leave" hotkey such as Settings' Escape (DITTO-4195).
@@ -50,7 +52,7 @@ export function filledTextField(
  */
 export function yieldEscapeToFilledField(event: KeyboardEvent): boolean {
   // Candidate selection can begin before the field has any committed text.
-  if (event.isComposing || event.keyCode === 229) return true
+  if (isComposingKey(event)) return true
   const field = filledTextField(event.target)
   if (!field) return false
   if (field instanceof HTMLInputElement && field.type === "search") {

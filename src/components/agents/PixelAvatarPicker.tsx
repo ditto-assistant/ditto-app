@@ -9,6 +9,7 @@ import PixelAvatar, {
   type PixelShape,
 } from "@/components/shell/PixelAvatar"
 import { msg, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import "./PixelAvatarPicker.css"
 
 export interface PixelAvatarPickerProps {
@@ -28,7 +29,7 @@ function handleRadioGroupKeyDown<T extends string>(
   current: T,
   onSelect: (next: T) => void
 ): void {
-  if (event.isComposing || event.keyCode === 229) return
+  if (isComposingKey(event)) return
   if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
   const index = options.indexOf(current)
   if (index === -1) return

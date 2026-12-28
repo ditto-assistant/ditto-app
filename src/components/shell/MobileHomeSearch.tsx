@@ -42,6 +42,7 @@ import {
   useAgentPaneDirectory,
 } from "./agentPane"
 import { useShellNavigation } from "./ShellNavigationContext"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 export type MobileHomeSearchFilter = "all" | "unread" | "agents" | "apps"
 
@@ -344,8 +345,7 @@ export default function MobileHomeSearch(props: {
               onKeyDown={(event) => {
                 if (
                   event.key !== "Enter" ||
-                  event.isComposing ||
-                  event.keyCode === 229 ||
+                  isComposingKey(event) ||
                   event.altKey ||
                   event.ctrlKey ||
                   event.metaKey ||

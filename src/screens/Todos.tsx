@@ -55,6 +55,7 @@ import { todoLinkRefusal } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 // Todos is the Ditto to-do tracker (DITTO-2398), modeled on Jira: every to-do
 // has a key ("LIFE-12"), a priority, links to issues elsewhere, and sits in one
@@ -1301,12 +1302,7 @@ function TodoCard(props: {
                 class="order-last mt-2 flex w-full flex-wrap gap-2"
                 onSubmit={submitLink}
                 onKeyDown={(event) => {
-                  if (
-                    event.key !== "Escape" ||
-                    event.isComposing ||
-                    event.keyCode === 229
-                  )
-                    return
+                  if (event.key !== "Escape" || isComposingKey(event)) return
                   event.preventDefault()
                   event.stopPropagation()
                   if (!addLink.isPending) closeLinkForm()

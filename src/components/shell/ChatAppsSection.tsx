@@ -54,6 +54,7 @@ import {
   type SidebarContextMenuTrigger,
   useSidebarContextMenus,
 } from "./contextMenus/useSidebarContextMenus"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const DRAG_THRESHOLD_PX = 5
 
@@ -871,8 +872,7 @@ export default function ChatAppsSection(props: {
                           }}
                           onKeyDown={(event: KeyboardEvent) => {
                             if (editing()) {
-                              if (event.isComposing || event.keyCode === 229)
-                                return
+                              if (isComposingKey(event)) return
                               if (
                                 event.altKey ||
                                 event.ctrlKey ||

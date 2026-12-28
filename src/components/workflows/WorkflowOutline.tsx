@@ -30,6 +30,7 @@ import {
   TextAction,
 } from "./WorkflowActions"
 import type { JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
  * A workflow as an outline: one sentence per thing it does, in order. A repeat
@@ -159,7 +160,7 @@ const Block: Component<{ block: OutlineBlock } & EditProps> = (props) => {
   // close the page this is on. Enter sends a one-line answer; in the longer
   // box Enter is a new line, and Cmd/Ctrl+Enter sends.
   const editKeys = (e: KeyboardEvent) => {
-    if (e.isComposing || e.keyCode === 229) return
+    if (isComposingKey(e)) return
     if (e.key === "Escape") {
       e.preventDefault()
       e.stopPropagation()

@@ -198,6 +198,7 @@ import {
   renameValue,
 } from "@/components/files/fileRename"
 import type { ComponentProps, JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
@@ -1621,8 +1622,7 @@ export default function FilePreview(props: {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (
         event.defaultPrevented ||
-        event.isComposing ||
-        event.keyCode === 229 ||
+        isComposingKey(event) ||
         event.key !== "Escape"
       )
         return
@@ -2405,7 +2405,7 @@ export default function FilePreview(props: {
         value={renameValue(artifact())}
         aria-label={t(msg("File name"))}
         onKeyDown={(event) => {
-          if (event.isComposing || event.keyCode === 229) return
+          if (isComposingKey(event)) return
           if (event.key === "Enter") {
             event.preventDefault()
             returnFocusAfterRename = true

@@ -12,6 +12,7 @@ import {
   instructionScopeTypeLabel,
   searchInstructionScopes,
 } from "./instructionScopes"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 // An account can have a target per chat it ever connected. Rows past this stay
 // out of the DOM, and the list says so.
@@ -110,7 +111,7 @@ export function InstructionScopePicker(props: {
   }
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) return
+    if (isComposingKey(event)) return
     if (event.key === "Escape") {
       // Settings also listens for Escape and would move focus elsewhere.
       event.preventDefault()

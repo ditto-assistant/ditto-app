@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/popover"
 import { Input } from "@/components/ui/input"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const isNavigationArrow = (event: KeyboardEvent) =>
   (event.key === "ArrowDown" || event.key === "ArrowUp") &&
@@ -77,7 +78,7 @@ export default function CatalogCategoryPicker(props: {
   // Kobalte dismisses on document keydown. Keep a composing Escape at
   // the input without cancelling the IME's own handling of the key.
   const onSearchKeyDown = (event: KeyboardEvent) => {
-    if (event.isComposing || event.keyCode === 229) {
+    if (isComposingKey(event)) {
       if (event.key === "Escape") event.stopPropagation()
       return
     }

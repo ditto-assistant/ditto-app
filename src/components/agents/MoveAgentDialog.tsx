@@ -42,6 +42,7 @@ import { msg, T, useT, Var } from "@/i18n"
 import { latestQueryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
  * "Move to another Space…": re-homes an agent (and everything attached to it)
@@ -106,13 +107,7 @@ export const MoveAgentDialog: Component<{
   const navigateDestinations = (
     event: KeyboardEvent & { currentTarget: HTMLDivElement }
   ) => {
-    if (
-      event.isComposing ||
-      event.keyCode === 229 ||
-      event.altKey ||
-      event.ctrlKey ||
-      event.metaKey
-    )
+    if (isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey)
       return
     const forward = event.key === "ArrowDown" || event.key === "ArrowRight"
     if (!forward && event.key !== "ArrowUp" && event.key !== "ArrowLeft") return

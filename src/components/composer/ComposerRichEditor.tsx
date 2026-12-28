@@ -64,6 +64,7 @@ import {
 import type { ComposerContextMention } from "@/lib/contextMentions"
 import { findMemoryLinks } from "@/lib/memoryLinks"
 import { cn } from "@/lib/utils"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 const SURROUND_CLOSE: Record<string, string> = {
   "(": ")",
@@ -465,7 +466,7 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
       enablePasteRules: false,
       editorProps: {
         handleKeyDown: (view, event) => {
-          if (event.isComposing || event.keyCode === 229) {
+          if (isComposingKey(event)) {
             return false
           }
 

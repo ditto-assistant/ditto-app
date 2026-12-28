@@ -58,6 +58,7 @@ import { cn } from "@/lib/utils"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { displaySubjectDescription } from "@/lib/subjectDescription"
 import type { JSX } from "@solidjs/web"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 // Past this a subject description is clamped to a few lines with Show more.
 const LONG_DESCRIPTION_CHARS = 600
@@ -751,7 +752,7 @@ const SubjectDetailContent: Component<{
               value={nameValue()}
               onInput={(e) => setNameValue(e.currentTarget.value)}
               onKeyDown={(e) => {
-                if (e.isComposing || e.keyCode === 229) return
+                if (isComposingKey(e)) return
                 if (e.key === "Enter") saveField("subjectText")
                 if (e.key === "Escape") finishEdit("name")
               }}
@@ -861,7 +862,7 @@ const SubjectDetailContent: Component<{
             value={descValue()}
             onInput={(e) => setDescValue(e.currentTarget.value)}
             onKeyDown={(e) => {
-              if (e.isComposing || e.keyCode === 229) return
+              if (isComposingKey(e)) return
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey))
                 saveField("description")
               if (e.key === "Escape") finishEdit("description")
