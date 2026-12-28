@@ -88701,6 +88701,42 @@
     "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly.": {
       "hash": "f392558ab8f9c8cc",
       "source": "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly."
+    },
+    "Choose when to load link previews": {
+      "source": "Choose when to load link previews",
+      "hash": "e2b4dac10b0eb76a"
+    },
+    "Ditto cleans pasted or dropped content before adding it to a document, keeping supported text and simple formatting without bringing along unwanted page styles.": {
+      "source": "Ditto cleans pasted or dropped content before adding it to a document, keeping supported text and simple formatting without bringing along unwanted page styles.",
+      "hash": "f5cbf2d28405e26e"
+    },
+    "Keep pasted text and formatting tidy": {
+      "source": "Keep pasted text and formatting tidy",
+      "hash": "866d06bee9888c61"
+    },
+    "Link previews now load only when you ask, and you can try again if a preview fails. Outside images identify their source so you know which site they come from.": {
+      "source": "Link previews now load only when you ask, and you can try again if a preview fails. Outside images identify their source so you know which site they come from.",
+      "hash": "67c7c8d846fa20f8"
+    },
+    "Paste clean content into documents": {
+      "source": "Paste clean content into documents",
+      "hash": "3f9b142e3a9dc6b9"
+    },
+    "Request previews when you want them": {
+      "source": "Request previews when you want them",
+      "hash": "d4900cee103fff38"
+    },
+    "After choosing Latest in the date menu, keyboard focus returns to the menu so you can continue navigating without losing your place.": {
+      "hash": "111af7e964fc5899",
+      "source": "After choosing Latest in the date menu, keyboard focus returns to the menu so you can continue navigating without losing your place."
+    },
+    "Keep your place in the chat date menu": {
+      "hash": "470b53fbf285d701",
+      "source": "Keep your place in the chat date menu"
+    },
+    "Restore keyboard focus after jumping to the latest message": {
+      "hash": "fdc5eebe5e1c2fc8",
+      "source": "Restore keyboard focus after jumping to the latest message"
     }
   }
 }
