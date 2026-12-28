@@ -65,6 +65,7 @@ export default function ThreadRowMenu(props: {
   /** Keep the accessible name aligned with host-specific Main labels. */
   mainLabel?: string
   beforeArchive?: () => () => void
+  beforeUnpin?: () => void
   onArchived?: () => void
   /** Extra entries a host adds after Pin (the rail's "Move to section"). */
   extraItems?: JSX.Element
@@ -151,6 +152,7 @@ export default function ThreadRowMenu(props: {
     clearLocalPinError()
     toast.dismiss?.(errorToastId)
     try {
+      if (!pinned) props.beforeUnpin?.()
       const req = updateThread(sessionId, { pinned })
       guard.trackRequest()
       await req
