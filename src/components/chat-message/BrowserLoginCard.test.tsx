@@ -70,6 +70,7 @@ vi.mock("./BrowserSessionCard", () => ({
   BrowserSessionCard: () => <div data-testid="live-view" />,
 }))
 
+import { withoutUrlCanParse } from "@/test/withoutUrlCanParse"
 import { BrowserLoginCard } from "./BrowserLoginCard"
 import { parseBrowserLoginResult } from "./browserLoginCardProtocol"
 
@@ -159,6 +160,49 @@ describe("BrowserLoginCard", () => {
     await Promise.resolve()
     expect(mocks.forPage).not.toHaveBeenCalled()
     expect(mocks.unlock).not.toHaveBeenCalled()
+  })
+
+  it("checks the site on a browser without URL.canParse", async () => {
+    await withoutUrlCanParse(async () => {
+      mocks.unlock.mockResolvedValue({ ok: { id: "g1" } })
+      const show = (url: string) => {
+        const card = renderCard({
+          ...session,
+          page: { title: "Sign in", url },
+          kind: "browser_login_unlock",
+          status: "unlock_required",
+          host: "example.com",
+          login: "EXAMPLE_LOGIN",
+          scope: "work",
+          sessionKind: "browser_site",
+          sessionId: "example.com|" + "a".repeat(64),
+        })
+        fireEvent.input(screen.getByLabelText("Vault passphrase"), {
+          target: { value: "pass phrase" },
+        })
+        flush()
+        fireEvent.click(screen.getByRole("button", { name: /unlock/i }))
+        return card
+      }
+
+      const refused = show("not a url")
+      // The passphrase is cleared once the card has refused the address.
+      await waitFor(() =>
+        expect(screen.getByLabelText("Vault passphrase")).toHaveValue("")
+      )
+      expect(mocks.forPage).not.toHaveBeenCalled()
+      expect(mocks.unlock).not.toHaveBeenCalled()
+      refused.unmount()
+
+      show("https://example.com/login")
+      await waitFor(() =>
+        expect(mocks.report).toHaveBeenCalledWith(
+          "approved",
+          "Unlocked EXAMPLE_LOGIN"
+        )
+      )
+      expect(mocks.forPage).toHaveBeenCalledWith("https://example.com")
+    })
   })
 
   it("unlocks only the named login for this chat and resumes the agent", async () => {

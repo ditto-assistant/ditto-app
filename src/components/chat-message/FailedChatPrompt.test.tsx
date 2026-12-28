@@ -16,6 +16,7 @@ import {
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
 import { onErrorFeedbackRequest } from "@/lib/errors/errorFeedback"
+import { withoutUrlCanParse } from "@/test/withoutUrlCanParse"
 import FailedChatPrompt from "./FailedChatPrompt"
 
 const retried = vi.hoisted(() => ({ again: false }))
@@ -505,6 +506,24 @@ describe("FailedChatPrompt", () => {
     ])("says nothing about a saved message for %s", (code) => {
       const { container } = show(wake({ code }))
       expect(container.textContent).not.toMatch(/your message|try again/i)
+    })
+
+    it("reads the run's link on a browser without URL.canParse", async () => {
+      await withoutUrlCanParse(() => {
+        workflowNav.open.mockClear()
+        const { unmount } = show(wake())
+        fireEvent.click(screen.getByRole("button", { name: "Open run" }))
+        flush()
+        expect(workflowNav.open).toHaveBeenCalledWith({
+          recipeId: "r1",
+          runId: "run-1",
+        })
+        unmount()
+
+        show(wake({ metadata: { href: "https://" } }))
+        expect(screen.getByText("Hello note failed")).toBeInTheDocument()
+        expect(screen.queryByRole("button", { name: "Open run" })).toBeNull()
+      })
     })
 
     it("offers no run without a link to one", () => {
