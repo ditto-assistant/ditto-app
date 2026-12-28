@@ -10283,6 +10283,7 @@
   "Keep the update control available as you navigate": "在浏览过程中始终提供更新控件",
   "Keep the window title concise": "保持窗口标题简洁",
   "Keep the working Pixel avatar animation smooth": "保持工作中的 Pixel 头像动画流畅",
+  "Keep this code even while you have your wallet. If something goes badly wrong on our side, your wallet alone may not be enough to unlock your vault.": "即使你仍持有钱包，也请妥善保管此代码。如果我们这边出现严重故障，仅凭钱包可能无法解锁你的保险库。",
   "Keep this connection authorized for": "保持此连接授权时长为",
   "Keep this private. Anyone with this code or QR image can unlock your vault. Downloads are created on your device.": "请妥善保密。任何拥有此代码或二维码图片的人都可以解锁你的保险库。下载内容将在你的设备上创建。",
   "Keep to-do actions in view": "让待办事项操作保持可见",

@@ -145,6 +145,8 @@ describe("WalletVaultSetupCard", () => {
       "wallet-vault-recovery-continue"
     ) as HTMLButtonElement
     expect(cont.disabled).toBe(true)
+    // This kind of wallet can't open the vault without Ditto's own key.
+    expect(screen.getByText(/your wallet alone may not be enough/)).toBeTruthy()
 
     fireEvent.click(screen.getByTestId("secrets-recovery-ack"))
     flush()
