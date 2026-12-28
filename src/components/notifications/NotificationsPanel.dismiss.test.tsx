@@ -130,6 +130,17 @@ describe("V2 notification dismiss action", () => {
     expect(screen.getByRole("tabpanel")).toHaveFocus()
   })
 
+  it("blocks held Enter from opening the next row after dismissal", async () => {
+    renderHistory()
+    dismissFocused("First")
+    await new Promise(requestAnimationFrame)
+    const next = screen.getByRole("button", { name: /^Second/ })
+    expect(next).toHaveFocus()
+    expect(fireEvent.keyDown(next, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(next, { key: " " })).toBe(true)
+  })
+
   it("leaves focus alone when it moved after dismissal", async () => {
     renderHistory()
     dismissFocused("First")
