@@ -362,12 +362,22 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
       legacyServerWrapPresent: false,
       mpcAvailable: false,
     })
-    cleanup()
-    mount(() => <SovereignMemoryPanel />)
-    expect(
-      await screen.findByTestId("sovereign-roster-error")
-    ).toBeInTheDocument()
-    expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
+    // The same for a device an earlier app left without any mark.
+    const browser = createBrowserDeviceStore()
+    for (const marked of [true, false]) {
+      if (!marked) {
+        const { confirmedDevice: _confirmed, ...state } =
+          await browser.loadState(uid)
+        await browser.saveState(uid, state)
+      }
+      cleanup()
+      mount(() => <SovereignMemoryPanel />)
+      expect(
+        await screen.findByTestId("sovereign-roster-error")
+      ).toBeInTheDocument()
+      expect(screen.queryAllByTestId("sovereign-roster-device")).toHaveLength(0)
+      expect(screen.queryByLabelText("Recovery code")).toBeNull()
+    }
   })
 
   it("does not blame the signature check when the relay is unreachable", async () => {

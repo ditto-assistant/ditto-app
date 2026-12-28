@@ -106,13 +106,15 @@ export function useSovereignRoster(enabled: Accessor<boolean>) {
       const uid = user()?.uid ?? ""
       const keybag = await transport.keybag()
       const device = await store().loadDevice(uid)
-      // A setup of this app that never became a vault pins nothing.
-      const pinned =
-        device &&
-        (device.identityPub === keybag.rootIdentityPub ||
-          (await deviceStanding(store(), device)) !== "pending")
-          ? device.identityPub
-          : undefined
+      let pinned = device?.identityPub
+      if (device && pinned !== keybag.rootIdentityPub) {
+        const standing = await deviceStanding(store(), device)
+        // A setup of this app that never became a vault pins nothing.
+        if (standing === "pending") pinned = undefined
+        // An older app's setup may be such a leftover too. Only opening the
+        // vault can tell, so say that and check nothing against either root.
+        if (standing === "unknown") throw new VaultError("keybag_mismatch")
+      }
       const roster = await loadVerifiedRoster(keybag, uid, pinned)
       return {
         rootIdentityPub: pinned ?? keybag.rootIdentityPub,

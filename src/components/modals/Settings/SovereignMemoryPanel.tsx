@@ -32,7 +32,11 @@ import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { SyncError } from "@/lib/sovereign/dse1"
 import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
-import type { EnrollResult, RestoreResult } from "@/lib/sovereign/vault"
+import {
+  type EnrollResult,
+  type RestoreResult,
+  VaultError,
+} from "@/lib/sovereign/vault"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
 import { getErrorStatus } from "@/types/errors"
 import { toast } from "@/lib/toast"
@@ -101,11 +105,12 @@ export default function SovereignMemoryPanel() {
     return data ? data.devices : []
   })
   // What an earlier setup left here has another root, so the list can't be checked
-  // against it. Opening the real vault replaces it.
+  // against it. Opening the real vault replaces it. A list that fails its check
+  // is a different error and stays one.
   const otherRoot = () =>
     roster.isError &&
-    roster.error instanceof SyncError &&
-    !!localData()?.leftover
+    roster.error instanceof VaultError &&
+    roster.error.code === "keybag_mismatch"
   const rosterOrLeftover = () => roster.isSuccess || otherRoot()
   const localEnrolled = createMemo(() => {
     const id = localDeviceId()
