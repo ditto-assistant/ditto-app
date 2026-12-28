@@ -21862,6 +21862,10 @@
       "hash": "6e266790269f50e2",
       "source": "Add context or action"
     },
+    "Add credit": {
+      "hash": "39b89f25982d5ee4",
+      "source": "Add credit"
+    },
     "Add credits": {
       "hash": "d22feb61298be94d",
       "source": "Add credits"
@@ -45117,6 +45121,10 @@
     "Sending GroupMe message…": {
       "hash": "ac06a5ef6c4f5e15",
       "source": "Sending GroupMe message…"
+    },
+    "Settings → Models": {
+      "hash": "6c2e50bf3291b85b",
+      "source": "Settings → Models"
     },
     "Settings → Notifications → Chat now has a separate “Workflow questions in chats” option. It starts off until you turn it on.": {
       "hash": "0d70681746594d2b",
