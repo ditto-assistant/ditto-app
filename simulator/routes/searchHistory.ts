@@ -119,4 +119,11 @@ export function registerSearchHistoryRoutes() {
     searchHistory = searchHistory.filter((entry) => entry.kgId !== scope)
     return Response.json({ deleted: before - searchHistory.length })
   })
+
+  // Settings › Search history: clears the Personal Space only.
+  route("DELETE", "/api/v5/users/:userId/search-history", () => {
+    const before = searchHistory.length
+    searchHistory = searchHistory.filter((entry) => entry.kgId !== "")
+    return Response.json({ deleted: before - searchHistory.length })
+  })
 }

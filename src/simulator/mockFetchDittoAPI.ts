@@ -5599,6 +5599,12 @@ const handleSimulatorRequest = (
       delayMs: 250,
     }
   }
+  if (
+    method === "DELETE" &&
+    /\/api\/v5\/users\/[^/]+\/search-history(?:\?|$)/.test(path)
+  ) {
+    return { handled: true, status: 200, body: { deleted: 0 } }
+  }
   const mutedThreadsAuditMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/muted-threads\/audit(?:\?|$)/
   )

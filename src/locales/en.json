@@ -1,4 +1,13 @@
 {
+  "Search history": "Search history",
+  "Clear search history": "Clear search history",
+  "Clear your search history?": "Clear your search history?",
+  "Search history cleared": "Search history cleared",
+  "Couldn't clear your search history": "Couldn't clear your search history",
+  "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.": "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.",
+  "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.": "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.",
+  "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted.": "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted.",
+  "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.": "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.",
   " · inside the range": " · inside the range",
   " · outside the range": " · outside the range",
   " (not installed)": " (not installed)",

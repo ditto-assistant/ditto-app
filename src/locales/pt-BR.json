@@ -1,4 +1,13 @@
 {
+  "Search history": "Histórico de pesquisa",
+  "Clear search history": "Limpar histórico de pesquisa",
+  "Clear your search history?": "Limpar seu histórico de pesquisa?",
+  "Search history cleared": "Histórico de pesquisa limpo",
+  "Couldn't clear your search history": "Não foi possível limpar seu histórico de pesquisa",
+  "Ditto keeps the text of searches in your Personal Space for up to 30 days to improve search. Searches in your other Spaces are not included here; they are deleted after 30 days.": "O Ditto guarda o texto das pesquisas no seu Espaço pessoal por até 30 dias para melhorar a pesquisa. As pesquisas nos seus outros Espaços não estão incluídas aqui; elas são excluídas após 30 dias.",
+  "This deletes the saved text of searches in your Personal Space. Searches in other Spaces are not cleared. Your memories stay, and searching them works as before. You can't undo this.": "Isso exclui o texto salvo das pesquisas no seu Espaço pessoal. As pesquisas em outros Espaços não são apagadas. Suas memórias permanecem e pesquisar nelas funciona como antes. Não é possível desfazer.",
+  "This memory belongs to your organization, so its search history can't be cleared here. Nothing was deleted.": "Estas memórias pertencem à sua organização, por isso o histórico de pesquisa delas não pode ser limpo aqui. Nada foi excluído.",
+  "Ditto's server doesn't support this yet. Nothing was deleted. Try again later.": "O servidor do Ditto ainda não oferece suporte a isso. Nada foi excluído. Tente novamente mais tarde.",
   " · inside the range": " · dentro do intervalo",
   " · outside the range": " · fora do intervalo",
   " (not installed)": " (não instalado)",

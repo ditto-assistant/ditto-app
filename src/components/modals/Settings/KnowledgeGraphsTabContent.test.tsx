@@ -1,8 +1,14 @@
 import { flush } from "solid-js"
 /// <reference lib="dom" />
-import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // Minimal query shapes: only the fields the component reads. Mutable module
 // state, reset in beforeEach and configured per test before render.
@@ -68,6 +74,10 @@ const {
     state: {
       settings: pendingQuery<SharingSettings>(),
       friendShares: pendingQuery<FriendShare[]>(),
+      // Overrides on the one accessible Space, the caller's Personal Space.
+      graph: {} as Record<string, unknown>,
+      graphsPending: false,
+      otherGraphs: [] as Record<string, unknown>[],
     },
     mockUpdateSettingsMutate: vi.fn(),
     mockRevokeFriendShareMutate: vi.fn(),
@@ -157,20 +167,24 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", async (importOriginal) => ({
     typeof import("@/hooks/useAccessibleKnowledgeGraphs")
   >()),
   useAccessibleKnowledgeGraphs: () =>
-    successQuery({
-      knowledgeGraphs: [
-        {
-          alias: "main",
-          kgID: "user_memories_test-uid",
-          mode: "personal",
-          role: "owner",
-          isMain: true,
-          appID: "",
-          canRead: true,
-          canWrite: true,
-        },
-      ],
-    }),
+    state.graphsPending
+      ? pendingQuery()
+      : successQuery({
+          knowledgeGraphs: [
+            {
+              alias: "main",
+              kgID: "user_memories_test-uid",
+              mode: "personal",
+              role: "owner",
+              isMain: true,
+              appID: "",
+              canRead: true,
+              canWrite: true,
+              ...state.graph,
+            },
+            ...state.otherGraphs,
+          ],
+        }),
   useDeleteAccessibleKnowledgeGraph: mutationStub,
 }))
 
@@ -201,6 +215,14 @@ vi.mock("@/components/GraphSwitcher", () => ({
 vi.mock("@/components/modals/Settings/SpaceArchivePanels", () => ({
   ArchiveSpaceCard: () => null,
   ArchivedSpacesPanel: () => null,
+}))
+
+vi.mock("@/components/modals/Settings/SpaceMCPServersPanel", () => ({
+  SpaceMCPServersPanel: () => null,
+}))
+
+vi.mock("@/components/modals/Settings/GraphEncryptionPanel", () => ({
+  GraphEncryptionPanel: () => <div>Encryption panel</div>,
 }))
 
 vi.mock("@/components/UsernameAutocomplete", () => ({
@@ -268,6 +290,75 @@ it("mounts Space adoption on the personal Space when opening sharing settings", 
     subscribe.compareDocumentPosition(screen.getByText("Templates")) &
       Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
+})
+
+describe("Search history", () => {
+  const section = () =>
+    screen.queryByRole("heading", { name: "Search history" })
+  const mount = (view?: "sharing" | "encryption") =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent view={view} />
+      </QueryClientProvider>
+    ))
+  afterEach(() => {
+    state.graph = {}
+    state.graphsPending = false
+    state.otherGraphs = []
+  })
+
+  it("can be cleared for the Personal Space", async () => {
+    mount()
+    await waitFor(() => expect(section()).toBeInTheDocument())
+  })
+
+  // Clearing only reaches the Personal Space, so offering it next to another
+  // Space would promise something it does not do.
+  it.each([
+    ["an organization's main Space", { companyID: "org", mode: "company" }],
+    ["a Space of my own", { isMain: false, appID: "mine" }],
+    ["a Space shared with me", { isMain: false, mode: "subscription" }],
+  ])("is not offered for %s", async (_, graph) => {
+    state.graph = graph
+    mount()
+    // The rest of the page is there, so the section is left out, not late.
+    expect(
+      await screen.findAllByText(/^Space (adoption|sharing)$/)
+    ).not.toHaveLength(0)
+    expect(section()).not.toBeInTheDocument()
+  })
+
+  it("is not offered for a main Space an organization took over", async () => {
+    state.otherGraphs = [
+      {
+        alias: "org",
+        kgID: "user_memories_test-uid",
+        mode: "company",
+        role: "owner",
+        isMain: true,
+        appID: "",
+        companyID: "org",
+        canRead: true,
+        canWrite: true,
+      },
+    ]
+    mount()
+    expect(
+      await screen.findAllByText(/^Space (adoption|sharing)$/)
+    ).not.toHaveLength(0)
+    expect(section()).not.toBeInTheDocument()
+  })
+
+  it("is not offered while access is unknown or in the encryption view", async () => {
+    state.graphsPending = true
+    mount()
+    expect(section()).not.toBeInTheDocument()
+    cleanup()
+    state.graphsPending = false
+    mount("encryption")
+    expect(await screen.findByText("Encryption panel")).toBeInTheDocument()
+    expect(section()).not.toBeInTheDocument()
+  })
 })
 
 describe("Subscribe to a Space", () => {
