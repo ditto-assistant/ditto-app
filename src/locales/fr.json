@@ -22108,6 +22108,7 @@
   "your account": "votre compte",
   "Your account": "Votre compte",
   "Your account also pays the answer's inference cost.": "Votre compte paie également le coût d’inférence de la réponse.",
+  "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes.": "L'aide de l'IA n'est pas disponible pour le moment. Votre document n'a pas été modifié. Veuillez réessayer dans quelques minutes.",
   "Your account can't be deleted yet": "Votre compte ne peut pas encore être supprimé",
   "Your account email is back to {0}.": "L’adresse e-mail de votre compte est de nouveau {0}.",
   "Your account email is no longer used as a fallback name in the sidebar or profile header when you haven’t chosen a handle.": "L’adresse e-mail de votre compte n’est plus utilisée comme nom de remplacement dans la barre latérale ou l’en-tête du profil lorsque vous n’avez pas choisi de pseudonyme.",

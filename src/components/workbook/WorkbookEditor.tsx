@@ -40,6 +40,9 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { T } from "@/i18n"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
+import { useT } from "@/i18n"
+import { toUserFacingError } from "@/lib/errors"
+import { DittoHTTPError } from "@/types/errors"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
 import DocumentAssistantSheet, {
@@ -182,6 +185,7 @@ export default function WorkbookEditor(props: {
   const [name, setName] = createSignal("Untitled.xlsx")
   const [sheetName, setSheetName] = createSignal("Sheet1")
   const [selected, setSelected] = createSignal({ row: 1, column: 1 })
+  const t = useT()
   const [rangeEnd, setRangeEnd] = createSignal({ row: 1, column: 1 })
   const [filterText, setFilterText] = createSignal("")
   const [filterColumn, setFilterColumn] = createSignal(1)
@@ -885,9 +889,12 @@ export default function WorkbookEditor(props: {
     } catch (cause) {
       if (requestVersion === version)
         setError(
-          cause instanceof Error
-            ? cause.message
-            : "Ditto could not prepare an edit."
+          // A refused request's own message is "HTTP 503: …".
+          cause instanceof DittoHTTPError
+            ? toUserFacingError(cause, t).message
+            : cause instanceof Error
+              ? cause.message
+              : "Ditto could not prepare an edit."
         )
       return false
     } finally {

@@ -1145,3 +1145,18 @@ describe("an account that can't be deleted yet", () => {
     expect(ue.action).toBeUndefined()
   })
 })
+
+describe("the AI help in a document has no model to ask", () => {
+  it("says that nothing was changed, and names no setting or number", () => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(503, "HTTP 503", {
+        payload: { code: "prompt_unavailable", message: RAW },
+      })
+    )
+    expect(ue.message).toBe(
+      "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+    )
+    expect(`${ue.title} ${ue.message}`).not.toMatch(/settings|model|\d/i)
+    expect(ue.retryable).toBe(true)
+  })
+})

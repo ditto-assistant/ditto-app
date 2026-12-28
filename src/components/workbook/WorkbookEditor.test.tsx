@@ -10,6 +10,7 @@ import {
 import { createSignal } from "solid-js"
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import WorkbookEditor from "./WorkbookEditor"
 import { newWorkbook } from "./workbookEngine"
 import * as workbookEngine from "./workbookEngine"
@@ -960,6 +961,34 @@ describe("Workbook editor persistence and permissions", () => {
     expect(
       previewBar().getByRole("button", { name: "Edit with Ditto" })
     ).toBeDisabled()
+  })
+  it("says in plain words that the AI help isn't available", async () => {
+    mocks.request.mockRejectedValueOnce(
+      new DittoHTTPError(503, "HTTP 503: raw words", {
+        payload: { code: "prompt_unavailable", message: "raw words" },
+      })
+    )
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    )
+    flush()
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: "Set A1 to 99" } }
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.getByText(/^The AI help isn't available right now\./)
+      ).toBeVisible()
+    )
+    expect(screen.queryByText(/HTTP|503|raw words/)).toBeNull()
   })
   it("rejects AI results after cells changed during the request", async () => {
     let finish!: (value: string) => void

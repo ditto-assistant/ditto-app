@@ -20070,6 +20070,10 @@
       "hash": "6176eec272e87e7f",
       "source": "Confirm it's you"
     },
+    "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes.": {
+      "source": "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes.",
+      "hash": "f371d7020594952a"
+    },
     "Your account can't be deleted yet": {
       "source": "Your account can't be deleted yet",
       "hash": "3c79b3e307605340"

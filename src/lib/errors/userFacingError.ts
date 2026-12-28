@@ -714,6 +714,21 @@ function classify(
       reportable: false,
     }
   }
+  // The help inside a document or workbook: no model answered. Nobody picks a model
+  // there, so there is none to change.
+  if (code === "prompt_unavailable") {
+    return {
+      title: t(msg("A service Ditto depends on is having trouble")),
+      message: t(
+        msg(
+          "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
+    }
+  }
   // DITTO-4667: the chosen model's provider doesn't offer it in the person's country.
   if (code === "model_region_unavailable") {
     return {
