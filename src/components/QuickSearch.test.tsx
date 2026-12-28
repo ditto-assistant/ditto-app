@@ -667,6 +667,26 @@ describe("QuickSearch keyboard navigation", () => {
     }
   )
 
+  it("consumes held Enter after focus returns to search and waits for a fresh press", async () => {
+    render(() => <QuickSearch isOpen onClose={mockOnClose} />)
+    await Promise.resolve()
+    const input = searchInput()
+    fireEvent.input(input, { target: { value: "ditto" } })
+    flush()
+    input.focus()
+    expect(fireEvent.keyDown(input, { key: "Enter", repeat: true })).toBe(false)
+    flush()
+    expect(mockOnClose).not.toHaveBeenCalled()
+    expect(mockSetActiveThreadId).not.toHaveBeenCalled()
+
+    fireEvent.keyDown(input, { key: "ArrowDown", repeat: true })
+    flush()
+    fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(mockSetActiveThreadId).toHaveBeenCalledWith("thread-2")
+    expect(mockOnClose).toHaveBeenCalledOnce()
+  })
+
   it("opens the top agent result when Enter is pressed", async () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
