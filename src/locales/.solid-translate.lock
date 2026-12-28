@@ -88949,6 +88949,30 @@
     "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut.": {
       "hash": "aef55e19e376a9f8",
       "source": "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut."
+    },
+    "Clearer navigation in Archive": {
+      "source": "Clearer navigation in Archive",
+      "hash": "a6bea04021ac1676"
+    },
+    "Remove the chat highlight while viewing Archive": {
+      "source": "Remove the chat highlight while viewing Archive",
+      "hash": "bd69b7bb3246ac7e"
+    },
+    "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations.": {
+      "source": "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations.",
+      "hash": "287eb14653bcb1df"
+    },
+    "Edit numbered lists reliably": {
+      "hash": "b084943e0bcb76b3",
+      "source": "Edit numbered lists reliably"
+    },
+    "Keep unusual list starts editable": {
+      "hash": "866c2ddb69e65923",
+      "source": "Keep unusual list starts editable"
+    },
+    "Lists whose starting value isn’t a number can now be edited. If a list starts with a value Markdown can’t represent, it saves with a valid start and stays a list.": {
+      "hash": "30bfeed83a4fdd52",
+      "source": "Lists whose starting value isn’t a number can now be edited. If a list starts with a value Markdown can’t represent, it saves with a valid start and stays a list."
     }
   }
 }
