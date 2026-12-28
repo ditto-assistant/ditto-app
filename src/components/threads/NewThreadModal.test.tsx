@@ -976,6 +976,29 @@ describe("NewThreadModal", () => {
     }
   )
 
+  it("distinguishes remove buttons for notes sharing the same first 50 characters", () => {
+    render(() => <NewThreadModal />)
+    const field = screen.getByLabelText("Add a note or instruction")
+    const prefix = "Summarize upcoming team meetings and action items for "
+    const monday = prefix + "Monday"
+    const tuesday = prefix + "Tuesday"
+    for (const value of [monday, tuesday]) {
+      fireEvent.input(field, { target: { value } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+    }
+
+    fireEvent.click(
+      screen.getByRole("button", { name: `Remove note ${tuesday}` })
+    )
+    flush()
+    expect(screen.queryByText(tuesday)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: `Remove note ${monday}` })
+    ).toBeVisible()
+  })
+
   it("moves keyboard focus to the note field after adding or removing a note (DITTO-4334)", () => {
     render(() => <NewThreadModal />)
     const field = screen.getByLabelText("Add a note or instruction")
