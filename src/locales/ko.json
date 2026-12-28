@@ -21509,7 +21509,7 @@
   "with one of the options below.": "아래 옵션 중 하나를 선택하세요.",
   "With this setting, {{interrupts}} of your last {{runs}} runs would have interrupted you.": "이 설정이었다면 최근 {{runs}}번의 실행 중 {{interrupts}}번이 알림으로 전달되었을 것입니다.",
   "With your own keys (Settings → Usage) Ditto proxies the call on your key and still adds memory, tools and traces. An OpenRouter key serves every model; a GM key serves Claude (through GM's Anthropic-compatible endpoint), GPT and Gemini; Anthropic and OpenAI keys serve their own models.": "자체 키(설정 → 사용량)를 사용하면 Ditto가 키를 통해 호출을 프록시하고 메모리, 도구 및 추적을 추가합니다. OpenRouter 키는 모든 모델을 제공하고, GM 키는 Claude(GM의 Anthropic 호환 엔드포인트를 통해), GPT 및 Gemini를 제공하며, Anthropic 및 OpenAI 키는 자체 모델을 제공합니다.",
-  "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": "본인 또는 조직의 제공업체 키를 사용하는 경우 답변에는 해당 계정의 개인정보 보호 설정이 적용됩니다. 다른 기능에는 계속 Ditto의 제공업체가 사용될 수 있습니다.",
+  "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": "본인 또는 조직의 제공업체 키를 사용하는 경우 답변에는 해당 계정의 개인정보 보호 설정이 적용됩니다. 다른 기능에는 계속 Ditto가 이용하는 제공업체가 사용될 수 있습니다.",
   "Withdraw": "철회",
   "Withdraw share with {{name}}": "{{name}}님과의 공유 철회",
   "Woke agent": "에이전트를 깨웠습니다",
