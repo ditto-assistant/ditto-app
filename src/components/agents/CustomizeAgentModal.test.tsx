@@ -116,6 +116,41 @@ describe("CustomizeAgentModal", () => {
     }
   }
 
+  it.each([customAgent, mainAgent])(
+    "prevents modified Enter from submitting a $kind name draft",
+    (agent) => {
+      mountModal()
+      openCustomizeAgentModal(agent, { focusField: "name" })
+      flush()
+      const input = screen.getByTestId("customize-agent-name-input")
+      fireEvent.input(input, { target: { value: "Draft" } })
+      flush()
+      expect(screen.getByTestId("customize-agent-save")).toBeEnabled()
+      for (const init of [
+        { shiftKey: true },
+        { altKey: true },
+        { ctrlKey: true },
+        { metaKey: true },
+        { keyCode: 229 },
+      ]) {
+        expect(fireEvent.keyDown(input, { key: "Enter", ...init })).toBe(false)
+      }
+      expect(
+        fireEvent.keyDown(input, {
+          key: "Enter",
+          isComposing: true,
+          keyCode: 229,
+        })
+      ).toBe(true)
+      expect(
+        fireEvent.keyDown(input, { key: "ArrowLeft", shiftKey: true })
+      ).toBe(true)
+      expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true)
+      expect(input).toHaveValue("Draft")
+      expect(mocks.updateChatAgent).not.toHaveBeenCalled()
+    }
+  )
+
   it.each(["pixel-shape-tall", "pixel-color-sky"])(
     "leaves modified and composing arrows alone on %s",
     (id) => {
