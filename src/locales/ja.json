@@ -22327,5 +22327,7 @@
   "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "このアカウントは削除中、または別のアカウントに統合中のため、ここに保管庫を作成しても一緒に削除されます。変更は加えられていません。",
   "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": "プライベートな検索に切り替えられるのは信頼済みデバイスだけです。このデバイスの時計が正しいことを確認してから、もう一度お試しください。コピーは安全です。",
   "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": "このデバイスでの以前の設定が完了していません。別のブラウザまたはデバイスでSovereign Memoryを設定してから、復元用PDFを使ってこのデバイスを追加してください。",
-  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "このブラウザは古いため、Sovereign Memoryを安全に設定できません。ブラウザを更新するか、Dittoアプリをご利用ください。"
+  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "このブラウザは古いため、Sovereign Memoryを安全に設定できません。ブラウザを更新するか、Dittoアプリをご利用ください。",
+  "The AI model isn't available right now": "現在、AIモデルを利用できません",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "予備のモデルでは添付された内容を読み取れません。数分後にもう一度試すか、別のモデルを選ぶか、内容をテキストで送信してください。"
 }

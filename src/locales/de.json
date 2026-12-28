@@ -22327,5 +22327,7 @@
   "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "Dieses Konto wird gerade gelöscht oder mit einem anderen zusammengeführt, daher würde ein Vault hier mit gelöscht. Es wurde nichts geändert.",
   "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": "Nur ein vertrauenswürdiges Gerät kann zur privaten Suche wechseln. Prüfe, ob die Uhr dieses Geräts richtig geht, und versuche es dann erneut. Deine Kopie ist sicher.",
   "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": "Eine frühere Einrichtung auf diesem Gerät wurde nicht abgeschlossen. Richte Sovereign Memory in einem anderen Browser oder auf einem anderen Gerät ein und füge dieses dann mit deinem Wiederherstellungs-PDF hinzu.",
-  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "Dieser Browser ist zu alt, um Sovereign Memory sicher einzurichten. Aktualisiere ihn oder verwende die Ditto-App."
+  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "Dieser Browser ist zu alt, um Sovereign Memory sicher einzurichten. Aktualisiere ihn oder verwende die Ditto-App.",
+  "The AI model isn't available right now": "Das KI-Modell ist gerade nicht verfügbar",
+  "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": "Das Ersatzmodell kann deinen Anhang nicht lesen. Versuche es in ein paar Minuten noch einmal, wähle ein anderes Modell oder sende den Inhalt als Text."
 }

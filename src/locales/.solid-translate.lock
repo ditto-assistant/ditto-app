@@ -89317,6 +89317,14 @@
     "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": {
       "source": "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.",
       "hash": "674767748194d92f"
+    },
+    "The AI model isn't available right now": {
+      "hash": "ea5e5b5a306e07fc",
+      "source": "The AI model isn't available right now"
+    },
+    "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text.": {
+      "hash": "1a8c7282a24a9bba",
+      "source": "The backup model can't read what you attached. Try again in a few minutes, choose another model, or send the content as text."
     }
   }
 }
