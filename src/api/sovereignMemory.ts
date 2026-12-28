@@ -189,6 +189,9 @@ export type PullResponse = z.infer<typeof PullResponseSchema>
 /** `POST /epochs/rotate` (`sovereignsync.RotateRequest`). */
 export interface RotateRequest {
   revoke?: RosterEntryWire
+  /** An active device signs `rotationMessage`. Earlier apps leave these out. */
+  deviceId?: string
+  signature?: string
   namespaceId: string
   keybags: EpochKeybagWire[]
   newEpoch: number

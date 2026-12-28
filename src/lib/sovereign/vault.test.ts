@@ -10,6 +10,7 @@ import {
   generateKemKey,
   generateRecoveryCode,
   generateSigningKey,
+  sha256,
 } from "./crypto"
 import {
   buildRosterEntry,
@@ -27,6 +28,7 @@ import {
   pushMemories,
   restoreFromRecovery,
   revokeDeviceAndRotate,
+  rotationMessage,
   shredNamespace,
   unlockRoot,
 } from "./vault"
@@ -502,6 +504,12 @@ describe("revoke device and rotate epoch", () => {
       targetDeviceId: phoneId,
     })
     const [ns, epoch] = Object.entries(rotated)[0]!
+    // The REVOKE entry does not cover the new keys, so the request is signed.
+    const sent = relay.state.wire
+      .map((body) => JSON.parse(body))
+      .find((body) => body.newEpoch)
+    expect(sent.revoke.deviceId).toBe(phoneId)
+    expect(fromB64(sent.signature)).toHaveLength(64)
     expect(epoch).toBe(2)
     const keybag = await relay.transport.keybag()
     const roster = await verifyRoster(
@@ -646,6 +654,35 @@ describe("revoke device and rotate epoch", () => {
       uid
     )
     expect(roster.devices.get(phoneId)?.status).toBe("active")
+  })
+
+  // The server reads the same bytes: relay_pg_test.go in the backend's
+  // pkg/services/sovereignsync has this hash.
+  it("signs a rotation over the keys, the epoch and the owner", async () => {
+    const filled = (byte: number, size: number) =>
+      toB64(new Uint8Array(size).fill(byte))
+    const message = rotationMessage("user-1", {
+      deviceId: "dev_" + "ab".repeat(16),
+      namespaceId: filled(7, 32),
+      newEpoch: 3,
+      purgeOldEnvelopes: false,
+      keybags: [
+        {
+          targetDeviceId: "dev_" + "cd".repeat(16),
+          hpkeEnc: filled(1, 32),
+          hpkeCt: filled(2, 48),
+          recoveryWrappedEk: filled(3, 60),
+        },
+        {
+          targetDeviceId: "dev_" + "ef".repeat(16),
+          hpkeEnc: filled(4, 32),
+          hpkeCt: filled(5, 48),
+        },
+      ],
+    })
+    expect(toHex(await sha256(message))).toBe(
+      "7d2dc6c5b4b16d03e797931079aa719ac7f8239202e1dae969f4440093fcd7f4"
+    )
   })
 
   it("resumes a revocation whose rotation committed but whose answer was lost", async () => {

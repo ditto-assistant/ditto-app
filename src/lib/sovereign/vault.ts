@@ -28,6 +28,7 @@ import type {
   MpcEnrollResult,
   PullResponse,
   RosterEntryWire,
+  RotateRequest,
   SovereignTransport,
 } from "@/api/sovereignMemory"
 import { z } from "zod"
@@ -44,6 +45,7 @@ import {
   randomBytes,
   toB64,
   toHex,
+  u32be,
   utf8,
   zeroize,
 } from "./bytes"
@@ -70,6 +72,7 @@ import {
   type RootKeys,
   rootWrapAAD,
   sha256,
+  sign,
   unwrapRoot,
   wireBytes,
   wrapRoot,
@@ -1173,6 +1176,22 @@ export interface RevokeResult {
   pendingSnapshots: string[]
 }
 
+/** What a device signs to rotate, as the relay reads it. */
+export const rotationMessage = (uid: string, request: RotateRequest): Bytes =>
+  bind(
+    "ditto.sovereign.rotate.v1",
+    utf8(uid),
+    utf8(request.deviceId ?? ""),
+    fromB64(request.namespaceId),
+    u32be(request.newEpoch),
+    ...request.keybags.flatMap((keybag) => [
+      utf8(keybag.targetDeviceId),
+      fromB64(keybag.hpkeEnc),
+      fromB64(keybag.hpkeCt),
+      fromB64(keybag.recoveryWrappedEk ?? ""),
+    ])
+  )
+
 /**
  * Revoke a device and move every namespace to a fresh epoch sealed only to
  * the devices that remain, carrying the signed REVOKE in the first rotation
@@ -1293,14 +1312,24 @@ export async function revokeDeviceAndRotate(input: {
             throw new VaultError("quorum_reseal_unavailable", { cause: error })
         }
       }
+      const request: RotateRequest = {
+        ...(revoke ? { revoke } : {}),
+        deviceId: device.deviceId,
+        namespaceId: toB64(fromHex(ns)),
+        keybags,
+        newEpoch: epoch,
+        purgeOldEnvelopes: false,
+      }
+      // The REVOKE entry has a signature of its own, but it says nothing about
+      // the new keys.
+      request.signature = toB64(
+        await sign(
+          device.signing.privateKey,
+          rotationMessage(input.uid, request)
+        )
+      )
       try {
-        await input.transport.rotate({
-          ...(revoke ? { revoke } : {}),
-          namespaceId: toB64(fromHex(ns)),
-          keybags,
-          newEpoch: epoch,
-          purgeOldEnvelopes: false,
-        })
+        await input.transport.rotate(request)
       } catch (error) {
         // Before the REVOKE commits, the caller can simply try again. After,
         // the target is gone from the roster and only a resume finishes.
