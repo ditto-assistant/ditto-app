@@ -82,6 +82,8 @@ const FRAME = 0.03
 const BEAT = 1 / 15
 /** The widest that counts as small, in CSS pixels. */
 const SMALL = 48
+/** At ease, those on a phone's home page count as small too. */
+const SMALL_AT_EASE = 56
 /** When frames come late, drawing takes up at most one part in this many. */
 const SHARE = 5
 /** A round this much later than planned means that something had to wait. */
@@ -585,7 +587,7 @@ class Seat {
   /** Canvas pixels for each CSS pixel. */
   private scale = 1
   /** What it is up to while at ease, since when, and how it stands. */
-  private doing?: { move: Move; since: number; frame?: Frame }
+  private doing?: { move: Move; since: number; at?: AtEase }
   /** How many turns it has had, and when the last one was. */
   private turns = 0
   turned = Math.random() - 1
@@ -636,7 +638,12 @@ class Seat {
       this.until = Infinity
       this.player ??= new Player(
         this.studio,
-        this.doing?.frame ?? restingFrame(wish),
+        this.doing?.at ?? {
+          frame: restingFrame(wish),
+          mood: wish.mood,
+          shut: 0,
+          room: 0,
+        },
         wish
       )
       this.doing = undefined
@@ -699,7 +706,9 @@ class Seat {
     const beat = Math.floor((now + EARLY) / BEAT)
     const left = (beat + 1) * BEAT - now
     const { doing } = this
-    const small = (!!this.player || !!doing) && wish.width <= SMALL
+    const small = this.player
+      ? wish.width <= SMALL
+      : !!doing && wish.width <= SMALL_AT_EASE
     if (small && !this.stale && beat === this.beat) return left
     this.beat = beat
     this.blank = false
@@ -723,7 +732,7 @@ class Seat {
         const at = moving(doing.move, wish.seed ?? 0, t)
         // Partway round, it goes on to what comes next the short way.
         const turn = ((at.frame.turn + 540) % 360) - 180
-        doing.frame = { ...at.frame, turn }
+        doing.at = { ...at, frame: { ...at.frame, turn } }
         studio.rest(wish, canvas, at)
         return small ? left : 0
       }
@@ -773,21 +782,28 @@ class Player {
   private from?: Frame
   private units = CLOSE
   private wasUnits = CLOSE
+  /** 0 up close, 1 with room for props. */
+  private back = 0
+  private wasBack = 0
   private mood = ""
   private nextMood = ""
   private changed = -1
+  private last: Frame
 
-  /** `last` is how Pixel was standing before it got to work. */
+  /** `was` is how Pixel looked just before it got to work. */
   constructor(
     private readonly studio: Studio,
-    private last: Frame,
+    was: AtEase,
     wish: PixelWish
   ) {
     studio.add(this.model)
+    this.last = was.frame
+    this.mood = this.nextMood = was.mood
+    this.units += ROOM * was.room
     // It comes from standing at ease.
     this.model.setLook(wish.path, wish.color, wish.outfit)
-    this.stage.frame(undefined, last.x)
-    this.stage.play(undefined, 0, 0, { base: last })
+    this.stage.frame(undefined, was.frame.x)
+    this.stage.play(undefined, 0, 0, { base: was.frame })
   }
 
   play(activity: Activity | undefined, now: number) {
@@ -795,6 +811,7 @@ class Player {
     this.from = this.last
     this.stage.leave()
     this.wasUnits = this.units
+    this.wasBack = this.back
     this.activity = activity
     this.began = now
   }
@@ -841,8 +858,7 @@ class Player {
     stage.look(BOLD)
     // Step back to make room for the props, and in again afterwards.
     this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
-    // 0 up close, 1 with room for props.
-    const back = (this.units - CLOSE) / (WIDE - CLOSE)
+    const back = (this.back = lerp(this.wasBack, activity ? 1 : 0, k))
     const hat = lerp(model.hat, model.room, back)
     studio.aimSquare(
       this.units + hat,
