@@ -20070,6 +20070,18 @@
       "hash": "6176eec272e87e7f",
       "source": "Confirm it's you"
     },
+    "Your account can't be deleted yet": {
+      "source": "Your account can't be deleted yet",
+      "hash": "3c79b3e307605340"
+    },
+    "You're the only owner of one of your organizations. Make somebody else an owner or delete the organization first, then delete your account.": {
+      "source": "You're the only owner of one of your organizations. Make somebody else an owner or delete the organization first, then delete your account.",
+      "hash": "8ee8ba8fc61eb6c4"
+    },
+    "Without you, nobody could manage access in one of your organizations. Give another owner full access or delete the organization first, then delete your account.": {
+      "source": "Without you, nobody could manage access in one of your organizations. Give another owner full access or delete the organization first, then delete your account.",
+      "hash": "46c9b34869ebf0ec"
+    },
     "Couldn't delete your account": {
       "source": "Couldn't delete your account",
       "hash": "667b2f6de6a2e4cd"

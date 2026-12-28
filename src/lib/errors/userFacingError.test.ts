@@ -1129,3 +1129,19 @@ describe("chat history pagination errors and cancellations", () => {
     )
   })
 })
+
+describe("an account that can't be deleted yet", () => {
+  it.each([
+    ["account_delete_owns_organization", /only owner/],
+    ["account_delete_manages_organization", /manage access/],
+  ])("%s says what to do first", (code, message) => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(409, "HTTP 409", { payload: { code, message: RAW } })
+    )
+    expect(ue.message).toMatch(message)
+    expect(ue.message).toMatch(/delete the organization first/)
+    // Refreshing or trying again doesn't change it.
+    expect(ue.retryable).toBe(false)
+    expect(ue.action).toBeUndefined()
+  })
+})
