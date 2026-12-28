@@ -200,6 +200,14 @@ describe("simulator memory routes", () => {
     ).toBeTruthy()
   })
 
+  it("finds top subjects without matching single letters", async () => {
+    expect((await searchSubjects({ query: "H" })).ok?.results).toEqual([])
+    const hiring = await searchSubjects({ query: "Hiring" })
+    expect(hiring.ok?.results.map((subject) => subject.id)).toEqual([
+      "sim-subject-hiring",
+    ])
+  })
+
   it("carries a subject rename into the chips search returns", async () => {
     const renamed = "Ditto launch roadmap"
     await patchSubject({
@@ -211,11 +219,21 @@ describe("simulator memory routes", () => {
       ["subject-ditto-roadmap", renamed],
     ])
 
-    // The New agent sheet's picker searches the context subjects directly.
+    const combined = await searchSubjects({ query: "launch" })
+    expect(combined.ok?.results.map((s) => s.id)).toEqual([
+      "subject-ditto-roadmap",
+      "sim-subject-launch",
+    ])
+
+    // The agent editor uses typed search, while raw requests use a separate mock.
     await patchSubject({
       subjectId: "sim-subject-pricing",
       updates: { subjectText: "Pricing tiers" },
     })
+    const typed = await searchSubjects({ query: "tiers" })
+    expect(typed.ok?.results.map((s) => [s.id, s.subjectText])).toEqual([
+      ["sim-subject-pricing", "Pricing tiers"],
+    ])
     const picker = await fetchWithDittoHeaders(
       `/api/v4/users/${uid}/kg/subjects/search?query=tiers`
     )

@@ -142,6 +142,7 @@ import {
   muteSimulatorThread,
   reactToSimulatorConnectorMessage,
   recordSimulatorTypingPing,
+  searchSimulatorSubjects,
   setSimulatorCardFields,
   setSimulatorSessionMemorySaving,
   simulatorConnectorParticipants,
@@ -8517,9 +8518,14 @@ const handleSimulatorRequest = (
     const results =
       query.length < 2
         ? []
-        : simulatorSearchSubjects.filter((subject) =>
-            subject.subjectText.toLowerCase().includes(query)
-          )
+        : [
+            ...simulatorSearchSubjects.filter((subject) =>
+              subject.subjectText.toLowerCase().includes(query)
+            ),
+            ...(demoMemoryPersonaActive()
+              ? []
+              : searchSimulatorSubjects(query)),
+          ]
     return {
       handled: true,
       status: 200,
