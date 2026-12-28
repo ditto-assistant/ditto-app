@@ -64,6 +64,8 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_too_many",
   "space_merge_team_encrypted",
   "space_merge_encryption_unsupported",
+  "space_merge_private_chats",
+  "account_merge_private_chats",
   "space_merge_encrypted",
   "space_merge_encryption_unavailable",
   "account_merge_encryption_unavailable",
@@ -132,6 +134,25 @@ export function mergeRefusal(
       return refused(
         t(msg("One of these Spaces can't be merged")),
         t(msg("It uses an older kind of encryption that can't be merged."))
+      )
+    // Private chats keep their memories beside the Space, and those don't move.
+    case "space_merge_private_chats":
+      return refused(
+        t(msg("Private chats keep this Space from being merged")),
+        t(
+          msg(
+            "The memories from its private chats can't move to another Space yet. Nothing was changed."
+          )
+        )
+      )
+    case "account_merge_private_chats":
+      return refused(
+        t(msg("Private chats keep a Space from moving")),
+        t(
+          msg(
+            "The memories from private chats in one of its Spaces can't move to another account yet. Nothing was changed."
+          )
+        )
       )
     case "space_merge_saving":
       return wait(

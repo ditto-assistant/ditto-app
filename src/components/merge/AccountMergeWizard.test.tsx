@@ -304,6 +304,7 @@ describe("AccountMergeWizard", () => {
     "encryption_changing",
     "encryption_key_unavailable",
     "encryption_unavailable",
+    "private_chats",
   ])(
     "explains the %s blocker without asking to turn encryption off",
     (code) => {

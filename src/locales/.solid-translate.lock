@@ -20110,6 +20110,10 @@
       "source": "The workbook changed while Ditto was working. Ask again using the current cells.",
       "hash": "4fd2a14bdd9c0089"
     },
+    "Their memories can't move to another account yet, so this account can't be merged for now.": {
+      "hash": "7bb605f2861c0e3f",
+      "source": "Their memories can't move to another account yet, so this account can't be merged for now."
+    },
     "Couldn't edit the workbook": {
       "source": "Couldn't edit the workbook",
       "hash": "5aed678c87a4bb06"
@@ -27101,6 +27105,14 @@
     "Privacy rules": {
       "hash": "dda172446d5363ff",
       "source": "Privacy rules"
+    },
+    "Private chats keep a Space from moving": {
+      "hash": "6a612fa6c82726d7",
+      "source": "Private chats keep a Space from moving"
+    },
+    "Private chats keep this Space from being merged": {
+      "hash": "8d96f14470212279",
+      "source": "Private chats keep this Space from being merged"
     },
     "Private — only you can see this. Nothing is sent to {{target}}.": {
       "hash": "34b0f23bab38b9cd",
@@ -55258,6 +55270,10 @@
       "hash": "6145e2bc5fd3f14f",
       "source": "See what happens to encryption before a merge"
     },
+    "Some of its Spaces have private chats": {
+      "hash": "e240fbc2984b6a5d",
+      "source": "Some of its Spaces have private chats"
+    },
     "Some of its Spaces use an earlier kind of encryption": {
       "hash": "bdd39b366aa0ce49",
       "source": "Some of its Spaces use an earlier kind of encryption"
@@ -74129,6 +74145,14 @@
     "The Export & backup settings card keeps loading while Ditto restores your account or workspace. It shows an unavailable message only if the estimate request fails.": {
       "hash": "c82ad87fafda1b93",
       "source": "The Export & backup settings card keeps loading while Ditto restores your account or workspace. It shows an unavailable message only if the estimate request fails."
+    },
+    "The memories from its private chats can't move to another Space yet. Nothing was changed.": {
+      "hash": "a098724118dbf901",
+      "source": "The memories from its private chats can't move to another Space yet. Nothing was changed."
+    },
+    "The memories from private chats in one of its Spaces can't move to another account yet. Nothing was changed.": {
+      "hash": "c5e0487e48f17dc7",
+      "source": "The memories from private chats in one of its Spaces can't move to another account yet. Nothing was changed."
     },
     "The memory map now opens at a view that keeps its regions and labels clear of the on-screen controls. Reset view returns to an equally clear view, including on smaller screens.": {
       "hash": "cbbe5edfac64e73b",

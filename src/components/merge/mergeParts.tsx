@@ -512,6 +512,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "private_chats":
+      return {
+        title: t(msg("Some of its Spaces have private chats")),
+        fix: t(
+          msg(
+            "Their memories can't move to another account yet, so this account can't be merged for now."
+          )
+        ),
+      }
     case "encryption_unavailable":
       return {
         title: t(msg("Encrypted Spaces can't be moved right now")),

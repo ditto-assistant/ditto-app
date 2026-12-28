@@ -52,6 +52,16 @@ describe("merge error copy", () => {
     ],
     [
       409,
+      "space_merge_private_chats",
+      "Private chats keep this Space from being merged",
+    ],
+    [
+      409,
+      "account_merge_private_chats",
+      "Private chats keep a Space from moving",
+    ],
+    [
+      409,
       "account_merge_encryption_unsupported",
       "A Space you chose can't take part in the merge",
     ],
@@ -108,6 +118,8 @@ describe("merge error copy", () => {
     "space_merge_team_encrypted",
     "space_merge_encryption_unsupported",
     "account_merge_encryption_unsupported",
+    "space_merge_private_chats",
+    "account_merge_private_chats",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -130,7 +142,12 @@ describe("merge error copy", () => {
 
   // A team's key never moves, and an older kind of encryption never becomes
   // mergeable: retrying would only be refused again.
-  it.each(["space_merge_team_encrypted", "space_merge_encryption_unsupported"])(
+  it.each([
+    "space_merge_team_encrypted",
+    "space_merge_encryption_unsupported",
+    "space_merge_private_chats",
+    "account_merge_private_chats",
+  ])(
     "%s offers no retry, even when the backend says it may be retried",
     (code) => {
       const ue = toUserFacingError(
