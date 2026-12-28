@@ -89725,6 +89725,18 @@
     "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose.": {
       "hash": "f1e2d0a380881d8d",
       "source": "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose."
+    },
+    "Avoid accidental saves when holding Enter": {
+      "hash": "493740642ffbb62a",
+      "source": "Avoid accidental saves when holding Enter"
+    },
+    "Prevent repeated profile form submissions": {
+      "hash": "324c00bae66876a2",
+      "source": "Prevent repeated profile form submissions"
+    },
+    "When editing profile links, holding Enter while focus moves between fields no longer submits the form repeatedly.": {
+      "hash": "cdf0d01d23c3d455",
+      "source": "When editing profile links, holding Enter while focus moves between fields no longer submits the form repeatedly."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prevent repeated profile form submissions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid accidental saves when holding Enter",
+          "description": "When editing profile links, holding Enter while focus moves between fields no longer submits the form repeatedly."
+        }
+      ]
+    }
+  ]
+}
