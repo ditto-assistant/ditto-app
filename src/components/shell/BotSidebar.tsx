@@ -2515,31 +2515,28 @@ function BotThreads(props: {
     const main = historyLane.sessions().find(isMainThread)
     return main ? [main, ...results] : results
   }
-  // Search results and pagination take priority. Only an otherwise empty
-  // search needs the supplemental lookup to settle before reporting no hits.
   const needsHistory = () =>
-    matchesMainLabel() &&
-    !lane.isError() &&
-    !lane.hasNextPage() &&
-    !rows().length
+    matchesMainLabel() && !lane.isError() && !lane.sessions().some(isMainThread)
   const pending = () =>
-    lane.isPending() || (needsHistory() && historyLane.isPending())
-  const failed = () =>
-    lane.isError() || (needsHistory() && historyLane.isError())
+    lane.isPending() ||
+    (needsHistory() && !lane.hasNextPage() && historyLane.isPending())
+  const historyFailed = () => needsHistory() && historyLane.isError()
+  const failed = () => lane.isError() || historyFailed()
   let history: HTMLElement
-  const loadChats = async () => {
+  const loadChats = async (retryHistory = false) => {
     const sentinelFocused =
       document.activeElement?.closest("[data-infinite-sentinel]")
         ?.parentElement === history
     // The final page removes Load older. Resume at the first new chat,
     // but keep Retry's existing first-row fallback.
-    const offset = sentinelFocused && !failed() ? rows().length : 0
-    if (needsHistory() && historyLane.isError()) await historyLane.refetch()
+    const offset =
+      sentinelFocused && !retryHistory && !lane.isError() ? rows().length : 0
+    if (retryHistory) await historyLane.refetch()
     else await lane.fetchNextPage()
     if (!sentinelFocused) return
     scheduleRestoreFocusIfDropped(() => {
       if (!history.isConnected || history.closest("[hidden], [inert]")) return
-      if (failed())
+      if (lane.isError() || (retryHistory && historyFailed()))
         return history.querySelector<HTMLButtonElement>(
           "[data-infinite-sentinel] button"
         )
@@ -2881,10 +2878,22 @@ function BotThreads(props: {
             }}
           </For>
         </ul>
+        {/* Retry the missing Main chat independently so a failed lookup
+            never replaces Load older for the server search results. */}
+        <Show when={historyFailed()}>
+          <InfiniteListSentinel
+            hasMore={() => false}
+            isFetching={historyLane.isFetching}
+            isError={historyFailed}
+            fetchNext={() => void loadChats(true)}
+            label={t(msg("chats"))}
+            quiet
+          />
+        </Show>
         <InfiniteListSentinel
           hasMore={lane.hasNextPage}
           isFetching={lane.isFetching}
-          isError={failed}
+          isError={lane.isError}
           fetchNext={() => void loadChats()}
           label={t(msg("chats"))}
           quiet

@@ -2008,6 +2008,44 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each(["partial", "more", "main present", "both failed"])(
+    "keeps partial Main chat results usable when history fails (%s)",
+    (scenario) => {
+      mocks.lanePhase = () => (scenario === "more" ? "more" : "settled")
+      mocks.historyPhase = () => "error"
+      mocks.laneError = () => scenario === "both failed"
+      mocks.laneRows = [thread("Maintenance")]
+      if (scenario === "main present") mocks.laneRows.push(thread("ops-main"))
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      fireEvent.input(screen.getByRole("searchbox"), {
+        target: { value: "Main" },
+      })
+      flush()
+      expect(screen.getByText("Maintenance")).toBeVisible()
+      const retry = screen.queryByRole("button", {
+        name: "Retry loading chats",
+      })
+      if (scenario === "main present") {
+        expect(retry).toBeNull()
+        return
+      }
+      expect(retry).toBeVisible()
+      fireEvent.click(retry!)
+      expect(mocks.historyRetry).toHaveBeenCalledTimes(
+        scenario === "both failed" ? 0 : 1
+      )
+      if (scenario === "more")
+        fireEvent.click(
+          screen.getByRole("button", { name: "Load older chats" })
+        )
+      expect(mocks.laneNext).toHaveBeenCalledTimes(
+        scenario === "partial" ? 0 : 1
+      )
+    }
+  )
+
   it("announces a settled empty chat search without moving focus", () => {
     const [phase, setPhase] = createSignal("debounce")
     mocks.lanePhase = phase
