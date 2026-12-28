@@ -97,6 +97,8 @@ const TILE = { px: 768, reach: 86.25 }
 /** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
 const ACROSS = 3
 const TOGETHER = ACROSS * ACROSS
+/** Seconds into a round after which more still ones wait for the next. */
+const ENOUGH = 0.012
 
 /** One Pixel waiting to be drawn. It reaches `canvas` in handOver. */
 type Shot = {
@@ -358,8 +360,17 @@ class Studio {
     const dt = Math.min(0.1, now - this.last)
     this.last = now
     let next = NEVER
+    let stills = 0
     for (const seat of this.seats) {
       if (!seat.visible) continue
+      // A new head takes a while to build, so a grid of them fills in turns.
+      if (seat.unseen) {
+        if (stills >= TOGETHER && this.now() - now > ENOUGH) {
+          next = 0
+          continue
+        }
+        stills++
+      }
       next = Math.min(next, seat.step(now, dt))
     }
     this.handOver()
@@ -601,6 +612,11 @@ class Seat {
       this.until = now + BLEND
       this.player.play(undefined, now)
     }
+  }
+
+  /** A still one that has yet to be drawn as it should be. */
+  get unseen() {
+    return this.stale && !!this.wish.still && !this.player
   }
 
   /** The picture on the page may be gone, so draw it again. */

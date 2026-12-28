@@ -203,6 +203,13 @@ describe("CustomizeAgentModal", () => {
     for (const shape of PIXEL_SHAPES) {
       expect(screen.getByTestId(`pixel-shape-${shape}`)).toBeTruthy()
     }
+    // Two dozen moving Pixels made this screen lag, so all are freeze frames.
+    const pixels = screen
+      .getByTestId("customize-agent-modal")
+      .querySelectorAll(".pixel-avatar")
+    expect(pixels.length).toBe(PIXEL_SHAPES.length + 1)
+    for (const pixel of pixels)
+      expect(pixel.classList.contains("pixel-avatar--still")).toBe(true)
     for (const color of PIXEL_COLORS) {
       expect(screen.getByTestId(`pixel-color-${color}`)).toBeTruthy()
     }
