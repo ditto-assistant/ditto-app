@@ -93,3 +93,78 @@ export class FormalTimers {
     return this.timers.length
   }
 }
+
+export interface FormalRafEntry {
+  id: number
+  tag: string
+  token: number
+}
+
+/**
+ * Bounded `requestAnimationFrame` queue for TLA-ts specs.
+ *
+ * Captures browser animation-frame callbacks that can interleave with DOM
+ * events, observers, timers, and `dispose()` calls. Each entry carries a `tag`
+ * and an optional generation `token` (e.g. `restoreRunId`) so specs can model
+ * stale-callback guards faithfully while keeping state fingerprints compact.
+ */
+export class FormalRafQueue {
+  scheduledCount: number
+  pending: FormalRafEntry[]
+  maxCallbacks: number
+
+  constructor(maxCallbacks = 4) {
+    this.scheduledCount = 0
+    this.pending = []
+    this.maxCallbacks = maxCallbacks
+  }
+
+  request(tag: string, token = 0): number {
+    if (this.scheduledCount >= this.maxCallbacks) return 0
+    this.scheduledCount = this.scheduledCount + 1
+    const id = this.scheduledCount
+    this.pending.push({ id, tag, token })
+    return id
+  }
+
+  cancel(id: number): boolean {
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].id === id) {
+        this.pending.splice(i, 1)
+        return true
+      }
+    }
+    return false
+  }
+
+  cancelTag(tag: string): void {
+    const kept: FormalRafEntry[] = []
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].tag !== tag) kept.push(this.pending[i])
+    }
+    this.pending = kept
+  }
+
+  /** Pop and return the earliest pending frame matching `tag`, or null. */
+  fireNext(tag: string): FormalRafEntry | null {
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].tag === tag) {
+        const entry = this.pending[i]
+        this.pending.splice(i, 1)
+        return entry
+      }
+    }
+    return null
+  }
+
+  hasPending(tag: string): boolean {
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].tag === tag) return true
+    }
+    return false
+  }
+
+  pendingCount(): number {
+    return this.pending.length
+  }
+}

@@ -636,6 +636,88 @@ describe("Lifted (a send's turn held at the top while its reply grows)", () => {
     expect(window.__dittoChatScrollWrites?.latest).toBeUndefined()
     controller.dispose()
   })
+
+  it("does not trigger a lift write on a sub-threshold mobile keyboard shrink when scroll fires before ResizeObserver", () => {
+    // Regression for TLA+ counterexample:
+    // Init -> liftLatestAction -> mobileKeyboardShrinkScrollFirst -> runResizeObserver
+    vi.stubGlobal("innerWidth", 390)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const turnHeight = 560
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+    controller.toLatest({ reason: "send" })
+    controller.liftLatest()
+    expect(state.top).toBe(0)
+
+    // Sub-threshold 50px animated keyboard frame where scroll precedes ResizeObserver.
+    state.viewport = 550
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
+    controller.dispose()
+  })
+
+  it("refreshes the viewport height baseline in liftLatest so a keyboard shrink after an unobserved growth still suppresses lift", () => {
+    // Regression for TLA+ counterexample:
+    // Init -> mobileKeyboardShrinkScrollFirst -> viewportGrowsBack -> liftLatestAction -> mobileKeyboardShrinkScrollFirst -> runResizeObserver
+    vi.stubGlobal("innerWidth", 390)
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    const turnHeight = 560
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+
+    state.viewport = 550
+    el.dispatchEvent(new Event("scroll"))
+    state.viewport = 600
+    controller.liftLatest()
+
+    state.viewport = 550
+    el.dispatchEvent(new Event("scroll"))
+    resize()
+
+    expect(state.top).toBe(0)
+    expect(window.__dittoChatScrollWrites?.lift).toBeUndefined()
+    controller.dispose()
+  })
+
+  it("cancels an in-flight restore RAF loop when liftLatest takes ownership", async () => {
+    // Regression for TLA+ counterexample:
+    // Init -> startRestore -> liftLatestAction -> runRestoreRaf
+    const rafQueue: Array<FrameRequestCallback> = []
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      rafQueue.push(cb)
+      return rafQueue.length
+    })
+    const resize = withResizeObserver()
+    const { el, content, state } = feed({ height: 3000, viewport: 600 })
+    let turnHeight = 300
+    latestTurn(content, state, () => turnHeight)
+    const controller = createChatScrollController(el, content)
+
+    const restorePromise = controller.restore({
+      fromLatest: 500,
+      anchor: { messageId: "missing", fromBottom: 10 },
+    })
+    controller.liftLatest()
+    turnHeight = 900
+    resize()
+    expect(state.top).toBe(-312)
+
+    while (rafQueue.length > 0) {
+      const cb = rafQueue.shift()!
+      cb(0)
+    }
+
+    expect(await restorePromise).toBe(false)
+    expect(controller.isLifted()).toBe(true)
+    expect(state.top).toBe(-312)
+    expect(window.__dittoChatScrollWrites?.restore).toBeUndefined()
+    controller.dispose()
+  })
 })
 
 describe("WebKit fallback (no native scroll anchoring)", () => {
