@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage your search history",
+      "features": [
+        {
+          "type": "new",
+          "title": "Clear saved searches from your Personal Space",
+          "description": "You can now clear the saved text of searches in your Personal Space from Settings. Your memories stay intact, and searches in other Spaces aren't affected."
+        }
+      ]
+    }
+  ]
+}

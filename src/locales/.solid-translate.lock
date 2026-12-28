@@ -88905,6 +88905,30 @@
     "Stay in place while managing chats": {
       "hash": "5be4bf8cc5e3ea52",
       "source": "Stay in place while managing chats"
+    },
+    "Clear saved searches from your Personal Space": {
+      "hash": "14dd5065291c45f2",
+      "source": "Clear saved searches from your Personal Space"
+    },
+    "Edit your profile more reliably": {
+      "hash": "2b0f0dbf4e0a6f26",
+      "source": "Edit your profile more reliably"
+    },
+    "Manage your search history": {
+      "hash": "5ee25de1577b8461",
+      "source": "Manage your search history"
+    },
+    "Profile name limits now count characters correctly, including emoji and other Unicode characters. When a profile field needs attention, Ditto moves focus to that field so you can fix it.": {
+      "hash": "90952693906c83df",
+      "source": "Profile name limits now count characters correctly, including emoji and other Unicode characters. When a profile field needs attention, Ditto moves focus to that field so you can fix it."
+    },
+    "Save names with Unicode characters": {
+      "hash": "8193643941e641ee",
+      "source": "Save names with Unicode characters"
+    },
+    "You can now clear the saved text of searches in your Personal Space from Settings. Your memories stay intact, and searches in other Spaces aren't affected.": {
+      "hash": "02fb89406d0a6ff9",
+      "source": "You can now clear the saved text of searches in your Personal Space from Settings. Your memories stay intact, and searches in other Spaces aren't affected."
     }
   }
 }
