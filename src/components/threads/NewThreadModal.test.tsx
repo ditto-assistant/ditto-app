@@ -749,14 +749,15 @@ describe("NewThreadModal", () => {
       render(() => <NewThreadModal />)
       const input = screen.getByLabelText("Search subjects or memories")
       const statuses = screen.queryAllByRole("status")
-      fireEvent.input(input, { target: { value: "  missing  " } })
+      const query = "M".repeat(180)
+      fireEvent.input(input, { target: { value: `  ${query}  ` } })
       flush()
       expect(screen.queryByText(/No results for/)).toBeNull()
       vi.advanceTimersByTime(300)
       flush()
-      const status = screen
-        .getByText('No results for "missing"')
-        .closest('[role="status"]')
+      const message = screen.getByText(`No results for "${query}"`)
+      expect(message).toHaveClass("wrap-anywhere")
+      const status = message.closest('[role="status"]')
       expect(statuses).toContain(status)
       fireEvent.input(input, { target: { value: "other" } })
       flush()
@@ -991,17 +992,20 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(input)
   })
 
-  it("blocks implicit form submission on modified Enter in the agent name", async () => {
+  it("blocks modified or repeated Enter in the agent name", async () => {
     render(() => <NewThreadModal />)
     const name = screen.getByRole("textbox", { name: /^(Agent|Ditto) name$/ })
+    fireEvent.keyDown(name, { key: "Enter", repeat: true })
+    flush()
+    expect(name).not.toHaveAttribute("aria-invalid", "true")
     fireEvent.input(name, { target: { value: "Draft agent" } })
     flush()
-    for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) {
+    for (const flag of ["shiftKey", "altKey", "ctrlKey", "metaKey", "repeat"]) {
       const event = new KeyboardEvent("keydown", {
         bubbles: true,
         cancelable: true,
         key: "Enter",
-        [modifier]: true,
+        [flag]: true,
       })
       name.dispatchEvent(event)
       expect(event.defaultPrevented).toBe(true)

@@ -971,11 +971,11 @@ export const ToolApprovalCard: Component<{
     row()?.note?.trim() ? row()?.toolDescription?.trim() : undefined
   const currentToolHost = () =>
     row()?.note?.trim() ? row()?.toolHost?.trim() : undefined
-  // Why this card is closed without having run anything.
+  // Why this card is closed without having run anything. Only the server's row
+  // says it: an answer kept from an earlier tap may be about something else.
   const closedNotice = () =>
     state() === "failed"
-      ? (toolApprovalNoticeText(t, noticeCode()) ??
-        toolApprovalNoticeText(t, row()?.noteCode))
+      ? toolApprovalNoticeText(t, row()?.noteCode)
       : undefined
 
   // A signed proposal is immutable. Require a confirmed discard before
@@ -2177,7 +2177,7 @@ export const ToolApprovalCard: Component<{
               <Show when={state() === "failed" && !delivery()}>
                 <p class="mt-2 text-xs text-destructive" role="alert">
                   <Show
-                    when={isGitHubReview()}
+                    when={isGitHubReview() && !closedNotice()}
                     fallback={
                       closedNotice() ?? (
                         <T>The approved action could not be completed.</T>

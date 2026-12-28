@@ -113,11 +113,15 @@ function row(
 const httpError = (status: number) =>
   new DittoHTTPError(status, `HTTP ${status}`, { payload: { status } })
 
-function renderCards(value: unknown = envelope(), count = 1) {
+const newClient = () =>
+  new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+function renderCards(
+  value: unknown = envelope(),
+  count = 1,
+  client = newClient()
+) {
   const proposal = parseToolApprovalProposal(value) as ToolApprovalProposal
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  })
   return render(() => (
     <QueryClientProvider client={client}>
       <Loading fallback={<p>suspense fallback</p>}>
@@ -657,10 +661,14 @@ describe("ToolApprovalCard", () => {
     api.approve.mockResolvedValue(
       refusal(409, "tool_approval_tool_keeps_changing")
     )
-    api.get
-      .mockResolvedValueOnce(mcpRow("pending"))
-      .mockResolvedValue(mcpRow("failed", { error: "server sentence" }))
-    renderCards()
+    api.get.mockResolvedValueOnce(mcpRow("pending")).mockResolvedValue(
+      mcpRow("failed", {
+        error: "server sentence",
+        noteCode: "tool_approval_tool_keeps_changing",
+      })
+    )
+    const client = newClient()
+    renderCards(envelope(), 1, client)
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
     fireEvent.click(approveButtons()[0])
     flush()
@@ -673,7 +681,7 @@ describe("ToolApprovalCard", () => {
 
     // The chat rebuilds a card that closes; the reason stays.
     cleanup()
-    renderCards()
+    renderCards(envelope(), 1, client)
     await waitFor(() =>
       expect(screen.getByRole("alert")).toHaveTextContent(
         "This tool keeps changing, so this request is closed."
@@ -716,6 +724,41 @@ describe("ToolApprovalCard", () => {
       expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
     }
   )
+
+  it("follows the server when the card then closes for another reason", async () => {
+    api.approve.mockResolvedValue(refusal(503, "tool_approval_tool_unchecked"))
+    api.get
+      .mockResolvedValueOnce(mcpRow("pending"))
+      .mockResolvedValue(mcpRow("failed", { error: "notes: quota exceeded" }))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByText("notes: quota exceeded")).toBeInTheDocument()
+    )
+    expect(
+      screen.getByText("The approved action could not be completed.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/didn't answer/)).not.toBeInTheDocument()
+  })
+
+  it("says on a closed GitHub review that nothing was run", async () => {
+    api.get.mockResolvedValue(
+      row("failed", {
+        toolName: "personal_github_submit_review",
+        arguments: { owner: "acme", repo: "app", number: 7 },
+        noteCode: "tool_approval_tool_unverifiable",
+      })
+    )
+    renderCards(envelope({ toolName: "personal_github_submit_review" }))
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This tool couldn't be checked, so this request is closed. Nothing was run."
+      )
+    )
+    expect(screen.getByRole("alert")).not.toHaveTextContent("GitHub")
+  })
 
   it("keeps the reason of a reopened card after a reload", async () => {
     // Known code: the app's own words. Unknown or none: the server's note.

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make search text easier to read",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Wrap long search text and delay name warnings",
+          "description": "Long text in search results now wraps instead of running off the screen. The name field waits to show its required-name warning until you try to create the chat."
+        }
+      ]
+    }
+  ]
+}

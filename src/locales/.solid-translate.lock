@@ -89798,6 +89798,54 @@
       "hash": "efa8622612e2b943",
       "source": "The avatar picker now builds still Pixel previews in small rounds, so opening agent customization doesn't have to wait for every option to render. Once drawn, still previews stay put instead of continuing to animate."
     },
+    "Distinguish sections with the same name": {
+      "hash": "2119418972e21f05",
+      "source": "Distinguish sections with the same name"
+    },
+    "Keep agent move destinations clear": {
+      "hash": "1e97b9b674dd4006",
+      "source": "Keep agent move destinations clear"
+    },
+    "Keep Pixel avatars light on your device": {
+      "hash": "3e2db419727617c6",
+      "source": "Keep Pixel avatars light on your device"
+    },
+    "Long text in search results now wraps instead of running off the screen. The name field waits to show its required-name warning until you try to create the chat.": {
+      "hash": "765ff40f64eaa8b3",
+      "source": "Long text in search results now wraps instead of running off the screen. The name field waits to show its required-name warning until you try to create the chat."
+    },
+    "Make search text easier to read": {
+      "hash": "a4e6ef557a30f83a",
+      "source": "Make search text easier to read"
+    },
+    "Pixels now stay still when they have nothing to do, while working Pixels use less animation. Motion also pauses when your device is under pressure or set to reduce motion.": {
+      "hash": "0fc5db9ad587b2f1",
+      "source": "Pixels now stay still when they have nothing to do, while working Pixels use less animation. Motion also pauses when your device is under pressure or set to reduce motion."
+    },
+    "Show motion when it helps": {
+      "hash": "f31e2a3c6e9d5197",
+      "source": "Show motion when it helps"
+    },
+    "When sidebar sections share a name, the agent move menu now numbers them in the same order they appear in the sidebar, so you can choose the right destination.": {
+      "hash": "c070a5767a452b2e",
+      "source": "When sidebar sections share a name, the agent move menu now numbers them in the same order they appear in the sidebar, so you can choose the right destination."
+    },
+    "Wrap long search text and delay name warnings": {
+      "hash": "f77b50e842688649",
+      "source": "Wrap long search text and delay name warnings"
+    },
+    "Recent chats in the sidebar now show an unread indicator, so you can spot conversations that need catching up while browsing an agent’s chat history.": {
+      "hash": "ad01fe55a2bda766",
+      "source": "Recent chats in the sidebar now show an unread indicator, so you can spot conversations that need catching up while browsing an agent’s chat history."
+    },
+    "See which recent agent chats have unread messages": {
+      "hash": "1aacee51e27f32f1",
+      "source": "See which recent agent chats have unread messages"
+    },
+    "Spot unread chats in history": {
+      "hash": "7117cbbc8bf79a48",
+      "source": "Spot unread chats in history"
+    },
     "This tool now runs at another address. Nothing was run. Please check it again.": {
       "hash": "9b6142935769d66a",
       "source": "This tool now runs at another address. Nothing was run. Please check it again."

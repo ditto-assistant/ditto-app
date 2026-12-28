@@ -973,7 +973,7 @@ describe("Space to-dos", () => {
     expect(entries[3]).toMatch(/^You · .*Created this to-do$/)
     expect(container.textContent).not.toMatch(/uid-|alice|→/)
   })
-  it.each(["Comment", "Edit comment"])(
+  it.each(["Comment", "Edit comment", "To-do title", "Link URL"])(
     "keeps an unsaved %s on its own card while filtering",
     (name) => {
       mocks.query.data = {
@@ -985,11 +985,25 @@ describe("Space to-dos", () => {
       }
       render(() => <Todos />)
       expand("First task")
-      if (name === "Edit comment") {
-        fireEvent.click(screen.getByRole("button", { name }))
+      if (name !== "Comment") {
+        const action =
+          name === "Link URL"
+            ? "Add link to First task"
+            : name === "To-do title"
+              ? "Edit First task"
+              : name
+        fireEvent.click(screen.getByRole("button", { name: action }))
         flush()
       }
-      const body = "Draft\nsecond line"
+      if (name === "To-do title") {
+        fireEvent.input(screen.getByLabelText("Description"), {
+          target: { value: "Draft notes" },
+        })
+      }
+      const body =
+        name === "Link URL"
+          ? "https://example.invalid/draft"
+          : "Draft\nsecond line"
       const field = () => screen.getByRole("textbox", { name })
       fireEvent.input(field(), { target: { value: body } })
       flush()
@@ -1016,6 +1030,8 @@ describe("Space to-dos", () => {
       ).toBeNull()
       filter("")
       expect(field()).toHaveValue(body)
+      if (name === "To-do title")
+        expect(screen.getByLabelText("Description")).toHaveValue("Draft notes")
       expect(mocks.comment).not.toHaveBeenCalled()
     }
   )

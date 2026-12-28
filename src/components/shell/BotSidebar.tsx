@@ -2820,6 +2820,7 @@ function BotThreads(props: {
         <ul class="bot-list" aria-label={t(msg("Chats"))}>
           <For each={rows()} keyed={(session) => session.id}>
             {(session) => {
+              const unread = () => threads.isThreadUnread(session())
               const mainLabel = () =>
                 isMainThread(session()) ? t(msg("Main chat")) : undefined
               const press = longPress.rowHandlers((trigger) =>
@@ -2868,8 +2869,17 @@ function BotThreads(props: {
                       title={mainLabel() ?? session().title}
                       streaming={props.isStreaming(session().id)}
                     />
-                    <Show when={session().pinned || when(session())}>
+                    <Show
+                      when={session().pinned || when(session()) || unread()}
+                    >
                       <span class="bot-thread__meta">
+                        <Show when={unread()}>
+                          <span
+                            class="bot-row__unread"
+                            role="img"
+                            aria-label={t(msg("Unread"))}
+                          />
+                        </Show>
                         <Show when={session().pinned}>
                           <BrandIcon name="pin" size={12} />
                         </Show>
