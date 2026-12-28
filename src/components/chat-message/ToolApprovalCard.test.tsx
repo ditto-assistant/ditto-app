@@ -23,6 +23,7 @@ import {
   parseToolApprovalProposal,
   type ToolApprovalProposal,
 } from "./toolApprovalCardProtocol"
+import { rememberToolApprovalNotice } from "./toolApprovalNotices"
 
 const api = vi.hoisted(() => ({
   get: vi.fn(),
@@ -153,6 +154,7 @@ describe("ToolApprovalCard", () => {
     api.user = () => ({ uid: "user-1" })
     api.get.mockResolvedValue(row("pending"))
     clearHydratedChatCardStates()
+    rememberToolApprovalNotice("user-1:approval-1", undefined)
   })
 
   afterEach(() => {
@@ -573,6 +575,181 @@ describe("ToolApprovalCard", () => {
     expect(
       screen.getByText("The action failed and was not retried")
     ).toBeInTheDocument()
+  })
+
+  const refusal = (status: number, code: string) => ({
+    ok: undefined,
+    err: new DittoHTTPError(status, "server sentence", { payload: { code } }),
+  })
+  const mcpRow = (
+    status: ToolApproval["status"],
+    extra: Partial<ToolApproval> = {}
+  ) =>
+    row(status, {
+      toolName: "notes__create_note",
+      toolTitle: "Create note",
+      arguments: { title: "Standup" },
+      ...extra,
+    })
+
+  it.each([
+    [
+      412,
+      "tool_approval_tool_changed",
+      "This tool has changed since the card appeared. Nothing was run. Please check it again.",
+    ],
+    [
+      412,
+      "tool_approval_tool_address_changed",
+      "This tool now runs at another address. Nothing was run. Please check it again.",
+    ],
+    [
+      412,
+      "tool_approval_tool_options_changed",
+      "What this tool accepts or how it behaves has changed. Nothing was run. Please check it again.",
+    ],
+    [
+      412,
+      "tool_approval_check_again",
+      "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again.",
+    ],
+    [
+      503,
+      "tool_approval_tool_unchecked",
+      "This tool's server didn't answer. Nothing was run. You can try again in a moment.",
+    ],
+    [
+      412,
+      "tool_approval_tool_reconnect",
+      "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again.",
+    ],
+  ])(
+    "stays open and says why the call did not run (%s %s)",
+    async (status, code, text) => {
+      api.get.mockResolvedValue(mcpRow("pending"))
+      api.approve.mockResolvedValueOnce(refusal(status, code))
+      renderCards()
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(text)
+      )
+      expect(approveButtons()[0]).toBeEnabled()
+
+      // The next answer replaces it.
+      api.approve.mockResolvedValueOnce({
+        ok: undefined,
+        err: new Error("offline"),
+      })
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Couldn't reach Ditto. Nothing was changed — try again."
+        )
+      )
+      expect(screen.queryByText(text)).not.toBeInTheDocument()
+    }
+  )
+
+  it("closes with the reason when the tool keeps changing", async () => {
+    api.approve.mockResolvedValue(
+      refusal(409, "tool_approval_tool_keeps_changing")
+    )
+    api.get
+      .mockResolvedValueOnce(mcpRow("pending"))
+      .mockResolvedValue(mcpRow("failed", { error: "server sentence" }))
+    renderCards()
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This tool keeps changing, so this request is closed. Nothing was run. You can ask for it again."
+      )
+    )
+    expect(approveButtons()).toHaveLength(0)
+
+    // The chat rebuilds a card that closes; the reason stays.
+    cleanup()
+    renderCards()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This tool keeps changing, so this request is closed."
+      )
+    )
+    expect(screen.queryByText("server sentence")).not.toBeInTheDocument()
+    expect(
+      screen.queryByText("The action failed and was not retried")
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [
+      "tool_approval_tool_keeps_changing",
+      "This tool keeps changing, so this request is closed. Nothing was run. You can ask for it again.",
+    ],
+    [
+      "tool_approval_tool_server_gone",
+      "This tool's server is no longer there, so this request is closed. Nothing was run.",
+    ],
+    [
+      "tool_approval_tool_unverifiable",
+      "This tool couldn't be checked, so this request is closed. Nothing was run.",
+    ],
+    [
+      "tool_approval_call_differs",
+      "This request no longer matches its card, so it is closed. Nothing was run. You can ask for it again.",
+    ],
+  ])(
+    "says after a reload why a card is closed (%s)",
+    async (noteCode, text) => {
+      api.get.mockResolvedValue(
+        mcpRow("failed", { noteCode, error: "server sentence" })
+      )
+      renderCards()
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(text)
+      )
+      expect(screen.queryByText("server sentence")).not.toBeInTheDocument()
+      expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
+    }
+  )
+
+  it("keeps the reason of a reopened card after a reload", async () => {
+    // Known code: the app's own words. Unknown or none: the server's note.
+    api.get.mockResolvedValue(
+      mcpRow("pending", {
+        note: "The server's note.",
+        noteCode: "tool_approval_tool_changed",
+        toolDescription: "Create a note and share it",
+        toolHost: "notes.example",
+      })
+    )
+    const first = renderCards()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "This tool has changed since the card appeared."
+      )
+    )
+    expect(screen.getByText("Create a note and share it")).toBeInTheDocument()
+    expect(screen.getByText("notes.example")).toBeInTheDocument()
+    first.unmount()
+
+    for (const noteCode of [undefined, "a_code_from_later"]) {
+      api.get.mockResolvedValue(
+        mcpRow("pending", { note: "The server's note.", noteCode })
+      )
+      const view = renderCards()
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "The server's note."
+        )
+      )
+      expect(approveButtons()[0]).toBeEnabled()
+      view.unmount()
+    }
   })
 
   it("adopts a decision made elsewhere when approving conflicts", async () => {

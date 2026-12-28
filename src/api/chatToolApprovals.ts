@@ -53,6 +53,16 @@ export const ToolApprovalSchema = z.object({
   errorRef: z.string().nullish(),
   expiresAt: z.string().nullish(),
   /**
+   * Set on a pending card that opened again because its tool changed: what
+   * happened, written for the person, its machine code, the host the tool is
+   * reached at now and what it says about itself now. A card closed for such a
+   * reason has only the code.
+   */
+  note: z.string().nullish().catch(undefined),
+  noteCode: z.string().nullish().catch(undefined),
+  toolHost: z.string().nullish().catch(undefined),
+  toolDescription: z.string().nullish().catch(undefined),
+  /**
    * Provider-side outcome of an approved connected-chat send (GroupMe),
    * resolved by the server from the durable send receipt on every read.
    * `pending` means the provider's answer was uncertain: the message may be in

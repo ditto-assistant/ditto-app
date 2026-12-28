@@ -22,6 +22,7 @@ import {
   onCleanup,
   onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
@@ -94,6 +95,11 @@ import {
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import {
+  rememberToolApprovalNotice,
+  toolApprovalNoticeCode,
+  toolApprovalNoticeText,
+} from "./toolApprovalNotices"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
@@ -372,6 +378,11 @@ export const ToolApprovalCard: Component<{
   const [reviewAlways, setReviewAlways] = createSignal(false)
   const [alwaysAllowed, setAlwaysAllowed] = createSignal(false)
   const [decisionError, setDecisionError] = createSignal("")
+  // Why the server did not run the call approved here (toolApprovalNotices).
+  const noticeKey = () => `${auth.user()?.uid ?? ""}:${approvalId()}`
+  const [noticeCode, setNoticeCode] = createSignal<string | undefined>(
+    untrack(() => toolApprovalNoticeCode(noticeKey()))
+  )
   // Set by a refusal no retry of this draft can fix (TERMINAL_EDIT_REFUSALS).
   const [refused, setRefused] = createSignal(false)
   const [decidedHere, setDecidedHere] = createSignal(false)
@@ -448,6 +459,7 @@ export const ToolApprovalCard: Component<{
       setConfirmed(undefined)
       setDeciding(null)
       setDecisionError("")
+      setNoticeCode(toolApprovalNoticeCode(noticeKey()))
       setRefused(false)
       setDecidedHere(false)
       setProvingPasskey(false)
@@ -946,6 +958,26 @@ export const ToolApprovalCard: Component<{
     }
   }
 
+  // Why this card is open again: what the approval here was answered with,
+  // then what the server keeps on the card, whose sentence is the fallback for
+  // a code this version does not know.
+  const reopenedNotice = () =>
+    state() === "pending"
+      ? (toolApprovalNoticeText(t, noticeCode()) ??
+        toolApprovalNoticeText(t, row()?.noteCode) ??
+        row()?.note?.trim())
+      : undefined
+  const currentToolDescription = () =>
+    row()?.note?.trim() ? row()?.toolDescription?.trim() : undefined
+  const currentToolHost = () =>
+    row()?.note?.trim() ? row()?.toolHost?.trim() : undefined
+  // Why this card is closed without having run anything.
+  const closedNotice = () =>
+    state() === "failed"
+      ? (toolApprovalNoticeText(t, noticeCode()) ??
+        toolApprovalNoticeText(t, row()?.noteCode))
+      : undefined
+
   // A signed proposal is immutable. Require a confirmed discard before
   // putting editable text in this PR's composer for a fresh proposal.
   const editReview = async () => {
@@ -998,6 +1030,8 @@ export const ToolApprovalCard: Component<{
     decisionInFlight = true
     const generation = decisionGeneration
     setDecisionError("")
+    setNoticeCode(undefined)
+    rememberToolApprovalNotice(noticeKey(), undefined)
     setDeciding(decision)
     let passkeyProof: string | undefined
     if (decision !== "reject" && row()?.requiresPasskey) {
@@ -1185,6 +1219,10 @@ export const ToolApprovalCard: Component<{
         setDecisionError(
           t(msg("Passkey verification is required to approve this purchase."))
         )
+      } else if (toolApprovalNoticeText(t, getErrorCode(response.err))) {
+        const code = getErrorCode(response.err)
+        rememberToolApprovalNotice(`${uid}:${id}`, code)
+        setNoticeCode(code)
       } else {
         setDecisionError(decisionErrorText(response.err))
         if (decision !== "reject")
@@ -2091,6 +2129,42 @@ export const ToolApprovalCard: Component<{
                 </p>
               </Show>
 
+              <Show when={reopenedNotice()}>
+                {(notice) => (
+                  <div
+                    class="mt-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere]"
+                    data-testid="tool-approval-notice"
+                  >
+                    <p class="m-0" role="alert">
+                      {notice()}
+                    </p>
+                    <Show when={currentToolHost()}>
+                      {(host) => (
+                        <p class="m-0 mt-2 text-xs text-muted-foreground">
+                          <T>Address now</T>:{" "}
+                          <span class="text-foreground">{host()}</span>
+                        </p>
+                      )}
+                    </Show>
+                    <Show when={currentToolDescription()}>
+                      {(description) => (
+                        <details class="mt-1 text-xs text-muted-foreground">
+                          <summary class="cursor-pointer rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-ring sm:py-2">
+                            <T>What the tool says about itself now</T>
+                          </summary>
+                          <p
+                            tabindex="0"
+                            class="m-0 max-h-60 overflow-y-auto rounded-sm whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            {description()}
+                          </p>
+                        </details>
+                      )}
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
               <Show when={decisionError() && state() === "pending"}>
                 <p
                   class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
@@ -2105,7 +2179,9 @@ export const ToolApprovalCard: Component<{
                   <Show
                     when={isGitHubReview()}
                     fallback={
-                      <T>The approved action could not be completed.</T>
+                      closedNotice() ?? (
+                        <T>The approved action could not be completed.</T>
+                      )
                     }
                   >
                     <Show
@@ -2124,7 +2200,11 @@ export const ToolApprovalCard: Component<{
                     </Show>
                   </Show>
                 </p>
-                <Show when={!githubReviewNotSent() && row()?.error}>
+                <Show
+                  when={
+                    !githubReviewNotSent() && !closedNotice() && row()?.error
+                  }
+                >
                   {(detail) => (
                     <p class="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {detail()}
@@ -2505,6 +2585,8 @@ export const ToolApprovalCard: Component<{
                               Expired, older approval. Nothing was sent or
                               changed.
                             </T>
+                          ) : closedNotice() ? (
+                            <T>Closed. Nothing was run.</T>
                           ) : githubReviewNotSent() ? (
                             <T>Review not sent</T>
                           ) : isGitHubReview() ? (
