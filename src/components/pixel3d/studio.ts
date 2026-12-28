@@ -17,6 +17,7 @@ import { Stage } from "./stage"
  * puts every Pixel on one sheet and hands that over once.
  *
  * - Every Pixel on screen is animated, at up to 30 frames a second.
+ * - Small ones with nothing to do move slowly, so they are drawn half as often.
  * - The ones beside older replies only breathe, through a handful of pictures
  *   kept for reuse, so a long chat costs little.
  */
@@ -72,6 +73,10 @@ const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
 /** Seconds to go from one thing to the next, putting the props away. */
 const BLEND = 0.45
 const FRAME = 0.03
+/** Seconds between pictures of a small Pixel at ease. */
+const STROLL = 1 / 15
+/** The widest that counts as small, in CSS pixels. */
+const SMALL = 48
 /** When frames come late, drawing takes up at most one part in this many. */
 const SHARE = 5
 /** A round this much later than planned means that something had to wait. */
@@ -353,8 +358,8 @@ class Studio {
     }
     this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
-    if (next < 0.05) {
-      const rest = this.pause()
+    if (next <= STROLL + EARLY) {
+      const rest = Math.max(next, this.pause())
       this.due = now + rest
       this.sleep(now + rest - EARLY - this.now())
     } else if (next < Infinity) this.sleep(next)
@@ -546,6 +551,8 @@ class Seat {
   private stood?: Frame
   /** Drops the player once Pixel has put its things away. */
   private until = Infinity
+  /** Which beat of `STROLL` the last picture at ease was drawn on. */
+  private beat = -1
 
   constructor(
     private readonly studio: Studio,
@@ -612,13 +619,23 @@ class Seat {
       this.player = undefined
       this.until = Infinity
     }
+    const strolls = this.strolls()
+    // Everyone shares the beat, so there is nothing to draw in between.
+    const beat = Math.floor((now + EARLY) / STROLL)
+    const left = (beat + 1) * STROLL - now
+    if (strolls && !this.stale && beat === this.beat) return left
+    this.beat = beat
     this.stale = false
     const ease = resting(now, wish)
-    const { next } = ease
+    const next = strolls ? left : ease.next
     this.stood = ease.frame
     if (!ease.key) {
       this.shown = undefined
-      ease.frame = this.stood = this.feeling(ease.frame, now, dt)
+      ease.frame = this.stood = this.feeling(
+        ease.frame,
+        now,
+        strolls ? STROLL : dt
+      )
       studio.rest(wish, ease, ease.open, canvas)
       return next
     }
@@ -630,6 +647,14 @@ class Seat {
       ctx?.drawImage(picture, 0, 0)
     }
     return next
+  }
+
+  /** Whether it is small and has nothing to do but pass the time. */
+  private strolls() {
+    const { posed, mood, width } = this.wish
+    // Taking on a mood, or letting go of one, is over quickly.
+    const settled = this.feels === (mood === "happy" ? 0 : 1)
+    return !posed && !calm?.matches && width <= SMALL && settled
   }
 
   /** Stops what it was doing for a mood that was asked for, then goes on. */
