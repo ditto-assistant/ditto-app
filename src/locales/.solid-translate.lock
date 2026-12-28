@@ -89246,6 +89246,30 @@
       "hash": "0aece58f08e23108",
       "source": "When a provider key runs out of credit, its notification can link directly to that provider's credit page or to Settings → Models. The credit link appears for supported providers with a known credit page."
     },
+    "Links in chat now open correctly on older iPhones, including devices running iOS 15 and 16.": {
+      "source": "Links in chat now open correctly on older iPhones, including devices running iOS 15 and 16.",
+      "hash": "22503170a928cd74"
+    },
+    "Open links on older iPhones": {
+      "source": "Open links on older iPhones",
+      "hash": "5092eeebe42348cb"
+    },
+    "Use links in chat on iOS 15 and 16": {
+      "source": "Use links in chat on iOS 15 and 16",
+      "hash": "07c3be0e86120ba2"
+    },
+    "Keep your place while filtering files": {
+      "hash": "e161b4155245bd17",
+      "source": "Keep your place while filtering files"
+    },
+    "Stay in the filter section when clearing a filter": {
+      "hash": "f025d4bd3cc8bef6",
+      "source": "Stay in the filter section when clearing a filter"
+    },
+    "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place.": {
+      "hash": "c71fccb3f7731f18",
+      "source": "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place."
+    },
     "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": {
       "source": "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.",
       "hash": "4863203e2092dd9f"
