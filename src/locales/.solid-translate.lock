@@ -89153,6 +89153,26 @@
     "Keep your Todo drafts": {
       "hash": "5a220277a7ea13c2",
       "source": "Keep your Todo drafts"
+    },
+    "Keep agent name drafts when using modified Enter": {
+      "source": "Keep agent name drafts when using modified Enter",
+      "hash": "79cce1e1ad380be0"
+    },
+    "Using Enter with a modifier key while editing an agent’s name no longer saves the draft unexpectedly.": {
+      "source": "Using Enter with a modifier key while editing an agent’s name no longer saves the draft unexpectedly.",
+      "hash": "7569170bdcbc8c96"
+    },
+    "Complete Sovereign Memory device removal": {
+      "hash": "02575a166feee65c",
+      "source": "Complete Sovereign Memory device removal"
+    },
+    "Finish removing a device from your vault": {
+      "hash": "add56860a75bd10e",
+      "source": "Finish removing a device from your vault"
+    },
+    "Removing a device now properly authorizes the final key change, helping the vault complete the removal and keep its remaining devices in sync.": {
+      "hash": "9f7609e15f44db0f",
+      "source": "Removing a device now properly authorizes the final key change, helping the vault complete the removal and keep its remaining devices in sync."
     }
   }
 }
