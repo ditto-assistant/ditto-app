@@ -89,6 +89,14 @@ const SETTLES_AT_EASE = 2.5
 const EASY = new Set(["happy", "warm", "bashful", "curious"])
 /** The sheet everything is drawn on, in device pixels. It grows if it has to. */
 const SHEET = { width: 512, height: 512 }
+/**
+ * Pictures are drawn this many times finer than their canvas and shrunk onto
+ * it, which smooths the outline whatever the screen. Exactly two, because then
+ * each pixel is the even mix of four.
+ */
+const FINER = 2
+/** Pictures bigger than this, in device pixels, are drawn as they are. */
+const FINE_ENOUGH = 768
 /** The shadow of one Pixel and its props: its size, and half its width. */
 const TILE = { px: 768, reach: 86.25 }
 /** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
@@ -183,7 +191,13 @@ class Studio {
   /** When the next round should come, if one follows straight on. */
   private due = Infinity
   /** Pictures on the sheet that still have to go to their own canvas. */
-  private drawn: { canvas: HTMLCanvasElement; x: number; y: number }[] = []
+  private drawn: {
+    canvas: HTMLCanvasElement
+    x: number
+    y: number
+    w: number
+    h: number
+  }[] = []
   /** Where the next picture goes on the sheet, and how tall this row is. */
   private readonly free = { x: 0, y: 0, row: 0 }
   /** Someone new has no picture yet, so the next round doesn't wait. */
@@ -418,12 +432,12 @@ class Studio {
   /** Copies what is on the sheet to the page, and starts a clean one. */
   private copyOut() {
     const sheet = this.renderer.domElement
-    for (const { canvas, x, y } of this.drawn) {
-      const { width: w, height: h } = canvas
+    for (const { canvas, x, y, w, h } of this.drawn) {
+      const { width, height } = canvas
       const ctx = canvas.getContext("2d")
-      ctx?.clearRect(0, 0, w, h)
+      ctx?.clearRect(0, 0, width, height)
       // The sheet is measured from the bottom, as 3D pictures are.
-      ctx?.drawImage(sheet, x, sheet.height - y - h, w, h, 0, 0, w, h)
+      ctx?.drawImage(sheet, x, sheet.height - y - h, w, h, 0, 0, width, height)
     }
     this.drawn = []
     Object.assign(this.free, { x: 0, y: 0, row: 0 })
@@ -472,7 +486,10 @@ class Studio {
       for (const { model } of shots) model.root.visible = false
     }
     shots.forEach(({ model, canvas, camera }, i) => {
-      const { width: w, height: h } = canvas
+      const { width, height } = canvas
+      const finer = Math.max(width, height) > FINE_ENOUGH ? 1 : FINER
+      const w = width * finer
+      const h = height * finer
       const { x, y } = this.room(w, h)
       const { root } = model
       root.visible = true
@@ -482,7 +499,7 @@ class Studio {
       renderer.render(scene, camera)
       root.visible = false
       if (together) root.position.sub(this.apart[i])
-      this.drawn.push({ canvas, x, y })
+      this.drawn.push({ canvas, x, y, w, h })
     })
     shots.length = 0
   }
@@ -539,7 +556,7 @@ class Seat {
 
   private size() {
     const { canvas, wish } = this
-    const scale = Math.min(3, (window.devicePixelRatio || 1) * 2)
+    const scale = Math.min(3, window.devicePixelRatio || 1)
     const w = Math.round(wish.width * scale)
     const h = Math.round(wish.height * scale)
     if (canvas.width === w && canvas.height === h) return
