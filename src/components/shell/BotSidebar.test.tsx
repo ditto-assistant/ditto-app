@@ -927,6 +927,39 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each(["Work", "Personal"])(
+    "returns focus to section rename after Enter with %s",
+    async (name) => {
+      mocks.agentsAvailable = true
+      mocks.sections = [
+        {
+          id: "s1",
+          name: "Work",
+          position: 0,
+          agentIds: ["ops"],
+          threadIds: [],
+        },
+      ]
+      render(() => <BotSidebar />)
+      const rename = () => screen.getByRole("button", { name: "Rename Work" })
+      fireEvent.click(rename())
+      flush()
+      const field = screen.getByRole("textbox", { name: "Section name" })
+      await waitFor(() => expect(field).toHaveFocus())
+      fireEvent.input(field, { target: { value: name } })
+      flush()
+      fireEvent.keyDown(field, { key: "Enter" })
+      flush()
+      await Promise.resolve()
+      expect(rename()).toHaveFocus()
+      expect(mocks.renameSection).toHaveBeenCalledTimes(name === "Work" ? 0 : 1)
+      expect(fireEvent.keyDown(rename(), { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(rename(), { key: "Enter" })).toBe(true)
+    }
+  )
+
   it("restores rename focus on Escape and saves only changed names", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [

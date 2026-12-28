@@ -37,6 +37,7 @@ import { notifyError } from "@/lib/errors"
 import {
   holdFocusWhileDropped,
   isFocusDropped,
+  restoreFocusIfDropped,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
 import {
@@ -1656,6 +1657,11 @@ export default function BotSidebar(props: {
                                 aria-label={t(msg("Rename {{name}}"), {
                                   name: group().name,
                                 })}
+                                onKeyDown={(event) => {
+                                  // Holding Enter after saving must not reopen the editor.
+                                  if (event.key === "Enter" && event.repeat)
+                                    event.preventDefault()
+                                }}
                                 onClick={() => {
                                   setSectionName(group().name)
                                   setEditingSection(group().id)
@@ -1684,20 +1690,25 @@ export default function BotSidebar(props: {
                                   event.stopPropagation()
                                 return
                               }
-                              if (event.key === "Enter")
+                              if (
+                                event.key !== "Enter" &&
+                                event.key !== "Escape"
+                              )
+                                return
+                              const heading = event.currentTarget.parentElement
+                              if (event.key === "Enter") {
+                                event.preventDefault()
                                 event.currentTarget.blur()
-                              if (event.key === "Escape") {
-                                const heading =
-                                  event.currentTarget.parentElement
+                              } else {
                                 setEditingSection("")
-                                queueMicrotask(() =>
-                                  heading
-                                    ?.querySelector<HTMLButtonElement>(
-                                      "button:not(.bot-section-remove)"
-                                    )
-                                    ?.focus()
-                                )
                               }
+                              queueMicrotask(() =>
+                                restoreFocusIfDropped(
+                                  heading?.querySelector<HTMLButtonElement>(
+                                    "button"
+                                  )
+                                )
+                              )
                             }}
                           />
                         </Show>
