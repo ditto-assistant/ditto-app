@@ -89269,6 +89269,18 @@
     "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place.": {
       "hash": "c71fccb3f7731f18",
       "source": "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place."
+    },
+    "Avoid accidental message deletion": {
+      "hash": "bba0253c5871b040",
+      "source": "Avoid accidental message deletion"
+    },
+    "Confirm deletion with a fresh key press": {
+      "hash": "083ce8b8bb2007e6",
+      "source": "Confirm deletion with a fresh key press"
+    },
+    "Holding Enter or Space while opening the message menu will no longer confirm a delete action accidentally.": {
+      "hash": "c9250783d9fe72ce",
+      "source": "Holding Enter or Space while opening the message menu will no longer confirm a delete action accidentally."
     }
   }
 }
