@@ -88929,6 +88929,14 @@
     "You can now clear the saved text of searches in your Personal Space from Settings. Your memories stay intact, and searches in other Spaces aren't affected.": {
       "hash": "02fb89406d0a6ff9",
       "source": "You can now clear the saved text of searches in your Personal Space from Settings. Your memories stay intact, and searches in other Spaces aren't affected."
+    },
+    "Keep keyboard focus when unpinning a chat": {
+      "hash": "4ba04bcc784a638a",
+      "source": "Keep keyboard focus when unpinning a chat"
+    },
+    "When unpinning a chat removes it from your recent chats, keyboard focus now stays in the sidebar so you can continue navigating.": {
+      "hash": "c45d60daeb2db354",
+      "source": "When unpinning a chat removes it from your recent chats, keyboard focus now stays in the sidebar so you can continue navigating."
     }
   }
 }

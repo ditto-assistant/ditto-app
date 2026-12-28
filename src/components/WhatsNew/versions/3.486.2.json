@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the sidebar",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus when unpinning a chat",
+          "description": "When unpinning a chat removes it from your recent chats, keyboard focus now stays in the sidebar so you can continue navigating."
+        }
+      ]
+    }
+  ]
+}
