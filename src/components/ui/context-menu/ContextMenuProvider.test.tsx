@@ -459,6 +459,58 @@ describe("ContextMenuProvider", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
+  it.each(["Enter", " "])(
+    "requires a fresh %j press to confirm deletion",
+    (key) => {
+      const onDelete = vi.fn()
+      function Harness() {
+        const menu = useContextMenu()
+        return (
+          <button
+            type="button"
+            onContextMenu={(event) =>
+              menu.openFromEvent(event, [
+                {
+                  kind: "item",
+                  id: "delete",
+                  label: "Delete",
+                  confirm: { label: "Confirm delete?" },
+                  onSelect: onDelete,
+                },
+              ])
+            }
+          >
+            Row
+          </button>
+        )
+      }
+      render(() => (
+        <AppTranslationProvider>
+          <ContextMenuProvider>
+            <Harness />
+          </ContextMenuProvider>
+        </AppTranslationProvider>
+      ))
+      flush()
+      fireEvent.contextMenu(screen.getByRole("button", { name: "Row" }))
+      flush()
+      const menu = screen.getByRole("menu")
+      fireEvent.keyDown(menu, { key })
+      flush()
+      expect(fireEvent.keyDown(menu, { key, repeat: true })).toBe(false)
+      flush()
+      expect(onDelete).not.toHaveBeenCalled()
+      expect(
+        screen.getByRole("menuitem", { name: "Confirm delete?" })
+      ).toBeVisible()
+      fireEvent.keyUp(menu, { key })
+      fireEvent.keyDown(menu, { key })
+      flush()
+      expect(onDelete).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    }
+  )
+
   it("supports inline two-step confirmation with timeout, Escape disarm, and second-click execution", async () => {
     vi.useFakeTimers()
     try {

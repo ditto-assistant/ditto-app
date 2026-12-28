@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place while filtering files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay in the filter section when clearing a filter",
+          "description": "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place."
+        }
+      ]
+    }
+  ]
+}
