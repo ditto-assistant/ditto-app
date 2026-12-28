@@ -468,6 +468,19 @@ describe("subject edit ownership", () => {
     expect(screen.queryByLabelText(label)).toBeNull()
   })
 
+  it("waits for a fresh Enter before saving the subject name", async () => {
+    await start()
+    edits.save.mockResolvedValue(saved)
+    const input = screen.getByLabelText("Subject name")
+    await fireEvent.keyDown(input, { key: "Enter", repeat: true })
+    flush()
+    expect(edits.save).not.toHaveBeenCalled()
+    expect(input).toHaveValue("Edited")
+    await fireEvent.keyDown(input, { key: "Enter" })
+    flush()
+    expect(edits.save).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ["name", "Edit subject name", "Escape"],
     ["name", "Edit subject name", "Cancel editing"],
@@ -490,6 +503,10 @@ describe("subject edit ownership", () => {
       }
       flush()
       await vi.waitFor(() => expect(trigger()).toHaveFocus(), { timeout: 300 })
+      expect(
+        await fireEvent.keyDown(trigger(), { key: "Enter", repeat: true })
+      ).toBe(false)
+      expect(await fireEvent.keyDown(trigger(), { key: "Enter" })).toBe(true)
       expect(edits.save).not.toHaveBeenCalled()
     }
   )

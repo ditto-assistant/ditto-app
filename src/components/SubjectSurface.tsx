@@ -621,6 +621,12 @@ const SubjectDetailContent: Component<{
     })
   }
 
+  // Save and Cancel return focus while the activation key may still be held.
+  const preventRepeatOpen = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+      event.preventDefault()
+  }
+
   const startEditName = () => {
     setNameValue(props.subject.name)
     setEditingName(true)
@@ -736,6 +742,7 @@ const SubjectDetailContent: Component<{
                   ref={(button) => {
                     nameTrigger = button
                   }}
+                  onKeyDown={preventRepeatOpen}
                   onClick={startEditName}
                   class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
                   aria-label={t(msg("Edit subject name"))}
@@ -753,7 +760,7 @@ const SubjectDetailContent: Component<{
               onInput={(e) => setNameValue(e.currentTarget.value)}
               onKeyDown={(e) => {
                 if (isComposingKey(e)) return
-                if (e.key === "Enter") saveField("subjectText")
+                if (e.key === "Enter" && !e.repeat) saveField("subjectText")
                 if (e.key === "Escape") finishEdit("name")
               }}
               disabled={isSaving()}
@@ -801,6 +808,7 @@ const SubjectDetailContent: Component<{
                     ref={(button) => {
                       descriptionTrigger = button
                     }}
+                    onKeyDown={preventRepeatOpen}
                     onClick={startEditDesc}
                     class="text-sm italic text-muted-foreground hover:text-foreground transition-colors"
                   >
@@ -845,6 +853,7 @@ const SubjectDetailContent: Component<{
                     ref={(button) => {
                       descriptionTrigger = button
                     }}
+                    onKeyDown={preventRepeatOpen}
                     onClick={startEditDesc}
                     class="opacity-0 group-hover:opacity-100 focus-visible:opacity-100 mt-0.5 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-all shrink-0"
                     aria-label={t(msg("Edit description"))}
