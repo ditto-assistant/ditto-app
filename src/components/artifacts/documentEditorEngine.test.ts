@@ -1231,6 +1231,49 @@ it.each([
   expect(markdown).toContain("Text more")
   expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(1)
 })
+it.each([
+  ["abc", 1, 1],
+  [-3, 1, 1],
+  [1.5, 1, 1],
+  [99999999999, 1, 1],
+  [999999999, 1, 999999999],
+  [999999999, 2, 1],
+  [null, 1, 1],
+  [0, 2, 0],
+])("saves a list set to start at %j with %i items", (start, items, first) => {
+  const editor = mount("Text")
+  const item = {
+    type: "listItem",
+    content: [{ type: "paragraph", content: [{ type: "text", text: "One" }] }],
+  }
+  editor.commands.setContent({
+    type: "doc",
+    content: [
+      {
+        type: "orderedList",
+        attrs: { start },
+        content: Array.from({ length: items }, () => item),
+      },
+    ],
+  })
+  const markdown = documentEditorMarkdown(editor)
+  expect(markdown).toBe(
+    Array.from({ length: items }, (_, i) => `${first + i}. One`).join("\n")
+  )
+  expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(
+    items
+  )
+})
+it("counts from 1 after a typed number that is too long", () => {
+  const editor = mount("99999999999.")
+  const end = editor.state.doc.content.size - 1
+  editor.commands.setTextSelection(end)
+  const handled = editor.view.someProp("handleTextInput", (handle) =>
+    handle(editor.view, end, end, " ", () => editor.state.tr)
+  )
+  expect(handled).toBe(true)
+  expect(editor.state.doc.firstChild?.attrs.start).toBe(1)
+})
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
     { length: 1000 },
