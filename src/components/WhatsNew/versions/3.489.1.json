@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know where your Sovereign Vault stays",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Your vault stays with its account",
+          "description": "Settings now explains that a Sovereign Vault belongs to its account. When merging accounts, the vault can’t move, so keep its account if you want to retain access to it."
+        }
+      ]
+    }
+  ]
+}

@@ -89081,6 +89081,54 @@
     "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": {
       "source": "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.",
       "hash": "dd481b1981d198e4"
+    },
+    "Attach files with more models": {
+      "source": "Attach files with more models",
+      "hash": "9cf7c2098bf2e61b"
+    },
+    "Attachment availability now follows the trusted execution environment status reported for each model. Non-TEE Chutes models can accept attachments, while TEE models remain text-only.": {
+      "source": "Attachment availability now follows the trusted execution environment status reported for each model. Non-TEE Chutes models can accept attachments, while TEE models remain text-only.",
+      "hash": "8d6b77479a049709"
+    },
+    "Choose memory context more clearly": {
+      "source": "Choose memory context more clearly",
+      "hash": "d8014171162b5925"
+    },
+    "Tell subjects and memories apart": {
+      "source": "Tell subjects and memories apart",
+      "hash": "0957f19fa8e97a1c"
+    },
+    "Use attachments with non-TEE Chutes models": {
+      "source": "Use attachments with non-TEE Chutes models",
+      "hash": "761999877825222f"
+    },
+    "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results.": {
+      "source": "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results.",
+      "hash": "26f9266c8df00388"
+    },
+    "Keep memory dates in your private copy": {
+      "hash": "1e5be3638302c571",
+      "source": "Keep memory dates in your private copy"
+    },
+    "Know where your Sovereign Vault stays": {
+      "hash": "8ae466b86d1445e2",
+      "source": "Know where your Sovereign Vault stays"
+    },
+    "Preserve when each memory is from": {
+      "hash": "5dccc154050427e5",
+      "source": "Preserve when each memory is from"
+    },
+    "Settings now explains that a Sovereign Vault belongs to its account. When merging accounts, the vault can’t move, so keep its account if you want to retain access to it.": {
+      "hash": "f6e6588afd2bc08b",
+      "source": "Settings now explains that a Sovereign Vault belongs to its account. When merging accounts, the vault can’t move, so keep its account if you want to retain access to it."
+    },
+    "Sovereign Memory now keeps each memory’s date in your private copy, including when syncing with a server version that does not include that date.": {
+      "hash": "c9fd8a998331ad91",
+      "source": "Sovereign Memory now keeps each memory’s date in your private copy, including when syncing with a server version that does not include that date."
+    },
+    "Your vault stays with its account": {
+      "hash": "9fecd9541e9a9e9b",
+      "source": "Your vault stays with its account"
     }
   }
 }

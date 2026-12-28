@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Attach files with more models",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use attachments with non-TEE Chutes models",
+          "description": "Attachment availability now follows the trusted execution environment status reported for each model. Non-TEE Chutes models can accept attachments, while TEE models remain text-only."
+        }
+      ]
+    }
+  ]
+}
