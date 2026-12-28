@@ -89725,6 +89725,30 @@
     "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose.": {
       "hash": "f1e2d0a380881d8d",
       "source": "When you navigate a context menu with the keyboard, the submenu now stays selected when you click it, so the menu opens the option you chose."
+    },
+    "Avoid accidental saves when holding Enter": {
+      "source": "Avoid accidental saves when holding Enter",
+      "hash": "493740642ffbb62a"
+    },
+    "Prevent repeated profile form submissions": {
+      "source": "Prevent repeated profile form submissions",
+      "hash": "324c00bae66876a2"
+    },
+    "When editing profile links, holding Enter while focus moves between fields no longer submits the form repeatedly.": {
+      "source": "When editing profile links, holding Enter while focus moves between fields no longer submits the form repeatedly.",
+      "hash": "cdf0d01d23c3d455"
+    },
+    "Edit section names while holding Enter": {
+      "hash": "a2f4e7d35829af8b",
+      "source": "Edit section names while holding Enter"
+    },
+    "Holding Enter while editing a sidebar section name no longer ends editing unexpectedly.": {
+      "hash": "d226ab8ddbb405d0",
+      "source": "Holding Enter while editing a sidebar section name no longer ends editing unexpectedly."
+    },
+    "Keep sidebar section names editable": {
+      "hash": "b78f7c80c74da594",
+      "source": "Keep sidebar section names editable"
     }
   }
 }
