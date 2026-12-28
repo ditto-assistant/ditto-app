@@ -89905,6 +89905,162 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "After you dismiss a notification, holding Enter no longer opens the next chat unexpectedly.": {
+      "source": "After you dismiss a notification, holding Enter no longer opens the next chat unexpectedly.",
+      "hash": "a7d01b9eb783ac2e"
+    },
+    "Answer model data questions once": {
+      "source": "Answer model data questions once",
+      "hash": "2882e9901acc10e0"
+    },
+    "Avoid repeated toggles when holding Enter": {
+      "source": "Avoid repeated toggles when holding Enter",
+      "hash": "f2f37cc42085f6ff"
+    },
+    "Choose the right agent to merge": {
+      "source": "Choose the right agent to merge",
+      "hash": "730d39f835d6a804"
+    },
+    "Clarify that encryption can't be turned off": {
+      "source": "Clarify that encryption can't be turned off",
+      "hash": "a4bca69d8320c4b7"
+    },
+    "Clarify wallet setup requirements": {
+      "source": "Clarify wallet setup requirements",
+      "hash": "58600c6e3ebca986"
+    },
+    "Clearer help when working with files": {
+      "source": "Clearer help when working with files",
+      "hash": "896c3c2bd4f5195e"
+    },
+    "File discussions and workbooks now clearly explain when AI help can't respond, without showing raw error details or an incomplete answer.": {
+      "source": "File discussions and workbooks now clearly explain when AI help can't respond, without showing raw error details or an incomplete answer.",
+      "hash": "2880397e63f49a69"
+    },
+    "Find the list of uncovered content": {
+      "source": "Find the list of uncovered content",
+      "hash": "d39b21af2f27b9d4"
+    },
+    "Holding Enter while toggling Recent chats in the sidebar now changes the setting only once, instead of repeatedly switching it.": {
+      "source": "Holding Enter while toggling Recent chats in the sidebar now changes the setting only once, instead of repeatedly switching it.",
+      "hash": "e6150c1d08491d24"
+    },
+    "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.": {
+      "source": "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.",
+      "hash": "bd8d411fe2b5a57e"
+    },
+    "Keep chat animations from slowing the screen": {
+      "source": "Keep chat animations from slowing the screen",
+      "hash": "1272c00e7fc68de8"
+    },
+    "Keep keyboard focus in app search": {
+      "source": "Keep keyboard focus in app search",
+      "hash": "93ccc462daa2c10d"
+    },
+    "Keep searching apps after expanding the list": {
+      "source": "Keep searching apps after expanding the list",
+      "hash": "6434e831cd2e9194"
+    },
+    "Keep the next chat closed after dismissing a notification": {
+      "source": "Keep the next chat closed after dismissing a notification",
+      "hash": "63082123b650c348"
+    },
+    "Know encryption is always on": {
+      "source": "Know encryption is always on",
+      "hash": "226a008f77a1980f"
+    },
+    "Know when AI file help isn't available": {
+      "source": "Know when AI file help isn't available",
+      "hash": "3b155072be3b8233"
+    },
+    "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load.": {
+      "source": "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load.",
+      "hash": "a32cdf6ea39f353e"
+    },
+    "Prevent held Enter from opening another chat": {
+      "source": "Prevent held Enter from opening another chat",
+      "hash": "56c2f0fb3ac66be1"
+    },
+    "Remember your model data policy choices": {
+      "source": "Remember your model data policy choices",
+      "hash": "6430d2ef4faf9a44"
+    },
+    "See what encryption doesn't cover": {
+      "source": "See what encryption doesn't cover",
+      "hash": "f733c41b4a31d9ff"
+    },
+    "Settings and onboarding now say plainly that memory encryption can't be turned off, so you know what to expect when setting it up.": {
+      "source": "Settings and onboarding now say plainly that memory encryption can't be turned off, so you know what to expect when setting it up.",
+      "hash": "41b353787cbd2d90"
+    },
+    "Smoother replies on busy devices": {
+      "source": "Smoother replies on busy devices",
+      "hash": "9fbba0e3bc2433c5"
+    },
+    "Tell apart agents with the same name": {
+      "source": "Tell apart agents with the same name",
+      "hash": "f64b1d04600c1d28"
+    },
+    "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices.": {
+      "source": "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices.",
+      "hash": "f2263c2a8c3dc275"
+    },
+    "Toggle recent chats once per key press": {
+      "source": "Toggle recent chats once per key press",
+      "hash": "9ace4786f9b70784"
+    },
+    "Understand what opens your encrypted vault": {
+      "source": "Understand what opens your encrypted vault",
+      "hash": "54cf04325d5b7d01"
+    },
+    "Wallet setup now explains that having a wallet alone may not be enough to open your encrypted vault.": {
+      "source": "Wallet setup now explains that having a wallet alone may not be enough to open your encrypted vault.",
+      "hash": "5ed817584f6182f6"
+    },
+    "When you choose a model, Ditto remembers your answer about its data policy for that model. Ditto won't ask you the same question again when you use that model.": {
+      "source": "When you choose a model, Ditto remembers your answer about its data policy for that model. Ditto won't ask you the same question again when you use that model.",
+      "hash": "cf8359c302a8037a"
+    },
+    "When you expand the app catalog to show all apps, keyboard focus now stays in the search field so you can continue searching right away.": {
+      "source": "When you expand the app catalog to show all apps, keyboard focus now stays in the search field so you can continue searching right away.",
+      "hash": "270f4531d797606c"
+    },
+    "Add an item to a document list": {
+      "hash": "0dc762b9a58b8753",
+      "source": "Add an item to a document list"
+    },
+    "Distinguish agents with matching names": {
+      "hash": "2d28a13bda719566",
+      "source": "Distinguish agents with matching names"
+    },
+    "Edit lists with Ditto": {
+      "hash": "396970d2b22a4f7e",
+      "source": "Edit lists with Ditto"
+    },
+    "Find out how to contact support": {
+      "hash": "2ad7b7a254ec0f42",
+      "source": "Find out how to contact support"
+    },
+    "Get clear guidance if Ditto blocks your account": {
+      "hash": "5e25008432c8b097",
+      "source": "Get clear guidance if Ditto blocks your account"
+    },
+    "If Ditto blocks sign-in to your account, messages now explain what happened and point you to support for help.": {
+      "hash": "9ad31caa2f39045a",
+      "source": "If Ditto blocks sign-in to your account, messages now explain what happened and point you to support for help."
+    },
+    "Tell agents apart in your sidebar": {
+      "hash": "4124bfc3f5160a8b",
+      "source": "Tell agents apart in your sidebar"
+    },
+    "When agents share a name, the sidebar and action menus now show details that help you identify the one you want.": {
+      "hash": "ae8368d8f8d037ce",
+      "source": "When agents share a name, the sidebar and action menus now show details that help you identify the one you want."
+    },
+    "You can now ask Ditto to add an item to a list in a document.": {
+      "hash": "183c23377e0492b8",
+      "source": "You can now ask Ditto to add an item to a list in a document."
     }
   }
 }
