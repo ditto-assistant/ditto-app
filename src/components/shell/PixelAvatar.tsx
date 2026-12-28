@@ -769,6 +769,8 @@ export interface PixelAvatarProps {
   active?: boolean
   /** Picks how it stands, instead of `id`. */
   pose?: string
+  /** Never moves by itself, as in a grid to choose from. */
+  still?: boolean
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
@@ -841,6 +843,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           mood: props.mood ?? "happy",
           activity: props.working ? (props.activity ?? "thinking") : undefined,
           seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
+          still: props.still,
         }}
         visible={visible()}
       />
