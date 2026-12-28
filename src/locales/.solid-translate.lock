@@ -88773,6 +88773,30 @@
     "When you change the context search while starting a thread, Ditto now hides results from the previous search so you can choose from the current results.": {
       "hash": "918beacd2b46a626",
       "source": "When you change the context search while starting a thread, Ditto now hides results from the previous search so you can choose from the current results."
+    },
+    "If an agent model fails to load, retrying now keeps keyboard focus on the model field so you can continue setup without losing your place.": {
+      "source": "If an agent model fails to load, retrying now keeps keyboard focus on the model field so you can continue setup without losing your place.",
+      "hash": "f9533a006c6447cc"
+    },
+    "Keep your place when retrying a model": {
+      "source": "Keep your place when retrying a model",
+      "hash": "0f4ef45d9c024f36"
+    },
+    "More reliable agent setup": {
+      "source": "More reliable agent setup",
+      "hash": "506234355b0f15fc"
+    },
+    "After you save a section name in the sidebar, keyboard focus returns to that section so you can continue where you left off.": {
+      "hash": "84c50f294dfccf16",
+      "source": "After you save a section name in the sidebar, keyboard focus returns to that section so you can continue where you left off."
+    },
+    "Return focus to the section after saving its name": {
+      "hash": "cce38eae1098a3a1",
+      "source": "Return focus to the section after saving its name"
+    },
+    "Stay in place when renaming a section": {
+      "hash": "8a933e42f6617c2e",
+      "source": "Stay in place when renaming a section"
     }
   }
 }

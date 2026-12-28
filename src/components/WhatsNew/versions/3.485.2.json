@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable agent setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your place when retrying a model",
+          "description": "If an agent model fails to load, retrying now keeps keyboard focus on the model field so you can continue setup without losing your place."
+        }
+      ]
+    }
+  ]
+}
