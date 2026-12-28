@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place when retrying older messages",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus on the retry",
+          "description": "When you retry loading older chat history, keyboard focus stays on the retry control while a pending reply finishes. You can continue from where you left off without losing your place."
+        }
+      ]
+    }
+  ]
+}

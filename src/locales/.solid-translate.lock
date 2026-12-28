@@ -88813,6 +88813,26 @@
     "Know what to do if your email is already registered": {
       "hash": "e9ba81a9043663c3",
       "source": "Know what to do if your email is already registered"
+    },
+    "Keep keyboard focus on the retry": {
+      "source": "Keep keyboard focus on the retry",
+      "hash": "1fa038e9fab7b642"
+    },
+    "Keep your place when retrying older messages": {
+      "source": "Keep your place when retrying older messages",
+      "hash": "433e4e3efdb01d9e"
+    },
+    "When you retry loading older chat history, keyboard focus stays on the retry control while a pending reply finishes. You can continue from where you left off without losing your place.": {
+      "source": "When you retry loading older chat history, keyboard focus stays on the retry control while a pending reply finishes. You can continue from where you left off without losing your place.",
+      "hash": "824e9ab5d26db98d"
+    },
+    "Keep keyboard focus when moving agents": {
+      "hash": "772881926f3ffaac",
+      "source": "Keep keyboard focus when moving agents"
+    },
+    "When you move an agent between sidebar sections, keyboard focus stays with it. You can keep navigating without having to find your place again.": {
+      "hash": "0d03225b6eeffd8d",
+      "source": "When you move an agent between sidebar sections, keyboard focus stays with it. You can keep navigating without having to find your place again."
     }
   }
 }

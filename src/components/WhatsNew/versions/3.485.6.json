@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in the sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus when moving agents",
+          "description": "When you move an agent between sidebar sections, keyboard focus stays with it. You can keep navigating without having to find your place again."
+        }
+      ]
+    }
+  ]
+}
