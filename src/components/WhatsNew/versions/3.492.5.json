@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know when a model isn't offered in your region",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get clear guidance when a model isn't available locally",
+          "description": "If your selected model isn't offered in your region, Ditto now explains the limitation and points you to Settings to choose another model."
+        }
+      ]
+    }
+  ]
+}

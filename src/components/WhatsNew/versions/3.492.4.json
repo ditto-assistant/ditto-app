@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer guidance when a model is unavailable",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when a backup model can’t read an attachment",
+          "description": "If your selected model is unavailable and the backup model can’t read an attached file or audio, Ditto now explains why it can’t continue. You can retry later, choose another model, or send the content as text."
+        }
+      ]
+    }
+  ]
+}
