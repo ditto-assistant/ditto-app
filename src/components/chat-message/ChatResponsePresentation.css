@@ -25,7 +25,9 @@ html:not(.dark) .chat-assistant-who {
   height: 6px;
   border-radius: 50%;
   background: var(--app-muted, var(--muted-foreground));
-  animation: chat-typing-dot 1s ease-in-out infinite;
+  /* In steps, about 15 a second: moving on every screen refresh would have the
+     whole page put together again each time. */
+  animation: chat-typing-dot 1s steps(5) infinite;
 }
 
 /* FB-116: the same dots, inline in a one-line folded agent row. */
@@ -158,13 +160,13 @@ html:not(.dark) .chat-progress-bar-fill {
     transparent 100%
   );
   transform: translateX(-100%);
-  animation: chat-progress-bar-sheen 1.8s ease-in-out infinite;
+  animation: chat-progress-bar-sheen 1.8s steps(27) infinite;
 }
 
 .chat-progress-bar-fill.is-indeterminate {
   width: 38%;
   transition: none;
-  animation: chat-progress-bar-indeterminate 1.6s ease-in-out infinite;
+  animation: chat-progress-bar-indeterminate 1.6s steps(24) infinite;
 }
 
 .chat-progress-bar-fill.is-indeterminate::after {
@@ -261,52 +263,92 @@ html:not(.dark) .chat-progress-bar-fill {
   line-height: 1.35;
   letter-spacing: -0.005em;
   text-align: left;
-  color: rgba(203, 213, 225, 0.62);
-  background-image: linear-gradient(
-    90deg,
-    rgba(186, 198, 216, 0.5) 0%,
-    rgba(186, 198, 216, 0.5) 36%,
-    rgba(255, 255, 255, 0.98) 50%,
-    rgba(186, 198, 216, 0.5) 64%,
-    rgba(186, 198, 216, 0.5) 100%
-  );
-  background-size: 220% 100%;
-  background-position: 110% 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
-  animation: chat-progress-shimmer 2.1s linear infinite;
+  position: relative;
+  color: rgba(186, 198, 216, 0.5);
 }
 
 html:not(.dark) .chat-progress-text {
-  color: rgba(71, 85, 105, 0.72);
-  background-image: linear-gradient(
-    90deg,
-    rgba(100, 116, 139, 0.62) 0%,
-    rgba(100, 116, 139, 0.62) 36%,
-    rgba(15, 23, 42, 0.98) 50%,
-    rgba(100, 116, 139, 0.62) 64%,
-    rgba(100, 116, 139, 0.62) 100%
-  );
+  color: rgba(100, 116, 139, 0.62);
 }
 
 .chat-progress-text-in {
-  animation:
-    chat-progress-wipe-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both,
-    chat-progress-shimmer 2.1s linear infinite;
+  animation: chat-progress-wipe-in 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-.chat-progress-text-out {
+/* The light passing over the text: a window onto a brighter copy of it. The
+   copy moves against the window, so it stays exactly over the text. Both only
+   move by transform, which the graphics card does by itself, in about 15 steps
+   a second. Moving a gradient instead repaints the text on every refresh. */
+.chat-progress-light {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
   pointer-events: none;
-  animation: chat-progress-wipe-out 200ms cubic-bezier(0.4, 0, 1, 1) forwards;
+  color: rgba(255, 255, 255, 0.98);
+  -webkit-mask-image: linear-gradient(
+    90deg,
+    transparent 19%,
+    #000 50%,
+    transparent 81%
+  );
+  mask-image: linear-gradient(
+    90deg,
+    transparent 19%,
+    #000 50%,
+    transparent 81%
+  );
+  animation: chat-progress-light 2.1s steps(32) infinite;
 }
 
-@keyframes chat-progress-shimmer {
-  0% {
-    background-position: 115% 0;
+html:not(.dark) .chat-progress-light {
+  color: rgba(15, 23, 42, 0.98);
+}
+
+.chat-progress-light > span {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: chat-progress-light-copy 2.1s steps(32) infinite;
+}
+
+.chat-progress-light > span::before {
+  content: attr(data-text);
+}
+
+/* The device can't keep up (calm.ts). */
+:root[data-pixels="still"] .chat-typing-dots > span,
+:root[data-pixels="still"] .chat-progress-bar-fill::after {
+  animation: none;
+}
+
+:root[data-pixels="still"] .chat-progress-light {
+  display: none;
+}
+
+:root[data-pixels="still"].dark .chat-progress-text {
+  color: rgba(203, 213, 225, 0.85);
+}
+
+:root[data-pixels="still"]:not(.dark) .chat-progress-text {
+  color: rgba(71, 85, 105, 0.9);
+}
+
+@keyframes chat-progress-light {
+  from {
+    transform: translateX(-78%);
   }
-  100% {
-    background-position: -115% 0;
+  to {
+    transform: translateX(198%);
+  }
+}
+
+@keyframes chat-progress-light-copy {
+  from {
+    transform: translateX(78%);
+  }
+  to {
+    transform: translateX(-198%);
   }
 }
 
@@ -530,11 +572,16 @@ html:not(.dark) .chat-memory-card-badge--hint {
   .chat-progress-text-in,
   .chat-progress-text-out {
     animation: none;
-    background-image: none;
-    -webkit-text-fill-color: currentColor;
   }
-  .chat-progress-text-out {
+  .chat-progress-text-out,
+  .chat-progress-light {
     display: none;
+  }
+  .dark .chat-progress-text {
+    color: rgba(203, 213, 225, 0.85);
+  }
+  html:not(.dark) .chat-progress-text {
+    color: rgba(71, 85, 105, 0.9);
   }
   .chat-progress-bar-fill {
     transition: none;
