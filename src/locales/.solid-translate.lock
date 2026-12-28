@@ -89481,6 +89481,54 @@
     "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": {
       "source": "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.",
       "hash": "3961327e8b573b0a"
+    },
+    "Confirm sensitive account actions": {
+      "source": "Confirm sensitive account actions",
+      "hash": "e627fa6b781bec0c"
+    },
+    "Confirm your identity before deleting an account or exporting its data. When you manage multiple accounts, Ditto deletes only the account you confirmed.": {
+      "source": "Confirm your identity before deleting an account or exporting its data. When you manage multiple accounts, Ditto deletes only the account you confirmed.",
+      "hash": "db1dc47016dac523"
+    },
+    "Confirm your identity with a passkey": {
+      "source": "Confirm your identity with a passkey",
+      "hash": "72b81516ab3fc0f9"
+    },
+    "Keep section actions visible while renaming": {
+      "source": "Keep section actions visible while renaming",
+      "hash": "2c82f27368a25a6e"
+    },
+    "Keep sidebar actions handy": {
+      "source": "Keep sidebar actions handy",
+      "hash": "fb900cf8e187c2ea"
+    },
+    "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions.": {
+      "source": "Section actions stay visible in the sidebar, and cancelling a rename keeps the menu open so you can continue using its actions.",
+      "hash": "19222fad9a7d83dc"
+    },
+    "Use a passkey for account confirmation": {
+      "source": "Use a passkey for account confirmation",
+      "hash": "ed548844824f3ca0"
+    },
+    "Verify before deleting or exporting account data": {
+      "source": "Verify before deleting or exporting account data",
+      "hash": "42fb8e7dfa74076b"
+    },
+    "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet.": {
+      "source": "When an account change needs extra confirmation, you can now use a passkey where available, alongside your password, supported sign-in provider, or Bittensor wallet.",
+      "hash": "0ff38c0516337c38"
+    },
+    "Reduce redraws while Pixels are at ease": {
+      "hash": "ce16e034261b9c57",
+      "source": "Reduce redraws while Pixels are at ease"
+    },
+    "Small Pixels now redraw half as often while at ease, matching their slower movement with less frequent updates.": {
+      "hash": "51e2e5affa8e70eb",
+      "source": "Small Pixels now redraw half as often while at ease, matching their slower movement with less frequent updates."
+    },
+    "Smoother Pixel animations": {
+      "hash": "e9d88a1d030d911e",
+      "source": "Smoother Pixel animations"
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm sensitive account actions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Verify before deleting or exporting account data",
+          "description": "Confirm your identity before deleting an account or exporting its data. When you manage multiple accounts, Ditto deletes only the account you confirmed."
+        }
+      ]
+    }
+  ]
+}
