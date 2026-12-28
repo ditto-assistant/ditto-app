@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right agent to merge",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell apart agents with the same name",
+          "description": "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load."
+        }
+      ]
+    }
+  ]
+}
