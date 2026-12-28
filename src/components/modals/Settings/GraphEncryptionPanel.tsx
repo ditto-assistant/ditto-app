@@ -272,8 +272,12 @@ export function GraphEncryptionPanel(props: {
           <T>
             This setting protects saved memories. Ditto can still read them to
             answer you. Some of your content isn't covered yet, such as uploaded
-            files. See the list under "About encryption".
+            files.
           </T>
+          <Show when={(state()?.notYetProtected ?? []).length > 0}>
+            {" "}
+            <T>See the list under "About encryption".</T>
+          </Show>
         </p>
       </Show>
       <Show when={status() === "done" ? boundWallet() : null}>

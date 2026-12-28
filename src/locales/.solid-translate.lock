@@ -75230,9 +75230,13 @@
       "hash": "7baf4baec49a2b31",
       "source": "This build lacks the local runner for sandboxed workspace tasks. You can still open Code."
     },
-    "This setting protects saved memories. Ditto can still read them to answer you. Some of your content isn't covered yet, such as uploaded files. See the list under \"About encryption\".": {
-      "hash": "42bebaf97970cb5e",
-      "source": "This setting protects saved memories. Ditto can still read them to answer you. Some of your content isn't covered yet, such as uploaded files. See the list under \"About encryption\"."
+    "This setting protects saved memories. Ditto can still read them to answer you. Some of your content isn't covered yet, such as uploaded files.": {
+      "hash": "4b06c448c34fb70a",
+      "source": "This setting protects saved memories. Ditto can still read them to answer you. Some of your content isn't covered yet, such as uploaded files."
+    },
+    "See the list under \"About encryption\".": {
+      "hash": "7eb2fc41c42fff5e",
+      "source": "See the list under \"About encryption\"."
     },
     "Track your reports and replies from the Ditto team.": {
       "hash": "4db4b5a9e6c85a22",

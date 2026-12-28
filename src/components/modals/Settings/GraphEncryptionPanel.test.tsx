@@ -525,13 +525,34 @@ describe("truthful completion", async () => {
     ).toBeNull()
     // The list that the sentence points to.
     const covered = screen.getByText("Other copies not covered")
-    expect(covered.closest("details")?.textContent).toContain(
-      "About encryption"
-    )
+    expect(
+      covered.closest("details")?.querySelector("summary")?.textContent
+    ).toContain("About encryption")
     expect(
       screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
   })
+  it.each([undefined, null, []])(
+    "points to the list only when there is one (%s)",
+    (notYetProtected) => {
+      setServer(
+        graph({
+          enrolled: true,
+          subjectTextMode: "encrypted",
+          embeddingMode: "encrypted",
+          backfillState: "done",
+          notYetProtected,
+        })
+      )
+      flush()
+      mount()
+      expect(
+        screen.getByText(/Some of your content isn't covered yet/)
+      ).toBeTruthy()
+      expect(screen.queryByText(/See the list under/)).toBeNull()
+      expect(screen.queryByText("Other copies not covered")).toBeNull()
+    }
+  )
   it("offers an authenticated retry on a parked conversion", async () => {
     setServer(
       graph({
