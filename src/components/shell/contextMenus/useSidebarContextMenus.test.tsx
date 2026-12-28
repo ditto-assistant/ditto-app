@@ -863,6 +863,82 @@ describe("useSidebarContextMenus", () => {
     })
   })
 
+  it.each(["actions", "row", "pointer", "moved"])(
+    "keeps the same opener after a section move (%s)",
+    async (mode) => {
+      const move = vi.fn()
+      function Harness() {
+        const menus = useSidebarContextMenus()
+        const open = (
+          event: MouseEvent & { currentTarget: HTMLButtonElement }
+        ) => {
+          const anchor = event.currentTarget
+          menus.openAgentContextMenu(
+            { anchor, returnFocusTo: anchor },
+            sampleAgent,
+            {
+              sections: [{ id: "work", name: "Work" }],
+              sectionId: mode === "row" ? "work" : undefined,
+              onMoveSection: move,
+            }
+          )
+        }
+        return (
+          <div class="bot-sidebar">
+            <div class="bot-row">
+              <button
+                class="bot-row__open"
+                data-agent-thread="ops"
+                onClick={open}
+              >
+                Ops
+              </button>
+              <button class="agent-row-menu" onClick={open}>
+                Actions
+              </button>
+            </div>
+            <input />
+          </div>
+        )
+      }
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <Harness />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const opener = () =>
+        screen.getByRole("button", { name: mode === "row" ? "Ops" : "Actions" })
+      const row = opener().closest(".bot-row")!
+      fireEvent.click(opener())
+      flush()
+      const menu = screen.getByTestId("ditto-context-menu")
+      fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+      flush()
+      if (mode === "pointer") {
+        fireEvent.click(screen.getByRole("menuitem", { name: "Work" }), {
+          detail: 1,
+        })
+      } else {
+        for (const key of [mode === "row" ? "u" : "w", "Enter"]) {
+          fireEvent.keyDown(menu, { key })
+          flush()
+        }
+      }
+      expect(move).toHaveBeenCalledWith(mode === "row" ? null : "work")
+      const other = screen.getByRole("textbox")
+      if (mode === "moved") other.focus()
+      row.replaceWith(row.cloneNode(true))
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      if (mode === "moved") expect(other).toHaveFocus()
+      else if (mode === "pointer") expect(opener()).not.toHaveFocus()
+      else expect(opener()).toHaveFocus()
+    }
+  )
+
   it("opens from point coordinates (touch long-press) and consolidates section moves into a Move to submenu", () => {
     const onNewSection = vi.fn()
     const onMoveSection = vi.fn()
