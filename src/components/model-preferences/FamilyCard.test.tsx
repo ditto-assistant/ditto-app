@@ -130,25 +130,32 @@ describe("FamilyCard", () => {
     ).not.toBeInTheDocument()
   })
 
-  it("shows no retention badge for a provider that is not reported as zero retention", () => {
-    const base = {
-      ...model("Qwen 3.8", 1, 6),
-      catalogProvider: "engy" as const,
-      zeroDataRetentionSupported: false,
+  // A badge is a promise, so it follows the server and not the provider's name.
+  it.each([
+    ["engy", { zeroDataRetentionSupported: false }, []],
+    ["chutes", { zeroDataRetentionSupported: false, tee: false }, []],
+    ["chutes", { zeroDataRetentionSupported: true, tee: true }, ["TEE"]],
+  ] as const)(
+    "badges a %s model reported as %o with %j",
+    (catalogProvider, reported, badges) => {
+      const base = { ...model("Qwen 3.8", 1, 6), catalogProvider, ...reported }
+      render(() => (
+        <FamilyCard
+          family={groupIntoFamilies([base])[0]}
+          currentModelName={base.name}
+          userTier={0}
+          isPending={false}
+          pendingModel={undefined}
+          {...callbacks()}
+        />
+      ))
+      flush()
+      const shown = ["TEE", "No data retention"].filter((text) =>
+        screen.queryByText(text)
+      )
+      expect(shown).toEqual(badges)
     }
-    render(() => (
-      <FamilyCard
-        family={groupIntoFamilies([base])[0]}
-        currentModelName={base.name}
-        userTier={0}
-        isPending={false}
-        pendingModel={undefined}
-        {...callbacks()}
-      />
-    ))
-    flush()
-    expect(screen.queryByText("No data retention")).not.toBeInTheDocument()
-  })
+  )
 
   it("retains variant/Pro selection and updates selected metadata reactively", () => {
     const luna = model("GPT-5.6 Luna", 1, 6)

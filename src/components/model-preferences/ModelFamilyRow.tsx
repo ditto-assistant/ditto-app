@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
+import { isTEEModel } from "@/lib/tee"
 import { msg, T, useT } from "@/i18n"
 import {
   Tooltip,
@@ -714,10 +715,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 
 function modelBadges(model: LLMModel) {
   const badges: string[] = []
-  if (model.catalogProvider === "chutes") {
+  // Only what the server reports, so the badges and the details agree.
+  if (model.catalogProvider === "chutes" && isTEEModel(model)) {
     badges.push("TEE")
   } else if (model.zeroDataRetentionSupported === true) {
-    // Only what the server reports, so the badge and the details agree.
     badges.push(msg("No data retention"))
   }
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
