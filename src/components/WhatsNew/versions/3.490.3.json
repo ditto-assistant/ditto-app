@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Avoid accidental message deletion",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Confirm deletion with a fresh key press",
+          "description": "Holding Enter or Space while opening the message menu will no longer confirm a delete action accidentally."
+        }
+      ]
+    }
+  ]
+}

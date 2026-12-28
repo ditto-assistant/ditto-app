@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover interrupted Sovereign Memory setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Resume setup with verified devices",
+          "description": "Sovereign Memory now signs device setup steps and can recover when setup stops before enrollment completes. Device checks also stay visible when they fail, so you can see the issue and try again."
+        }
+      ]
+    }
+  ]
+}
