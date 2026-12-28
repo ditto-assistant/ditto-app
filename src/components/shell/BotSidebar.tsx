@@ -2850,7 +2850,14 @@ function BotThreads(props: {
                     onPointerUp={press.onPointerUp}
                     onPointerCancel={press.onPointerCancel}
                     onContextMenu={press.onContextMenu}
-                    onKeyDown={press.onKeyDown}
+                    onKeyDown={(event) => {
+                      // Load older can focus this row while Enter is still held.
+                      if (event.key === "Enter" && event.repeat) {
+                        event.preventDefault()
+                        return
+                      }
+                      press.onKeyDown(event)
+                    }}
                     onClick={(event) => {
                       if (longPress.consumeSuppressedClick(event)) return
                       open(session())
