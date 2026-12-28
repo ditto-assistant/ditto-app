@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit your profile more reliably",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Save names with Unicode characters",
+          "description": "Profile name limits now count characters correctly, including emoji and other Unicode characters. When a profile field needs attention, Ditto moves focus to that field so you can fix it."
+        }
+      ]
+    }
+  ]
+}
