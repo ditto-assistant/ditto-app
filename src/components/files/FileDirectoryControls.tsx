@@ -83,6 +83,21 @@ export function FileFilterMenu(props: {
   const directory = useFilesDirectory()
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   const agentRadioName = `${createUniqueId()}-file-agent`
+  // Clear disappears on activation. Keep keyboard users in this section
+  // before the popover can reset focus to the top of the panel.
+  const leaveClear = (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ) => {
+    const button = event.currentTarget
+    if (button !== document.activeElement) return
+    moveFocusFromPressed(event, {
+      control: button
+        .closest("section")
+        ?.querySelector<HTMLElement>(
+          'button[aria-pressed], input[type="radio"]'
+        ),
+    })
+  }
   const sourceLabel = () =>
     FILE_SOURCE_FILTERS.find((source) => source.id === directory.sourceFilter())
       ?.label ?? t(msg("All files"))
@@ -241,7 +256,8 @@ export function FileFilterMenu(props: {
               <Show when={directory.typeFilter().size > 0}>
                 <button
                   type="button"
-                  onClick={() => {
+                  onClick={(event) => {
+                    leaveClear(event)
                     for (const type of [...directory.typeFilter()])
                       directory.toggleTypeFilter(type)
                   }}
@@ -280,7 +296,10 @@ export function FileFilterMenu(props: {
               <Show when={directory.sourceFilter() !== "all"}>
                 <button
                   type="button"
-                  onClick={() => directory.selectSourceFilter("all")}
+                  onClick={(event) => {
+                    leaveClear(event)
+                    directory.selectSourceFilter("all")
+                  }}
                 >
                   Clear
                 </button>
@@ -316,7 +335,10 @@ export function FileFilterMenu(props: {
               <Show when={directory.agentFilter() !== null}>
                 <button
                   type="button"
-                  onClick={() => directory.selectAgentFilter(null)}
+                  onClick={(event) => {
+                    leaveClear(event)
+                    directory.selectAgentFilter(null)
+                  }}
                 >
                   Clear
                 </button>
@@ -327,15 +349,16 @@ export function FileFilterMenu(props: {
               role="radiogroup"
               aria-label={t(msg("Filter files by agent"))}
             >
-              <For each={agentGroups()}>
+              {/* Keep group controls mounted when filtering rebuilds the roster. */}
+              <For keyed={false} each={agentGroups()}>
                 {(group) => (
-                  <Show when={group.choices.length > 0}>
+                  <Show when={group().choices.length > 0}>
                     <Show when={showAgentGroupLabels()}>
                       <div class="file-filter-agent-group-label">
-                        {group.label}
+                        {group().label}
                       </div>
                     </Show>
-                    <For keyed={false} each={group.choices}>
+                    <For keyed={false} each={group().choices}>
                       {(agent) => {
                         const index = () =>
                           agentChoices().findIndex(
