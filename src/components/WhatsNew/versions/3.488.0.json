@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See clearer model privacy information",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Check prompt retention before choosing a model",
+          "description": "The model picker and details now call out models known not to offer zero data retention. For models using a trusted execution environment, details show the provider's statement instead of a general data policy; models with unknown retention remain unchanged."
+        }
+      ]
+    }
+  ]
+}

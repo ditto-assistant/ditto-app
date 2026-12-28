@@ -89033,6 +89033,30 @@
     "Smoother memory editing": {
       "hash": "b5d8c5c972e0b189",
       "source": "Smoother memory editing"
+    },
+    "Clearer Sovereign Memory details": {
+      "source": "Clearer Sovereign Memory details",
+      "hash": "e6d6792fc9c1f0b7"
+    },
+    "See what your vault copy includes": {
+      "source": "See what your vault copy includes",
+      "hash": "c51f5d89a561f4cd"
+    },
+    "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers.": {
+      "source": "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers.",
+      "hash": "e981e8193a6dc349"
+    },
+    "Check prompt retention before choosing a model": {
+      "hash": "aa19135108ffd1e5",
+      "source": "Check prompt retention before choosing a model"
+    },
+    "See clearer model privacy information": {
+      "hash": "7dbd1427aad9f046",
+      "source": "See clearer model privacy information"
+    },
+    "The model picker and details now call out models known not to offer zero data retention. For models using a trusted execution environment, details show the provider's statement instead of a general data policy; models with unknown retention remain unchanged.": {
+      "hash": "690206d37a637f2a",
+      "source": "The model picker and details now call out models known not to offer zero data retention. For models using a trusted execution environment, details show the provider's statement instead of a general data policy; models with unknown retention remain unchanged."
     }
   }
 }
