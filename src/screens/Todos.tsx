@@ -343,8 +343,8 @@ function Board(props: {
   )
 
   const grouped = createMemo(() => groupTodos(visible()))
-  // A filtered card with an unsent comment must keep its editor, original
-  // text and pending mutation together. Counts and navigation still use only
+  // A filtered card with an unsaved edit, link or comment keeps its editor,
+  // original text and pending mutation. Counts and navigation still use only
   // visible items. Never retain a card that leaves this board.
   const [draftCards, setDraftCards] = createSignal(new Set<string>())
   const markDraft = (id: string, active: boolean) =>
@@ -1003,18 +1003,19 @@ function TodoCard(props: {
   const addLink = useAddTodoLink()
   const removeLink = useRemoveTodoLink()
   const [expanded, setExpanded] = createSignal(props.detail)
+  const [editing, setEditing] = createSignal(false)
+  const [linking, setLinking] = createSignal(false)
+  const [url, setUrl] = createSignal("")
   const [hasCommentDraft, setHasCommentDraft] = createSignal(false)
   const [commentEditors, setCommentEditors] = createSignal(0)
+  const hasActivityDraft = () => hasCommentDraft() || commentEditors() > 0
   const hasDraft = () =>
-    props.writable && (hasCommentDraft() || commentEditors() > 0)
+    props.writable && (editing() || !!url() || hasActivityDraft())
   const cardKey = untrack(() => props.item.id)
   createEffect(hasDraft, (active) => {
     props.onDraftChange(cardKey, active)
   })
   onCleanup(() => props.onDraftChange(cardKey, false))
-  const [editing, setEditing] = createSignal(false)
-  const [linking, setLinking] = createSignal(false)
-  const [url, setUrl] = createSignal("")
   const [linkProblem, setLinkProblem] = createSignal<string>()
   let linkField: HTMLInputElement | undefined
   const holdFocus = useFocusHold()
@@ -1390,7 +1391,7 @@ function TodoCard(props: {
         </Show>
       </Show>
       {/* Keep unsent comments and in-flight saves, but release idle history. */}
-      <Show when={expanded() || hasDraft()}>
+      <Show when={expanded() || (props.writable && hasActivityDraft())}>
         <Activity
           hidden={!expanded()}
           onDraftChange={setHasCommentDraft}
