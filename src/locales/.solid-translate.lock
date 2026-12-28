@@ -89033,6 +89033,18 @@
     "Smoother memory editing": {
       "hash": "b5d8c5c972e0b189",
       "source": "Smoother memory editing"
+    },
+    "Clearer Sovereign Memory details": {
+      "hash": "e6d6792fc9c1f0b7",
+      "source": "Clearer Sovereign Memory details"
+    },
+    "See what your vault copy includes": {
+      "hash": "c51f5d89a561f4cd",
+      "source": "See what your vault copy includes"
+    },
+    "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers.": {
+      "hash": "e981e8193a6dc349",
+      "source": "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers."
     }
   }
 }
