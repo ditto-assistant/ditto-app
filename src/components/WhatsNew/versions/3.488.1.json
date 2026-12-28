@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand privacy settings",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which features use confidential models",
+          "description": "This setting limits chat answers to models running in a Trusted Execution Environment. Memory features, search, web search and Live voice can use other services; search settings also explain how your own key makes chat try your provider first, with Ditto's providers as fallback."
+        }
+      ]
+    }
+  ]
+}
