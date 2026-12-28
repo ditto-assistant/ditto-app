@@ -66,6 +66,10 @@ const thread = (id: string, extra: Partial<Session> = {}): Session =>
     ...extra,
   }) as Session
 
+vi.mock("./CloudDiscordDirectory", () => ({
+  CloudDiscordPane: () => <div>Discord directory ready</div>,
+}))
+
 vi.mock("@/lib/studentPrivateThread", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/studentPrivateThread")>()),
   ensureStudentPrivateThread: vi.fn(),
@@ -1297,6 +1301,29 @@ describe("BotSidebar", () => {
         logoKey: "claude",
       },
     },
+  })
+
+  it("keeps the focused Back control as the Discord directory loads", async () => {
+    mocks.counts = { providers: [{ provider: "discord", total: 12 }] }
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <ContextMenuProvider>
+          <BotSidebar />
+        </ContextMenuProvider>
+      </QueryClientProvider>
+    ))
+    const tile = screen.getByRole("button", { name: "Discord" })
+    tile.focus()
+    fireEvent.click(tile, { detail: 0 })
+    flush()
+    const back = screen.getByRole("button", { name: "Back to agents" })
+    await screen.findByText("Discord directory ready")
+    await new Promise(requestAnimationFrame)
+    expect(back).toHaveFocus()
+    fireEvent.click(back, { detail: 0 })
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(screen.getByRole("button", { name: "Discord" })).toHaveFocus()
   })
 
   const messagingPaths = ["desktop", "search", "launcher", "pointer", "moved"]

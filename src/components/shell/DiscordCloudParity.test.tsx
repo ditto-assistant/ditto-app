@@ -518,10 +518,9 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
       }),
     ]
 
-    const onBack = vi.fn()
     const onNavigate = vi.fn()
     const { container } = render(() => (
-      <CloudDiscordPane mobile onBack={onBack} onNavigate={onNavigate} />
+      <CloudDiscordPane mobile onNavigate={onNavigate} />
     ))
 
     expect(screen.getByTestId("cloud-discord-sync-bar").textContent).toContain(
@@ -600,7 +599,7 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     setScopedSessionsSig([acct1Channel, acct2Channel, botSession])
 
     const { container, unmount } = render(() => (
-      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+      <CloudDiscordPane mobile onNavigate={vi.fn()} />
     ))
 
     // Status bar mirrors Desktop's multi-account summary and All (N) chip.
@@ -763,7 +762,7 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
     ])
 
     const { container, unmount } = render(() => (
-      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+      <CloudDiscordPane mobile onNavigate={vi.fn()} />
     ))
 
     // DM list caps at 6 initially with a Show more DMs (2 more) toggle.
@@ -816,7 +815,7 @@ describe("Discord cloud/desktop/mobile rendering parity", () => {
   it("shows an error state with Retry action when loading the Discord directory fails", () => {
     setScopedErrorSig(true)
     const { container, unmount } = render(() => (
-      <CloudDiscordPane mobile onBack={vi.fn()} onNavigate={vi.fn()} />
+      <CloudDiscordPane mobile onNavigate={vi.fn()} />
     ))
     expect(container.textContent).toContain("Couldn’t load Discord chats.")
     const retryBtn = screen.getByTestId("discord-directory-retry")

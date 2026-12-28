@@ -10,7 +10,6 @@ import {
   ArrowDown,
   ArrowUp,
   ChevronDown,
-  ChevronLeft,
   ChevronRight,
   CornerDownRight,
   ExternalLink,
@@ -215,7 +214,6 @@ function UnreadIndicator(props: { label: string }) {
 
 export function CloudDiscordPane(props: {
   mobile?: boolean
-  onBack: () => void
   onBeforeOpen?: () => void
   onNavigate?: () => void
 }) {
@@ -976,30 +974,7 @@ export function CloudDiscordPane(props: {
       (!isSearching() && directory().servers.length > 0))
 
   return (
-    <section
-      class="bot-threads bot-threads--discord"
-      aria-label="Discord"
-      data-testid="cloud-discord-pane"
-    >
-      <header class="bot-threads__head">
-        <button
-          type="button"
-          class="bot-threads__back"
-          aria-label={t(msg("Back to agents"))}
-          onClick={props.onBack}
-        >
-          <ChevronLeft size={16} />
-          <span>
-            <T>All agents</T>
-          </span>
-        </button>
-      </header>
-
-      <div class="bot-threads__identity">
-        <ConnectorLogo provider="discord" size={28} />
-        <h3>Discord</h3>
-      </div>
-
+    <>
       <Show when={syncStatus()}>
         {(status) => (
           <div
@@ -2010,6 +1985,6 @@ export function CloudDiscordPane(props: {
         label={t(msg("Discord chats"))}
         quiet
       />
-    </section>
+    </>
   )
 }
