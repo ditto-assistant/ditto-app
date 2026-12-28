@@ -55,6 +55,10 @@ function MergeAgentModal(props: { target: AgentActionModalTarget }) {
       <MergeAgentsDialog
         agent={props.target.agent}
         candidates={candidates()}
+        directoryState={
+          agents.isPending ? "pending" : agents.isError ? "error" : "ready"
+        }
+        onRetryDirectory={() => void agents.refetch()}
         currentKgID={props.target.currentKgID}
         open
         onOpenChange={closeOnDismiss}
