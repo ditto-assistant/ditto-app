@@ -15286,6 +15286,34 @@ describe("SendMessage", () => {
     })
   })
 
+  it.each([
+    ["desktop", "send", {}],
+    ["desktop", "newline", { ctrlKey: true }],
+    ["phone", "send", { metaKey: true }],
+  ] as const)(
+    "requires a fresh send key after focus enters the composer (%s, %s)",
+    async (device, mode, modifiers) => {
+      Object.assign(mockPlatformInfo, {
+        isMobile: device === "phone",
+        isTablet: false,
+      })
+      mockUserData.preferences.enterKeyBehavior = mode
+      mockMessage[1]("Unsent draft")
+      renderSendMessage()
+      const editor = screen.getByTestId("chat-composer-textarea")
+      editor.focus()
+      const key = { key: "Enter", ...modifiers }
+      expect(fireEvent.keyDown(editor, { ...key, repeat: true })).toBe(false)
+      await new Promise(requestAnimationFrame)
+      expect(mockPrompt).not.toHaveBeenCalled()
+      expect(mockMessage[0]()).toBe("Unsent draft")
+
+      fireEvent.keyUp(editor, key)
+      fireEvent.keyDown(editor, key)
+      await vi.waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+    }
+  )
+
   describe("keyboard shortcuts (phone)", () => {
     beforeEach(() => {
       Object.assign(mockPlatformInfo, {
