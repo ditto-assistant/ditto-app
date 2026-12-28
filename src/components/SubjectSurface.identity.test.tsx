@@ -494,6 +494,43 @@ describe("subject edit ownership", () => {
     }
   )
 
+  it.each(["name", "description"])(
+    "returns focus after saving the subject %s",
+    async (field) => {
+      await start()
+      const description = field === "description"
+      const label = description ? "Edit description" : "Edit subject name"
+      if (description) await fireEvent.click(screen.getByLabelText(label))
+      const input = screen.getByLabelText(`Subject ${field}`)
+      input.focus()
+      edits.save.mockResolvedValueOnce(saved)
+      await fireEvent.keyDown(input, { key: "Enter", ctrlKey: description })
+      flush()
+      expect(edits.save).toHaveBeenCalledOnce()
+      await vi.waitFor(
+        () => expect(screen.getByLabelText(label)).toHaveFocus(),
+        {
+          timeout: 300,
+        }
+      )
+    }
+  )
+
+  it("keeps focus moved elsewhere while saving a subject", async () => {
+    await start()
+    await new Promise(requestAnimationFrame)
+    const reply = Promise.withResolvers<typeof saved>()
+    edits.save.mockReturnValueOnce(reply.promise)
+    await fireEvent.click(screen.getByLabelText("Save name"))
+    const other = screen.getByLabelText("Edit description")
+    other.focus()
+    reply.resolve(saved)
+    await reply.promise
+    flush()
+    await new Promise(requestAnimationFrame)
+    expect(other).toHaveFocus()
+  })
+
   it("drops the previous editor when selecting another subject", async () => {
     await start()
     await fireEvent.click(
