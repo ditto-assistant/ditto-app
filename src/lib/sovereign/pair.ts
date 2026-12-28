@@ -3,7 +3,12 @@ import { bind, fromB64, fromB64uStrict, toB64u, utf8 } from "./bytes"
 import { sign, verify } from "./crypto"
 import { withDeviceLock } from "./deviceLock"
 import type { DevicePlatform, SovereignDeviceStore } from "./opfsStore"
-import { loadVerifiedRoster, restoreWithFactor, VaultError } from "./vault"
+import {
+  deviceStanding,
+  loadVerifiedRoster,
+  restoreWithFactor,
+  VaultError,
+} from "./vault"
 
 interface PairContext {
   uid: string
@@ -46,12 +51,13 @@ export function pairDevice(
 ) {
   const { uid, store, transport, current } = ctx
   return withDeviceLock(uid, async () => {
-    const existing = await store.loadDevice(uid)
-    if (
-      !current() ||
-      (existing &&
-        (await store.loadState(uid)).pendingJoin !== existing.deviceId)
-    )
+    let existing = await store.loadDevice(uid)
+    const pending =
+      !!existing &&
+      (await store.loadState(uid)).pendingJoin === existing.deviceId
+    const confirmed =
+      !!existing && (await deviceStanding(store, existing)) === "confirmed"
+    if (!current() || (confirmed && !pending))
       throw new VaultError("already_enrolled_here")
     const match = /^(dev_[a-f0-9]{32})\.(\d{13})\.([\w-]{86})$/.exec(
       invitation.trim()
@@ -59,6 +65,10 @@ export function pairDevice(
     if (!match) throw new VaultError("no_matching_factor")
     const [, id, expires, signature] = match
     const bag = await transport.keybag()
+    // Left over from a setup that never became a vault. The invitation is
+    // signed, as for a device that has nothing yet.
+    if (existing && !confirmed && existing.identityPub !== bag.rootIdentityPub)
+      existing = null
     const roster = await loadVerifiedRoster(bag, uid, existing?.identityPub)
     if (existing && roster.devices.has(existing.deviceId))
       throw new VaultError("already_enrolled_here")

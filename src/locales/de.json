@@ -22299,5 +22299,10 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": "Zum Schutz deines Kontos ist zum Einschalten von Sovereign Memory eine frische Anmeldung nötig. Melde dich ab und wieder an und richte es dann innerhalb von zehn Minuten ein. Es wurde nichts geändert.",
+  "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "Dieses Konto wird gerade gelöscht oder mit einem anderen zusammengeführt, daher würde ein Vault hier mit gelöscht. Es wurde nichts geändert.",
+  "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": "Nur ein vertrauenswürdiges Gerät kann zur privaten Suche wechseln. Prüfe, ob die Uhr dieses Geräts richtig geht, und versuche es dann erneut. Deine Kopie ist sicher.",
+  "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": "Eine frühere Einrichtung auf diesem Gerät wurde nicht abgeschlossen. Richte Sovereign Memory in einem anderen Browser oder auf einem anderen Gerät ein und füge dieses dann mit deinem Wiederherstellungs-PDF hinzu.",
+  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "Dieser Browser ist zu alt, um Sovereign Memory sicher einzurichten. Aktualisiere ihn oder verwende die Ditto-App."
 }

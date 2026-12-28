@@ -4,7 +4,8 @@ import {
   createMemoryDeviceStore,
   createMemoryRelay,
 } from "@/test/sovereignRelay"
-import { generateRecoveryCode } from "./crypto"
+import { generateRecoveryCode, verify } from "./crypto"
+import { privateModeMessage, type signPrivateMode } from "./deviceProof"
 import { openFactSession } from "./facts"
 import {
   enrollSovereignVault,
@@ -12,7 +13,7 @@ import {
   restoreFromRecovery,
 } from "./vault"
 import { recallSources } from "./privateSession"
-import type { Bytes } from "./bytes"
+import { type Bytes, fromB64 } from "./bytes"
 import { createRecallIndex, type RecallSource } from "./recallIndex"
 import { unpackVectors } from "./recallVectors"
 
@@ -659,6 +660,8 @@ async function datedVault(uid: string) {
     dates: undefined as Record<string, string> | undefined,
     size: 256,
     enabled: false,
+    /** What the device sent to switch. */
+    proof: undefined as unknown,
     since: [] as (string | null)[],
     /** Called for each page. It can throw or change what is sent. */
     onPage: (_n: number) => {},
@@ -686,7 +689,10 @@ async function datedVault(uid: string) {
         }
       }
       if (url.includes("private-mode")) {
-        if (opts?.body) cloud.enabled = true
+        if (opts?.body) {
+          cloud.enabled = true
+          cloud.proof = opts.body
+        }
         return { enabled: cloud.enabled }
       }
       return {}
@@ -809,6 +815,18 @@ it("switches with dates on every page, and not while they change", async () => {
   expect(await v.dates()).toEqual(DATES)
   // The copy is complete, so the next open does not list everything again.
   expect((await v.state()).recallCopyVersion).toBe(1)
+  // The server switches only for a device of this vault.
+  const device = (await v.ctx.store.loadDevice(v.ctx.uid))!
+  const proof = v.cloud.proof as Awaited<ReturnType<typeof signPrivateMode>>
+  expect(proof).toMatchObject({ verified: true, deviceId: device.deviceId })
+  expect(Math.abs(Date.now() - proof.timestamp)).toBeLessThan(60_000)
+  const message = privateModeMessage(
+    v.ctx.uid,
+    device.deviceId,
+    proof.timestamp
+  )
+  const publicKey = device.signing.publicKey
+  expect(await verify(publicKey, fromB64(proof.signature), message)).toBe(true)
 })
 it.each([
   [

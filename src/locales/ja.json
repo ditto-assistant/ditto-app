@@ -22299,5 +22299,10 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": "アカウント保護のため、Sovereign Memoryをオンにするには直近のサインインが必要です。一度サインアウトしてサインインし直し、10分以内に設定してください。変更は加えられていません。",
+  "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "このアカウントは削除中、または別のアカウントに統合中のため、ここに保管庫を作成しても一緒に削除されます。変更は加えられていません。",
+  "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": "プライベートな検索に切り替えられるのは信頼済みデバイスだけです。このデバイスの時計が正しいことを確認してから、もう一度お試しください。コピーは安全です。",
+  "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": "このデバイスでの以前の設定が完了していません。別のブラウザまたはデバイスでSovereign Memoryを設定してから、復元用PDFを使ってこのデバイスを追加してください。",
+  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "このブラウザは古いため、Sovereign Memoryを安全に設定できません。ブラウザを更新するか、Dittoアプリをご利用ください。"
 }

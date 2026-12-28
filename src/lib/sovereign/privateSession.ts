@@ -8,6 +8,7 @@ import {
 import { utf8 } from "./bytes"
 import type { LogicalOp } from "./dse1"
 import { withDeviceLock } from "./deviceLock"
+import { signPrivateMode } from "./deviceProof"
 import {
   COPY_DETAIL_PREFIX as detailPrefix,
   emptyVaultState,
@@ -378,9 +379,14 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       await copiedAt(asOf, { full: true, dated })
       await getSovereignHybridPolicy(model)
       check()
+      const device = await ctx.store.loadDevice(ctx.uid)
+      if (!device) throw new Error("Not on this device")
+      const body = await signPrivateMode(ctx.uid, device)
+      check()
       const result = await fetchDittoAPIOrThrow(base + "/private-mode", mode, {
         method: "POST",
-        body: { verified: true },
+        body,
+        expectedUserID: ctx.uid,
       })
       check()
       if (!result.enabled) throw new Error("Activation paused")

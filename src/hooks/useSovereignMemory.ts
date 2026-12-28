@@ -24,6 +24,7 @@ import { joinWithPasskey } from "@/lib/sovereign/unlock"
 import { withDeviceLock } from "@/lib/sovereign/deviceLock"
 import { pinnedLaunchMeasure } from "@/lib/sovereign/shamir"
 import {
+  deviceStanding,
   type EnrollResult,
   enrollSovereignVault,
   loadVerifiedRoster,
@@ -104,7 +105,14 @@ export function useSovereignRoster(enabled: Accessor<boolean>) {
     queryFn: async (): Promise<VerifiedRosterView> => {
       const uid = user()?.uid ?? ""
       const keybag = await transport.keybag()
-      const pinned = (await store().loadDevice(uid))?.identityPub
+      const device = await store().loadDevice(uid)
+      // A setup of this app that never became a vault pins nothing.
+      const pinned =
+        device &&
+        (device.identityPub === keybag.rootIdentityPub ||
+          (await deviceStanding(store(), device)) !== "pending")
+          ? device.identityPub
+          : undefined
       const roster = await loadVerifiedRoster(keybag, uid, pinned)
       return {
         rootIdentityPub: pinned ?? keybag.rootIdentityPub,
@@ -120,6 +128,8 @@ export interface LocalDeviceView {
   tier: StorageTier
   /** A revocation this device started whose key rotation has not finished. */
   pendingJoin?: boolean
+  /** The device here was never confirmed as part of a vault. */
+  leftover?: boolean
   pendingRevocation: string | null
 }
 
@@ -139,6 +149,8 @@ export function useLocalSovereignDevice(enabled: Accessor<boolean>) {
         platform: sovereignPlatform(),
         tier: await store().storageTier(),
         pendingJoin: !!device && state?.pendingJoin === device.deviceId,
+        leftover:
+          !!device && (await deviceStanding(store(), device)) !== "confirmed",
         pendingRevocation: state?.pendingRotation?.targetDeviceId ?? null,
       }
     },
@@ -175,10 +187,12 @@ export function useEnrollSovereign() {
       // that is no longer available stops enrollment instead of silently
       // enrolling without it.
       const quorum = vars.quorum
-        ? quorumFromStatus(await transport.status())
+        ? quorumFromStatus(await transport.status(uid))
         : null
       if (vars.quorum && !quorum)
         throw new VaultError("quorum_reseal_unavailable")
+      // Without it, another tab could replace the keys while the vault is made.
+      if (!navigator.locks?.request) throw new VaultError("no_tab_lock")
       void requestPersistentStorage()
       return withDeviceLock(uid, () =>
         enrollSovereignVault({
@@ -238,7 +252,7 @@ export function useRevokeSovereignDevice() {
     mutationFn: async (vars: { deviceId: string }): Promise<RevokeResult> => {
       const uid = user()?.uid
       if (!uid) throw new Error("not signed in")
-      const status = await transport.status()
+      const status = await transport.status(uid)
       // An enclave quorum must be resealed to the new epoch, or the rotation
       // would silently delete it: refuse before anything changes.
       let quorum: (QuorumInput & { required: boolean }) | undefined

@@ -15,6 +15,21 @@ describe("sovereignErrorMessage for relay codes", () => {
       "Your secrets vault unlocks with a wallet sign-in that Ditto's servers can open. Change how it unlocks, then set up Sovereign Memory.",
     ],
     [
+      428,
+      "sovereign_recent_sign_in_required",
+      "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.",
+    ],
+    [
+      409,
+      "sovereign_account_leaving",
+      "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.",
+    ],
+    [
+      403,
+      "sovereign_device_proof_required",
+      "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.",
+    ],
+    [
       409,
       "sovereign_encrypted_content",
       "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed.",

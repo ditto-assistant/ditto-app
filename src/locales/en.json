@@ -22299,5 +22299,10 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.",
+  "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.",
+  "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.",
+  "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.",
+  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app."
 }

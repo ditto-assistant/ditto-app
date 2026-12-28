@@ -79,6 +79,18 @@ export function sovereignErrorMessage(
             "This device is already in your vault. Unlock it in Memories → About you."
           )
         )
+      case "earlier_setup_here":
+        return t(
+          msg(
+            "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF."
+          )
+        )
+      case "no_tab_lock":
+        return t(
+          msg(
+            "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app."
+          )
+        )
       case "no_matching_factor":
         return t(
           msg(
@@ -146,6 +158,24 @@ export function sovereignErrorMessage(
         return t(
           msg(
             "This device was removed from your vault. Restore it with your recovery PDF to use it again."
+          )
+        )
+      case "sovereign_recent_sign_in_required":
+        return t(
+          msg(
+            "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed."
+          )
+        )
+      case "sovereign_account_leaving":
+        return t(
+          msg(
+            "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed."
+          )
+        )
+      case "sovereign_device_proof_required":
+        return t(
+          msg(
+            "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe."
           )
         )
       case "sovereign_legacy_wallet_challenge":
