@@ -89773,6 +89773,18 @@
     "Press Enter without opening an older chat": {
       "hash": "8faa1d7148acdbff",
       "source": "Press Enter without opening an older chat"
+    },
+    "Avoid repeated actions while holding Enter": {
+      "hash": "157e97ceb8e15112",
+      "source": "Avoid repeated actions while holding Enter"
+    },
+    "Holding Enter while editing a subject no longer saves the change unexpectedly or reopens the editor when focus moves.": {
+      "hash": "c39914d8c1229c6e",
+      "source": "Holding Enter while editing a subject no longer saves the change unexpectedly or reopens the editor when focus moves."
+    },
+    "Keep subject edits under your control": {
+      "hash": "800aafcf1471b7b6",
+      "source": "Keep subject edits under your control"
     }
   }
 }
