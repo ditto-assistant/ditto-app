@@ -1083,6 +1083,8 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
         hotkey: "Enter",
         callback: (event: KeyboardEvent) => {
           if (!prepareSearchHotkeyEvent(event)) return
+          // Retry and pagination can return focus here while Enter is held.
+          if (event.repeat) return
           activateSelectedResult()
         },
       },
