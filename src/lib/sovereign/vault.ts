@@ -92,6 +92,7 @@ import {
   verifyRoster,
 } from "./dse1"
 import {
+  COPY_DETAIL_PREFIX,
   type DevicePlatform,
   type DeviceRecord,
   emptyVaultState,
@@ -1148,7 +1149,9 @@ export async function restoreWithFactor(
     await input.store.saveState(input.uid, state)
     return {
       deviceId: device.deviceId,
-      restored: memories.filter((memory) => !memory.deleted).length,
+      restored: memories.filter(
+        (memory) => !memory.deleted && !memory.id.startsWith(COPY_DETAIL_PREFIX)
+      ).length,
       namespaces: [...history.keys()],
     }
   } finally {

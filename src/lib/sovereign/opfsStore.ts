@@ -65,6 +65,8 @@ export interface VaultState {
   pendingRecallTurns?: string[]
   /** Server time of the last copy of cloud memories to this device's vault. */
   recallCopiedAt?: string
+  /** What that copy holds. Missing: text only, from before dates were copied. */
+  recallCopyVersion?: number
   /** The owner lets Ditto's server order excerpts this device found. */
   recallRerank?: boolean
   recallGrant?: { head: string; peers: string[] }
@@ -99,6 +101,9 @@ export interface VaultState {
   /** Namespaces whose post-rotation snapshot still has to be pushed. */
   pendingSnapshots: string[]
 }
+
+/** Records with what a copied memory has besides its text. */
+export const COPY_DETAIL_PREFIX = "personal-import-detail:v1:"
 
 export interface LocalMemory {
   id: string
