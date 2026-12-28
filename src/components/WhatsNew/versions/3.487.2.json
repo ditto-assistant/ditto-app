@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Sovereign Memory details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what your vault copy includes",
+          "description": "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers."
+        }
+      ]
+    }
+  ]
+}
