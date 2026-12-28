@@ -1598,6 +1598,33 @@ describe("NewThreadModal", () => {
     )
   })
 
+  it("keeps an explicitly empty limited selection when switching modes", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    fireEvent.input(screen.getByRole("textbox", { name: "Agent name" }), {
+      target: { value: "Research" },
+    })
+    fireEvent.click(screen.getByText("Tool permissions"))
+    flush()
+    const choose = (name: RegExp) => {
+      fireEvent.click(screen.getByRole("radio", { name }))
+      flush()
+    }
+    choose(/Limited access/i)
+    const create = screen.getByRole("button", { name: "Create agent" })
+    expect(create).toBeEnabled()
+    for (const source of screen.getAllByRole("switch", { checked: true })) {
+      fireEvent.click(source)
+      flush()
+    }
+    expect(create).toBeDisabled()
+    choose(/All tools/i)
+    expect(create).toBeEnabled()
+    choose(/Limited access/i)
+    expect(create).toBeDisabled()
+    expect(screen.queryAllByRole("switch", { checked: true })).toHaveLength(0)
+  })
+
   it("restores limited tools after switching modes only within the same draft", async () => {
     mockOpeningContext = "agent"
     mockEditingSession = editableAgent({ allowed_tools: ["search_web"] })

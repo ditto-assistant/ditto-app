@@ -181,7 +181,7 @@ export function AgentToolPicker(props: {
   loading: boolean
   error: boolean
   mode: AgentToolMode
-  selected: string[]
+  selected: string[] | undefined
   onModeChange: (mode: AgentToolMode) => void
   onSelectedChange: (selected: string[]) => void
   requestingConnectionId?: string
@@ -202,7 +202,7 @@ export function AgentToolPicker(props: {
   const missingNames = createMemo(
     () => {
       const known = new Set(props.catalog?.tools.map((tool) => tool.name))
-      return props.selected.filter((name) => !known.has(name))
+      return (props.selected ?? []).filter((name) => !known.has(name))
     },
     {
       equals: (a, b) =>
@@ -289,7 +289,8 @@ export function AgentToolPicker(props: {
     if (
       mode === "custom" &&
       props.mode === "all" &&
-      props.selected.length === 0
+      props.selected === undefined &&
+      available().length > 0
     ) {
       props.onSelectedChange(available().map((tool) => tool.name))
     }
@@ -342,7 +343,11 @@ export function AgentToolPicker(props: {
         return
       }
       if (!catalog || prev) return
-      if (props.mode === "custom" && props.selected.length === 0) {
+      if (
+        props.mode === "custom" &&
+        props.selected === undefined &&
+        available().length > 0
+      ) {
         props.onSelectedChange(available().map((tool) => tool.name))
       }
     }
@@ -639,7 +644,7 @@ export function AgentToolPicker(props: {
             </div>
             <Show when={props.catalog}>
               <span class="shrink-0 text-[11px] text-muted-foreground">
-                <Var>{props.selected.length}</Var> <T>of</T>{" "}
+                <Var>{props.selected?.length ?? 0}</Var> <T>of</T>{" "}
                 <Var>{listedTools().length}</Var> <T>tools</T>
               </span>
             </Show>
@@ -938,7 +943,7 @@ export function AgentToolPicker(props: {
           </div>
         </div>
 
-        <Show when={props.selected.length === 0 && !props.loading}>
+        <Show when={!props.selected?.length && !props.loading}>
           <p class="flex items-center gap-1.5 text-xs text-amber-600 dark:text-amber-400">
             <Wrench class="h-3.5 w-3.5" />
             <T>Turn on at least one source, or use All tools.</T>
