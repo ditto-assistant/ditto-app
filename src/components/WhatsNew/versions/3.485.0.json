@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Name private pages in workflows",
+      "features": [
+        {
+          "type": "new",
+          "title": "Name pages before saving a workflow",
+          "description": "When a workflow links to private pages, you can give each page a name on its save card. Ditto accepts page links only when their addresses use HTTP or HTTPS."
+        }
+      ]
+    }
+  ]
+}
