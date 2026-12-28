@@ -271,7 +271,8 @@ export function GraphEncryptionPanel(props: {
         <p class="text-sm text-muted-foreground">
           <T>
             This setting protects saved memories. Ditto can still read them to
-            answer you. It does not cover uploaded files or chat request logs.
+            answer you. Some of your content isn't covered yet, such as uploaded
+            files. See the list under "About encryption".
           </T>
         </p>
       </Show>

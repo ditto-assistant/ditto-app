@@ -519,8 +519,15 @@ describe("truthful completion", async () => {
     mount()
     expect(screen.getByRole("status").textContent).toBe("Extra protection on")
     expect(
-      screen.getByText(/It does not cover uploaded files/).closest("details")
+      screen
+        .getByText(/See the list under "About encryption"/)
+        .closest("details")
     ).toBeNull()
+    // The list that the sentence points to.
+    const covered = screen.getByText("Other copies not covered")
+    expect(covered.closest("details")?.textContent).toContain(
+      "About encryption"
+    )
     expect(
       screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
