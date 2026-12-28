@@ -1793,6 +1793,7 @@ export default function BotSidebar(props: {
                               if (event.key === "Enter") {
                                 event.preventDefault()
                                 if (
+                                  event.repeat ||
                                   event.shiftKey ||
                                   event.altKey ||
                                   event.ctrlKey ||

@@ -942,7 +942,7 @@ describe("BotSidebar", () => {
     }
   )
 
-  it("keeps the section name editable on modified Enter", async () => {
+  it("keeps the section name editable on modified or repeated Enter", async () => {
     mocks.agentsAvailable = true
     mocks.sections = [
       { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
@@ -953,8 +953,10 @@ describe("BotSidebar", () => {
     const field = screen.getByRole("textbox", { name: "Section name" })
     await waitFor(() => expect(field).toHaveFocus())
     fireEvent.input(field, { target: { value: "Roadmap" } })
-    for (const modifier of ["shiftKey", "altKey", "ctrlKey", "metaKey"]) {
-      fireEvent.keyDown(field, { key: "Enter", [modifier]: true })
+    for (const flag of ["shiftKey", "altKey", "ctrlKey", "metaKey", "repeat"]) {
+      expect(fireEvent.keyDown(field, { key: "Enter", [flag]: true })).toBe(
+        false
+      )
       flush()
       expect(mocks.renameSection).not.toHaveBeenCalled()
       expect(field).toHaveFocus()
