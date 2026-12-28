@@ -7,6 +7,7 @@ import { type Frame, frame } from "./frames"
 import { atEase } from "./idle"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
+import { Smooth } from "./smooth"
 import { Stage } from "./stage"
 
 /**
@@ -87,16 +88,10 @@ const SETTLES = 20
 /** The same with nothing to express: just enough to finish what it was at. */
 const SETTLES_AT_EASE = 2.5
 const EASY = new Set(["happy", "warm", "bashful", "curious"])
+/** The most screen pixels to draw for each CSS pixel. */
+const SHARPEST = 4
 /** The sheet everything is drawn on, in device pixels. It grows if it has to. */
 const SHEET = { width: 512, height: 512 }
-/**
- * Pictures are drawn this many times finer than their canvas and shrunk onto
- * it, which smooths the outline whatever the screen. Exactly two, because then
- * each pixel is the even mix of four.
- */
-const FINER = 2
-/** Pictures bigger than this, in device pixels, are drawn as they are. */
-const FINE_ENOUGH = 768
 /** The shadow of one Pixel and its props: its size, and half its width. */
 const TILE = { px: 768, reach: 86.25 }
 /** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
@@ -133,7 +128,7 @@ export async function openStudio(
   try {
     renderer = new THREE.WebGLRenderer({
       alpha: true,
-      // Smooth edges come from drawing extra pixels. Built-in smoothing lets
+      // Smooth edges come from smooth.ts. Built-in smoothing lets
       // buried parts of the arms and legs sparkle through the surface.
       antialias: false,
       // Without a graphics card the flat Pixel is the better one.
@@ -191,19 +186,22 @@ class Studio {
   /** When the next round should come, if one follows straight on. */
   private due = Infinity
   /** Pictures on the sheet that still have to go to their own canvas. */
-  private drawn: {
-    canvas: HTMLCanvasElement
-    x: number
-    y: number
-    w: number
-    h: number
-  }[] = []
+  private drawn: { canvas: HTMLCanvasElement; x: number; y: number }[] = []
   /** Where the next picture goes on the sheet, and how tall this row is. */
   private readonly free = { x: 0, y: 0, row: 0 }
   /** Someone new has no picture yet, so the next round doesn't wait. */
   private newcomer = false
   private readonly redrawAll = () => this.redraw()
   private readonly stopCalm: () => void
+  /** Turning a phone or moving to another screen can change how it shows. */
+  private readonly resized = () => {
+    let any = false
+    for (const seat of this.seats) any = seat.measure() || any
+    if (!any) return
+    this.newcomer = true
+    this.wake()
+  }
+  private readonly smooth: Smooth
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -214,6 +212,7 @@ class Studio {
     renderer.setPixelRatio(1)
     renderer.setSize(SHEET.width, SHEET.height, false)
     renderer.autoClear = false
+    this.smooth = new Smooth(renderer)
     const { scene } = this
     this.suns = {
       big: addLights(scene, 1024),
@@ -248,6 +247,7 @@ class Studio {
     this.nowhere.position.set(0, 1e5, 0)
     this.nowhere.lookAt(0, 2e5, 1)
     this.stopCalm = onCalm(this.redrawAll)
+    window.addEventListener("resize", this.resized)
     const sheet = renderer.domElement
     sheet.addEventListener("webglcontextlost", () => onGraphics?.(false))
     sheet.addEventListener("webglcontextrestored", () => {
@@ -264,6 +264,8 @@ class Studio {
   /** Gives everything back, for a studio that never opened. */
   close() {
     this.stopCalm()
+    window.removeEventListener("resize", this.resized)
+    this.smooth.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }
@@ -278,7 +280,7 @@ class Studio {
     stage.play(scene, 1, 0, {})
     this.scene.add(model.root)
     model.root.updateMatrixWorld()
-    await this.renderer.compileAsync(this.scene, this.camera)
+    await this.smooth.compile(this.scene, this.camera)
     this.scene.remove(model.root)
     stage.dispose()
   }
@@ -432,12 +434,12 @@ class Studio {
   /** Copies what is on the sheet to the page, and starts a clean one. */
   private copyOut() {
     const sheet = this.renderer.domElement
-    for (const { canvas, x, y, w, h } of this.drawn) {
-      const { width, height } = canvas
+    for (const { canvas, x, y } of this.drawn) {
+      const { width: w, height: h } = canvas
       const ctx = canvas.getContext("2d")
-      ctx?.clearRect(0, 0, width, height)
+      ctx?.clearRect(0, 0, w, h)
       // The sheet is measured from the bottom, as 3D pictures are.
-      ctx?.drawImage(sheet, x, sheet.height - y - h, w, h, 0, 0, width, height)
+      ctx?.drawImage(sheet, x, sheet.height - y - h, w, h, 0, 0, w, h)
     }
     this.drawn = []
     Object.assign(this.free, { x: 0, y: 0, row: 0 })
@@ -486,20 +488,14 @@ class Studio {
       for (const { model } of shots) model.root.visible = false
     }
     shots.forEach(({ model, canvas, camera }, i) => {
-      const { width, height } = canvas
-      const finer = Math.max(width, height) > FINE_ENOUGH ? 1 : FINER
-      const w = width * finer
-      const h = height * finer
+      const { width: w, height: h } = canvas
       const { x, y } = this.room(w, h)
       const { root } = model
       root.visible = true
-      renderer.setViewport(x, y, w, h)
-      renderer.setScissor(x, y, w, h)
-      renderer.clear()
-      renderer.render(scene, camera)
+      this.smooth.render(scene, camera, x, y, w, h)
       root.visible = false
       if (together) root.position.sub(this.apart[i])
-      this.drawn.push({ canvas, x, y, w, h })
+      this.drawn.push({ canvas, x, y })
     })
     shots.length = 0
   }
@@ -544,25 +540,40 @@ class Seat {
   /** When the last picture was drawn, and on which beat. */
   private at = 0
   private beat = -1
+  /** Canvas pixels for each CSS pixel. */
+  private scale = 1
 
   constructor(
     private readonly studio: Studio,
     private readonly canvas: HTMLCanvasElement,
     private wish: PixelWish
   ) {
-    this.size()
+    this.measure()
     this.set(wish, performance.now() / 1000)
   }
 
+  /**
+   * Finds out how sharp the screen is, and whether the page shows this Pixel
+   * enlarged. Returns whether it has to be drawn again.
+   */
+  measure() {
+    const zoom = getComputedStyle(this.canvas).getPropertyValue("--pixel-zoom")
+    const density = Math.min(SHARPEST, window.devicePixelRatio || 1)
+    this.scale = density * (Number(zoom) || 1)
+    return this.size()
+  }
+
+  /** Fits the canvas to the wish. Returns whether that cleared it. */
   private size() {
-    const { canvas, wish } = this
-    const scale = Math.min(3, window.devicePixelRatio || 1)
+    const { canvas, wish, scale } = this
     const w = Math.round(wish.width * scale)
     const h = Math.round(wish.height * scale)
-    if (canvas.width === w && canvas.height === h) return
+    if (canvas.width === w && canvas.height === h) return false
     canvas.width = w
     canvas.height = h
     this.blank = true
+    this.stale = true
+    return true
   }
 
   set(wish: PixelWish, now: number) {
