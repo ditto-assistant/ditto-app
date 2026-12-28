@@ -331,6 +331,12 @@ describe("ContextMenuProvider", () => {
               event.currentTarget,
               [
                 {
+                  kind: "item",
+                  id: "new-chat",
+                  label: "New chat",
+                  onSelect: vi.fn(),
+                },
+                {
                   kind: "submenu",
                   id: "move-to",
                   label: "Move to…",
@@ -370,8 +376,8 @@ describe("ContextMenuProvider", () => {
     expect(menuEl).toBeInTheDocument()
     expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
 
-    // ArrowDown highlights submenu trigger, ArrowRight expands it and moves highlight to "Work".
-    fireEvent.keyDown(menuEl, { key: "ArrowDown" })
+    // End highlights submenu trigger, ArrowRight expands it and moves highlight to "Work".
+    fireEvent.keyDown(menuEl, { key: "End" })
     flush()
     fireEvent.keyDown(menuEl, { key: "ArrowRight" })
     flush()
@@ -399,8 +405,25 @@ describe("ContextMenuProvider", () => {
       "true"
     )
 
-    // Clicking the submenu trigger expands it, and clicking "Work" runs the callback and closes.
-    fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
+    // A stationary pointer clicks the trigger without a new pointermove after keyboard navigation.
+    const move = screen.getByRole("menuitem", { name: "Move to…" })
+    fireEvent.pointerMove(move)
+    fireEvent.keyDown(menuEl, { key: "ArrowRight" })
+    flush()
+    expect(screen.getByRole("menuitem", { name: "Work" })).toHaveAttribute(
+      "data-active",
+      "true"
+    )
+    fireEvent.click(move)
+    flush()
+    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    expect(menuEl).toHaveAttribute("aria-activedescendant", move.id)
+    fireEvent.keyDown(menuEl, { key: "Enter" })
+    flush()
+    expect(move).toHaveAttribute("aria-expanded", "true")
+    fireEvent.click(move)
+    flush()
+    fireEvent.click(move)
     flush()
     fireEvent.click(screen.getByRole("menuitem", { name: "Work" }))
     flush()

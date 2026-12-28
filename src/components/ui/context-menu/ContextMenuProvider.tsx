@@ -945,7 +945,9 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
                           onClick={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
-                            if (!entry.disabled) toggleSubmenu(entry.id)
+                            if (entry.disabled) return
+                            setActiveKey(key)
+                            toggleSubmenu(entry.id)
                           }}
                         >
                           <Show when={entry.icon}>
