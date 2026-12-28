@@ -32,6 +32,7 @@ const mockTopSubjects = [
   { id: "top-1", subjectText: "Finance", description: "" },
 ]
 
+const [mockQuery, setMockQuery] = createSignal<string | null>(null)
 const mockSearchState = {
   subjects: [{ id: "subj-1", subjectText: "React", description: "" }],
   memories: [{ id: "mem-1" }],
@@ -44,10 +45,11 @@ const mockSearchState = {
     },
   },
   isSearching: false,
-  searchTerm: null as string | null,
   error: null as string | null,
-  search: vi.fn(async () => {}),
-  clear: vi.fn(),
+  search: vi.fn(async (term: string) => {
+    setMockQuery(term)
+  }),
+  clear: vi.fn(() => setMockQuery(null)),
 }
 
 vi.mock("lucide-solid", () => {
@@ -165,7 +167,12 @@ vi.mock("@/hooks/useTopSubjects", () => ({
 }))
 
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({
-  useUnifiedMemorySearch: () => mockSearchState,
+  useUnifiedMemorySearch: () => ({
+    ...mockSearchState,
+    get searchTerm() {
+      return mockQuery()
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -710,6 +717,31 @@ describe("NewThreadModal", () => {
     }
   )
 
+  it("retires stale context results during debounce and restores suggestions for whitespace", () => {
+    render(() => <NewThreadModal />)
+    const input = screen.getByLabelText("Search subjects or memories")
+    const type = (value: string) => {
+      fireEvent.input(input, { target: { value } })
+      flush()
+    }
+    type("rea")
+    vi.advanceTimersByTime(300)
+    flush()
+    expect(screen.getByRole("button", { name: "React" })).toBeInTheDocument()
+    type("  budget  ")
+    expect(screen.queryByRole("button", { name: "React" })).toBeNull()
+    expect(screen.getByText("Searching...")).toBeInTheDocument()
+    vi.advanceTimersByTime(300)
+    flush()
+    expect(mockSearchState.search).toHaveBeenLastCalledWith("budget")
+    type("  ")
+    vi.advanceTimersByTime(300)
+    flush()
+    expect(mockSearchState.search).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole("button", { name: /Budget/i })).toBeNull()
+    expect(screen.getByRole("button", { name: "Finance" })).toBeInTheDocument()
+  })
+
   it("keeps the query and restores keyboard focus on context search retry", () => {
     const initial = { ...mockSearchState }
     try {
@@ -722,7 +754,10 @@ describe("NewThreadModal", () => {
       const input = screen.getByLabelText("Search subjects or memories")
       fireEvent.input(input, { target: { value: "Research" } })
       flush()
+      vi.advanceTimersByTime(300)
+      flush()
       const retry = screen.getByRole("button", { name: "Retry" })
+      mockSearchState.search.mockClear()
       retry.focus()
       fireEvent.click(retry, { detail: 0 })
       flush()
@@ -741,6 +776,8 @@ describe("NewThreadModal", () => {
     fireEvent.input(input, { target: { value: "rea" } })
     flush()
 
+    vi.advanceTimersByTime(300)
+    flush()
     expect(screen.getByRole("button", { name: "React" })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: "React" }))
@@ -779,6 +816,8 @@ describe("NewThreadModal", () => {
     fireEvent.input(input, { target: { value: "rea" } })
     flush()
 
+    vi.advanceTimersByTime(300)
+    flush()
     press("React")
     const react = screen.getByRole("button", { name: "React" })
     expect(react).toBeEnabled()
@@ -1315,6 +1354,8 @@ describe("NewThreadModal", () => {
     fireEvent.input(input, { target: { value: "bud" } })
     flush()
 
+    vi.advanceTimersByTime(300)
+    flush()
     expect(screen.getByRole("button", { name: /Budget/i })).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /Budget/i }))
