@@ -1,6 +1,7 @@
 import { workflowCompletionHref } from "@/lib/workflowCompletion"
 import { createMemo, createSignal, untrack } from "solid-js"
 import { notificationEventData } from "@/api/notifications"
+import { parseUrl } from "@/lib/parseUrl"
 import { plainText } from "@/lib/plainText"
 import type { AgentTaskTarget } from "@/hooks/useAgentTaskNavigation"
 import {
@@ -236,15 +237,9 @@ const CREDIT_PAGE_HOSTS: ReadonlySet<string> = new Set([
 
 function knownCreditUrl(value: unknown): string | undefined {
   if (typeof value !== "string") return undefined
-  let url: URL
-  try {
-    // Not URL.canParse: Safari has it since 17, and the iOS app runs on 15.
-    url = new URL(value)
-  } catch {
-    return undefined
-  }
+  const url = parseUrl(value)
   // `host` includes a port, and an origin alone would hide a user name.
-  return url.protocol === "https:" &&
+  return url?.protocol === "https:" &&
     CREDIT_PAGE_HOSTS.has(url.host) &&
     !url.username &&
     !url.password

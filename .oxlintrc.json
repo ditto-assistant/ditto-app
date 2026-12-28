@@ -139,7 +139,15 @@
         "react/static-components": "off",
         "react/globals": "off",
         "react/refs": "off",
-        "react/jsx-key": "off"
+        "react/jsx-key": "off",
+        "no-restricted-properties": [
+          "error",
+          {
+            "object": "URL",
+            "property": "canParse",
+            "message": "Missing in Safari before 17; the iOS app installs from 15. Use parseUrl from @/lib/parseUrl."
+          }
+        ]
       }
     },
     {
