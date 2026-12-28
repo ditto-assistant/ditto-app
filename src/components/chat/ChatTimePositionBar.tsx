@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
 import type { ScrollOverlayControls } from "@/components/chat/ChatScroller"
+import { focusAfterJump } from "@/lib/chat/jumpLatestPress"
 import { chatTopInset, readChatScroll } from "@/lib/chat/scrollController"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import {
@@ -102,6 +103,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
   const [open, setOpen] = createSignal(false)
   const [days, setDays] = createSignal<ChatDay[]>([])
 
+  let keyboardLatest: HTMLElement | undefined
   let frame: number | undefined
   const measure = () => {
     frame = undefined
@@ -148,6 +150,7 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
   const onOpenChange = (next: boolean) => {
     if (next) {
       const container = props.container()
+      keyboardLatest = undefined
       setDays(container ? loadedDays(container) : [])
     }
     setOpen(next)
@@ -227,6 +230,22 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
           <DropdownMenuContent
             class="max-h-80 min-w-[13rem]"
             data-testid="chat-time-position-menu"
+            onCloseAutoFocus={(event) => {
+              // Latest removes the trigger. Give keyboard users the same
+              // destination as the direct jump button once the menu closes.
+              if (!keyboardLatest) return
+              event.preventDefault()
+              const item = keyboardLatest
+              keyboardLatest = undefined
+              const feed = props.container()
+              if (
+                feed?.isConnected &&
+                (document.activeElement === item ||
+                  document.activeElement === document.body)
+              ) {
+                focusAfterJump(feed)
+              }
+            }}
           >
             <For each={days()}>
               {(day) => (
@@ -245,7 +264,17 @@ export const ChatTimePositionBar: Component<ChatTimePositionBarProps> = (
             <Show when={days().length > 0}>
               <DropdownMenuSeparator />
             </Show>
-            <DropdownMenuItem onSelect={() => props.scrollToLatest()}>
+            <DropdownMenuItem
+              onKeyDown={(event) => {
+                if (
+                  !event.repeat &&
+                  (event.key === "Enter" || event.key === " ")
+                ) {
+                  keyboardLatest = event.currentTarget
+                }
+              }}
+              onSelect={() => props.scrollToLatest()}
+            >
               <ArrowDown aria-hidden="true" />
               <T>Latest</T>
             </DropdownMenuItem>
