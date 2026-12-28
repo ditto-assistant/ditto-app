@@ -137,6 +137,10 @@ describe("shared Settings navigation", () => {
 
     // Arrow keys move from the active tab's page, not from a missing entry.
     general.focus()
+    expect(
+      await fireEvent.keyDown(general, { key: "ArrowDown", altKey: true })
+    ).toBe(true)
+    expect(general).toHaveFocus()
     await fireEvent.keyDown(general, { key: "ArrowDown" })
     flush()
     expect(select).toHaveBeenLastCalledWith("general")
