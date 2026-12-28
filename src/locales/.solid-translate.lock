@@ -46562,6 +46562,10 @@
       "hash": "e3419c55bcd3bb9d",
       "source": "View memory"
     },
+    "Workflows in this Space receive the text of searches made here. Ditto deletes it from finished workflow runs after 30 days.": {
+      "hash": "336ad51c183eadf3",
+      "source": "Workflows in this Space receive the text of searches made here. Ditto deletes it from finished workflow runs after 30 days."
+    },
     " · inside the range": {
       "hash": "888ccac42633f4fd",
       "source": " · inside the range"
@@ -88953,6 +88957,18 @@
     "When unpinning a chat removes it from your recent chats, keyboard focus now stays in the sidebar so you can continue navigating.": {
       "hash": "c45d60daeb2db354",
       "source": "When unpinning a chat removes it from your recent chats, keyboard focus now stays in the sidebar so you can continue navigating."
+    },
+    "Record keyboard shortcuts more easily": {
+      "hash": "ba0cec25857868fa",
+      "source": "Record keyboard shortcuts more easily"
+    },
+    "Stop shortcut recording with Backspace or Delete": {
+      "hash": "1035e4cf07487551",
+      "source": "Stop shortcut recording with Backspace or Delete"
+    },
+    "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut.": {
+      "hash": "aef55e19e376a9f8",
+      "source": "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut."
     }
   }
 }

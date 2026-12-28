@@ -130,6 +130,36 @@ describe("FamilyCard", () => {
     ).not.toBeInTheDocument()
   })
 
+  // A badge is a promise, so it follows the server and not the provider's name.
+  it.each([
+    ["engy", { zeroDataRetentionSupported: false }, []],
+    ["chutes", { zeroDataRetentionSupported: false, tee: false }, []],
+    ["chutes", { zeroDataRetentionSupported: true, tee: true }, ["TEE"]],
+    // SayGM's own confidential models, not just Chutes'.
+    ["gm", { zeroDataRetentionSupported: false, tee: true }, ["TEE"]],
+    ["gm", { zeroDataRetentionSupported: false, tee: false }, []],
+  ] as const)(
+    "badges a %s model reported as %o with %j",
+    (catalogProvider, reported, badges) => {
+      const base = { ...model("Qwen 3.8", 1, 6), catalogProvider, ...reported }
+      render(() => (
+        <FamilyCard
+          family={groupIntoFamilies([base])[0]}
+          currentModelName={base.name}
+          userTier={0}
+          isPending={false}
+          pendingModel={undefined}
+          {...callbacks()}
+        />
+      ))
+      flush()
+      const shown = ["TEE", "No data retention"].filter((text) =>
+        screen.queryByText(text)
+      )
+      expect(shown).toEqual(badges)
+    }
+  )
+
   it("retains variant/Pro selection and updates selected metadata reactively", () => {
     const luna = model("GPT-5.6 Luna", 1, 6)
     const pro = model("GPT-5.6 Luna Pro", 2, 12)

@@ -2789,7 +2789,9 @@ function BotThreads(props: {
                     class="bot-thread__open"
                     data-chat-thread-id={session().id}
                     aria-current={
-                      !props.mobile && threads.activeThreadId() === session().id
+                      !props.mobile &&
+                      mainSurface() === "chat" &&
+                      threads.activeThreadId() === session().id
                         ? "page"
                         : undefined
                     }

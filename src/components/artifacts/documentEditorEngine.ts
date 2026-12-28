@@ -15,7 +15,7 @@ import StarterKit from "@tiptap/starter-kit"
 import { TextStyleKit } from "@tiptap/extension-text-style"
 import TextAlign from "@tiptap/extension-text-align"
 import { TableKit } from "@tiptap/extension-table"
-import { TaskItem, TaskList } from "@tiptap/extension-list"
+import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list"
 import { lexer, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
@@ -647,6 +647,34 @@ const hasPlainAttributes = ({ type, attrs }: ProseMirrorNode | Mark) =>
       (Array.isArray(value) && value.every(Number.isFinite))
   )
 
+/**
+ * The number a list counts from. One that Markdown can't write for every item,
+ * as in <ol start="abc"> or with ten digits, becomes 1 like in a browser.
+ */
+const listStart = (start: unknown, items: number) =>
+  typeof start === "number" &&
+  Number.isInteger(start) &&
+  start >= 0 &&
+  start + items <= 1e9
+    ? start
+    : 1
+
+const NumberedList = OrderedList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      start: {
+        default: 1,
+        parseHTML: (element) =>
+          listStart(
+            parseInt(element.getAttribute("start") ?? "1", 10),
+            element.children.length
+          ),
+      },
+    }
+  },
+})
+
 const DocumentMetadata = Extension.create({
   name: "documentMetadata",
   addGlobalAttributes() {
@@ -711,6 +739,17 @@ const DocumentMetadata = Extension.create({
               supported = false
           })
           return supported
+        },
+        // Typing "99999999999. " or pasting can set any start.
+        appendTransaction: (transactions, _before, { doc, tr }) => {
+          if (!transactions.some(({ docChanged }) => docChanged)) return null
+          doc.descendants((node, position) => {
+            if (node.type.name !== "orderedList") return
+            const start = listStart(node.attrs.start, node.childCount)
+            if (start !== node.attrs.start)
+              tr.setNodeAttribute(position, "start", start)
+          })
+          return tr.docChanged ? tr : null
         },
       }),
     ]
@@ -1014,7 +1053,10 @@ function serializeBlock(element: Element): string {
       element.querySelector("[style]")
     )
       return sanitizeDocumentHtml(element.outerHTML)
-    const start = Number(element.getAttribute("start") ?? 1)
+    const start = listStart(
+      Number(element.getAttribute("start") ?? 1),
+      element.children.length
+    )
     const items = Array.from(element.children).map((item, index) => {
       const task = item.getAttribute("data-type") === "taskItem"
       const prefix = task
@@ -1208,7 +1250,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
           isAllowedUri: (href) => isSafeLinkHref(href),
         },
         codeBlock: { enableTabIndentation: true },
+        orderedList: false,
       }),
+      NumberedList,
       TextStyleKit.configure({ lineHeight: false }),
       TextAlign.configure({
         types: ["heading", "paragraph", "tableCell", "tableHeader"],

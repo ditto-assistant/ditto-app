@@ -361,6 +361,37 @@ describe("Search history", () => {
   })
 })
 
+describe("workflows that receive searches", () => {
+  const note = /Workflows in this Space receive the text of searches/
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent />
+      </QueryClientProvider>
+    ))
+  afterEach(() => {
+    state.graph = {}
+  })
+
+  it("says so to a guest who cannot manage the Space", async () => {
+    state.graph = {
+      searchWorkflows: true,
+      isMain: false,
+      mode: "shared",
+      role: "viewer",
+      canWrite: false,
+    }
+    mount()
+    expect(await screen.findByText(note)).toBeInTheDocument()
+  })
+
+  it("says nothing when no workflow receives searches", async () => {
+    mount()
+    expect(await screen.findByText("Space adoption")).toBeInTheDocument()
+    expect(screen.queryByText(note)).not.toBeInTheDocument()
+  })
+})
+
 describe("Subscribe to a Space", () => {
   const notFound = () =>
     Object.assign(new Error("not found"), { cause: { status: 404 } })

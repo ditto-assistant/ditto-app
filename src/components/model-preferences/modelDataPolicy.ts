@@ -7,9 +7,10 @@ import { isTEEModel } from "@/lib/tee"
  *
  * - `tee`: the server marks the model as running in a Trusted Execution
  *   Environment. That is the provider's statement, which Ditto does not check,
- *   so it says nothing about retention or training. It comes before the rest.
- * - `zero-retention`: the server reports zero data retention for the model.
- *   Through OpenRouter, Ditto sends it only to endpoints that keep no copy
+ *   so it says nothing about retention or training. It comes before the rest,
+ *   whatever the retention flag says.
+ * - `zero-retention`: the server reports the model as zero retention. Through
+ *   OpenRouter, Ditto sends it only to endpoints that keep no copy
  *   (`zdr: true`).
  * - `no-training`: Ditto sends it only to providers that do not train on
  *   prompts: through OpenRouter with `data_collection: "deny"`, or to the
