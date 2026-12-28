@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit numbered lists reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep unusual list starts editable",
+          "description": "Lists whose starting value isn’t a number can now be edited. If a list starts with a value Markdown can’t represent, it saves with a valid start and stays a list."
+        }
+      ]
+    }
+  ]
+}

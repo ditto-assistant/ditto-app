@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See how Spaces use your searches",
+      "features": [
+        {
+          "type": "new",
+          "title": "Know when workflows receive search text",
+          "description": "Settings now explains when workflows in a Space receive the text of searches made there, and that Ditto deletes it from finished workflow runs after 30 days."
+        }
+      ]
+    }
+  ]
+}
