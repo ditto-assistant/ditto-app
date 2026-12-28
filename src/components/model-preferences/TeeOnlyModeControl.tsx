@@ -119,9 +119,10 @@ export const TeeOnlyModeControl: Component<TeeOnlyModeControlProps> = (
         <TooltipContent class="max-w-[280px]">
           <T>
             A Trusted Execution Environment (TEE) is an isolated area of a
-            server's hardware. Turning this on hides non-TEE models, and only
-            TEE models write your chat replies, including with Auto. Web search,
-            memory features, and Live mode may still use other services.
+            server's hardware. Your chat answers come only from TEE models.
+            Building memories, search, web search, Live voice, typing
+            suggestions, and turning a chat into a workflow may use other
+            providers.
           </T>
         </TooltipContent>
       </Tooltip>
