@@ -92,7 +92,9 @@ describe("ModelDetails", () => {
     await Promise.resolve()
 
     expect(screen.getByText("Data Policy")).toBeInTheDocument()
-    expect(screen.getByText("Not used for training")).toBeInTheDocument()
+    expect(
+      screen.getByText("Not used for training, but prompts may be kept")
+    ).toBeInTheDocument()
     expect(
       screen.queryByText("Provider may retain or train on prompts")
     ).not.toBeInTheDocument()
@@ -302,7 +304,9 @@ describe("ModelDetails", () => {
 
     renderDetails(baseModel)
     await Promise.resolve()
-    expect(screen.getByText("Not used for training")).toBeVisible()
+    expect(
+      screen.getByText("Not used for training, but prompts may be kept")
+    ).toBeVisible()
     expect(
       screen.getByText(/They may keep prompts for a limited time/)
     ).toBeVisible()
@@ -323,6 +327,13 @@ describe("ModelDetails", () => {
     expect(
       screen.queryByText(/that account.s privacy settings apply instead/)
     ).not.toBeInTheDocument()
+  })
+
+  it("keeps the shorter headline when retention is unknown", async () => {
+    renderDetails({ ...baseModel, zeroDataRetentionSupported: undefined })
+    await Promise.resolve()
+    expect(screen.getByText("Not used for training")).toBeVisible()
+    expect(screen.queryByText(/prompts may be kept/)).not.toBeInTheDocument()
   })
 
   it("keeps image size, orientation and actual image pricing", async () => {

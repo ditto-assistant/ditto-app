@@ -52586,6 +52586,10 @@
       "hash": "e0113138e9ac95ea",
       "source": "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings."
     },
+    "Not used for training, but prompts may be kept": {
+      "hash": "bd794556e7d6876a",
+      "source": "Not used for training, but prompts may be kept"
+    },
     "Not used for training": {
       "hash": "7bef50c4e361ac98",
       "source": "Not used for training"
@@ -82489,6 +82493,10 @@
     "I can help with your inbox, schedule, and files. You choose what I can access when Google asks.": {
       "source": "I can help with your inbox, schedule, and files. You choose what I can access when Google asks.",
       "hash": "9034a9716bde13c8"
+    },
+    "May keep prompts": {
+      "hash": "99a032cb9659c3c1",
+      "source": "May keep prompts"
     },
     "Maybe later": {
       "source": "Maybe later",

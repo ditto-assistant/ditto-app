@@ -11,7 +11,11 @@ import {
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
-import { modelDataPolicy, routedWithDittoPrivacy } from "./modelDataPolicy"
+import {
+  mayKeepPrompts,
+  modelDataPolicy,
+  routedWithDittoPrivacy,
+} from "./modelDataPolicy"
 
 interface ModelDetailsProps {
   model: LLMModel | ImageModel | null
@@ -46,6 +50,10 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
   const dataPolicy = () => {
     const model = llmModel()
     return model ? modelDataPolicy(model) : "unknown"
+  }
+  const promptsMayBeKept = () => {
+    const model = llmModel()
+    return !!model && mayKeepPrompts(model)
   }
   const inputDescription = () => {
     const model = llmModel()
@@ -165,17 +173,18 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                       <Show
                         when={
                           dataPolicy() === "zero-retention" ||
-                          dataPolicy() === "no-training"
+                          (dataPolicy() === "no-training" &&
+                            !promptsMayBeKept())
                         }
                         fallback={
                           <CircleAlert
-                            class="h-4 w-4 text-amber-500"
+                            class="h-4 w-4 shrink-0 text-amber-500"
                             aria-hidden="true"
                           />
                         }
                       >
                         <ShieldCheck
-                          class="h-4 w-4 text-primary"
+                          class="h-4 w-4 shrink-0 text-primary"
                           aria-hidden="true"
                         />
                       </Show>
@@ -183,7 +192,13 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         {dataPolicy() === "zero-retention" ? (
                           <T>Zero Data Retention</T>
                         ) : dataPolicy() === "no-training" ? (
-                          <T>Not used for training</T>
+                          promptsMayBeKept() ? (
+                            <T>
+                              Not used for training, but prompts may be kept
+                            </T>
+                          ) : (
+                            <T>Not used for training</T>
+                          )
                         ) : dataPolicy() === "provider-terms" ? (
                           <T>Provider may retain or train on prompts</T>
                         ) : (

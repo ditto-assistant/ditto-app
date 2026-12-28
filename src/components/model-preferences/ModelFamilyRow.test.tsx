@@ -10,6 +10,7 @@ import { createSignal } from "solid-js"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
 import { groupIntoFamilies } from "@/lib/model-families"
+import { ModelDetails } from "./ModelDetails"
 import { getBestAccessibleFlavor, ModelFamilyRow } from "./ModelFamilyRow"
 
 const { getModelIcon } = vi.hoisted(() => ({
@@ -91,6 +92,52 @@ describe("ModelFamilyRow", () => {
       "ditto/auto"
     )
   })
+
+  const KEPT = "Not used for training, but prompts may be kept"
+  const TERMS = "Provider may retain or train on prompts"
+  // provider, retention flag, tee, privacy badge, headline in the details
+  it.each([
+    ["openrouter", true, false, "No data retention", "Zero Data Retention"],
+    ["openrouter", false, false, "May keep prompts", KEPT],
+    ["openrouter", undefined, false, null, "Not used for training"],
+    ["openai", false, false, "May keep prompts", KEPT],
+    ["anthropic", false, false, "May keep prompts", KEPT],
+    ["gm", true, true, "No data retention", "Zero Data Retention"],
+    ["gm", false, false, "May keep prompts", TERMS],
+    ["gm", false, true, null, TERMS],
+    ["gm", undefined, false, null, "Data policy unavailable"],
+    ["instant", false, false, "May keep prompts", TERMS],
+    ["google-ai", false, false, "May keep prompts", TERMS],
+    ["chutes", true, true, "TEE", "Zero Data Retention"],
+    ["chutes", false, true, "TEE", TERMS],
+    ["chutes", undefined, false, "TEE", "Data policy unavailable"],
+    ["engy", true, false, "No data retention", "Zero Data Retention"],
+    ["engy", false, false, "No data retention", TERMS],
+  ] as const)(
+    "%s with retention flag %s and TEE %s shows %s beside %s",
+    (catalogProvider, zeroDataRetentionSupported, tee, badge, headline) => {
+      const row: LLMModel = {
+        ...model("Some Model", 1, 6),
+        name: `${catalogProvider}/some-model` as LLMModel["name"],
+        openrouterName: undefined,
+        catalogProvider,
+        zeroDataRetentionSupported,
+        tee,
+      }
+      render(() => (
+        <>
+          <ModelFamilyRow {...rowProps} family={groupIntoFamilies([row])[0]} />
+          <ModelDetails model={row} isOpen onClose={() => undefined} />
+        </>
+      ))
+      flush()
+      const shown = ["TEE", "No data retention", "May keep prompts"].filter(
+        (label) => screen.queryByText(label)
+      )
+      expect(shown).toEqual(badge ? [badge] : [])
+      expect(screen.getByText(headline)).toBeInTheDocument()
+    }
+  )
 
   it.each([false, true])(
     "uses the displayed variant for the main action with Fusion %s",

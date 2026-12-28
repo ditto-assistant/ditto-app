@@ -29,6 +29,7 @@ import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
+import { mayKeepPrompts } from "./modelDataPolicy"
 import "./ModelCard.css"
 
 const LONG_PRESS_DURATION = 400
@@ -318,6 +319,11 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                 <span>
                   {modelFamilyFlavorLabel(props.family, displayModel())}
                 </span>
+              </Show>
+              <Show when={privacyBadge(displayModel())}>
+                {(badge) => (
+                  <span class="model-family-privacy">{t(badge())}</span>
+                )}
               </Show>
               <For each={modelBadges(displayModel())}>
                 {(badge) => <span>{t(badge)}</span>}
@@ -712,16 +718,19 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
   )
 }
 
-function modelBadges(model: LLMModel) {
-  const badges: string[] = []
-  if (model.catalogProvider === "chutes") {
-    badges.push("TEE")
-  } else if (
+function privacyBadge(model: LLMModel): string | undefined {
+  if (model.catalogProvider === "chutes") return "TEE"
+  if (
     model.catalogProvider === "engy" ||
     model.zeroDataRetentionSupported === true
   ) {
-    badges.push(msg("No data retention"))
+    return msg("No data retention")
   }
+  return mayKeepPrompts(model) ? msg("May keep prompts") : undefined
+}
+
+function modelBadges(model: LLMModel) {
+  const badges: string[] = []
   if (reasoningLevelsForModel(model).length > 0) badges.push(msg("Reasoning"))
   if (model.supportsTools) badges.push(msg("Tools"))
   if (
