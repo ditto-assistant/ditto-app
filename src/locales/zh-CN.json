@@ -22301,5 +22301,9 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Sign in again to finish this step.": "请重新登录以完成此步骤。",
+  "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "如果都无法使用，请退出登录后重新登录，并在十分钟内重试此步骤。",
+  "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "请退出登录后重新登录，并在十分钟内重试此步骤。未做任何更改。",
+  "Sign in to {0} again to finish this step.": "请重新登录 {0} 以完成此步骤。"
 }

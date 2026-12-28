@@ -22301,5 +22301,9 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Sign in again to finish this step.": "Reconnectez-vous pour terminer cette étape.",
+  "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "Si rien ne fonctionne, déconnectez-vous, reconnectez-vous et recommencez l’étape dans les dix minutes.",
+  "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "Déconnectez-vous, reconnectez-vous et recommencez l’étape dans les dix minutes. Rien n’a été modifié.",
+  "Sign in to {0} again to finish this step.": "Reconnectez-vous à {0} pour terminer cette étape."
 }

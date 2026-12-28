@@ -22301,5 +22301,9 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Sign in again to finish this step.": "Entre novamente para concluir esta etapa.",
+  "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "Se nada disso funcionar, saia, entre novamente e repita a etapa em até dez minutos.",
+  "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "Saia, entre novamente e repita a etapa em até dez minutos. Nada foi alterado.",
+  "Sign in to {0} again to finish this step.": "Entre novamente em {0} para concluir esta etapa."
 }

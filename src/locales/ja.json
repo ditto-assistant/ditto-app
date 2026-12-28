@@ -22301,5 +22301,9 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Sign in again to finish this step.": "この手順を完了するには、もう一度サインインしてください。",
+  "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "どの方法も使えない場合は、サインアウトして再度サインインし、10分以内にもう一度お試しください。",
+  "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "サインアウトして再度サインインし、10分以内にもう一度お試しください。変更は行われていません。",
+  "Sign in to {0} again to finish this step.": "この手順を完了するには、{0} にもう一度サインインしてください。"
 }

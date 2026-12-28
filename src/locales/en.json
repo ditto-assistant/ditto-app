@@ -22301,5 +22301,9 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Sign in again to finish this step.": "Sign in again to finish this step.",
+  "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "If none of this works, sign out, sign in again and repeat the step within ten minutes.",
+  "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.",
+  "Sign in to {0} again to finish this step.": "Sign in to {0} again to finish this step."
 }

@@ -22301,5 +22301,9 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Sign in again to finish this step.": "이 단계를 완료하려면 다시 로그인하세요.",
+  "If none of this works, sign out, sign in again and repeat the step within ten minutes.": "모두 안 되면 로그아웃한 후 다시 로그인하고 10분 안에 이 단계를 다시 시도하세요.",
+  "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": "로그아웃한 후 다시 로그인하고 10분 안에 이 단계를 다시 시도하세요. 변경된 내용은 없습니다.",
+  "Sign in to {0} again to finish this step.": "이 단계를 완료하려면 {0}에 다시 로그인하세요."
 }

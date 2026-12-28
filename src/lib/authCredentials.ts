@@ -283,6 +283,33 @@ function requireActiveUser(): User {
   return user
 }
 
+/** The providers `user` can sign in with again from here. */
+export function confirmableProviders(user: User | null): FederatedProviderID[] {
+  const active = user?.uid === getActiveAuth().currentUser?.uid
+  return describeProviders(user).federated.filter(
+    (id) =>
+      id !== PROVIDER_MICROSOFT ||
+      // The native app can only do this for the active account.
+      (Capacitor.isNativePlatform()
+        ? active
+        : microsoftAvailableInCurrentShell())
+  )
+}
+
+/**
+ * Signs `user` in again and returns the user to act as from now on. It can be an
+ * account other than the active one, which stays active.
+ */
+export async function reauthenticateUser(
+  user: User,
+  input: ReauthInput
+): Promise<User> {
+  await reauthenticate(user, input)
+  // A wallet or native Microsoft sign-in replaces the active user object.
+  const current = getActiveAuth().currentUser
+  return current?.uid === user.uid ? current : user
+}
+
 async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   if (input.kind === "password") {
     if (!user.email) throw new Error("Account has no email to re-authenticate")

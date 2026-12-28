@@ -1332,6 +1332,19 @@ function classify(
       reportable: true,
     }
   }
+  // Shown where "Confirm it's you" can't open, such as outside the app shell.
+  if (code === "recent_sign_in_required") {
+    return {
+      title: t(msg("Confirm it's you")),
+      message: t(
+        msg(
+          "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
   // FB-75: Live setup did not fit even after the backend left out overflow
   // connected-app tools. Retrying unchanged fails the same way, so say what
   // to shorten; the ref finds the logged sizes.
