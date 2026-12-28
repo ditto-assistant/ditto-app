@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Record keyboard shortcuts more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stop shortcut recording with Backspace or Delete",
+          "description": "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut."
+        }
+      ]
+    }
+  ]
+}
