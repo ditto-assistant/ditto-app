@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable agent setup",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep removed context out of your agent",
+          "description": "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context."
+        }
+      ]
+    }
+  ]
+}

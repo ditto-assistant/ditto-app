@@ -22358,5 +22358,13 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Clearer guidance when a model is unavailable": "Klarere Hinweise, wenn ein Modell nicht verfügbar ist",
+  "Get clear guidance when a model isn't available locally": "Klare Hinweise erhalten, wenn ein Modell lokal nicht verfügbar ist",
+  "If your selected model is unavailable and the backup model can’t read an attached file or audio, Ditto now explains why it can’t continue. You can retry later, choose another model, or send the content as text.": "Wenn dein ausgewähltes Modell nicht verfügbar ist und das Ersatzmodell eine angehängte Datei oder Audiodatei nicht lesen kann, erklärt Ditto jetzt, warum es nicht fortfahren kann. Du kannst es später erneut versuchen, ein anderes Modell auswählen oder den Inhalt als Text senden.",
+  "If your selected model isn't offered in your region, Ditto now explains the limitation and points you to Settings to choose another model.": "Wenn dein ausgewähltes Modell in deiner Region nicht angeboten wird, erklärt Ditto jetzt die Einschränkung und verweist dich auf die Einstellungen, damit du ein anderes Modell auswählen kannst.",
+  "Keep removed context out of your agent": "Entfernten Kontext aus deinem Agenten heraushalten",
+  "Know when a backup model can’t read an attachment": "Erfahre, wann ein Ersatzmodell einen Anhang nicht lesen kann",
+  "Know when a model isn't offered in your region": "Erfahre, wann ein Modell in deiner Region nicht angeboten wird",
+  "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": "Wenn du beim Einrichten eines Agenten Kontext entfernst, bleibt er entfernt. Lange Themennamen lassen sich außerdem leichter überprüfen, wenn du Kontext auswählst."
 }

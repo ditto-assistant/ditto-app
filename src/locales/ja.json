@@ -22358,5 +22358,13 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Clearer guidance when a model is unavailable": "モデルが利用できない場合の、より明確な案内",
+  "Get clear guidance when a model isn't available locally": "ローカルでモデルを利用できない場合に、明確な案内を受け取る",
+  "If your selected model is unavailable and the backup model can’t read an attached file or audio, Ditto now explains why it can’t continue. You can retry later, choose another model, or send the content as text.": "選択したモデルが利用できず、バックアップモデルが添付ファイルや音声を読み取れない場合、Dittoは続行できない理由を説明するようになりました。後で再試行したり、別のモデルを選択したり、内容をテキストとして送信したりできます。",
+  "If your selected model isn't offered in your region, Ditto now explains the limitation and points you to Settings to choose another model.": "選択したモデルがお住まいの地域で提供されていない場合、Dittoはその制限について説明し、別のモデルを選択できるよう「設定」へ案内するようになりました。",
+  "Keep removed context out of your agent": "削除したコンテキストをエージェントに含めない",
+  "Know when a backup model can’t read an attachment": "バックアップモデルが添付ファイルを読み取れない場合に把握できる",
+  "Know when a model isn't offered in your region": "モデルがお住まいの地域で提供されていない場合に把握できる",
+  "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": "エージェントの設定中にコンテキストを削除すると、その状態が維持されます。コンテキストを選択する際に、長い件名も確認しやすくなりました。"
 }

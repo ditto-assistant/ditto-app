@@ -22358,5 +22358,13 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Clearer guidance when a model is unavailable": "模型不可用时提供更清晰的指引",
+  "Get clear guidance when a model isn't available locally": "模型在本地不可用时获得清晰指引",
+  "If your selected model is unavailable and the backup model can’t read an attached file or audio, Ditto now explains why it can’t continue. You can retry later, choose another model, or send the content as text.": "如果你选择的模型不可用，且备用模型无法读取附加的文件或音频，Ditto 现在会说明无法继续的原因。你可以稍后重试、选择其他模型，或将内容以文本形式发送。",
+  "If your selected model isn't offered in your region, Ditto now explains the limitation and points you to Settings to choose another model.": "如果你选择的模型在你所在的地区不可用，Ditto 现在会说明这一限制，并引导你前往“设置”选择其他模型。",
+  "Keep removed context out of your agent": "将已移除的上下文排除在智能体之外",
+  "Know when a backup model can’t read an attachment": "了解备用模型何时无法读取附件",
+  "Know when a model isn't offered in your region": "了解某个模型何时在你所在的地区不可用",
+  "When you remove context while setting up an agent, it stays removed. Long subject names are also easier to review when choosing context.": "设置智能体时移除的上下文会保持移除状态。选择上下文时，较长的主题名称也更便于查看。"
 }
