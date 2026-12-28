@@ -59,6 +59,7 @@ public class MainActivity extends BridgeActivity {
         config = DittoStartPage.launchConfig(this);
         super.onCreate(savedInstanceState);
         installDittoNavigationBarInsets();
+        DittoSafeArea.install(getBridge());
         getBridge().addWebViewListener(new WebViewListener() {
             @Override
             public void onPageStarted(WebView webView) {
@@ -162,9 +163,9 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void installDittoNavigationBarInsets() {
-        // This is outside the WebView's parent, where Capacitor owns its inset
-        // listener. Reserve the real navigation area before it reaches either
-        // Capacitor or CSS; status-bar/cutout handling stays with Capacitor.
+        // This is outside the WebView's parent, where DittoSafeArea listens.
+        // Reserve the real navigation area before it reaches that or CSS;
+        // status-bar/cutout handling stays there.
         View content = findViewById(android.R.id.content);
         TypedValue background = new TypedValue();
         getTheme().resolveAttribute(android.R.attr.colorBackground, background, true);
