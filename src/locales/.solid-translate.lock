@@ -88701,6 +88701,30 @@
     "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly.": {
       "hash": "f392558ab8f9c8cc",
       "source": "Pressing Shift, Alt, Ctrl, or Command with Enter in an agent or chat name field no longer submits the form unexpectedly."
+    },
+    "Choose when to load link previews": {
+      "hash": "e2b4dac10b0eb76a",
+      "source": "Choose when to load link previews"
+    },
+    "Ditto cleans pasted or dropped content before adding it to a document, keeping supported text and simple formatting without bringing along unwanted page styles.": {
+      "hash": "f5cbf2d28405e26e",
+      "source": "Ditto cleans pasted or dropped content before adding it to a document, keeping supported text and simple formatting without bringing along unwanted page styles."
+    },
+    "Keep pasted text and formatting tidy": {
+      "hash": "866d06bee9888c61",
+      "source": "Keep pasted text and formatting tidy"
+    },
+    "Link previews now load only when you ask, and you can try again if a preview fails. Outside images identify their source so you know which site they come from.": {
+      "hash": "67c7c8d846fa20f8",
+      "source": "Link previews now load only when you ask, and you can try again if a preview fails. Outside images identify their source so you know which site they come from."
+    },
+    "Paste clean content into documents": {
+      "hash": "3f9b142e3a9dc6b9",
+      "source": "Paste clean content into documents"
+    },
+    "Request previews when you want them": {
+      "hash": "d4900cee103fff38",
+      "source": "Request previews when you want them"
     }
   }
 }
