@@ -89173,6 +89173,26 @@
     "Removing a device now properly authorizes the final key change, helping the vault complete the removal and keep its remaining devices in sync.": {
       "hash": "9f7609e15f44db0f",
       "source": "Removing a device now properly authorizes the final key change, helping the vault complete the removal and keep its remaining devices in sync."
+    },
+    "A smoother sidebar and connector review": {
+      "hash": "9c0e0a870028ca1d",
+      "source": "A smoother sidebar and connector review"
+    },
+    "If a connector review closes after its opener disappears, focus returns to search when you dismiss it with the keyboard, without unexpectedly opening the on-screen keyboard after a tap.": {
+      "hash": "abf857d0526a7967",
+      "source": "If a connector review closes after its opener disappears, focus returns to search when you dismiss it with the keyboard, without unexpectedly opening the on-screen keyboard after a tap."
+    },
+    "Keep section drafts and clarify recent chats": {
+      "hash": "b3ef68364767722d",
+      "source": "Keep section drafts and clarify recent chats"
+    },
+    "Return to connector search after keyboard dismissal": {
+      "hash": "c01305bb42eb0657",
+      "source": "Return to connector search after keyboard dismissal"
+    },
+    "The sidebar keeps section drafts intact and labels recent agent chats more accurately.": {
+      "hash": "efc433aab8c055f6",
+      "source": "The sidebar keeps section drafts intact and labels recent agent chats more accurately."
     }
   }
 }
