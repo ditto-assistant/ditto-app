@@ -30,6 +30,9 @@ export const AccessibleKnowledgeGraphSchema = z.object({
   // True for graphs the user created themselves (their own dedicated graphs);
   // false for app KGs another app provisioned for them.
   owned: z.boolean().optional().default(false),
+  // A workflow of this Space receives the text of the caller's searches in it.
+  // Never set for a Space the caller only subscribes to.
+  searchWorkflows: z.boolean().optional(),
   // Product ownership for company graphs. This intentionally differs from the
   // immutable origin uid embedded in kgID after a graph transfer.
   companyID: z.string().optional(),

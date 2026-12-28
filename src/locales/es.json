@@ -21552,6 +21552,7 @@
   "Workflow updated": "Flujo de trabajo actualizado",
   "Workflow workers dispatched": "Trabajadores de flujo de trabajo enviados",
   "Workflows": "Flujos de trabajo",
+  "Workflows in this Space receive the text of searches made here. Ditto deletes it from finished workflow runs after 30 days.": "Los flujos de trabajo de este Espacio reciben el texto de las búsquedas que se hacen aquí. Ditto lo elimina de las ejecuciones terminadas después de 30 días.",
   "Workflows › Review": "Flujos de trabajo › Revisión",
   "Workflows › Suggested for you": "Flujos de trabajo › Sugeridos para ti",
   "Workflows ({0})": "Flujos de trabajo ({0})",

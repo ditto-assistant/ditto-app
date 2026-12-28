@@ -1848,6 +1848,16 @@ export default function KnowledgeGraphsTabContent(props: {
             </Badge>
           </div>
         </Show>
+        {/* Shown to everyone whose searches start them, also to guests who
+            cannot manage the Space. */}
+        <Show when={activeAccessGraph()?.searchWorkflows}>
+          <p class="mt-3 text-sm text-muted-foreground">
+            <T>
+              Workflows in this Space receive the text of searches made here.
+              Ditto deletes it from finished workflow runs after 30 days.
+            </T>
+          </p>
+        </Show>
       </SettingsGroup>
 
       <Show
