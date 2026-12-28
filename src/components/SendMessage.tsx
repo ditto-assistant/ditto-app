@@ -495,6 +495,7 @@ import {
   prefetchScopedMentionSources,
   scheduleMentionSourcesPrefetch,
 } from "@/lib/prefetchMentionSources"
+import { isTEEModel } from "@/lib/tee"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 import { createQueryProjection } from "@/lib/createQueryProjection"
 import {
@@ -1836,22 +1837,10 @@ export default function SendMessage(props: SendMessageProps) {
   })
   // Fusion mode takes over the model button label when active with a selection.
   const fusionActive = createMemo(() => fusion.enabled() && fusion.count() > 0)
+  // Only what the server reports: a provider can also offer models without a TEE.
   const selectedModelIsTEE = createMemo(() => {
     const model = currentModelDetails()
-    if (!model) return false
-    return (
-      model.catalogProvider === "chutes" ||
-      (model.catalogProvider === "gm" &&
-        model.modelFlavor === "Confidential") ||
-      /\bTEE\b/i.test(
-        [
-          model.name,
-          model.displayName,
-          model.modelFamilyDisplayName,
-          model.modelFlavor,
-        ].join(" ")
-      )
-    )
+    return !!model && isTEEModel(model)
   })
   const supportsImageInput = createMemo(
     () =>
