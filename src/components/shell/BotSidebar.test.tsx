@@ -2281,6 +2281,40 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each([false, true])(
+    "distinguishes namesake agent actions (mobile %s)",
+    (mobile) => {
+      const ops = agent("ops", { name: "Research", pinned: true })
+      const plan = agent("plan", { name: "Research" })
+      mocks.agents = () => [ops, plan]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={mobile} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const row = screen.getByRole("button", { name: "Research · ops" })
+      expect(
+        screen.getByRole("button", { name: "Research · plan" })
+      ).toBeVisible()
+      if (!mobile) {
+        expect(
+          screen.getByRole("button", {
+            name: "Agent actions for Research · ops",
+          })
+        ).toBeVisible()
+      }
+      fireEvent.contextMenu(row)
+      flush()
+      const menu = screen.getByRole("menu", {
+        name: "Agent actions for Research · ops",
+      })
+      expect(menu).toHaveTextContent("Research · ops")
+      expect(ops.name).toBe("Research")
+    }
+  )
+
   it("loads no thread lane until an agent's history is opened", async () => {
     render(() => <BotSidebar />)
     expect(mocks.laneOptions).toHaveLength(0)

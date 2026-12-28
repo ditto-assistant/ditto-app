@@ -73,6 +73,7 @@ export default function AgentRowMenu(props: {
     if (!menus) return
     const target = props.agent ?? fallbackAgent(props)
     menus.openAgentContextMenu({ anchor, returnFocusTo: anchor }, target, {
+      displayName: props.agentName,
       newThread: props.newThread,
       canCustomize: !!props.agent,
       onShowHistory: props.onShowHistory,
