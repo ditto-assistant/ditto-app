@@ -15,7 +15,7 @@ import StarterKit from "@tiptap/starter-kit"
 import { TextStyleKit } from "@tiptap/extension-text-style"
 import TextAlign from "@tiptap/extension-text-align"
 import { TableKit } from "@tiptap/extension-table"
-import { TaskItem, TaskList } from "@tiptap/extension-list"
+import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list"
 import { lexer, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
@@ -641,12 +641,30 @@ const hasPlainAttributes = ({ type, attrs }: ProseMirrorNode | Mark) =>
       value === undefined ||
       value === "" ||
       typeof value === "boolean" ||
-      // <ol start="x"> is NaN.
-      typeof value === "number" ||
+      Number.isFinite(value) ||
       !!textAttributes[type.name]?.includes(name) ||
       (typeof value === "string" && isPlainValue(value)) ||
-      (Array.isArray(value) && value.every((item) => typeof item === "number"))
+      (Array.isArray(value) && value.every(Number.isFinite))
   )
+
+/**
+ * A list whose start Markdown can't write, as in <ol start="abc">, counts from
+ * 1 like in a browser. NaN would refuse every edit, or be saved as "NaN.".
+ */
+const NumberedList = OrderedList.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      start: {
+        default: 1,
+        parseHTML: (element) => {
+          const start = parseInt(element.getAttribute("start") ?? "1", 10)
+          return start >= 0 && start < 1e9 ? start : 1
+        },
+      },
+    }
+  },
+})
 
 const DocumentMetadata = Extension.create({
   name: "documentMetadata",
@@ -1209,7 +1227,9 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
           isAllowedUri: (href) => isSafeLinkHref(href),
         },
         codeBlock: { enableTabIndentation: true },
+        orderedList: false,
       }),
+      NumberedList,
       TextStyleKit.configure({ lineHeight: false }),
       TextAlign.configure({
         types: ["heading", "paragraph", "tableCell", "tableHeader"],

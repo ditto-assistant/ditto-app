@@ -1216,10 +1216,20 @@ it("turns no quoted style value into a style of its own", () => {
   )
   expect(colored.view.dom.querySelectorAll("span[style]")).toHaveLength(2)
 })
-it("edits a document with a list start that isn't a number", () => {
-  const editor = mount('<ol start="abc"><li>First</li></ol>\n\nText')
+it.each([
+  ["abc", "1. First"],
+  ["", "1. First"],
+  ["-3", "1. First"],
+  ["1e309", "1. First"],
+  ["99999999999", "1. First"],
+  ["7", "7. First"],
+])("edits and saves a list that starts at %j", (start, saved) => {
+  const editor = mount(`<ol start="${start}"><li>First</li></ol>\n\nText`)
   editor.commands.insertContentAt(editor.state.doc.content.size - 1, " more")
-  expect(editor.state.doc.textContent).toContain("Text more")
+  const markdown = documentEditorMarkdown(editor)
+  expect(markdown).toContain(saved)
+  expect(markdown).toContain("Text more")
+  expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(1)
 })
 it("keeps a long business document editable through serialize and reopen", () => {
   const markdown = Array.from(
