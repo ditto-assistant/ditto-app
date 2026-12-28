@@ -1005,6 +1005,11 @@ export function NewThreadModal() {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let noteRef: HTMLTextAreaElement | undefined
 
+  // Removing a chip hands focus to its suggestion while Enter may still be down.
+  const preventRepeatedToggle = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault()
+  }
+
   // A chip's Remove button leaves with its chip, so hand focus to the matching
   // suggestion, or to the search field when it isn't listed.
   const moveFocusFromRemovedChip = (event: MouseEvent, referenceId: string) => {
@@ -1546,9 +1551,9 @@ export function NewThreadModal() {
                   <div class="flex flex-wrap gap-1.5 p-2.5 bg-muted/30 rounded-lg border border-border/50">
                     <For each={subjects()}>
                       {(item, i) => (
-                        <span class="flex items-center gap-1 px-2 py-0.5 bg-accent text-accent-foreground border border-border rounded-full text-xs font-medium">
-                          <Tag class="h-2.5 w-2.5" />
-                          {item.label}
+                        <span class="flex max-w-full items-center gap-1 px-2 py-0.5 bg-accent text-accent-foreground border border-border rounded-full text-xs font-medium">
+                          <Tag class="h-2.5 w-2.5 shrink-0" />
+                          <span class="min-w-0 truncate">{item.label}</span>
                           <button
                             type="button"
                             onClick={(event) => {
@@ -1557,7 +1562,7 @@ export function NewThreadModal() {
                                 prev.filter((_, idx) => idx !== i())
                               )
                             }}
-                            class="ml-0.5 hover:text-destructive transition-colors"
+                            class="ml-0.5 shrink-0 hover:text-destructive transition-colors"
                             aria-label={t(msg("Remove subject {{label}}"), {
                               label: item.label,
                             })}
@@ -1670,8 +1675,9 @@ export function NewThreadModal() {
                                   type="button"
                                   onClick={() => toggleSubjectFromResult(s)}
                                   aria-pressed={isAdded() ? "true" : "false"}
+                                  onKeyDown={preventRepeatedToggle}
                                   data-suggestion-id={s.id}
-                                  class="px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent transition-colors border border-border"
+                                  class="max-w-full wrap-anywhere px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent transition-colors border border-border"
                                 >
                                   {s.subjectText}
                                 </button>
@@ -1754,8 +1760,9 @@ export function NewThreadModal() {
                                         aria-pressed={
                                           isAdded() ? "true" : "false"
                                         }
+                                        onKeyDown={preventRepeatedToggle}
                                         data-suggestion-id={s.id}
-                                        class="px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent transition-colors border border-border"
+                                        class="max-w-full wrap-anywhere px-2.5 py-1 bg-muted/30 text-foreground rounded-full text-sm font-medium hover:bg-accent aria-pressed:border-foreground aria-pressed:bg-accent transition-colors border border-border"
                                       >
                                         {s.subjectText}
                                       </button>
@@ -1815,6 +1822,7 @@ export function NewThreadModal() {
                                         aria-pressed={
                                           isAdded() ? "true" : "false"
                                         }
+                                        onKeyDown={preventRepeatedToggle}
                                         data-suggestion-id={m.id}
                                         class="w-full text-left p-2.5 rounded-md border border-border/50 bg-background hover:bg-muted/50 aria-pressed:border-foreground aria-pressed:bg-accent transition-colors group"
                                       >

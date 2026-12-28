@@ -847,6 +847,40 @@ describe("NewThreadModal", () => {
     }
   })
 
+  it.each(["top", "search"])("keeps long %s subjects removable", (source) => {
+    const subject =
+      source === "top" ? mockTopSubjects[0] : mockSearchState.subjects[0]
+    const original = subject.subjectText
+    const label = "M".repeat(90)
+    try {
+      subject.subjectText = label
+      render(() => <NewThreadModal />)
+      if (source === "search") {
+        fireEvent.input(screen.getByLabelText("Search subjects or memories"), {
+          target: { value: "MMM" },
+        })
+        flush()
+        vi.advanceTimersByTime(300)
+        flush()
+      }
+      const suggestion = screen.getByRole("button", { name: label })
+      expect(suggestion).toHaveClass("max-w-full", "wrap-anywhere")
+      fireEvent.click(suggestion)
+      flush()
+      const remove = screen.getByRole("button", {
+        name: `Remove subject ${label}`,
+      })
+      expect(remove).toHaveClass("shrink-0")
+      expect(remove.parentElement).toHaveClass("max-w-full")
+      expect(remove.previousElementSibling).toHaveClass("min-w-0", "truncate")
+      fireEvent.click(remove)
+      flush()
+      expect(suggestion).toHaveAttribute("aria-pressed", "false")
+    } finally {
+      subject.subjectText = original
+    }
+  })
+
   it("keeps the search text after adding a subject from search results", async () => {
     render(() => <NewThreadModal />)
 
@@ -879,6 +913,44 @@ describe("NewThreadModal", () => {
       expect(input).toHaveValue("")
       expect(clear).not.toBeInTheDocument()
       expect(document.activeElement === input).toBe(detail === 0)
+    }
+  )
+
+  it.each([
+    ["Remove subject Finance", "", /Finance/],
+    ["Remove subject React", "rea", /React/],
+    ["Remove memory Budget", "bud", /Budget/],
+  ] as const)(
+    "ignores held Enter after activating %s",
+    (label, query, name) => {
+      render(() => <NewThreadModal />)
+      if (query) {
+        fireEvent.input(screen.getByLabelText("Search subjects or memories"), {
+          target: { value: query },
+        })
+        flush()
+        vi.advanceTimersByTime(300)
+        flush()
+      }
+      const suggestion = screen.getByRole("button", { name })
+      fireEvent.click(suggestion)
+      flush()
+      const remove = screen.getByLabelText(label)
+      remove.focus()
+      fireEvent.click(remove, { detail: 0 })
+      flush()
+      expect(suggestion).toHaveFocus()
+      // jsdom does not generate the native click for uncanceled Enter.
+      const enter = (repeat: boolean) => {
+        if (fireEvent.keyDown(suggestion, { key: "Enter", repeat }))
+          fireEvent.click(suggestion)
+        flush()
+      }
+      enter(true)
+      expect(suggestion).toHaveAttribute("aria-pressed", "false")
+      fireEvent.keyUp(suggestion, { key: "Enter" })
+      enter(false)
+      expect(suggestion).toHaveAttribute("aria-pressed", "true")
     }
   )
 
