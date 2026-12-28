@@ -19264,7 +19264,6 @@
   "This account can't be used. Restoring access to this saved connection isn't available here yet. Adding another account below starts a separate connection.": "このアカウントは使用できません。この保存済み接続へのアクセスを復元する機能は、ここではまだ利用できません。下で別のアカウントを追加すると、別の接続が開始されます。",
   "This account is blocked": "このアカウントはブロックされています",
   "This account is blocked. If you think this is a mistake, write to support@heyditto.ai.": "このアカウントはブロックされています。間違いだと思われる場合は、support@heyditto.ai までご連絡ください。",
-  "If you think this is a mistake, write to support@heyditto.ai.": "間違いだと思われる場合は、support@heyditto.ai までご連絡ください。",
   "This account has no endpoint named {0}. Switch accounts above, or run the command again with another --endpoint.": "このアカウントには、{0} という名前のエンドポイントがありません。上でアカウントを切り替えるか、別の --endpoint を指定してコマンドをもう一度実行してください。",
   "This account has started several merges today. Try again tomorrow.": "このアカウントは本日すでに複数の統合を開始しています。明日もう一度お試しください。",
   "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "このアカウントは削除中、または別のアカウントに統合中のため、ここに保管庫を作成しても一緒に削除されます。変更は加えられていません。",

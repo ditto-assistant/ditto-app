@@ -874,6 +874,19 @@ describe("a blocked account", () => {
     expect(ue.retryable).toBe(false)
     expect(ue.reportable).toBe(false)
   })
+
+  it("still says so under a caller's own title, also for Firebase's answer", () => {
+    const ue = toUserFacingError(
+      Object.assign(new Error("disabled"), { code: "auth/user-disabled" }),
+      undefined,
+      { operation: "Couldn't sign in with ChatGPT" }
+    )
+    expect(ue.title).toBe("Couldn't sign in with ChatGPT")
+    expect(ue.message).toBe(
+      "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+    )
+    expect(ue.retryable).toBe(false)
+  })
 })
 
 describe("region blocks (backend#1702)", () => {

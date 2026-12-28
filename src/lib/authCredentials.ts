@@ -20,6 +20,7 @@ import {
   PASSWORD_PROVIDER_ID,
 } from "@/lib/authAccess"
 import { withActionCodeSettingsFallback } from "@/lib/authActionCodeSettings"
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 import { sendBrandedVerificationEmail } from "@/lib/verificationEmail"
 import {
   acquireNativeOAuthCredential,
@@ -771,9 +772,7 @@ const CREDENTIAL_ERROR_MESSAGES: Record<string, string> = {
     "Too many attempts. Please try again in a few minutes."
   ),
   "auth/user-token-expired": msg("Your session expired. Please sign in again."),
-  "auth/user-disabled": msg(
-    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
-  ),
+  "auth/user-disabled": BLOCKED_ACCOUNT_MESSAGE,
   "auth/network-request-failed": msg(
     "Network error. Check your connection and try again."
   ),

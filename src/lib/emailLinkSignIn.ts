@@ -1,3 +1,4 @@
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 import { createChromeEmailReturnURL } from "@/lib/chromeEmailLink"
 import { Capacitor } from "@capacitor/core"
 import {
@@ -442,9 +443,7 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<string, string> = {
   "auth/user-mismatch": msg(
     "That link is for a different account. Sign out, then open it again."
   ),
-  "auth/user-disabled": msg(
-    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
-  ),
+  "auth/user-disabled": BLOCKED_ACCOUNT_MESSAGE,
   "auth/too-many-requests": msg(
     "Too many attempts. Please try again in a few minutes."
   ),

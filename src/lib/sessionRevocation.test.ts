@@ -58,7 +58,10 @@ describe("revalidateCredential", () => {
     )
 
     await expect(revalidateCredential(user)).resolves.toBe(false)
-    expect(revoked).toHaveBeenCalledExactlyOnceWith("uid-revoked")
+    expect(revoked).toHaveBeenCalledExactlyOnceWith(
+      "uid-revoked",
+      expect.objectContaining({ code: "auth/user-token-expired" })
+    )
   })
 
   it("keeps the session when the check itself fails", async () => {

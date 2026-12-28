@@ -19264,7 +19264,6 @@
   "This account can't be used. Restoring access to this saved connection isn't available here yet. Adding another account below starts a separate connection.": "이 계정은 사용할 수 없습니다. 이 저장된 연결에 대한 액세스 복원 기능은 아직 여기에서 사용할 수 없습니다. 아래에서 다른 계정을 추가하면 별도의 연결이 시작됩니다.",
   "This account is blocked": "이 계정은 차단되었습니다",
   "This account is blocked. If you think this is a mistake, write to support@heyditto.ai.": "이 계정은 차단되었습니다. 착오라고 생각되면 support@heyditto.ai로 문의해 주세요.",
-  "If you think this is a mistake, write to support@heyditto.ai.": "착오라고 생각되면 support@heyditto.ai로 문의해 주세요.",
   "This account has no endpoint named {0}. Switch accounts above, or run the command again with another --endpoint.": "이 계정에는 {0}이라는 이름의 엔드포인트가 없습니다. 위에서 계정을 전환하거나 다른 --endpoint를 사용해 명령을 다시 실행하세요.",
   "This account has started several merges today. Try again tomorrow.": "이 계정은 오늘 이미 여러 번 병합을 시작했습니다. 내일 다시 시도하세요.",
   "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "이 계정은 삭제 중이거나 다른 계정으로 병합 중이므로 여기에 만든 보관함도 함께 삭제됩니다. 변경된 내용은 없습니다.",
