@@ -231,6 +231,19 @@ export function CustomizeAgentModal() {
             disabled={saving()}
             maxlength={120}
             onInput={(event) => setName(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.isComposing) return
+              // Modified Enter can also trigger the form's implicit submit.
+              if (
+                event.keyCode === 229 ||
+                event.shiftKey ||
+                event.altKey ||
+                event.ctrlKey ||
+                event.metaKey
+              ) {
+                event.preventDefault()
+              }
+            }}
           />
 
           <Show when={isPixelAgent()}>
