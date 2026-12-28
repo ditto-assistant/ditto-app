@@ -74,8 +74,14 @@ function providerHelpText(provider: KeyStorageProvider) {
       "Ditto includes a generous free daily Desearch allowance for Web, X, and TikTok search. Add your own Desearch key to keep searching after the daily allowance."
     )
   }
+  // Saved, but no search reads a person's own Parallel key.
+  if (provider.id === "parallel") {
+    return msg(
+      "Ditto already uses Parallel for search. Chat doesn't use your own Parallel key at the moment."
+    )
+  }
   return msg(
-    "This search provider is only used when you bring your own key. Desearch remains the default Ditto-managed search provider."
+    "Ditto already includes web search and uses several providers for it. With your own key, chat uses your account first and can still fall back to Ditto's providers."
   )
 }
 
@@ -558,9 +564,9 @@ const APIKeysTabContent: Component<{
       description={
         activeCategory() === "search" ? (
           <T>
-            Desearch powers Ditto-managed Web, X, and TikTok search with a free
-            daily allowance. Add search keys for more quota or alternate
-            providers.
+            Ditto includes Web, X, and TikTok search with a free daily allowance
+            and uses several search providers. Add search keys to use your own
+            provider accounts.
           </T>
         ) : (
           <T>

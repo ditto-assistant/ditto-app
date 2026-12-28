@@ -118,10 +118,10 @@ export const TeeOnlyModeControl: Component<TeeOnlyModeControlProps> = (
         </TooltipTrigger>
         <TooltipContent class="max-w-[280px]">
           <T>
-            Trusted Execution Environments (TEEs) run inference inside
-            hardware-isolated enclaves. Turning this on hides non-TEE models and
-            keeps Auto strictly on TEE inference without sending prompts to
-            non-TEE providers.
+            A Trusted Execution Environment (TEE) is an isolated area of a
+            server's hardware. Turning this on hides non-TEE models, and only
+            TEE models write your chat replies, including with Auto. Web search,
+            memory features, and Live mode may still use other services.
           </T>
         </TooltipContent>
       </Tooltip>

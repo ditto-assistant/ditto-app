@@ -186,6 +186,33 @@ describe("APIKeysTabContent", () => {
     await waitFor(() => expect(onProviderReady).toHaveBeenCalledWith("google"))
   })
 
+  it.each([
+    [
+      "brave-search",
+      "Brave Search",
+      /uses several providers.*your account first/,
+    ],
+    ["parallel", "Parallel", /Chat doesn't use your own Parallel key/],
+  ])("says how an own %s key is used", async (id, displayName, help) => {
+    mocks.providers = [
+      {
+        id,
+        displayName,
+        category: "search",
+        docsUrl: "https://example.com/keys",
+        params: [],
+        acceptsBaseUrl: false,
+        keyPrefixHints: [],
+      },
+    ]
+    render(() => <APIKeysTabContent embedded focusProvider={id} />)
+
+    expect(
+      await screen.findByRole("heading", { name: displayName })
+    ).toBeInTheDocument()
+    expect(screen.getByText(help)).toBeInTheDocument()
+  })
+
   it("does not return to a job when the saved key remains disabled", async () => {
     const onProviderReady = vi.fn()
     mocks.upsertMutateAsync.mockResolvedValue({

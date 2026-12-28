@@ -275,9 +275,9 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                 <Show when={props.teeOnly}>
                   <li>
                     <T>
-                      TEE-only mode is active: Auto routes strictly to
-                      confidential TEE models without sending your messages to
-                      non-TEE providers.
+                      TEE-only mode is active: Auto uses only confidential TEE
+                      models for your chat replies. Web search, memory features,
+                      and Live mode may still use other services.
                     </T>
                   </li>
                 </Show>
