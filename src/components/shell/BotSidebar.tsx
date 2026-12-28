@@ -191,6 +191,57 @@ function WorkingLabel(props: { name: string; needsYou?: boolean }) {
   )
 }
 
+// Both the history drill and the agent card can lose their focused row.
+// Capture neighbors before the write, but find the restored row at Undo time.
+function createChatArchiveFocus() {
+  let releaseArchiveFocus: (() => void) | undefined
+  onCleanup(() => releaseArchiveFocus?.())
+  return (
+    id: string,
+    rows: readonly Session[],
+    root: HTMLElement,
+    mobile: boolean | undefined,
+    current: () => boolean,
+    fallback: () => HTMLElement | null
+  ) => {
+    const control = (threadId: string) => {
+      const open = root.querySelector<HTMLElement>(
+        `[data-chat-thread-id="${CSS.escape(threadId)}"]`
+      )
+      return mobile
+        ? open
+        : open?.parentElement?.querySelector<HTMLElement>(".thread-row-menu")
+    }
+    const ids = rows.map((row) => row.id)
+    const index = ids.indexOf(id)
+    const trigger = control(id)
+    const neighbors = [ids[index + 1], ids[index - 1]]
+    if (index < 0 || !trigger) return () => {}
+    releaseArchiveFocus?.()
+    let pending = true
+    releaseArchiveFocus = holdFocusWhileDropped(() => {
+      if (!pending || !current() || trigger.isConnected) return
+      pending = false
+      for (const neighbor of neighbors) {
+        const target = neighbor && control(neighbor)
+        if (target) return target
+      }
+      return fallback()
+    })
+    return () => {
+      if (!current()) return
+      releaseArchiveFocus?.()
+      let restoring = true
+      releaseArchiveFocus = holdFocusWhileDropped(() => {
+        if (!restoring || !current() || !isFocusDropped()) return
+        const restored = control(id)
+        if (restored) restoring = false
+        return restored
+      })
+    }
+  }
+}
+
 /** Recent threads shown under Ditto and under every other agent. */
 const MAIN_RECENT_LIMIT = 5
 const AGENT_RECENT_LIMIT = 3
@@ -1137,6 +1188,22 @@ export default function BotSidebar(props: {
     </Show>
   )
 
+  const planRecentArchive = createChatArchiveFocus()
+  const beforeRecentArchive = (agent: ChatAgent, id: string) => {
+    const root = sidebarRoot
+    if (!root) return () => {}
+    const parent = agentButtons().find(
+      (button) => button.dataset.agentThread === mainThreadOf(agent)
+    )
+    return planRecentArchive(
+      id,
+      recentOf(agent),
+      root,
+      props.mobile,
+      () => !!parent?.isConnected && !root.closest("[hidden], [inert]"),
+      () => parent ?? null
+    )
+  }
   const RecentThreads = (row: { agent: ChatAgent }) => (
     <Show when={recentOf(row.agent).length && !isCollapsed(row.agent)}>
       <ul
@@ -1150,9 +1217,12 @@ export default function BotSidebar(props: {
             const isMain = () =>
               session().id === mainThreadOf(row.agent) ||
               session().id === row.agent.id
+            const beforeArchive = () =>
+              beforeRecentArchive(row.agent, session().id)
             const press = longPress.rowHandlers((trigger) =>
               contextMenus.openThreadContextMenu(trigger, session(), {
                 isMain: isMain(),
+                beforeArchive,
                 onOpen: () => openRecent(row.agent, session()),
                 onNavigate: props.onNavigate,
               })
@@ -1201,6 +1271,7 @@ export default function BotSidebar(props: {
                   <ThreadRowMenu
                     session={session()}
                     isMain={isMain()}
+                    beforeArchive={beforeArchive}
                     onNavigate={props.onNavigate}
                   />
                 </Show>
@@ -2494,53 +2565,22 @@ function BotThreads(props: {
         })
     }
   )
-  // Snapshot the neighboring chats before the write can remove its own
-  // trigger. Undo may run much later, after the history has changed.
-  let releaseArchiveFocus: (() => void) | undefined
-  onCleanup(() => releaseArchiveFocus?.())
+  const planArchive = createChatArchiveFocus()
   const beforeArchive = (id: string) => {
     const drill = props.drill
     const query = search()
-    const current = () =>
-      history.isConnected &&
-      props.drill === drill &&
-      search() === query &&
-      !history.closest("[hidden], [inert]")
-    const control = (threadId: string) => {
-      const open = history.querySelector<HTMLElement>(
-        `[data-chat-thread-id="${CSS.escape(threadId)}"]`
-      )
-      return props.mobile
-        ? open
-        : open?.parentElement?.querySelector<HTMLElement>(".thread-row-menu")
-    }
-    const ids = rows().map((row) => row.id)
-    const index = ids.indexOf(id)
-    const trigger = control(id)
-    const neighbors = [ids[index + 1], ids[index - 1]]
-    if (index < 0 || !trigger) return () => {}
-    releaseArchiveFocus?.()
-    let pending = true
-    releaseArchiveFocus = holdFocusWhileDropped(() => {
-      if (!pending || !current() || trigger.isConnected) return
-      pending = false
-      for (const neighbor of neighbors) {
-        const target = neighbor && control(neighbor)
-        if (target) return target
-      }
-      return history.querySelector<HTMLElement>(".bot-threads__search")
-    })
-    return () => {
-      if (!current()) return
-      releaseArchiveFocus?.()
-      let restoring = true
-      releaseArchiveFocus = holdFocusWhileDropped(() => {
-        if (!restoring || !current() || !isFocusDropped()) return
-        const restored = control(id)
-        if (restored) restoring = false
-        return restored
-      })
-    }
+    return planArchive(
+      id,
+      rows(),
+      history,
+      props.mobile,
+      () =>
+        history.isConnected &&
+        props.drill === drill &&
+        search() === query &&
+        !history.closest("[hidden], [inert]"),
+      () => history.querySelector<HTMLElement>(".bot-threads__search")
+    )
   }
   let reportedProvider = ""
   createEffect(
