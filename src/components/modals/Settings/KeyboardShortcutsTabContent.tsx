@@ -118,6 +118,11 @@ const KeyboardShortcutsTabContent: Component = () => {
       ).length
   )
 
+  const finishEditing = () => {
+    setRecordingError(null)
+    setEditingAction(null)
+  }
+
   const recorder = createHotkeyRecorder({
     validate: (binding, { event }) => {
       const action = editingAction()
@@ -152,13 +157,11 @@ const KeyboardShortcutsTabContent: Component = () => {
             : t(msg("Shortcut")),
         })
       )
-      setRecordingError(null)
-      setEditingAction(null)
+      finishEditing()
     },
-    onCancel: () => {
-      setRecordingError(null)
-      setEditingAction(null)
-    },
+    onCancel: finishEditing,
+    // Plain Backspace and Delete stop the recorder without firing onCancel.
+    onClear: finishEditing,
   })
 
   const startEditing = (action: KeyboardShortcutAction) => {
