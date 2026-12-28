@@ -10,6 +10,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useAuth } from "@/hooks/useAuth"
+import {
+  accountExistsLine,
+  isAccountExistsError,
+} from "@/lib/errors/accountExistsRefusal"
 import { msg, T, useT } from "@/i18n"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { useTermsOfService } from "@/hooks/useTermsOfService"
@@ -115,7 +119,9 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     } catch (error) {
       console.error("Error accepting TOS:", error)
       toast.error(
-        t(msg("Failed to accept terms of service. Please try again."))
+        isAccountExistsError(error)
+          ? accountExistsLine(t)
+          : t(msg("Failed to accept terms of service. Please try again."))
       )
     } finally {
       setAccepting(false)
