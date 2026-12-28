@@ -8,7 +8,7 @@ const { randomBytes, randomUUID } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const { installComputerHelper } = require("./computer-helper.cjs");
 const { ComputerLocalPolicy } = require("./computer-local-policy.cjs");
-const { buildCatalog, callEngine } = require("./computer-engine.cjs");
+const { buildCatalog, callEngine, retiredTool } = require("./computer-engine.cjs");
 const { isDeepStrictEqual } = require("node:util");
 const guardedInputs = new Set([
   "computer_click", "computer_double_click", "computer_right_click",
@@ -745,6 +745,8 @@ class ComputerService {
         const epoch = inputEpoch;
         const call = this.callTail.then(async () => {
           check();
+          const retired = retiredTool(name, args);
+          if (retired) return retired;
           const tool = this.catalog.find((tool) => tool.name === name);
           if (!tool) throw new Error("Unsupported computer tool.");
           if (

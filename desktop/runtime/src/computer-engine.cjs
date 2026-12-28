@@ -151,6 +151,31 @@ const TOOLS = {
   },
 };
 
+// Agents that learned the previous engine's tools may still ask for these.
+const ZOOM_TEXT =
+  "Computer Use no longer has a separate zoom. For small details, call computer_get_window_state with max_image_dimension 0 for a full-size picture, and use x and y from that picture without from_zoom.";
+const RETIRED = {
+  computer_zoom: ZOOM_TEXT,
+  computer_page:
+    "Computer Use no longer has a page tool. Read web content with computer_get_window_state and act with computer_click, computer_type_text and computer_set_value, or use Ditto's browser tools if they are available.",
+  computer_type_text_chars: "Use computer_type_text instead.",
+  computer_drag_cursor: "Use computer_drag instead.",
+};
+function retiredTool(name, args) {
+  const text = Object.hasOwn(RETIRED, name)
+    ? RETIRED[name]
+    : args?.from_zoom
+      ? ZOOM_TEXT
+      : null;
+  return text
+    ? {
+        isError: true,
+        content: [{ type: "text", text }],
+        structuredContent: { code: "tool_retired", effect: "refused" },
+      }
+    : null;
+}
+
 function buildCatalog(engineTools) {
   const available = new Map(engineTools.map((tool) => [tool.name, tool]));
   return Object.entries(TOOLS).flatMap(([name, spec]) => {
@@ -172,7 +197,7 @@ function buildCatalog(engineTools) {
 function translate(name, args) {
   // Options only the previous engine had. Its screenshots and displays need no
   // choosing here; anything else unknown is left for the engine to reject.
-  const rest = omit(args, ["capture_mode", "display"]);
+  const rest = omit(args, ["capture_mode", "display", "from_zoom"]);
   // A token names its window; the engine rejects a second, separate one.
   if (rest.element_token !== undefined) delete rest.window_id;
   const background = { delivery_mode: "background", ...rest };
@@ -257,4 +282,4 @@ async function callEngine(send, name, args) {
   return adaptResult(engineName, await send(engineName, engineArgs));
 }
 
-module.exports = { buildCatalog, callEngine, pointerRefusal };
+module.exports = { buildCatalog, callEngine, pointerRefusal, retiredTool };

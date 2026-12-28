@@ -317,6 +317,23 @@ test("a session cannot send input that would move the real mouse pointer", async
   assert.equal(f.requests.some((request) => request.name === "click"), false);
 });
 
+test("a retired tool answers with what to use instead", async (t) => {
+  const f = await fixture(t);
+  await f.service.enable();
+  const session = await f.service.createSession();
+  for (const [name, args, advice] of [
+    ["computer_zoom", { window_id: 791, x1: 0, y1: 0, x2: 9, y2: 9 }, /max_image_dimension 0/],
+    ["computer_page", { action: "get_text" }, /computer_get_window_state/],
+    ["computer_click", { pid: 42, x: 1, y: 1, from_zoom: true }, /without from_zoom/],
+  ]) {
+    const result = await session.call(name, args);
+    assert.equal(result.structuredContent.code, "tool_retired");
+    assert.match(result.content[0].text, advice);
+  }
+  assert.equal(f.requests.some((request) => request.method === "call"), false);
+  await assert.rejects(session.call("computer_unknown", {}), /Unsupported/);
+});
+
 test("failed replacement snapshots and closed sessions do not leave usable element observations", async (t) => {
   let failSnapshot = false;
   const f = await fixture(t, true, (request, result) =>
