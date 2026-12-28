@@ -752,11 +752,7 @@ export function useSidebarContextMenus() {
       : []
 
     // A section can have the same name as an action in this submenu.
-    const destinations = options?.onMoveSection
-      ? (options.sections ?? []).filter(
-          (section) => section.id !== options.sectionId
-        )
-      : []
+    const destinations = options?.onMoveSection ? (options.sections ?? []) : []
     const actions = new Set<string>()
     if (options?.onNewSection) actions.add(t(msg("New section")))
     if (options?.sectionId) actions.add(t(msg("Unassigned")))
@@ -768,7 +764,7 @@ export function useSidebarContextMenus() {
     )
     const usedLabels = new Set(actions)
     const sectionItems: ContextMenuSubmenuChildEntry[] = [
-      ...destinations.map((section, index) => {
+      ...destinations.flatMap((section, index) => {
         const { name, n, total } = labels[index]!
         let label =
           total > 1
@@ -778,6 +774,8 @@ export function useSidebarContextMenus() {
         while (usedLabels.has(label))
           label = t(msg("Move to {{name}}"), { name: label })
         usedLabels.add(label)
+        // Reserve the current section's label so numbering matches the sidebar.
+        if (section.id === options?.sectionId) return []
         return {
           kind: "item" as const,
           id: `move-section-${section.id}`,

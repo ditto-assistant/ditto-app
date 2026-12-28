@@ -969,6 +969,9 @@ describe("useSidebarContextMenus", () => {
                   { id: "sec-6", name: "Projects" },
                   { id: "sec-7", name: "Projects" },
                   { id: "sec-8", name: "Projects (1 of 2)" },
+                  { id: "sec-9", name: "Work" },
+                  { id: "sec-10", name: "Work" },
+                  { id: "sec-11", name: "Work (1 of 3)" },
                 ],
                 sectionId: "sec-1",
                 onNewSection,
@@ -998,7 +1001,8 @@ describe("useSidebarContextMenus", () => {
     expect(screen.queryByRole("menuitem", { name: "Home" })).toBeNull()
     fireEvent.click(screen.getByRole("menuitem", { name: "Move to…" }))
     flush()
-    expect(screen.queryByRole("menuitem", { name: "Work" })).toBeNull()
+    // The current section is hidden but still counts in sidebar order.
+    expect(screen.queryByRole("menuitem", { name: "Work (1 of 3)" })).toBeNull()
     expect(screen.getByRole("menuitem", { name: "Home" })).toBeInTheDocument()
     expect(
       screen.getByRole("menuitem", { name: "Unassigned" })
@@ -1028,6 +1032,9 @@ describe("useSidebarContextMenus", () => {
       ["Projects (1 of 2)", "sec-6"],
       ["Projects (2 of 2)", "sec-7"],
       ["Move to Projects (1 of 2)", "sec-8"],
+      ["Work (2 of 3)", "sec-9"],
+      ["Work (3 of 3)", "sec-10"],
+      ["Move to Work (1 of 3)", "sec-11"],
     ]) {
       fireEvent.click(trigger)
       flush()
