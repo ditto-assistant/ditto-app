@@ -1,4 +1,11 @@
 {
+  "Search history": "Cronologia delle ricerche",
+  "Clear search history": "Cancella cronologia delle ricerche",
+  "Clear your search history?": "Cancellare la cronologia delle ricerche?",
+  "Search history cleared": "Cronologia delle ricerche cancellata",
+  "Couldn't clear your search history": "Impossibile cancellare la cronologia delle ricerche",
+  "Ditto keeps the text of searches in your memory for up to 30 days to improve search. Searches in shared Spaces are not included here; they are deleted after 30 days.": "Ditto conserva il testo delle ricerche nelle tue memorie per un massimo di 30 giorni per migliorare la ricerca. Le ricerche negli Spaces condivisi non sono incluse qui; vengono eliminate dopo 30 giorni.",
+  "This deletes the saved text of searches in your own memory. Your memories stay, and searching them works as before. You can't undo this.": "Questa operazione elimina il testo salvato delle ricerche nelle tue memorie. Le memorie restano e la ricerca funziona come prima. L'operazione non può essere annullata.",
   " · inside the range": " · all'interno dell'intervallo",
   " · outside the range": " · al di fuori dell'intervallo",
   " (not installed)": " (non installato)",

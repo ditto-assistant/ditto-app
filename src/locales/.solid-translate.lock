@@ -2,6 +2,34 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "Search history": {
+      "hash": "df165949f5ddf03d",
+      "source": "Search history"
+    },
+    "Clear search history": {
+      "hash": "95d460729621b72c",
+      "source": "Clear search history"
+    },
+    "Clear your search history?": {
+      "hash": "ff685d501a6578a3",
+      "source": "Clear your search history?"
+    },
+    "Search history cleared": {
+      "hash": "7551268cd96cefc7",
+      "source": "Search history cleared"
+    },
+    "Couldn't clear your search history": {
+      "hash": "57370256594c7cc9",
+      "source": "Couldn't clear your search history"
+    },
+    "Ditto keeps the text of searches in your memory for up to 30 days to improve search. Searches in shared Spaces are not included here; they are deleted after 30 days.": {
+      "hash": "141e49af3fc803e3",
+      "source": "Ditto keeps the text of searches in your memory for up to 30 days to improve search. Searches in shared Spaces are not included here; they are deleted after 30 days."
+    },
+    "This deletes the saved text of searches in your own memory. Your memories stay, and searching them works as before. You can't undo this.": {
+      "hash": "7896bc9da7c74596",
+      "source": "This deletes the saved text of searches in your own memory. Your memories stay, and searching them works as before. You can't undo this."
+    },
     "Anyone this workflow sends a link to can open the page.": {
       "hash": "6b7a41829f337b97",
       "source": "Anyone this workflow sends a link to can open the page."

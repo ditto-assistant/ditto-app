@@ -83,6 +83,7 @@ import {
   guestShareInput,
   isProvisionedAppGraph,
 } from "@/components/modals/Settings/knowledgeGraphsAccess"
+import ClearSearchHistory from "@/components/modals/Settings/ClearSearchHistory"
 import { GraphEncryptionPanel } from "@/components/modals/Settings/GraphEncryptionPanel"
 import MobileEgressTunnel from "@/components/mobile/MobileEgressTunnel"
 import { CompanyShowcaseHandoffCard } from "@/components/modals/Settings/CompanyShowcaseHandoffCard"
@@ -1908,6 +1909,17 @@ export default function KnowledgeGraphsTabContent(props: {
             </Show>
           </Show>
           <Show when={!isEncryptionView()}>
+            <Show
+              when={
+                activeAccessGraph()?.isMain &&
+                !activeAccessGraph()?.companyID &&
+                activeAccessGraph()?.mode === "personal" &&
+                user()?.uid
+              }
+              keyed
+            >
+              {(uid) => <ClearSearchHistory uid={uid} />}
+            </Show>
             {/* Personal and company child graphs use their authoritative graph
               slug. Only a company main graph is addressed by the company handle. */}
             <Show
