@@ -51,6 +51,8 @@ export function usePromptAutocompletePreference() {
   const ready = () => currentProfile() !== undefined
   const enabled = () =>
     ready() && currentProfile()?.preferences.promptAutocomplete !== false
+  // The models behind suggestions don't run in a TEE.
+  const teeOnly = () => currentProfile()?.preferences.teeOnly === true
 
   const mutation = useMutation<User, Error, PreferenceChange>(() => ({
     scope: { id: "prompt-autocomplete-preference" },
@@ -61,6 +63,7 @@ export function usePromptAutocompletePreference() {
   return {
     ready,
     enabled,
+    teeOnly,
     isPending: () => mutation.isPending,
     setEnabled: async (next: boolean): Promise<void> => {
       const actor = authUser()
@@ -104,11 +107,13 @@ export function usePromptAutocompletePreference() {
   }
 }
 
-/** Effective access combines the rollout flag with the user's saved choice. */
+/** Effective access combines the rollout flag with the user's saved choices. */
 export function usePromptAutocomplete() {
   const feature = useFeature(FLAG_PROMPT_AUTOCOMPLETE)
   const preference = usePromptAutocompletePreference()
-  return createMemo(() => feature() && preference.enabled())
+  return createMemo(
+    () => feature() && preference.enabled() && !preference.teeOnly()
+  )
 }
 
 // Inline suggestions follow the account-wide setting by default. Keep a

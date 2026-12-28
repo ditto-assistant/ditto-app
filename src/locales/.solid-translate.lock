@@ -58726,9 +58726,9 @@
       "hash": "9926f75b9d4bc67a",
       "source": "TEE-only mode active"
     },
-    "TEE-only mode is active. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers.": {
-      "hash": "3270dbb3149f684c",
-      "source": "TEE-only mode is active. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers."
+    "TEE-only mode is active. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, and turning a chat into a workflow, may use other providers.": {
+      "hash": "17f233a4d4d13530",
+      "source": "TEE-only mode is active. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, and turning a chat into a workflow, may use other providers."
     },
     "TEE-only mode is enabled. Choose Auto or a TEE model, or turn off TEE-only mode in Settings → Models.": {
       "hash": "ad98d766b01eeb2b",
@@ -59082,9 +59082,9 @@
       "hash": "ff9fdfc4226323b1",
       "source": "Touch your security key now to complete verification…"
     },
-    "A Trusted Execution Environment (TEE) is an isolated area of a server's hardware. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers.": {
-      "hash": "64bc039f120f8d64",
-      "source": "A Trusted Execution Environment (TEE) is an isolated area of a server's hardware. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, typing suggestions, and turning a chat into a workflow, may use other providers."
+    "A Trusted Execution Environment (TEE) is an isolated area of a server's hardware. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, and turning a chat into a workflow, may use other providers.": {
+      "hash": "94e27fdb5bf4b17b",
+      "source": "A Trusted Execution Environment (TEE) is an isolated area of a server's hardware. Your chat answers come only from TEE models. Other features, such as building memories, safety checks, search, web search, Live voice, and turning a chat into a workflow, may use other providers."
     },
     "Try again, or sign in or create an account instead.": {
       "hash": "87657c6e0eec6781",
@@ -75138,9 +75138,13 @@
       "hash": "e7dd15519c58b878",
       "source": "Suggest my next message"
     },
-    "Suggest words while I type. Suggestions use credits. Saved on this device.": {
-      "hash": "3282a02324964dcb",
-      "source": "Suggest words while I type. Suggestions use credits. Saved on this device."
+    "Finish my sentence as I type. What you type is sent to AI providers while you type, before you press Send. Suggestions use credits. Saved on this device.": {
+      "hash": "ae8c9114f761a2f1",
+      "source": "Finish my sentence as I type. What you type is sent to AI providers while you type, before you press Send. Suggestions use credits. Saved on this device."
+    },
+    "Off while TEE-only mode is on, because suggestions come from other models.": {
+      "hash": "99957d49ca80a6e0",
+      "source": "Off while TEE-only mode is on, because suggestions come from other models."
     },
     "This build lacks the local runner for sandboxed workspace tasks. You can still open Code.": {
       "hash": "7baf4baec49a2b31",

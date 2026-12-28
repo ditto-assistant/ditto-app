@@ -23,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   promptAutocompleteAvailable: false,
   promptAutocompleteEnabled: true,
   promptAutocompleteReady: true,
+  promptAutocompleteTeeOnly: false,
   promptAutocompletePending: false,
   setPromptAutocomplete: vi.fn(),
   setInline: vi.fn(),
@@ -128,6 +129,7 @@ vi.mock("@/hooks/usePromptAutocompletePreference", () => ({
   usePromptAutocompletePreference: () => ({
     enabled: () => mocks.promptAutocompleteEnabled,
     ready: () => mocks.promptAutocompleteReady,
+    teeOnly: () => mocks.promptAutocompleteTeeOnly,
     isPending: () => mocks.promptAutocompletePending,
     setEnabled: mocks.setPromptAutocomplete,
   }),
@@ -170,6 +172,7 @@ describe("PreferencesTabContent", () => {
     mocks.enterKeyPending = () => false
     mocks.remoteControlPending = () => false
     mocks.promptAutocompleteAvailable = false
+    mocks.promptAutocompleteTeeOnly = false
     mocks.promptAutocompleteEnabled = true
     mocks.promptAutocompleteReady = true
     mocks.promptAutocompletePending = false
@@ -216,7 +219,9 @@ describe("PreferencesTabContent", () => {
       screen.getByText(/Suggestions use credits. Saved to your account/)
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/Suggestions use credits. Saved on this device/)
+      screen.getByText(
+        /What you type is sent to AI providers while you type, before you press Send.* Saved on this device/
+      )
     ).toBeInTheDocument()
     const inline = screen.getByRole("switch", {
       name: "Finish my sentence",
@@ -228,6 +233,21 @@ describe("PreferencesTabContent", () => {
     await waitFor(() =>
       expect(mocks.setPromptAutocomplete).toHaveBeenCalledExactlyOnceWith(false)
     )
+  })
+
+  it("shows suggestions as off in TEE-only mode", () => {
+    mocks.promptAutocompleteAvailable = true
+    mocks.promptAutocompleteTeeOnly = true
+    render(() => <PreferencesTabContent onTabChange={mocks.onTabChange} />)
+    const toggle = screen.getByRole("switch", {
+      name: "Suggest my next message",
+    })
+    expect(toggle).toBeDisabled()
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    expect(screen.getByText(/Off while TEE-only mode is on/)).toBeVisible()
+    expect(
+      screen.queryByRole("switch", { name: "Finish my sentence" })
+    ).toBeNull()
   })
 
   it("disables autocomplete changes until the account preference is loaded", () => {
