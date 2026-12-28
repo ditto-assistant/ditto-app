@@ -769,6 +769,8 @@ export interface PixelAvatarProps {
   active?: boolean
   /** Strikes one pose and keeps it, picked by this. */
   pose?: string
+  /** A freeze frame that never moves, for screens that show many at once. */
+  still?: boolean
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
 }
@@ -813,6 +815,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           "pixel-avatar--compact": compact(),
           "pixel-avatar--working": !!props.working,
           "pixel-avatar--active": !!props.active,
+          "pixel-avatar--still": !!props.still,
         },
       ]}
       data-pixel-color={look().color}
@@ -842,6 +845,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           mood: props.mood ?? "happy",
           activity: props.working ? (props.activity ?? "thinking") : undefined,
           posed: props.pose !== undefined && !props.active,
+          still: props.still,
           seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
         }}
         visible={visible()}
