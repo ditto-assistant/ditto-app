@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep sidebar section names editable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Edit section names while holding Enter",
+          "description": "Holding Enter while editing a sidebar section name no longer ends editing unexpectedly."
+        }
+      ]
+    }
+  ]
+}
