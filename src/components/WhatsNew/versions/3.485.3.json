@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay in place when renaming a section",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return focus to the section after saving its name",
+          "description": "After you save a section name in the sidebar, keyboard focus returns to that section so you can continue where you left off."
+        }
+      ]
+    }
+  ]
+}
