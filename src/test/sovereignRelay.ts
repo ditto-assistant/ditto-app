@@ -52,8 +52,8 @@ import {
   type SovereignDeviceStore,
   type VaultState,
 } from "@/lib/sovereign/opfsStore"
-import { keybagCommitment } from "@/lib/sovereign/vault"
-import { sha256 } from "@/lib/sovereign/crypto"
+import { keybagCommitment, rotationMessage } from "@/lib/sovereign/vault"
+import { sha256, verify } from "@/lib/sovereign/crypto"
 import { DittoBackendError } from "@/types/errors"
 
 type Route = keyof SovereignTransport
@@ -139,6 +139,8 @@ const KEYBAG_FIELDS = new Set([
 ])
 const ROTATE_FIELDS = new Set([
   "revoke",
+  "deviceId",
+  "signature",
   "snapshot",
   "namespaceId",
   "keybags",
@@ -519,6 +521,20 @@ export function createMemoryRelay(uid: string) {
         if (req.revoke.action !== "REVOKE") throw invalid()
         entries.push(req.revoke)
         roster = await verified(entries)
+      }
+      if (req.purgeOldEnvelopes) throw invalid()
+      if (!req.revoke || req.deviceId || req.signature) {
+        const signer = roster.devices.get(req.deviceId ?? "")
+        if (signer?.status !== "active")
+          throw fail(403, "sovereign_device_inactive")
+        if (
+          !(await verify(
+            bytes(signer.signPub),
+            bytes(req.signature ?? ""),
+            rotationMessage(uid, req)
+          ))
+        )
+          throw fail(400, "sovereign_bad_signature")
       }
       checkKeybags(req.keybags, roster)
       const keybagsBefore = state.keybags.length

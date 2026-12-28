@@ -58,6 +58,7 @@ const GO_ROUTES = [
   "POST /api/v6/sovereign/sync/push",
   "GET /api/v6/sovereign/sync/pull",
   "POST /api/v6/sovereign/epochs/rotate",
+  // Closed for now, and no screen calls it. It returns with another signature.
   "DELETE /api/v6/sovereign/namespaces/{ns}/shred",
   "POST /api/v6/sovereign/mpc/enroll",
   "POST /api/v6/sovereign/mpc/release",
@@ -95,6 +96,8 @@ const GO_FIELDS = {
   ],
   rotate: [
     "revoke",
+    "deviceId",
+    "signature",
     "snapshot",
     "namespaceId",
     "keybags",
@@ -197,6 +200,8 @@ describe("sovereign relay routes", () => {
     await appendSovereignRoster(entry)
     await rotateSovereignEpoch({
       revoke: { ...entry, action: "REVOKE" },
+      deviceId: entry.deviceId,
+      signature: b64(64),
       namespaceId: b64(32),
       keybags: [],
       newEpoch: 2,
