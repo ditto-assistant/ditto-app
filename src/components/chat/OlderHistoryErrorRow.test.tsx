@@ -81,6 +81,33 @@ describe("OlderHistoryErrorRow", () => {
     }
   )
 
+  it.each([true, false])(
+    "keeps focus on a deferred retry until the request runs (failed %s)",
+    async (failed) => {
+      const error = toUserFacingError(new Error("offline"))
+      let resume!: (failed: boolean) => void
+      const request = new Promise<boolean>((resolve) => {
+        resume = resolve
+      })
+      const { getByTestId, getByRole } = render(() => (
+        <main id="main-content" tabindex={-1}>
+          <OlderHistoryErrorRow error={error} onRetry={() => request} />
+        </main>
+      ))
+      const button = getByTestId("older-history-retry")
+      button.focus()
+      fireEvent.click(button, { detail: 0 })
+      await Promise.resolve()
+      expect(button).toHaveFocus()
+      const replacement = button.cloneNode(true) as HTMLElement
+      button.replaceWith(replacement)
+      resume(failed)
+      await waitFor(() =>
+        expect(failed ? replacement : getByRole("main")).toHaveFocus()
+      )
+    }
+  )
+
   it("disables the retry button while retrying", () => {
     const onRetry = vi.fn()
     const error: UserFacingError = {
