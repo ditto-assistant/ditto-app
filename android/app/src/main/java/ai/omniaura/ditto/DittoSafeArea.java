@@ -84,7 +84,11 @@ final class DittoSafeArea {
             room.bottom / density,
             room.left / density
         );
-        bridge.executeOnMainThread(() -> bridge.getWebView().evaluateJavascript(script, null));
+        bridge.executeOnMainThread(() -> {
+            // It can be gone while the activity ends.
+            WebView webView = bridge.getWebView();
+            if (webView != null) webView.evaluateJavascript(script, null);
+        });
     }
 
     private int webViewVersion() {
