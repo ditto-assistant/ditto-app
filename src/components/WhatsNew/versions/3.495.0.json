@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Set up a subnet Discord connection from chat",
+      "features": [
+        {
+          "type": "new",
+          "title": "Configure Bittensor Subnet Discord inline",
+          "description": "When Ditto presents the Bittensor Subnet Discord setup card, you can choose a subnet and agent and follow the guided steps to verify ownership and connect a Discord webhook, without leaving the conversation."
+        }
+      ]
+    }
+  ]
+}

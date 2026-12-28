@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clear steps before deleting your account",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what to resolve before deleting your account",
+          "description": "If your account still owns an organization or manages its access, Ditto explains what needs to change before it can delete your account. Assign another owner or delete the organization before trying again."
+        }
+      ]
+    }
+  ]
+}

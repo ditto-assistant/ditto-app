@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Private chat availability",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when a private answer provider is unavailable",
+          "description": "Private chat now explains when no provider that meets its privacy requirements is available and asks you to try again later. It also distinguishes provider availability from device connection or unlock issues."
+        }
+      ]
+    }
+  ]
+}
