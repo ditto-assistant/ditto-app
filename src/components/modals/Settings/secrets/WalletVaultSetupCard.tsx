@@ -543,6 +543,15 @@ export default function WalletVaultSetupCard(props: WalletVaultSetupCardProps) {
               lose access to your TAO coldkey.
             </T>
           </p>
+          <Show when={createdInfo()?.mode === "wallet_challenge"}>
+            <p class="mt-2 text-sm font-medium">
+              <T>
+                Keep this code even while you have your wallet. If something
+                goes badly wrong on our side, your wallet alone may not be
+                enough to unlock your vault.
+              </T>
+            </p>
+          </Show>
           <RecoveryKit code={code()} />
           <code
             class="mt-4 block w-full select-all break-all rounded-md bg-muted p-3 font-mono text-sm"

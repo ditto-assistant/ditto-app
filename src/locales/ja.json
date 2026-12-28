@@ -10280,6 +10280,7 @@
   "Keep the update control available as you navigate": "移動中も更新コントロールを利用できるようにする",
   "Keep the window title concise": "ウィンドウタイトルを簡潔に保つ",
   "Keep the working Pixel avatar animation smooth": "作業中のPixelアバターのアニメーションをスムーズに維持",
+  "Keep this code even while you have your wallet. If something goes badly wrong on our side, your wallet alone may not be enough to unlock your vault.": "ウォレットが手元にあっても、このコードを保管してください。当社側で重大な問題が発生した場合、ウォレットだけではボルトのロックを解除できないことがあります。",
   "Keep this connection authorized for": "この接続の認証を維持する期間",
   "Keep this private. Anyone with this code or QR image can unlock your vault. Downloads are created on your device.": "これは非公開にしてください。このコードまたはQR画像を持っている人は誰でも保管庫のロックを解除できます。ダウンロードしたファイルはデバイス上に作成されます。",
   "Keep to-do actions in view": "ToDoのアクションを常に表示する",
