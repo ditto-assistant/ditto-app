@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Clearer model privacy details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Show privacy badges from model details",
+          "description": "Retention and confidential-computing badges now appear only when the model provider reports those protections, so labels more accurately reflect each model."
+        }
+      ]
+    },
+    {
+      "title": "Smoother memory editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place after editing a subject",
+          "description": "After you save a subject edit, keyboard focus returns to the subject so you can continue navigating without starting over."
+        }
+      ]
+    }
+  ]
+}
