@@ -849,11 +849,13 @@
 
 /* The ring is a disc in the dot's own color, so it only shows outside the
    dot. Only opacity and transform move: an animated box-shadow restyles and
-   repaints on every frame, which cost a busy chat about 15 MB. */
+   repaints on every frame, which cost a busy chat about 15 MB. They move about
+   15 times a second, because anything that moves on every screen refresh has
+   the whole page put together again each time. */
 .bot-row__live {
   position: relative;
   background: #5ce1e6;
-  animation: bot-live-pulse 1.5s ease-in-out infinite;
+  animation: bot-live-pulse 1.5s steps(12) infinite;
 }
 .bot-row__live::after {
   content: "";
@@ -863,7 +865,13 @@
   background: inherit;
   opacity: 0.55;
   pointer-events: none;
-  animation: bot-live-ring 1.5s ease-in-out infinite;
+  animation: bot-live-ring 1.5s steps(12) infinite;
+}
+
+/* The device can't keep up (calm.ts). */
+:root[data-pixels="still"] .bot-row__live,
+:root[data-pixels="still"] .bot-row__live::after {
+  animation: none;
 }
 
 /* Let the row place individual indicators unless they need a shared column. */
