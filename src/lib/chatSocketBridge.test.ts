@@ -2920,6 +2920,7 @@ describe("failures with a known cause (DITTO-2829)", () => {
     "invalid_prompt",
     "provider_content_filtered",
     "model_privacy_unavailable",
+    "model_region_unavailable",
     "tee_inference_unavailable",
     "space_archived",
     "workspace_access_revoked",

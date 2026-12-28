@@ -19449,6 +19449,8 @@
   "This message was held, so the agent didn't answer it.": "Questo messaggio è stato messo in attesa, quindi l'agente non ha risposto.",
   "This message's workspace could not be verified": "Impossibile verificare lo spazio di lavoro di questo messaggio",
   "This model isn't available privately right now": "Al momento questo modello non è disponibile in modalità privata",
+  "This model isn't available in your region": "Questo modello non è disponibile nella tua regione",
+  "Choose a different model in Settings.": "Scegli un altro modello nelle Impostazioni.",
   "This month": "Questo mese",
   "This offer is unavailable for this account. Check your email preferences.": "Questa offerta non è disponibile per questo account. Controlla le tue preferenze email.",
   "This one-time run's time has passed": "Il momento di questa esecuzione una tantum è passato",

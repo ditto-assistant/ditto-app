@@ -19449,6 +19449,8 @@
   "This message was held, so the agent didn't answer it.": "此消息已被拦截，因此智能体未对其作出回应。",
   "This message's workspace could not be verified": "无法验证此消息的工作区",
   "This model isn't available privately right now": "此模型目前无法以私密方式使用",
+  "This model isn't available in your region": "此模型在你所在的地区不可用",
+  "Choose a different model in Settings.": "请在设置中选择其他模型。",
   "This month": "本月",
   "This offer is unavailable for this account. Check your email preferences.": "此优惠不适用于此账户。请检查您的电子邮件偏好设置。",
   "This one-time run's time has passed": "此次一次性运行的时间已过",

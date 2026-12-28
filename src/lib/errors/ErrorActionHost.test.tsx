@@ -51,6 +51,7 @@ describe("ErrorActionHost", () => {
       "orchestration_unavailable",
       "orchestration_stopped",
       "model_privacy_unavailable",
+      "model_region_unavailable",
       "tee_only_model_required",
     ]) {
       handler?.(errorWith(code))

@@ -52650,6 +52650,14 @@
       "hash": "4631b0c24c2d3b35",
       "source": "This model isn't available privately right now"
     },
+    "This model isn't available in your region": {
+      "hash": "d24771389d4b2dce",
+      "source": "This model isn't available in your region"
+    },
+    "Choose a different model in Settings.": {
+      "hash": "8b62f4d9fdd7f64f",
+      "source": "Choose a different model in Settings."
+    },
     "Understand model privacy": {
       "hash": "185beea43d3e4728",
       "source": "Understand model privacy"

@@ -17,6 +17,8 @@ function settingsTabForCode(code: string | undefined): SettingsSurfaceTab {
     // No provider for the chosen model meets Ditto's privacy requirements
     // (DITTO-2772); the fix is another model.
     case "model_privacy_unavailable":
+    // The chosen model isn't offered in the person's country (DITTO-4667).
+    case "model_region_unavailable":
     case "tee_only_model_required":
       return "models"
     // Archived Spaces are restored from Spaces & sharing.

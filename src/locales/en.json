@@ -19449,6 +19449,8 @@
   "This message was held, so the agent didn't answer it.": "This message was held, so the agent didn't answer it.",
   "This message's workspace could not be verified": "This message's workspace could not be verified",
   "This model isn't available privately right now": "This model isn't available privately right now",
+  "This model isn't available in your region": "This model isn't available in your region",
+  "Choose a different model in Settings.": "Choose a different model in Settings.",
   "This month": "This month",
   "This offer is unavailable for this account. Check your email preferences.": "This offer is unavailable for this account. Check your email preferences.",
   "This one-time run's time has passed": "This one-time run's time has passed",

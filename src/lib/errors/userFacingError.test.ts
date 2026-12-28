@@ -242,6 +242,23 @@ describe("toUserFacingError", () => {
     expect(ue.reportable).toBe(false)
   })
 
+  // DITTO-4667: a 403 here is about the model, not about somebody else's access.
+  it("sends a model that isn't offered in the region to Settings", () => {
+    const [res, body] = response(403, {
+      status: 403,
+      message: RAW,
+      code: "model_region_unavailable",
+      action: "update_settings",
+      ref: "region-ref",
+    })
+    const ue = toUserFacingError(parseDittoErrorResponse(res, body))
+    expect(ue.title).toBe("This model isn't available in your region")
+    expect(ue.message).toBe("Choose a different model in Settings.")
+    expect(ue.action).toBe("update_settings")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
   it("says who can raise a reached spending limit, and for which organization", () => {
     const ue = toUserFacingError({
       type: "error",
