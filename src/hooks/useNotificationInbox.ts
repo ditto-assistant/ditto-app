@@ -42,6 +42,7 @@ import {
   getNotification,
   groupedNotifications,
   isWorkflowFailure,
+  keyCreditFromMetadata,
   kindFromServerKind,
   type Notification,
   removeClearableNotifications,
@@ -360,6 +361,7 @@ function toStoreEntry(
       (row.kind || row.type) === "error"
         ? errorDetailFromMetadata(row.metadata, row.resourceId)
         : undefined,
+    keyCredit: keyCreditFromMetadata(row.kind || row.type, row.metadata),
     timestamp: row.createdAt
       ? Date.parse(row.createdAt) || Date.now()
       : Date.now(),

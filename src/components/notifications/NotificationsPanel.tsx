@@ -116,6 +116,7 @@ import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
+import { openProviderKeys } from "@/lib/providerKeys"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import {
   errorPrimaryAction,
@@ -1088,6 +1089,7 @@ export const NotificationList: Component<{
                       !!entry().feedback?.actions?.length ||
                       !!entry().approvalId ||
                       entry().action === "apply_update" ||
+                      !!entry().keyCredit ||
                       expanded() ||
                       (needsYou(entry()) && !!entry().workflowQuestion),
                   },
@@ -1230,6 +1232,36 @@ export const NotificationList: Component<{
                       </button>
                     </Show>
                   </div>
+                </Show>
+                <Show when={entry().keyCredit}>
+                  {(keyCredit) => (
+                    <div class="notification-actions">
+                      <Show when={keyCredit().creditUrl}>
+                        {(url) => (
+                          <a
+                            class="notification-action is-primary inline-flex items-center"
+                            href={url()}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={() => markNotificationSeen(entry().id)}
+                          >
+                            {t(msg("Add credit"))}
+                          </a>
+                        )}
+                      </Show>
+                      <button
+                        type="button"
+                        class="notification-action"
+                        onClick={() => {
+                          toggleNotificationsPopover(false)
+                          markNotificationSeen(entry().id)
+                          navigate(() => openProviderKeys())
+                        }}
+                      >
+                        {t(msg("Settings → Models"))}
+                      </button>
+                    </div>
+                  )}
                 </Show>
                 {/* An approval is answered here, not somewhere else. The
                     person who can allow a destructive call is usually not at

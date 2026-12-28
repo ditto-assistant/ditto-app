@@ -218,6 +218,26 @@ export type Notification = {
    * and its buttons. Never raw error text — only what the toast could show.
    */
   error?: NotificationError
+  /** The person's own provider key ran out of credit (DITTO-4622). */
+  keyCredit?: NotificationKeyCredit
+}
+
+export type NotificationKeyCredit = {
+  /** The provider's page for adding credit. Unset when it has none to link. */
+  creditUrl?: string
+}
+
+/** Set for the out-of-credit kind only, with its link when that is https. */
+export function keyCreditFromMetadata(
+  serverKind: string,
+  metadata: Record<string, unknown> | undefined
+): NotificationKeyCredit | undefined {
+  if (serverKind !== "provider_key_out_of_credit") return undefined
+  const url = metadata?.creditUrl
+  return {
+    creditUrl:
+      typeof url === "string" && url.startsWith("https://") ? url : undefined,
+  }
 }
 
 export type NotificationFeedback = {
@@ -1364,6 +1384,7 @@ export function ingestSocketNotification(
         serverKind === "error"
           ? errorDetailFromMetadata(data.metadata, data.resourceId)
           : undefined,
+      keyCredit: keyCreditFromMetadata(serverKind, data.metadata),
       timestamp: at,
     })
     return
