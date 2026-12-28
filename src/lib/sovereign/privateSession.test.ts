@@ -6,7 +6,11 @@ import {
 } from "@/test/sovereignRelay"
 import { generateRecoveryCode } from "./crypto"
 import { openFactSession } from "./facts"
-import { enrollSovereignVault, restoreFromRecovery } from "./vault"
+import {
+  enrollSovereignVault,
+  pushMemories,
+  restoreFromRecovery,
+} from "./vault"
 import { recallSources } from "./privateSession"
 import type { Bytes } from "./bytes"
 import { createRecallIndex, type RecallSource } from "./recallIndex"
@@ -629,9 +633,9 @@ it("does not save the vector of a memory removed while it was prepared", async (
   expect(vectors.has("personal-import:v1:r7")).toBe(false)
 })
 
-it("keeps when each memory is from, and completes a copy that lacks it", async () => {
-  const uid = "synthetic-dates",
-    kgId = "user_memories_" + uid
+/** A vault, and a server whose memories, dates and failures a test sets. */
+async function datedVault(uid: string) {
+  const kgId = "user_memories_" + uid
   const relay = createMemoryRelay(uid)
   const code = generateRecoveryCode()
   const ctx = {
@@ -642,124 +646,242 @@ it("keeps when each memory is from, and completes a copy that lacks it", async (
     platform: "desktop" as const,
   }
   await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
-  const request = { kind: "recovery" as const, code }
-  const { recall } = await openFactSession(ctx, request)
-  const record = (id: string) => ({
-    id,
-    prompt: "note " + id,
-    response: "r",
-    title: "",
-    description: "",
-  })
-  let cloud = [record("a"), record("b"), record("fact:1")]
-  // The server at first sends no dates, like the one before DITTO-4625.
-  let dates: Record<string, string> | undefined
-  let enabled = false
-  const since: (string | null)[] = []
+  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
+  const text = "personal-import:v1:"
+  const detail = "personal-import-detail:v1:"
+  const live = async (start: string, store = ctx.store) =>
+    (await store.readMemories(uid)).filter(
+      (r) => !r.deleted && r.id.startsWith(start)
+    )
+  const cloud = {
+    ids: ["a", "b", "fact:1"],
+    // A server before DITTO-4625 sends none.
+    dates: undefined as Record<string, string> | undefined,
+    size: 256,
+    enabled: false,
+    since: [] as (string | null)[],
+    /** Called for each page. It can throw or change what is sent. */
+    onPage: (_n: number) => {},
+  }
+  let pages = 0
   api.mockImplementation(
     async (url: string, _schema: unknown, opts?: { body: unknown }) => {
       if (url.includes("private-memory-page")) {
-        since.push(new URL(url, "https://x").searchParams.get("since"))
-        return { next: "", asOf: "t", records: cloud, dates }
+        const query = new URL(url, "https://x").searchParams
+        cloud.onPage(++pages)
+        cloud.since.push(query.get("since"))
+        const start = Number(query.get("after") || 0)
+        const next = start + cloud.size
+        return {
+          next: next < cloud.ids.length ? String(next) : "",
+          asOf: "t" + pages,
+          records: cloud.ids.slice(start, next).map((id) => ({
+            id,
+            prompt: "note " + id,
+            response: "r",
+            title: "",
+            description: "",
+          })),
+          dates: cloud.dates,
+        }
       }
       if (url.includes("private-mode")) {
-        if (opts?.body) enabled = true
-        return { enabled }
+        if (opts?.body) cloud.enabled = true
+        return { enabled: cloud.enabled }
       }
       return {}
     }
   )
-  const detail = "personal-import-detail:v1:"
-  const saved = async (store = ctx.store) =>
-    Object.fromEntries(
-      (await store.readMemories(uid))
-        .filter((r) => !r.deleted && r.id.startsWith(detail))
-        .map((r) => [r.id.slice(detail.length), (r.value as { at: string }).at])
-    )
-  await recall.migrate(() => {})
-  expect(await saved()).toEqual({})
-
-  // The next open lists everything once and adds what the first copy lacked.
-  dates = {
-    a: "2026-05-01T08:30:00Z",
-    b: "2026-05-02T00:00:00Z",
-    "fact:1": "x",
+  return {
+    ctx,
+    kgId,
+    code,
+    relay,
+    recall,
+    cloud,
+    state: () => ctx.store.loadState(uid),
+    texts: async () =>
+      (await live(text)).map((r) => r.id.slice(text.length)).sort(),
+    dates: async (store = ctx.store) =>
+      Object.fromEntries(
+        (await live(detail, store)).map((r) => [
+          r.id.slice(detail.length),
+          (r.value as { at: string }).at,
+        ])
+      ),
+    /** Write records as another version or device would. */
+    write: (ops: Parameters<typeof pushMemories>[0]["ops"]) =>
+      pushMemories({ ...ctx, kgId, ops, now: () => Date.now() + 1000 }),
   }
-  await recall.history()
-  await recall.refresh()
-  expect(await saved()).toEqual(dates)
-  const pushed = relay.state.envelopes.length
-  // After that, only what changed is asked for, and nothing is saved twice.
-  await recall.history()
-  await vi.waitFor(() => expect(since.at(-1)).toBe("t"))
-  await recall.refresh()
-  expect(relay.state.envelopes.length).toBe(pushed)
+}
+const DATES = {
+  a: "2026-05-01T08:30:00Z",
+  b: "2026-05-02T00:00:00Z",
+  "fact:1": "2026-05-03T00:00:00Z",
+}
+it("completes an earlier copy once, by opening a conversation", async () => {
+  const v = await datedVault("synthetic-dates")
+  await v.recall.migrate(() => {})
+  expect(await v.dates()).toEqual({})
+  expect((await v.state()).recallCopyVersion).toBeUndefined()
 
-  // A second device gets the dates, and memories read as they did before.
+  // The owner removes one, and the cloud loses another, before the update.
+  await v.recall.forget(["personal-import:v1:a"])
+  v.cloud.ids = ["a", "fact:1"]
+  v.cloud.dates = DATES
+  await v.recall.history()
+  await vi.waitFor(async () =>
+    expect((await v.state()).recallCopyVersion).toBe(1)
+  )
+  expect(v.cloud.since.at(-1)).toBeNull()
+  // Nothing is removed for being absent, and what was removed stays removed.
+  expect(await v.texts()).toEqual(["b", "fact:1"])
+  expect(await v.dates()).toEqual({ "fact:1": DATES["fact:1"] })
+
+  // After that, only what changed is asked for, and nothing is saved twice.
+  const { recallCopiedAt } = await v.state()
+  const pushed = v.relay.state.envelopes.length
+  await v.recall.history()
+  await vi.waitFor(async () =>
+    expect((await v.state()).recallCopiedAt).not.toBe(recallCopiedAt)
+  )
+  expect(v.cloud.since.at(-1)).toBe(recallCopiedAt)
+  expect(v.relay.state.envelopes.length).toBe(pushed)
+})
+it("finishes completing a copy that was interrupted", async () => {
+  const v = await datedVault("synthetic-dates-cut")
+  await v.recall.migrate(() => {})
+  v.cloud.dates = DATES
+  v.cloud.size = 2
+  let calls = 0
+  v.cloud.onPage = () => {
+    if (++calls === 2) throw new Error("offline")
+  }
+  await expect(v.recall.refresh()).rejects.toThrow("offline")
+  expect((await v.state()).recallCopyVersion).toBeUndefined()
+  await v.recall.history()
+  await vi.waitFor(async () => expect(await v.dates()).toEqual(DATES))
+})
+it("gives dates to other devices and removes them with their memory", async () => {
+  const v = await datedVault("synthetic-dates-shared")
+  v.cloud.dates = DATES
+  await v.recall.migrate(() => {})
   const phone = {
-    ...ctx,
+    ...v.ctx,
     platform: "web" as const,
     store: createMemoryDeviceStore(),
   }
-  await restoreFromRecovery({ ...phone, code, kgIds: [kgId] })
-  expect(await saved(phone.store)).toEqual(dates)
-  const rows = await phone.store.readMemories(uid)
-  const ns = rows[0]!.namespaceId
-  expect(recallSources(rows, ns).map((r) => r.id)).toEqual([
+  const { restored } = await restoreFromRecovery({
+    ...phone,
+    code: v.code,
+    kgIds: [v.kgId],
+  })
+  // Dates are not counted as memories, and memories read as they did before.
+  expect(restored).toBe(3)
+  expect(await v.dates(phone.store)).toEqual(DATES)
+  const rows = await phone.store.readMemories(v.ctx.uid)
+  expect(recallSources(rows, rows[0]!.namespaceId).map((r) => r.id)).toEqual([
     "personal-import:v1:a",
     "personal-import:v1:b",
     "personal-import:v1:fact:1",
   ])
 
-  // A removed memory and a replaced fact take their dates with them.
-  await recall.forget(["personal-import:v1:a"])
-  cloud = [record("a"), record("b"), record("fact:2")]
-  dates = { ...dates, "fact:2": "y" }
-  await recall.refresh()
-  expect(await saved()).toEqual({ b: dates.b, "fact:2": "y" })
+  await v.recall.forget(["personal-import:v1:a"])
+  expect(await v.dates()).toEqual({ b: DATES.b, "fact:1": DATES["fact:1"] })
+  // An app from before dates removes only the memory. A fact is replaced.
+  await v.write([{ id: "personal-import:v1:b", value: null, deleted: true }])
+  v.cloud.ids = ["a", "b", "fact:2"]
+  v.cloud.dates = { ...DATES, "fact:2": "new" }
+  await v.recall.refresh()
+  expect(await v.texts()).toEqual(["fact:2"])
+  expect(await v.dates()).toEqual({ "fact:2": "new" })
 })
-it("switches with dates, and not while they change", async () => {
-  const uid = "synthetic-dates-first",
-    kgId = "user_memories_" + uid
-  const code = generateRecoveryCode()
-  const ctx = {
-    uid,
-    store: createMemoryDeviceStore(),
-    transport: createMemoryRelay(uid).transport,
-    current: () => true,
-    platform: "desktop" as const,
-  }
-  await enrollSovereignVault({ ...ctx, kgId, recoveryCode: code })
-  const { recall } = await openFactSession(ctx, { kind: "recovery", code })
-  const records = [
-    { id: "a", prompt: "p", response: "r", title: "", description: "" },
-  ]
-  let enabled = false
-  let stable = false
-  let listings = 0
-  api.mockImplementation(
-    async (url: string, _schema: unknown, opts?: { body: unknown }) => {
-      if (url.includes("private-memory-page")) {
-        listings++
-        return {
-          next: "",
-          asOf: "t",
-          records,
-          dates: { a: stable ? "same" : "at " + listings },
-        }
-      }
-      if (url.includes("private-mode")) {
-        if (opts?.body) enabled = true
-        return { enabled }
-      }
-      return {}
-    }
-  )
-  await expect(recall.migrate(() => {})).rejects.toThrow("changed")
-  expect(enabled).toBe(false)
-  stable = true
-  await recall.migrate(() => {})
-  expect(enabled).toBe(true)
+it("switches with dates on every page, and not while they change", async () => {
+  const v = await datedVault("synthetic-dates-first")
+  v.cloud.size = 2
+  v.cloud.onPage = (n) => (v.cloud.dates = { ...DATES, a: "at " + n })
+  await expect(v.recall.migrate(() => {})).rejects.toThrow("changed")
+  expect(v.cloud.enabled).toBe(false)
+  v.cloud.onPage = () => {}
+  v.cloud.dates = DATES
+  await v.recall.migrate(() => {})
+  expect(v.cloud.enabled).toBe(true)
+  expect(await v.dates()).toEqual(DATES)
   // The copy is complete, so the next open does not list everything again.
-  expect((await ctx.store.loadState(uid)).recallCopyVersion).toBe(1)
+  expect((await v.state()).recallCopyVersion).toBe(1)
+})
+it.each([
+  [
+    "missing",
+    { id: "personal-import-detail:v1:a", value: null, deleted: true },
+  ],
+  ["wrong", { id: "personal-import-detail:v1:a", value: { id: "a", at: "x" } }],
+  ["extra", { id: "personal-import-detail:v1:z", value: { id: "z", at: "x" } }],
+])("does not switch when a date is %s in the vault", async (kind, op) => {
+  const v = await datedVault("synthetic-dates-" + kind)
+  v.cloud.dates = DATES
+  const push = v.relay.transport.push.bind(v.relay.transport)
+  let changed = false
+  vi.spyOn(v.relay.transport, "push").mockImplementation(async (envelopes) => {
+    const result = await push(envelopes)
+    if (!changed) {
+      changed = true
+      const other = createMemoryDeviceStore()
+      await restoreFromRecovery({
+        ...v.ctx,
+        store: other,
+        platform: "web",
+        code: v.code,
+        kgIds: [v.kgId],
+      })
+      await pushMemories({
+        ...v.ctx,
+        store: other,
+        kgId: v.kgId,
+        ops: [op],
+        now: () => Date.now() + 1000,
+      })
+    }
+    return result
+  })
+  await expect(v.recall.migrate(() => {})).rejects.toThrow(
+    "Verification failed"
+  )
+  expect(v.cloud.enabled).toBe(false)
+})
+it("switches after an attempt met a server that sends no dates", async () => {
+  const v = await datedVault("synthetic-dates-back")
+  // Each attempt saves its copy and then fails before the switch.
+  for (const dates of [DATES, undefined]) {
+    v.cloud.dates = dates
+    let calls = 0
+    v.cloud.onPage = () => {
+      if (++calls === 2) throw new Error("offline")
+    }
+    await expect(v.recall.migrate(() => {})).rejects.toThrow("offline")
+    expect(await v.dates()).toEqual(dates ?? {})
+  }
+  v.cloud.onPage = () => {}
+  v.cloud.dates = DATES
+  await v.recall.migrate(() => {})
+  expect(v.cloud.enabled).toBe(true)
+  expect(await v.dates()).toEqual(DATES)
+})
+it("gets the dates of what it copied while the server sent none", async () => {
+  const v = await datedVault("synthetic-dates-gap")
+  v.cloud.dates = DATES
+  await v.recall.migrate(() => {})
+  const { recallCopiedAt } = await v.state()
+  v.cloud.ids = ["c", "fact:1"]
+  v.cloud.dates = undefined
+  await v.recall.history()
+  await vi.waitFor(async () => expect(await v.texts()).toContain("c"))
+  await v.recall.refresh()
+  expect((await v.state()).recallCopiedAt).toBe(recallCopiedAt)
+  v.cloud.dates = { ...DATES, c: "later" }
+  await v.recall.history()
+  await vi.waitFor(async () =>
+    expect(await v.dates()).toEqual({ ...DATES, c: "later" })
+  )
+  expect(v.cloud.since.at(-1)).toBe(recallCopiedAt)
 })

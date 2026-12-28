@@ -102,6 +102,9 @@ export interface VaultState {
   pendingSnapshots: string[]
 }
 
+/** Records with what a copied memory has besides its text. */
+export const COPY_DETAIL_PREFIX = "personal-import-detail:v1:"
+
 export interface LocalMemory {
   id: string
   namespaceId: string

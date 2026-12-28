@@ -9,6 +9,7 @@ import { utf8 } from "./bytes"
 import type { LogicalOp } from "./dse1"
 import { withDeviceLock } from "./deviceLock"
 import {
+  COPY_DETAIL_PREFIX as detailPrefix,
   emptyVaultState,
   type LocalMemory,
   type SovereignDeviceStore,
@@ -54,12 +55,6 @@ function boundedText(text: string) {
   return result
 }
 const prefix = "personal-import:v1:"
-/**
- * What a copied memory has besides its text, in a record of its own: a released
- * app refuses a copied memory with a field it does not know, but skips a record
- * whose prefix it does not know.
- */
-const detailPrefix = "personal-import-detail:v1:"
 /** Raised when copies hold more than before, so each device completes its copy. */
 const COPY_VERSION = 1
 const row = z
@@ -72,6 +67,11 @@ const row = z
     response: z.string(),
   })
   .strict()
+/**
+ * What a copied memory has besides its text, in a record of its own: a released
+ * app refuses a copied memory with a field it does not know, but skips a record
+ * whose prefix it does not know.
+ */
 const detail = z
   .object({ id: z.string().min(1), at: z.string().min(1) })
   .strict()
@@ -87,7 +87,7 @@ type Row = z.infer<typeof row>
 type Copy = { id: string; value: Record<string, unknown> }
 /** The records one cloud memory becomes. */
 function copiesOf(r: Row, dates: Record<string, string> | undefined): Copy[] {
-  const at = dates?.[r.id]
+  const at = dates && Object.hasOwn(dates, r.id) ? dates[r.id] : undefined
   return [
     { id: prefix + r.id, value: r },
     ...(at ? [{ id: detailPrefix + r.id, value: { id: r.id, at } }] : []),
@@ -256,12 +256,18 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     } while (after)
     return { asOf, dated }
   }
-  async function copiedAt(asOf: string | undefined, complete: boolean) {
+  async function copiedAt(
+    asOf: string | undefined,
+    { full, dated }: { full: boolean; dated: boolean }
+  ) {
     if (!asOf) return
     const state = await ctx.store.loadState(ctx.uid)
     check()
+    // This device had dates, but the server sent none: it runs an earlier
+    // version again. Ask for the same changes next time, to get their dates.
+    if (!dated && (state.recallCopyVersion ?? 0) >= COPY_VERSION) return
     state.recallCopiedAt = asOf
-    if (complete) state.recallCopyVersion = COPY_VERSION
+    if (full && dated) state.recallCopyVersion = COPY_VERSION
     await ctx.store.saveState(ctx.uid, state)
   }
   const starting = (records: LocalMemory[], start: string) =>
@@ -322,8 +328,15 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           if (expected.has(id)) throw new Error("Duplicate")
           expected.set(id, canonical(id, value))
           const prev = known.get(id)
-          if (prev?.deleted) throw new Error("Removed locally")
-          if (!prev || canonical(id, prev.value) !== expected.get(id))
+          // Only the owner removes a memory. A detail also goes when the server
+          // sent none during an interrupted attempt, and then comes back.
+          if (prev?.deleted && !id.startsWith(detailPrefix))
+            throw new Error("Removed locally")
+          if (
+            !prev ||
+            prev.deleted ||
+            canonical(id, prev.value) !== expected.get(id)
+          )
             ops.push({ id, value })
         }
         await batch.add(ops)
@@ -362,7 +375,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
         }
       })
       if (restored.size) throw new Error("Cloud records changed")
-      await copiedAt(asOf, dated)
+      await copiedAt(asOf, { full: true, dated })
       await getSovereignHybridPolicy(model)
       check()
       const result = await fetchDittoAPIOrThrow(base + "/private-mode", mode, {
@@ -439,7 +452,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
       })),
       records
     )
-    await copiedAt(asOf, since === "" && dated)
+    await copiedAt(asOf, { full: since === "", dated })
     return {
       copied,
       // A partial listing says nothing about what it leaves out. For a full
@@ -465,7 +478,11 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     return withDeviceLock(ctx.uid, async () => {
       const records = await sync()
       const chosen = new Set(
-        ids.flatMap((id) => [id, detailPrefix + id.slice(prefix.length)])
+        ids.flatMap((id) =>
+          id.startsWith(prefix)
+            ? [id, detailPrefix + id.slice(prefix.length)]
+            : [id]
+        )
       )
       await push(
         [...imported(records), ...details(records)]
