@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Spot unread chats in history",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which recent agent chats have unread messages",
+          "description": "Recent chats in the sidebar now show an unread indicator, so you can spot conversations that need catching up while browsing an agent’s chat history."
+        }
+      ]
+    }
+  ]
+}

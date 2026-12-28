@@ -89833,6 +89833,18 @@
     "Wrap long search text and delay name warnings": {
       "hash": "f77b50e842688649",
       "source": "Wrap long search text and delay name warnings"
+    },
+    "Recent chats in the sidebar now show an unread indicator, so you can spot conversations that need catching up while browsing an agent’s chat history.": {
+      "hash": "ad01fe55a2bda766",
+      "source": "Recent chats in the sidebar now show an unread indicator, so you can spot conversations that need catching up while browsing an agent’s chat history."
+    },
+    "See which recent agent chats have unread messages": {
+      "hash": "1aacee51e27f32f1",
+      "source": "See which recent agent chats have unread messages"
+    },
+    "Spot unread chats in history": {
+      "hash": "7117cbbc8bf79a48",
+      "source": "Spot unread chats in history"
     }
   }
 }
