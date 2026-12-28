@@ -2212,7 +2212,14 @@ describe("BotSidebar", () => {
         expect(
           screen.getByRole("button", { name: "Retry loading chats" })
         ).toHaveFocus()
-      else expect(screen.getByRole("button", { name: /^older/ })).toHaveFocus()
+      else {
+        const older = screen.getByRole("button", { name: /^older/ })
+        expect(older).toHaveFocus()
+        expect(fireEvent.keyDown(older, { key: "Enter", repeat: true })).toBe(
+          false
+        )
+        expect(fireEvent.keyDown(older, { key: "Enter" })).toBe(true)
+      }
     }
   )
 
