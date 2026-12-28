@@ -4280,6 +4280,8 @@
   "Confirm hand back": "返却を確認",
   "Confirm it in the chat": "チャットで確認する",
   "Confirm it's you": "本人確認",
+  "Couldn't delete your account": "アカウントを削除できませんでした",
+  "Account deletion scheduled.": "アカウントの削除を予約しました。",
   "Continue with a passkey": "パスキーで続行",
   "Too many merges today": "本日の統合回数が上限に達しました",
   "This account has started several merges today. Try again tomorrow.": "このアカウントは本日すでに複数の統合を開始しています。明日もう一度お試しください。",

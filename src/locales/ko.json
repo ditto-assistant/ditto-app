@@ -4280,6 +4280,8 @@
   "Confirm hand back": "제어권 반환 확인",
   "Confirm it in the chat": "채팅에서 확인",
   "Confirm it's you": "본인 확인",
+  "Couldn't delete your account": "계정을 삭제할 수 없습니다",
+  "Account deletion scheduled.": "계정 삭제가 예약되었습니다.",
   "Continue with a passkey": "패스키로 계속",
   "Too many merges today": "오늘 병합을 너무 많이 시작했습니다",
   "This account has started several merges today. Try again tomorrow.": "이 계정은 오늘 이미 여러 번 병합을 시작했습니다. 내일 다시 시도하세요.",

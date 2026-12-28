@@ -8,7 +8,19 @@ import {
   within,
 } from "@solidjs/testing-library"
 import { createMemo, createSignal, Loading } from "solid-js"
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "firebase/auth"
+import {
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
+import { setConfirmIdentityHandler } from "@/lib/confirmIdentity"
+import * as firebase from "@/lib/firebase"
+import { DittoHTTPError } from "@/types/errors"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { visibleSettingsTabItems } from "./settingsNav"
 import StudioSettingsNav from "@/components/shell/StudioSettingsNav"
@@ -33,6 +45,7 @@ const mocks = vi.hoisted(() => ({
   showConfirmationDialog: vi.fn(),
   featureOn: true,
   signOut: vi.fn(),
+  deleteUserAccount: vi.fn(),
   gate: vi.fn(),
   track: vi.fn(),
   installScrollResetGuard: vi.fn((_element: unknown) => ({
@@ -133,7 +146,7 @@ vi.mock("@/components/merge/MergeSettingsGroups", () => ({
 }))
 
 vi.mock("@/api/userContent", () => ({
-  deleteUserAccount: vi.fn(),
+  deleteUserAccount: mocks.deleteUserAccount,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -778,6 +791,58 @@ describe("SettingsSurfaceContent", () => {
 
   // Delete account opens from the Account page (DITTO-2597): an export comes
   // first, and sharing and sign-in are left to their own pages.
+  it("confirms before deleting, and signs out only that account", async () => {
+    mocks.settingsTab = "danger"
+    const owner = { uid: "owner" } as User
+    let active: User | null = owner
+    const activeAuth = vi.spyOn(firebase, "getActiveAuth")
+    onTestFinished(() => activeAuth.mockRestore())
+    activeAuth.mockImplementation(() => ({ currentUser: active }) as never)
+    const ask = vi
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue({ user: owner, passkeyProof: "proof" })
+    onTestFinished(setConfirmIdentityHandler(ask))
+    mocks.deleteUserAccount.mockImplementation(async (_user, proof) =>
+      proof
+        ? { ok: { id: "request" } }
+        : {
+            err: new DittoHTTPError(428, "HTTP 428", {
+              payload: { code: "recent_sign_in_required" },
+            }),
+          }
+    )
+    render(() => <SettingsSurfaceContent />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete account" })
+    )
+    const { onConfirm } = mocks.showConfirmationDialog.mock.lastCall![0]
+    mocks.signOut.mockClear()
+
+    await onConfirm()
+    expect(ask).toHaveBeenCalledWith(owner, "account:delete")
+    expect(mocks.deleteUserAccount).toHaveBeenCalledOnce()
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    await onConfirm()
+    expect(mocks.deleteUserAccount).toHaveBeenLastCalledWith(owner, "proof")
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+
+    // Somebody switches to another account while they confirm.
+    ask.mockImplementationOnce(async () => {
+      active = { uid: "other" } as User
+      return { user: owner, passkeyProof: "proof" }
+    })
+    await onConfirm()
+    expect(mocks.signOut).toHaveBeenCalledOnce()
+
+    // Without an account there is nothing to delete.
+    active = null
+    mocks.deleteUserAccount.mockClear()
+    await onConfirm()
+    expect(mocks.deleteUserAccount).not.toHaveBeenCalled()
+  })
+
   it("offers an export before deleting the account", async () => {
     mocks.settingsTab = "danger"
     render(() => <SettingsSurfaceContent />)
