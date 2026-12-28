@@ -88949,6 +88949,18 @@
     "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut.": {
       "hash": "aef55e19e376a9f8",
       "source": "While recording a keyboard shortcut in Settings, press Backspace or Delete to exit recording without assigning either key as a shortcut."
+    },
+    "Clearer navigation in Archive": {
+      "hash": "a6bea04021ac1676",
+      "source": "Clearer navigation in Archive"
+    },
+    "Remove the chat highlight while viewing Archive": {
+      "hash": "bd69b7bb3246ac7e",
+      "source": "Remove the chat highlight while viewing Archive"
+    },
+    "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations.": {
+      "hash": "287eb14653bcb1df",
+      "source": "The sidebar no longer highlights your current chat while you’re viewing Archive, making it clearer that you’re browsing archived conversations."
     }
   }
 }
