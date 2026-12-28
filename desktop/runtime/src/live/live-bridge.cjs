@@ -1,5 +1,6 @@
 const os = require("node:os");
 const { execFile } = require("node:child_process");
+const { actInWindow, visibleWindows } = require("../window-input.cjs");
 
 // Main-process side of the aura's `window.dittoLive` (docs/ditto/live-mode.md,
 // Contract 2). Wiring from main.cjs, after app ready:
@@ -98,31 +99,6 @@ function toScreenPoint(display, x, y) {
   return {
     x: Math.min(bounds.x + Math.round((x / 1000) * bounds.width), bounds.x + bounds.width - 1),
     y: Math.min(bounds.y + Math.round((y / 1000) * bounds.height), bounds.y + bounds.height - 1),
-  };
-}
-
-// cmux `click` with scope "desktop" takes pixels of its main-display screenshot
-// and divides by screenshot width / screen width. That ratio is not always the
-// backing scale (a 1728pt Retina panel has produced 3592px shots), so use the
-// one the latest get_desktop_state reported. Other displays are negative or
-// beyond its width in the same global space.
-function desktopRatio(observation, fallback) {
-  const shot = observation?.screenshot_width;
-  const width = observation?.screen_width;
-  return shot > 0 && width > 0 ? Math.max(1, shot / width) : fallback;
-}
-
-function toDesktopPixels(ratio, point) {
-  return { x: point.x * ratio, y: point.y * ratio };
-}
-
-// cmux scroll and drag address a window in its own screenshot pixels. They run
-// in foreground mode: macOS has no background drag and Electron windows reject
-// background scroll, and Live acts visibly like a desktop click anyway.
-function toWindowPixels(window, scaleFactor, point) {
-  return {
-    x: (point.x - window.bounds.x) * scaleFactor,
-    y: (point.y - window.bounds.y) * scaleFactor,
   };
 }
 
@@ -256,7 +232,6 @@ function registerLiveBridge({
   let disposed = false;
   let session = null;
   let needsObserve = true;
-  let observation = null;
   let pending = 0;
   let toolTail = Promise.resolve();
   let liveState = "idle";
@@ -411,7 +386,7 @@ function registerLiveBridge({
     }
   }
 
-  // Window titles need Accessibility, so they come from the cmux session when
+  // Window titles need Accessibility, so they come from the engine session when
   // it is open and idle; frontmost polling must never queue behind actions.
   function refreshTitles() {
     if (!session || pending || titles.refreshing || Date.now() - titles.at < TITLE_TTL) return;
@@ -507,15 +482,16 @@ function registerLiveBridge({
   // ComputerService refuses input after an action with an unverifiable outcome
   // (every desktop-scope click) until a desktop screenshot is observed. Observe
   // lazily before the next action, never by retrying the action itself.
+  async function observe(owner) {
+    if (!needsObserve) return;
+    await call("computer_get_desktop_state", {}, owner);
+    needsObserve = false;
+  }
   async function performAction(name, args, owner) {
-    if (needsObserve) {
-      observation = (await call("computer_get_desktop_state", {}, owner)).structuredContent;
-      needsObserve = false;
-    }
+    await observe(owner);
     needsObserve = true;
     const result = await call(name, typeof args === "function" ? await args() : args, owner);
     checkOwner(owner);
-    if (name === "computer_click" || name === "computer_double_click") keyboardAppPid = undefined;
     return result;
   }
 
@@ -533,26 +509,51 @@ function registerLiveBridge({
     return point;
   }
 
-  async function windowAt(point, owner) {
-    const windows = (await call("computer_list_windows", { on_screen_only: true }, owner))
-      .structuredContent?.windows;
+  // Aims one action at the window under `point`, without the real pointer.
+  async function actAt(point, action, owner, { menus = false } = {}) {
+    // Look before the window is read, so no capture falls between that read and
+    // the input whose coordinates depend on it.
+    await observe(owner);
     const auraBounds = aura()?.getBounds();
-    const target = (windows ?? [])
-      .filter(
-        (window) =>
-          (window.layer === 0 || window.layer === undefined) &&
-          window.bounds &&
-          contains(window.bounds, point) &&
-          !(
-            window.pid === pid &&
-            auraBounds &&
-            ["x", "y", "width", "height"].every((key) => window.bounds[key] === auraBounds[key])
-          ),
-      )
-      .sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0))[0];
-    if (!target) throw new LiveToolError("No app window is at that point.");
-    const scaleFactor = screen.getDisplayMatching(target.bounds).scaleFactor;
-    return { target, pixels: (at) => toWindowPixels(target, scaleFactor, at) };
+    const windows = visibleWindows(
+      await call("computer_list_windows", { on_screen_only: true }, owner),
+    ).filter(
+      (window) =>
+        window.layer === 0 &&
+        !(
+          window.pid === pid &&
+          auraBounds &&
+          ["x", "y", "width", "height"].every((key) => window.bounds[key] === auraBounds[key])
+        ),
+    );
+    const target = windows.find((window) => contains(window.bounds, point));
+    if (!target)
+      throw new LiveToolError(
+        "No app window is at that point. The menu bar and Dock need a keyboard shortcut or computer_open_app.",
+      );
+    let raised = false;
+    const result = await actInWindow({
+      call: async (name, args) => {
+        if (name === "computer_list_windows") return call(name, args, owner);
+        if (name === "computer_get_window_state") {
+          const state = await call(name, args, owner);
+          // Reading the window just brought forward is the required look.
+          if (raised) needsObserve = false;
+          return state;
+        }
+        raised = name === "computer_bring_to_front";
+        return performAction(name, args, owner);
+      },
+      windows,
+      target,
+      point,
+      action,
+      menus,
+    });
+    // The click may have changed which app is in front.
+    frontCache = null;
+    keyboardAppPid = undefined;
+    return resultText(result);
   }
 
   async function frontPid() {
@@ -682,31 +683,13 @@ function registerLiveBridge({
     switch (name) {
       case "computer_click": {
         const point = screenPoint(input.x, input.y);
-        // Only single clicks can be screen-absolute; double_click is window-local.
-        if (input.double === true && input.button !== "right") {
-          const { target, pixels } = await windowAt(point, owner);
-          return act(
-            "computer_double_click",
-            {
-              pid: target.pid,
-              window_id: target.window_id,
-              ...pixels(point),
-            },
-            owner,
-          );
-        }
         const button = input.button === "right" ? "right" : "left";
-        return act(
-          "computer_click",
-          () => ({
-            ...toDesktopPixels(
-              desktopRatio(observation, screen.getPrimaryDisplay().scaleFactor),
-              point,
-            ),
-            scope: "desktop",
-            button,
-          }),
+        const count = input.double === true && button === "left" ? 2 : 1;
+        return actAt(
+          point,
+          (local) => ["computer_click", { ...local(point), button, count }],
           owner,
+          { menus: button === "left" && count === 1 },
         );
       }
       case "computer_type_text":
@@ -739,37 +722,29 @@ function registerLiveBridge({
         if (!["up", "down", "left", "right"].includes(input.direction))
           throw new LiveToolError("Scroll up, down, left or right.");
         const point = screenPoint(input.x, input.y);
-        const { target, pixels } = await windowAt(point, owner);
         const amount = Number.isInteger(input.amount) ? Math.max(1, Math.min(input.amount, 20)) : 3;
-        return act(
-          "computer_scroll",
-          {
-            pid: target.pid,
-            window_id: target.window_id,
-            direction: input.direction,
-            amount,
-            ...pixels(point),
-            delivery_mode: "foreground",
-          },
+        // Foreground scrolling fronts the window; it does not move the pointer.
+        return actAt(
+          point,
+          (local) => [
+            "computer_scroll",
+            { ...local(point), direction: input.direction, amount, delivery_mode: "foreground" },
+          ],
           owner,
         );
       }
       case "computer_drag": {
         const from = screenPoint(input.from_x, input.from_y);
         const to = screenPoint(input.to_x, input.to_y);
-        const { target, pixels } = await windowAt(from, owner);
-        const start = pixels(from);
-        const end = pixels(to);
-        return act(
-          "computer_drag",
-          {
-            pid: target.pid,
-            window_id: target.window_id,
-            from_x: start.x,
-            from_y: start.y,
-            to_x: end.x,
-            to_y: end.y,
-            delivery_mode: "foreground",
+        return actAt(
+          from,
+          (local) => {
+            const start = local(from);
+            const end = local(to);
+            return [
+              "computer_drag",
+              { from_x: start.x, from_y: start.y, to_x: end.x, to_y: end.y },
+            ];
           },
           owner,
         );
@@ -778,11 +753,10 @@ function registerLiveBridge({
         if (typeof input.name !== "string" || !/^[\p{L}\p{N}_ .&'()+-]{1,80}$/u.test(input.name))
           throw new LiveToolError("Name the app to open.");
         keyboardAppPid = null;
-        // The helper deliberately launches in the background and defaults new
-        // windows to a secondary display. Live promises a visible app switch.
+        // The helper launches in the background. Live promises a visible switch.
         const launched = await performAction(
           "computer_launch_app",
-          { name: input.name, display: `id:${currentDisplay().id}` },
+          { name: input.name },
           owner,
         );
         const targetPid = launched.structuredContent?.pid;
@@ -1012,7 +986,5 @@ function registerLiveBridge({
 module.exports = {
   registerLiveBridge,
   toScreenPoint,
-  toDesktopPixels,
-  desktopRatio,
   parseFrontApp,
 };

@@ -41,6 +41,14 @@ function createFixtureApp(root) {
     "#!/bin/sh\n"
   )
   chmodSync(path.join(helper, "Contents/MacOS/DittoComputerUse"), 0o755)
+  mkdirSync(path.join(helper, "Contents/Helpers"), { recursive: true })
+  mkdirSync(path.join(helper, "Contents/Resources"), { recursive: true })
+  writeFileSync(path.join(helper, "Contents/Helpers/cua-driver"), "#!/bin/sh\n")
+  chmodSync(path.join(helper, "Contents/Helpers/cua-driver"), 0o755)
+  writeFileSync(
+    path.join(helper, "Contents/Resources/engine-policy.yaml"),
+    "allow:\n"
+  )
   writeFileSync(
     path.join(browserLauncher, "Contents/MacOS/DittoBrowser"),
     "#!/bin/sh\n"
@@ -88,6 +96,7 @@ case "$*" in
     id="$base"
     if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
+    if [ "$base" = "cua-driver" ]; then id="ai.heyditto.computer-use.engine"; fi
     if [ "$base" = "Ditto Browser.app" ]; then id="ai.heyditto.browser"; fi
     team="\${OVERRIDE_TEAM:-${TEAM}}"
     flags="\${OVERRIDE_FLAGS:-0x10000(runtime)}"
@@ -106,6 +115,7 @@ EOF
     id="$base"
     if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
+    if [ "$base" = "cua-driver" ]; then id="ai.heyditto.computer-use.engine"; fi
     if [ "$base" = "Ditto Browser.app" ]; then id="ai.heyditto.browser"; fi
     team="\${OVERRIDE_DR_TEAM:-${TEAM}}"
     if [ "\${QUOTED_DR_TEAM:-}" = "1" ]; then

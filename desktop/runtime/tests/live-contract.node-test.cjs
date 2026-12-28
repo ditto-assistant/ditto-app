@@ -6,8 +6,8 @@ const { registerLiveBridge } = require("../src/live/live-bridge.cjs");
 // (pkg/api/v2/realtime_desktop_tools.go). The server frames below are built the
 // way the Go relay serializes `serverMessage`, the client's replies are checked
 // against the Go `clientMessage` decode and `parseRealtimeClientToolResult`,
-// and every tool call runs through the real live bridge into a fake cmux
-// session that validates arguments against cmux-cua 0.8.12's tool schemas.
+// and every tool call runs through the real live bridge into a fake session
+// that validates arguments against Ditto's catalog and the engine's schemas.
 
 const modules = {
   session: () => import("../src/live/client/session.js"),
@@ -88,65 +88,33 @@ function functionResponse(outcome) {
   return { result: typeof value === "string" ? value : outcome.Result };
 }
 
-// cmux-cua 0.8.12's own argument checks (platform-macos/src/tools/*.rs, input/keyboard.rs).
-const KEY_NAMES = new Set([
-  ..."return enter tab space delete backspace escape esc command cmd shift capslock option alt control ctrl fn home pageup del forward_delete end pagedown left left_arrow right right_arrow down down_arrow up up_arrow kp_0".split(
-    " ",
-  ),
-  ...Array.from({ length: 12 }, (_, i) => `f${i + 1}`),
-  ..."asdhgzxcvbqweryt123465=97-80]ou[ipl'jk;\\,/nm.`f".split(""),
-]);
-const MODIFIER_NAMES = new Set([
-  "cmd",
-  "command",
-  "shift",
-  "option",
-  "alt",
-  "ctrl",
-  "control",
-  "fn",
-]);
-const isInt = (value) => Number.isInteger(value);
-const isNum = (value) => typeof value === "number" && Number.isFinite(value);
-const DELIVERY = new Set(["background", "foreground", undefined]);
-const CMUX = {
-  computer_get_desktop_state: () => {},
-  computer_list_windows: () => {},
-  computer_click(args) {
-    assert.ok(isNum(args.x) && isNum(args.y) && args.x >= 0 && args.y >= 0);
-    assert.equal(args.scope, "desktop");
-    assert.ok(["left", "right", "middle"].includes(args.button));
-    if (args.count !== undefined) assert.ok(isInt(args.count) && args.count > 0);
-  },
-  computer_type_text(args) {
-    assert.ok(isInt(args.pid));
-    assert.equal(typeof args.text, "string");
-  },
-  computer_press_key(args) {
-    assert.ok(isInt(args.pid));
-    assert.ok(KEY_NAMES.has(args.key) || args.key === "+", `cmux has no key ${args.key}`);
-    for (const modifier of args.modifiers ?? []) assert.ok(MODIFIER_NAMES.has(modifier));
-  },
-  computer_scroll(args) {
-    assert.ok(isInt(args.pid) && isInt(args.window_id));
-    assert.ok(["up", "down", "left", "right"].includes(args.direction));
-    assert.ok(isInt(args.amount) && args.amount >= 1 && args.amount <= 50);
-    assert.ok(isNum(args.x) && isNum(args.y));
-    assert.ok(DELIVERY.has(args.delivery_mode));
-  },
-  computer_drag(args) {
-    for (const key of ["pid", "window_id"]) assert.ok(isInt(args[key]));
-    for (const key of ["from_x", "from_y", "to_x", "to_y"]) assert.ok(isNum(args[key]));
-    assert.ok(DELIVERY.has(args.delivery_mode));
-  },
-  computer_launch_app(args) {
-    assert.equal(typeof args.name, "string");
-    assert.match(args.display, /^id:\d+$/);
-  },
-  computer_bring_to_front(args) {
-    assert.ok(isInt(args.pid) && args.pid > 0);
-  },
-};
+// Every call must fit both the catalog agents see and, after the adapter, the
+// pinned engine's own input schema.
+const Ajv = require("ajv");
+const { buildCatalog, callEngine } = require("../src/computer-engine.cjs");
+const { tools: engineTools } = require("./fixtures/cua-driver-tools.json");
+const ajv = new Ajv({ strict: false });
+const compile = (tools) =>
+  new Map(tools.map((tool) => [tool.name, ajv.compile(tool.input_schema)]));
+const engineSchemas = compile(engineTools);
+const catalogSchemas = compile(buildCatalog(engineTools));
+async function checkCall(name, args) {
+  const accepts = catalogSchemas.get(name.replace(/^computer_/, ""));
+  assert.ok(accepts, `the bridge called ${name}, which Ditto does not offer`);
+  assert.ok(accepts(args), `${name}: ${ajv.errorsText(accepts.errors)}`);
+  let sent = 0;
+  await callEngine(
+    async (engineName, engineArgs) => {
+      sent++;
+      const valid = engineSchemas.get(engineName);
+      assert.ok(valid(engineArgs), `${engineName}: ${ajv.errorsText(valid.errors)}`);
+      return {};
+    },
+    name.slice(9),
+    args,
+  );
+  assert.ok(sent > 0, `${name} was refused before the engine`);
+}
 
 const DISPLAY = { id: 1, bounds: { x: 0, y: 0, width: 1512, height: 982 }, scaleFactor: 2 };
 
@@ -191,13 +159,11 @@ function bridgeFixture() {
     pid: 77,
     window_id: 9,
     layer: 0,
-    bounds: { x: 0, y: 0, width: 1200, height: 900 },
+    bounds: { x: 0, y: 0, width: 1512, height: 982 },
   };
   const session = {
     async call(name, args) {
-      const check = CMUX[name];
-      assert.ok(check, `the bridge called ${name}, which Live does not use`);
-      check(args);
+      await checkCall(name, args);
       calls.push([name, args]);
       if (name === "computer_get_desktop_state")
         return {

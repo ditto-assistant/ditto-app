@@ -144,3 +144,37 @@ test("ComputerLocalPolicy fails closed on unreadable or malformed policy files a
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("terminals, sign-in prompts, System Settings links and the helper itself stay off limits", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-local-policy-surfaces-"));
+  try {
+    const policy = new ComputerLocalPolicy({ userDataDir: dir });
+    const allowed = (args, target) => policy.evaluate("computer_click", args, target).allowed;
+    for (const target of [
+      { appBundleId: "com.apple.Terminal", appName: "Terminal" },
+      { appBundleId: "com.googlecode.iterm2" },
+      { appBundleId: "dev.warp.Warp-Stable", appName: "Warp" },
+      { appBundleId: "com.apple.SecurityAgent" },
+      { appName: "loginwindow" },
+      { appBundleId: "com.apple.LocalAuthentication.UIAgent" },
+      { appBundleId: "com.apple.systempreferences", appName: "Systemeinstellungen" },
+      { appBundleId: "ai.heyditto.computer-use" },
+    ])
+      assert.equal(allowed({}, target), false, JSON.stringify(target));
+    for (const args of [
+      { name: "Terminal" },
+      { name: "/System/Applications/Utilities/Terminal.app" },
+      { urls: ["x-apple.systempreferences:com.apple.preference.security"] },
+      { urls: ["file:///System/Applications/System%20Settings.app"] },
+    ])
+      assert.equal(allowed(args), false, JSON.stringify(args));
+    for (const args of [
+      { name: "Notes" },
+      { name: "Terminalfour" },
+      { urls: ["https://example.com/terminal"] },
+    ])
+      assert.equal(allowed(args), true, JSON.stringify(args));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -4,8 +4,6 @@ const vm = require("node:vm");
 const {
   registerLiveBridge,
   toScreenPoint,
-  toDesktopPixels,
-  desktopRatio,
   parseFrontApp,
 } = require("../src/live/live-bridge.cjs");
 
@@ -75,7 +73,16 @@ function fakeWindow({ id, bounds = { x: 0, y: 0, width: 100, height: 100 }, prot
 
 function fixture({
   cursor = { x: 10, y: 10 },
-  windows = [],
+  // One window across both displays, so any point has something to act on.
+  windows = [
+    {
+      pid: 77,
+      window_id: 9,
+      layer: 0,
+      z_index: 1,
+      bounds: { x: -1920, y: 0, width: 3432, height: 1080 },
+    },
+  ],
   enabled = true,
   run: runOverride,
   recordDiagnostic: recordOverride,
@@ -132,6 +139,10 @@ function fixture({
         };
       }
       if (name === "computer_list_windows") return { structuredContent: { windows } };
+      if (name === "computer_get_window_state") {
+        unverified = false;
+        return { structuredContent: { pid: args.pid, window_id: args.window_id } };
+      }
       if (unverified) return { isError: true, content: [{ type: "text", text: "barrier" }] };
       if (name === "computer_launch_app")
         return {
@@ -242,13 +253,6 @@ test("normalized coordinates map to global points on multi-display, retina setup
   assert.deepEqual(toScreenPoint(PRIMARY, 500, 500), { x: 756, y: 491 });
   assert.deepEqual(toScreenPoint(LEFT, 0, 0), { x: -1920, y: 0 });
   assert.deepEqual(toScreenPoint(LEFT, 1000, 1000), { x: -1, y: 1079 });
-  // cmux desktop clicks take main-display screenshot pixels.
-  assert.deepEqual(toDesktopPixels(2, { x: -960, y: 540 }), { x: -1920, y: 1080 });
-  // The sidecar divides by its screenshot/screen width ratio, which can differ
-  // from the backing scale (observed: 3592px shots of a 1728pt Retina screen).
-  assert.equal(desktopRatio({ screenshot_width: 3592, screen_width: 1728 }, 2), 3592 / 1728);
-  assert.equal(desktopRatio({ screenshot_width: 1512, screen_width: 1512 }, 2), 1);
-  assert.equal(desktopRatio(undefined, 2), 2);
   assert.throws(() => toScreenPoint(PRIMARY, 1001, 0), /0 to 1000/);
   assert.throws(() => toScreenPoint(PRIMARY, Number.NaN, 0), /0 to 1000/);
 });
@@ -330,23 +334,38 @@ test("clicks map onto the display of the latest frame and observe before acting"
     ok: true,
     result: "computer_click done",
   });
+  // Global point -960,540, sent in the window's own points.
   assert.deepEqual(live.calls, [
     ["computer_get_desktop_state", {}],
-    ["computer_click", { x: -1920, y: 1080, scope: "desktop", button: "left" }],
+    ["computer_list_windows", { on_screen_only: true }],
+    ["computer_list_windows", { pid: 77 }],
+    [
+      "computer_get_window_state",
+      { pid: 77, window_id: 9, include_accessibility_tree: false },
+    ],
+    [
+      "computer_click",
+      {
+        pid: 77,
+        window_id: 9,
+        coordinate_space: { width: 3432, height: 1080 },
+        x: 960,
+        y: 540,
+        button: "left",
+        count: 1,
+      },
+    ],
   ]);
 });
 
-test("clicks use the ratio from the observation taken right before them", async () => {
-  const live = fixture();
-  live.state.desktop = { screenshot_width: 3592, screen_width: 1728 };
+test("a click with no window under it is refused instead of using the real pointer", async () => {
+  const live = fixture({ windows: [] });
   live.bridge.startSession();
   await live.invoke("capture");
-  await live.tool("computer_click", { x: 500, y: 500, button: "right" });
-  const ratio = 3592 / 1728;
-  assert.deepEqual(live.calls.at(-1), [
-    "computer_click",
-    { x: 756 * ratio, y: 491 * ratio, scope: "desktop", button: "right" },
-  ]);
+  const result = await live.tool("computer_click", { x: 500, y: 0 });
+  assert.equal(result.ok, false);
+  assert.match(result.error, /menu bar and Dock/);
+  assert.equal(live.calls.some(([name]) => name === "computer_click"), false);
 });
 
 test("clicks on the aura are refused before reaching Computer Use", async () => {
@@ -387,6 +406,8 @@ test("scroll and drag target the topmost window under the point in its own pixel
     },
   ];
   const live = fixture({ windows });
+  const { width, height } = windows[1].bounds;
+  const upper = { pid: 11, window_id: 2, coordinate_space: { width, height } };
   live.bridge.startSession();
   await live.invoke("capture");
   assert.equal(
@@ -396,35 +417,37 @@ test("scroll and drag target the topmost window under the point in its own pixel
   assert.deepEqual(live.calls.at(-1), [
     "computer_scroll",
     {
-      pid: 11,
-      window_id: 2,
+      ...upper,
+      x: 756 - 100,
+      y: 491 - 100,
       direction: "down",
       amount: 3,
-      x: (756 - 100) * 2,
-      y: (491 - 100) * 2,
       delivery_mode: "foreground",
     },
   ]);
-  // The engine's screen-absolute click has no click count; double_click
-  // needs the window under the point.
   assert.equal((await live.tool("computer_click", { x: 500, y: 500, double: true })).ok, true);
   assert.deepEqual(live.calls.at(-1), [
-    "computer_double_click",
-    { pid: 11, window_id: 2, x: (756 - 100) * 2, y: (491 - 100) * 2 },
+    "computer_click",
+    { ...upper, x: 756 - 100, y: 491 - 100, button: "left", count: 2 },
   ]);
   const result = await live.tool("computer_drag", { from_x: 0, from_y: 0, to_x: 100, to_y: 100 });
   assert.equal(result.ok, true);
-  assert.deepEqual(live.calls.at(-1), [
-    "computer_drag",
-    {
-      pid: 10,
-      window_id: 1,
-      from_x: 0,
-      from_y: 0,
-      to_x: 302,
-      to_y: 196,
-      delivery_mode: "foreground",
-    },
+  // The covered window comes forward, is read, and only then gets the drag.
+  assert.deepEqual(live.calls.slice(-3), [
+    ["computer_bring_to_front", { pid: 10, window_id: 1 }],
+    ["computer_get_window_state", { pid: 10, window_id: 1, include_accessibility_tree: false }],
+    [
+      "computer_drag",
+      {
+        pid: 10,
+        window_id: 1,
+        coordinate_space: { width: 1512, height: 982 },
+        from_x: 0,
+        from_y: 0,
+        to_x: 151,
+        to_y: 98,
+      },
+    ],
   ]);
 });
 
@@ -496,7 +519,7 @@ test("opening an app activates the launched process before the next keyboard act
   assert.deepEqual(
     live.calls.filter(([name]) => name !== "computer_get_desktop_state"),
     [
-      ["computer_launch_app", { name: "Google Chrome", display: "id:1" }],
+      ["computer_launch_app", { name: "Google Chrome" }],
       ["computer_bring_to_front", { pid: 88 }],
     ],
   );
@@ -611,7 +634,14 @@ test("errors come back as results and never throw across IPC", async () => {
   await live.tool("computer_click", { x: 1, y: 1 });
   assert.deepEqual(
     live.calls.map(([name]) => name),
-    ["computer_get_desktop_state", "computer_get_desktop_state", "computer_click"],
+    [
+      "computer_get_desktop_state",
+      "computer_get_desktop_state",
+      "computer_list_windows",
+      "computer_list_windows",
+      "computer_get_window_state",
+      "computer_click",
+    ],
   );
 
   // A session that ended underneath us is dropped and reopened on the next call.
@@ -1036,7 +1066,7 @@ test("a late window list cannot supply titles to the next call", async (t) => {
     };
   };
   live.bridge.startSession();
-  assert.equal((await live.tool("computer_click", { x: 1, y: 1 })).ok, true);
+  assert.equal((await live.tool("computer_press_key", { key: "down" })).ok, true);
   await live.bridge.frontmost();
   await new Promise(setImmediate);
   assert.equal(requested, true);
