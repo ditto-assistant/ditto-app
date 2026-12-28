@@ -1008,7 +1008,14 @@ describe("BotSidebar", () => {
     flush()
     const first = screen.getByRole("textbox", { name: "Section name" })
     fireEvent.input(first, { target: { value: "Discarded" } })
-    fireEvent.keyDown(first, { key: "Escape" })
+    const drawerKeyDown = vi.fn()
+    window.addEventListener("keydown", drawerKeyDown)
+    try {
+      expect(fireEvent.keyDown(first, { key: "Escape" })).toBe(false)
+      expect(drawerKeyDown).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener("keydown", drawerKeyDown)
+    }
     flush()
     await Promise.resolve()
     expect(screen.getByRole("button", { name: "Rename Work" })).toHaveFocus()

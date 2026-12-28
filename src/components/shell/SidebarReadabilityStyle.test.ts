@@ -34,6 +34,21 @@ it("truncates long custom Main names inside the sidebar card", () => {
   expect(name).toContain("white-space: nowrap")
 })
 
+it("keeps Delete visible beside long section names and the rename field", () => {
+  for (const selector of [
+    ".bot-heading__label",
+    ".bot-heading__label > input",
+  ]) {
+    expect(ruleBody(botSidebar, selector)).toContain("min-width: 0")
+  }
+  const name = ruleBody(botSidebar, ".bot-heading__label > button")
+  expect(name).toContain("overflow-wrap: anywhere")
+  expect(name).toContain("white-space: normal")
+  expect(ruleBody(botSidebar, ".bot-section-remove")).toContain(
+    "flex-shrink: 0"
+  )
+})
+
 describe("sidebar text size floor", () => {
   it("sets no BotSidebar text below 12px", () => {
     const sizes = [...botSidebar.matchAll(/font-size:\s*([\d.]+)px/g)].map(
