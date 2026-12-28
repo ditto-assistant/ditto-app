@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your place in task search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return focus to task search after clearing filters",
+          "description": "After you clear filters in task search, keyboard focus now returns to the search field so you can continue finding a task without losing your place."
+        }
+      ]
+    }
+  ]
+}

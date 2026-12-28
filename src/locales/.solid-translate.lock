@@ -89409,6 +89409,18 @@
     "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection.": {
       "hash": "0b822dc7134f307a",
       "source": "When you clear every tool in an agent’s limited-access selection, Ditto now keeps that choice while you edit instead of restoring the default selection."
+    },
+    "After you clear filters in task search, keyboard focus now returns to the search field so you can continue finding a task without losing your place.": {
+      "hash": "937e383d9d0e0283",
+      "source": "After you clear filters in task search, keyboard focus now returns to the search field so you can continue finding a task without losing your place."
+    },
+    "Keep your place in task search": {
+      "hash": "307063769a9d6c0f",
+      "source": "Keep your place in task search"
+    },
+    "Return focus to task search after clearing filters": {
+      "hash": "82e456cd719a7dc5",
+      "source": "Return focus to task search after clearing filters"
     }
   }
 }
