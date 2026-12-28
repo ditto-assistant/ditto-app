@@ -1,9 +1,10 @@
 import * as THREE from "three"
 import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
+import { isCalm, noteLate, onCalm } from "./calm"
 import { faceFor } from "./faces"
-import { type Frame, frame, mixFrames } from "./frames"
-import { type AtEase, atEase, posedAs } from "./idle"
+import { type Frame, frame } from "./frames"
+import { atEase } from "./idle"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Stage } from "./stage"
@@ -16,11 +17,10 @@ import { Stage } from "./stage"
  * picture over from 3D costs far more than drawing it, so a round of drawing
  * puts every Pixel on one sheet and hands that over once.
  *
- * - Every Pixel on screen is animated, at up to 30 frames a second.
- * - Small ones with nothing to do move slowly, so they are drawn half as often.
- * - Still ones, as in the avatar picker, are drawn once and then left alone.
- * - The ones beside older replies only breathe, through a handful of pictures
- *   kept for reuse, so a long chat costs little.
+ * - Only Pixels with something to do move, and small ones at 15 frames a
+ *   second. The others are drawn once and then left alone, so a page full of
+ *   agents costs nothing while they rest.
+ * - Nothing moves while the device has more important things to do (calm.ts).
  */
 export type PixelWish = {
   /** Head outline in the companion's 120-unit artwork space. */
@@ -34,11 +34,7 @@ export type PixelWish = {
   mood: string
   /** Something to act out, from activities.ts. */
   activity?: string
-  /** Keeps one position at ease, and only breathes and blinks. */
-  posed?: boolean
-  /** One picture that never moves, unless there is an activity to act out. */
-  still?: boolean
-  /** Picks the positions and the rhythm, so a list is never in step. */
+  /** Picks how it stands, so a list isn't all alike. */
   seed?: number
   /** The whole figure, standing free, as on the composer. */
   figure?: PixelFigure
@@ -61,7 +57,7 @@ export type PixelSeat = {
   leave: () => void
 }
 
-const { clamp, smoothstep, lerp, degToRad } = THREE.MathUtils
+const { smoothstep, lerp, degToRad } = THREE.MathUtils
 const FOV = 20
 /** How far above Pixel the camera looks down from. */
 const UP = degToRad(8)
@@ -76,8 +72,8 @@ const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
 /** Seconds to go from one thing to the next, putting the props away. */
 const BLEND = 0.45
 const FRAME = 0.03
-/** Seconds between pictures of a small Pixel at ease. */
-const STROLL = 1 / 15
+/** Seconds between pictures of a small Pixel. They all share this beat. */
+const BEAT = 1 / 15
 /** The widest that counts as small, in CSS pixels. */
 const SMALL = 48
 /** When frames come late, drawing takes up at most one part in this many. */
@@ -86,10 +82,11 @@ const SHARE = 5
 const LATE = 0.018
 /** Sleeps until this long before the next round, so no screen refresh is missed. */
 const EARLY = 0.01
-/** A figure with nothing going on stops moving after this many seconds. */
+/** A figure stops moving this many seconds after something last happened. */
 const SETTLES = 20
-/** Finished pictures kept for reuse. */
-const KEEP = 400
+/** The same with nothing to express: just enough to finish what it was at. */
+const SETTLES_AT_EASE = 2.5
+const EASY = new Set(["happy", "warm", "bashful", "curious"])
 /** The sheet everything is drawn on, in device pixels. It grows if it has to. */
 const SHEET = { width: 512, height: 512 }
 /** The shadow of one Pixel and its props: its size, and half its width. */
@@ -157,17 +154,12 @@ export function seatPixel(
   return house?.seat(canvas, wish)
 }
 
-const calm =
-  typeof matchMedia === "function"
-    ? matchMedia("(prefers-reduced-motion: reduce)")
-    : undefined
 const isDark = () => document.documentElement.classList.contains("dark")
 
 class Studio {
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 50, 2000)
   private readonly seats = new Set<Seat>()
-  private readonly stills = new Map<string, HTMLCanvasElement>()
   /** Models that play whichever Pixels are at ease, in turn. */
   private readonly extras: { model: PixelModel; stage: Stage }[] = []
   private readonly rings = new SharedRings(TOGETHER)
@@ -196,8 +188,11 @@ class Studio {
   private drawn: { canvas: HTMLCanvasElement; x: number; y: number }[] = []
   /** Where the next picture goes on the sheet, and how tall this row is. */
   private readonly free = { x: 0, y: 0, row: 0 }
+  /** Someone new has no picture yet, so the next round doesn't wait. */
+  private newcomer = false
   dark = isDark()
   private readonly redrawAll = () => this.redraw()
+  private readonly stopCalm: () => void
   private readonly theme = new MutationObserver(() => {
     if (this.dark === isDark()) return
     this.dark = isDark()
@@ -247,13 +242,10 @@ class Studio {
     this.nowhere.position.set(0, 1e5, 0)
     this.nowhere.lookAt(0, 2e5, 1)
     this.theme.observe(document.documentElement, { attributeFilter: ["class"] })
-    calm?.addEventListener?.("change", this.redrawAll)
+    this.stopCalm = onCalm(this.redrawAll)
     const sheet = renderer.domElement
     sheet.addEventListener("webglcontextlost", () => onGraphics?.(false))
     sheet.addEventListener("webglcontextrestored", () => {
-      // Pictures kept on the graphics card went with it.
-      this.stills.clear()
-      for (const seat of this.seats) seat.forget()
       this.redraw()
       onGraphics?.(true)
     })
@@ -267,7 +259,7 @@ class Studio {
   /** Gives everything back, for a studio that never opened. */
   close() {
     this.theme.disconnect()
-    calm?.removeEventListener?.("change", this.redrawAll)
+    this.stopCalm()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }
@@ -300,11 +292,8 @@ class Studio {
     const seat = new Seat(this, canvas, wish)
     this.seats.add(seat)
     if (!this.lost) {
-      // Still ones come by the dozen, so they wait to share one sheet.
-      if (!wish.still) {
-        seat.step(this.now(), 0)
-        this.handOver()
-      }
+      // Whole lists arrive at once, so they wait to share one sheet.
+      this.newcomer = true
       this.wake()
     }
     return {
@@ -353,16 +342,20 @@ class Studio {
     if (this.lost) return
     const now = this.now()
     const rest = this.pause()
-    if (now - this.last < rest) return this.wake()
+    if (now - this.last < rest && !this.newcomer) return this.wake()
+    this.newcomer = false
     if (this.due < Infinity)
       this.late += ((now > this.due + LATE ? 1 : 0) - this.late) * 0.1
+    // After a rest there is nothing to go by yet.
+    noteLate(this.due < Infinity ? this.late : 0, now)
     this.due = Infinity
-    const dt = Math.min(0.1, now - this.last)
     this.last = now
     let next = NEVER
     let stills = 0
-    for (const seat of this.seats) {
-      if (!seat.visible) continue
+    // Out of sight, they still need the one picture they scroll in with.
+    const all = [...this.seats]
+    const hidden = all.filter((seat) => !seat.visible && seat.blank)
+    for (const seat of [...all.filter((seat) => seat.visible), ...hidden]) {
       // A new head takes a while to build, so a grid of them fills in turns.
       if (seat.unseen) {
         if (stills >= TOGETHER && this.now() - now > ENOUGH) {
@@ -371,11 +364,12 @@ class Studio {
         }
         stills++
       }
-      next = Math.min(next, seat.step(now, dt))
+      const then = seat.step(now)
+      if (seat.visible) next = Math.min(next, then)
     }
     this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
-    if (next <= STROLL + EARLY) {
+    if (next <= BEAT + EARLY) {
       const rest = Math.max(next, this.pause())
       this.due = now + rest
       this.sleep(now + rest - EARLY - this.now())
@@ -515,42 +509,19 @@ class Studio {
     return this.extras[nth]
   }
 
-  /** Draws Pixel at ease, standing still or part-way through a movement. */
-  rest(wish: PixelWish, ease: AtEase, open: number, canvas: HTMLCanvasElement) {
+  /** Draws Pixel at ease. */
+  rest(wish: PixelWish, canvas: HTMLCanvasElement) {
     const { model, stage } = this.extra()
+    const at = restingFrame(wish)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(moodAtEase(wish, ease)), open, canvas.width)
+    model.setFace(faceFor(wish.mood), 1, canvas.width)
     model.settle()
-    stage.frame(undefined, ease.frame.x)
-    stage.play(undefined, 0, 0, { base: ease.frame })
+    stage.frame(undefined, at.x)
+    stage.play(undefined, 0, 0, { base: at })
     stage.look(BOLD, this.dark)
     const { hat } = model
-    this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(ease.frame) + hat / 2)
+    this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(at) + hat / 2)
     this.shoot(model, canvas)
-  }
-  /** Pixel holding still. Each picture is only ever drawn once. */
-  still(wish: PixelWish, ease: Resting, px: number) {
-    const { open } = ease
-    const { path, color, outfit } = wish
-    const mood = moodAtEase(wish, ease)
-    const look = [path, color, outfit, mood]
-    const key = [...look, px, ease.key, open, this.dark].join("|")
-    let picture = this.stills.get(key)
-    if (picture) this.stills.delete(key)
-    else {
-      picture = document.createElement("canvas")
-      picture.width = px
-      picture.height = px
-      this.rest(wish, ease, open, picture)
-      this.handOver()
-      if (this.stills.size >= KEEP) {
-        const [oldest] = this.stills.keys()
-        this.stills.delete(oldest)
-      }
-    }
-    // The most recently used ones go to the back of the queue.
-    this.stills.set(key, picture)
-    return picture
   }
 }
 
@@ -558,17 +529,14 @@ class Studio {
 class Seat {
   visible = true
   stale = true
-  private shown?: HTMLCanvasElement
+  /** There is nothing on its canvas yet. */
+  blank = true
   private player?: Player
   private body?: Body
-  /** How it stands for its mood, and how far it has got there. */
-  private felt?: Frame
-  private feels = 0
-  /** How it stood in the last picture without props. */
-  private stood?: Frame
   /** Drops the player once Pixel has put its things away. */
   private until = Infinity
-  /** Which beat of `STROLL` the last picture at ease was drawn on. */
+  /** When the last picture was drawn, and on which beat. */
+  private at = 0
   private beat = -1
 
   constructor(
@@ -588,7 +556,7 @@ class Seat {
     if (canvas.width === w && canvas.height === h) return
     canvas.width = w
     canvas.height = h
-    this.shown = undefined
+    this.blank = true
   }
 
   set(wish: PixelWish, now: number) {
@@ -602,11 +570,7 @@ class Seat {
     }
     if (wish.activity) {
       this.until = Infinity
-      this.player ??= new Player(
-        this.studio,
-        this.stood ?? resting(now, wish).frame,
-        wish
-      )
+      this.player ??= new Player(this.studio, restingFrame(wish), wish)
       this.player.play(activityById(wish.activity), now)
     } else if (this.player && this.until === Infinity) {
       this.until = now + BLEND
@@ -614,14 +578,9 @@ class Seat {
     }
   }
 
-  /** A still one that has yet to be drawn as it should be. */
+  /** Holding still, but yet to be drawn as it should be. */
   get unseen() {
-    return this.stale && !!this.wish.still && !this.player
-  }
-
-  /** The picture on the page may be gone, so draw it again. */
-  forget() {
-    this.shown = undefined
+    return this.stale && !this.player && !this.body
   }
 
   play(motion: ChatEmoteMotion | "squash") {
@@ -629,77 +588,30 @@ class Seat {
   }
 
   /** Draws whatever has changed. */
-  step(now: number, dt: number): Next {
+  step(now: number): Next {
     const { wish, studio, canvas } = this
+    // Small ones all move on the same beat, with nothing to draw in between.
+    const beat = Math.floor((now + EARLY) / BEAT)
+    const left = (beat + 1) * BEAT - now
+    const small = !!this.player && wish.width <= SMALL
+    if (small && !this.stale && beat === this.beat) return left
+    this.beat = beat
+    this.blank = false
+    const dt = Math.min(0.1, now - this.at)
+    this.at = now
     if (this.body) return this.body.step(now, dt, canvas, this.refresh())
     if (this.player) {
-      if (now < this.until && !(calm?.matches && this.until < Infinity)) {
-        this.shown = undefined
-        return this.player.step(now, dt, wish, canvas, this.refresh())
+      if (now < this.until && !(isCalm() && this.until < Infinity)) {
+        const next = this.player.step(now, dt, wish, canvas, this.refresh())
+        return small ? Math.max(next, left) : next
       }
       this.player.dispose()
       this.player = undefined
       this.until = Infinity
+      this.stale = true
     }
-    if (wish.still) {
-      if (!this.refresh()) return NEVER
-      const ease = resting(now, wish)
-      this.stood = ease.frame
-      this.shown = undefined
-      studio.rest(wish, ease, ease.open, canvas)
-      return NEVER
-    }
-    const strolls = this.strolls()
-    // Everyone shares the beat, so there is nothing to draw in between.
-    const beat = Math.floor((now + EARLY) / STROLL)
-    const left = (beat + 1) * STROLL - now
-    if (strolls && !this.stale && beat === this.beat) return left
-    this.beat = beat
-    this.stale = false
-    const ease = resting(now, wish)
-    const next = strolls ? left : ease.next
-    this.stood = ease.frame
-    if (!ease.key) {
-      this.shown = undefined
-      ease.frame = this.stood = this.feeling(
-        ease.frame,
-        now,
-        strolls ? STROLL : dt
-      )
-      studio.rest(wish, ease, ease.open, canvas)
-      return next
-    }
-    const picture = studio.still(wish, ease, canvas.width)
-    if (picture !== this.shown) {
-      this.shown = picture
-      const ctx = canvas.getContext("2d")
-      ctx?.clearRect(0, 0, canvas.width, canvas.height)
-      ctx?.drawImage(picture, 0, 0)
-    }
-    return next
-  }
-
-  /** Whether it is small and has nothing to do but pass the time. */
-  private strolls() {
-    const { posed, mood, width } = this.wish
-    // Taking on a mood, or letting go of one, is over quickly.
-    const settled = this.feels === (mood === "happy" ? 0 : 1)
-    return !posed && !calm?.matches && width <= SMALL && settled
-  }
-
-  /** Stops what it was doing for a mood that was asked for, then goes on. */
-  private feeling(at: Frame, now: number, dt: number): Frame {
-    const { mood } = this.wish
-    const asked = mood !== "happy"
-    if (asked) {
-      const to = feltAs(mood, now)
-      this.felt = this.feels
-        ? mixFrames(this.felt ?? to, to, 1 - Math.exp(-dt / 0.12))
-        : to
-    }
-    this.feels = clamp(this.feels + (asked ? dt : -dt) / BLEND, 0, 1)
-    if (!this.felt || !this.feels) return at
-    return mixFrames(at, this.felt, smoothstep(this.feels, 0, 1))
+    if (this.refresh()) studio.rest(wish, canvas)
+    return NEVER
   }
 
   private refresh() {
@@ -714,71 +626,21 @@ class Seat {
   }
 }
 
-/** How long Pixel keeps one position, in seconds. */
-const SPELL = 21
-/** Pictures from breathing out to breathing in, few enough to all be kept. */
-const BREATHS = 8
-
-type Resting = AtEase & {
-  /** How far the eyes are open. */
-  open: number
-  /** Set when this picture will be needed again. */
-  key?: string
-  next: Next
-}
-
-/** How Pixel is resting right now, and when that next changes. */
-function resting(now: number, { posed, still, seed = 0 }: PixelWish): Resting {
-  if (calm?.matches || still)
-    return { ...posedAs(seed), open: 1, key: "calm" + seed, next: NEVER }
-  const b = (now + seed) % 5.8
-  const shut = Math.max(0, 1 - Math.abs(b - 5.2) / 0.1)
-  // Everyone breathes at their own pace, swaying a touch as they do.
-  const air = Math.sin(((now + seed) / (3.2 + (seed % 1))) * 2 * Math.PI)
-  const breathe = ({ frame, mood }: AtEase, a: number): AtEase => ({
-    frame: {
-      ...frame,
-      squash: frame.squash - 0.025 * a,
-      lean: frame.lean + 0.8 * a,
-    },
-    mood,
-  })
-  if (!posed) {
-    const ease = atEase(now, seed, SPELL)
-    const open = 1 - Math.max(shut, ease.shut ?? 0)
-    return { ...breathe(ease, air), open, next: 0 }
-  }
-  // Beside older replies it only breathes and blinks, so reading stays easy.
-  const step = Math.round((air * BREATHS) / 2) / (BREATHS / 2)
-  return {
-    ...breathe(posedAs(seed), step),
-    key: `${seed}|${step}`,
-    // In few enough steps that every picture is reused.
-    open: Math.round((1 - shut) * 3) / 3,
-    next: shut > 0 ? 0 : 0.08,
-  }
-}
+/** How Pixel stands with nothing to do, in the mood that was asked for. */
+const restingFrame = ({ mood, seed = 0 }: PixelWish): Frame =>
+  mood === "happy" ? atEase(seed) : feltAs(mood)
 /** How Pixel stands to go with a feeling, so its arms agree with its face. */
-function feltAs(mood: string, now: number): Frame {
-  const air = Math.sin(now * 1.9)
-  const breathing = { squash: -0.025 * air, lean: 0.8 * air }
+function feltAs(mood: string): Frame {
   const arms = armPoseFor(mood, false)
-  if (arms === "up") {
-    const cheer = 34 + 7 * Math.sin(now * 5)
-    return frame({ ...breathing, la: cheer, ra: cheer, lf: 0.05, rf: 0.05 })
-  }
+  if (arms === "up") return frame({ la: 34, ra: 34, lf: 0.05, rf: 0.05 })
   if (arms === "droop") {
     const hang = { la: -70, ra: -70, lf: 0.05, rf: 0.05 }
-    return frame({ ...hang, lean: -2, nod: 4, squash: 0.04 - 0.015 * air })
+    return frame({ ...hang, lean: -2, nod: 4, squash: 0.04 })
   }
   // A hand to the chin, thinking it over.
-  if (arms === "chin")
-    return frame({ ...breathing, ra: -160, rf: 0.7, nod: 2 + air })
-  return frame(breathing)
+  if (arms === "chin") return frame({ ra: -160, rf: 0.7, nod: 2 })
+  return frame({})
 }
-/** A mood that was asked for wins over the one that suits the position. */
-const moodAtEase = (wish: PixelWish, ease: AtEase) =>
-  wish.mood === "happy" ? ease.mood : wish.mood
 
 /** Pixel acting something out with its props. */
 class Player {
@@ -823,7 +685,7 @@ class Player {
     stale: boolean
   ): Next {
     const { model, stage, studio, activity } = this
-    const still = !!calm?.matches
+    const still = isCalm()
     if (still && !stale) return NEVER
     const age = now - this.began
     let t = activity?.kind === "working" ? calmClock(age) : age
@@ -831,8 +693,7 @@ class Player {
     const k = still ? 1 : smoothstep(age, 0, BLEND)
 
     // A new expression arrives behind a quick blink, so faces never flick.
-    const ease = activity ? undefined : resting(now, wish)
-    const wants = activity?.mood ?? moodAtEase(wish, ease!)
+    const wants = activity?.mood ?? wish.mood
     const mood = typeof wants === "string" ? wants : wants(t)
     if (mood !== this.nextMood) {
       this.nextMood = mood
@@ -847,7 +708,7 @@ class Player {
     model.setLook(wish.path, wish.color, wish.outfit)
     model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap), canvas.width)
 
-    const base = activity?.at(t) ?? ease!.frame
+    const base = activity?.at(t) ?? restingFrame(wish)
     stage.frame(activity?.scene, base.x, k)
     this.last = stage.play(activity?.scene, t, still ? 0 : dt, {
       live: !still,
@@ -913,6 +774,8 @@ class Body {
   private move?: { name: string; ms: number }
   private clock = 0
   private stirred = 0
+  /** Its last picture before it stopped moving is on the page. */
+  private settled = false
   private readonly held = { nod: 0, squash: 0, yaw: 0, pitch: 0 }
 
   constructor(private readonly studio: Studio) {
@@ -939,14 +802,17 @@ class Body {
     const { wish, model, studio, held } = this
     const { figure } = wish
     if (!figure) return NEVER
-    const still = !!calm?.matches
-    const resting = now - this.stirred > SETTLES
+    const still = isCalm()
+    const easy = EASY.has(wish.mood)
+    const resting = now - this.stirred > (easy ? SETTLES_AT_EASE : SETTLES)
+    const stopped = still || (resting && easy)
     const blinkAt = now % 5.3
-    const blink = still ? 0 : Math.max(0, 1 - Math.abs(blinkAt - 3.1) / 0.09)
-    if ((still || (resting && !blink)) && !stale) {
-      // Blinks carry on while the rest of Pixel stands still.
-      return still ? NEVER : Math.max(0.05, (3.01 - blinkAt + 5.3) % 5.3)
-    }
+    const blink = stopped ? 0 : Math.max(0, 1 - Math.abs(blinkAt - 3.1) / 0.09)
+    if (stopped && this.settled && !stale) return NEVER
+    this.settled = stopped
+    // While it feels something, blinks carry on with the rest standing still.
+    if (!stopped && resting && !blink && !stale)
+      return Math.max(0.05, (3.01 - blinkAt + 5.3) % 5.3)
     if (!still && !resting) this.clock += dt
 
     let off: { nod?: number; turn?: number; squash?: number } = {}
@@ -968,7 +834,12 @@ class Body {
     model.setLook(wish.path, wish.color, wish.outfit)
     model.setFace(faceFor(wish.mood), 1 - blink)
     // Held still, the arms still need time to swing to where they belong.
-    const input = { pose, bob: this.clock, habits: !figure.yaw, canLook: true }
+    const input = {
+      pose,
+      bob: this.clock,
+      habits: !figure.yaw && !easy,
+      canLook: true,
+    }
     let s = this.rig.step(resting ? 0 : dt * 1000, input)
     if (still) for (let i = 0; i < 60; i++) s = this.rig.step(33, input)
     s.body.squash +=
@@ -993,7 +864,7 @@ class Body {
     )
     studio.aspect(width / height)
     studio.shoot(model, canvas, true)
-    return still ? NEVER : 0
+    return stopped ? NEVER : 0
   }
 
   dispose() {

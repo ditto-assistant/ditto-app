@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js"
+import { watchDevice } from "./calm"
 import type * as Studio from "./studio"
 
 /**
@@ -58,8 +59,10 @@ function onGraphics(usable: boolean) {
 
 /** Call when a Pixel appears. Safe to call any number of times. */
 export function wantPixel3D() {
-  if (asked || !supported) return
+  if (asked) return
   asked = true
+  watchDevice()
+  if (!supported) return
   const late = setTimeout(() => setState("late"), PATIENCE_MS)
   const load = async () => {
     try {

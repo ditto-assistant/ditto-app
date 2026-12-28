@@ -464,6 +464,34 @@ describe("PixelCompanion", () => {
     expect(container.querySelector(".pixel-companion-idle")).not.toBeNull()
   })
 
+  it("moves only while there is something going on", () => {
+    const [streaming, setStreaming] = createSignal(false)
+    const [text, setText] = createSignal("")
+    const { container } = render(() => (
+      <PixelCompanion
+        graphId=""
+        sessionId="resting"
+        composerFocused={true}
+        draftText={text()}
+        isStreaming={streaming()}
+        hasMessages={true}
+      />
+    ))
+    const resting = () => !!container.querySelector("[data-pixel-resting]")
+    flush()
+    expect(resting()).toBe(true)
+    setText("Hi")
+    flush()
+    expect(resting()).toBe(false)
+    setText("")
+    setStreaming(true)
+    flush()
+    expect(resting()).toBe(false)
+    setStreaming(false)
+    flush()
+    expect(resting()).toBe(true)
+  })
+
   it("re-arms the 7.5s turn hold when a second stream finishes without a new emote seq", () => {
     vi.useFakeTimers()
     const [streaming, setStreaming] = createSignal(false)

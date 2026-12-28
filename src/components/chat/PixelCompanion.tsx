@@ -379,6 +379,9 @@ export function PixelCompanion(props: PixelCompanionProps) {
     !props.composerFocused &&
     !emoteActive()
 
+  const resting = () =>
+    !props.liveState && !props.isStreaming && !isTyping() && !emoteActive()
+
   const isLedgeLit = () =>
     stagePhase() !== "burrowed" && (props.isStreaming || props.liveActing)
 
@@ -555,6 +558,7 @@ export function PixelCompanion(props: PixelCompanionProps) {
         class="pixel-companion-clip"
         data-testid="pixel-companion"
         data-pixel-mood={effectiveMood()}
+        data-pixel-resting={resting() ? "" : undefined}
         data-pixel-stage={stagePhase()}
         data-pixel-agent={stageKey()}
         data-pixel-shape={displayShape()}
