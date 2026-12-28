@@ -604,7 +604,8 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
     constraints: [
       "Not end-to-end encryption: Ditto's servers can decrypt encrypted memories to run features, and AI model providers see what is sent to them",
-      "Protects the selected Space's memories and search data, not chat-app message history or files",
+      "Protects the selected Space's memories and search data. Some content isn't covered yet, such as files and chat-app message history; the list is in Settings under About encryption",
+      "Once encryption is on, it can't be turned off",
     ],
   },
   {

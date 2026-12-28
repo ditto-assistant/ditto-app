@@ -38906,9 +38906,9 @@
       "hash": "4aa0c2a01eab1963",
       "source": "Search by meaning still works, but may take longer for large Memories. Keyword search is unavailable. AI providers still receive readable text to answer you."
     },
-    "Search by meaning still works. Keyword search will be unavailable. Encryption can't be turned off from the app.": {
-      "hash": "e7d7248e58199a9a",
-      "source": "Search by meaning still works. Keyword search will be unavailable. Encryption can't be turned off from the app."
+    "Search by meaning still works. Keyword search will be unavailable. Once encryption is on, it can't be turned off.": {
+      "hash": "4ddeedeacd349d96",
+      "source": "Search by meaning still works. Keyword search will be unavailable. Once encryption is on, it can't be turned off."
     },
     "Search by meaning stops using an index and gets slower. Above {0} memories it turns off entirely, leaving concepts and recency. This can't be turned off from the app once it's on.": {
       "hash": "8454d5a926bfc206",
@@ -39778,9 +39778,9 @@
       "hash": "6aa6a3da9001beee",
       "source": "This app can't save files. Copy the code below into your password manager, or open Ditto in a web browser to download the kit."
     },
-    "This can't be turned off from the app once it's on.": {
-      "hash": "f628d6f1daa782ef",
-      "source": "This can't be turned off from the app once it's on."
+    "This can't be turned off once it's on.": {
+      "hash": "9db6f2e6a26be999",
+      "source": "This can't be turned off once it's on."
     },
     "This does not encrypt every copy of your data, and Ditto and its AI providers still process your messages in readable form.": {
       "hash": "1feb9991332f2dbb",
@@ -79609,10 +79609,6 @@
     "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose.": {
       "hash": "d9a4845d91cb203a",
       "source": "Privacy settings explain more clearly what memory protection covers and how to recover access, helping you understand the options before you choose."
-    },
-    "Search by meaning still works. Keyword search will be unavailable. You can’t remove this extra protection in the app.": {
-      "hash": "65e2468a65a9b2b3",
-      "source": "Search by meaning still works. Keyword search will be unavailable. You can’t remove this extra protection in the app."
     },
     "Set up Secrets": {
       "hash": "a707c1600041eb20",
