@@ -89069,6 +89069,18 @@
     "Understand privacy settings": {
       "hash": "784b5f933e642e69",
       "source": "Understand privacy settings"
+    },
+    "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": {
+      "source": "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.",
+      "hash": "b491b1bcad7d3984"
+    },
+    "It has a Sovereign Vault": {
+      "source": "It has a Sovereign Vault",
+      "hash": "20905f4b2956bf59"
+    },
+    "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": {
+      "source": "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.",
+      "hash": "dd481b1981d198e4"
     }
   }
 }

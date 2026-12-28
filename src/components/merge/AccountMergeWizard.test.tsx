@@ -288,6 +288,12 @@ describe("AccountMergeWizard", () => {
     expect(screen.getByTestId("merge-spaces-continue")).toBeDisabled()
   })
 
+  it("says how to merge when the account has a Sovereign Vault", () => {
+    const copy = blockerCopy(identityT as never, { code: "sovereign_vault" })
+    expect(copy.title).toBe("It has a Sovereign Vault")
+    expect(copy.fix).toContain("merge the other one into it instead")
+  })
+
   // Encryption is one-way: no blocker may tell anyone to turn it off.
   it.each([
     "encrypted_spaces",

@@ -22265,5 +22265,8 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "Tem certeza de que deseja excluir sua conta? Esta ação não pode ser desfeita. Se você tiver um Cofre Soberano, ele também será excluído, com as conversas e os segredos que contém. Sua chave de acesso, sua frase secreta e seu código de recuperação não podem trazê-lo de volta.",
+  "It has a Sovereign Vault": "Ela tem um Cofre Soberano",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "Somente os dispositivos dela podem abrir o cofre, então ele não pode ir para outra conta. Entre nessa conta e mescle a outra nela."
 }

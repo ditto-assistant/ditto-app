@@ -22265,5 +22265,8 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "Voulez-vous vraiment supprimer votre compte ? Cette action est irréversible. Si vous avez un Sovereign Vault, il est également supprimé, avec les conversations et les secrets qu’il contient. Votre clé d’accès, votre phrase secrète et votre code de récupération ne permettent pas de le retrouver.",
+  "It has a Sovereign Vault": "Il possède un Sovereign Vault",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "Seuls ses propres appareils peuvent ouvrir le coffre, il ne peut donc pas passer sur un autre compte. Connectez-vous plutôt à ce compte et fusionnez-y l’autre."
 }

@@ -22265,5 +22265,8 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.",
+  "It has a Sovereign Vault": "It has a Sovereign Vault",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead."
 }

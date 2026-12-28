@@ -22265,5 +22265,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "您确定要删除您的帐户吗？此操作无法撤消。如果您有 Sovereign Vault，它也会连同其中的对话和机密一起被删除。您的通行密钥、密码短语和恢复代码都无法将其恢复。",
+  "It has a Sovereign Vault": "它有一个 Sovereign Vault",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "只有该账户自己的设备才能打开保管库，因此无法移到其他账户。请改为登录该账户，并将另一个账户合并到其中。"
 }

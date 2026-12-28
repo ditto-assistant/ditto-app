@@ -22265,5 +22265,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back.": "アカウントを削除してもよろしいですか？この操作は元に戻せません。Sovereign Vaultをお持ちの場合は、その中の会話やシークレットも含めて削除されます。パスキー、パスフレーズ、復元コードを使っても元に戻せません。",
+  "It has a Sovereign Vault": "Sovereign Vaultがあります",
+  "Only its own devices can open the vault, so it can't move to another account. Sign in to that account and merge the other one into it instead.": "この保管庫を開けるのはそのアカウント自身のデバイスだけなので、別のアカウントには移せません。代わりにそのアカウントにサインインし、もう一方のアカウントを統合してください。"
 }
