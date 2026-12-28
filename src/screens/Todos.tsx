@@ -342,6 +342,28 @@ function Board(props: {
   )
 
   const grouped = createMemo(() => groupTodos(visible()))
+  // A filtered card with an unsent comment must keep its editor, original
+  // text and pending mutation together. Counts and navigation still use only
+  // visible items. Never retain a card that leaves this board.
+  const [draftCards, setDraftCards] = createSignal(new Set<string>())
+  const markDraft = (id: string, active: boolean) =>
+    setDraftCards((previous) => {
+      if (previous.has(id) === active) return previous
+      const next = new Set(previous)
+      if (active) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  const matches = createMemo(() => new Set(visible().map((item) => item.id)))
+  const mounted = createMemo(() =>
+    draftCards().size && visible().length !== items().length
+      ? groupTodos(
+          items().filter(
+            (item) => matches().has(item.id) || draftCards().has(item.id)
+          )
+        )
+      : grouped()
+  )
   const wontDo = () => grouped().dropped
   const active = createMemo(
     () => grouped().open.length + grouped().doing.length + grouped().done.length
@@ -350,6 +372,12 @@ function Board(props: {
   // Folded until opened, except that a search shows what it found there.
   const [wontDoToggled, setWontDoToggled] = createSignal<boolean>()
   const wontDoOpen = () => wontDoToggled() ?? !!filter().trim()
+
+  const droppedCards = createMemo(() =>
+    wontDoOpen()
+      ? mounted().dropped
+      : mounted().dropped.filter((item) => draftCards().has(item.id))
+  )
 
   // "+" is the new project form, which doesn't filter the board.
   const filtering = () =>
@@ -467,6 +495,8 @@ function Board(props: {
       graph={props.graph}
       alias={props.alias}
       detail={!!props.issue}
+      hidden={!matches().has(item().id)}
+      onDraftChange={markDraft}
       item={item()}
       writable={editable()}
       childrenCount={children().get(item().id) ?? 0}
@@ -821,12 +851,18 @@ function Board(props: {
             </p>
           </Show>
 
-          <Show when={props.issue ? total() > 0 : active() > 0}>
+          <Show
+            when={
+              props.issue ? total() > 0 : active() > 0 || draftCards().size > 0
+            }
+          >
             <div
               class={
                 props.issue
                   ? "mx-auto max-w-2xl"
-                  : "grid w-full gap-4 md:grid-cols-3"
+                  : active()
+                    ? "grid w-full gap-4 md:grid-cols-3"
+                    : "hidden"
               }
             >
               <For
@@ -863,7 +899,7 @@ function Board(props: {
                     </h2>
                     <ul class="space-y-2">
                       <For
-                        each={grouped()[section.status]}
+                        each={mounted()[section.status]}
                         keyed={(item) => item.id}
                       >
                         {card}
@@ -875,8 +911,9 @@ function Board(props: {
             </div>
           </Show>
 
-          <Show when={!props.issue && wontDo().length > 0}>
+          <Show when={!props.issue && mounted().dropped.length > 0}>
             <section
+              hidden={!wontDo().length}
               aria-labelledby="todos-dropped"
               data-testid="todos-section-dropped"
               class="rounded-2xl bg-muted/50 p-3"
@@ -895,9 +932,12 @@ function Board(props: {
                   {t(WONT_DO.label)} ({wontDo().length})
                 </button>
               </h2>
-              <Show when={wontDoOpen()}>
-                <ul class="mt-2 grid items-start gap-2 md:grid-cols-3">
-                  <For each={wontDo()} keyed={(item) => item.id}>
+              <Show when={droppedCards().length > 0}>
+                <ul
+                  hidden={!wontDoOpen()}
+                  class="mt-2 grid items-start gap-2 md:grid-cols-3"
+                >
+                  <For each={droppedCards()} keyed={(item) => item.id}>
                     {card}
                   </For>
                 </ul>
@@ -943,6 +983,8 @@ function LinkChip(props: {
 }
 
 function TodoCard(props: {
+  hidden: boolean
+  onDraftChange: (id: string, active: boolean) => void
   alias: string
   item: Todo
   graph: string
@@ -962,6 +1004,13 @@ function TodoCard(props: {
   const [expanded, setExpanded] = createSignal(props.detail)
   const [hasCommentDraft, setHasCommentDraft] = createSignal(false)
   const [commentEditors, setCommentEditors] = createSignal(0)
+  const hasDraft = () =>
+    props.writable && (hasCommentDraft() || commentEditors() > 0)
+  const cardKey = untrack(() => props.item.id)
+  createEffect(hasDraft, (active) => {
+    props.onDraftChange(cardKey, active)
+  })
+  onCleanup(() => props.onDraftChange(cardKey, false))
   const [editing, setEditing] = createSignal(false)
   const [linking, setLinking] = createSignal(false)
   const [url, setUrl] = createSignal("")
@@ -1018,6 +1067,7 @@ function TodoCard(props: {
   }
   return (
     <li
+      hidden={props.hidden}
       id={cardId(props.item.id)}
       class="rounded-xl bg-background p-3 ring-1 ring-border/50 transition-shadow hover:shadow-sm"
       data-testid="todo-row"
@@ -1344,12 +1394,7 @@ function TodoCard(props: {
         </Show>
       </Show>
       {/* Keep unsent comments and in-flight saves, but release idle history. */}
-      <Show
-        when={
-          expanded() ||
-          (props.writable && (hasCommentDraft() || commentEditors() > 0))
-        }
-      >
+      <Show when={expanded() || hasDraft()}>
         <Activity
           hidden={!expanded()}
           onDraftChange={setHasCommentDraft}
