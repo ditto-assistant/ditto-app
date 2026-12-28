@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent chats up to date",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Refresh agent details and find its Main chat",
+          "description": "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed."
+        }
+      ]
+    }
+  ]
+}

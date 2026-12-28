@@ -89129,6 +89129,18 @@
     "Your vault stays with its account": {
       "hash": "9fecd9541e9a9e9b",
       "source": "Your vault stays with its account"
+    },
+    "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": {
+      "source": "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.",
+      "hash": "a5be921e968a7c01"
+    },
+    "Keep agent chats up to date": {
+      "source": "Keep agent chats up to date",
+      "hash": "250029de7b8b19b0"
+    },
+    "Refresh agent details and find its Main chat": {
+      "source": "Refresh agent details and find its Main chat",
+      "hash": "4e69aef1dd1651b2"
     }
   }
 }

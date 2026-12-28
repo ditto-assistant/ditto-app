@@ -22280,5 +22280,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": "自定义智能体后，其详细信息现在会在已打开的聊天记录中更新。侧边栏还会根据智能体显示的名称查找其“主聊天”，显示查找待处理状态，并在需要时允许你重试。",
+  "Keep agent chats up to date": "保持智能体聊天内容最新",
+  "Refresh agent details and find its Main chat": "刷新智能体详细信息并查找其“主聊天”"
 }

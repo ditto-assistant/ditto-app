@@ -22280,5 +22280,8 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "After you customize an agent, its details now update in open chat history. The sidebar also finds the agent’s Main chat by its displayed name, shows when the lookup is pending, and lets you retry when needed.": "Dopo aver personalizzato un agente, i suoi dettagli vengono ora aggiornati nella cronologia delle chat aperte. La barra laterale trova anche la chat principale dell’agente in base al nome visualizzato, indica quando la ricerca è in sospeso e consente di riprovare quando necessario.",
+  "Keep agent chats up to date": "Mantieni aggiornate le chat dell’agente",
+  "Refresh agent details and find its Main chat": "Aggiorna i dettagli dell’agente e trova la sua chat principale"
 }
