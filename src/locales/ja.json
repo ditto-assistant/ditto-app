@@ -14207,6 +14207,7 @@
   "Private · Ditto": "非公開 · Ditto",
   "Private · thread included as context": "非公開 · スレッドをコンテキストとして含む",
   "Private by default. Allow personal agents to suggest edits and receive fields you choose. Every send requires your approval.": "デフォルトでは非公開です。パーソナルエージェントが編集を提案し、選択したフィールドを受け取ることを許可します。送信するたびに承認が必要です。",
+  "Private chat can’t answer right now. It only uses a provider that keeps nothing you send, and never switches to another one. Try again in a few minutes.": "プライベートチャットは現在回答できません。送信内容を一切保持しないプロバイダーだけを使用し、別のプロバイダーに切り替えることはありません。数分後にもう一度お試しください。",
   "Private chat with Ditto": "Dittoとの非公開チャット",
   "Private DittoStorage connection": "非公開のDittoStorage接続",
   "Private exchange with Ditto": "Dittoとの非公開交換",
