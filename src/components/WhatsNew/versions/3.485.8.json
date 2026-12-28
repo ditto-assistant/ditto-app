@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Stay in place while managing chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep keyboard focus after archiving or restoring a chat",
+          "description": "After you archive or restore a recent chat, focus stays in the chat list so you can continue navigating without losing your place."
+        }
+      ]
+    },
+    {
+      "title": "A steadier Android layout",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep content positioned around system bars",
+          "description": "On Android, the app now keeps its layout in place as the system bars change, avoiding unexpected shifts in the available screen area."
+        }
+      ]
+    }
+  ]
+}
