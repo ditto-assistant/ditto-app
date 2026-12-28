@@ -1,5 +1,5 @@
 import { Component, Show } from "solid-js"
-import { CircleAlert, ShieldCheck } from "lucide-solid"
+import { CircleAlert, Info, ShieldCheck } from "lucide-solid"
 import { ImageModel, LLMModel } from "@/api/services"
 import { msg, T, useT, Var } from "@/i18n"
 import {
@@ -177,10 +177,20 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                             !promptsMayBeKept())
                         }
                         fallback={
-                          <CircleAlert
-                            class="h-4 w-4 shrink-0 text-amber-500"
-                            aria-hidden="true"
-                          />
+                          <Show
+                            when={dataPolicy() === "tee"}
+                            fallback={
+                              <CircleAlert
+                                class="h-4 w-4 shrink-0 text-amber-500"
+                                aria-hidden="true"
+                              />
+                            }
+                          >
+                            <Info
+                              class="h-4 w-4 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                          </Show>
                         }
                       >
                         <ShieldCheck
@@ -189,7 +199,9 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         />
                       </Show>
                       <span>
-                        {dataPolicy() === "zero-retention" ? (
+                        {dataPolicy() === "tee" ? (
+                          <T>Runs in a Trusted Execution Environment</T>
+                        ) : dataPolicy() === "zero-retention" ? (
                           <T>Zero Data Retention</T>
                         ) : dataPolicy() === "no-training" ? (
                           promptsMayBeKept() ? (
@@ -206,9 +218,18 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         )}
                       </span>
                     </div>
+                    <Show when={dataPolicy() === "tee"}>
+                      <p class="text-muted-foreground">
+                        <T>
+                          This is what the provider states. Ditto doesn't check
+                          it itself, and can't confirm whether prompts are kept.
+                        </T>
+                      </p>
+                    </Show>
                     <Show when={routedWithDittoPrivacy(model() as LLMModel)}>
                       <p class="text-muted-foreground">
-                        {dataPolicy() === "zero-retention" ? (
+                        {dataPolicy() === "tee" ? null : dataPolicy() ===
+                          "zero-retention" ? (
                           <T>
                             Ditto sends this model only to providers that keep
                             no copy of your prompts and don't train on them.

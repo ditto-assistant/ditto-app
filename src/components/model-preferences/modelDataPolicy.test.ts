@@ -99,9 +99,9 @@ describe("mayKeepPrompts", () => {
     ["gm", true],
     ["instant", true],
     ["google-ai", true],
-    ["chutes", false],
-    ["engy", false],
-  ] as const)("answers for a %s model without the flag: %s", (id, expected) => {
+    ["chutes", true],
+    ["engy", true],
+  ] as const)("follows the flag for a %s model: %s", (id, expected) => {
     const name = `${id}/some-model`
     const row = { name: name as LLMModel["name"], openrouterName: undefined }
     expect(mayKeepPrompts(model({ ...row, catalogProvider: id }))).toBe(
@@ -120,5 +120,23 @@ describe("mayKeepPrompts", () => {
     })
     expect(mayKeepPrompts(gm)).toBe(false)
     expect(mayKeepPrompts({ ...gm, tee: true })).toBe(false)
+    // The server's answer wins over the name.
+    expect(mayKeepPrompts({ ...gm, tee: false })).toBe(true)
   })
+
+  it.each([true, false, undefined])(
+    "puts the TEE statement first with the retention flag %s",
+    (zeroDataRetentionSupported) => {
+      for (const catalogProvider of ["gm", "chutes"] as const) {
+        const row = model({
+          name: `${catalogProvider}/some-model` as LLMModel["name"],
+          openrouterName: undefined,
+          catalogProvider,
+          zeroDataRetentionSupported,
+        })
+        expect(modelDataPolicy({ ...row, tee: true })).toBe("tee")
+        expect(modelDataPolicy({ ...row, tee: false })).not.toBe("tee")
+      }
+    }
+  )
 })

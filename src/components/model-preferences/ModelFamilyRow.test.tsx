@@ -95,25 +95,27 @@ describe("ModelFamilyRow", () => {
 
   const KEPT = "Not used for training, but prompts may be kept"
   const TERMS = "Provider may retain or train on prompts"
+  const RUNS_IN_TEE = "Runs in a Trusted Execution Environment"
+  const OTHERS = ["gm", "chutes", "engy", "instant", "google-ai"] as const
+  const ROUTED = ["openrouter", "openai", "anthropic"] as const
   // provider, retention flag, tee, privacy badge, headline in the details
   it.each([
-    ["openrouter", true, false, "No data retention", "Zero Data Retention"],
-    ["openrouter", false, false, "May keep prompts", KEPT],
-    ["openrouter", undefined, false, null, "Not used for training"],
-    ["openai", false, false, "May keep prompts", KEPT],
-    ["anthropic", false, false, "May keep prompts", KEPT],
-    ["gm", true, true, "No data retention", "Zero Data Retention"],
-    ["gm", false, false, "May keep prompts", TERMS],
-    ["gm", false, true, null, TERMS],
-    ["gm", undefined, false, null, "Data policy unavailable"],
-    ["instant", false, false, "May keep prompts", TERMS],
-    ["google-ai", false, false, "May keep prompts", TERMS],
-    ["chutes", true, true, "TEE", "Zero Data Retention"],
-    ["chutes", false, true, "TEE", TERMS],
-    ["chutes", undefined, false, "TEE", "Data policy unavailable"],
-    ["engy", true, false, "No data retention", "Zero Data Retention"],
-    ["engy", false, false, "No data retention", TERMS],
-  ] as const)(
+    ...ROUTED.flatMap((id) => [
+      [id, true, false, "No data retention", "Zero Data Retention"] as const,
+      [id, false, false, "May keep prompts", KEPT] as const,
+      [id, undefined, false, null, "Not used for training"] as const,
+    ]),
+    ...OTHERS.flatMap((id) => [
+      [id, true, false, "No data retention", "Zero Data Retention"] as const,
+      [id, false, false, "May keep prompts", TERMS] as const,
+      [id, undefined, false, null, "Data policy unavailable"] as const,
+    ]),
+    ...(["gm", "chutes"] as const).flatMap((id) =>
+      ([true, false, undefined] as const).map(
+        (flag) => [id, flag, true, "TEE", RUNS_IN_TEE] as const
+      )
+    ),
+  ])(
     "%s with retention flag %s and TEE %s shows %s beside %s",
     (catalogProvider, zeroDataRetentionSupported, tee, badge, headline) => {
       const row: LLMModel = {
@@ -135,7 +137,15 @@ describe("ModelFamilyRow", () => {
         (label) => screen.queryByText(label)
       )
       expect(shown).toEqual(badge ? [badge] : [])
-      expect(screen.getByText(headline)).toBeInTheDocument()
+      const headlines = [
+        RUNS_IN_TEE,
+        "Zero Data Retention",
+        KEPT,
+        "Not used for training",
+        TERMS,
+        "Data policy unavailable",
+      ].filter((text) => screen.queryByText(text))
+      expect(headlines).toEqual([headline])
     }
   )
 

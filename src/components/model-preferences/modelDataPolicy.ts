@@ -5,9 +5,11 @@ import { isTEEModel } from "@/lib/tee"
  * What the model details screen can truthfully say about a model's data
  * handling on Ditto's own key (DITTO-2772):
  *
+ * - `tee`: the server marks the model as running in a Trusted Execution
+ *   Environment. That is the provider's statement, which Ditto does not check,
+ *   so it says nothing about retention or training. It comes before the rest.
  * - `zero-retention`: the model is ZDR-badged. Ditto sends it only to
- *   endpoints that keep no copy (OpenRouter `zdr: true`), or it runs on a
- *   provider's confidential (TEE) tier.
+ *   endpoints that keep no copy (OpenRouter `zdr: true`).
  * - `no-training`: Ditto sends it only to providers that do not train on
  *   prompts: through OpenRouter with `data_collection: "deny"`, or to the
  *   vendor's own API. They may still keep prompts for a limited time.
@@ -27,6 +29,7 @@ import { isTEEModel } from "@/lib/tee"
  * - Backend routing: ditto-assistant/backend#4560 (DITTO-2772).
  */
 export type ModelDataPolicy =
+  | "tee"
   | "zero-retention"
   | "no-training"
   | "provider-terms"
@@ -34,45 +37,42 @@ export type ModelDataPolicy =
 
 type PolicyFields = Pick<
   LLMModel,
-  "name" | "openrouterName" | "catalogProvider" | "zeroDataRetentionSupported"
+  | "name"
+  | "openrouterName"
+  | "catalogProvider"
+  | "zeroDataRetentionSupported"
+  | "tee"
 >
 
 /** Providers a person picks by prefix; they serve under their own terms. */
 const PREFIX_PROVIDERS = ["gm", "chutes", "engy", "instant", "google-ai"]
-
-function servedByPrefix(model: PolicyFields, prefixes: string[]): boolean {
-  if (model.catalogProvider && prefixes.includes(model.catalogProvider)) {
-    return true
-  }
-  const id = String(model.openrouterName || model.name || "").toLowerCase()
-  return prefixes.some((prefix) => id.startsWith(`${prefix}/`))
-}
 
 /**
  * Whether Ditto applies its own no-training routing to this model. A user's
  * own provider key is sent as is, under that account's settings.
  */
 export function routedWithDittoPrivacy(model: PolicyFields): boolean {
-  return !servedByPrefix(model, PREFIX_PROVIDERS)
+  if (
+    model.catalogProvider &&
+    PREFIX_PROVIDERS.includes(model.catalogProvider)
+  ) {
+    return false
+  }
+  const id = String(model.openrouterName || model.name || "").toLowerCase()
+  return !PREFIX_PROVIDERS.some((prefix) => id.startsWith(`${prefix}/`))
 }
 
 /**
  * Whether to say that prompts may be kept. True only when the catalog says the
- * model has no zero retention; missing metadata says nothing. Chutes and Engy
- * rows and confidential (TEE) models already show or imply their own privacy
- * label, so they get no second one that could contradict it.
+ * model has no zero retention; missing metadata says nothing, and a TEE model
+ * is described by its provider's statement instead.
  */
-export function mayKeepPrompts(
-  model: PolicyFields & Pick<LLMModel, "tee">
-): boolean {
-  return (
-    model.zeroDataRetentionSupported === false &&
-    !servedByPrefix(model, ["chutes", "engy"]) &&
-    !isTEEModel(model)
-  )
+export function mayKeepPrompts(model: PolicyFields): boolean {
+  return model.zeroDataRetentionSupported === false && !isTEEModel(model)
 }
 
 export function modelDataPolicy(model: PolicyFields): ModelDataPolicy {
+  if (isTEEModel(model)) return "tee"
   if (model.zeroDataRetentionSupported === true) return "zero-retention"
   if (routedWithDittoPrivacy(model)) return "no-training"
   if (model.zeroDataRetentionSupported === false) return "provider-terms"

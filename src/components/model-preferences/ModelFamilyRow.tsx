@@ -29,7 +29,7 @@ import { getPlatformInfo } from "@/lib/platform"
 import { cn } from "@/lib/utils"
 import { getModelIcon } from "@/lib/vendor-utils"
 import { Vendor } from "@/types/llm"
-import { mayKeepPrompts } from "./modelDataPolicy"
+import { mayKeepPrompts, modelDataPolicy } from "./modelDataPolicy"
 import "./ModelCard.css"
 
 const LONG_PRESS_DURATION = 400
@@ -719,13 +719,10 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
 }
 
 function privacyBadge(model: LLMModel): string | undefined {
-  if (model.catalogProvider === "chutes") return "TEE"
-  if (
-    model.catalogProvider === "engy" ||
-    model.zeroDataRetentionSupported === true
-  ) {
-    return msg("No data retention")
-  }
+  // Only what the server reports, so the badges and the details agree.
+  const policy = modelDataPolicy(model)
+  if (policy === "tee") return "TEE"
+  if (policy === "zero-retention") return msg("No data retention")
   return mayKeepPrompts(model) ? msg("May keep prompts") : undefined
 }
 

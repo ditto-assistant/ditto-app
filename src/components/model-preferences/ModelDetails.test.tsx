@@ -336,6 +336,38 @@ describe("ModelDetails", () => {
     expect(screen.queryByText(/prompts may be kept/)).not.toBeInTheDocument()
   })
 
+  it.each([true, false, undefined])(
+    "states only what the provider says about a TEE model (retention %s)",
+    async (zeroDataRetentionSupported) => {
+      renderDetails({
+        ...baseModel,
+        name: "gm/some-model-tee" as LLMModel["name"],
+        openrouterName: undefined,
+        catalogProvider: "gm",
+        tee: true,
+        zeroDataRetentionSupported,
+      })
+      await Promise.resolve()
+      const headline = screen.getByText(
+        "Runs in a Trusted Execution Environment"
+      )
+      expect(headline).toBeVisible()
+      expect(
+        headline.parentElement!.querySelector(".text-muted-foreground")
+      ).toBeInTheDocument()
+      expect(
+        screen.getByText(
+          "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept."
+        )
+      ).toBeVisible()
+      expect(
+        screen.queryByText(
+          /train on|Zero Data Retention|privacy settings apply instead/
+        )
+      ).not.toBeInTheDocument()
+    }
+  )
+
   it("keeps image size, orientation and actual image pricing", async () => {
     const imageModel: ImageModel = {
       name: baseModel.name,

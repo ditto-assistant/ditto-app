@@ -52586,6 +52586,14 @@
       "hash": "e0113138e9ac95ea",
       "source": "No provider for it meets Ditto's privacy protections at the moment. Choose a different model in Settings."
     },
+    "Runs in a Trusted Execution Environment": {
+      "hash": "e122c0917540dae3",
+      "source": "Runs in a Trusted Execution Environment"
+    },
+    "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept.": {
+      "hash": "707dd767477a3412",
+      "source": "This is what the provider states. Ditto doesn't check it itself, and can't confirm whether prompts are kept."
+    },
     "Not used for training, but prompts may be kept": {
       "hash": "bd794556e7d6876a",
       "source": "Not used for training, but prompts may be kept"
