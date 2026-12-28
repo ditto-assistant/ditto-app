@@ -940,18 +940,30 @@ const PreferencesTabContent: Component<{
           <Show when={promptAutocompleteAvailable()}>
             <SettingsSection
               title={t(msg("Suggest my next message"))}
-              description={t(
-                msg(
-                  "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
-                )
-              )}
+              description={
+                promptAutocomplete.teeOnly()
+                  ? t(
+                      msg(
+                        "Off while TEE-only mode is on, because suggestions come from other models."
+                      )
+                    )
+                  : t(
+                      msg(
+                        "Suggest a full follow-up when the message box is empty. Suggestions use credits. Saved to your account."
+                      )
+                    )
+              }
               icon={Keyboard}
             >
               <Switch
                 aria-label={t(msg("Suggest my next message"))}
-                checked={promptAutocomplete.enabled()}
+                checked={
+                  promptAutocomplete.enabled() && !promptAutocomplete.teeOnly()
+                }
                 disabled={
-                  !promptAutocomplete.ready() || promptAutocomplete.isPending()
+                  !promptAutocomplete.ready() ||
+                  promptAutocomplete.isPending() ||
+                  promptAutocomplete.teeOnly()
                 }
                 class="min-h-11 min-w-11 justify-center"
                 onChange={(enabled) => {
@@ -961,12 +973,16 @@ const PreferencesTabContent: Component<{
                 }}
               />
             </SettingsSection>
-            <Show when={promptAutocomplete.enabled()}>
+            <Show
+              when={
+                promptAutocomplete.enabled() && !promptAutocomplete.teeOnly()
+              }
+            >
               <SettingsSection
                 title={t(msg("Finish my sentence"))}
                 description={t(
                   msg(
-                    "Suggest words while I type. Suggestions use credits. Saved on this device."
+                    "Finish my sentence as I type. What you type is sent to AI providers while you type, before you press Send. Suggestions use credits. Saved on this device."
                   )
                 )}
                 icon={Keyboard}

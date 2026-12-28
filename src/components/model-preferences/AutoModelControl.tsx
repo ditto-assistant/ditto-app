@@ -277,9 +277,8 @@ export const AutoModelControl: Component<AutoModelControlProps> = (props) => {
                     <T>
                       TEE-only mode is active. Your chat answers come only from
                       TEE models. Other features, such as building memories,
-                      safety checks, search, web search, Live voice, typing
-                      suggestions, and turning a chat into a workflow, may use
-                      other providers.
+                      safety checks, search, web search, Live voice, and turning
+                      a chat into a workflow, may use other providers.
                     </T>
                   </li>
                 </Show>

@@ -43,8 +43,11 @@ vi.mock("@/api/userPreferences", () => ({
 }))
 vi.mock("@/lib/toast", () => ({ toast: { error: mocks.toast } }))
 
-const profile = (value?: boolean): User =>
-  ({ preferences: { promptAutocomplete: value }, balance: 123 }) as User
+const profile = (value?: boolean, teeOnly?: boolean): User =>
+  ({
+    preferences: { promptAutocomplete: value, teeOnly },
+    balance: 123,
+  }) as User
 
 describe("prompt autocomplete preference", () => {
   let client: QueryClient
@@ -145,6 +148,16 @@ describe("prompt autocomplete preference", () => {
     mocks.flag = false
     client.setQueryData(["user", "user-a"], profile(false))
     flush()
+    expect(access()).toBe(false)
+  })
+
+  it("asks for nothing in TEE-only mode and keeps the saved choice", () => {
+    const { preference, access } = mount(true)
+    expect(access()).toBe(true)
+    client.setQueryData(["user", "user-a"], profile(true, true))
+    flush()
+    expect(preference.teeOnly()).toBe(true)
+    expect(preference.enabled()).toBe(true)
     expect(access()).toBe(false)
   })
 
