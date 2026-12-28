@@ -9,6 +9,7 @@ import {
   verifyBittensorChallenge,
 } from "@/api/bittensorAuth"
 import { Capacitor } from "@capacitor/core"
+import type { User } from "firebase/auth"
 import { deleteApp, getApps, initializeApp } from "firebase/app"
 import {
   getAuth,
@@ -309,17 +310,21 @@ export async function provisionDesktopFreeTrialSession(
 
 /** Settings: link a browser-wallet coldkey to the signed-in account. */
 export async function linkBrowserWallet(
-  account: WalletAccount
+  account: WalletAccount,
+  user?: User
 ): Promise<BittensorIdentity | undefined> {
-  const challenge = await createBittensorChallenge({
-    address: account.address,
-    cryptoType: account.cryptoType,
-    purpose: "link",
-  })
+  const challenge = await createBittensorChallenge(
+    {
+      address: account.address,
+      cryptoType: account.cryptoType,
+      purpose: "link",
+    },
+    user
+  )
   const signature = await signWithWallet(account, challenge.message)
   const result = await verifyBittensorChallenge(
     { challengeId: challenge.challengeId, signature },
-    { purpose: "link" }
+    { purpose: "link", user }
   )
   return result.identity
 }
@@ -395,12 +400,17 @@ export async function startPastedSignatureSignIn(input: {
   cryptoType?: BittensorCryptoType
   purpose?: "sign-in" | "link"
   shell?: BtcliShell
+  /** Link: the account to act for. */
+  user?: User
 }): Promise<PastedSignatureFlow> {
-  const challenge = await createBittensorChallenge({
-    address: input.address.trim(),
-    cryptoType: input.cryptoType ?? "sr25519",
-    purpose: input.purpose ?? "sign-in",
-  })
+  const challenge = await createBittensorChallenge(
+    {
+      address: input.address.trim(),
+      cryptoType: input.cryptoType ?? "sr25519",
+      purpose: input.purpose ?? "sign-in",
+    },
+    input.user
+  )
   const shell = input.shell ?? btcliShell()
   return {
     ...challenge,

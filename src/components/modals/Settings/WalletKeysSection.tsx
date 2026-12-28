@@ -19,6 +19,7 @@ import {
   BITTENSOR_SIGN_IN_FLAG,
 } from "@/lib/bittensorSignIn"
 import { shortAddress } from "@/lib/bittensorWallet"
+import { ConfirmCancelledError, withConfirmation } from "@/lib/confirmIdentity"
 import { notifyError } from "@/lib/errors"
 import { isDesktopApp } from "@/lib/platform"
 import { queryData } from "@/lib/queryData"
@@ -75,10 +76,13 @@ function WalletKeysCard() {
     if (removing()) return
     setRemoving(identity.id)
     try {
-      await unlinkBittensorIdentity(identity.id)
+      await withConfirmation((user) =>
+        unlinkBittensorIdentity(identity.id, user)
+      )
       setConfirming(null)
       toast.success(t(msg("Coldkey removed.")))
     } catch (error) {
+      if (error instanceof ConfirmCancelledError) return
       notifyError(error, t, {
         operation: t(msg("Couldn't remove the coldkey")),
         where: "Settings › Account › Bittensor wallet",

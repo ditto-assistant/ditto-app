@@ -20070,6 +20070,30 @@
       "hash": "6176eec272e87e7f",
       "source": "Confirm it's you"
     },
+    "Sign in again to finish this step.": {
+      "source": "Sign in again to finish this step.",
+      "hash": "358b5e3edba98f89"
+    },
+    "If none of this works, sign out, sign in again and repeat the step within ten minutes.": {
+      "source": "If none of this works, sign out, sign in again and repeat the step within ten minutes.",
+      "hash": "d0af69b3f02b4966"
+    },
+    "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.": {
+      "source": "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed.",
+      "hash": "78258a05254bd776"
+    },
+    "Sign in to {0} again to finish this step.": {
+      "source": "Sign in to {0} again to finish this step.",
+      "hash": "058290de4ef0ab7d"
+    },
+    "That's a different account. Try again and choose the right one.": {
+      "source": "That's a different account. Try again and choose the right one.",
+      "hash": "02964c71e60e085c"
+    },
+    "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.": {
+      "source": "This account can't be confirmed here. Sign out of it, sign in to it again and repeat the step within ten minutes.",
+      "hash": "3c038117ea5d4be2"
+    },
     "Confirm new password": {
       "hash": "bf000421aeb39493",
       "source": "Confirm new password"

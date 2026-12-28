@@ -54,6 +54,7 @@ import {
   type WizardStep,
 } from "@/lib/accountMerge"
 import { formatDollarBalance } from "@/lib/billingFormat"
+import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import type { DittoAccountSession } from "@/lib/firebase"
 import { getErrorCode } from "@/types/errors"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
@@ -545,6 +546,10 @@ export function AccountMergeWizard(props: {
         code === "account_merge_not_found" ||
         code === "account_merge_status_unavailable"
       setPendingRequestId(clearId ? undefined : outcome.requestId)
+      if (outcome.error instanceof ConfirmCancelledError) {
+        setRunNotice(undefined)
+        return
+      }
       // Also said here, not only in a toast: the toast can sit behind this
       // drawer. Avoid falsely blaming "You're offline" when a request dropped
       // at the network/proxy layer while the browser is online.

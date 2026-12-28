@@ -20,6 +20,10 @@ import { chatSocketConnected } from "@/api/chatSocket"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { type MergeRunOutcome, runAccountMerge } from "@/lib/accountMerge"
+import {
+  ConfirmCancelledError,
+  withConfirmationResult,
+} from "@/lib/confirmIdentity"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { queryData } from "@/lib/queryData"
@@ -258,7 +262,11 @@ export function useApproveAccountMerge() {
     { id: string; confirmEmail: string }
   >(() => ({
     mutationFn: async ({ id, confirmEmail }) =>
-      unwrap(await approveAccountMerge(undefined, id, confirmEmail)),
+      unwrap(
+        await withConfirmationResult((user) =>
+          approveAccountMerge(user, id, confirmEmail)
+        )
+      ),
     onSuccess: async (approved) => {
       recordAccountMergeRequestState(auth.user()?.uid ?? "", approved)
       if (isPostMoveMergeState(approved.status, approved.stage)) {
@@ -273,6 +281,7 @@ export function useApproveAccountMerge() {
       void queryClient.invalidateQueries({
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
+      if (error instanceof ConfirmCancelledError) return
       if (isMergeConnectionInterrupted(error)) {
         toast.error(t(msg("Connection interrupted")), {
           description: t(
@@ -349,14 +358,21 @@ export function useRunAccountMerge() {
       runAccountMerge({
         existingRequestId: vars.existingRequestId,
         create: () =>
-          createAccountMerge(vars.source.user, {
-            ...vars.targetRef,
-            confirmEmail: vars.confirmEmail,
-            plan: vars.plan,
-          }),
+          withConfirmationResult(
+            (user) =>
+              createAccountMerge(user, {
+                ...vars.targetRef,
+                confirmEmail: vars.confirmEmail,
+                plan: vars.plan,
+              }),
+            vars.source.user
+          ),
         approve: vars.target
           ? (id) =>
-              approveAccountMerge(vars.target!.user, id, vars.confirmEmail)
+              withConfirmationResult(
+                (user) => approveAccountMerge(user, id, vars.confirmEmail),
+                vars.target!.user
+              )
           : null,
       }),
     onSuccess: async (outcome) => {
@@ -380,6 +396,7 @@ export function useRunAccountMerge() {
         queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
       })
       if (!outcome.ok) {
+        if (outcome.error instanceof ConfirmCancelledError) return
         if (isMergeConnectionInterrupted(outcome.error)) {
           toast.error(t(msg("Connection interrupted")), {
             description: t(
@@ -436,7 +453,10 @@ export function useRetryAccountMerge() {
   const queryClient = useQueryClient()
   const mutation = useMutation<AccountMergeRequest, Error, { id: string }>(
     () => ({
-      mutationFn: async ({ id }) => unwrap(await retryAccountMerge(id)),
+      mutationFn: async ({ id }) =>
+        unwrap(
+          await withConfirmationResult((user) => retryAccountMerge(user, id))
+        ),
       onSuccess: async (retried) => {
         recordAccountMergeRequestState(auth.user()?.uid ?? "", retried)
         if (isPostMoveMergeState(retried.status, retried.stage)) {
@@ -448,6 +468,7 @@ export function useRetryAccountMerge() {
         })
       },
       onError: (error, vars) => {
+        if (error instanceof ConfirmCancelledError) return
         notifyError(error, t, {
           operation: t(msg("Couldn't restart finishing the merge")),
           where: WHERE,

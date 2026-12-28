@@ -49,6 +49,7 @@ import {
   walletDisplayName,
 } from "@/lib/bittensorWallet"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { ConfirmCancelledError, withConfirmation } from "@/lib/confirmIdentity"
 import { toUserFacingError, type UserFacingError } from "@/lib/errors"
 import { isDesktopApp } from "@/lib/platform"
 
@@ -158,7 +159,11 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     try {
       await action()
     } catch (caught) {
-      if (caught instanceof RedeemCancelledError) return
+      if (
+        caught instanceof RedeemCancelledError ||
+        caught instanceof ConfirmCancelledError
+      )
+        return
       const ue = toUserFacingError(caught, t, { operation: operation() })
       console.warn("[bittensor]", ue.referenceId ?? "", ue.technical)
       setError(ue)
@@ -186,7 +191,7 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
     })
     await finish(
       props.purpose === "link"
-        ? await linkBrowserWallet(account)
+        ? await withConfirmation((user) => linkBrowserWallet(account, user))
         : await signInWithBrowserWallet(account)
     )
   }
@@ -227,10 +232,13 @@ export function BittensorWalletFlow(props: BittensorWalletFlowProps) {
 
   const startBtcli = () =>
     run(async () => {
-      const flow = await startPastedSignatureSignIn({
-        address: address(),
-        purpose: props.purpose,
-      })
+      const input = { address: address(), purpose: props.purpose }
+      const flow =
+        props.purpose === "link"
+          ? await withConfirmation((user) =>
+              startPastedSignatureSignIn({ ...input, user })
+            )
+          : await startPastedSignatureSignIn(input)
       setPasted("")
       setStep({ kind: "btcli", flow })
     })

@@ -287,6 +287,8 @@ export function toUserFacingError(
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
+    // "Sign in again" only reloads, which keeps the old sign-in.
+    code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
@@ -1330,6 +1332,19 @@ function classify(
       ),
       retryable: true,
       reportable: true,
+    }
+  }
+  // Shown where "Confirm it's you" can't open, such as outside the app shell.
+  if (code === "recent_sign_in_required") {
+    return {
+      title: t(msg("Confirm it's you")),
+      message: t(
+        msg(
+          "Sign out, sign in again and repeat the step within ten minutes. Nothing was changed."
+        )
+      ),
+      retryable: false,
+      reportable: false,
     }
   }
   // FB-75: Live setup did not fit even after the backend left out overflow

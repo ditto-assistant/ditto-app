@@ -1,5 +1,7 @@
 import {
+  type AuthProvider,
   EmailAuthProvider,
+  type GoogleAuthProvider,
   linkWithCredential,
   linkWithPopup,
   reauthenticateWithCredential,
@@ -34,6 +36,7 @@ import {
   webProviderFor,
 } from "@/lib/authProviders"
 import { sendEmailSignInLink } from "@/lib/emailLinkSignIn"
+import { isDesktopApp } from "@/lib/platform"
 import {
   exchangeMicrosoftSignIn,
   microsoftAvailableInCurrentShell,
@@ -283,6 +286,60 @@ function requireActiveUser(): User {
   return user
 }
 
+/** The providers `user` can sign in with again from here. */
+export function confirmableProviders(user: User | null): FederatedProviderID[] {
+  // Desktop signs in through the browser, which only the sign-in screen does.
+  // Its own popup has no session, and Google refuses to open there.
+  if (isDesktopApp()) return []
+  const active = user?.uid === getActiveAuth().currentUser?.uid
+  return describeProviders(user).federated.filter(
+    (id) =>
+      id !== PROVIDER_MICROSOFT ||
+      // The native app can only do this for the active account.
+      (Capacitor.isNativePlatform()
+        ? active
+        : microsoftAvailableInCurrentShell())
+  )
+}
+
+/**
+ * Signs `user` in again and returns the user to act as from now on. It can be an
+ * account other than the active one, which stays active.
+ */
+export async function reauthenticateUser(
+  user: User,
+  input: ReauthInput
+): Promise<User> {
+  await reauthenticate(user, input)
+  // A wallet or native Microsoft sign-in replaces the active user object.
+  const current = getActiveAuth().currentUser
+  const confirmed = current?.uid === user.uid ? current : user
+  // The next request must carry the new sign-in time.
+  await confirmed.getIdToken(true)
+  return confirmed
+}
+
+/**
+ * Lets the person choose the account. Otherwise Google takes the one signed in
+ * first, which is the wrong one for somebody with two.
+ */
+function confirmProviderFor(
+  user: User,
+  { providerID }: Extract<ReauthInput, { kind: "oauth" }>
+): AuthProvider {
+  const provider = webProviderFor(providerID)
+  if (providerID === PROVIDER_GOOGLE) {
+    const email = user.providerData.find(
+      (entry) => entry.providerId === providerID
+    )?.email
+    ;(provider as GoogleAuthProvider).setCustomParameters({
+      prompt: "select_account",
+      ...(email ? { login_hint: email } : {}),
+    })
+  }
+  return provider
+}
+
 async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   if (input.kind === "password") {
     if (!user.email) throw new Error("Account has no email to re-authenticate")
@@ -299,7 +356,7 @@ async function reauthenticate(user: User, input: ReauthInput): Promise<void> {
   }
 
   if (!Capacitor.isNativePlatform()) {
-    await reauthenticateWithPopup(user, webProviderFor(input.providerID))
+    await reauthenticateWithPopup(user, confirmProviderFor(user, input))
     return
   }
 
