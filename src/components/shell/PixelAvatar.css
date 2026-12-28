@@ -81,6 +81,12 @@
   animation: none;
 }
 
+/* A freeze frame, as in the avatar picker, where two dozen show at once. */
+.pixel-avatar--still:not(.pixel-avatar--working)
+  :is(.pixel-avatar__face, .pixel-avatar__eyes) {
+  animation: none;
+}
+
 /* Subtle, snappy hover perk-up when pointing at a sidebar row or rail item. */
 :is(
     .bot-primary__card:hover,

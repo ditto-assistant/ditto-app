@@ -18,6 +18,7 @@ import { Stage } from "./stage"
  *
  * - Every Pixel on screen is animated, at up to 30 frames a second.
  * - Small ones with nothing to do move slowly, so they are drawn half as often.
+ * - Still ones, as in the avatar picker, are drawn once and then left alone.
  * - The ones beside older replies only breathe, through a handful of pictures
  *   kept for reuse, so a long chat costs little.
  */
@@ -35,6 +36,8 @@ export type PixelWish = {
   activity?: string
   /** Keeps one position at ease, and only breathes and blinks. */
   posed?: boolean
+  /** One picture that never moves, unless there is an activity to act out. */
+  still?: boolean
   /** Picks the positions and the rhythm, so a list is never in step. */
   seed?: number
   /** The whole figure, standing free, as on the composer. */
@@ -94,6 +97,8 @@ const TILE = { px: 768, reach: 86.25 }
 /** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
 const ACROSS = 3
 const TOGETHER = ACROSS * ACROSS
+/** Seconds into a round after which more still ones wait for the next. */
+const ENOUGH = 0.012
 
 /** One Pixel waiting to be drawn. It reaches `canvas` in handOver. */
 type Shot = {
@@ -295,8 +300,11 @@ class Studio {
     const seat = new Seat(this, canvas, wish)
     this.seats.add(seat)
     if (!this.lost) {
-      seat.step(this.now(), 0)
-      this.handOver()
+      // Still ones come by the dozen, so they wait to share one sheet.
+      if (!wish.still) {
+        seat.step(this.now(), 0)
+        this.handOver()
+      }
       this.wake()
     }
     return {
@@ -352,8 +360,17 @@ class Studio {
     const dt = Math.min(0.1, now - this.last)
     this.last = now
     let next = NEVER
+    let stills = 0
     for (const seat of this.seats) {
       if (!seat.visible) continue
+      // A new head takes a while to build, so a grid of them fills in turns.
+      if (seat.unseen) {
+        if (stills >= TOGETHER && this.now() - now > ENOUGH) {
+          next = 0
+          continue
+        }
+        stills++
+      }
       next = Math.min(next, seat.step(now, dt))
     }
     this.handOver()
@@ -597,6 +614,11 @@ class Seat {
     }
   }
 
+  /** A still one that has yet to be drawn as it should be. */
+  get unseen() {
+    return this.stale && !!this.wish.still && !this.player
+  }
+
   /** The picture on the page may be gone, so draw it again. */
   forget() {
     this.shown = undefined
@@ -618,6 +640,14 @@ class Seat {
       this.player.dispose()
       this.player = undefined
       this.until = Infinity
+    }
+    if (wish.still) {
+      if (!this.refresh()) return NEVER
+      const ease = resting(now, wish)
+      this.stood = ease.frame
+      this.shown = undefined
+      studio.rest(wish, ease, ease.open, canvas)
+      return NEVER
     }
     const strolls = this.strolls()
     // Everyone shares the beat, so there is nothing to draw in between.
@@ -698,8 +728,8 @@ type Resting = AtEase & {
 }
 
 /** How Pixel is resting right now, and when that next changes. */
-function resting(now: number, { posed, seed = 0 }: PixelWish): Resting {
-  if (calm?.matches)
+function resting(now: number, { posed, still, seed = 0 }: PixelWish): Resting {
+  if (calm?.matches || still)
     return { ...posedAs(seed), open: 1, key: "calm" + seed, next: NEVER }
   const b = (now + seed) % 5.8
   const shut = Math.max(0, 1 - Math.abs(b - 5.2) / 0.1)
