@@ -17,7 +17,13 @@ import type {
   SovereignDeviceStore,
 } from "./opfsStore"
 import { joinWithPasskey, type UnlockRequest, withVaultFactor } from "./unlock"
-import { pullAndMerge, pushMemories, unlockRoot, VaultError } from "./vault"
+import {
+  deviceStanding,
+  pullAndMerge,
+  pushMemories,
+  unlockRoot,
+  VaultError,
+} from "./vault"
 
 const prefix = "about-you:v1:"
 interface Context {
@@ -48,7 +54,10 @@ export async function openFactSession(ctx: Context, request: UnlockRequest) {
     check()
     if (
       request.kind === "passkey" &&
-      (await store.loadState(uid)).pendingJoin === device.deviceId &&
+      ((await store.loadState(uid)).pendingJoin === device.deviceId ||
+        // Joining replaces only what has another root.
+        (device.identityPub !== bag.rootIdentityPub &&
+          (await deviceStanding(store, device)) !== "confirmed")) &&
       !bag.roster.some((row) => row.deviceId === device.deviceId)
     ) {
       await joinWithPasskey(ctx)

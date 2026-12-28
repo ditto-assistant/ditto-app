@@ -105,6 +105,8 @@ const GO_FIELDS = {
     "purgeOldEnvelopes",
   ],
   mpc: [
+    "deviceId",
+    "signature",
     "namespaceId",
     "pinnedLaunchMeasure",
     "shares",

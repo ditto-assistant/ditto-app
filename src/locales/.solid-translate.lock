@@ -89269,6 +89269,26 @@
     "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place.": {
       "hash": "c71fccb3f7731f18",
       "source": "When you clear a file filter with the keyboard, focus now stays in that section so you can continue adjusting filters without losing your place."
+    },
+    "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": {
+      "source": "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.",
+      "hash": "4863203e2092dd9f"
+    },
+    "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": {
+      "source": "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.",
+      "hash": "dfff3c24043f7515"
+    },
+    "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": {
+      "source": "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.",
+      "hash": "12fbdeef1084437b"
+    },
+    "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": {
+      "source": "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.",
+      "hash": "e728bdb8c6fef405"
+    },
+    "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": {
+      "source": "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.",
+      "hash": "674767748194d92f"
     }
   }
 }

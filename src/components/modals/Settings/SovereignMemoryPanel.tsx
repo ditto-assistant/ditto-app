@@ -32,7 +32,11 @@ import { msg, T, useT } from "@/i18n"
 import { queryData } from "@/lib/queryData"
 import { SyncError } from "@/lib/sovereign/dse1"
 import type { DevicePlatform } from "@/lib/sovereign/opfsStore"
-import type { EnrollResult, RestoreResult } from "@/lib/sovereign/vault"
+import {
+  type EnrollResult,
+  type RestoreResult,
+  VaultError,
+} from "@/lib/sovereign/vault"
 import { pinnedLaunchMeasure, shortMeasure } from "@/lib/sovereign/shamir"
 import { getErrorStatus } from "@/types/errors"
 import { toast } from "@/lib/toast"
@@ -100,6 +104,14 @@ export default function SovereignMemoryPanel() {
     const data = queryData(roster)
     return data ? data.devices : []
   })
+  // What an earlier setup left here has another root, so the list can't be checked
+  // against it. Opening the real vault replaces it. A list that fails its check
+  // is a different error and stays one.
+  const otherRoot = () =>
+    roster.isError &&
+    roster.error instanceof VaultError &&
+    roster.error.code === "keybag_mismatch"
+  const rosterOrLeftover = () => roster.isSuccess || otherRoot()
   const localEnrolled = createMemo(() => {
     const id = localDeviceId()
     return (
@@ -258,7 +270,7 @@ export default function SovereignMemoryPanel() {
             <h4 class="m-0 text-sm font-semibold">
               <T>Signed device list</T>
             </h4>
-            <Show when={roster.isError}>
+            <Show when={roster.isError && !otherRoot()}>
               <Show
                 when={roster.error instanceof SyncError}
                 fallback={
@@ -386,16 +398,18 @@ export default function SovereignMemoryPanel() {
           <Show
             when={
               local.isSuccess &&
-              roster.isSuccess &&
+              rosterOrLeftover() &&
               (localEnrolled() ||
                 !localDeviceId() ||
-                (localData()?.pendingJoin &&
+                ((localData()?.pendingJoin || localData()?.leftover) &&
                   !devices().some((d) => d.deviceId === localDeviceId())))
             }
           >
             <DevicePairing existing={localEnrolled()} onRestored={onRestored} />
           </Show>
-          <Show when={local.isSuccess && !localEnrolled() && roster.isSuccess}>
+          <Show
+            when={local.isSuccess && !localEnrolled() && rosterOrLeftover()}
+          >
             <div class="rounded-xl border border-border bg-muted/20 p-4">
               <p class="mb-3 text-sm text-muted-foreground">
                 <T>

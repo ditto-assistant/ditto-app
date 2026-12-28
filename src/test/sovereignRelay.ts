@@ -54,6 +54,7 @@ import {
 } from "@/lib/sovereign/opfsStore"
 import { keybagCommitment, rotationMessage } from "@/lib/sovereign/vault"
 import { sha256, verify } from "@/lib/sovereign/crypto"
+import { mpcEnrollMessage } from "@/lib/sovereign/deviceProof"
 import { DittoBackendError } from "@/types/errors"
 
 type Route = keyof SovereignTransport
@@ -148,6 +149,8 @@ const ROTATE_FIELDS = new Set([
   "purgeOldEnvelopes",
 ])
 const MPC_FIELDS = new Set([
+  "deviceId",
+  "signature",
   "namespaceId",
   "pinnedLaunchMeasure",
   "shares",
@@ -269,6 +272,22 @@ export function createMemoryRelay(uid: string) {
         hpkeCt: keybag.hpkeCt,
         recoveryWrappedEk: keybag.recoveryWrappedEk,
       })
+  }
+
+  /** A device that is active now signed `message`. */
+  const checkSigner = async (
+    req: { deviceId?: string; signature?: string },
+    message: Bytes,
+    roster?: VerifiedRoster
+  ) => {
+    if (!req.deviceId || !req.signature)
+      throw fail(400, "sovereign_bad_signature")
+    const devices = (roster ?? (await verified())).devices
+    const signer = devices.get(req.deviceId)
+    if (signer?.status !== "active")
+      throw fail(403, "sovereign_device_inactive")
+    if (!(await verify(bytes(signer.signPub), bytes(req.signature), message)))
+      throw fail(400, "sovereign_bad_signature")
   }
 
   const status = async (): Promise<SovereignStatus> => {
@@ -524,17 +543,7 @@ export function createMemoryRelay(uid: string) {
       }
       if (req.purgeOldEnvelopes) throw invalid()
       if (!req.revoke || req.deviceId || req.signature) {
-        const signer = roster.devices.get(req.deviceId ?? "")
-        if (signer?.status !== "active")
-          throw fail(403, "sovereign_device_inactive")
-        if (
-          !(await verify(
-            bytes(signer.signPub),
-            bytes(req.signature ?? ""),
-            rotationMessage(uid, req)
-          ))
-        )
-          throw fail(400, "sovereign_bad_signature")
+        await checkSigner(req, rotationMessage(uid, req), roster)
       }
       checkKeybags(req.keybags, roster)
       const keybagsBefore = state.keybags.length
@@ -607,6 +616,7 @@ export function createMemoryRelay(uid: string) {
         req.shares.length !== req.totalNodes
       )
         throw invalid()
+      await checkSigner(req, mpcEnrollMessage(uid, req))
       const seen = new Set<string>()
       const perZone = new Map<string, number>()
       const brokers: Broker[] = []
@@ -665,8 +675,9 @@ export function createMemoryDeviceStore(): SovereignDeviceStore & {
     async loadDevice(uid) {
       return devices.get(uid) ?? null
     },
-    async saveDevice(record) {
+    async saveDevice(record, state) {
       devices.set(record.uid, record)
+      if (state) states.set(record.uid, JSON.stringify(state))
     },
     async loadState(uid): Promise<VaultState> {
       const raw = states.get(uid)

@@ -22315,5 +22315,10 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "To protect your account, turning on Sovereign Memory needs a fresh sign-in. Sign out, sign in again, then set it up within ten minutes. Nothing was changed.": "为保护您的账户，开启 Sovereign Memory 需要最近登录过。请退出登录并重新登录，然后在十分钟内完成设置。未做任何更改。",
+  "This account is being deleted or merged into another one, so a vault here would be deleted with it. Nothing was changed.": "此账户正在被删除或合并到其他账户，因此在此创建的保管库也会随之删除。未做任何更改。",
+  "Only a trusted device can switch to private recall. Check that this device's clock is right, then try again. Your copy is safe.": "只有受信任的设备才能切换到私密检索。请检查此设备的时钟是否准确，然后重试。您的副本是安全的。",
+  "An earlier setup on this device didn't finish. Set up Sovereign Memory in another browser or on another device, then add this one with your recovery PDF.": "此设备上之前的设置未完成。请在其他浏览器或设备上设置 Sovereign Memory，然后使用恢复 PDF 添加此设备。",
+  "This browser is too old to set up Sovereign Memory safely. Update it, or use the Ditto app.": "此浏览器版本过旧，无法安全设置 Sovereign Memory。请更新浏览器或使用 Ditto 应用。"
 }

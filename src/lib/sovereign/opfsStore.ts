@@ -71,8 +71,10 @@ export interface VaultState {
   recallRerank?: boolean
   recallGrant?: { head: string; peers: string[] }
   recallSeen?: Record<string, number>
-  /** Unconfirmed ADD, cleared on a verified acknowledgement or pull. */
+  /** Unconfirmed setup or ADD, cleared on a verified acknowledgement or pull. */
   pendingJoin?: string
+  /** This device was seen in the verified device list of its vault. */
+  confirmedDevice?: string
   /** Sealed at rest with the sender. Keep ops to reseal after a peer rotates. */
   pendingDelta?: {
     namespace: string
@@ -125,7 +127,11 @@ export interface StorageTier {
 /** What the vault engine needs from a device. Tests swap in another one. */
 export interface SovereignDeviceStore {
   loadDevice(uid: string): Promise<DeviceRecord | null>
-  saveDevice(record: DeviceRecord): Promise<void>
+  /**
+   * With `state`, both are saved or neither: the state says what is known about
+   * exactly this device, so one without the other misleads the next start.
+   */
+  saveDevice(record: DeviceRecord, state?: VaultState): Promise<void>
   loadState(uid: string): Promise<VaultState>
   saveState(uid: string, state: VaultState): Promise<void>
   readMemories(uid: string): Promise<LocalMemory[]>
@@ -174,16 +180,30 @@ const openDatabase = (): Promise<IDBDatabase> =>
     request.onsuccess = () => resolve(request.result)
   })
 
-async function idb<T>(
+const idb = <T>(
   store: string,
   mode: IDBTransactionMode,
   run: (objectStore: IDBObjectStore) => IDBRequest | void
+) => idbAll<T>([store], mode, (open) => run(open(store)))
+
+/** One transaction over several stores. */
+async function idbAll<T>(
+  stores: string[],
+  mode: IDBTransactionMode,
+  run: (open: (store: string) => IDBObjectStore) => IDBRequest | void
 ): Promise<T | undefined> {
   const db = await openDatabase()
   try {
     return await new Promise<T | undefined>((resolve, reject) => {
-      const transaction = db.transaction(store, mode)
-      const request = run(transaction.objectStore(store))
+      const transaction = db.transaction(stores, mode)
+      let request: IDBRequest | void
+      try {
+        request = run((store) => transaction.objectStore(store))
+      } catch (error) {
+        // What was already written would be kept otherwise.
+        transaction.abort()
+        throw error
+      }
       transaction.oncomplete = () =>
         resolve(request ? (request.result as T) : undefined)
       transaction.onabort = () =>
@@ -372,11 +392,14 @@ export function createBrowserDeviceStore({
         },
       }
     },
-    async saveDevice(record) {
+    async saveDevice(record, state) {
       checkDeviceKeys(record)
+      const sealed = state && (await sealLocal(record.uid, "state", state))
       // Explicit allowlist so transient recovery inputs cannot ride along.
-      await idb(DEVICES, "readwrite", (store) =>
-        store.put(
+      const stores = sealed ? [DEVICES, STATE] : [DEVICES]
+      await idbAll(stores, "readwrite", (open) => {
+        if (sealed) open(STATE).put(sealed, record.uid)
+        open(DEVICES).put(
           {
             uid: record.uid,
             deviceId: record.deviceId,
@@ -395,7 +418,7 @@ export function createBrowserDeviceStore({
           },
           record.uid
         )
-      )
+      })
     },
     async loadState(uid) {
       const sealed = await idb<Sealed>(STATE, "readonly", (store) =>
