@@ -374,7 +374,6 @@ class Studio {
     // Out of sight, they still need the one picture they scroll in with.
     const all = [...this.seats]
     const hidden = all.filter((seat) => !seat.visible && seat.blank)
-    next = this.takeTurns(all, now)
     for (const seat of [...all.filter((seat) => seat.visible), ...hidden]) {
       // A new head takes a while to build, so a grid of them fills in turns.
       if (seat.unseen) {
@@ -387,6 +386,8 @@ class Studio {
       const then = seat.step(now)
       if (seat.visible) next = Math.min(next, then)
     }
+    // Last, as drawing one can be what puts it at ease.
+    next = Math.min(next, this.takeTurns(all, now))
     this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
     if (next <= BEAT + EARLY) {
@@ -408,8 +409,11 @@ class Studio {
       const seat = free
         .filter((seat) => !seat.moving && !seat.covered)
         .sort((a, b) => a.turned - b.turned)[0]
-      if (seat && up < (free.length < CROWD ? 1 : 2)) seat.takeTurn(now)
       this.turn = now + lerp(LULL[0], LULL[1], Math.random())
+      if (seat && up < (free.length < CROWD ? 1 : 2)) {
+        seat.takeTurn(now)
+        return 0
+      }
     }
     return this.turn - now
   }
