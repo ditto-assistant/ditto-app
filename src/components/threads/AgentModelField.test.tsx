@@ -8,6 +8,7 @@ import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
 let unavailable = false
+let loadFailed = false
 let teeOnlyEnabled = false
 let currentAgentId = "agent-1"
 let mockAgents = [
@@ -44,7 +45,7 @@ function respond(url: string, init: RequestInit = {}) {
   }
   return Promise.resolve(
     new Response(JSON.stringify(view()), {
-      status: 200,
+      status: loadFailed ? 500 : 200,
       headers: { "Content-Type": "application/json" },
     })
   )
@@ -152,6 +153,7 @@ describe("AgentModelField", () => {
     requests.length = 0
     stored = ""
     unavailable = false
+    loadFailed = false
     teeOnlyEnabled = false
     currentAgentId = "agent-1"
   })
@@ -176,6 +178,42 @@ describe("AgentModelField", () => {
       method: "GET",
     })
   })
+
+  it("keeps keyboard focus on Retry after failure and Change after recovery", async () => {
+    loadFailed = true
+    renderField()
+    const retry = await screen.findByRole("button", { name: "Retry" })
+    retry.focus()
+    fireEvent.click(retry, { detail: 0 })
+    await waitFor(() => expect(retry).not.toBeInTheDocument())
+    const again = await screen.findByRole("button", { name: "Retry" })
+    await waitFor(() => expect(again).toHaveFocus())
+    loadFailed = false
+    fireEvent.click(again, { detail: 0 })
+    const change = await screen.findByRole("button", { name: "Change" })
+    await waitFor(() => expect(change).toHaveFocus())
+  })
+
+  it.each(["pointer", "moved"])(
+    "does not take focus after a model retry (%s)",
+    async (mode) => {
+      loadFailed = true
+      renderField()
+      render(() => <input aria-label="Other field" />)
+      const other = screen.getByLabelText("Other field")
+      const retry = await screen.findByRole("button", { name: "Retry" })
+      loadFailed = false
+      retry.focus()
+      fireEvent.click(retry, { detail: mode === "pointer" ? 1 : 0 })
+      if (mode === "moved") other.focus()
+      const change = await screen.findByRole("button", { name: "Change" })
+      await new Promise<void>((resolve) =>
+        requestAnimationFrame(() => resolve())
+      )
+      expect(change).not.toHaveFocus()
+      if (mode === "moved") expect(other).toHaveFocus()
+    }
+  )
 
   it("opens Move above the editor and returns its drawer slot on cancel", async () => {
     const editor = createTopDrawerDialogSlot()
