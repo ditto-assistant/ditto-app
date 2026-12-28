@@ -9535,11 +9535,16 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // Reply controls can move focus here while Enter is still held.
+    const submitOnPress = () => {
+      e.preventDefault()
+      if (!e.repeat) handleSubmit()
+    }
+
     if (isMobile && !isTablet) {
       if (e.key === "Enter") {
         if (e.ctrlKey || e.metaKey) {
-          e.preventDefault()
-          handleSubmit()
+          submitOnPress()
         } else {
           e.preventDefault()
           appendToComposerText("\n")
@@ -9563,8 +9568,7 @@ export default function SendMessage(props: SendMessageProps) {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
         if (wantsNewLine && (e.ctrlKey || e.metaKey)) {
-          e.preventDefault()
-          handleSubmit()
+          submitOnPress()
         } else if (!wantsNewLine && (e.ctrlKey || e.metaKey)) {
           e.preventDefault()
           if (textAreaRef instanceof HTMLTextAreaElement) {
@@ -9584,8 +9588,7 @@ export default function SendMessage(props: SendMessageProps) {
         } else if (wantsNewLine) {
           // Allow plain Enter for newlines when newline mode is enabled
         } else {
-          e.preventDefault()
-          handleSubmit()
+          submitOnPress()
         }
       }
     }
