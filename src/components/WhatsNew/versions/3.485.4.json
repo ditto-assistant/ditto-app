@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer account setup",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know what to do if your email is already registered",
+          "description": "If the email address you enter during setup already belongs to a Ditto account, you’ll now get clear guidance to sign in with that account instead."
+        }
+      ]
+    }
+  ]
+}
