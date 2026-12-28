@@ -3024,6 +3024,44 @@ describe("AppCatalog", () => {
     open.mockRestore()
   })
 
+  it.each(["original", "filtered", "moved"])(
+    "returns focus after closing connection details (%s)",
+    async (scenario) => {
+      render(() => <AppCatalog connectionDirectory />)
+      const trigger = await screen.findByRole("button", {
+        name: "Connect Notion",
+      })
+      trigger.focus()
+      fireEvent.click(trigger)
+      flush()
+      const close = await screen.findByRole("button", {
+        name: "Close connection details",
+      })
+      const connected = screen.getByRole("button", { name: "Connected" })
+      const search = screen.getByRole("searchbox", {
+        name: "Search connections",
+      })
+      if (scenario === "filtered") {
+        fireEvent.click(connected)
+        flush()
+        expect(trigger.isConnected).toBe(false)
+      }
+      close.focus()
+      fireEvent.click(close)
+      flush()
+      if (scenario === "moved") connected.focus()
+      await Promise.resolve()
+      expect(
+        scenario === "filtered"
+          ? search
+          : scenario === "moved"
+            ? connected
+            : trigger
+      ).toHaveFocus()
+      expect(mocks.connect).not.toHaveBeenCalled()
+    }
+  )
+
   it("closes the connection panel on Escape after focus has left it (DITTO-4458)", async () => {
     render(() => <AppCatalog connectionDirectory />)
     fireEvent.click(

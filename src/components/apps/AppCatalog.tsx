@@ -1,3 +1,4 @@
+import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { useSearchParams } from "@solidjs/router"
@@ -694,10 +695,21 @@ export const AppCatalog: Component<{
   const [reviewApp, setReviewApp] = createSignal<ComposioApp>()
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
+  let filters: HTMLDivElement | undefined
   let reviewTrigger: HTMLElement | undefined
   const dismissReviewPanel = () => {
+    const trigger = reviewTrigger
+    reviewTrigger = undefined
     setReviewApp(undefined)
-    queueMicrotask(() => reviewTrigger?.isConnected && reviewTrigger.focus())
+    queueMicrotask(() => {
+      if (!filters?.isConnected || filters.closest("[hidden], [inert]")) return
+      // Changing the directory filter can remove the button that opened the panel.
+      restoreFocusIfDropped(
+        trigger?.isConnected && trigger !== document.body
+          ? trigger
+          : filters.querySelector<HTMLInputElement>('input[type="search"]')
+      )
+    })
   }
   let routeOpenedReviewSlug = ""
   let dismissedRouteReviewSlug = ""
@@ -2426,7 +2438,10 @@ export const AppCatalog: Component<{
         </header>
       </Show>
 
-      <div class="connection-filters flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap">
+      <div
+        ref={filters}
+        class="connection-filters flex flex-col gap-2 sm:flex-row sm:flex-wrap xl:flex-nowrap"
+      >
         <DirectorySearch
           value={searchInput()}
           onInput={setSearchInput}
