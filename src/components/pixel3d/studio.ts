@@ -154,8 +154,6 @@ export function seatPixel(
   return house?.seat(canvas, wish)
 }
 
-const isDark = () => document.documentElement.classList.contains("dark")
-
 class Studio {
   private readonly scene = new THREE.Scene()
   private readonly camera = new THREE.PerspectiveCamera(FOV, 1, 50, 2000)
@@ -190,14 +188,8 @@ class Studio {
   private readonly free = { x: 0, y: 0, row: 0 }
   /** Someone new has no picture yet, so the next round doesn't wait. */
   private newcomer = false
-  dark = isDark()
   private readonly redrawAll = () => this.redraw()
   private readonly stopCalm: () => void
-  private readonly theme = new MutationObserver(() => {
-    if (this.dark === isDark()) return
-    this.dark = isDark()
-    this.redraw()
-  })
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -241,7 +233,6 @@ class Studio {
       )
     this.nowhere.position.set(0, 1e5, 0)
     this.nowhere.lookAt(0, 2e5, 1)
-    this.theme.observe(document.documentElement, { attributeFilter: ["class"] })
     this.stopCalm = onCalm(this.redrawAll)
     const sheet = renderer.domElement
     sheet.addEventListener("webglcontextlost", () => onGraphics?.(false))
@@ -258,7 +249,6 @@ class Studio {
 
   /** Gives everything back, for a studio that never opened. */
   close() {
-    this.theme.disconnect()
     this.stopCalm()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
@@ -274,7 +264,6 @@ class Studio {
     stage.play(scene, 1, 0, {})
     this.scene.add(model.root)
     model.root.updateMatrixWorld()
-    model.setDark(true)
     await this.renderer.compileAsync(this.scene, this.camera)
     this.scene.remove(model.root)
     stage.dispose()
@@ -518,7 +507,7 @@ class Studio {
     model.settle()
     stage.frame(undefined, at.x)
     stage.play(undefined, 0, 0, { base: at })
-    stage.look(BOLD, this.dark)
+    stage.look(BOLD)
     const { hat } = model
     this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(at) + hat / 2)
     this.shoot(model, canvas)
@@ -716,7 +705,7 @@ class Player {
       base,
       from: this.from,
     })
-    stage.look(BOLD, studio.dark)
+    stage.look(BOLD)
     // Step back to make room for the props, and in again afterwards.
     this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
     // 0 up close, 1 with room for props.
@@ -854,7 +843,6 @@ class Body {
       time: still ? 0 : this.clock,
     })
     model.setLine(2.1)
-    model.setDark(studio.dark)
     const { width, height } = wish
     const units = height / figure.scale
     studio.aim(

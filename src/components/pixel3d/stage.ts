@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { type Frame, frame, mixFrames } from "./frames"
-import { groundShade, LAST, type PixelModel, type Touch } from "./model"
+import type { PixelModel, Touch } from "./model"
 
 /**
  * Things for Pixel to do in real 3D. A scene is a few solid objects standing
@@ -148,10 +148,20 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 /** The soft patch of shade under something standing on the ground. */
 export function shade(x: number, z: number, rx: number, rz: number) {
-  const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 48), groundShade(0.2))
+  const mesh = new THREE.Mesh(
+    new THREE.CircleGeometry(1, 48),
+    new THREE.MeshBasicMaterial({
+      color: "#000",
+      opacity: 0.2,
+      depthWrite: false,
+      blending: THREE.CustomBlending,
+      blendSrcAlpha: THREE.OneFactor,
+      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    })
+  )
   mesh.userData.own = true
   mesh.rotation.x = -Math.PI / 2
-  mesh.renderOrder = LAST
+  mesh.renderOrder = -1
   mesh.scale.set(rx, rz, 1)
   return put(mesh, x, 0.05, z)
 }
@@ -386,12 +396,10 @@ export class Stage {
   }
 
   /** Outline width as it should look in the picture, whatever the scale. */
-  look(line: number, dark: boolean) {
+  look(line: number) {
     const others = [...this.scenes.values()].flatMap((s) => s.others ?? [])
-    for (const m of [this.model, ...others]) {
+    for (const m of [this.model, ...others])
       m.setLine(line / this.model.root.scale.x)
-      m.setDark(dark)
-    }
   }
 
   dispose() {
