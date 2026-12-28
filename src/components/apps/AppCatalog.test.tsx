@@ -3924,11 +3924,13 @@ describe("AppCatalog", () => {
     expect(
       screen.queryByRole("button", { name: "Connect Notion" })
     ).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole("button", { name: "Search all apps" }))
+    const searchAll = screen.getByRole("button", { name: "Search all apps" })
+    searchAll.focus()
+    fireEvent.click(searchAll, { detail: 0 })
     flush()
-    expect(
-      screen.getByRole("searchbox", { name: "Search connections" })
-    ).toHaveValue("Notion")
+    const search = screen.getByRole("searchbox", { name: "Search connections" })
+    expect(search).toHaveValue("Notion")
+    expect(search).toHaveFocus()
     expect(
       screen.getByRole("button", { name: "Connect Notion" })
     ).toBeInTheDocument()

@@ -696,6 +696,8 @@ export const AppCatalog: Component<{
   // eslint-disable-next-line no-unassigned-vars -- Solid assigns the DOM ref.
   let connectionReview: HTMLElement | undefined
   let filters: HTMLDivElement | undefined
+  const directorySearch = () =>
+    filters?.querySelector<HTMLInputElement>('input[type="search"]')
   let reviewTrigger: HTMLElement | undefined
   const dismissReviewPanel = (keyboard = false) => {
     const trigger = reviewTrigger
@@ -708,9 +710,7 @@ export const AppCatalog: Component<{
         restoreFocusIfDropped(trigger)
       } else if (keyboard) {
         // Focusing a text field on a tap can bring up the software keyboard.
-        restoreFocusIfDropped(
-          filters.querySelector<HTMLInputElement>('input[type="search"]')
-        )
+        restoreFocusIfDropped(directorySearch())
       }
     })
   }
@@ -2921,7 +2921,10 @@ export const AppCatalog: Component<{
                   <Button
                     class="mt-4 min-h-11"
                     variant="outline"
-                    onClick={() => setDirectoryView("browse")}
+                    onClick={(event) => {
+                      setDirectoryView("browse")
+                      if (event.detail === 0) directorySearch()?.focus()
+                    }}
                   >
                     <T>Search all apps</T>
                   </Button>
