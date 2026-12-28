@@ -12,12 +12,8 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
 }))
 vi.mock("@/hooks/useModelCuration", () => ({
-  useUserAcknowledgements: () => ({
-    isLoading: false,
-    isPending: false,
-    data: { acknowledgements: [] },
-  }),
-  useSaveUserAcknowledgement: () => ({ mutate: vi.fn() }),
+  useAcknowledgementCheck: () => () => false,
+  useSaveUserAcknowledgement: () => vi.fn(),
 }))
 
 const baseModel: LLMModel = {
@@ -120,6 +116,20 @@ describe("useModelDataPolicyWarning", () => {
     expect(onConfirm).not.toHaveBeenCalled()
     expect(confirm).toHaveBeenCalledOnce()
     expect(confirm.mock.calls[0]![0].content).toBeTypeOf("function")
+  })
+
+  it("doesn't ask when the label isn't known", () => {
+    confirm.mockClear()
+    const onConfirm = vi.fn()
+    createRoot((dispose) => {
+      useModelDataPolicyWarning().maybeWarnBeforeModelSelect(
+        baseModel,
+        onConfirm
+      )
+      dispose()
+    })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(onConfirm).toHaveBeenCalledOnce()
   })
 })
 
