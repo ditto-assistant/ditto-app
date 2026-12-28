@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep message drafts from sending unexpectedly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from sending an unsent draft",
+          "description": "Holding Enter while editing a message no longer sends the draft before Ditto saves your latest changes."
+        }
+      ]
+    }
+  ]
+}
