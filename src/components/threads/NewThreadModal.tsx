@@ -1434,7 +1434,7 @@ export function NewThreadModal() {
                             }}
                             class="flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-destructive"
                             aria-label={t(msg("Remove note {{label}}"), {
-                              label: item.label,
+                              label: item.content || item.label,
                             })}
                           >
                             <X class="h-3.5 w-3.5" />
