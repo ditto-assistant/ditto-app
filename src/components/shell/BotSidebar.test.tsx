@@ -92,7 +92,7 @@ const mocks = vi.hoisted(() => ({
   laneOptions: [] as { agentId?: () => string; enabled?: () => boolean }[],
   laneRows: [] as Session[],
   lanePhase: (): string => "debounce",
-  laneSessions: undefined as (() => Session[]) | undefined,
+  laneSessions: undefined as ((search: string) => Session[]) | undefined,
   laneError: (): boolean => false,
   laneNext: vi.fn(),
   sessions: [] as Session[],
@@ -288,7 +288,7 @@ vi.mock("@/hooks/useAppScopedThreads", () => ({
   }) => {
     mocks.laneOptions.push(options)
     return {
-      sessions: () => mocks.laneSessions?.() ?? mocks.laneRows,
+      sessions: () => mocks.laneSessions?.(options.search()) ?? mocks.laneRows,
       isPending: () => mocks.lanePhase() === "pending",
       isFetching: () => mocks.lanePhase() === "fetching",
       isError: mocks.laneError,
@@ -1913,6 +1913,45 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each([
+    ["  mAiN CHAt  ", "empty", 1],
+    ["Main", "other", 1],
+    ["chat", "duplicate", 1],
+    ["Main", "archived", 0],
+    ["Main", "error", 0],
+    ["unrelated", "empty", 0],
+  ] as const)(
+    "matches the displayed Main chat label for %s (%s)",
+    (query, scenario, count) => {
+      const main = thread("ops-main", {
+        title: "Ops agent",
+        status: scenario === "archived" ? "archived" : "active",
+      })
+      mocks.lanePhase = () => "settled"
+      mocks.laneError = () => scenario === "error"
+      mocks.laneSessions = (search) => {
+        if (!search) return [thread("unrelated-row"), main]
+        if (scenario === "duplicate") return [main]
+        if (scenario === "other") return [thread("Maintenance")]
+        return []
+      }
+      render(() => <BotSidebar />)
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+      fireEvent.input(screen.getByRole("searchbox"), {
+        target: { value: query },
+      })
+      flush()
+      expect(
+        screen.queryAllByRole("button", { name: /^Main chat/ })
+      ).toHaveLength(count)
+      expect(screen.queryByText("unrelated-row")).toBeNull()
+      if (scenario === "other")
+        expect(screen.getByText("Maintenance")).toBeVisible()
+      if (count) expect(screen.queryByText("No chats match.")).toBeNull()
+    }
+  )
+
   it("announces a settled empty chat search without moving focus", () => {
     const [phase, setPhase] = createSignal("debounce")
     mocks.lanePhase = phase
@@ -2086,7 +2125,7 @@ describe("BotSidebar", () => {
     expect(mocks.laneOptions).toHaveLength(0)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
-    expect(mocks.laneOptions).toHaveLength(1)
+    expect(mocks.laneOptions.filter((lane) => lane.enabled?.())).toHaveLength(1)
     expect(mocks.laneOptions[0]?.agentId?.()).toBe("ops")
     expect(mocks.laneOptions[0]?.enabled?.()).toBe(true)
     expect(

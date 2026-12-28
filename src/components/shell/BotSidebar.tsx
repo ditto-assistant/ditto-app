@@ -2469,12 +2469,52 @@ function BotThreads(props: {
     props.drill.kind === "agent" ? props.drill.agent : undefined
   const provider = () =>
     props.drill.kind === "app" ? props.drill.provider : ""
+  const { locale } = useAppLocale()
+  const isMainThread = (session: Session): boolean => {
+    const current = agent()
+    return (
+      !!current &&
+      (session.id === mainThreadIdOf(current) || session.id === current.id)
+    )
+  }
+  const agentId = () =>
+    agent()?.kind === "main" ? "main" : (agent()?.id ?? "")
   const lane = useAppScopedThreads({
     provider,
-    agentId: () => (agent()?.kind === "main" ? "main" : (agent()?.id ?? "")),
+    agentId,
     search,
     enabled: () => !!provider() || !!agent(),
   })
+  // Server search knows the stored title, not our localized label. Reuse
+  // this agent's unfiltered history only for queries matching that label.
+  const matchesMainLabel = () => {
+    const query = search().trim()
+    return (
+      !!agent() &&
+      !!query &&
+      t(msg("Main chat"))
+        .toLocaleLowerCase(locale())
+        .includes(query.toLocaleLowerCase(locale()))
+    )
+  }
+  const historyLane = useAppScopedThreads({
+    provider: () => "",
+    agentId,
+    search: () => "",
+    enabled: matchesMainLabel,
+  })
+  const matchingSessions = () => {
+    const results = lane.sessions()
+    if (
+      !matchesMainLabel() ||
+      lane.isError() ||
+      historyLane.isError() ||
+      results.some(isMainThread)
+    )
+      return results
+    const main = historyLane.sessions().find(isMainThread)
+    return main ? [main, ...results] : results
+  }
   let history: HTMLElement
   const loadChats = async () => {
     const sentinelFocused =
@@ -2522,8 +2562,7 @@ function BotThreads(props: {
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
   // main chat; its sessions (MCP, coding clients) and an app's chats stay.
   const rows = createMemo(() =>
-    lane
-      .sessions()
+    matchingSessions()
       .filter(
         (session) => !(threadsFolded() && agent() && isFoldedChat(session))
       )
@@ -2537,6 +2576,7 @@ function BotThreads(props: {
   const emptyHistory = () =>
     !lane.isSearchPending() &&
     !lane.isPending() &&
+    !(matchesMainLabel() && historyLane.isPending()) &&
     !lane.isError() &&
     !lane.hasNextPage() &&
     !rows().length
@@ -2622,14 +2662,6 @@ function BotThreads(props: {
     props.onBeforeOpen?.()
     surfaces.openNewChat({ agentId: current.id, agentName: current.name })
     props.onNavigate?.()
-  }
-  const { locale } = useAppLocale()
-  const isMainThread = (session: Session): boolean => {
-    const current = agent()
-    return (
-      !!current &&
-      (session.id === mainThreadIdOf(current) || session.id === current.id)
-    )
   }
   const when = (session: Session): string => {
     const at = Date.parse(session.lastActivityAt || session.updatedAt)
