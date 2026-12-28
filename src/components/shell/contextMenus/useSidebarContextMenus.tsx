@@ -119,7 +119,7 @@ export function useSidebarContextMenus() {
   }
 
   let editRequest: AbortController | undefined
-  let stopPinFocus: (() => void) | undefined
+  let stopAgentMoveFocus: (() => void) | undefined
   let disposed = false
 
   const cancelEditAgent = () => {
@@ -128,7 +128,7 @@ export function useSidebarContextMenus() {
   }
   onCleanup(() => {
     disposed = true
-    stopPinFocus?.()
+    stopAgentMoveFocus?.()
     cancelEditAgent()
   })
 
@@ -586,9 +586,13 @@ export function useSidebarContextMenus() {
     const pane = origin?.closest(".bot-sidebar")
     const uid = deps.auth.user()?.uid
     const graph = deps.activeKgID()
-    const watchPinFocus = () => {
-      stopPinFocus?.()
-      const thread = origin?.getAttribute("data-agent-thread")
+    const watchAgentMoveFocus = (selector: string) => {
+      stopAgentMoveFocus?.()
+      const onMenu = origin?.matches(".agent-row-menu")
+      const button = onMenu
+        ? origin?.closest(".bot-row")?.querySelector("[data-agent-thread]")
+        : origin
+      const thread = button?.getAttribute("data-agent-thread")
       if (
         !origin ||
         !thread ||
@@ -599,7 +603,6 @@ export function useSidebarContextMenus() {
         return
       // Directory updates can replace the button several frames after dispatch.
       // Follow only this move, until the next interaction or a failed/slow save.
-      const selector = agent.pinned ? ".bot-row__open" : ".home-pin"
       const deadline = performance.now() + 5000
       const controller = new AbortController()
       const config = { capture: true, signal: controller.signal }
@@ -607,7 +610,7 @@ export function useSidebarContextMenus() {
       const stop = () => {
         controller.abort()
         cancelAnimationFrame(frame)
-        stopPinFocus = undefined
+        stopAgentMoveFocus = undefined
       }
       const watch = () => {
         if (
@@ -620,9 +623,14 @@ export function useSidebarContextMenus() {
         )
           return stop()
         if (!origin.isConnected) {
-          const target = Array.from(
+          const row = Array.from(
             pane.querySelectorAll<HTMLButtonElement>(selector)
-          ).find((row) => row.dataset.agentThread === thread)
+          ).find((item) => item.dataset.agentThread === thread)
+          const target = onMenu
+            ? row
+                ?.closest(".bot-row")
+                ?.querySelector<HTMLButtonElement>(".agent-row-menu")
+            : row
           if (target) {
             stop()
             if (!target.closest("[hidden], [inert]"))
@@ -632,12 +640,13 @@ export function useSidebarContextMenus() {
         }
         frame = requestAnimationFrame(watch)
       }
-      stopPinFocus = stop
+      stopAgentMoveFocus = stop
       document.addEventListener("keydown", stop, config)
       document.addEventListener("pointerdown", stop, config)
       document.addEventListener("focusin", stop, config)
       frame = requestAnimationFrame(watch)
     }
+    const watchSectionFocus = () => watchAgentMoveFocus(".bot-row__open")
     // Expanding the panel removes the rail. Keep its own persistent host
     // so keyboard selection can find the newly visible history there.
     const railHost = origin
@@ -750,6 +759,7 @@ export function useSidebarContextMenus() {
               id: `move-section-${section.id}`,
               label: section.name,
               icon: () => <BrandIcon name="folder" />,
+              beforeKeyboardSelect: watchSectionFocus,
               onSelect: () => options.onMoveSection?.(section.id),
             }))
         : []),
@@ -760,6 +770,7 @@ export function useSidebarContextMenus() {
               id: "move-section-unassigned",
               label: t(msg("Unassigned")),
               icon: () => <BrandIcon name="folder" />,
+              beforeKeyboardSelect: watchSectionFocus,
               onSelect: () => options.onMoveSection?.(null),
             },
           ]
@@ -857,7 +868,10 @@ export function useSidebarContextMenus() {
               label: agent.pinned ? t(msg("Unpin")) : t(msg("Pin")),
               icon: () => <BrandIcon name="pin" />,
               onSelect: options.onTogglePin,
-              beforeKeyboardSelect: watchPinFocus,
+              beforeKeyboardSelect: () =>
+                watchAgentMoveFocus(
+                  agent.pinned ? ".bot-row__open" : ".home-pin"
+                ),
             },
           ]
         : []),
