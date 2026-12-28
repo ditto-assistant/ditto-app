@@ -89033,6 +89033,54 @@
     "Smoother memory editing": {
       "hash": "b5d8c5c972e0b189",
       "source": "Smoother memory editing"
+    },
+    "Check prompt retention before choosing a model": {
+      "source": "Check prompt retention before choosing a model",
+      "hash": "aa19135108ffd1e5"
+    },
+    "Clearer Sovereign Memory details": {
+      "source": "Clearer Sovereign Memory details",
+      "hash": "e6d6792fc9c1f0b7"
+    },
+    "See clearer model privacy information": {
+      "source": "See clearer model privacy information",
+      "hash": "7dbd1427aad9f046"
+    },
+    "See what your vault copy includes": {
+      "source": "See what your vault copy includes",
+      "hash": "c51f5d89a561f4cd"
+    },
+    "See which features use confidential models": {
+      "source": "See which features use confidential models",
+      "hash": "0a09fa5bc597e235"
+    },
+    "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers.": {
+      "source": "Sovereign Memory now explains that its vault copy contains text only, and lists the dates, files, images, tool results and chats it leaves out. Those items remain on Ditto's servers.",
+      "hash": "e981e8193a6dc349"
+    },
+    "The model picker and details now call out models known not to offer zero data retention. For models using a trusted execution environment, details show the provider's statement instead of a general data policy; models with unknown retention remain unchanged.": {
+      "source": "The model picker and details now call out models known not to offer zero data retention. For models using a trusted execution environment, details show the provider's statement instead of a general data policy; models with unknown retention remain unchanged.",
+      "hash": "690206d37a637f2a"
+    },
+    "This setting limits chat answers to models running in a Trusted Execution Environment. Memory features, search, web search and Live voice can use other services; search settings also explain how your own key makes chat try your provider first, with Ditto's providers as fallback.": {
+      "source": "This setting limits chat answers to models running in a Trusted Execution Environment. Memory features, search, web search and Live voice can use other services; search settings also explain how your own key makes chat try your provider first, with Ditto's providers as fallback.",
+      "hash": "44ce82065fcdc824"
+    },
+    "Understand privacy settings": {
+      "source": "Understand privacy settings",
+      "hash": "784b5f933e642e69"
+    },
+    "Choose memory context more clearly": {
+      "hash": "d8014171162b5925",
+      "source": "Choose memory context more clearly"
+    },
+    "Tell subjects and memories apart": {
+      "hash": "0957f19fa8e97a1c",
+      "source": "Tell subjects and memories apart"
+    },
+    "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results.": {
+      "hash": "26f9266c8df00388",
+      "source": "When adding context to a Ditto or agent, search results distinguish subjects from saved memories. Searches with no matches now clearly report that there are no results."
     }
   }
 }
