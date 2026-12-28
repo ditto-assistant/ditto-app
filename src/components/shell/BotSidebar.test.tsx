@@ -3234,6 +3234,24 @@ describe("BotSidebar", () => {
     ).toHaveTextContent("Recent · 1")
   })
 
+  it("suppresses only repeated Enter on the recent chats toggle", () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date().toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const toggle = screen.getByRole("button", {
+      name: "Recent Ops agent chats",
+    })
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(toggle, { key: " ", repeat: true })).toBe(true)
+  })
+
   it("folds an agent's recent threads and remembers it", () => {
     mocks.sessions = [
       thread("ops-today", {
