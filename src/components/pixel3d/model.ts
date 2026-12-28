@@ -724,7 +724,6 @@ function coloursFor(head: string) {
       skin: new THREE.Color(head),
       rim: new THREE.Color(tone(head, 0.45)),
       ink: new THREE.Color(inkFor(head)),
-      glow: new THREE.Color(tone(head, -0.58)),
     }
     colours.set(head, set)
   }
@@ -793,6 +792,40 @@ function shellMaterial(
         #include <colorspace_fragment>
       }`,
   })
+}
+
+/** When shade on the ground is drawn: after every surface and its ink. */
+export const LAST = 2
+/** Black shade that only fills in underneath what is already drawn. */
+export const groundShade = (opacity = 1) =>
+  new THREE.MeshBasicMaterial({
+    color: "#000",
+    opacity,
+    depthTest: false,
+    depthWrite: false,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneMinusDstAlphaFactor,
+    blendDst: THREE.OneFactor,
+  })
+
+/** A shell, drawn once every surface is there for its ink to land on. */
+function shellMesh(geometry: THREE.BufferGeometry, line: THREE.Material) {
+  const mesh = new THREE.Mesh(geometry, line)
+  mesh.renderOrder = 1
+  return mesh
+}
+
+/**
+ * With `only`, a shell inks what is already in the picture and leaves the
+ * empty space around it clear. The picture's own alpha tells the two apart.
+ */
+function inkOnlyOver(line: THREE.ShaderMaterial, only: boolean) {
+  line.blending = only ? THREE.CustomBlending : THREE.NormalBlending
+  // Only custom blending reads these.
+  line.blendSrc = THREE.DstAlphaFactor
+  line.blendDst = THREE.OneMinusDstAlphaFactor
+  line.blendSrcAlpha = THREE.ZeroFactor
+  line.blendDstAlpha = THREE.OneFactor
 }
 
 /**
@@ -1062,11 +1095,10 @@ export class PixelModel {
   private readonly joinedLines = new Map<number, THREE.ShaderMaterial>()
   /** The body's own outline, which stays behind the arms and legs. */
   private readonly bodyShell: THREE.ShaderMaterial
-  /** A lighter line outside the outline, so it still reads on dark. */
-  private readonly glow: THREE.ShaderMaterial
-  private readonly limbGlow: THREE.ShaderMaterial
+  /** The arms' and legs' outline. */
+  private readonly limbShell: THREE.ShaderMaterial
+  private dark = false
   private readonly ink = new THREE.Color()
-  private readonly glowInk = new THREE.Color()
   private readonly rim = { value: new THREE.Color() }
   private readonly ramp = toonRamp()
   /** This Pixel's own face, for blinks. Open eyes use a shared one. */
@@ -1118,20 +1150,12 @@ export class PixelModel {
     this.shell = shellMaterial(this.ink, OUTLINE)
     this.bodyShell = shellMaterial(this.ink, OUTLINE, BEHIND_LIMBS)
     this.bodyShell.uniforms.width = this.shell.uniforms.width
-    this.glow = shellMaterial(this.glowInk, OUTLINE + 0.8, 120)
     this.groundShadow = new THREE.Mesh(
       new THREE.CircleGeometry(1, 64),
-      new THREE.MeshBasicMaterial({
-        color: "#000",
-        depthWrite: false,
-        // Blended by hand so it is drawn first, underneath every layer.
-        blending: THREE.CustomBlending,
-        blendSrcAlpha: THREE.OneFactor,
-        blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-      })
+      groundShade()
     )
     this.groundShadow.rotation.x = -Math.PI / 2
-    this.groundShadow.renderOrder = -1
+    this.groundShadow.renderOrder = LAST
     this.root.add(this.groundShadow, this.figure)
     this.figure.add(this.bodyParts)
     this.limbs = new Limbs([ARM, LEG, ARM, LEG], facePx > 512 ? FINE : COARSE)
@@ -1144,26 +1168,20 @@ export class PixelModel {
     const skin = this.toon(false, this.rim, uniforms)
     // The same colours and line as the rest of Pixel, now and later.
     skin.color = this.skin.color
-    const shell = shellMaterial(
+    this.limbShell = shellMaterial(
       this.ink,
       OUTLINE,
       BEHIND_BODY,
       undefined,
       uniforms
     )
-    shell.uniforms.width = this.shell.uniforms.width
-    this.limbGlow = shellMaterial(this.glowInk, 0, 120, undefined, uniforms)
-    this.limbGlow.uniforms.width = this.glow.uniforms.width
+    this.limbShell.uniforms.width = this.shell.uniforms.width
     const mesh = new THREE.Mesh(geometry, skin)
     mesh.castShadow = true
     mesh.receiveShadow = true
     mesh.customDepthMaterial = limbShadow(uniforms)
-    this.figure.add(
-      mesh,
-      new THREE.Mesh(geometry, shell),
-      new THREE.Mesh(geometry, this.limbGlow)
-    )
-    this.limbSkins = [skin, shell, this.limbGlow, mesh.customDepthMaterial]
+    this.figure.add(mesh, shellMesh(geometry, this.limbShell))
+    this.limbSkins = [skin, this.limbShell, mesh.customDepthMaterial]
   }
 
   /** A surface plus its inside-out shell, which draws the outline. */
@@ -1177,14 +1195,13 @@ export class PixelModel {
     const mesh = new THREE.Mesh(geo, skin)
     mesh.castShadow = true
     mesh.receiveShadow = true
-    g.add(mesh, new THREE.Mesh(shell, line), new THREE.Mesh(shell, this.glow))
+    g.add(mesh, shellMesh(shell, line))
     return g
   }
 
   /** Thickens the lines, so they hold up when Pixel is drawn very small. */
   setLine(width: number) {
     this.shell.uniforms.width.value = width
-    this.glow.uniforms.width.value = width + 0.8
   }
 
   /** Something for Pixel to hold, in the same drawn style. */
@@ -1232,6 +1249,7 @@ export class PixelModel {
     if (!line) {
       line = shellMaterial(this.ink, OUTLINE, behind)
       line.uniforms.width = this.shell.uniforms.width
+      inkOnlyOver(line, this.dark)
       this.joinedLines.set(behind, line)
     }
     o.traverse((part) => {
@@ -1400,14 +1418,13 @@ export class PixelModel {
   private setHead(headPath: string, headColor: string) {
     if (headColor !== this.headColor) {
       this.headColor = headColor
-      const { skin, rim, ink, glow } = coloursFor(headColor)
+      const { skin, rim, ink } = coloursFor(headColor)
       this.skin.color.copy(skin)
       this.bodySkin.color.copy(skin)
       this.light.color.set(tone(headColor, 0.45))
       this.deep.color.set(tone(headColor, -0.24))
       this.rim.value.copy(rim)
       this.ink.copy(ink)
-      this.glowInk.copy(glow)
     }
     if (headPath === this.headPath) return
     this.headPath = headPath
@@ -1470,10 +1487,20 @@ export class PixelModel {
     this.extras.set(part, { own: part.matrix.clone(), when: when ?? {} })
   }
 
-  /** Shows the extra line that keeps the outline readable on dark. */
+  /**
+   * On dark, an outline around the whole figure looks like a dirty halo. So
+   * there it only shows where one part crosses another.
+   */
   setDark(dark: boolean) {
-    this.glow.visible = dark
-    this.limbGlow.visible = dark
+    if (dark === this.dark) return
+    this.dark = dark
+    for (const line of [
+      this.shell,
+      this.bodyShell,
+      this.limbShell,
+      ...this.joinedLines.values(),
+    ])
+      inkOnlyOver(line, dark)
   }
 
   /**
@@ -1826,7 +1853,6 @@ export class PixelModel {
     this.shell.dispose()
     this.bodyShell.dispose()
     for (const line of this.joinedLines.values()) line.dispose()
-    this.glow.dispose()
     this.ramp.dispose()
     this.face?.map.dispose()
   }

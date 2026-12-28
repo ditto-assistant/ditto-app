@@ -1,7 +1,7 @@
 import * as THREE from "three"
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js"
 import { type Frame, frame, mixFrames } from "./frames"
-import type { PixelModel, Touch } from "./model"
+import { groundShade, LAST, type PixelModel, type Touch } from "./model"
 
 /**
  * Things for Pixel to do in real 3D. A scene is a few solid objects standing
@@ -148,20 +148,10 @@ const UP = new THREE.Vector3(0, 1, 0)
 
 /** The soft patch of shade under something standing on the ground. */
 export function shade(x: number, z: number, rx: number, rz: number) {
-  const mesh = new THREE.Mesh(
-    new THREE.CircleGeometry(1, 48),
-    new THREE.MeshBasicMaterial({
-      color: "#000",
-      opacity: 0.2,
-      depthWrite: false,
-      blending: THREE.CustomBlending,
-      blendSrcAlpha: THREE.OneFactor,
-      blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-    })
-  )
+  const mesh = new THREE.Mesh(new THREE.CircleGeometry(1, 48), groundShade(0.2))
   mesh.userData.own = true
   mesh.rotation.x = -Math.PI / 2
-  mesh.renderOrder = -1
+  mesh.renderOrder = LAST
   mesh.scale.set(rx, rz, 1)
   return put(mesh, x, 0.05, z)
 }
