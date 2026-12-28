@@ -13,6 +13,8 @@ const mocks = vi.hoisted(() => ({
   loading: false,
   error: false,
   more: false,
+  moreFiles: (): boolean => false,
+  moreMessages: (): boolean => false,
   openMemory: vi.fn(),
   openFile: vi.fn(),
   loadMore: vi.fn(),
@@ -26,7 +28,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     messages: () => mocks.messages,
     isLoading: () => mocks.loading,
     isError: () => mocks.error,
-    hasNextPage: () => mocks.more,
+    hasNextPage: () => mocks.more || mocks.moreMessages(),
     hasUnrevealedPages: () => false,
     isFetchingNextPage: () => false,
     fetchNextPage: mocks.loadMore,
@@ -41,9 +43,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     isPending: false,
     isSuccess: !mocks.storedError,
     isError: mocks.storedError,
-    hasNextPage: false,
+    get hasNextPage() {
+      return mocks.moreFiles()
+    },
     isFetchingNextPage: false,
-    fetchNextPage: vi.fn(),
+    fetchNextPage: mocks.loadMore,
     refetch: mocks.storedRefetch,
     data: { pages: [{ items: mocks.stored }] },
   }),
@@ -63,6 +67,7 @@ describe("compact conversation details", () => {
     mocks.loading = false
     mocks.error = false
     mocks.more = false
+    mocks.moreFiles = mocks.moreMessages = () => false
     mocks.stored = []
     mocks.storedError = false
     vi.clearAllMocks()
@@ -271,6 +276,43 @@ describe("compact conversation details", () => {
     expect(screen.getAllByRole("link")).toHaveLength(2)
     await fireEvent.click(screen.getByRole("button", { name: "Recent" }))
     expect(screen.getAllByRole("link")).toHaveLength(4)
+  })
+  it.each([
+    ["Include older messages", "keyboard"],
+    ["Load more files", "keyboard"],
+    ["Include older messages", "pointer"],
+    ["Load more files", "moved"],
+  ])("handles final %s focus for %s", async (name, scenario) => {
+    const [more, setMore] = createSignal(true)
+    if (name === "Load more files") mocks.moreFiles = more
+    else mocks.moreMessages = more
+    const request = Promise.withResolvers<void>()
+    mocks.loadMore.mockReturnValueOnce(request.promise)
+    render(() => (
+      <div class="chat-search-media">
+        <div class="chat-search-media__tabs">
+          <button aria-pressed="true">Files</button>
+          <button>Links</button>
+        </div>
+        <ConversationContext threadId="main" view="files" />
+      </div>
+    ))
+    const button = screen.getByRole("button", { name })
+    button.focus()
+    fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+    expect(mocks.loadMore).toHaveBeenCalledOnce()
+    const other = screen.getByRole("button", { name: "Links" })
+    if (scenario === "moved") other.focus()
+    setMore(false)
+    flush()
+    expect(button.isConnected).toBe(false)
+    request.resolve()
+    await request.promise
+    await new Promise(requestAnimationFrame)
+    if (scenario === "keyboard")
+      expect(screen.getByRole("button", { name: "Files" })).toHaveFocus()
+    else if (scenario === "moved") expect(other).toHaveFocus()
+    else expect(document.body).toHaveFocus()
   })
   it("shows an actionable retry instead of claiming a failed load is empty", async () => {
     mocks.error = true

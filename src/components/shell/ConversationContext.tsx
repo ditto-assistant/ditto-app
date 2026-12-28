@@ -58,18 +58,22 @@ export default function ConversationContext(props: {
       setLimit(4)
     }
   )
-  const retry = async (event: MouseEvent, refetch: () => Promise<unknown>) => {
+  const loadWithFocus = async (
+    event: MouseEvent,
+    load: () => Promise<unknown>
+  ) => {
     const button = event.currentTarget as HTMLButtonElement
     const keyboard = event.detail === 0 && document.activeElement === button
     const context = button.closest(".conversation-context")
     const thread = props.threadId
     const view = props.view
-    await refetch()
+    await load()
     if (!keyboard) return
-    // A pending request can unmount Try again. Prefer a remaining retry,
+    // A retry or final page can remove its button. Prefer a remaining retry,
     // then the active tab so we never bring up the phone keyboard.
     scheduleRestoreFocusIfDropped(() => {
       if (
+        button.isConnected ||
         !context?.isConnected ||
         context.closest("[hidden], [inert]") ||
         thread !== props.threadId ||
@@ -146,7 +150,9 @@ export default function ConversationContext(props: {
           <T>Chat details could not load.</T>{" "}
           <button
             type="button"
-            onClick={(event) => void retry(event, () => history.refetch())}
+            onClick={(event) =>
+              void loadWithFocus(event, () => history.refetch())
+            }
           >
             <T>Try again</T>
           </button>
@@ -157,7 +163,9 @@ export default function ConversationContext(props: {
           <T>Couldn’t load this chat’s files.</T>{" "}
           <button
             type="button"
-            onClick={(event) => void retry(event, () => stored.refetch())}
+            onClick={(event) =>
+              void loadWithFocus(event, () => stored.refetch())
+            }
           >
             <T>Try again</T>
           </button>
@@ -276,8 +284,9 @@ export default function ConversationContext(props: {
           class="context-load-more"
           type="button"
           {...busyControlAttrs(stored.isFetchingNextPage)}
-          onClick={() => {
-            if (!stored.isFetchingNextPage) void stored.fetchNextPage()
+          onClick={(event) => {
+            if (!stored.isFetchingNextPage)
+              void loadWithFocus(event, () => stored.fetchNextPage())
           }}
         >
           {stored.isFetchingNextPage ? (
@@ -292,8 +301,9 @@ export default function ConversationContext(props: {
           class="context-load-more"
           type="button"
           {...busyControlAttrs(history.isFetchingNextPage())}
-          onClick={() => {
-            if (!history.isFetchingNextPage()) history.fetchNextPage()
+          onClick={(event) => {
+            if (!history.isFetchingNextPage())
+              void loadWithFocus(event, () => history.fetchNextPage())
           }}
         >
           {history.isFetchingNextPage() ? (
