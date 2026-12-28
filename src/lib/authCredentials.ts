@@ -771,7 +771,9 @@ const CREDENTIAL_ERROR_MESSAGES: Record<string, string> = {
     "Too many attempts. Please try again in a few minutes."
   ),
   "auth/user-token-expired": msg("Your session expired. Please sign in again."),
-  "auth/user-disabled": msg("This account has been disabled."),
+  "auth/user-disabled": msg(
+    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+  ),
   "auth/network-request-failed": msg(
     "Network error. Check your connection and try again."
   ),

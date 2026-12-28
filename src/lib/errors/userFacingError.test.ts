@@ -860,6 +860,22 @@ describe("expected conflicts", () => {
   })
 })
 
+describe("a blocked account", () => {
+  it("names the contact and offers no retry", () => {
+    const err = parseDittoErrorResponse(
+      ...response(403, {
+        code: "account_blocked",
+        message: "This account is blocked.",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.title).toBe("This account is blocked")
+    expect(ue.message).toContain("support@heyditto.ai")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+})
+
 describe("region blocks (backend#1702)", () => {
   const blocked = {
     type: "https://heyditto.ai/problems/region-blocked",

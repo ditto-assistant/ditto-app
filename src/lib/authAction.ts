@@ -152,7 +152,9 @@ const ACTION_ERROR_MESSAGES: Record<string, string> = {
   "auth/invalid-action-code": msg(
     "This link has already been used or is no longer valid. Request a new email from Ditto."
   ),
-  "auth/user-disabled": msg("This account has been disabled."),
+  "auth/user-disabled": msg(
+    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+  ),
   "auth/user-not-found": msg("We couldn't find the account for this link."),
   "auth/weak-password": msg(
     "Please choose a password with at least 6 characters."

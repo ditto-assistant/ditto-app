@@ -360,6 +360,17 @@ function classify(
     }
   }
 
+  if (code === "account_blocked") {
+    return {
+      title: t(msg("This account is blocked")),
+      message: t(
+        msg("If you think this is a mistake, write to support@heyditto.ai.")
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+
   if (code === "passport_simulator_restore_unavailable") {
     return {
       title: t(msg("Open the app to restore")),

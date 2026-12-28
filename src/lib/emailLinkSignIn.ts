@@ -442,7 +442,9 @@ const EMAIL_LINK_ERROR_MESSAGES: Record<string, string> = {
   "auth/user-mismatch": msg(
     "That link is for a different account. Sign out, then open it again."
   ),
-  "auth/user-disabled": msg("This account has been disabled."),
+  "auth/user-disabled": msg(
+    "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+  ),
   "auth/too-many-requests": msg(
     "Too many attempts. Please try again in a few minutes."
   ),
