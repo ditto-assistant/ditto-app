@@ -274,17 +274,30 @@ export function AgentSkillsDialog(props: {
     setSelected(index)
     setDirty(true)
   }
-  const loadFile = async (file?: File) => {
+  const [fileError, setFileError] = createSignal("")
+  const [readingFile, setReadingFile] = createSignal(false)
+  let readId = 0
+  const loadFile = async (input: HTMLInputElement) => {
+    const id = ++readId
+    const file = input.files?.[0]
+    setReadingFile(false)
     if (!file) return
     if (!file.name.toLowerCase().endsWith(".md") || file.size > 65536) {
-      setMessage("Choose a Markdown (.md) file of at most 64 KiB.")
+      input.value = ""
+      setFileError("Choose a Markdown (.md) file of at most 64 KiB.")
       return
     }
+    setFileError("")
+    setReadingFile(true)
     try {
       const text = await file.text()
-      if (sameScope()) setSource(text)
+      if (sameScope() && id === readId) setSource(text)
     } catch {
-      if (sameScope()) setMessage("Couldn't read this file.")
+      if (!sameScope() || id !== readId) return
+      input.value = ""
+      setFileError("Couldn't read this file.")
+    } finally {
+      if (sameScope() && id === readId) setReadingFile(false)
     }
   }
   let confirmingDiscard = false
@@ -589,21 +602,34 @@ export function AgentSkillsDialog(props: {
                     type="file"
                     class="w-full min-w-0"
                     accept=".md,text/markdown"
-                    onChange={(e) => void loadFile(e.currentTarget.files?.[0])}
+                    onChange={(e) => void loadFile(e.currentTarget)}
                   />
                 </label>
+                <Show when={fileError()}>
+                  <p role="alert" class="text-sm text-destructive">
+                    {fileError()}
+                  </p>
+                </Show>
                 <label class="grid gap-1 text-sm">
                   <T>Or paste a skill</T>
                   <textarea
                     class="min-h-28 rounded-md border bg-background p-2 font-mono text-sm"
                     value={source()}
-                    onInput={(e) => setSource(e.currentTarget.value)}
+                    onInput={(e) => {
+                      // A slow file read must not overwrite a later paste.
+                      readId++
+                      setReadingFile(false)
+                      setFileError("")
+                      setSource(e.currentTarget.value)
+                    }}
                   />
                 </label>
                 <Button
                   variant="outline"
                   disabled={
-                    !source().trim() || (draft.view?.skills.length ?? 0) >= 32
+                    readingFile() ||
+                    !source().trim() ||
+                    (draft.view?.skills.length ?? 0) >= 32
                   }
                   onClick={() => imported.mutate()}
                 >
