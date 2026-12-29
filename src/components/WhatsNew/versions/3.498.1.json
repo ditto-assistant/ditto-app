@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Identify agents before moving or archiving",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Distinguish agents with the same name",
+          "description": "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change."
+        }
+      ]
+    }
+  ]
+}

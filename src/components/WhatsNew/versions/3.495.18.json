@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Toggle recent chats once per key press",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated toggles when holding Enter",
+          "description": "Holding Enter while toggling Recent chats in the sidebar now changes the setting only once, instead of repeatedly switching it."
+        }
+      ]
+    }
+  ]
+}

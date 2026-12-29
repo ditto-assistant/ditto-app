@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand what opens your encrypted vault",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clarify wallet setup requirements",
+          "description": "Wallet setup now explains that having a wallet alone may not be enough to open your encrypted vault."
+        }
+      ]
+    }
+  ]
+}

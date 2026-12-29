@@ -90053,6 +90053,262 @@
     "Private chats keep this agent from being moved": {
       "hash": "dcd8940306d4c379",
       "source": "Private chats keep this agent from being moved"
+    },
+    "A friend request now stays marked as sent for the person you invited, even when their temporary ID changes or they choose a handle. Ditto matches email invitations only when there's a single person with that address.": {
+      "source": "A friend request now stays marked as sent for the person you invited, even when their temporary ID changes or they choose a handle. Ditto matches email invitations only when there's a single person with that address.",
+      "hash": "a5d8c85722c5db36"
+    },
+    "Add an item to a document list": {
+      "source": "Add an item to a document list",
+      "hash": "0dc762b9a58b8753"
+    },
+    "After you dismiss a notification, holding Enter no longer opens the next chat unexpectedly.": {
+      "source": "After you dismiss a notification, holding Enter no longer opens the next chat unexpectedly.",
+      "hash": "a7d01b9eb783ac2e"
+    },
+    "All chats now keeps agents with the same name distinguishable, making it easier to open the conversation you want.": {
+      "source": "All chats now keeps agents with the same name distinguishable, making it easier to open the conversation you want.",
+      "hash": "760ac18096b6ed70"
+    },
+    "Answer model data questions once": {
+      "source": "Answer model data questions once",
+      "hash": "2882e9901acc10e0"
+    },
+    "Approval cards and notifications now explain when a request wasn't run and guide you to its chat. You can approve a tool only after checking the tool shown on the card, so a changed tool needs a fresh check before it can run.": {
+      "source": "Approval cards and notifications now explain when a request wasn't run and guide you to its chat. You can approve a tool only after checking the tool shown on the card, so a changed tool needs a fresh check before it can run.",
+      "hash": "48cb54f48c255889"
+    },
+    "Avoid repeated toggles when holding Enter": {
+      "source": "Avoid repeated toggles when holding Enter",
+      "hash": "f2f37cc42085f6ff"
+    },
+    "Before merging, you can now confirm that you'll lose private chats in other people's Spaces. If an agent move can't proceed, Ditto also explains why.": {
+      "source": "Before merging, you can now confirm that you'll lose private chats in other people's Spaces. If an agent move can't proceed, Ditto also explains why.",
+      "hash": "dff5156b2c836d98"
+    },
+    "Choose the right agent to merge": {
+      "source": "Choose the right agent to merge",
+      "hash": "730d39f835d6a804"
+    },
+    "Clarify that encryption can't be turned off": {
+      "source": "Clarify that encryption can't be turned off",
+      "hash": "a4bca69d8320c4b7"
+    },
+    "Clarify wallet setup requirements": {
+      "source": "Clarify wallet setup requirements",
+      "hash": "58600c6e3ebca986"
+    },
+    "Clearer help when working with files": {
+      "source": "Clearer help when working with files",
+      "hash": "896c3c2bd4f5195e"
+    },
+    "Confirm when a merge removes private chats": {
+      "source": "Confirm when a merge removes private chats",
+      "hash": "2f85dc5e15660db1"
+    },
+    "Distinguish agents with matching names": {
+      "source": "Distinguish agents with matching names",
+      "hash": "2d28a13bda719566"
+    },
+    "Edit lists with Ditto": {
+      "source": "Edit lists with Ditto",
+      "hash": "396970d2b22a4f7e"
+    },
+    "File discussions and workbooks now clearly explain when AI help can't respond, without showing raw error details or an incomplete answer.": {
+      "source": "File discussions and workbooks now clearly explain when AI help can't respond, without showing raw error details or an incomplete answer.",
+      "hash": "2880397e63f49a69"
+    },
+    "Find agents in mobile search": {
+      "source": "Find agents in mobile search",
+      "hash": "be7934d6ccabe84f"
+    },
+    "Find out how to contact support": {
+      "source": "Find out how to contact support",
+      "hash": "2ad7b7a254ec0f42"
+    },
+    "Find the list of uncovered content": {
+      "source": "Find the list of uncovered content",
+      "hash": "d39b21af2f27b9d4"
+    },
+    "Find the right agent in All chats": {
+      "source": "Find the right agent in All chats",
+      "hash": "4ba5b495fdefd4ca"
+    },
+    "Get clear guidance if Ditto blocks your account": {
+      "source": "Get clear guidance if Ditto blocks your account",
+      "hash": "5e25008432c8b097"
+    },
+    "Holding Enter or using modified keyboard shortcuts in the library no longer switches views unexpectedly.": {
+      "source": "Holding Enter or using modified keyboard shortcuts in the library no longer switches views unexpectedly.",
+      "hash": "4a19c8e3933088ee"
+    },
+    "Holding Enter while toggling Recent chats in the sidebar now changes the setting only once, instead of repeatedly switching it.": {
+      "source": "Holding Enter while toggling Recent chats in the sidebar now changes the setting only once, instead of repeatedly switching it.",
+      "hash": "e6150c1d08491d24"
+    },
+    "If Ditto blocks sign-in to your account, messages now explain what happened and point you to support for help.": {
+      "source": "If Ditto blocks sign-in to your account, messages now explain what happened and point you to support for help.",
+      "hash": "9ad31caa2f39045a"
+    },
+    "If private chats prevent an account merge, Ditto now explains why the merge can't continue.": {
+      "source": "If private chats prevent an account merge, Ditto now explains why the merge can't continue.",
+      "hash": "fa1834fbc18da027"
+    },
+    "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.": {
+      "source": "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list.",
+      "hash": "bd8d411fe2b5a57e"
+    },
+    "Keep chat animations from slowing the screen": {
+      "source": "Keep chat animations from slowing the screen",
+      "hash": "1272c00e7fc68de8"
+    },
+    "Keep keyboard focus in app search": {
+      "source": "Keep keyboard focus in app search",
+      "hash": "93ccc462daa2c10d"
+    },
+    "Keep searching apps after expanding the list": {
+      "source": "Keep searching apps after expanding the list",
+      "hash": "6434e831cd2e9194"
+    },
+    "Keep sent requests matched to their recipient": {
+      "source": "Keep sent requests matched to their recipient",
+      "hash": "0912e46b42aac19b"
+    },
+    "Keep the next chat closed after dismissing a notification": {
+      "source": "Keep the next chat closed after dismissing a notification",
+      "hash": "63082123b650c348"
+    },
+    "Know encryption is always on": {
+      "source": "Know encryption is always on",
+      "hash": "226a008f77a1980f"
+    },
+    "Know when AI file help isn't available": {
+      "source": "Know when AI file help isn't available",
+      "hash": "3b155072be3b8233"
+    },
+    "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load.": {
+      "source": "Merge dialogs now distinguish agents that share a name and let you retry if the agent list can't load.",
+      "hash": "a32cdf6ea39f353e"
+    },
+    "Mobile search now uses the labels shown in your sidebar to distinguish agents that share a name, helping you open the right conversation.": {
+      "source": "Mobile search now uses the labels shown in your sidebar to distinguish agents that share a name, helping you open the right conversation.",
+      "hash": "4ea3a5d5c54cdf79"
+    },
+    "Prevent held Enter from opening another chat": {
+      "source": "Prevent held Enter from opening another chat",
+      "hash": "56c2f0fb3ac66be1"
+    },
+    "Prevent unintended view changes from keyboard shortcuts": {
+      "source": "Prevent unintended view changes from keyboard shortcuts",
+      "hash": "eb56173f12009aa8"
+    },
+    "Remember your model data policy choices": {
+      "source": "Remember your model data policy choices",
+      "hash": "6430d2ef4faf9a44"
+    },
+    "Review what an account merge will change": {
+      "source": "Review what an account merge will change",
+      "hash": "4f4726ec832626f2"
+    },
+    "See what encryption doesn't cover": {
+      "source": "See what encryption doesn't cover",
+      "hash": "f733c41b4a31d9ff"
+    },
+    "See when private chats prevent a merge": {
+      "source": "See when private chats prevent a merge",
+      "hash": "5b98cc4f7ac1d468"
+    },
+    "See why an approval didn't run": {
+      "source": "See why an approval didn't run",
+      "hash": "9dd29966bfaef452"
+    },
+    "Settings and onboarding now say plainly that memory encryption can't be turned off, so you know what to expect when setting it up.": {
+      "source": "Settings and onboarding now say plainly that memory encryption can't be turned off, so you know what to expect when setting it up.",
+      "hash": "41b353787cbd2d90"
+    },
+    "Smoother replies on busy devices": {
+      "source": "Smoother replies on busy devices",
+      "hash": "9fbba0e3bc2433c5"
+    },
+    "Stay in the current library view": {
+      "source": "Stay in the current library view",
+      "hash": "9eb690ce4cf6f471"
+    },
+    "Tell agents apart in your sidebar": {
+      "source": "Tell agents apart in your sidebar",
+      "hash": "4124bfc3f5160a8b"
+    },
+    "Tell apart agents with the same name": {
+      "source": "Tell apart agents with the same name",
+      "hash": "f64b1d04600c1d28"
+    },
+    "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices.": {
+      "source": "The Working indicator, typing dots, progress shimmer, and Memory Orb now animate more efficiently during replies, helping the rest of the screen stay responsive on busy devices.",
+      "hash": "f2263c2a8c3dc275"
+    },
+    "Toggle recent chats once per key press": {
+      "source": "Toggle recent chats once per key press",
+      "hash": "9ace4786f9b70784"
+    },
+    "Track friend requests to the right person": {
+      "source": "Track friend requests to the right person",
+      "hash": "9e2ea0b7fe25a4df"
+    },
+    "Understand tool approval outcomes": {
+      "source": "Understand tool approval outcomes",
+      "hash": "aa7b268ef6ca5406"
+    },
+    "Understand what opens your encrypted vault": {
+      "source": "Understand what opens your encrypted vault",
+      "hash": "54cf04325d5b7d01"
+    },
+    "Understand when a workflow stops": {
+      "source": "Understand when a workflow stops",
+      "hash": "6c47789c7c8e942d"
+    },
+    "Understand why an account merge can't continue": {
+      "source": "Understand why an account merge can't continue",
+      "hash": "ec6f98bf5476ae84"
+    },
+    "Understand workflow pauses": {
+      "source": "Understand workflow pauses",
+      "hash": "49e1829183d76f2d"
+    },
+    "Wallet setup now explains that having a wallet alone may not be enough to open your encrypted vault.": {
+      "source": "Wallet setup now explains that having a wallet alone may not be enough to open your encrypted vault.",
+      "hash": "5ed817584f6182f6"
+    },
+    "When agents share a name, the sidebar and action menus now show details that help you identify the one you want.": {
+      "source": "When agents share a name, the sidebar and action menus now show details that help you identify the one you want.",
+      "hash": "ae8368d8f8d037ce"
+    },
+    "When the workflow's creator isn't active, Ditto explains why workflow activity stops, keeps the workflow view-only and disables Resume and Run until the creator returns.": {
+      "source": "When the workflow's creator isn't active, Ditto explains why workflow activity stops, keeps the workflow view-only and disables Resume and Run until the creator returns.",
+      "hash": "eb2147fd3b4d5c60"
+    },
+    "When you choose a model, Ditto remembers your answer about its data policy for that model. Ditto won't ask you the same question again when you use that model.": {
+      "source": "When you choose a model, Ditto remembers your answer about its data policy for that model. Ditto won't ask you the same question again when you use that model.",
+      "hash": "cf8359c302a8037a"
+    },
+    "When you expand the app catalog to show all apps, keyboard focus now stays in the search field so you can continue searching right away.": {
+      "source": "When you expand the app catalog to show all apps, keyboard focus now stays in the search field so you can continue searching right away.",
+      "hash": "270f4531d797606c"
+    },
+    "You can now ask Ditto to add an item to a list in a document.": {
+      "source": "You can now ask Ditto to add an item to a list in a document.",
+      "hash": "183c23377e0492b8"
+    },
+    "Distinguish agents with the same name": {
+      "hash": "10e1a489bc4bd0f9",
+      "source": "Distinguish agents with the same name"
+    },
+    "Identify agents before moving or archiving": {
+      "hash": "640aae7f77f148e1",
+      "source": "Identify agents before moving or archiving"
+    },
+    "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change.": {
+      "hash": "ca66b66dcda319cb",
+      "source": "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change."
     }
   }
 }
