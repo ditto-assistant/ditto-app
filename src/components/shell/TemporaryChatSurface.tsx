@@ -43,9 +43,9 @@ import {
 import type { JSX } from "@solidjs/web"
 
 const STARTERS = [
-  "Think through something privately",
+  "Think something through",
   "Ask what my memories say about…",
-  "Draft something off the record",
+  "Draft something",
 ]
 
 export function TemporaryChatEmptyState(props: {
@@ -58,11 +58,14 @@ export function TemporaryChatEmptyState(props: {
     >
       <div class="temporary-empty-copy">
         <PageHeading id="v2-temporary-empty-heading">
-          Talk it through. Nothing sticks.
+          Talk it through in a temporary chat.
         </PageHeading>
         <p>
-          Ditto can use your memories to help, but nothing from this chat is
-          saved. It stays on this device and disappears after 24 hours.
+          Ditto can use your memories to help. The chat history is kept only on
+          this device. Ditto deletes it after 24 hours, or the next time you
+          open temporary chats after that. Files Ditto creates, screenshots it
+          takes and requests you're asked to approve are saved on our servers.
+          In a shared Space, its members can open those files.
         </p>
       </div>
       <div
@@ -326,7 +329,9 @@ export default function TemporaryChatSurface() {
                     <PageHeading>Ask about this Space</PageHeading>
                     <p>
                       Your Ditto can use your memories alongside the published
-                      notes. This chat stays on this device for up to 24 hours.
+                      notes. The chat history is kept only on this device. Ditto
+                      deletes it after 24 hours, or the next time you open
+                      temporary chats after that.
                     </p>
                     <button
                       type="button"

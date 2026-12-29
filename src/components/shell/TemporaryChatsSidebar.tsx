@@ -56,7 +56,7 @@ export default function TemporaryChatsSidebar(props: {
       <header class="sidebar-section-header">
         <span>
           <strong>Temporary chats</strong>
-          <small>Not saved to memory. Gone after a day.</small>
+          <small>Not saved to memory.</small>
         </span>
       </header>
 
@@ -73,8 +73,9 @@ export default function TemporaryChatsSidebar(props: {
       <Switch>
         <Match when={chats().length === 0}>
           <p class="sidebar-state">
-            Chats you start here stay on this device and delete themselves after
-            24 hours.
+            Chat history is kept only on this device. Ditto deletes it after 24
+            hours, or the next time you open temporary chats after that. Files
+            Ditto creates and screenshots it takes are saved on our servers.
           </p>
         </Match>
         <Match when={true}>
