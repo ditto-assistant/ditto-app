@@ -1047,6 +1047,8 @@ export default function BotSidebar(props: {
     const agentId = agent.id
     const kg = agent.kgId || undefined
     if (archivingAgentIds.has(agentId)) return
+    // Removing the row can also remove its distinguishing suffix.
+    const name = agentName(agent)
     archivingAgentIds.add(agentId)
     // A held Enter must not go on to press the control that gets focus next.
     ignoreHeldKey()
@@ -1065,7 +1067,7 @@ export default function BotSidebar(props: {
     moveFocus?.()
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
-    toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
+    toast.success(t(msg("{{name}} archived"), { name }), {
       duration: 8_000,
       action: {
         label: t(msg("Undo")),

@@ -1,0 +1,29 @@
+# Warn when public PR text contains temporary preview URLs or test account details.
+name: PR Hygiene
+
+# pull_request_target runs this workflow and script from the base branch.
+# It never checks out or executes PR code, and passes PR text only via env.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout base branch
+        uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
+        with:
+          clean: true
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+
+      - name: Check PR text for preview addresses and test accounts
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/ci/check-pr-hygiene.mjs

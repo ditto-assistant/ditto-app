@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand tool approval outcomes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why an approval didn't run",
+          "description": "Approval cards and notifications now explain when a request wasn't run and guide you to its chat. You can approve a tool only after checking the tool shown on the card, so a changed tool needs a fresh check before it can run."
+        }
+      ]
+    }
+  ]
+}

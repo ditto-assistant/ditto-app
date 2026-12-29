@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
-import { attentionFor } from "./workflowAttention"
+import { attentionFor, waitsForCreator } from "./workflowAttention"
 
 const auto = (p: Partial<Automation>): Automation =>
   ({
@@ -51,6 +51,19 @@ describe("attentionFor", () => {
     expect(got?.tone).toBe("critical")
     expect(got?.restore).toBe(restore)
     expect(got?.resumable).toBe(false)
+  })
+
+  it("explains a colleague's paused workflow without a way to resume it", () => {
+    const got = attentionFor(
+      auto({ enabled: false, attention: "paused_creator_inactive" })
+    )
+    expect(got?.chip).toBe("paused")
+    expect(got?.summary).toMatch(/create it again under your own name/)
+    expect(got?.summary).not.toMatch(/block/i)
+    expect(got?.resumable).toBe(false)
+    expect(got?.restore).toBeUndefined()
+    expect(waitsForCreator({ attention: "paused_creator_inactive" })).toBe(true)
+    expect(waitsForCreator({ attention: "paused_failures" })).toBe(false)
   })
 
   it("warns while a workflow is failing but still scheduled", () => {

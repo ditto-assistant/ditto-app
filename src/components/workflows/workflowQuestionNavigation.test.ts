@@ -5,6 +5,7 @@ import { requestedThread, requestNewChat } from "@/hooks/useHomeScreen"
 import {
   consumeChatThreadRequest,
   deferQuestionJump,
+  requestApprovalCard,
   requestWorkflowQuestion,
 } from "./workflowQuestionNavigation"
 
@@ -55,6 +56,22 @@ describe("opening a workflow question", () => {
     flush()
     expect(consumeChatThreadRequest("space", "me")).toEqual(thread)
     expect(deferQuestionJump(thread, "me:space:previous")).toBeNull()
+  })
+
+  it("opens the chat at the card of an approval", () => {
+    requestApprovalCard(thread, "approval", "")
+    flush()
+    expect(requestedThread()).toBeNull()
+    requestApprovalCard(thread, "approval", "pair")
+    flush()
+    const request = consumeChatThreadRequest("space", "me")!
+    expect(request.question).toEqual({
+      uid: "me",
+      approvalId: "approval",
+      pairId: "pair",
+    })
+    const jump = deferQuestionJump(request, "me:space:previous")!
+    expect(jump.action("me:space:author", true)).toBe("jump")
   })
 
   it("waits through a thread change until the authoring feed is ready", () => {

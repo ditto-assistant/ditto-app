@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer help when working with files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when AI file help isn't available",
+          "description": "File discussions and workbooks now clearly explain when AI help can't respond, without showing raw error details or an incomplete answer."
+        }
+      ]
+    }
+  ]
+}
