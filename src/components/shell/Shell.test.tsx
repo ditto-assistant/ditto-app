@@ -2269,7 +2269,9 @@ describe("Shell desktop sidebar", () => {
       expect(header).toContainElement(pane)
       expect(pane).toHaveClass("header-context-drawer")
       expect(pane).toHaveAttribute("id", "v2-context-right-pane")
-      expect(pane.querySelector('[data-header-drawer="true"]')).not.toBeNull()
+      await waitFor(() =>
+        expect(pane.querySelector('[data-header-drawer="true"]')).not.toBeNull()
+      )
       expect(header).toHaveAttribute("data-header-drawer-layout", "context")
       expect(trigger).toHaveAttribute("aria-expanded", "true")
       expect(trigger).toHaveAttribute("aria-controls", pane.id)
@@ -2293,6 +2295,13 @@ describe("Shell desktop sidebar", () => {
       expect(stage.style.gridTemplateColumns).toBe(columns)
       expect(composer).toHaveValue("Keep this draft")
       await waitFor(() => expect(trigger).toHaveFocus())
+
+      // A held Enter can reach the trigger as focus returns from Close.
+      expect(fireEvent.keyDown(trigger, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(trigger, { key: " ", repeat: true })).toBe(true)
     }
   )
 
