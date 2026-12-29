@@ -3,6 +3,7 @@ import type { LLMModel } from "@/api/services"
 import {
   mayKeepPrompts,
   modelDataPolicy,
+  ownKeyServes,
   routedWithDittoPrivacy,
 } from "./modelDataPolicy"
 
@@ -143,4 +144,25 @@ describe("mayKeepPrompts", () => {
       }
     }
   )
+})
+
+describe("ownKeyServes", () => {
+  const key = (provider: string) => ({
+    id: provider,
+    provider,
+    label: "",
+    configured: true,
+    enabled: true,
+    modelAllow: [],
+    modelDeny: [],
+  })
+  const listed = (name: string, openrouterName?: string) =>
+    model({ name: name as LLMModel["name"], openrouterName })
+
+  it("goes by the name the request goes out with", () => {
+    const row = listed("gpt-6-luna", "openai/gpt-6-luna")
+    expect(ownKeyServes(row, [key("openai")])).toBe(true)
+    expect(ownKeyServes(listed("gm/x", "openai/x"), [key("gm")])).toBe(false)
+    expect(ownKeyServes(listed("openai/x"), [key("openai")])).toBe(true)
+  })
 })

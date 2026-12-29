@@ -66,7 +66,11 @@ export function ownKeyServes(
   model: PolicyFields,
   keys: KeyStorageStatus[]
 ): boolean {
-  const vendor = model.name.trim().toLowerCase().split("/")[0]
+  // The name a request goes out with. A listed model's own name can lack the provider.
+  const vendor = (model.openrouterName || model.name)
+    .trim()
+    .toLowerCase()
+    .split("/")[0]
   const own = PROVIDER_CATALOG_ORDER.find((id) => id === vendor)
   return (
     (!!own && providerCatalogHasOwnKey(keys, own)) ||
