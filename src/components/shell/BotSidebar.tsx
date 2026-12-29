@@ -32,6 +32,7 @@ import {
 import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
@@ -2144,23 +2145,8 @@ export default function BotSidebar(props: {
                     keyed={(shared) => `${shared.ownerUid}:${shared.id}`}
                   >
                     {(shared) => {
-                      const sharedAvatarAgent = (): ChatAgent => ({
-                        id: shared().id,
-                        kind: "chat",
-                        name: shared().name,
-                        mainThreadId: shared().mainThreadId,
-                        kgId: "",
-                        status: "active",
-                        pinned: false,
-                        threadCount: 1,
-                        metadata: shared().metadata ?? {},
-                        connections: [],
-                        lastActivityAt: shared().lastActivityAt
-                          ? new Date(shared().lastActivityAt as string)
-                          : null,
-                        createdAt: new Date(shared().createdAt || Date.now()),
-                        updatedAt: new Date(shared().updatedAt || Date.now()),
-                      })
+                      const sharedAvatarAgent = (): ChatAgent =>
+                        sharedChatAgent(shared())
                       const ownerLabel = (): string => {
                         const handle = shared().ownerHandle.trim()
                         if (handle) {

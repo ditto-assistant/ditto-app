@@ -76,6 +76,13 @@ export function restoreAsideList<T>(
   return [...stashed, ...current]
 }
 
+export interface ComposerSubmitOptions {
+  targetThreadID?: string
+  voiceAgent?: boolean
+  /** Called when nothing can stop the send any more and its row is drawn. */
+  onSending?: () => void
+}
+
 /** The slice of the chat composer an aside reads and writes. */
 export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   message: () => string
@@ -111,10 +118,7 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
       audios: Audio[]
     }
   ) => void
-  submit: (options?: {
-    targetThreadID?: string
-    voiceAgent?: boolean
-  }) => Promise<ComposeSubmitReceipt>
+  submit: (options?: ComposerSubmitOptions) => Promise<ComposeSubmitReceipt>
 }
 
 /**
@@ -126,7 +130,7 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
 export async function runAside<Image, Doc, Audio, Mention>(
   composer: AsideComposer<Image, Doc, Audio, Mention>,
   text: string,
-  options?: { targetThreadID?: string; voiceAgent?: boolean },
+  options?: ComposerSubmitOptions,
   control?: LivePromptControl
 ): Promise<ComposeSubmitReceipt> {
   // Live Mode may have given up while this waited its turn.

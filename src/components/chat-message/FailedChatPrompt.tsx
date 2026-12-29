@@ -55,7 +55,8 @@ interface FailedChatPromptProps {
     pairID: string
     role: MessageReplyRole
   }) => void
-  onRetry: () => Promise<void>
+  /** False when the retry was held back and the card stays as it is. */
+  onRetry: () => Promise<void | false>
   /**
    * Clears the card for good by cancelling the queued turn server-side, so it
    * stays cleared across reloads and devices. Without this a failed turn is
@@ -213,7 +214,7 @@ const FailedChatPrompt: Component<FailedChatPromptProps> = (props) => {
     if (retrying() || !props.retryAvailable || !canRetry()) return
     setRetrying(true)
     try {
-      await props.onRetry()
+      if ((await props.onRetry()) === false) return
       toast.success(t(msg("Message queued")))
     } catch (error) {
       notifyError(error, t, {

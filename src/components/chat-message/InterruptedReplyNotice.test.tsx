@@ -1,15 +1,27 @@
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, expect, it, vi } from "vitest"
 import type { Memory } from "@/types/memory"
 import InterruptedReplyNotice from "./InterruptedReplyNotice"
 
-const mocks = vi.hoisted(() => ({ remove: vi.fn(), retry: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  remove: vi.fn(),
+  retry: vi.fn(),
+  held: null as Promise<void> | null,
+}))
 vi.mock("@/hooks/useConversationHistory", () => ({
   useConversationHistory: () => ({ removeInterruptedMessage: mocks.remove }),
 }))
 vi.mock("@/lib/retryReply", () => ({
-  requestRetryReply: (request: { prompt: string }) => {
+  requestRetryReply: (request: { prompt: string; onSending: () => void }) => {
     mocks.retry(request)
+    if (mocks.held) return mocks.held.then(() => ({ status: "blocked" }))
+    request.onSending()
     return Promise.resolve({ status: "started" })
   },
 }))
@@ -28,6 +40,7 @@ const turn = (output: string): Memory => ({
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mocks.held = null
 })
 
 it("says the reply was cut off when part of it streamed", () => {
@@ -44,5 +57,22 @@ it("drops the failed turn and resends its prompt on Retry", () => {
   render(() => <InterruptedReplyNotice message={turn("Monday: ")} />)
   fireEvent.click(screen.getByRole("button", { name: "Try this reply again" }))
   expect(mocks.remove).toHaveBeenCalledWith("pending-1")
-  expect(mocks.retry).toHaveBeenCalledWith({ prompt: "Plan my week" })
+  expect(mocks.retry).toHaveBeenCalledWith(
+    expect.objectContaining({ prompt: "Plan my week" })
+  )
+})
+
+it("stays, and can be tried again, when the resend is held back", async () => {
+  const decision = Promise.withResolvers<void>()
+  mocks.held = decision.promise
+  render(() => <InterruptedReplyNotice message={turn("Monday: ")} />)
+  const button = screen.getByRole("button", { name: "Try this reply again" })
+  fireEvent.click(button)
+  await waitFor(() => expect(button).toBeDisabled())
+  decision.resolve()
+  await waitFor(() => expect(button).toBeEnabled())
+  expect(mocks.remove).not.toHaveBeenCalled()
+  mocks.held = null
+  fireEvent.click(button)
+  await waitFor(() => expect(mocks.remove).toHaveBeenCalledWith("pending-1"))
 })

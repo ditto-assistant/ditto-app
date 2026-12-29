@@ -943,7 +943,9 @@ export const ToolApprovalCard: Component<{
       receipt.status !== "completed"
     ) {
       setRetrying(false)
-      toast.error(t(msg("Couldn't reach Ditto. Try again from the chat.")))
+      // The composer says itself why it held a message back.
+      if (receipt.status === "unavailable")
+        toast.error(t(msg("Couldn't reach Ditto. Try again from the chat.")))
     }
   }
 

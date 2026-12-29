@@ -18,8 +18,8 @@
 import { z } from "zod"
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
-  waitForSharedAgentsRegistry,
+  isSharedOwnerPending,
+  waitForSharedOwner,
 } from "@/api/agentShares"
 import { MemorySchema } from "@/api/memories"
 import { getAPIBaseURL } from "@/lib/apiBase"
@@ -112,9 +112,7 @@ function needsSharedOwnerWaitForFeed(
   graphID: string,
   sessionID: string
 ): boolean {
-  if (graphID || !sessionID || sessionID === "main") return false
-  if (getSharedAgentForThread(sessionID)?.ownerUid) return false
-  return isSharedAgentsLoading()
+  return !graphID && isSharedOwnerPending(sessionID)
 }
 
 export async function fetchConversationHistoryPage(options: {
@@ -131,7 +129,7 @@ export async function fetchConversationHistoryPage(options: {
 }): Promise<ConversationHistoryPage> {
   const { uid, graphID, sessionID, cursor, signal } = options
   if (needsSharedOwnerWaitForFeed(graphID, sessionID)) {
-    await waitForSharedAgentsRegistry(undefined, signal)
+    await waitForSharedOwner(sessionID, signal)
   }
   // Resolve the latest answer before downloading and mounting older Markdown.
   // The scroller fills a short viewport through the normal server cursor.
@@ -270,7 +268,7 @@ export function fetchFeedActivity(
     )
   }
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    return waitForSharedAgentsRegistry(undefined, signal).then(run)
+    return waitForSharedOwner(address.session, signal).then(run)
   }
   return run()
 }
@@ -323,7 +321,7 @@ export function fetchFeedParts(
     )
   }
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    return waitForSharedAgentsRegistry(undefined, signal).then(run)
+    return waitForSharedOwner(address.session, signal).then(run)
   }
   return run()
 }
@@ -364,7 +362,7 @@ export function fetchFeedPart(
     )
   }
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    return waitForSharedAgentsRegistry(undefined, signal).then(run)
+    return waitForSharedOwner(address.session, signal).then(run)
   }
   return run()
 }
@@ -399,7 +397,7 @@ export async function fetchFeedRecall(
   signal?: AbortSignal
 ): Promise<FeedRecall> {
   if (needsSharedOwnerWaitForFeed(address.graph, address.session)) {
-    await waitForSharedAgentsRegistry(undefined, signal)
+    await waitForSharedOwner(address.session, signal)
   }
   const params = graphParams(address, { revision: address.revision })
   const raw = await fetchDittoAPIOrThrow(
