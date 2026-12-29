@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 import type { User } from "@/api/getUser"
 import { DittoBackendError } from "@/types/errors"
 import AccountTabContent, { AccountProfileEditor } from "./AccountTabContent"
@@ -1091,6 +1099,8 @@ describe("AccountTabContent", () => {
     await fireEvent.input(description, { target: { value: "Something new." } })
     const reset = screen.getByRole("button", { name: "Reset changes" })
     reset.focus()
+    const focus = vi.spyOn(HTMLInputElement.prototype, "focus")
+    onTestFinished(() => focus.mockRestore())
     await fireEvent.click(reset)
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
@@ -1102,6 +1112,9 @@ describe("AccountTabContent", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("First name")).toHaveFocus()
     )
+    // Reset can be a full screen below the first field on a phone.
+    expect(focus).toHaveBeenCalled()
+    expect(focus.mock.calls.at(-1)?.[0]?.preventScroll).not.toBe(true)
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 

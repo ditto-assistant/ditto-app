@@ -276,7 +276,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let lastNameInput: HTMLInputElement | undefined
   onSettled(() => {
     if (props.autoFocus === false) return
-    firstNameInput?.focus({ preventScroll: true })
+    firstNameInput?.focus({ preventScroll: !props.embedded })
     props.onAutoFocused?.()
   })
   const [pending, setPending] = createSignal(false)
