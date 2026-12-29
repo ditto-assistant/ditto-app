@@ -1,5 +1,6 @@
 // First: sets the order of the app's stylesheets.
 import "@/styles/appShellCascade"
+import { SharedAgentsSync } from "@/hooks/useAgentShares"
 import {
   createRouter,
   hashHistory,
@@ -859,6 +860,7 @@ const FullApp = () => {
     <Loading fallback={<AppSkeleton />}>
       <ImageViewerProvider>
         <SettingsSidebarProvider>
+          <SharedAgentsSync />
           <ThreadProvider>
             <ConversationProvider>
               <AIDataConsentProvider>

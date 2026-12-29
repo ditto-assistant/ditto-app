@@ -153,6 +153,16 @@ describe("assistant bounded document validation", () => {
       message: "Ready",
     })
   })
+  it("reads long runs of spaces quickly", () => {
+    const start = performance.now()
+    expect(() =>
+      parseDocumentAssistantResponse(`{"${" ".repeat(200_000)}x`, {
+        blocks: [],
+      } as unknown as DocumentAssistantContext["snapshot"])
+    ).toThrow(/response_incomplete/)
+    // Tens of seconds with a pattern that starts over at every space.
+    expect(performance.now() - start).toBeLessThan(2_000)
+  })
   it.each(["", "No JSON here.", 'Sure. {"type":"answer","message":"Rea'])(
     "still refuses %j",
     (text) => {

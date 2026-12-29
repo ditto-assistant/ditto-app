@@ -7,6 +7,7 @@
  */
 
 import "./simulator-global.css"
+import { SharedAgentsSync } from "@/hooks/useAgentShares"
 import { createRouter, memoryHistory } from "@solidjs/router"
 import { UserCheck } from "lucide-solid"
 import { Component, getOwner, lazy, Loading, onSettled } from "solid-js"
@@ -141,6 +142,7 @@ const SimulatorEntry: Component<SimulatorEntryProps> = (props) => {
                     <FontSizeProvider>
                       <ConfirmationDialogProvider>
                         <SettingsSidebarProvider>
+                          <SharedAgentsSync />
                           <ThreadProvider>
                             <ConversationProvider>
                               <ChatSocketProvider>

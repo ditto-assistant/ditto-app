@@ -1,5 +1,9 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type {
   AgentArtifact,
@@ -119,10 +123,10 @@ describe("company artifact save acknowledgement", () => {
     queryClient.clear()
   })
 
-  const renderMutation = () => {
+  const renderMutation = (options?: { failOffline?: boolean }) => {
     let mutation!: ReturnType<typeof useUpdateAgentArtifactContent>
     const Harness = () => {
-      mutation = useUpdateAgentArtifactContent()
+      mutation = useUpdateAgentArtifactContent(options)
       return null
     }
     render(() => (
@@ -132,6 +136,47 @@ describe("company artifact save acknowledgement", () => {
     ))
     return () => mutation
   }
+
+  it.each([true, false])(
+    "without a connection, failOffline %s decides between failing and waiting",
+    async (failOffline) => {
+      const input = {
+        agentId: "main",
+        artifactId: "artifact-1",
+        baseRevision: 3,
+        content: "Typed offline",
+        silent: true,
+      }
+      const save = renderMutation({ failOffline })
+      onlineManager.setOnline(false)
+      try {
+        mocks.update.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+        const result = save()
+          .mutate(input)
+          .then(
+            () => "saved",
+            () => "failed"
+          )
+        if (failOffline) {
+          expect(await result).toBe("failed")
+        } else {
+          await waitFor(() =>
+            expect(
+              queryClient.getMutationCache().getAll()[0]?.state.isPaused
+            ).toBe(true)
+          )
+          expect(mocks.update).not.toHaveBeenCalled()
+          mocks.update.mockReset().mockResolvedValue(artifact(4))
+        }
+        onlineManager.setOnline(true)
+        if (failOffline) await queryClient.resumePausedMutations()
+        else expect(await result).toBe("saved")
+        expect(mocks.update).toHaveBeenCalledTimes(1)
+      } finally {
+        onlineManager.setOnline(true)
+      }
+    }
+  )
 
   it("sends the latest acknowledged revision once and advances only the exact KG cache", async () => {
     const companyKey = agentArtifactDetailQueryKey(

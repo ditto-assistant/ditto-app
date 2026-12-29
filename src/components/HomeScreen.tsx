@@ -36,6 +36,7 @@ import TermsConsentComposerHold from "@/components/onboarding/TermsConsentCompos
 import OnboardingBillingAsk from "@/components/onboarding/OnboardingBillingAsk"
 import OnboardingGate from "@/components/onboarding/OnboardingGate"
 import PageLoader from "@/components/ui/loading/PageLoader"
+import { SharedAgentAccountNotice } from "@/components/agents/OwnerAccountNotice"
 import SendMessage from "@/components/SendMessage"
 import CodeThreadStatusBar from "@/components/CodeThreadStatusBar"
 import { Eye } from "@/components/shell/AppIcons"
@@ -505,6 +506,7 @@ export default function HomeScreen() {
                                     <OnboardingBillingAsk
                                       personal={activeGraph().kgID === ""}
                                     />
+                                    <SharedAgentAccountNotice class="px-4 pb-2" />
                                     <SendMessage
                                       onCameraOpen={handleCameraOpen}
                                       onImageCapture={(handler) => {

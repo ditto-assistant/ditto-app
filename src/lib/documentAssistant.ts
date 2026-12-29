@@ -248,10 +248,8 @@ export function buildDocumentAssistantPrompt(
  * code fence around it. Both of our formats begin with the object's type.
  */
 export function assistantJSON(text: string): string {
-  const answer = text
-    .trim()
-    .replace(/^```(?:json)?\s*/i, "")
-    .replace(/\s*```$/, "")
+  let answer = text.trim().replace(/^```(?:json)?\s*/i, "")
+  if (answer.endsWith("```")) answer = answer.slice(0, -3).trimEnd()
   const start = /^\{\s*"/.test(answer) ? 0 : answer.search(/\{\s*"type"\s*:/)
   return answer.slice(Math.max(start, 0))
 }

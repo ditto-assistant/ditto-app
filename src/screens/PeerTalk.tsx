@@ -20,6 +20,7 @@ import {
   type PeerTalkMessage,
   peerUsername,
 } from "@/api/peerTalk"
+import { OwnerAccountNotice } from "@/components/agents/OwnerAccountNotice"
 import ChatScroller from "@/components/chat/ChatScroller"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -39,7 +40,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import type { ChatScrollController } from "@/lib/chat/scrollController"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
 
 // Only mount for the owner. Talk quotes their own rate (zero), while
 // publish settings hold the separate rate displayed on the share page.
@@ -96,7 +97,9 @@ export default function PeerTalk() {
   const address = () => params.address || DEFAULT_PEER_ADDRESS
 
   const agentQuery = usePeerTalkAgent(handle, address)
-  const agent = createMemo(() => queryData(agentQuery)?.agent)
+  // It refreshes while the page is open; the last answer stands meanwhile, so
+  // typing never waits for it.
+  const agent = createMemo(() => latestQueryData(agentQuery)?.agent)
   const conversation = usePeerTalkMessages(handle, address, () => !!agent())
   const messages = createMemo(
     () => queryData(conversation.query)?.messages ?? ([] as PeerTalkMessage[])
@@ -465,6 +468,9 @@ export default function PeerTalk() {
                     void submit()
                   }}
                 >
+                  <Show when={!a().own && a().owner_account_answers !== false}>
+                    <OwnerAccountNotice class="px-2 pb-2" />
+                  </Show>
                   <Show when={problem()}>
                     {(p) => (
                       <div

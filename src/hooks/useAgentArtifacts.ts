@@ -1198,7 +1198,13 @@ export function useUploadSpaceAudioArtifact() {
   }))
 }
 
-export function useUpdateAgentArtifactContent() {
+/**
+ * Without a connection a save waits and is sent once it is back, also after the file was
+ * left. A caller that shows its own failures passes `failOffline` to hear of it at once.
+ */
+export function useUpdateAgentArtifactContent(
+  options: { failOffline?: boolean } = {}
+) {
   const t = useT()
   const queryClient = useQueryClient()
   const { user: authUser } = useAuth()
@@ -1212,6 +1218,7 @@ export function useUpdateAgentArtifactContent() {
   >()
 
   return useMutation(() => ({
+    networkMode: options.failOffline ? "always" : "online",
     // Scope writes to the active graph like reads, so saves in a
     // shared/subscribed graph resolve to the owner's artifact rows.
     mutationFn: (input: UpdateAgentArtifactContentInput) => {

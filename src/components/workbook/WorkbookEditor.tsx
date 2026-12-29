@@ -36,6 +36,7 @@ import {
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useFailedInstructions } from "@/hooks/useFailedInstructions"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
@@ -183,7 +184,7 @@ export default function WorkbookEditor(props: {
     props.canSave !== false &&
     !recoveryWarning()
   const createArtifact = useCreateAgentArtifact()
-  const updateArtifact = useUpdateAgentArtifactContent()
+  const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
   const [cloudSaving, setCloudSaving] = createSignal(false)
   const [book, setBook] = createSignal(newWorkbook())
   const [revision, setRevision] = createSignal(0)
@@ -323,10 +324,22 @@ export default function WorkbookEditor(props: {
       ? String(result)
       : safeCellText(cell)
   }
+  // Of its own, so that Stop shows at once and not when the request has ended.
+  const [asking, setAsking] = createSignal(false)
   const stop = () => {
     version++
     controller?.abort()
     controller = undefined
+    setAsking(false)
+  }
+  const failed = useFailedInstructions()
+  // Which workbook the instructions are for; one that comes back late belongs to the old one.
+  let assistantFile = 0
+  let assistantScope = ""
+  const clearInstructions = () => {
+    assistantFile++
+    setPrompt("")
+    failed.clear()
   }
   const ai = useMutation(() => ({
     mutationFn: async (request: {
@@ -347,6 +360,7 @@ export default function WorkbookEditor(props: {
       }),
     retry: false,
     gcTime: 0,
+    networkMode: "always" as const,
   }))
   const persist = (quiet = false) => {
     const key = scope(),
@@ -668,6 +682,8 @@ export default function WorkbookEditor(props: {
         return
       {
         stop()
+        clearInstructions()
+        setAssistant(false)
         restoreVersion++
         setIsCopy(true)
         setCopyArtifactId(undefined)
@@ -860,7 +876,7 @@ export default function WorkbookEditor(props: {
     const principal = user()
     if (
       !principal ||
-      ai.isPending ||
+      asking() ||
       !graph().ready ||
       !graph().canWrite ||
       props.canSave === false ||
@@ -874,24 +890,23 @@ export default function WorkbookEditor(props: {
       key = scope(),
       requestVersion = ++version
     controller = new AbortController()
-    let asked: ReturnType<typeof messages> | undefined
+    const tooLarge = () =>
+      t(
+        msg(
+          "This workbook is too large for one AI request. Use a smaller workbook."
+        )
+      )
     try {
       const context = readable(
         () => workbookContext(book()),
         (cause) =>
           cause instanceof WorkbookTooLargeError
-            ? t(
-                msg(
-                  "This workbook is too large for one AI request. Use a smaller workbook."
-                )
-              )
+            ? tooLarge()
             : t(msg("Couldn't edit the workbook"))
       )
-      asked = messages()
-      setMessages([
-        ...messages().slice(-9),
-        { role: "user", content: instruction },
-      ])
+      setAsking(true)
+      // Written along with the start of the request, the above would only show at its end.
+      flush()
       const text = await ai.mutate({
         instruction,
         context,
@@ -919,8 +934,11 @@ export default function WorkbookEditor(props: {
             t
           )
       )
+      failed.discard(instruction)
+      // Only now: until it has worked, the panel shows the instruction itself.
       setMessages([
-        ...messages(),
+        ...messages().slice(-8),
+        { role: "user", content: instruction },
         { role: "assistant", content: response.message },
       ])
       if (response.type === "proposal") {
@@ -929,14 +947,15 @@ export default function WorkbookEditor(props: {
       }
       return true
     } catch (cause) {
-      // The instruction is still in the box, so it leaves the conversation again.
-      if (requestVersion === version && asked) setMessages(asked)
-      if (requestVersion === version)
+      if (requestVersion === version && key === scope()) {
+        failed.keep(instruction)
         setError(
           cause instanceof WorkbookAssistantError
             ? cause.message
             : cause instanceof DocumentAssistantValidationError
-              ? documentAssistantValidationMessage(cause, t)
+              ? cause.code === "document_too_large"
+                ? tooLarge()
+                : documentAssistantValidationMessage(cause, t)
               : notifyError(cause, t, {
                   operation: t(msg("Couldn't edit the workbook")),
                   where: "workbook-assistant",
@@ -944,9 +963,13 @@ export default function WorkbookEditor(props: {
                   readOnly: getErrorCode(cause) === "prompt_unavailable",
                 }).message
         )
+      }
       return false
     } finally {
-      if (requestVersion === version) controller = undefined
+      if (requestVersion === version) {
+        controller = undefined
+        setAsking(false)
+      }
     }
   }
   const reviewVariants = (): DocumentAssistantReviewVariant[] => {
@@ -1081,12 +1104,14 @@ export default function WorkbookEditor(props: {
     setAssistant(false)
     setUndoStack([])
     setRedoStack([])
+    stop()
     if (!graph().ready) {
       setLoading(true)
       return
     }
     const key = scope()
-    stop()
+    if (assistantScope && key !== assistantScope) clearInstructions()
+    assistantScope = key
     setLoading(true)
     setRecoveryWarning(undefined)
     setLocalRecoveryNotice(false)
@@ -2474,47 +2499,65 @@ export default function WorkbookEditor(props: {
         </output>
       </footer>
       <Show when={assistant()}>
-        <DocumentAssistantSheet
-          title={name()}
-          instruction={prompt()}
-          onInstructionChange={setPrompt}
-          selectionText=""
-          imageHydrationToken={0}
-          busy={ai.isPending}
-          error={error()}
-          messages={messages()}
-          variants={reviewVariants()}
-          selectedVariantId="workbook"
-          reviewError={
-            proposal() && proposalRevision() !== revision()
-              ? "The workbook changed after this proposal. Ask again before applying."
-              : ""
-          }
-          reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
-          applied={applied()}
-          canUndo={
-            !!undoStack().length && canWrite() && hydrated() && !loading()
-          }
-          requestDisabled={
-            !user() ||
-            loading() ||
-            !hydrated() ||
-            !graph().ready ||
-            !graph().canWrite ||
-            props.canSave === false ||
-            !!recoveryWarning()
-          }
-          onSelectVariant={() => {}}
-          onSubmit={submit}
-          onApply={apply}
-          onDiscard={() => setProposal(null)}
-          onUndo={undo}
-          onStop={stop}
-          onClose={() => {
-            stop()
-            setAssistant(false)
-          }}
-        />
+        {(_open) => {
+          const file = assistantFile
+          const forThisFile =
+            (write: (value: string) => void) =>
+            (value: string): void => {
+              if (file === assistantFile) write(value)
+            }
+          return (
+            <DocumentAssistantSheet
+              title={name()}
+              instruction={prompt()}
+              onInstructionChange={forThisFile(setPrompt)}
+              failedInstructions={failed.failedInstructions()}
+              failedRequestLimitReached={failed.limitReached()}
+              onDiscardFailedInstruction={failed.discard}
+              onReturnInstruction={forThisFile((instruction) =>
+                prompt().trim()
+                  ? failed.keep(instruction.trim())
+                  : setPrompt(instruction)
+              )}
+              selectionText=""
+              imageHydrationToken={0}
+              busy={asking()}
+              error={error()}
+              messages={messages()}
+              variants={reviewVariants()}
+              selectedVariantId="workbook"
+              reviewError={
+                proposal() && proposalRevision() !== revision()
+                  ? "The workbook changed after this proposal. Ask again before applying."
+                  : ""
+              }
+              reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
+              applied={applied()}
+              canUndo={
+                !!undoStack().length && canWrite() && hydrated() && !loading()
+              }
+              requestDisabled={
+                !user() ||
+                loading() ||
+                !hydrated() ||
+                !graph().ready ||
+                !graph().canWrite ||
+                props.canSave === false ||
+                !!recoveryWarning()
+              }
+              onSelectVariant={() => {}}
+              onSubmit={submit}
+              onApply={apply}
+              onDiscard={() => setProposal(null)}
+              onUndo={undo}
+              onStop={stop}
+              onClose={() => {
+                stop()
+                setAssistant(false)
+              }}
+            />
+          )
+        }}
       </Show>
     </div>
   )

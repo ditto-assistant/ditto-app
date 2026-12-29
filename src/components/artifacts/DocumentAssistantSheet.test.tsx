@@ -134,6 +134,11 @@ const mountAssistant = (
             onDiscardFailedInstruction={(value) =>
               assistant.discardFailedInstruction?.(value)
             }
+            onReturnInstruction={(value) =>
+              instruction().trim()
+                ? assistant.keepFailedInstruction(value.trim())
+                : setInstruction(value)
+            }
             messages={assistant.messages()}
             variants={variants}
             selectedVariantId={variants[0]?.id ?? ""}
@@ -164,6 +169,35 @@ const mountAssistant = (
 }
 
 describe("document assistant failed request recovery", () => {
+  it("shows a request while it runs, and keeps a stopped one beside new words", async () => {
+    mocks.request.mockImplementationOnce(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason))
+        })
+    )
+    const client = mountAssistant()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    flush()
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("log")).getByText("Fix the first sentence")
+      ).toBeVisible()
+    )
+    fireEvent.input(screen.getByRole("textbox"), {
+      target: { value: "Something new" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Stop editing request" })
+    )
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible()
+    expect(screen.getAllByText("Fix the first sentence")).toHaveLength(1)
+    expect(screen.getByRole("textbox")).toHaveValue("Something new")
+    client.clear()
+  })
   it("retains the failed prompt beside a new draft across close and reopen, and retries only that prompt", async () => {
     let rejectRequest!: (cause: Error) => void
     mocks.request.mockImplementationOnce(
@@ -187,9 +221,8 @@ describe("document assistant failed request recovery", () => {
     )
     flush()
     rejectRequest(new Error("provider failure"))
-    await waitFor(() =>
-      expect(screen.getByText("Fix the first sentence")).toBeVisible()
-    )
+    expect(await screen.findByRole("button", { name: "Retry" })).toBeVisible()
+    expect(screen.getByText("Fix the first sentence")).toBeVisible()
     expect(screen.getByRole("textbox")).toHaveValue(
       "Then shorten the conclusion"
     )
@@ -247,7 +280,10 @@ describe("document assistant failed request recovery", () => {
     fireEvent.input(composer(), { target: { value: "Request B" } })
     flush()
     rejections[0]!(new Error("first failure"))
-    await waitFor(() => expect(screen.getByText("Request A")).toBeVisible())
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1)
+    )
+    expect(screen.getByText("Request A")).toBeVisible()
     // A user can send the next request in a later event-loop turn.
     await new Promise<void>((resolve) => setTimeout(resolve, 0))
     submit()
@@ -255,7 +291,10 @@ describe("document assistant failed request recovery", () => {
     fireEvent.input(composer(), { target: { value: "Draft C" } })
     flush()
     rejections[1]!(new Error("second failure"))
-    await waitFor(() => expect(screen.getByText("Request B")).toBeVisible())
+    await waitFor(() =>
+      expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(2)
+    )
+    expect(screen.getByText("Request B")).toBeVisible()
     expect(screen.getByText("Request A")).toBeVisible()
     expect(composer()).toHaveValue("Draft C")
     fireEvent.click(
