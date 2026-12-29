@@ -45,6 +45,11 @@ const BEHIND_BODY = 30
 const BEHIND_CLOTHES = 40
 /** The highest something can be and still fit in the usual picture. */
 const HEADROOM = 113
+/** The usual width to stand in, and how far Pixel tips for each unit up. */
+const ACROSS = 133
+/** The most that a wide head steps back for that. */
+const BACK = 23
+const TIPS = 0.1
 /** Extra room for a hat and what floats beside it. */
 const HAT_ROOM = 14
 type TubeSpec = {
@@ -1324,6 +1329,7 @@ export class PixelModel {
     this.setHead(headPath, headColor)
     this.outfit = outfit
     this.dress(headPath, headColor, outfit)
+    this.hat = Math.max(this.hat, Math.min(BACK, this.swing() - ACROSS))
   }
 
   private dress(headPath: string, headColor: string, outfit: string) {
@@ -1392,6 +1398,15 @@ export class PixelModel {
     this.worn = group
     this.fitEyewear()
     this.figure.add(group)
+  }
+
+  /** The width that Pixel needs to tip over to either side, tail and all. */
+  private swing() {
+    let far = 0
+    for (let y = 8; y < HEADROOM + this.hat; y += 4)
+      for (const side of [-1, 1] as const)
+        far = Math.max(far, Math.abs(this.beside(side, y, 0, 0, 2)) + TIPS * y)
+    return 2 * far
   }
 
   private setHead(headPath: string, headColor: string) {
