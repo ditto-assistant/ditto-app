@@ -17,7 +17,10 @@ import {
 } from "@/api/passkeys"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
-import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+import {
+  keepClosedReason,
+  refreshNotificationInbox,
+} from "@/hooks/useNotificationInbox"
 
 const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
   "Approve this purchase on heyditto.ai or in Ditto Desktop."
@@ -57,7 +60,8 @@ function passkeyErrorText(error: unknown): string {
  * module-level client.
  *
  * Both return whether the server accepted the decision and never throw. An
- * approval that ran nothing for a known reason returns the reason.
+ * approval that ran nothing for a known reason returns the reason, and one
+ * that is still missing its passkey returns "unproven": it ran nothing either.
  * A decision that failed has already been reported to
  * the user and re-read from the server, and there is nothing a caller could
  * usefully do with the error that this has not already done.
@@ -80,7 +84,7 @@ export async function allowToolApproval(
     requiresPasskey?: boolean
   },
   t: TranslateFn = (text) => text
-): Promise<boolean | ToolApprovalRefusal> {
+): Promise<boolean | "unproven" | ToolApprovalRefusal> {
   const revision = getNotificationScopeRevision()
   const { requiresPasskey, ...sent } = options
   let refusal: ToolApprovalRefusal | undefined
@@ -107,14 +111,14 @@ export async function allowToolApproval(
     let approval: ToolApproval | null
     if (requiresPasskey) {
       approval = await approveWithPasskey()
-      if (!approval) return false
+      if (!approval) return "unproven"
     } else {
       try {
         approval = await approveToolApproval(id, sent)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()
-        if (!approval) return false
+        if (!approval) return "unproven"
       }
     }
     if (revision !== getNotificationScopeRevision()) return false
@@ -123,20 +127,23 @@ export async function allowToolApproval(
   } catch (error) {
     if (revision !== getNotificationScopeRevision()) return false
     refusal = toolApprovalRefusal(t, getErrorCode(error))
+    if (refusal?.closed) keepClosedReason(id, refusal.notRun)
+    const unproven =
+      isPasskeyRequiredError(error) ||
+      getErrorCode(error) === "passkey_origin_rejected"
     toast.error(
       refusal?.notRun ??
-        (isPasskeyRequiredError(error) ||
-        getErrorCode(error) === "passkey_origin_rejected"
+        (unproven
           ? passkeyErrorText(error)
           : errorText(error, "Could not run that tool"))
     )
-    return refusal ?? false
+    return refusal ?? (unproven ? "unproven" : false)
   } finally {
-    // The list has nothing new about a call that was only not run, and reading
-    // it would take the reason away again.
+    // The list has nothing new about a call that can simply be tried again, and
+    // reading it would take the reason away.
     if (
       revision === getNotificationScopeRevision() &&
-      (!refusal || refusal.toolChanged)
+      (!refusal || refusal.toolChanged || refusal.closed)
     )
       refreshNotificationInbox()
   }

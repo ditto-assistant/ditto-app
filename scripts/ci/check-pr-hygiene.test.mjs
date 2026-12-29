@@ -80,3 +80,16 @@ test("CLI emits a neutral warning and exits 0 without echoing credentials", () =
     rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test("PR Hygiene workflow uses pull_request and checks out default_branch", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/pr-hygiene.yml", import.meta.url),
+    "utf8"
+  )
+  assert.doesNotMatch(workflow, /^\s*pull_request_target:/m)
+  assert.match(workflow, /^\s*pull_request:/m)
+  assert.match(
+    workflow,
+    /ref:\s*\$\{\{\s*github\.event\.repository\.default_branch\s*\}\}/
+  )
+})

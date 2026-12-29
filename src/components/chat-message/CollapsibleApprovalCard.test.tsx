@@ -768,6 +768,7 @@ describe("approval card collapse behavior", () => {
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
         icon={<span>check</span>}
+        dataToolApproval="approval-1"
         title="Let users skip ask_user questions"
         outcome="Sent to the Ditto team FB-162"
         footer={
@@ -784,6 +785,8 @@ describe("approval card collapse behavior", () => {
 
     const card = container.querySelector('[data-approval-collapsed="true"]')
     expect(card).not.toBeNull()
+    // A jump to this approval has nothing more to wait for.
+    expect(card).toHaveAttribute("data-tool-approval-settled")
 
     expect(
       screen.getByText("Let users skip ask_user questions")

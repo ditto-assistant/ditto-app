@@ -256,8 +256,10 @@ import {
   workflowAuthoringMarker,
 } from "@/lib/workflowAuthoringEvent"
 import {
+  approvalJumpTarget,
   consumeChatThreadRequest,
   deferQuestionJump,
+  mayFindNearer,
   refreshAuthoringRunsAtPair,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
@@ -789,15 +791,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       // valid target while it loads, or after another device answered.
       const { runId, stepRunId, approvalId } = target.question
       if (approvalId) {
-        const card = Array.from(
-          pair.querySelectorAll<HTMLElement>("[data-tool-approval]")
-        ).find((el) => el.dataset.toolApproval === approvalId)
-        // Why it is open again can be far below the top of a long card.
-        return (
-          card?.querySelector<HTMLElement>("[data-tool-approval-reason]") ??
-          card ??
-          pair
-        )
+        return approvalJumpTarget(pair, approvalId)
       }
       return (
         Array.from(
@@ -998,13 +992,8 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
     }
-    // A settled approval has no reason to wait for.
     const onlyNear = (el: HTMLElement | null) =>
-      target.question?.approvalId
-        ? !!el &&
-          !el.matches("[data-tool-approval-reason]") &&
-          !el.querySelector("[data-tool-approval-settled]")
-        : !!el?.matches(".message-pair")
+      mayFindNearer(el, target.question?.approvalId)
     if (target.question && targetEl && onlyNear(targetEl)) {
       const active = () =>
         runId === replyJumpRunId &&

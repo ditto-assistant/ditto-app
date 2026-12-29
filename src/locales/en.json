@@ -22579,5 +22579,9 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "This hotkey's own account has private chats": "This hotkey's own account has private chats",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.",
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you."
 }

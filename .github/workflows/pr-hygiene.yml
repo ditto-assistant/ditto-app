@@ -1,10 +1,11 @@
 # Warn when public PR text contains temporary preview URLs or test account details.
 name: PR Hygiene
 
-# pull_request_target runs this workflow and script from the base branch.
-# It never checks out or executes PR code, and passes PR text only via env.
+# Public-repo policy blocks pull_request_target with startup_failure.
+# Checking out the default branch with contents: read runs the trusted script
+# without executing PR code or accessing secrets, passing PR text via env.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened]
 
 permissions:
@@ -15,9 +16,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Checkout base branch
+      - name: Checkout default branch
         uses: actions/checkout@9f698171ed81b15d1823a05fc7211befd50c8ae0 # v6.0.3
         with:
+          ref: ${{ github.event.repository.default_branch }}
           clean: true
           persist-credentials: false
           sparse-checkout: scripts/ci

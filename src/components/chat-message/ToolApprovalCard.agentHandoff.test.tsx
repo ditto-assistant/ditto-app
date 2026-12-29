@@ -458,12 +458,19 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
       }),
     })
     // The person proves the passkey; the retry is then held open.
-    api.passkeyPrompt.mockResolvedValueOnce({ ok: "proof-1", err: undefined })
+    // The row is read again meanwhile and shows another tool by then.
+    api.passkeyPrompt.mockImplementationOnce(async () => {
+      await client.refetchQueries()
+      flush()
+      return { ok: "proof-1", err: undefined }
+    })
     let settleRetry!: (value: unknown) => void
     api.approve.mockReturnValueOnce(
       new Promise((resolve) => (settleRetry = resolve))
     )
-    api.get.mockResolvedValue(row("pending"))
+    api.get
+      .mockResolvedValueOnce(row("pending", { shownMark: "mark-1" }))
+      .mockResolvedValue(row("pending", { shownMark: "mark-2" }))
     renderCard()
     const approve = await screen.findByRole("button", { name: /^approve$/i })
     await waitFor(() => expect(approve).toBeEnabled())
@@ -474,6 +481,12 @@ describe("ToolApprovalCard: message_agent handoff thread (FB-128)", () => {
     expect(api.approve.mock.calls[1]?.[1]).toMatchObject({
       passkeyProof: "proof-1",
     })
+    // Both approve the row that was on the screen, not the newer one.
+    expect(api.get.mock.calls.length).toBeGreaterThan(1)
+    expect(api.approve.mock.calls.map((call) => call[1].shownMark)).toEqual([
+      "mark-1",
+      "mark-1",
+    ])
     flush()
     // The retry is out and the row still reads pending: nothing is sending.
     expect(thread()).toBeNull()

@@ -66,6 +66,39 @@ export function requestApprovalCard(
   })
 }
 
+/** Where a jump to an approval ends in the turn that holds it. */
+export function approvalJumpTarget(
+  pair: HTMLElement,
+  approvalId: string
+): HTMLElement {
+  const card = Array.from(
+    pair.querySelectorAll<HTMLElement>("[data-tool-approval]")
+  ).find((el) => el.dataset.toolApproval === approvalId)
+  // Why it is open again can be far below the top of a long card.
+  return (
+    card?.querySelector<HTMLElement>("[data-tool-approval-reason]") ??
+    card ??
+    pair
+  )
+}
+
+/** Whether something nearer may still appear than what a jump has found. */
+export function mayFindNearer(
+  el: HTMLElement | null,
+  approvalId: string | undefined
+): boolean {
+  if (!el) return false
+  // A turn whose card is still loading, whatever else it holds.
+  if (el.matches(".message-pair")) return true
+  if (!approvalId) return false
+  // A settled approval has no reason to wait for.
+  const settled = "[data-tool-approval-settled]"
+  return (
+    !el.matches(`[data-tool-approval-reason], ${settled}`) &&
+    !el.querySelector(settled)
+  )
+}
+
 /** Hold a scoped jump through auth hydration. Discard it on an account change. */
 export function consumeChatThreadRequest(
   kgID: string | undefined,

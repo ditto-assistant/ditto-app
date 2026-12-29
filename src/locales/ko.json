@@ -22579,5 +22579,9 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "This hotkey's own account has private chats": "이 핫키의 자체 계정에 비공개 채팅이 있습니다",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Ditto가 아직 이를 내 계정으로 옮길 수 없어 핫키가 연결되지 않았습니다. 변경된 내용은 없으며 이전과 같이 계속 작동합니다.",
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "이 키로 Ditto를 사용한 적이 있다면 키 자체의 계정이 있습니다. 잔액만 옮겨집니다. 메모리와 채팅은 그 계정에 남으며, 이 키로는 더 이상 열 수 없습니다.",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "모두 함께 옮기려면 여기에서 연결하지 마세요. 이 키로 \"heyditto claim-link\"를 실행하고 표시되는 링크를 여세요."
 }

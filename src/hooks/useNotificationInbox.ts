@@ -378,6 +378,20 @@ function toStoreEntry(
   }
 }
 
+// Why a request closed without running, in the app's words. Its alert is
+// written once, so the list read afterwards doesn't say it.
+const MAX_CLOSED_REASONS = 50
+const closedReasons = new Map<string, string>()
+
+export function keepClosedReason(approvalId: string, reason: string): void {
+  closedReasons.delete(approvalId)
+  closedReasons.set(approvalId, reason)
+  for (const oldest of closedReasons.keys()) {
+    if (closedReasons.size <= MAX_CLOSED_REASONS) break
+    closedReasons.delete(oldest)
+  }
+}
+
 /** Join durable alerts to the caller's live approval queue. The server page
  * contains recent alerts plus open decisions, but a person may have muted
  * alerts entirely. Project those approvals through the same action guards. */
@@ -405,7 +419,10 @@ export function inboxEntries(
     approvalId: string | null | undefined
   ): Notification => {
     const approval = openById?.get(approvalId ?? "")
-    if (!approval || !entry.approvalId) return entry
+    if (!approval || !entry.approvalId) {
+      const closed = closedReasons.get(approvalId ?? "")
+      return closed ? { ...entry, body: closed } : entry
+    }
     const listed = { ...entry, approvalInChat: approval.surface === "chat" }
     const body = reopenedToolApprovalText(t, approval)
     return body
