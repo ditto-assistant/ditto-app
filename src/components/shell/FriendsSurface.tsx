@@ -692,12 +692,9 @@ function FriendSearch(props: {
     const email = searchedEmail()
     return email ? { email } : null
   }
-  // A row without a handle was found by the email that was typed.
+  // A typed email finds only the person it belongs to, so it names them too.
   const rowNames = (profile: FriendUser): string[] =>
-    [
-      ...namesFor(profile),
-      profile.username ? "" : searchedEmail().toLowerCase(),
-    ].filter(Boolean)
+    [...namesFor(profile), searchedEmail().toLowerCase()].filter(Boolean)
   const isOneOf = (profile: FriendUser, names: string[]): boolean =>
     rowNames(profile).some((name) => names.includes(name))
   const requestSentFor = (profile: FriendUser): boolean =>

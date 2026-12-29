@@ -585,6 +585,14 @@ describe("FriendsSurface", () => {
     expect(
       screen.getByRole("button", { name: /Friend request sent/ })
     ).toBeDisabled()
+    cleanup()
+
+    // The invited person has signed up since and has a handle.
+    mocks.userSearchResults = [{ uid: "ref:3", username: "pat" }]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: /Friend request sent/ })
+    ).toBeDisabled()
   })
 
   it("closes Add friend without switching to another Friends page", async () => {
