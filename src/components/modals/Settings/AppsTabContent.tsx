@@ -2335,7 +2335,7 @@ const SlackInstallRow: Component<{
                 <T>, visible to anyone with access to it.</T>{" "}
                 <T>
                   Tasks started through the bot in channels, and their results,
-                  can be seen by everyone with access to it.
+                  can be seen by everyone with access to that Space.
                 </T>
               </p>
             </Show>
@@ -2840,10 +2840,7 @@ export const DiscordBotPanel: Component<{
       <p class="text-sm text-muted-foreground">
         <T>Add the Ditto bot to a Discord server, then ask it with</T>{" "}
         <code>/ditto</code>
-        <T>
-          . It uses your memories in direct messages and the Spaces you share in
-          channels.
-        </T>
+        <T>. It answers from shared Spaces you have access to.</T>
       </p>
 
       <Show

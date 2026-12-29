@@ -17486,17 +17486,21 @@
       "hash": "f360568e258d7b83",
       "source": "Shared memory workspace"
     },
-    "Tasks started through the bot in channels, and their results, can be seen by everyone with access to it.": {
-      "hash": "86904aae296e362a",
-      "source": "Tasks started through the bot in channels, and their results, can be seen by everyone with access to it."
+    "Tasks started through the bot in channels, and their results, can be seen by everyone with access to that Space.": {
+      "hash": "1005c23f99e7ffbf",
+      "source": "Tasks started through the bot in channels, and their results, can be seen by everyone with access to that Space."
     },
-    "Talk to Ditto from inside the app. It uses your memories in direct messages and the Spaces you share in channels, and answers only when you address it.": {
-      "hash": "f0a0ff87629c4d9e",
-      "source": "Talk to Ditto from inside the app. It uses your memories in direct messages and the Spaces you share in channels, and answers only when you address it."
+    "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it.": {
+      "hash": "ebc0fbcc7bba088f",
+      "source": "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it."
     },
-    ". It uses your memories in direct messages and the Spaces you share in channels.": {
-      "hash": "0076ef5e991e08bc",
-      "source": ". It uses your memories in direct messages and the Spaces you share in channels."
+    "Talk to Ditto from inside the app. It answers from shared Spaces you have access to, and only when you address it.": {
+      "hash": "89c10ef35eb30813",
+      "source": "Talk to Ditto from inside the app. It answers from shared Spaces you have access to, and only when you address it."
+    },
+    ". It answers from shared Spaces you have access to.": {
+      "hash": "b17c0a17020c0a9c",
+      "source": ". It answers from shared Spaces you have access to."
     },
     "Shared with you": {
       "hash": "b447129c6d6bb855",
