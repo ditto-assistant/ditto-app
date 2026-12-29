@@ -24,6 +24,10 @@ const mocks = vi.hoisted(() => ({
   releaseAuthorizations: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: vi.fn(),
   useConnectComposioApp: () => ({

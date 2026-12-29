@@ -7,6 +7,7 @@ import {
   Switch,
 } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -139,6 +140,7 @@ export function ChatAccountConnectionCard(props: {
               </p>
             )}
           </Show>
+          <AccountReach class="mt-1" />
         </div>
       </div>
       <div class="mt-3 flex">

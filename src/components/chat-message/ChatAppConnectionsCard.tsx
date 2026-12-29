@@ -11,6 +11,7 @@ import {
 } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import ConnectorLogo, {
   hasBundledBrandLogo,
 } from "@/components/connectors/ConnectorLogo"
@@ -490,6 +491,15 @@ function CardBody(props: {
           </p>
         )}
       </For>
+      <Show
+        when={props.apps.some(
+          (app) =>
+            (app.source === "composio" || app.slug.startsWith("mcp-")) &&
+            effectiveStatus(app) !== "connected"
+        )}
+      >
+        <AccountReach class="mt-3" />
+      </Show>
       {/* The open app's form, under the tiles: in the chat, not over it. */}
       <Show when={openApp()}>
         {(app) =>

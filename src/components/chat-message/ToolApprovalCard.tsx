@@ -2048,6 +2048,21 @@ export const ToolApprovalCard: Component<{
                   )}
                 </Show>
               </p>
+              <Show
+                when={
+                  state() === "pending" &&
+                  sharingNote(row()?.toolName ?? props.proposal.spec.toolName)
+                }
+              >
+                {(note) => (
+                  <p
+                    class="mt-1 text-sm text-muted-foreground"
+                    data-testid="approval-sharing-note"
+                  >
+                    {t(note())}
+                  </p>
+                )}
+              </Show>
 
               <Show when={rows().length > 0}>
                 <dl class="mt-3 min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
@@ -2802,6 +2817,20 @@ export const ToolApprovalCard: Component<{
 
 // Mirrors backend core.IsOperationRunnerTool: a tool that runs whichever
 // operation its arguments name (HighLevel's execute_operation).
+/** What an approval that lets other people in gives them, or undefined. */
+function sharingNote(toolName: string | undefined) {
+  switch (toolName) {
+    case "share_mcp_server_with_space":
+      return msg(
+        "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+      )
+    case "set_space_sharing":
+      return msg(
+        "If this is your personal Space, it includes chat history saved from apps you've connected."
+      )
+  }
+}
+
 function isOperationRunnerTool(toolName: string | undefined): boolean {
   const name = toolName ?? ""
   const i = name.lastIndexOf("__")

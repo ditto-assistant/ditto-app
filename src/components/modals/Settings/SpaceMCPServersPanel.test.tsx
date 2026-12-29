@@ -1,7 +1,7 @@
 /// <reference lib="dom" />
 import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { createSignal } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   },
   personalServers: [] as Array<Record<string, unknown>>,
   confirmAction: null as null | (() => void),
+  confirmText: "",
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -34,8 +35,13 @@ vi.mock("@/hooks/useFeatures", () => ({
 
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
-    showConfirmationDialog: (opts: { onConfirm: () => void }) => {
+    showConfirmationDialog: (opts: {
+      onConfirm: () => void
+      title: string
+      content: string
+    }) => {
       mocks.confirmAction = opts.onConfirm
+      mocks.confirmText = `${opts.title} ${opts.content}`
     },
   }),
 }))
@@ -62,6 +68,12 @@ vi.mock("@/lib/fetch", () => ({
           headers: { "Content-Type": "application/json" },
         })
       }
+      return new Response(JSON.stringify({ servers: mocks.personalServers }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    }
+    if (path.endsWith("/mcp/servers") && method === "GET") {
       return new Response(JSON.stringify({ servers: mocks.personalServers }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -250,5 +262,59 @@ describe("SpaceMCPServersPanel", () => {
         )
       ).toBe(true)
     })
+  })
+
+  it("shares only after the owner confirms who can use the connection", async () => {
+    mocks.confirmAction = null
+    mocks.listResponse.canShare = true
+    mocks.personalServers = [
+      {
+        id: "srv-2",
+        name: "Second MCP",
+        transport: "streamable_http",
+        config: { url: "https://mcp.example.test" },
+        enabled: true,
+        user_id: "user-1",
+        created_at: "2026-12-01T12:00:00Z",
+        updated_at: "2026-12-01T12:00:00Z",
+      },
+    ]
+    const [appId, setAppId] = createSignal("space-1")
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <SpaceMCPServersPanel appId={appId} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => view.getByRole("option", { name: "Second MCP" }))
+    fireEvent.change(view.getByTestId("space-mcp-share-select"), {
+      target: { value: "srv-2" },
+    })
+    await waitFor(() =>
+      expect(view.getByTestId("space-mcp-share-submit")).toBeEnabled()
+    )
+    fireEvent.click(view.getByTestId("space-mcp-share-submit"))
+    const posts = () =>
+      mocks.requests.filter(
+        (request) =>
+          request.method === "POST" && request.path.includes("/graphs/")
+      )
+    // A request sent by the click would be recorded before this one answers.
+    await queryClient.refetchQueries()
+    expect(posts()).toHaveLength(0)
+    expect(mocks.confirmText).toBe(
+      "Share Second MCP with T3 Collab? Members of T3 Collab can use Second MCP through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    )
+    // A question left open must not share with the Space opened since.
+    setAppId("space-2")
+    flush()
+    mocks.confirmAction!()
+    setAppId("space-1")
+    flush()
+    mocks.confirmAction!()
+    await waitFor(() =>
+      expect(posts().map((request) => request.path)).toEqual([
+        "/api/v5/graphs/space-1/mcp-servers",
+      ])
+    )
   })
 })

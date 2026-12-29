@@ -18,6 +18,10 @@ const mocks = vi.hoisted(() => ({
   checking: "",
   activity: (() => "") as () => string,
 }))
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.manageChat,
 }))

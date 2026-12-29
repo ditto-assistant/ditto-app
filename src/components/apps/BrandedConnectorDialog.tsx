@@ -15,6 +15,7 @@ import { msg, T, useT } from "@/i18n"
 import { brandedConnectorLogoURL } from "@/lib/brandedConnectors"
 import { queryData } from "@/lib/queryData"
 import BrandedConnectorKeyForm from "./BrandedConnectorKeyForm"
+import { AccountReach } from "./ConnectionReach"
 import type { OfficialMcpApp } from "./officialMcpApps"
 import {
   hasOfficialMcpKey,
@@ -73,6 +74,7 @@ const BrandedConnectorDialog: Component<{
           description={t(app().description)}
           status={props.status}
         >
+          <AccountReach class="mb-3" />
           <Show
             when={props.keyEntry && officialMcpAPIKey(app())}
             fallback={

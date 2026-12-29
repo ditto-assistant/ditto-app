@@ -11,6 +11,10 @@ const mocks = vi.hoisted(() => ({
   tools: { tools: [] as Array<{ name: string; description?: string }> },
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: mocks.showConfirmationDialog,

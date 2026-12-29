@@ -90565,6 +90565,38 @@
     "See what happened to a file request": {
       "hash": "c21334cedca403c9",
       "source": "See what happened to a file request"
+    },
+    "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer.": {
+      "hash": "b1bbe24361dfd3dd",
+      "source": "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+    },
+    "Your {{app}} history is saved in your personal Space, not in {{space}}.": {
+      "hash": "e006aaef9723d0b5",
+      "source": "Your {{app}} history is saved in your personal Space, not in {{space}}."
+    },
+    "People you share your personal Space with may get answers from this history.": {
+      "hash": "6c1600540d587fce",
+      "source": "People you share your personal Space with may get answers from this history."
+    },
+    "This includes chat history saved from apps you've connected.": {
+      "hash": "422075bb2f18a7b5",
+      "source": "This includes chat history saved from apps you've connected."
+    },
+    "If this is your personal Space, it includes chat history saved from apps you've connected.": {
+      "hash": "4f89fe9f3b3b1a0c",
+      "source": "If this is your personal Space, it includes chat history saved from apps you've connected."
+    },
+    "Share {{connection}} with {{space}}?": {
+      "hash": "4674c1366ba22dbe",
+      "source": "Share {{connection}} with {{space}}?"
+    },
+    "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
+      "hash": "6e7e2fa1651eaad1",
+      "source": "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    },
+    "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
+      "hash": "5af8815b9cba3556",
+      "source": "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
     }
   }
 }

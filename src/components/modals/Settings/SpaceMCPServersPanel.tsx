@@ -226,10 +226,32 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
   const handleShare = () => {
     const id = selectedServerId().trim()
     if (!id || shareMutation.isPending) return
-    void shareMutation
-      .mutate(id)
-      .then(() => setSelectedServerId(""))
-      .catch(() => {})
+    const server = shareableServers().find((srv) => srv.id === id)
+    const space = listData()?.spaceName
+    if (!server || !space) return
+    const appId = props.appId()
+    showConfirmationDialog({
+      title: t(msg("Share {{connection}} with {{space}}?"), {
+        connection: server.name,
+        space,
+      }),
+      content: t(
+        msg(
+          "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+        ),
+        { connection: server.name, space }
+      ),
+      confirmLabel: t(msg("Share with Space")),
+      cancelLabel: t(msg("Cancel")),
+      onConfirm: () => {
+        // The mutation shares with the open Space, which may have changed.
+        if (props.appId() !== appId || shareMutation.isPending) return
+        void shareMutation
+          .mutate(id)
+          .then(() => setSelectedServerId(""))
+          .catch(() => {})
+      },
+    })
   }
 
   const confirmRevoke = (server: SpaceSharedMCPServer) => {

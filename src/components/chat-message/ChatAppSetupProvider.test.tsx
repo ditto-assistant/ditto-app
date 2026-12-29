@@ -29,6 +29,9 @@ import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 // app that signs in with its provider does so in a pop-out that comes back
 // to this same chat.
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+}))
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock

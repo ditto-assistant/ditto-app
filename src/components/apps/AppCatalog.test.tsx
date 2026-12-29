@@ -28,6 +28,10 @@ import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => mocks.flagsOn(),
 }))

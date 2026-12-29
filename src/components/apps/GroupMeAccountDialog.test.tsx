@@ -18,6 +18,10 @@ const mocks = vi.hoisted(() => ({
   refetch: vi.fn(),
   notify: vi.fn(),
 }))
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
     isSuccess: !mocks.historyError,

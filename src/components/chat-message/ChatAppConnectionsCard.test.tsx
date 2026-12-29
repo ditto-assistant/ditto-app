@@ -11,6 +11,9 @@ import { setTestFlags } from "@/test/featureFlags"
 import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
 import { parseChatAppDiscoveryApps } from "./chatAppConnectionsCardProtocol"
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => <p data-testid="account-reach" />,
+}))
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
@@ -106,6 +109,8 @@ it("puts the app identity inside the single semantic connection control", () => 
   expect(tile.querySelector("img")).toHaveAttribute("alt", "")
   expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
   expect(tile.querySelector("button,a")).toBeNull()
+  // Who can read the answers is said before the account is connected.
+  expect(screen.getByTestId("account-reach")).toBeInTheDocument()
 })
 
 it("labels setup guidance and hides it for connected apps", () => {
@@ -254,6 +259,7 @@ it("shows connected-only panels with an empty feature map", () => {
   expect(
     screen.getByRole("group", { name: "Slack, connected" })
   ).toBeInTheDocument()
+  expect(screen.queryByTestId("account-reach")).toBeNull()
 })
 
 it("presents the email screenshot's attention state without discarding valid apps", () => {

@@ -18,6 +18,10 @@ import {
 } from "./ChatAppDialog"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock("@/i18n", () => ({
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
   msg: (key: string) => key,
