@@ -203,7 +203,7 @@ export const TransferAgentDialog: Component<{
                       if (isComposingKey(e)) return
                       if (e.key === "Enter") {
                         e.preventDefault()
-                        if (searching()) return
+                        if (e.repeat || searching()) return
                         const first = results()[0]
                         if (first && !recipient()) pickHandle(first)
                         else send()
