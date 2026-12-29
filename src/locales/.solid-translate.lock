@@ -90401,6 +90401,30 @@
     "Prevent accidental context menus while typing": {
       "hash": "d1b3797d447e20bb",
       "source": "Prevent accidental context menus while typing"
+    },
+    "Get edits in the right format": {
+      "hash": "a14971f9514484f0",
+      "source": "Get edits in the right format"
+    },
+    "Get more reliable help editing files": {
+      "hash": "9c2fe53f903e1429",
+      "source": "Get more reliable help editing files"
+    },
+    "If an agent search fails while merging, you can retry without retyping your query.": {
+      "hash": "ded8d30667fbb658",
+      "source": "If an agent search fails while merging, you can retry without retyping your query."
+    },
+    "Keep your search when a merge lookup fails": {
+      "hash": "54325b95a5d271c8",
+      "source": "Keep your search when a merge lookup fails"
+    },
+    "Retry agent searches without starting over": {
+      "hash": "6e67fe1fd5f4948e",
+      "source": "Retry agent searches without starting over"
+    },
+    "When an edit needs structured data, Ditto now asks for JSON and reads the answer from the JSON object. It joins lists only with items of the same type, keeping document and workbook edits accurate.": {
+      "hash": "dd6e309340ec146e",
+      "source": "When an edit needs structured data, Ditto now asks for JSON and reads the answer from the JSON object. It joins lists only with items of the same type, keeping document and workbook edits accurate."
     }
   }
 }
