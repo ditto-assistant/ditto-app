@@ -109,6 +109,14 @@ export const ToolApprovalSchema = z.object({
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
 export type ToolApprovalDelivery = NonNullable<ToolApproval["delivery"]>
 
+/**
+ * The `shownMark` of the row the person decided on. Every approval has to say
+ * which one that was: the server refuses a call whose tool is not the one that
+ * was shown. NOT_SHOWN is for a screen that has no such row.
+ */
+export type ShownMark = string | undefined
+export const NOT_SHOWN: ShownMark = undefined
+
 export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
 
@@ -126,13 +134,13 @@ export const toolApprovalPath = (approvalId: string) =>
 export function approveToolApproval(
   approvalId: string,
   options: {
+    shownMark: ShownMark
     always?: boolean
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
-    shownMark?: string
     grantDurationMinutes?: number
-  } = {}
+  }
 ): Promise<Result<ToolApproval>> {
   const body: {
     always?: true

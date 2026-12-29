@@ -2,6 +2,7 @@ import { AlertTriangle, Check, Loader2, Workflow, X } from "lucide-solid"
 import { Component, createSignal, For, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
+import { NOT_SHOWN } from "@/api/chatToolApprovals"
 import { approveToolApproval, rejectToolApproval } from "@/api/toolApprovals"
 import { StatusBadge } from "@/components/automations/automationsShared"
 import {
@@ -114,10 +115,11 @@ export const WorkflowRunReportCard: Component<{
             approvalId,
             async (passkeyProof) => {
               try {
-                const data = await approveToolApproval(
-                  approvalId,
-                  passkeyProof ? { passkeyProof } : undefined
-                )
+                // The report has no row with a mark.
+                const data = await approveToolApproval(approvalId, {
+                  shownMark: NOT_SHOWN,
+                  passkeyProof,
+                })
                 return { ok: data }
               } catch (err) {
                 return {

@@ -136,7 +136,7 @@ describe("V2 notification tool approvals", () => {
     await waitFor(() =>
       expect(mocks.approve).toHaveBeenCalledWith(
         "approval-1",
-        undefined,
+        { shownMark: undefined },
         expect.any(Function)
       )
     )
@@ -275,20 +275,47 @@ describe("V2 notification tool approvals", () => {
     expect(isNotificationUnread("srv:notification-1")).toBe(true)
   })
 
-  it("sends the mark of the row it was allowed on", async () => {
-    mocks.approve.mockResolvedValue(true)
-    seedApproval({ approvalMark: "mark-1" })
+  it.each([
+    ["Allow", {}, {}],
+    ["Allow", { approvalRequiresPasskey: true }, { requiresPasskey: true }],
+    [
+      "Allow Notes 15m",
+      { approvalCanGrantScoped: true, approvalTargetApp: "Notes" },
+      { grantDurationMinutes: 15 },
+    ],
+  ])(
+    "sends the mark of the row it was allowed on (%s %o)",
+    async (label, entry, sent) => {
+      mocks.approve.mockResolvedValue(true)
+      seedApproval({ approvalMark: "mark-1", ...entry })
+      flush()
+      render(() => <NotificationList />)
+      fireEvent.click(
+        screen.getAllByText(label, { selector: ".is-current" })[0]
+      )
+      flush()
+      await waitFor(() =>
+        expect(mocks.approve).toHaveBeenCalledWith(
+          "approval-1",
+          { shownMark: "mark-1", ...sent },
+          expect.any(Function)
+        )
+      )
+    }
+  )
+
+  it("opens the chat of a card without a place in it", () => {
+    setNotificationScope("person")
+    knowCard({ graphId: "", sessionId: "chat-1" })
+    seedApproval({ approvedOnCardOnly: true })
     flush()
     render(() => <NotificationList />)
-    fireEvent.click(screen.getByRole("button", allow))
+    fireEvent.click(screen.getByRole("button", { name: "Open chat" }))
     flush()
-    await waitFor(() =>
-      expect(mocks.approve).toHaveBeenCalledWith(
-        "approval-1",
-        { shownMark: "mark-1" },
-        expect.any(Function)
-      )
-    )
+    expect(mocks.requestThread).toHaveBeenCalledWith({
+      graphId: "",
+      sessionId: "chat-1",
+    })
   })
 
   it("declines without running the tool", async () => {

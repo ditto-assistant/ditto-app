@@ -26,6 +26,7 @@ import {
 import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveToolApproval,
+  NOT_SHOWN,
   rejectToolApproval,
   type SendEdits,
   type ToolApproval,
@@ -1092,7 +1093,7 @@ export const ToolApprovalCard: Component<{
     }
     if (gated) setAwaitingServerGate(true)
     // The server compares this with the card, so it is what is shown here.
-    const shownMark = row()?.shownMark ?? undefined
+    const shownMark = row()?.shownMark ?? NOT_SHOWN
     setAnswer(undefined)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)

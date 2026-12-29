@@ -76,16 +76,13 @@ function passkeyErrorText(error: unknown): string {
  */
 export async function allowToolApproval(
   id: string,
-  options?: {
+  options: Omit<Parameters<typeof approveToolApproval>[1], "passkeyProof"> & {
     requiresPasskey?: boolean
-    grantDurationMinutes?: number
-    fromNotification?: boolean
-    /** The mark of the row the person decided on. */
-    shownMark?: string
   },
   t: TranslateFn = (text) => text
 ): Promise<boolean | ToolApprovalRefusal> {
   const revision = getNotificationScopeRevision()
+  const { requiresPasskey, ...sent } = options
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
@@ -103,44 +100,16 @@ export async function allowToolApproval(
       toast.error(passkeyErrorText(proof.err))
       return null
     }
-    const approveOpts: {
-      passkeyProof?: string
-      shownMark?: string
-      grantDurationMinutes?: number
-      fromNotification?: boolean
-    } = { passkeyProof: proof.ok }
-    if (options?.shownMark) approveOpts.shownMark = options.shownMark
-    if (options?.grantDurationMinutes !== undefined) {
-      approveOpts.grantDurationMinutes = options.grantDurationMinutes
-    }
-    if (options?.fromNotification !== undefined) {
-      approveOpts.fromNotification = options.fromNotification
-    }
-    return approveToolApproval(id, approveOpts)
+    return approveToolApproval(id, { ...sent, passkeyProof: proof.ok })
   }
   try {
     let approval: ToolApproval | null
-    if (options?.requiresPasskey) {
+    if (requiresPasskey) {
       approval = await approveWithPasskey()
       if (!approval) return false
     } else {
-      const approveOpts: {
-        shownMark?: string
-        grantDurationMinutes?: number
-        fromNotification?: boolean
-      } = {}
-      if (options?.shownMark) approveOpts.shownMark = options.shownMark
-      if (options?.grantDurationMinutes !== undefined) {
-        approveOpts.grantDurationMinutes = options.grantDurationMinutes
-      }
-      if (options?.fromNotification !== undefined) {
-        approveOpts.fromNotification = options.fromNotification
-      }
       try {
-        approval =
-          Object.keys(approveOpts).length > 0
-            ? await approveToolApproval(id, approveOpts)
-            : await approveToolApproval(id)
+        approval = await approveToolApproval(id, sent)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()

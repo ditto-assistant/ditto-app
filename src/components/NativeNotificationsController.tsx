@@ -13,11 +13,15 @@ import {
   AgentJobListResponseSchema,
   type AgentJobStatus,
 } from "@/api/agentJobs"
+import { NOT_SHOWN } from "@/api/chatToolApprovals"
 import {
   registerLiveActivityToken,
   registerNativeNotificationDevice,
 } from "@/api/nativeNotifications"
-import { ingestSocketNotification } from "@/components/notifications/notificationList"
+import {
+  ingestSocketNotification,
+  toggleNotificationsPopover,
+} from "@/components/notifications/notificationList"
 import {
   allowToolApproval,
   declineToolApproval,
@@ -377,28 +381,26 @@ export default function NativeNotificationsController() {
               event.actionId,
               notificationData(event.notification.data)
             )
-            if (resolved?.kind === "approve") {
+            if (
+              resolved?.kind === "approve" ||
+              resolved?.kind === "approve-15m"
+            ) {
               void allowToolApproval(
                 resolved.approvalId,
                 {
+                  // The phone's own notification shows no row.
+                  shownMark: NOT_SHOWN,
                   fromNotification: true,
+                  grantDurationMinutes:
+                    resolved.kind === "approve-15m"
+                      ? resolved.grantDurationMinutes
+                      : undefined,
                 },
                 t
-              ).finally(() => {
+              ).then((answer) => {
                 void refreshNotificationInbox()
-              })
-              return
-            }
-            if (resolved?.kind === "approve-15m") {
-              void allowToolApproval(
-                resolved.approvalId,
-                {
-                  fromNotification: true,
-                  grantDurationMinutes: resolved.grantDurationMinutes,
-                },
-                t
-              ).finally(() => {
-                void refreshNotificationInbox()
+                // Nothing ran. The list says why and leads to the card.
+                if (answer !== true) toggleNotificationsPopover(true)
               })
               return
             }

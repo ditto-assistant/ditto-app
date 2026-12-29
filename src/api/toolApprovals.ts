@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { ShownMark } from "@/api/chatToolApprovals"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -109,9 +110,9 @@ export async function listDecidableToolApprovals(): Promise<ToolApproval[]> {
  */
 export async function approveToolApproval(
   id: string,
-  options?: {
+  options: {
+    shownMark: ShownMark
     passkeyProof?: string
-    shownMark?: string
     grantDurationMinutes?: number
     fromNotification?: boolean
   }
@@ -122,15 +123,15 @@ export async function approveToolApproval(
     grantDurationMinutes?: number
     fromNotification?: boolean
   } = {}
-  if (options?.passkeyProof) body.passkeyProof = options.passkeyProof
-  if (options?.shownMark) body.shownMark = options.shownMark
+  if (options.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (options.shownMark) body.shownMark = options.shownMark
   if (
-    typeof options?.grantDurationMinutes === "number" &&
+    typeof options.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0
   ) {
     body.grantDurationMinutes = options.grantDurationMinutes
   }
-  if (options?.fromNotification) {
+  if (options.fromNotification) {
     body.fromNotification = true
   }
   return fetchDittoAPIOrThrow(

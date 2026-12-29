@@ -454,14 +454,18 @@ export async function runNotificationApproval(
   if (!approvalId) return
   const revision = getNotificationScopeRevision()
   await runNotificationTask(entry.id, decision, async () => {
-    const shown = entry.approvalMark && { shownMark: entry.approvalMark }
-    const answer = await (decision === "approve"
-      ? entry.approvalRequiresPasskey
-        ? allowToolApproval(approvalId, { requiresPasskey: true, ...shown }, t)
-        : allowToolApproval(approvalId, shown || undefined, t)
-      : decision === "approve-15m"
-        ? allowToolApproval(approvalId, { grantDurationMinutes: 15 }, t)
-        : declineToolApproval(approvalId))
+    const answer = await (decision === "reject"
+      ? declineToolApproval(approvalId)
+      : allowToolApproval(
+          approvalId,
+          {
+            shownMark: entry.approvalMark,
+            ...(decision === "approve-15m"
+              ? { grantDurationMinutes: 15 }
+              : { requiresPasskey: entry.approvalRequiresPasskey }),
+          },
+          t
+        ))
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
     if (typeof answer === "object" && "notRun" in answer) {
@@ -524,7 +528,7 @@ export const NotificationApprovalActions: Component<{
     )
   const chat = (): ApprovalChat | undefined => {
     const { pairId, sessionId, graphId } = card() ?? {}
-    return pairId && sessionId && graphId !== undefined
+    return sessionId && graphId !== undefined
       ? { graphId, sessionId, pairId }
       : props.entry.approvalChat
   }

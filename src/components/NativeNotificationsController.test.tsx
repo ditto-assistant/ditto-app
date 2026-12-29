@@ -11,6 +11,7 @@ import {
   getNotification,
   isNotificationUnread,
   notificationPeekQueue,
+  notificationsPopoverOpen,
   resetNotificationsForTest,
   runNotificationAction,
   setVisibleThread,
@@ -28,6 +29,7 @@ const mocks = vi.hoisted(() => ({
   registerDevice: vi.fn(),
   listeners: new Map<string, (event: any) => void>(),
   markRead: vi.fn(),
+  allow: vi.fn(),
   refreshInboxNotification: vi.fn(),
   uid: "qa",
   addListener: vi.fn(async (name: string, callback: (event: any) => void) => {
@@ -69,6 +71,10 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({ isSuccess: false }),
+}))
+vi.mock("@/hooks/toolApprovalDecisions", () => ({
+  allowToolApproval: mocks.allow,
+  declineToolApproval: vi.fn(),
 }))
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: vi.fn(),
@@ -167,6 +173,61 @@ describe("tapped notifications", () => {
     } finally {
       process.off("unhandledRejection", unhandled)
     }
+  })
+})
+
+describe("the buttons of a phone notification", () => {
+  const press = async (actionId: string) => {
+    await mount()
+    await waitFor(() =>
+      expect(mocks.listeners.has("notificationActionPerformed")).toBe(true)
+    )
+    mocks.listeners.get("notificationActionPerformed")!({
+      actionId,
+      notification: {
+        id: "n-1",
+        data: {
+          category: "COMPUTER_APPROVAL",
+          approvalId: "approval-1",
+          allowGrantMinutes: 15,
+        },
+      },
+    })
+  }
+  const notRun = {
+    notRun: "Nothing was run.",
+    closed: false,
+    toolChanged: true,
+  }
+
+  it.each([
+    ["APPROVE_ACTION", undefined, notRun],
+    ["APPROVE_15M_ACTION", 15, false],
+  ])(
+    "opens the list when nothing was run (%s)",
+    async (action, minutes, answer) => {
+      mocks.allow.mockResolvedValue(answer)
+      await press(action)
+      await waitFor(() => expect(notificationsPopoverOpen()).toBe(true))
+      expect(mocks.allow).toHaveBeenCalledWith(
+        "approval-1",
+        {
+          shownMark: undefined,
+          fromNotification: true,
+          grantDurationMinutes: minutes,
+        },
+        expect.any(Function)
+      )
+    }
+  )
+
+  it("stays out of the way when it ran", async () => {
+    mocks.allow.mockResolvedValue(true)
+    await press("APPROVE_ACTION")
+    await waitFor(() => expect(mocks.allow).toHaveBeenCalled())
+    await Promise.resolve()
+    flush()
+    expect(notificationsPopoverOpen()).toBe(false)
   })
 })
 
