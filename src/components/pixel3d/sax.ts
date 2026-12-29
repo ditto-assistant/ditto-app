@@ -303,7 +303,7 @@ export const sax: SceneMaker = (m) => {
       // Room for the bell.
       const shift = -9 - 4 * right + 5 * left
       const lean = 4.5 * sway - 5 * long
-      const nod = 2.5 * bob - 9 * long + 4 * squeak
+      const nod = 2.5 * bob - 6 * long + 4 * squeak
       const squash =
         0.03 * bob -
         0.04 * long +
@@ -371,7 +371,7 @@ export const sax: SceneMaker = (m) => {
           fr: 4 * bob * +(sway > 0),
         },
         gaze: [6 * (right - left), 0],
-        l: touch(high.add(v3(0, tap(0), 8)), [0.7, 0.1, 0.5], {
+        l: touch(high.add(v3(0, tap(0) + 8 * long, 8)), [0.7, 0.1, 0.5], {
           from: 20,
           root: -8,
         }),
