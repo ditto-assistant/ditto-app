@@ -16,6 +16,7 @@ import {
 import {
   confirmOwnThread,
   isSharedOwnerPending,
+  sharedThreadOwner,
   waitForSharedOwner,
 } from "@/api/agentShares"
 import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
@@ -560,6 +561,7 @@ import { useTaskCards } from "@/components/chat-message/useTaskCards"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
 import type { AudioMimeType } from "@/types/content"
 import {
+  getErrorCode,
   getErrorStatus,
   getModerationBlockedCategories,
   getModerationBlockedPairID,
@@ -8327,7 +8329,29 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
-        if (error instanceof WorkspaceChangedDuringSubmitError) {
+        if (
+          !target.kgID &&
+          sharedThreadOwner(targetThreadId) &&
+          hasErrorStatus(error, 403) &&
+          // Every other refusal has a code of its own, and its message below.
+          (getErrorCode(error) ?? "forbidden") === "forbidden"
+        ) {
+          const reason =
+            restoreInputAfterError() === "full"
+              ? t(
+                  msg(
+                    "You can't write to this agent anymore. Your message is still in the field."
+                  )
+                )
+              : t(
+                  msg(
+                    "You can't write to this agent anymore. Your message wasn't sent."
+                  )
+                )
+          toast.error(reason)
+          finishSubmissionWaiting()
+          receipt = { status: "blocked", reason }
+        } else if (error instanceof WorkspaceChangedDuringSubmitError) {
           toast.error(error.message)
           restoreInputAfterError()
           finishSubmissionWaiting()

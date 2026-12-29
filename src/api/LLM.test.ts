@@ -1600,3 +1600,104 @@ describe("prompt concurrent-send refusal (HTTP 208)", () => {
     )
   })
 })
+
+describe("prompt in a chat another person shares", () => {
+  let promptFn: typeof import("./LLM").prompt
+  let shares: typeof import("./agentShares")
+  const share = () =>
+    shares.setSharedAgentsRegistry([
+      shares.SharedAgentSummarySchema.parse({
+        id: "shared-agent",
+        ownerUid: "owner",
+        name: "Trip planner",
+        mainThreadId: "shared-thread",
+        shareId: "share",
+      }),
+    ])
+  const sent = () => JSON.parse(mockFetchEventSource.mock.calls.at(-1)![1].body)
+
+  beforeEach(async () => {
+    vi.clearAllMocks()
+    mockGetNativeEventSourceFetch.mockReturnValue(undefined)
+    mockGetToken.mockResolvedValue(tokenSuccess())
+    simulateSSE([])
+    promptFn = (await import("./LLM")).prompt
+    shares = await import("./agentShares")
+    share()
+  })
+  afterEach(() => {
+    shares.setSharedAgentsRegistry([])
+    shares.forgetOwnThreads()
+    vi.restoreAllMocks()
+  })
+
+  it("goes to the agent's owner, attachments included, and streams the answer", async () => {
+    simulateSSE([
+      { event: "chat.content", data: JSON.stringify({ data: "Pack light." }) },
+    ])
+    const chunks: string[] = []
+    const image = makeInput({
+      type: "image",
+      content: "https://files.example/photo.png",
+    })
+    await promptFn({
+      input: [makeInput(), image],
+      sessionId: "shared-thread",
+      textCallback: (chunk) => chunks.push(chunk),
+    })
+    expect(sent()).toMatchObject({
+      sessionID: "shared-thread",
+      threadOwnerUID: "owner",
+      input: [makeInput(), image],
+    })
+    expect(chunks.join("")).toBe("Pack light.")
+  })
+
+  it("names nobody in an own chat, in Main or in a Space", async () => {
+    for (const opts of [
+      { sessionId: "my-thread" },
+      { sessionId: "main" },
+      {},
+      { sessionId: "shared-thread", kgID: "space-1" },
+    ]) {
+      await promptFn({ input: [makeInput()], ...opts })
+      expect(sent()).not.toHaveProperty("threadOwnerUID")
+    }
+  })
+
+  it("still names the owner after the share has ended, so the server refuses it", async () => {
+    shares.setSharedAgentsRegistry([])
+    simulateSSE([], { status: 403, ok: false, statusText: "Forbidden" })
+    const onOpen = vi.fn()
+    await expect(
+      promptFn({ input: [makeInput()], sessionId: "shared-thread", onOpen })
+    ).rejects.toThrow()
+    expect(sent().threadOwnerUID).toBe("owner")
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it("follows an agent that changes hands", async () => {
+    const owner = async () => {
+      await promptFn({ input: [makeInput()], sessionId: "shared-thread" })
+      return sent().threadOwnerUID
+    }
+    // It became this account's own, was given away and shared back.
+    shares.confirmOwnThread("shared-thread")
+    expect(await owner()).toBeUndefined()
+    share()
+    expect(await owner()).toBe("owner")
+    // The share ended: the server refuses it, nobody else answers.
+    shares.setSharedAgentsRegistry([])
+    expect(await owner()).toBe("owner")
+    // This account's own again.
+    shares.confirmOwnThread("shared-thread")
+    expect(await owner()).toBeUndefined()
+  })
+
+  it("forgets the owner when the account changes", async () => {
+    shares.setSharedAgentsRegistry([])
+    shares.forgetOwnThreads()
+    await promptFn({ input: [makeInput()], sessionId: "shared-thread" })
+    expect(sent()).not.toHaveProperty("threadOwnerUID")
+  })
+})

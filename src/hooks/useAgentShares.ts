@@ -17,6 +17,7 @@ import {
   createAgentShare,
   deleteAgentShare,
   forgetOwnThreads,
+  ownThreadConfirmations,
   setSharedAgentsRegistry,
   SHARED_AGENTS_WAIT_MS,
   SharedAgentsListResponseSchema,
@@ -84,6 +85,29 @@ export function useSharedAgentsWithMe(options: { poll?: boolean } = {}) {
 }
 
 /**
+ * When the list on show was asked for, per account, as
+ * `ownThreadConfirmations()`. 0 for one that didn't come from a request here,
+ * such as a saved one.
+ */
+function useSharedAgentsAskedAt(): (uid: string) => number {
+  const asked = new Map<unknown, number>()
+  const answered = new Map<unknown, number>()
+  onCleanup(
+    useQueryClient()
+      .getQueryCache()
+      .subscribe((event) => {
+        const [key, uid] = event.query.queryKey
+        if (key !== SHARED_AGENTS_QUERY_KEY || event.type !== "updated") return
+        if (event.action.type === "fetch")
+          asked.set(uid, ownThreadConfirmations())
+        else if (event.action.type === "success")
+          answered.set(uid, asked.get(uid) ?? 0)
+      })
+  )
+  return (uid) => answered.get(uid) ?? 0
+}
+
+/**
  * Loads the shared agents into the registry chats read. Mounted once, above the
  * thread provider: a phone has no sidebar while its drawer is closed.
  */
@@ -91,6 +115,7 @@ export function SharedAgentsSync(): null {
   const { user } = useAuth()
   const features = useFeatures()
   const featuresAnswer = useFeaturesAnswer()
+  const askedAt = useSharedAgentsAskedAt()
   const shared = useSharedAgentsWithMe({ poll: true })
 
   // A wait lasts until the list (or its flag) is there, has failed, or took too
@@ -136,7 +161,7 @@ export function SharedAgentsSync(): null {
     ({ uid, pending, waiting, list }, previous) => {
       if (previous && previous.uid !== uid) forgetOwnThreads()
       if (!pending || (previous && previous.uid !== uid)) gaveUpOn = undefined
-      setSharedAgentsRegistry(pending ? [] : list)
+      setSharedAgentsRegistry(pending ? [] : list, askedAt(uid ?? ""))
       if (uid && waiting) return wait(uid)
       settle()
     }
