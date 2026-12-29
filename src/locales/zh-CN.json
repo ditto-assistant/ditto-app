@@ -15931,6 +15931,7 @@
   "Runs a sub-goal over each item": "对每个项目运行一个子目标",
   "Runs another workflow": "运行另一个工作流",
   "Runs are being skipped because your balance is empty. It stays on schedule and runs again by itself once you top up.": "由于您的余额为空，运行将被跳过。它仍会按计划执行，充值后会自动再次运行。",
+  "It runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name.": "它以创建者的名义运行，而该创建者目前不活跃。如需继续使用，请以你自己的名义重新创建。",
   "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "你的额度不足以支付此工作流，运行将被跳过。它仍会按计划执行，添加额度后会自动再次运行。",
   "Runs at most once every {{minutes}} minutes.": "最多每 {{minutes}} 分钟运行一次。",
   "Runs at most once per minute.": "每分钟最多运行一次。",

@@ -53,6 +53,17 @@ describe("attentionFor", () => {
     expect(got?.resumable).toBe(false)
   })
 
+  it("explains a colleague's paused workflow without a way to resume it", () => {
+    const got = attentionFor(
+      auto({ enabled: false, attention: "paused_creator_inactive" })
+    )
+    expect(got?.chip).toBe("paused")
+    expect(got?.summary).toMatch(/create it again under your own name/)
+    expect(got?.summary).not.toMatch(/block/i)
+    expect(got?.resumable).toBe(false)
+    expect(got?.restore).toBeUndefined()
+  })
+
   it("warns while a workflow is failing but still scheduled", () => {
     const got = attentionFor(
       auto({ consecutiveFailures: 3, attentionDetail: "step 0 failed" })

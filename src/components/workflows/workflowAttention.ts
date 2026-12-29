@@ -68,6 +68,16 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
         resumable: false,
         restore: "spend_limit",
       }
+    case "paused_creator_inactive":
+      return {
+        tone: "warning",
+        chip: msg("paused"),
+        summary: msg(
+          "It runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name."
+        ),
+        detail: "",
+        resumable: false,
+      }
     case "insufficient_balance":
       return {
         tone: "warning",

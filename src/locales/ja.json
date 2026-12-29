@@ -15931,6 +15931,7 @@
   "Runs a sub-goal over each item": "各項目に対してサブゴールを実行する",
   "Runs another workflow": "別のワークフローを実行します",
   "Runs are being skipped because your balance is empty. It stays on schedule and runs again by itself once you top up.": "残高が空のため、実行がスキップされています。スケジュールは維持され、チャージすると自動的に再び実行されます。",
+  "It runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name.": "これは作成した人の名前で実行されますが、その人は現在アクティブではありません。続けて使うには、自分の名前で作成し直してください。",
   "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "クレジットがこのワークフローの費用に足りないため、実行がスキップされています。スケジュールは維持され、クレジットを追加すると自動的に再び実行されます。",
   "Runs at most once every {{minutes}} minutes.": "最大で{{minutes}}分ごとに1回実行されます。",
   "Runs at most once per minute.": "1分間に最大1回実行されます。",

@@ -15931,6 +15931,7 @@
   "Runs a sub-goal over each item": "Ejecuta un subobjetivo sobre cada elemento",
   "Runs another workflow": "Ejecuta otro flujo de trabajo",
   "Runs are being skipped because your balance is empty. It stays on schedule and runs again by itself once you top up.": "Se están omitiendo las ejecuciones porque tu saldo está vacío. Se mantiene programado y volverá a ejecutarse automáticamente cuando recargues saldo.",
+  "It runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name.": "Se ejecuta en nombre de la persona que lo creó, y esa persona no está activa en este momento. Para que siga funcionando, créalo de nuevo con tu propio nombre.",
   "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "Se están omitiendo las ejecuciones porque tus créditos no cubren este flujo de trabajo. Se mantiene programado y volverá a ejecutarse automáticamente cuando añadas créditos.",
   "Runs at most once every {{minutes}} minutes.": "Se ejecuta como máximo una vez cada {{minutes}} minutos.",
   "Runs at most once per minute.": "Se ejecuta como máximo una vez por minuto.",
