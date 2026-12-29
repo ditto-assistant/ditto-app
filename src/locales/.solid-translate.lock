@@ -91333,6 +91333,38 @@
     "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": {
       "hash": "ce10a031d659920d",
       "source": "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}"
+    },
+    "Clearer Space skill references": {
+      "source": "Clearer Space skill references",
+      "hash": "a7ceb69b4e86b19c"
+    },
+    "Understand reference path errors": {
+      "source": "Understand reference path errors",
+      "hash": "0b9cd6b4555cd9f8"
+    },
+    "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.": {
+      "source": "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.",
+      "hash": "4da3929b7873a512"
+    },
+    "A launcher for Ditto Desktop": {
+      "hash": "b10dbfd3f25a9b87",
+      "source": "A launcher for Ditto Desktop"
+    },
+    "Choose a connected chat or enter an email address to send the text and files in your launcher draft. The selected recipient stays visible while you review, and unsent drafts return to the launcher with their files.": {
+      "hash": "7f720a52521fd66e",
+      "source": "Choose a connected chat or enter an email address to send the text and files in your launcher draft. The selected recipient stays visible while you review, and unsent drafts return to the launcher with their files."
+    },
+    "Find apps, chats, and agents from anywhere": {
+      "hash": "85c9ee79eece1ba8",
+      "source": "Find apps, chats, and agents from anywhere"
+    },
+    "Open the launcher over any Mac app to find apps, Ditto chats and files, and agents that need your attention. Start a prompt with text, images, files, or voice and continue it in Ditto's composer.": {
+      "hash": "78756e2d88d67a43",
+      "source": "Open the launcher over any Mac app to find apps, Ditto chats and files, and agents that need your attention. Start a prompt with text, images, files, or voice and continue it in Ditto's composer."
+    },
+    "Send a draft to a chat or email": {
+      "hash": "6846531c10211f17",
+      "source": "Send a draft to a chat or email"
     }
   }
 }
