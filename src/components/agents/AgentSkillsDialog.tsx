@@ -67,6 +67,7 @@ export function AgentSkillsDialog(props: {
   const [problem, setProblem] = createSignal<{
     index: number
     field: "name" | "markdown"
+    duplicateName?: string
     text: string
   } | null>(null)
   const problemWith = (field: keyof AgentSkill) => {
@@ -212,7 +213,17 @@ export function AgentSkillsDialog(props: {
     })
     setDirty(true)
     setMessage("")
+    const found = problem()
     if (problemWith(key)) setProblem(null)
+    else if (key === "name" && found?.duplicateName) {
+      // Renaming the other skill can resolve the conflict too.
+      const stillDuplicate = draft.view?.skills.some(
+        (skill, i) =>
+          i !== found.index &&
+          (i === index ? value : skill.name) === found.duplicateName
+      )
+      if (!stillDuplicate) setProblem(null)
+    }
   }
   const findProblem = () => {
     const names = new Set<string>()
@@ -229,6 +240,7 @@ export function AgentSkillsDialog(props: {
         return {
           index,
           field: "name" as const,
+          duplicateName: skill.name,
           text: "Each skill must have a unique name. Rename the duplicate before saving.",
         }
       names.add(skill.name)

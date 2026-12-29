@@ -274,6 +274,33 @@ describe("AgentSkillsDialog", () => {
     )
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it("clears the duplicate warning when the last conflicting sibling is renamed", async () => {
+    show()
+    const add = await screen.findByRole("button", { name: "New skill" })
+    const rename = (value: string) =>
+      fireEvent.input(screen.getByLabelText("Name"), { target: { value } })
+    const matches = () =>
+      screen.getAllByRole("button", { name: "meeting-prep" })
+    for (let i = 0; i < 2; i++) {
+      await fireEvent.click(add)
+      await rename("meeting-prep")
+    }
+    await fireEvent.click(screen.getByRole("button", { name: "Save skills" }))
+    await screen.findByText(/Each skill must have a unique name/)
+    await fireEvent.click(matches()[0])
+    await rename("weekly-review")
+    await fireEvent.click(matches()[0])
+    expect(screen.getByLabelText("Name")).toBeInvalid()
+    await fireEvent.click(matches()[1])
+    await rename("daily-review")
+    await fireEvent.click(matches()[0])
+    expect(screen.getByLabelText("Name")).toBeValid()
+    expect(screen.getByLabelText("Name")).not.toHaveAttribute(
+      "aria-describedby"
+    )
+    expect(screen.queryByText(/Each skill must have a unique name/)).toBeNull()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
   it.each(["", "Meeting Prep", "-prep"])(
     "explains the name %j beside the field instead of sending it",
     async (name) => {
