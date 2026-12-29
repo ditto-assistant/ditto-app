@@ -2,8 +2,8 @@ import { fileURLToPath } from "node:url"
 import { existsSync, readFileSync } from "node:fs"
 import { extname, resolve } from "node:path"
 import { defineConfig, type Plugin } from "vite"
-import appConfig from "./vite.config"
-import { catalogDataRoute } from "./src/catalog/catalogRoutes"
+import appConfig from "./vite.config.ts"
+import { catalogDataRoute } from "./src/catalog/catalogRoutes.ts"
 
 const catalogRoot = fileURLToPath(new URL(".", import.meta.url))
 

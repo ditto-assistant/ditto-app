@@ -10,31 +10,31 @@ import {
   navigationRoute,
   offlineShell,
   staticImageRoute,
-} from "./scripts/build/app-navigation"
-import { sharedAppChunk } from "./scripts/build/app-chunks"
-import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists"
-import { oneByteScriptsPlugin } from "./scripts/build/one-byte-scripts"
-import { preloadFullAppPlugin } from "./scripts/build/preload-full-app"
-import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
+} from "./scripts/build/app-navigation.ts"
+import { sharedAppChunk } from "./scripts/build/app-chunks.ts"
+import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists.ts"
+import { oneByteScriptsPlugin } from "./scripts/build/one-byte-scripts.ts"
+import { preloadFullAppPlugin } from "./scripts/build/preload-full-app.ts"
+import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset.ts"
 import { VitePWA } from "vite-plugin-pwa"
 import solidPlugin from "@solidjs/vite-plugin"
 import { loadEnv, type Plugin } from "vite"
 import { configDefaults, defineConfig } from "vitest/config"
 import { simulatorAliases } from "@heyditto/sim-runtime/seams"
 
-import i18nConfig from "./solid-translate.config.json"
-import { version as packageVersion } from "./package.json"
+import i18nConfig from "./solid-translate.config.json" with { type: "json" }
+import packageJson from "./package.json" with { type: "json" }
 import {
   releaseNotesChunkFileName,
   releaseNotesPrecache,
-} from "./scripts/build/release-notes-cache"
+} from "./scripts/build/release-notes-cache.ts"
 import {
   appShellFiles,
   type BundleItem,
   chunksContaining,
   POLKADOT_MODULE,
   SHELL_IMAGES,
-} from "./scripts/build/app-shell-chunks"
+} from "./scripts/build/app-shell-chunks.ts"
 
 const isSimulator = process.env.VITE_SIMULATOR === "true"
 
@@ -301,7 +301,7 @@ export default defineConfig(({ mode }) => ({
         this.emitFile({
           type: "asset",
           fileName: "chrome-app-version.txt",
-          source: version || packageVersion,
+          source: version || packageJson.version,
         })
       },
     },
@@ -389,7 +389,7 @@ export default defineConfig(({ mode }) => ({
                     injectedVersion ?? ""
                   )
                     ? injectedVersion
-                    : packageVersion
+                    : packageJson.version
                   return {
                     manifest: releaseNotesPrecache(entries, currentVersion)
                       .filter(
@@ -526,7 +526,10 @@ export default defineConfig(({ mode }) => ({
   assetsInclude: ["**/*.png", "**/*.jpg", "**/*.svg"],
   resolve: {
     alias: [
-      { find: "@assets", replacement: resolve(__dirname, "src/assets") },
+      {
+        find: "@assets",
+        replacement: resolve(import.meta.dirname, "src/assets"),
+      },
       // In simulator mode, swap Firebase/auth/API helpers before the broad @
       // alias. Outside the simulator, the simulator's window hooks are a
       // no-op, so their mock API, fixtures and route tables are not bundled
@@ -535,91 +538,115 @@ export default defineConfig(({ mode }) => ({
         seams: [
           {
             find: "@/lib/firebase",
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
-            find: resolve(__dirname, "src/lib/firebase.ts"),
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            find: resolve(import.meta.dirname, "src/lib/firebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
             find: "@/lib/fetch",
-            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFetch.ts"
+            ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetch"),
-            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            find: resolve(import.meta.dirname, "src/lib/fetch"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFetch.ts"
+            ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetch.ts"),
-            replacement: resolve(__dirname, "src/simulator/mockFetch.ts"),
+            find: resolve(import.meta.dirname, "src/lib/fetch.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFetch.ts"
+            ),
           },
           {
             find: "@/lib/fetchDittoAPI",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
             find: /^\.\/fetchDittoAPI$/,
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetchDittoAPI"),
+            find: resolve(import.meta.dirname, "src/lib/fetchDittoAPI"),
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
-            find: resolve(__dirname, "src/lib/fetchDittoAPI.ts"),
+            find: resolve(import.meta.dirname, "src/lib/fetchDittoAPI.ts"),
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFetchDittoAPI.ts"
             ),
           },
           {
             find: "@/hooks/useAuth",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
           },
           {
-            find: resolve(__dirname, "src/hooks/useAuth.tsx"),
+            find: resolve(import.meta.dirname, "src/hooks/useAuth.tsx"),
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
           },
           {
             find: "./useAuth",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/SimulatorAuthProvider.tsx"
             ),
           },
           {
             find: "./firebase",
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
             find: "./lib/firebase",
-            replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebase.ts"
+            ),
           },
           {
             find: "firebase/auth",
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/mockFirebaseAuth.ts"
             ),
           },
           {
             find: "firebase/app",
-            replacement: resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
+            replacement: resolve(
+              import.meta.dirname,
+              "src/simulator/mockFirebaseApp.ts"
+            ),
           },
           ...(simulatorKeepsPwa
             ? []
@@ -627,7 +654,7 @@ export default defineConfig(({ mode }) => ({
                 {
                   find: "virtual:pwa-register",
                   replacement: resolve(
-                    __dirname,
+                    import.meta.dirname,
                     "src/simulator/mockPwaRegister.ts"
                   ),
                 },
@@ -637,13 +664,13 @@ export default defineConfig(({ mode }) => ({
           {
             find: /^@\/simulator\/installSimulator$/,
             replacement: resolve(
-              __dirname,
+              import.meta.dirname,
               "src/simulator/installSimulator.noop.ts"
             ),
           },
         ],
       }),
-      { find: "@", replacement: resolve(__dirname, "src") },
+      { find: "@", replacement: resolve(import.meta.dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
     dedupe: [
@@ -678,7 +705,7 @@ export default defineConfig(({ mode }) => ({
     rolldownOptions: {
       input: {
         main: resolve(
-          __dirname,
+          import.meta.dirname,
           mode === "chrome-extension"
             ? "extensions/ditto-companion/renderer.html"
             : "index.html"
@@ -732,7 +759,9 @@ export default defineConfig(({ mode }) => ({
                     ? []
                     : [
                         {
-                          name: sharedAppChunk(resolve(__dirname, "src")),
+                          name: sharedAppChunk(
+                            resolve(import.meta.dirname, "src")
+                          ),
                           priority: 1.5,
                         },
                       ]),
