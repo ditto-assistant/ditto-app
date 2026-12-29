@@ -8,6 +8,7 @@ import {
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  confirmOwnThread,
   finishSharedAgentsLoading,
   forgetOwnThreads,
   getSharedAgentForThread,
@@ -456,6 +457,39 @@ describe("SharedAgentsSync", () => {
     await tick(61_000)
     await tick()
     expect(answer()).toBe(true)
+  })
+
+  it("keeps a chat this account's own when a list from before says otherwise", async () => {
+    const answers: PromiseWithResolvers<unknown>[] = []
+    answerList(() => {
+      const next = Promise.withResolvers<unknown>()
+      answers.push(next)
+      return next.promise
+    })
+    mountApp("main")
+    await tick(50)
+    const isShared = () => !!getSharedAgentForThread("shared-thread")
+    answers[0].resolve({ agents: [agent()] })
+    await tick(50)
+    expect(isShared()).toBe(true)
+
+    // The next list is asked for, then the chat turns up as this account's own.
+    await tick(61_000)
+    expect(answers).toHaveLength(2)
+    confirmOwnThread("shared-thread")
+    flush()
+    expect(isShared()).toBe(false)
+    answers[1].resolve({ agents: [agent(false)] })
+    await tick(50)
+    expect(isShared()).toBe(false)
+
+    // A list asked for after that decides again.
+    await tick(61_000)
+    expect(answers).toHaveLength(3)
+    expect(isShared()).toBe(false)
+    answers[2].resolve({ agents: [agent()] })
+    await tick(50)
+    expect(isShared()).toBe(true)
   })
 
   it("empties the list on 403", async () => {

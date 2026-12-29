@@ -189,9 +189,16 @@ export function finishSharedAgentsLoading(): void {
 /** The longest anything waits to learn who a chat belongs to. */
 export const SHARED_AGENTS_WAIT_MS = 10_000
 
-// Chats found in this account's own directory. Nobody else's list decides about
-// them, so they never wait for it.
-let ownThreads = new Set<string>()
+// Chats found in this account's own directory, each with the number of its
+// confirmation. A list asked for before that doesn't decide about them, so they
+// never wait for it.
+let ownThreads = new Map<string, number>()
+let ownConfirmations = 0
+
+/** Read when a list is asked for, and handed to `setSharedAgentsRegistry` with it. */
+export function ownThreadConfirmations(): number {
+  return ownConfirmations
+}
 
 // Whose chat a shared one is, also after the share has ended: a message to it
 // is for that agent or for nobody, never for this account's own Ditto.
@@ -211,10 +218,17 @@ let wakeWaiting = Promise.withResolvers<void>()
 
 export function confirmOwnThread(threadId: string): void {
   if (ownThreads.has(threadId)) return
-  ownThreads.add(threadId)
+  ownThreads.set(threadId, ++ownConfirmations)
   sharedOwners.delete(threadId)
+  const shared = sharedAgentsMap.get(threadId)
+  if (shared) {
+    const next = new Map(sharedAgentsMap)
+    next.delete(shared.id)
+    next.delete(shared.mainThreadId)
+    sharedAgentsMap = next
+  }
+  if (shared || sharedAgentsPending) setSharedAgentsVersion((v) => v + 1)
   if (!sharedAgentsPending) return
-  setSharedAgentsVersion((v) => v + 1)
   const wake = wakeWaiting
   wakeWaiting = Promise.withResolvers<void>()
   wake.resolve()
@@ -222,7 +236,7 @@ export function confirmOwnThread(threadId: string): void {
 
 /** Another account's directory follows: nothing known about chats carries over. */
 export function forgetOwnThreads(): void {
-  ownThreads = new Set()
+  ownThreads = new Map()
   sharedOwners = new Map()
 }
 
@@ -295,11 +309,18 @@ export async function waitForSharedAgentsRegistry(
   }
 }
 
+/**
+ * `askedAt` is `ownThreadConfirmations()` from when the list was asked for: a
+ * chat confirmed as this account's own since then stays its own.
+ */
 export function setSharedAgentsRegistry(
-  agents: readonly SharedAgentSummary[]
+  agents: readonly SharedAgentSummary[],
+  askedAt = ownConfirmations
 ): void {
   const next = new Map<string, SharedAgentSummary>()
   for (const agent of agents) {
+    if ((ownThreads.get(agent.mainThreadId || agent.id) ?? 0) > askedAt)
+      continue
     const plain: SharedAgentSummary = {
       id: agent.id,
       ownerUid: agent.ownerUid,

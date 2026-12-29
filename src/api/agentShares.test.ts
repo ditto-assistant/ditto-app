@@ -2,11 +2,15 @@ import { createMemo, createRoot, flush } from "solid-js"
 import { afterEach, describe, expect, it } from "vitest"
 import {
   beginSharedAgentsLoading,
+  confirmOwnThread,
   finishSharedAgentsLoading,
+  forgetOwnThreads,
   getSharedAgentForThread,
   isSharedAgentsLoading,
+  ownThreadConfirmations,
   setSharedAgentsRegistry,
   SharedAgentSummarySchema,
+  sharedThreadOwner,
   waitForSharedAgentsRegistry,
 } from "@/api/agentShares"
 import {
@@ -18,6 +22,46 @@ describe("agentShares registry and topic routing", () => {
   afterEach(() => {
     setSharedAgentsRegistry([])
     finishSharedAgentsLoading()
+    forgetOwnThreads()
+  })
+
+  it("lets the last word decide whose a chat is", () => {
+    const shared = SharedAgentSummarySchema.parse({
+      id: "handed-over",
+      ownerUid: "owner-alice",
+      name: "Planner",
+      mainThreadId: "handed-over-thread",
+      shareId: "share-1",
+    })
+    const { topic, dispose } = createRoot((dispose) => ({
+      topic: createMemo(() =>
+        activeThreadChatTopic("", "guest-bob", "handed-over-thread")
+      ),
+      dispose,
+    }))
+    const theirs = "thread:owner-alice\0handed-over-thread"
+    const mine = "thread:guest-bob\0handed-over-thread"
+    setSharedAgentsRegistry([shared])
+    flush()
+    expect(topic()).toBe(theirs)
+
+    // The agent changed hands. A list asked for before that is still on its way.
+    const askedBefore = ownThreadConfirmations()
+    confirmOwnThread("handed-over-thread")
+    flush()
+    expect(topic()).toBe(mine)
+    expect(getSharedAgentForThread("handed-over")).toBeUndefined()
+    setSharedAgentsRegistry([shared], askedBefore)
+    flush()
+    expect(topic()).toBe(mine)
+    expect(sharedThreadOwner("handed-over-thread")).toBeUndefined()
+
+    // One asked for afterwards knows better: it went back.
+    setSharedAgentsRegistry([shared], ownThreadConfirmations())
+    flush()
+    expect(topic()).toBe(theirs)
+    expect(sharedThreadOwner("handed-over-thread")).toBe("owner-alice")
+    dispose()
   })
 
   it("maps shared agent thread and agent IDs to ownerUid for WS topic routing", () => {
