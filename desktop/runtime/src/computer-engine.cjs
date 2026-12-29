@@ -7,6 +7,12 @@ const NO_POINTER_TEXT =
   "Ditto never moves the real mouse pointer, so this action is only available in the background, aimed at one window.";
 const FRONT_HINT = `${NO_POINTER_TEXT} If it had no effect, call computer_bring_to_front for this window, inspect it, then try again without delivery_mode.`;
 
+// Foreground delivery returns to the previous app after every call, unless the
+// window is already in front. Finder reports no focused window while a name
+// field is open, so background typing is refused there even in front.
+const KEY_WINDOW_TEXT =
+  'Nothing was sent. Call computer_bring_to_front for this window and inspect it. Then continue from what you see, using delivery_mode "foreground" for keys and text. Do not click an item that is already selected, because a second click can open it. If the window is not in front first, foreground delivery switches back to the previous app after each call, which closes fields such as a file name being edited in Finder.';
+
 // Mirrors engine-policy.yaml, which the engine enforces again on its own. This
 // runs on the exact arguments about to be sent, whatever built them.
 function pointerRefusal(name, args = {}) {
@@ -40,10 +46,12 @@ const HIDDEN = [
 const CLICK_TEXT =
   "Click in one window without moving the real mouse pointer. Pass pid with element_token from the latest computer_get_window_state, or pid, window_id and x, y in that window's screenshot pixels. Set button or count for right and double clicks. Prefer element_token.";
 const DRAG_TEXT =
-  "Drag inside one window without moving the real mouse pointer. Pass pid, window_id and from/to points in that window's latest computer_get_window_state screenshot pixels. This cannot drop files or other items; use copy and paste for those.";
-// Dropping an item needs the real pointer, so name a way that does not.
+  "Drag inside one window without moving the real mouse pointer. Pass pid, window_id and from/to points in that window's latest computer_get_window_state screenshot pixels. Dropping files or other items this way is unreliable; use copy and paste for those.";
+// The engine can report no_drop when the item did land. In live Finder tests it
+// landed when the real pointer rested over that window and stayed put when it
+// did not, so the agent has to look before it does anything else.
 const NO_DROP_TEXT =
-  "Nothing was dropped. Do not repeat this drag. Use copy and paste instead. To move a file in Finder, select it and press cmd+c, select the destination folder and press cmd+down to open it, then press cmd+option+v.";
+  "This drop could not be confirmed and may have worked. Inspect the window before anything else. If the item did not move, do not repeat the drag. Use copy and paste instead. To move a file in Finder, select it and press cmd+c, select the destination folder and press cmd+down to open it, then press cmd+option+v.";
 
 function cleanSchema(tool, { hide = [], require = [], add = {}, backgroundOnly = false } = {}) {
   const schema = tool.inputSchema;
@@ -254,6 +262,8 @@ function adaptResult(name, result) {
   // The engine's own advice for these is a foreground retry, which Ditto refuses.
   if (POINTER_TOOLS.has(name) && /foreground/i.test(text))
     adapted.content = [...result.content, { type: "text", text: FRONT_HINT }];
+  if (structured?.code === "window_not_key" && !POINTER_TOOLS.has(name))
+    adapted.content = [...(result.content ?? []), { type: "text", text: KEY_WINDOW_TEXT }];
   if (structured?.effect === "no_drop")
     adapted.content = [...(result.content ?? []), { type: "text", text: NO_DROP_TEXT }];
   return adapted;

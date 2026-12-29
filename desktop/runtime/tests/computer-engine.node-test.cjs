@@ -216,9 +216,20 @@ test("the engine's own tool list yields usable inputs and marks looking as read-
   );
 });
 
-test("a drag that could not drop names a way without the real pointer", async () => {
+test("an unconfirmed drop asks for a look first, then names another way", async () => {
   const drop = { isError: true, content: [{ type: "text", text: "foreground" }], structuredContent: { effect: "no_drop" } };
   const result = await callEngine(async () => drop, "drag", { pid: 1, window_id: 2 });
-  assert.match(result.content.at(-1).text, /cmd\+option\+v/);
+  assert.match(result.content.at(-1).text, /Inspect the window before.*cmd\+option\+v/);
   assert.doesNotMatch(result.content.map((part) => part.text).join(), /bring_to_front/);
+});
+
+test("typing into a window that is not in front says how to finish a rename", async () => {
+  const refused = { isError: true, content: [], structuredContent: { code: "window_not_key", effect: "refused" } };
+  for (const [name, args] of [
+    ["type_text", { pid: 1, window_id: 2, text: "Box" }],
+    ["click", { pid: 1, window_id: 2, menu: ["File", "New Folder"] }],
+  ]) {
+    const result = await callEngine(async () => refused, name, args);
+    assert.match(result.content.at(-1).text, /computer_bring_to_front/);
+  }
 });
