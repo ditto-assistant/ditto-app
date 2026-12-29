@@ -2135,7 +2135,12 @@ const SlackInstallRow: Component<{
     }
   )
 
+  // Every edit sends the whole settings, so none may start before the draft
+  // has the list saved along with a new central Space.
+  const [savingCentral, setSavingCentral] = createSignal(false)
+
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
+    if (savingCentral()) return
     const next = { ...draft(), ...patch }
     setDraft(next)
     void updateInstall
@@ -2220,6 +2225,7 @@ const SlackInstallRow: Component<{
   }
 
   const handleGraphChange = (kgID: string) => {
+    if (savingCentral()) return
     track("apps", { action: "slack_default_graph", set: !!kgID })
     const old = defaultKgId()
     const reads = readGraphIds()
@@ -2232,10 +2238,15 @@ const SlackInstallRow: Component<{
             readGraphIds: reads.map((id) => (id === old ? kgID : id)),
           }
         : undefined
-    updateInstall.mutate({
-      installId: props.install.id,
-      patch: { ...(settings && { settings }), defaultKgId: kgID },
-    })
+    setSavingCentral(true)
+    void updateInstall
+      .mutate({
+        installId: props.install.id,
+        patch: { ...(settings && { settings }), defaultKgId: kgID },
+      })
+      // The hook shows why. Nothing was stored, and the draft wasn't changed.
+      .catch(() => {})
+      .finally(() => setSavingCentral(false))
   }
 
   const readSpaces = createMemo(() =>
@@ -2314,7 +2325,10 @@ const SlackInstallRow: Component<{
       </div>
 
       {/* Per-install config */}
-      <div class="rounded-lg border p-3 space-y-3">
+      <fieldset
+        disabled={savingCentral()}
+        class="min-w-0 rounded-lg border p-3 space-y-3"
+      >
         <SlackReadScope
           installId={props.install.id}
           readGraphIds={readGraphIds()}
@@ -2576,7 +2590,7 @@ const SlackInstallRow: Component<{
             <T>Channel memories are being saved.</T>
           </Show>
         </p>
-      </div>
+      </fieldset>
     </div>
   )
 }

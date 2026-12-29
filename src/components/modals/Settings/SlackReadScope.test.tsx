@@ -1,5 +1,11 @@
 import { createSignal, flush } from "solid-js"
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { SlackBotPanel } from "./AppsTabContent"
 import { toggleReadSpace } from "./SlackReadScope"
@@ -118,13 +124,20 @@ it("says to create a Space when there is none to choose", () => {
   ).toBeInTheDocument()
 })
 
-it("asks nothing more once the central Space is chosen, and shows one picker", () => {
-  show({ readGraphIds: ["central"], memorySavesEnabled: true }, "app_launch")
-  expect(screen.queryByText(/Choose a Space your team shares/)).toBeNull()
-  expect(
-    screen.getAllByRole("combobox", { name: "Central Space" })
-  ).toHaveLength(1)
-})
+it.each([
+  ["as the central Space", ["central"]],
+  ["by its id", ["app_launch"]],
+  ["both ways", ["central", "app_launch"]],
+])(
+  "asks nothing more once the central Space is chosen, and shows one picker, when the list names it %s",
+  (_, readGraphIds) => {
+    show({ readGraphIds, memorySavesEnabled: true }, "app_launch")
+    expect(screen.queryByText(/Choose a Space your team shares/)).toBeNull()
+    expect(
+      screen.getAllByRole("combobox", { name: "Central Space" })
+    ).toHaveLength(1)
+  }
+)
 
 it("leaves an existing install as it is", () => {
   show({})
@@ -247,6 +260,63 @@ it.each([
         settings: { readGraphIds: want, maxTurns: 8 },
         defaultKgId: "app_sales",
       },
+    })
+  }
+)
+
+it.each([
+  ["saved", true, ["app_sales"]],
+  ["refused", false, ["app_launch"]],
+])(
+  "takes no other edit until the new central Space is %s",
+  async (_, saved, want) => {
+    const [settings, setSettings] = createSignal<Record<string, unknown>>({
+      readGraphIds: ["app_launch"],
+    })
+    const [central, setCentral] = createSignal("app_launch")
+    mocks.install = {
+      id: "i1",
+      teamId: "T1",
+      teamName: "Acme",
+      get settings() {
+        return settings()
+      },
+      get defaultKgId() {
+        return central()
+      },
+    }
+    render(() => <SlackBotPanel />)
+    flush()
+    let settle = () => {}
+    mocks.mutate.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          settle = () => {
+            if (!saved) return reject(new Error("refused"))
+            setSettings({ readGraphIds: ["app_sales"] })
+            setCentral("app_sales")
+            resolve()
+          }
+        })
+    )
+    const turns = () => screen.getByRole("spinbutton", { name: /Tool calls/ })
+    const saves = () =>
+      screen.getByRole("switch", { name: "Save channel memories" })
+    expect(turns()).toBeEnabled()
+    fireEvent.change(picker()!, { target: { value: "app_sales" } })
+    flush()
+    for (const control of [turns(), saves(), picker()!, onlyCentral()])
+      expect(control).toBeDisabled()
+    fireEvent.click(saves())
+    expect(mocks.mutate).toHaveBeenCalledOnce()
+
+    settle()
+    await waitFor(() => expect(turns()).toBeEnabled())
+    expect(onlyCentral().checked).toBe(true)
+    fireEvent.change(turns(), { target: { value: "8" } })
+    expect(mocks.mutate).toHaveBeenLastCalledWith({
+      installId: "i1",
+      patch: { settings: { readGraphIds: want, maxToolCalls: 8 } },
     })
   }
 )
