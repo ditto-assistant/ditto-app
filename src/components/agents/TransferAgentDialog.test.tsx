@@ -37,17 +37,28 @@ beforeEach(() => {
   vi.useFakeTimers()
   mocks.search.mockReset()
   mocks.send.mockClear()
+})
+
+function renderDialog(displayName?: string) {
   render(() => (
     <TransferAgentDialog
       agent={customAgent}
+      displayName={displayName}
       currentKgID=""
       open
       onOpenChange={vi.fn()}
     />
   ))
-})
+}
 afterEach(() => {
   vi.useRealTimers()
+})
+
+it("identifies the selected namesake in the transfer title", () => {
+  renderDialog("Researcher · gent-1")
+  expect(screen.getByRole("dialog")).toHaveAccessibleName(
+    "Transfer Researcher · gent-1 to another account"
+  )
 })
 
 function typeRecipient(value: string) {
@@ -58,6 +69,7 @@ function typeRecipient(value: string) {
 }
 
 it("drops the previous recipient while the next search is pending", async () => {
+  renderDialog()
   mocks.search
     .mockResolvedValueOnce([{ username: "jordanlee" }])
     .mockResolvedValueOnce([{ username: "sampatel" }])
@@ -84,6 +96,7 @@ it("drops the previous recipient while the next search is pending", async () => 
 })
 
 it("waits for lookup and composition to finish before sending a typed handle", async () => {
+  renderDialog()
   mocks.search.mockResolvedValueOnce([])
   const field = typeRecipient("@example")
   fireEvent.keyDown(field, { key: "Enter" })
