@@ -208,7 +208,7 @@
     "@polkadot/keyring": "14.0.3",
     "@polkadot/util": "14.0.3",
     "@polkadot/util-crypto": "14.0.3",
-    "@revenuecat/purchases-capacitor": "^13.8.0",
+    "@revenuecat/purchases-capacitor": "^15.5.1",
     "@ricky0123/vad-web": "^0.0.30",
     "@sigma/edge-curve": "^3.1.0",
     "@sigma/node-border": "^3.0.0",
