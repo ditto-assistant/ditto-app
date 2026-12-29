@@ -2584,6 +2584,10 @@ function ShellHeader(props: {
                 title={t(msg("Chat details"))}
                 aria-expanded={rightSidebarOpen() ? "true" : "false"}
                 aria-controls="v2-context-right-pane"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.repeat)
+                    event.preventDefault()
+                }}
                 onClick={toggleDetails}
               >
                 {titleLogo()}

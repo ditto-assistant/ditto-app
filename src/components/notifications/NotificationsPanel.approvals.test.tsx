@@ -475,4 +475,15 @@ describe("V2 notification tool approvals", () => {
     ).toBeTruthy()
     expect(screen.queryByRole("button", { name: /^allow 15m$/i })).toBeNull()
   })
+
+  it("doesn't say that nothing is to be done when the person has to check", () => {
+    const closed = { approvalId: undefined, actionable: false, done: true }
+    seedApproval({ ...closed, outcomeUnknown: true })
+    flush()
+    render(() => <NotificationList />)
+    expect(screen.queryByText("No action needed")).toBeNull()
+    seedApproval(closed)
+    flush()
+    expect(screen.getByText("No action needed")).toBeInTheDocument()
+  })
 })

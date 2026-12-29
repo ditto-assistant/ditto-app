@@ -42,6 +42,7 @@ import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
 import { connectionAccountName } from "./ConnectionAccountIdentity"
+import { AccountReach } from "./ConnectionReach"
 import { appConnectionIssue, connectionIssue } from "./connectionIssue"
 import {
   GOOGLE_SUPER_SLUG,
@@ -422,6 +423,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
               </T>
             </Show>
           </DialogDescription>
+          <AccountReach />
         </DialogHeader>
 
         <Show

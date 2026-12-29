@@ -1186,9 +1186,9 @@ export default function BotSidebar(props: {
         type="button"
         class="bot-row__toggle"
         aria-expanded={isCollapsed(row.agent) ? "false" : "true"}
-        aria-label={t(msg("Recent {{name}} chats"), {
+        aria-label={`${t(msg("Recent {{name}} chats"), {
           name: agentName(row.agent),
-        })}
+        })} · ${recentOf(row.agent).length}`}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault()
         }}
@@ -1277,7 +1277,7 @@ export default function BotSidebar(props: {
                     streaming={isThreadStreaming(session().id)}
                   />
                   <Show when={session().pinned}>
-                    <BrandIcon name="pin" size={12} />
+                    <BrandIcon name="pin" size={12} label={t(msg("Pinned"))} />
                   </Show>
                   <Show when={threads.isThreadUnread(session())}>
                     <span
@@ -1715,7 +1715,17 @@ export default function BotSidebar(props: {
               onNavigate={props.onNavigate}
             />
           </Show>
-          <Show when={agentsListed()} fallback={<BotSkeleton />}>
+          <Show
+            when={agentsListed()}
+            fallback={
+              <>
+                <p role="status" class="sr-only">
+                  <T>Loading agents…</T>
+                </p>
+                <BotSkeleton />
+              </>
+            }
+          >
             <Show when={directory.isError()}>
               <p class="bot-status" role="status">
                 <T>Couldn’t load your agents.</T>{" "}
@@ -2900,7 +2910,11 @@ function BotThreads(props: {
                           />
                         </Show>
                         <Show when={session().pinned}>
-                          <BrandIcon name="pin" size={12} />
+                          <BrandIcon
+                            name="pin"
+                            size={12}
+                            label={t(msg("Pinned"))}
+                          />
                         </Show>
                         <Show when={when(session())}>
                           <span class="bot-thread__when">

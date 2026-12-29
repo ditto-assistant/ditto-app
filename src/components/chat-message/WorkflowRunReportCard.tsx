@@ -28,7 +28,7 @@ import {
   outcomeIsUnknown,
 } from "@/hooks/useNotificationInbox"
 import { useResolveRecipeAction } from "@/hooks/useRecipes"
-import { notificationScopeUserId } from "@/components/notifications/notificationList"
+import { useAuth } from "@/hooks/useAuth"
 import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { msg, T, useT } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
@@ -64,6 +64,7 @@ export const WorkflowRunReportCard: Component<{
 }> = (props) => {
   const t = useT()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const resolveRecipeAction = useResolveRecipeAction()
   const resolveAutomationAction = useResolveAutomationAction()
 
@@ -91,6 +92,8 @@ export const WorkflowRunReportCard: Component<{
   ) => {
     const key = approvalItemKey(item, index)
     if (itemDecision(key).state === "busy") return
+    // The answer is this person's, whoever is signed in when it comes.
+    const uid = user()?.uid
     const row = rows.get(key)
     const hadFocus = !!row?.contains(document.activeElement)
     setItemDecision(key, "busy")
@@ -178,8 +181,8 @@ export const WorkflowRunReportCard: Component<{
             : t(msg("Couldn't reject action")),
         }).message
       const code = getErrorCode(error)
-      if (code && item.approvalId && refusal?.closed)
-        closeListedApproval(item.approvalId, code)
+      if (code && uid && item.approvalId && refusal?.closed)
+        closeListedApproval(item.approvalId, code, uid)
       setItemDecision(key, refusal?.closed ? "failed" : "error", msgText)
     } finally {
       // The buttons are disabled meanwhile or go, and the focus with them. It
@@ -262,7 +265,7 @@ export const WorkflowRunReportCard: Component<{
               // A report from the history still lists a call that may have run.
               const dec = () =>
                 item.source === "tool_approval" &&
-                outcomeIsUnknown(notificationScopeUserId(), item.approvalId)
+                outcomeIsUnknown(user()?.uid, item.approvalId)
                   ? {
                       state: "failed" as ApprovalItemDecision,
                       error: closedToolApprovalText(t, OUTCOME_UNKNOWN),

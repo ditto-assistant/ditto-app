@@ -59,6 +59,7 @@ export function AgentSkillsDialog(props: {
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
   const [message, setMessage] = createSignal("")
+  let newFolderDirty = false
   const [source, setSource] = createSignal("")
   const [reloading, setReloading] = createSignal(false)
   const [requiredAppsText, setRequiredAppsText] = createSignal("")
@@ -287,8 +288,11 @@ export function AgentSkillsDialog(props: {
     }
   }
   let confirmingDiscard = false
-  const discardAllowed = async () => {
-    if (!dirty()) return true
+  const discardAllowed = async (action: "close" | "reload") => {
+    // Reload preserves both the pending Markdown and the new folder files.
+    const losingDraft =
+      action === "close" && (newFolderDirty || source().trim())
+    if (!dirty() && !losingDraft) return true
     if (confirmingDiscard) return false
     confirmingDiscard = true
     try {
@@ -307,10 +311,11 @@ export function AgentSkillsDialog(props: {
   const requestClose = async () => {
     // A submitted save cannot be discarded while it is in flight.
     if (save.isPending) return
-    if ((await discardAllowed()) && sameScope()) props.onClose()
+    if ((await discardAllowed("close")) && sameScope()) props.onClose()
   }
   const reload = async () => {
-    if (busy() || !(await discardAllowed()) || !sameScope() || busy()) return
+    if (busy() || !(await discardAllowed("reload")) || !sameScope() || busy())
+      return
     setReloading(true)
     try {
       const result = await query.refetch()
@@ -376,6 +381,9 @@ export function AgentSkillsDialog(props: {
                 principal={requirePrincipal}
                 sameScope={sameScope}
                 refresh={() => query.refetch({ throwOnError: true })}
+                onNewFolderDirtyChange={(dirty) => {
+                  newFolderDirty = dirty
+                }}
               />
             </Show>
             <h3 class="font-semibold">
@@ -405,6 +413,10 @@ export function AgentSkillsDialog(props: {
               <Button
                 variant="outline"
                 disabled={(draft.view?.skills.length ?? 0) >= 32}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.repeat)
+                    event.preventDefault()
+                }}
                 onClick={newSkill}
               >
                 <T>New skill</T>
@@ -575,6 +587,7 @@ export function AgentSkillsDialog(props: {
                   <T>Choose Markdown file</T>
                   <input
                     type="file"
+                    class="w-full min-w-0"
                     accept=".md,text/markdown"
                     onChange={(e) => void loadFile(e.currentTarget.files?.[0])}
                   />

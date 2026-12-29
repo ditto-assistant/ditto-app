@@ -33,6 +33,7 @@ import {
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { GOOGLE_APP_ICONS, GOOGLE_APPS } from "@/components/apps/GoogleIcons"
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import AppCatalog, { type NativeCatalogApp } from "@/components/apps/AppCatalog"
 import { useOfficialMcpApps } from "@/components/apps/useOfficialMcpApps"
 import BrandedConnectorDialog, {
@@ -1236,6 +1237,7 @@ const AppsTabContent: Component<{ showTitle?: boolean }> = (props) => {
             </T>
           }
         >
+          <AccountReach class="mb-3" />
           <GitHubPanel />
         </SettingsAppSection>
       </SettingsAppDialog>

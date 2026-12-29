@@ -32,6 +32,7 @@ import {
   connectorAuthMethods,
   type ConnectorCredentials,
 } from "@/api/connectors"
+import { AccountReach, HistoryReach } from "@/components/apps/ConnectionReach"
 import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -318,6 +319,10 @@ export const ChatAppDialog: Component<{
                 </T>
               }
             >
+              <AccountReach class="mb-3 text-xs" />
+              <Show when={app().connector || app().connection}>
+                <HistoryReach app={app().name} class="mb-3 text-xs" />
+              </Show>
               <Show when={billingAvailable() && !app().connection}>
                 <ConnectionBonusOffer app={app()} />
               </Show>

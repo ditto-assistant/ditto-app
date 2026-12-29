@@ -1,6 +1,7 @@
 import { spaceTrial, type SpaceTrial } from "./spaceTrial"
 import { createSignal, flush } from "solid-js"
 import { createStore, reconcile } from "solid-js"
+import { TEMPORARY_CHATS_STORAGE_PREFIX } from "@/lib/temporaryChatExpiry"
 import type { ContentV2 } from "@/types/memory"
 
 /**
@@ -29,8 +30,8 @@ const PERSIST_THROTTLE_MS = 250
 /** Enough chats to be useful; the TTL keeps the list short anyway. */
 const MAX_CHATS = 50
 
-const STORAGE_PREFIX = "ditto:v2-temporary-chats:"
-const ACTIVE_STORAGE_PREFIX = "ditto:v2-temporary-chats:active:"
+const STORAGE_PREFIX = TEMPORARY_CHATS_STORAGE_PREFIX
+const ACTIVE_STORAGE_PREFIX = `${STORAGE_PREFIX}active:`
 
 export type TemporaryChatMessageStatus = "streaming" | "done" | "error"
 

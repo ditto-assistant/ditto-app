@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make pinned chats easier to identify",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear a chat's pin status",
+          "description": "In Recent and All chats, assistive technology now announces each chat's pin status."
+        }
+      ]
+    }
+  ]
+}

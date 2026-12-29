@@ -11,7 +11,6 @@ import {
   type ToolApproval,
 } from "@/api/toolApprovals"
 import {
-  DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
   formatPasskeyError,
   isBundledDesktopPasskeyUnsupported,
   requestPasskeyApprovalProof,
@@ -23,8 +22,11 @@ import {
   refreshNotificationInbox,
 } from "@/hooks/useNotificationInbox"
 
-const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
-  "Approve this purchase on heyditto.ai or in Ditto Desktop."
+/** Where a purchase can be approved when a passkey can't be used here. */
+const passkeyElsewhere = (t: TranslateFn): string =>
+  isBundledDesktopPasskeyUnsupported()
+    ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+    : t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
 
 function isPasskeyRequiredError(error: unknown): boolean {
   return (
@@ -42,9 +44,7 @@ const PASSKEY_REFUSALS = new Set([
 function passkeyErrorText(error: unknown, t: TranslateFn): string {
   const code = getErrorCode(error)
   if (code === "passkey_origin_rejected") {
-    return isBundledDesktopPasskeyUnsupported()
-      ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
-      : NATIVE_PASSKEY_APPROVAL_GUIDANCE
+    return passkeyElsewhere(t)
   }
   return isPasskeyRequiredError(error)
     ? t(msg("Passkey verification is required to approve this purchase."))
@@ -95,11 +95,7 @@ export async function allowToolApproval(
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
-        toast.error(
-          isBundledDesktopPasskeyUnsupported()
-            ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
-            : NATIVE_PASSKEY_APPROVAL_GUIDANCE
-        )
+        toast.error(passkeyElsewhere(t))
       }
       return null
     }

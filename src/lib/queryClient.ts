@@ -285,6 +285,15 @@ const sovereignRoots = new Set<unknown>([
   "sovereignLocalDevice",
 ])
 
+// An approval says "pending" until it is decided, so an old one would offer a
+// call again that may have run. It is always read from the server.
+const approvalRoots = ["tool-approval", "toolApprovals"]
+const neverRestored = new Set<unknown>([
+  ...sovereignRoots,
+  ...approvalRoots,
+  "sharedAgentsWithMe",
+])
+
 let writer = createCacheWriter(cacheGeneration)
 export const persister: ReturnType<typeof createAsyncStoragePersister> = {
   persistClient: (client) => writer.persistClient(client),
@@ -293,8 +302,7 @@ export const persister: ReturnType<typeof createAsyncStoragePersister> = {
     if (snapshot) {
       // Older clients included these in their startup snapshot.
       snapshot.clientState.queries = snapshot.clientState.queries.filter(
-        ({ queryKey: [root] }) =>
-          !sovereignRoots.has(root) && root !== "sharedAgentsWithMe"
+        (query) => !neverRestored.has(query.queryKey[0])
       )
     }
     return snapshot
@@ -338,6 +346,7 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "agent-artifacts",
   // The approval preview contains the complete unpublished HTML source.
   "page-link-preview",
+  ...approvalRoots,
   // Always recheck publication before showing an external Space.
   "public-space",
   "public-space-graph",

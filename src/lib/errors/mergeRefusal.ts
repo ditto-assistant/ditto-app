@@ -184,19 +184,19 @@ export function mergeRefusal(
     // Files stay with the previous owner until a handover can copy them.
     case "graph_transfer_stored_files":
       return refused(
-        t(msg("Stored files keep this Space from being handed over")),
+        t(msg("This Space can't be handed over right now")),
         t(
           msg(
-            "Its files can't move to a new owner at the moment. Nothing was changed."
+            "Handing a Space to another person isn't possible at the moment. Nothing was changed."
           )
         )
       )
     case "agent_transfer_stored_files":
       return refused(
-        t(msg("Recorded requests keep this agent from being handed over")),
+        t(msg("This agent can't be handed over right now")),
         t(
           msg(
-            "The requests it has recorded can't move to a new owner at the moment. Nothing was changed."
+            "Handing an agent to another person isn't possible at the moment. Nothing was changed."
           )
         )
       )

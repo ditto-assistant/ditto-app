@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose the right agent to transfer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell apart agents with the same name",
+          "description": "The transfer dialog now includes enough context to distinguish agents that share a name, helping you confirm the right agent before transferring it."
+        }
+      ]
+    }
+  ]
+}

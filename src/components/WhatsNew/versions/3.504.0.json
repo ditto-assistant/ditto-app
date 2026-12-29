@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Take back a waiting account deletion",
+      "features": [
+        {
+          "type": "new",
+          "title": "Keep your account before deletion starts",
+          "description": "If deleting your account has to wait while you transfer a Space or agent to someone else, Settings shows when deletion is due. You can choose Keep my account any time before it starts; your account and paid plan stay as they are while you wait."
+        }
+      ]
+    }
+  ]
+}

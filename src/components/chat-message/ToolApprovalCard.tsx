@@ -162,6 +162,18 @@ type CardState =
   | "unavailable"
   | "load-error"
 
+/** The server's words for a card that is over. */
+const ENDED = new Set([
+  "applied",
+  "approved",
+  "rejected",
+  "denied",
+  "dismissed",
+  "cancelled",
+  "failed",
+  "expired",
+])
+
 const TERMINAL_STATES = new Set<CardState>([
   "applied",
   "rejected",
@@ -511,8 +523,18 @@ export const ToolApprovalCard: Component<{
     shownMark: ShownMark
   }>()
   const refusal = () => toolApprovalRefusal(t, answer()?.code)
-  const unknownToPerson = () => outcomeIsUnknown(auth.user()?.uid, approvalId())
+  // What this session was told counts only until the server has an end state. A
+  // read that was under way can still say "pending" after a live update did.
+  const rowIsOpen = () =>
+    (row()?.status ?? "pending") === "pending" &&
+    !ENDED.has(
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status ?? ""
+    )
+  const unknownToPerson = () =>
+    rowIsOpen() && outcomeIsUnknown(auth.user()?.uid, approvalId())
   const closedByAnswer = () => {
+    if (!rowIsOpen()) return undefined
     // It may have run, so an old "pending" must not offer it again.
     if (unknownToPerson()) return closedToolApprovalText(t, OUTCOME_UNKNOWN)
     return refusal()?.closed && answer()?.readAt === query.dataUpdatedAt
@@ -1014,6 +1036,9 @@ export const ToolApprovalCard: Component<{
     state() === "failed"
       ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
       : undefined
+
+  // A failed card asks for nothing any more, whether or not it says why.
+  const isClosed = () => state() === "failed" || !!closedNotice()
 
   const outcomeUnknown = () =>
     row()?.noteCode === OUTCOME_UNKNOWN || unknownToPerson()
@@ -1929,7 +1954,11 @@ export const ToolApprovalCard: Component<{
                       fallback={
                         <Show
                           when={isGitHubReview()}
-                          fallback={<T>Approval required</T>}
+                          fallback={
+                            <Show when={!isClosed()} fallback={<T>Closed</T>}>
+                              <T>Approval required</T>
+                            </Show>
+                          }
                         >
                           <T>GitHub review draft</T>
                         </Show>
@@ -1958,16 +1987,16 @@ export const ToolApprovalCard: Component<{
                         <>
                           <Show when={appName()}>
                             {(app) => (
-                              <span class="font-medium">{app()} · </span>
+                              <span class="font-medium">
+                                {app()}
+                                {isClosed() ? "" : " · "}
+                              </span>
                             )}
                           </Show>
                           <Show
                             when={state() === "expired"}
                             fallback={
-                              <Show
-                                when={!closedNotice()}
-                                fallback={<T>Closed</T>}
-                              >
+                              <Show when={!isClosed()}>
                                 <Show
                                   when={isSend()}
                                   fallback={
@@ -2048,6 +2077,24 @@ export const ToolApprovalCard: Component<{
                   )}
                 </Show>
               </p>
+              <Show
+                when={
+                  state() === "pending" &&
+                  sharingNote(
+                    row()?.toolName ?? props.proposal.spec.toolName,
+                    row()?.arguments ?? props.proposal.spec.arguments
+                  )
+                }
+              >
+                {(note) => (
+                  <p
+                    class="mt-1 text-sm text-muted-foreground"
+                    data-testid="approval-sharing-note"
+                  >
+                    {t(note())}
+                  </p>
+                )}
+              </Show>
 
               <Show when={rows().length > 0}>
                 <dl class="mt-3 min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
@@ -2802,6 +2849,29 @@ export const ToolApprovalCard: Component<{
 
 // Mirrors backend core.IsOperationRunnerTool: a tool that runs whichever
 // operation its arguments name (HighLevel's execute_operation).
+/** What an approval that lets other people in gives them, or undefined. */
+function sharingNote(
+  toolName: string | undefined,
+  args: Record<string, unknown> | null | undefined
+) {
+  switch (toolName) {
+    case "share_mcp_server_with_space":
+      return msg(
+        "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+      )
+    case "share_mcp_server_with_teammate":
+      return msg(
+        "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time."
+      )
+    case "set_space_sharing":
+      // Turning it off lets nobody in.
+      if (args?.publicSubscriptionsEnabled === false) return
+      return msg(
+        "If this is your personal Space, it includes chat history saved from apps you've connected."
+      )
+  }
+}
+
 function isOperationRunnerTool(toolName: string | undefined): boolean {
   const name = toolName ?? ""
   const i = name.lastIndexOf("__")

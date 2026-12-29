@@ -827,6 +827,57 @@ describe("ToolApprovalCard", () => {
     expect(approveButtons()).toHaveLength(0)
   })
 
+  it.each([
+    [undefined, "The action failed and was not retried"],
+    ["tool_approval_call_differs", "Closed. Nothing was run."],
+  ])(
+    "shows the end that the server reports after all (%s)",
+    async (noteCode, says) => {
+      const live = (toolApproval: ToolApproval) => ({
+        [toolApprovalCardKey("approval-1")]: {
+          cardKey: toolApprovalCardKey("approval-1"),
+          kind: "tool_approval_proposal",
+          cardId: "approval-1",
+          status: toolApproval.status,
+          toolApproval,
+        },
+      })
+      api.get.mockResolvedValue(mcpRow("pending"))
+      api.approve.mockResolvedValue(
+        refusal(504, "tool_approval_outcome_unknown")
+      )
+      const client = newClient()
+      renderCards(envelope(), 1, client)
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      fireEvent.click(approveButtons()[0])
+      flush()
+      await waitFor(() =>
+        expect(screen.getByText("The outcome is unknown")).toBeInTheDocument()
+      )
+      if (noteCode) await waitFor(() => expect(client.isFetching()).toBe(0))
+      // Above the title it says that too, not that an approval is required.
+      expect(screen.getByText("Closed")).toBeInTheDocument()
+      expect(screen.queryByText("Approval required")).toBeNull()
+
+      hydrateChatCardStates(
+        client,
+        "user-1",
+        live({ ...mcpRow("failed"), error: "server sentence", noteCode })
+      )
+      flush()
+      // Also when the card's own read was under way and still says "pending".
+      await waitFor(() =>
+        expect(screen.queryByText("The outcome is unknown")).toBeNull()
+      )
+      expect(screen.getByText(says)).toBeInTheDocument()
+      expect(document.body.textContent).not.toContain("We don't know whether")
+      expect(screen.getByText("Closed")).toBeInTheDocument()
+      expect(screen.queryByText("Approval required")).toBeNull()
+      expect(document.body.textContent).not.toContain("waiting for your answer")
+      expect(approveButtons()).toHaveLength(0)
+    }
+  )
+
   it("says that the outcome is unknown on a card that is loaded later", async () => {
     api.get.mockResolvedValue({
       ...mcpRow("failed"),

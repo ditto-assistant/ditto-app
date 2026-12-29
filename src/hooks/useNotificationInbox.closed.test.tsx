@@ -19,6 +19,7 @@ const api = vi.hoisted(() => ({
   inbox: vi.fn(),
   approvals: vi.fn(),
   language: () => "en" as string,
+  texts: () => "en" as string,
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "reader" }) }),
@@ -26,7 +27,7 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/i18n", async (original) => ({
   ...(await original<typeof import("@/i18n")>()),
   useAppLocale: () => ({
-    t: (text: string) => `${api.language()}: ${text}`,
+    t: (text: string) => `${api.texts()}: ${text}`,
     locale: () => api.language(),
   }),
 }))
@@ -80,7 +81,9 @@ const show = async () => {
 
 it("follows a change of language without reading the list again", async () => {
   const [language, setLanguage] = createSignal("en")
+  const [texts, setTexts] = createSignal("en")
   api.language = language
+  api.texts = texts
   api.approvals.mockResolvedValue([])
   closeListedApproval("call", "tool_approval_tool_keeps_changing", "reader")
   await show()
@@ -90,6 +93,9 @@ it("follows a change of language without reading the list again", async () => {
   const reads = api.inbox.mock.calls.length
   setLanguage("de")
   flush()
+  // The texts of a language come after it was chosen.
+  setTexts("de")
+  flush()
   await waitFor(() =>
     expect(notificationList()[0].body).toMatch(/^de: This tool keeps changing/)
   )
@@ -97,7 +103,7 @@ it("follows a change of language without reading the list again", async () => {
 })
 
 it("never offers a call again that may have run, whatever an older read says", async () => {
-  api.language = () => "en"
+  api.language = api.texts = () => "en"
   let answer!: (rows: ToolApproval[]) => void
   api.approvals
     .mockResolvedValueOnce([open])
