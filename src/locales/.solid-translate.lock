@@ -50406,10 +50406,6 @@
       "hash": "098018814df98c02",
       "source": "An account that isn't signed in here"
     },
-    "An account that's being deleted can't be part of a merge. Choose another account.": {
-      "hash": "963abd3b74b0f004",
-      "source": "An account that's being deleted can't be part of a merge. Choose another account."
-    },
     "Another Space": {
       "hash": "8eec504635228489",
       "source": "Another Space"
@@ -90877,6 +90873,10 @@
     "Tell agents with the same name apart": {
       "hash": "4390022f4ed4b1ec",
       "source": "Tell agents with the same name apart"
+    },
+    "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": {
+      "hash": "755744695f509cd1",
+      "source": "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
     }
   }
 }

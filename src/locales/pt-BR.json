@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "Uma conta não pode ser mesclada consigo mesma",
   "An account merge didn't finish": "A mesclagem de contas não foi concluída",
   "An account that isn't signed in here": "Uma conta que não está conectada aqui",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "Uma conta que está sendo excluída não pode fazer parte de uma mesclagem. Escolha outra conta.",
   "An account with {{email}} already exists.": "Já existe uma conta com {{email}}.",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "Já existe uma conta com este e-mail usando outro método de login. Faça login com seu método existente para vincular",
   "An account with this email already exists.": "Já existe uma conta com este e-mail.",
@@ -22717,5 +22716,6 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "Uma conta que está sendo excluída não pode ser mesclada. Se a exclusão ainda estiver em espera, entre nessa conta e desfaça o pedido primeiro nas configurações."
 }

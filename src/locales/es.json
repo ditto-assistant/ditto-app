@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "Una cuenta no puede fusionarse consigo misma",
   "An account merge didn't finish": "La fusión de cuentas no se completó",
   "An account that isn't signed in here": "Una cuenta que no ha iniciado sesión aquí",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "Una cuenta que se está eliminando no puede formar parte de una fusión. Elige otra cuenta.",
   "An account with {{email}} already exists.": "Ya existe una cuenta con {{email}}.",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "Ya existe una cuenta con este correo electrónico que utiliza otro método de inicio de sesión. Inicia sesión con tu método actual para vincularla",
   "An account with this email already exists.": "Ya existe una cuenta con este correo electrónico.",
@@ -22717,5 +22716,6 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "Una cuenta que se está eliminando no puede fusionarse. Si la eliminación aún está en espera, inicia sesión en esa cuenta y retírala primero en Ajustes."
 }

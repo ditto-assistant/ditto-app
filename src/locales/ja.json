@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "アカウントを自分自身に統合することはできません",
   "An account merge didn't finish": "アカウントの統合が完了しませんでした",
   "An account that isn't signed in here": "ここでサインインしていないアカウント",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "削除中のアカウントは統合に含めることができません。別のアカウントを選択してください。",
   "An account with {{email}} already exists.": "{{email}}のアカウントはすでに存在します。",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "このメールアドレスのアカウントは、別のサインイン方法ですでに存在します。既存の方法でサインインしてリンクしてください",
   "An account with this email already exists.": "このメールアドレスのアカウントはすでに存在します。",
@@ -22717,5 +22716,6 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "削除中のアカウントは統合できません。削除がまだ待機中の場合は、そのアカウントにサインインし、先に設定で取り消してください。"
 }

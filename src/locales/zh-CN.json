@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "账户无法与自身合并",
   "An account merge didn't finish": "账户合并未完成",
   "An account that isn't signed in here": "未在此处登录的账户",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "正在删除的账户无法参与合并。请选择其他账户。",
   "An account with {{email}} already exists.": "邮箱 {{email}} 已存在账户。",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "使用其他登录方式的账户已使用此邮箱注册。请使用现有方式登录以关联",
   "An account with this email already exists.": "此邮箱已存在账户。",
@@ -22717,5 +22716,6 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "正在删除的账户无法合并。如果删除仍在等待中，请先登录该账户并在设置中撤回删除。"
 }

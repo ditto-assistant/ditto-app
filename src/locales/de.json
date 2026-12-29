@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "Ein Konto kann nicht mit sich selbst zusammengeführt werden",
   "An account merge didn't finish": "Die Kontozusammenführung wurde nicht abgeschlossen",
   "An account that isn't signed in here": "Ein Konto, das hier nicht angemeldet ist",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "Ein Konto, das gelöscht wird, kann nicht Teil einer Zusammenführung sein. Wähle ein anderes Konto aus.",
   "An account with {{email}} already exists.": "Ein Konto mit {{email}} existiert bereits.",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "Mit dieser E-Mail-Adresse existiert bereits ein Konto, das eine andere Anmeldemethode verwendet. Melde dich mit deiner bestehenden Methode an, um es zu verknüpfen",
   "An account with this email already exists.": "Ein Konto mit dieser E-Mail existiert bereits.",
@@ -22717,5 +22716,6 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "Ein Konto, das gelöscht wird, kann nicht zusammengeführt werden. Falls die Löschung noch wartet, melde dich bei diesem Konto an und nimm sie zuerst in den Einstellungen zurück."
 }
