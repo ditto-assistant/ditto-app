@@ -22638,5 +22638,7 @@
   "Couldn't open your store subscriptions": "无法打开您的商店订阅",
   "Ends with the account. Purchased credits move; plan allowances don't.": "随帐户一起终止。购买的额度会迁移，但套餐限额不会迁移。",
   "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "您的网页版套餐会随帐户一起取消。如果您还有应用商店的订阅，请在商店中取消该订阅。",
-  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "删除帐户不会取消您的应用商店订阅。请在商店中取消，否则会继续扣费。"
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "删除帐户不会取消您的应用商店订阅。请在商店中取消，否则会继续扣费。",
+  "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser.": "您的订阅是在另一台设备上购买的，删除帐户不会取消该订阅。请在那台设备上取消，或在浏览器中打开 app.heyditto.ai。",
+  "If you subscribed on another device, cancel the subscription there too.": "如果您是在另一台设备上订阅的，也请在那台设备上取消订阅。"
 }

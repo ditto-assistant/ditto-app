@@ -5,7 +5,7 @@ import { useStoreSubscription } from "@/hooks/useStoreSubscription"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { openStoreSubscriptions } from "@/lib/nativeSubscriptionManagement"
-import { isNativeAndroidPlatform } from "@/lib/platform"
+import { isNativeAndroidPlatform, isNativeIOSPlatform } from "@/lib/platform"
 import type {
   StoreSubscription,
   SubscriptionStore,
@@ -13,9 +13,11 @@ import type {
 
 /**
  * The stores to offer when it isn't known which one bills the person. The
- * subscription may come from an earlier phone, so always both.
+ * subscription may come from an earlier phone, so both, except in the iPhone and
+ * iPad app: Apple doesn't want apps to name another store.
  */
 function likelyStores(): SubscriptionStore[] {
+  if (isNativeIOSPlatform()) return ["apple"]
   return isNativeAndroidPlatform()
     ? ["google_play", "apple"]
     : ["apple", "google_play"]
@@ -34,7 +36,16 @@ export function StoreSubscriptionNotice(props: {
     props.subscription.kind === "store" ? props.subscription.name : undefined
   const besideWebPlan = () =>
     props.subscription.kind === "unsure" && props.subscription.besideWebPlan
+  // See `likelyStores`: the iPhone app speaks of another device instead.
+  const boughtElsewhere = () =>
+    isNativeIOSPlatform() && knownStore() === "google_play"
   const text = () => {
+    if (boughtElsewhere())
+      return t(
+        msg(
+          "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser."
+        )
+      )
     if (besideWebPlan())
       return t(
         msg(
@@ -69,6 +80,7 @@ export function StoreSubscriptionNotice(props: {
     }
   }
   const stores = () => {
+    if (boughtElsewhere()) return []
     const known = knownStore()
     return known ? [known] : likelyStores()
   }
@@ -91,6 +103,15 @@ export function StoreSubscriptionNotice(props: {
         data-testid="store-subscription-notice"
       >
         <p class="text-foreground">{text()}</p>
+        <Show when={isNativeIOSPlatform() && !knownStore()}>
+          <p class="text-muted-foreground">
+            {t(
+              msg(
+                "If you subscribed on another device, cancel the subscription there too."
+              )
+            )}
+          </p>
+        </Show>
         <div class="flex flex-wrap gap-2">
           <For each={stores()}>
             {(store) => (

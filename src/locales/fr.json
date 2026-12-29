@@ -22638,5 +22638,7 @@
   "Couldn't open your store subscriptions": "Impossible d'ouvrir les abonnements de votre boutique",
   "Ends with the account. Purchased credits move; plan allowances don't.": "Prend fin avec le compte. Les crédits achetés sont transférés, mais pas les quotas du forfait.",
   "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Votre forfait web est résilié avec le compte. Si vous avez aussi un abonnement d'une boutique d'applications, résiliez-le dans la boutique.",
-  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "Supprimer le compte ne résilie pas l'abonnement de votre boutique d'applications. Résiliez-le dans la boutique, sinon vous continuerez d'être facturé."
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "Supprimer le compte ne résilie pas l'abonnement de votre boutique d'applications. Résiliez-le dans la boutique, sinon vous continuerez d'être facturé.",
+  "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser.": "Votre abonnement a été souscrit sur un autre appareil et supprimer le compte ne le résilie pas. Résiliez-le sur cet appareil ou ouvrez app.heyditto.ai dans un navigateur.",
+  "If you subscribed on another device, cancel the subscription there too.": "Si vous vous êtes abonné sur un autre appareil, résiliez aussi l'abonnement sur celui-ci."
 }

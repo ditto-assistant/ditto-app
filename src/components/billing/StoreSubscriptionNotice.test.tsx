@@ -186,12 +186,42 @@ describe("opening the store", () => {
     ])
   })
 
-  it("opens Apple's sheet on iPhone, and offers the other store too", async () => {
+  it.each([{ kind: "unsure" }, { kind: "store" }] as const)(
+    "names no other store in the iPhone app when it isn't known: $kind",
+    async (subscription) => {
+      mocks.ios = true
+      render(() => <StoreSubscriptionNotice subscription={subscription} />)
+      expect(buttons()).toEqual([APPLE])
+      expect(notice()).not.toHaveTextContent("Google")
+      expect(notice()).toHaveTextContent("If you subscribed on another device")
+      await fireEvent.click(screen.getByRole("button", { name: APPLE }))
+      expect(mocks.manageSheet).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("sends a subscriber of the other store in the iPhone app to that device", () => {
     mocks.ios = true
-    unsure()
-    expect(buttons()).toEqual([APPLE, GOOGLE])
-    await fireEvent.click(screen.getByRole("button", { name: APPLE }))
-    expect(mocks.manageSheet).toHaveBeenCalledOnce()
+    render(() => (
+      <StoreSubscriptionNotice
+        subscription={{ kind: "store", name: "google_play" }}
+      />
+    ))
+    expect(buttons()).toEqual([])
+    expect(notice()).not.toHaveTextContent("Google")
+    expect(notice()).toHaveTextContent(
+      "Your subscription was bought on another device"
+    )
+  })
+
+  it("adds no other device for a known App Store subscription", () => {
+    mocks.ios = true
+    render(() => (
+      <StoreSubscriptionNotice
+        subscription={{ kind: "store", name: "apple" }}
+      />
+    ))
+    expect(buttons()).toEqual([APPLE])
+    expect(notice()).not.toHaveTextContent("another device")
   })
 
   it("puts its own store first on Android, outside the app", async () => {
