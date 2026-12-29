@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import type { Mouth } from "./faces"
+import { faceFor, type Mouth } from "./faces"
 import { hold } from "./frames"
 import {
   airborne,
@@ -24,7 +24,7 @@ const BRASS = "#f2b544"
 const INSIDE = "#a8691c"
 
 /** When the shades are on. */
-export const SHADES = [0.9, 9.7]
+const SHADES = [0.9, 9.7]
 /** It plays, holds a long note that ends in a squeak, and plays on. */
 const PLAY = 1.4
 const LONG = 3.9
@@ -36,12 +36,53 @@ const BEAT = 0.52
 /** Seconds that all of it takes. */
 export const SAX = 10.7
 
-export const saxMouth = (t: number): Mouth | undefined =>
+/** The shades jump up at the squeak, and come down again at this moment. */
+const DOWN = AGAIN - 0.35
+
+export const saxMood = (t: number) =>
   t < SHADES[0] || t > SHADES[1]
-    ? undefined
-    : t > SQUEAK && t < AGAIN - 0.2
-      ? "flat"
-      : "pursed"
+    ? "happy"
+    : t > SQUEAK && t < DOWN
+      ? "shocked"
+      : "cool"
+/** Closed for a moment whenever the face changes. */
+export const saxShut = (t: number) =>
+  Math.max(
+    ...SHADES.map((at) => 1 - Math.abs(t - at) / 0.08),
+    hold(t, SQUEAK - 0.06, SQUEAK - 0.01, SQUEAK + 0.07, SQUEAK + 0.13),
+    hold(t, DOWN - 0.17, DOWN - 0.12, DOWN + 0.01, DOWN + 0.07)
+  )
+export const saxMouth = (t: number): Mouth | undefined => {
+  if (t < SHADES[0] || t > SHADES[1]) return undefined
+  if (t < SQUEAK || t > AGAIN - 0.2) return "pursed"
+  return t < SQUEAK + 0.75 ? undefined : "flat"
+}
+
+/** The shades while they are up on the forehead. */
+export function saxOver(
+  ctx: CanvasRenderingContext2D,
+  t: number,
+  keep: number
+) {
+  if (t <= SQUEAK || t >= DOWN || keep <= 0) return
+  const up =
+    smoothstep(t, SQUEAK, SQUEAK + 0.09) +
+    0.25 * hold(t, SQUEAK + 0.04, SQUEAK + 0.12, SQUEAK + 0.12, SQUEAK + 0.3) -
+    smoothstep(t, DOWN - 0.12, DOWN)
+  ctx.globalAlpha = 1
+  ctx.translate(60, 52 - 22 * up)
+  ctx.scale(keep, keep)
+  ctx.translate(-60, -52)
+  for (const { d, fill, edge, sw } of faceFor("cool").fxFace) {
+    const shape = new Path2D(d)
+    ctx.fillStyle = fill
+    ctx.fill(shape)
+    if (edge === "none") continue
+    ctx.strokeStyle = edge
+    ctx.lineWidth = Number(sw)
+    ctx.stroke(shape)
+  }
+}
 
 /** From the lips, over the neck, down the body, round the bow and up. */
 const PIPE = new THREE.CatmullRomCurve3(
@@ -133,7 +174,7 @@ export const sax: SceneMaker = (m) => {
     const pearl = m.propPart(ball(1.7), TINT.paper, false)
     horn.add(put(pearl, key.x, key.y, key.z + thick(u) + 0.2))
   }
-  body.add(airborne(m.joinParts(horn, 6)))
+  body.add(airborne(m.joinParts(horn, 25)))
   group.add(body)
   const quaverIn = (color: string) => {
     const note = new THREE.Group()
@@ -142,7 +183,7 @@ export const sax: SceneMaker = (m) => {
     return note
   }
 
-  const notes = NOTES.map((_, i) => quaverIn(i % 2 ? TINT.coral : TINT.indigo))
+  const notes = NOTES.map((_, i) => quaverIn(i % 2 ? TINT.indigo : TINT.coral))
   const dud = quaverIn(TINT.lilac)
 
   return {
@@ -173,7 +214,7 @@ export const sax: SceneMaker = (m) => {
       const bob = Math.abs(Math.sin(beat / 2 + Math.PI / 4)) * on
       const turn = 17 * (right - left)
       const lean = 4.5 * sway - 5 * long
-      const nod = 2.5 * bob - 9 * long + 8 * squeak
+      const nod = 2.5 * bob - 9 * long + 4 * squeak
       const squash =
         0.03 * bob -
         0.04 * long +
@@ -184,7 +225,9 @@ export const sax: SceneMaker = (m) => {
       const lips = 31
       body.rotation.set(degToRad(nod), degToRad(turn), degToRad(-lean), "ZXY")
       body.scale.set(1 + 0.9 * squash, 1 - squash, 1 + 0.9 * squash)
-      put(horn, 0, lips, m.skinAt(0, lips) + 1)
+      // It comes off the lips while he looks round.
+      const off = hold(t, SQUEAK, SQUEAK + 0.25, AGAIN - 0.4, AGAIN - 0.1)
+      put(horn, 5 * off, lips + 1 - off, m.skinAt(0, lips) + 1 + 2 * off)
       horn.rotation.set(0, 0, 0.05 * sway + 0.22 * long - 0.05 * squeak)
       horn.scale.setScalar(0.94)
       body.updateMatrix()
@@ -199,11 +242,11 @@ export const sax: SceneMaker = (m) => {
         const age = (t - from) / FLOAT
         const size = smoothstep(age, 0, 0.18) * (1 - smoothstep(age, 0.7, 1))
         note.visible = size > 0.03
-        note.scale.setScalar(Math.max(0.03, size))
+        note.scale.setScalar(Math.max(0.03, 1.25 * size))
         const bell = spot(1)
         put(
           note,
-          bell.x + drift * age + 2.5 * Math.sin(age * 7),
+          bell.x + 4 + drift * age + 2.5 * Math.sin(age * 7),
           bell.y + 6 + 40 * age,
           bell.z + 2
         )
@@ -216,17 +259,17 @@ export const sax: SceneMaker = (m) => {
       const from = spot(1)
       const fallen = Math.min(1, Math.max(0, age))
       dud.visible = size > 0.03
-      dud.scale.setScalar(Math.max(0.03, size))
+      dud.scale.setScalar(Math.max(0.03, 1.2 * size))
       // Up a little, and then down on its back in front of the feet.
       put(
         dud,
         lerp(from.x, 40, fallen),
         lerp(from.y + 6, 13, fallen) + 34 * fallen * (1 - fallen),
-        from.z + 6 + 6 * fallen
+        lerp(from.z + 6, m.skinAt(0, lips) + 16, fallen)
       )
       dud.rotation.z = -1.75 * smoothstep(fallen, 0.1, 1)
 
-      const [high, low] = [spot(0.36), spot(0.55)]
+      const [high, low] = [spot(0.45), spot(0.62)]
       return {
         body: {
           turn,
@@ -236,10 +279,10 @@ export const sax: SceneMaker = (m) => {
           squash,
           fr: 4 * bob * +(sway > 0),
         },
-        gaze: [0, 0],
-        l: touch(high.add(v3(-4, tap(0), 3)), [0.75, 0.15, 0.6], {
-          from: 22,
-          root: 42,
+        gaze: [6 * (right - left), 0],
+        l: touch(high.add(v3(-4, tap(0) + 1, 3)), [0.85, 0.2, 0.45], {
+          from: 16,
+          root: 46,
         }),
         r: touch(low.add(v3(4, tap(2), 1)), [-0.8, 0.1, 0.5], {
           from: 18,

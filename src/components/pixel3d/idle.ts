@@ -1,6 +1,6 @@
 import * as THREE from "three"
 import { type Frame, frame, hold } from "./frames"
-import { SAX, sax, saxMouth, SHADES } from "./sax"
+import { SAX, sax, saxMood, saxMouth, saxOver, saxShut } from "./sax"
 import type { SceneMaker } from "./stage"
 import type { Mouth } from "./faces"
 import { GUM, gum, gumMouth, gumOver, gumShut } from "./gum"
@@ -188,10 +188,10 @@ export const MOVES: Move[] = [
   {
     id: "sax",
     label: "Plays the saxophone",
-    mood: (t) => (t > SHADES[0] && t < SHADES[1] ? "cool" : "happy"),
+    mood: saxMood,
     mouth: saxMouth,
-    shut: (t) =>
-      Math.max(...SHADES.map((change) => 1 - Math.abs(t - change) / 0.1)),
+    shut: saxShut,
+    over: saxOver,
     seconds: SAX,
     scene: sax,
   },
