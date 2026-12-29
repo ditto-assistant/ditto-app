@@ -1186,9 +1186,9 @@ export default function BotSidebar(props: {
         type="button"
         class="bot-row__toggle"
         aria-expanded={isCollapsed(row.agent) ? "false" : "true"}
-        aria-label={t(msg("Recent {{name}} chats"), {
+        aria-label={`${t(msg("Recent {{name}} chats"), {
           name: agentName(row.agent),
-        })}
+        })} · ${recentOf(row.agent).length}`}
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault()
         }}
