@@ -90993,6 +90993,38 @@
     "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers.": {
       "hash": "48bb9f25f6258429",
       "source": "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers."
+    },
+    "Keep chat details closed": {
+      "hash": "1c8e5f76c950db2f",
+      "source": "Keep chat details closed"
+    },
+    "Know how connected apps share answers": {
+      "hash": "7fad7319027d9459",
+      "source": "Know how connected apps share answers"
+    },
+    "New Slack installations use your team's central Space by default. Ditto asks before the bot can read additional Spaces shared with your team, and existing installations keep their current choice.": {
+      "hash": "9b42666fb19f7834",
+      "source": "New Slack installations use your team's central Space by default. Ditto asks before the bot can read additional Spaces shared with your team, and existing installations keep their current choice."
+    },
+    "Prevent held Enter from opening chat details": {
+      "hash": "d9af23db00f1870e",
+      "source": "Prevent held Enter from opening chat details"
+    },
+    "See who can access an app's answers": {
+      "hash": "aa4fa0a113b43b9a",
+      "source": "See who can access an app's answers"
+    },
+    "Set the Spaces Slack can use for answers": {
+      "hash": "3327fd0739fd86df",
+      "source": "Set the Spaces Slack can use for answers"
+    },
+    "When connecting an app in a shared Space, see which account Ditto uses, who can read its answers, and where Ditto saves chat history. Ditto asks before you share an MCP connection with a Space.": {
+      "hash": "3b1495d25fa79c82",
+      "source": "When connecting an app in a shared Space, see which account Ditto uses, who can read its answers, and where Ditto saves chat history. Ditto asks before you share an MCP connection with a Space."
+    },
+    "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly.": {
+      "hash": "589016b37006ba42",
+      "source": "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly."
     }
   }
 }
