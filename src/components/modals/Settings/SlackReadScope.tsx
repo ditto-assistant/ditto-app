@@ -8,10 +8,19 @@ import { msg, T, useT } from "@/i18n"
 /** In readGraphIds, stands for whatever central Space the install has. */
 export const CENTRAL_SPACE = "central"
 
-/** Whether channels read the central Space and no other. */
-export function readsOnlyCentral(readGraphIds: readonly string[]): boolean {
+/**
+ * Whether channels read the central Space and no other. A list can also name
+ * that Space by its id.
+ */
+export function readsOnlyCentral(
+  readGraphIds: readonly string[],
+  centralKgId: string
+): boolean {
   return (
-    readGraphIds.length > 0 && readGraphIds.every((id) => id === CENTRAL_SPACE)
+    readGraphIds.length > 0 &&
+    readGraphIds.every(
+      (id) => id === CENTRAL_SPACE || (!!id && id === centralKgId)
+    )
   )
 }
 
@@ -148,7 +157,8 @@ export const SlackReadScope: Component<{
 }> = (props) => {
   const t = useT()
   const confirmWideReads = useConfirmWideReads()
-  const centralOnly = () => readsOnlyCentral(props.readGraphIds)
+  const centralOnly = () =>
+    readsOnlyCentral(props.readGraphIds, props.centralKgId)
   const name = () => `slack-reads-${props.installId}`
   let centralRadio: HTMLInputElement | undefined
 

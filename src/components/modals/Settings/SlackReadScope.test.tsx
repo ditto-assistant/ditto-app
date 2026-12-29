@@ -196,11 +196,11 @@ it("asks for a choice that arrives without a click, as from the arrow keys", () 
 })
 
 it.each([
-  ["the central Space by its id", "app_launch", "Launch"],
-  ["another Space", "app_sales", "Sales"],
-])("asks before the last Space of a list, %s, is unchecked", (_, id, label) => {
-  show({ readGraphIds: [id] }, "app_launch")
-  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: label })
+  ["with a central Space", "app_launch"],
+  ["without one", ""],
+])("asks before the last Space of a list is unchecked, %s", (_, central) => {
+  show({ readGraphIds: ["app_sales"] }, central)
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "Sales" })
   fireEvent.click(box)
   flush()
   expect(mocks.mutate).not.toHaveBeenCalled()
@@ -210,6 +210,56 @@ it.each([
   expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
     installId: "i1",
     patch: { settings: { readGraphIds: [] } },
+  })
+})
+
+it("shows a list with the central Space's id alone as only the central Space", () => {
+  show({ readGraphIds: ["app_launch", "app_sales"] }, "app_launch")
+  expect(others().checked).toBe(true)
+  fireEvent.click(screen.getByRole("checkbox", { name: "Sales" }))
+  flush()
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    installId: "i1",
+    patch: { settings: { readGraphIds: ["app_launch"] } },
+  })
+  expect(onlyCentral().checked).toBe(true)
+  expect(others().checked).toBe(false)
+  expect(picker()).toHaveDisplayValue("Launch")
+  expect(screen.queryByRole("checkbox", { name: "Launch" })).toBeNull()
+  // From here it widens like the choice it is shown as.
+  fireEvent.click(others())
+  flush()
+  expect(mocks.confirm).toHaveBeenCalledOnce()
+  expect(mocks.mutate).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ["by its id", ["app_launch"], ["app_sales"]],
+  ["twice", ["central", "app_launch"], ["central", "app_sales"]],
+])(
+  "moves channels on with the central Space when the list names it %s",
+  (_, list, want) => {
+    show({ readGraphIds: list, maxTurns: 8 }, "app_launch")
+    fireEvent.change(picker()!, { target: { value: "app_sales" } })
+    expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+      installId: "i1",
+      patch: {
+        settings: { readGraphIds: want, maxTurns: 8 },
+        defaultKgId: "app_sales",
+      },
+    })
+  }
+)
+
+it.each([
+  ["every shared Space", []],
+  ["chosen Spaces", ["app_launch", "app_sales"]],
+])("changes only the central Space while channels read %s", (_, list) => {
+  show({ readGraphIds: list, memorySavesEnabled: true }, "app_launch")
+  fireEvent.change(picker()!, { target: { value: "app_sales" } })
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    installId: "i1",
+    patch: { defaultKgId: "app_sales" },
   })
 })
 

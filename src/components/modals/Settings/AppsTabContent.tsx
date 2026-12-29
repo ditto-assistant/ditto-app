@@ -2210,16 +2210,27 @@ const SlackInstallRow: Component<{
   const handleReadScopeChange = (ids: string[]) => {
     track("apps", {
       action: "slack_read_scope",
-      mode: readsOnlyCentral(ids) ? "central" : "shared",
+      mode: readsOnlyCentral(ids, defaultKgId()) ? "central" : "shared",
     })
     commitSettings({ readGraphIds: ids })
   }
 
   const handleGraphChange = (kgID: string) => {
     track("apps", { action: "slack_default_graph", set: !!kgID })
+    const old = defaultKgId()
+    const reads = readGraphIds()
+    // Shown as "Only the central Space", so channels go on to the new one,
+    // also when the list names the old one by its id.
+    const settings =
+      kgID && readsOnlyCentral(reads, old) && reads.includes(old)
+        ? {
+            ...draft(),
+            readGraphIds: reads.map((id) => (id === old ? kgID : id)),
+          }
+        : undefined
     updateInstall.mutate({
       installId: props.install.id,
-      patch: { defaultKgId: kgID },
+      patch: { ...(settings && { settings }), defaultKgId: kgID },
     })
   }
 
@@ -2381,7 +2392,7 @@ const SlackInstallRow: Component<{
         <Show when={memorySavesEnabled()}>
           <div class="space-y-1.5 border-t pt-3">
             {/* With the central Space alone, it is chosen above. */}
-            <Show when={!readsOnlyCentral(readGraphIds())}>
+            <Show when={!readsOnlyCentral(readGraphIds(), defaultKgId())}>
               <CentralSpacePicker
                 installId={props.install.id}
                 value={defaultKgId()}
