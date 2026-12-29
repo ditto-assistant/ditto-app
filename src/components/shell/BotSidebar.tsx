@@ -1752,6 +1752,11 @@ export default function BotSidebar(props: {
                 <button
                   type="button"
                   class="bot-heading__action"
+                  onKeyDown={(event) => {
+                    // Deleting the last section can return focus here before keyup.
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={newBot}
                 >
                   <BrandIcon name="plus" size={14} />

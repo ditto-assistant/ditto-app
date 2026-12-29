@@ -3695,6 +3695,33 @@ describe("BotSidebar", () => {
     expect(work).toHaveAccessibleName("Work")
   })
 
+  it("ignores held Enter on New agent after deleting the last section", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    const [agents, setAgents] = createSignal(mocks.agents())
+    mocks.agents = agents
+    render(() => <BotSidebar />)
+    const remove = screen.getByRole("button", { name: "Delete section Work" })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    fireEvent.click(remove)
+    flush()
+    expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+    mocks.sections = []
+    setAgents(agents().map((item) => ({ ...item })))
+    flush()
+    const button = screen.getByRole("button", { name: "New agent" })
+    await waitFor(() => expect(button).toHaveFocus())
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    fireEvent.keyUp(button, { key: "Enter" })
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  })
+
   it("creates an agent from the list heading", async () => {
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "New agent" }))
