@@ -52,3 +52,26 @@ it("closes when it becomes disabled", async () => {
   flush()
   await vi.waitFor(() => expect(screen.queryByRole("combobox")).toBeNull())
 })
+
+it.each([
+  { key: "ArrowUp", shiftKey: true },
+  { key: "ArrowUp", metaKey: true, shiftKey: true },
+  { key: "ArrowDown", altKey: true },
+  { key: "PageDown", ctrlKey: true },
+  { key: "PageUp", metaKey: true },
+])("leaves modified navigation to the search input (%o)", (shortcut) => {
+  setup()
+  const input = screen.getByRole("combobox")
+  fireEvent.input(input, { target: { value: "ag" } })
+  flush()
+  const active = input.getAttribute("aria-activedescendant")
+  const event = new KeyboardEvent("keydown", {
+    ...shortcut,
+    bubbles: true,
+    cancelable: true,
+  })
+  input.dispatchEvent(event)
+  flush()
+  expect(event.defaultPrevented).toBe(false)
+  expect(input.getAttribute("aria-activedescendant")).toBe(active)
+})
