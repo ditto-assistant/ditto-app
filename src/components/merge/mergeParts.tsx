@@ -474,6 +474,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "files_of_others":
+      return {
+        title: t(msg("It still has files that belong to someone else")),
+        fix: t(
+          msg(
+            "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have."
+          )
+        ),
+      }
     case "retained_traffic_encrypted":
       return {
         title: t(msg("It encrypts its retained AI traffic with its own key")),
