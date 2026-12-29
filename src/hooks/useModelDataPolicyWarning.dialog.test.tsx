@@ -206,6 +206,31 @@ describe("the question about a model's data policy", () => {
     await notAsked()
   })
 
+  it("keeps the loaded answers when the reply to a save is empty", async () => {
+    load = async () => ({ acknowledgements: [answer("vendor/b")] })
+    await open()
+    save = async () => undefined
+    pick("vendor/a")
+    await question("vendor/a")
+    fireEvent.click(button(/^Allow/))
+    await closed()
+    await waitFor(() => expect(saves()).toHaveLength(1))
+    await settled()
+    expect(client.getQueryData(["userAcknowledgements", "u1"])).toEqual({
+      acknowledgements: [answer("vendor/b")],
+    })
+    // Remembered as saved: neither asked nor sent again.
+    pick("vendor/a")
+    pick("vendor/b")
+    expect(picked.mock.calls).toEqual([
+      ["vendor/a"],
+      ["vendor/a"],
+      ["vendor/b"],
+    ])
+    await notAsked()
+    expect(saves()).toHaveLength(1)
+  })
+
   it("saves with the account that clicked, also when another one signs in", async () => {
     await open()
     const clicked = mocks.user

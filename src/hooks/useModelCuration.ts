@@ -140,6 +140,9 @@ export function useAcknowledgements() {
     try {
       const saved = await saveUserAcknowledgement(input, user)
       here().set(answer, "saved")
+      // A successful reply can be empty. The answer is remembered above, so the
+      // loaded list stays as it is.
+      if (!saved) return
       queryClient.setQueryData<UserAcknowledgementsResponse>(
         [USER_ACKNOWLEDGEMENTS_QUERY_KEY, user.uid],
         (cached) =>
