@@ -10,6 +10,7 @@ const faces = new Map<string, PixelRenderVals>()
 const MOUTHS = {
   chewLeft: "M52.5 69.4q4.5 3 11-.6",
   chewRight: "M56.5 68.8q6.5 3.6 11 .6",
+  flat: "M55 69.5h10",
   pursed: "M58.4 70a1.6 1.4 0 1 0 3.2 0a1.6 1.4 0 1 0 -3.2 0",
 }
 export type Mouth = keyof typeof MOUTHS

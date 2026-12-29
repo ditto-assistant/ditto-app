@@ -2,7 +2,7 @@ import * as THREE from "three"
 import { type Frame, frame, hold } from "./frames"
 import type { SceneMaker } from "./stage"
 import type { Mouth } from "./faces"
-import { GUM, gum, gumMouth } from "./toys"
+import { GUM, gum, gumMouth, gumOver, gumShut } from "./gum"
 
 /**
  * What Pixel does with itself when there is nothing to do.
@@ -23,6 +23,10 @@ export type Move = {
   mood: string
   /** What the mouth does instead of the mood's own, if anything. */
   mouth?: (t: number) => Mouth | undefined
+  /** How far the eyes are closed, besides the blinks. */
+  shut?: (t: number) => number
+  /** Paints what lands on the face, with `keep` of it left. */
+  over?: (ctx: CanvasRenderingContext2D, t: number, keep: number) => void
   seconds: number
   /** Starts and ends at the pose it is done from. */
   at?: (t: number, pose: Frame) => Partial<Frame>
@@ -144,10 +148,12 @@ export const MOVES: Move[] = [
   },
   {
     id: "gum",
-    label: "Chews gum and blows a bubble",
+    label: "Blows a bubble that pops on its face",
     mood: "happy",
     seconds: GUM,
     mouth: gumMouth,
+    shut: gumShut,
+    over: gumOver,
     scene: gum,
   },
 ]
@@ -225,6 +231,7 @@ export type AtEase = {
   mouth?: Mouth
   /** 1 = eyes closed. */
   shut: number
+  over?: (ctx: CanvasRenderingContext2D, keep: number) => void
   /** What it plays with, how far in, and how much of it is out. */
   toy?: { scene: SceneMaker; t: number; k: number }
 }
@@ -272,9 +279,10 @@ export function moving(move: Move, seed: number, t: number): AtEase {
   const shut = Math.max(
     0,
     1 - Math.abs(t - BLINK) / BLINK,
-    1 - Math.abs(left - BLINK) / BLINK
+    1 - Math.abs(left - BLINK) / BLINK,
+    move.shut?.(t) ?? 0
   )
-  const { mood, scene } = move
+  const { mood, scene, over } = move
   return {
     frame: side({
       ...now,
@@ -287,6 +295,7 @@ export function moving(move: Move, seed: number, t: number): AtEase {
     }),
     mood: t < BLINK || left < BLINK ? "happy" : mood,
     mouth: move.mouth?.(t),
+    over: over && ((ctx, keep) => over(ctx, t, keep)),
     shut,
     toy: scene && {
       scene,

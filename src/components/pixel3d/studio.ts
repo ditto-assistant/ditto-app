@@ -591,7 +591,8 @@ class Studio {
     model.setFace(
       faceFor(now?.mood ?? wish.mood, now?.mouth),
       1 - (now?.shut ?? 0),
-      canvas.width
+      canvas.width,
+      now?.over && ((ctx) => now.over?.(ctx, 1))
     )
     model.settle()
     stage.frame(undefined, at.x)
@@ -833,6 +834,8 @@ class Player {
   private nextMood = ""
   private changed = -1
   private last: Frame
+  /** What was on its face, which goes as it gets to work. */
+  private over: AtEase["over"]
 
   /** `was` is how Pixel looked just before it got to work. */
   constructor(
@@ -842,6 +845,7 @@ class Player {
   ) {
     studio.add(this.model)
     this.last = was.frame
+    this.over = was.over
     this.mood = this.nextMood = was.mood
     // It comes from standing at ease.
     this.model.setLook(wish.path, wish.color, wish.outfit)
@@ -889,7 +893,14 @@ class Player {
       ? 0
       : Math.max(0, 1 - Math.abs((now % 5.3) - 3.1) / 0.09)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap), canvas.width)
+    if (k >= 1) this.over = undefined
+    const { over } = this
+    model.setFace(
+      faceFor(this.mood),
+      1 - Math.max(blink, swap),
+      canvas.width,
+      over && ((ctx) => over(ctx, 1 - k))
+    )
 
     const base = activity?.at(t) ?? restingFrame(wish)
     stage.frame(activity?.scene, base.x, k)

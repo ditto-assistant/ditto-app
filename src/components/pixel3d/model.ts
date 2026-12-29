@@ -830,12 +830,16 @@ const HEART_Y = 53.5
 const BROWS = 34.5
 const CHIN_AT = 77
 
+/** Something on the face, over the mouth and the brows but not the eyes. */
+export type FaceOver = (ctx: CanvasRenderingContext2D) => void
+
 /** Paints the production face, without its blush. `open` squeezes the eyes shut for a blink. */
 function paintFace(
   ctx: CanvasRenderingContext2D,
   vals: PixelRenderVals,
   open: number,
-  room: Room
+  room: Room,
+  over?: FaceOver
 ) {
   const { f } = vals
   const px = ctx.canvas.width
@@ -874,6 +878,21 @@ function paintFace(
   }
   if (room.band && f.brows) reset(Math.max(0, BROWS - outline(f.brows).y))
   line(f.brows, Number(vals.browWidth), Number(vals.browOpacity))
+  reset(5)
+  line(f.mouthStroke, 2.6)
+  if (f.mouthFill) {
+    const { y, h } = outline(f.mouthFill)
+    if (room.collar) reset(5 - Math.max(0, y + h - CHIN_AT))
+    ctx.globalAlpha = 1
+    ctx.fill(new Path2D(f.mouthFill))
+    line(f.mouthFill, 2.4)
+  }
+  if (over) {
+    reset()
+    ctx.save()
+    over(ctx)
+    ctx.restore()
+  }
   reset()
   if (f.eyesFill) {
     const p = new Path2D(f.eyesFill)
@@ -893,15 +912,6 @@ function paintFace(
   }
   line(f.eyesStroke, 2.6)
   line(f.bags, 1.6, 0.5)
-  reset(5)
-  line(f.mouthStroke, 2.6)
-  if (f.mouthFill) {
-    const { y, h } = outline(f.mouthFill)
-    if (room.collar) reset(5 - Math.max(0, y + h - CHIN_AT))
-    ctx.globalAlpha = 1
-    ctx.fill(new Path2D(f.mouthFill))
-    line(f.mouthFill, 2.4)
-  }
   // Sunglasses, heart eyes and tears. Some faces have no other eyes.
   reset()
   ctx.globalAlpha = 1
@@ -1456,6 +1466,13 @@ export class PixelModel {
     this.extras.set(part, { own: part.matrix.clone(), when: when ?? {} })
   }
 
+  /** How far forward the bare skin is, `x` from the middle at a height. */
+  skinAt(x: number, y: number) {
+    const [l, r] = this.o.edges(this.ground - y)
+    const half = (r - l) / 2
+    return Math.sqrt(Math.max(0, half ** 2 - (x - (l + r) / 2 + 60) ** 2))
+  }
+
   /**
    * How far to the side something has to float to stay clear of the head,
    * whatever its shape or hat, ears and horns included. `y` is the height of
@@ -1526,7 +1543,12 @@ export class PixelModel {
   }
 
   /** `shownPx` is how wide the picture of Pixel is, if that is known. */
-  setFace(vals: PixelRenderVals, open: number, shownPx = Infinity) {
+  setFace(
+    vals: PixelRenderVals,
+    open: number,
+    shownPx = Infinity,
+    over?: FaceOver
+  ) {
     const eyes = vals.fxFace[0]?.fill ?? ""
     if (eyes !== this.eyes) {
       this.eyes = eyes
@@ -1536,7 +1558,7 @@ export class PixelModel {
     const room: Room = this.made ?? {}
     const key = roomKey(room)
     const px = shownPx <= SMALL_FACE ? SMALL_FACE : this.facePx
-    if (o === 1) {
+    if (o === 1 && !over) {
       this.faceMap.value = openFace(vals, px, room)
       return
     }
@@ -1548,10 +1570,16 @@ export class PixelModel {
     const { ctx, map } = (this.face ??= faceTexture(px))
     this.faceMap.value = map
     const { painted } = this
-    if (painted.vals === vals && painted.open === o && painted.key === key)
+    if (
+      !over &&
+      painted.vals === vals &&
+      painted.open === o &&
+      painted.key === key
+    )
       return
-    this.painted = { vals, open: o, key }
-    paintFace(ctx, vals, Math.max(0.08, o), room)
+    // What is on the face moves, so it is painted again every time.
+    this.painted = over ? { open: -1 } : { vals, open: o, key }
+    paintFace(ctx, vals, Math.max(0.08, o), room, over)
     map.needsUpdate = true
   }
 
