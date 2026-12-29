@@ -95,6 +95,26 @@ it("drops the previous recipient while the next search is pending", async () => 
   expect(mocks.send).not.toHaveBeenCalled()
 })
 
+it("requires a fresh Enter to send after picking a recipient", async () => {
+  renderDialog()
+  mocks.search.mockResolvedValueOnce([{ username: "sampatel" }])
+  const field = typeRecipient("sa")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  fireEvent.keyDown(field, { key: "Enter" })
+  flush()
+  expect(field).toHaveValue("@sampatel")
+  expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(false)
+  expect(mocks.send).not.toHaveBeenCalled()
+  fireEvent.keyUp(field, { key: "Enter" })
+  fireEvent.keyDown(field, { key: "Enter" })
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith({
+    agentId: customAgent.id,
+    input: { target: "@sampatel" },
+    kg: undefined,
+  })
+})
+
 it("waits for lookup and composition to finish before sending a typed handle", async () => {
   renderDialog()
   mocks.search.mockResolvedValueOnce([])
@@ -103,6 +123,9 @@ it("waits for lookup and composition to finish before sending a typed handle", a
   expect(mocks.send).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(300)
   flush()
+  fireEvent.keyDown(field, { key: "Enter", repeat: true })
+  expect(mocks.send).not.toHaveBeenCalled()
+  fireEvent.keyUp(field, { key: "Enter" })
   fireEvent.keyDown(field, { key: "Enter", keyCode: 229 })
   expect(mocks.send).not.toHaveBeenCalled()
   fireEvent.keyDown(field, { key: "Enter" })

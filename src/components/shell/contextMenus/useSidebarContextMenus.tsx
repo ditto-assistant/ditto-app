@@ -945,7 +945,10 @@ export function useSidebarContextMenus() {
               label: t(msg("Customize")),
               icon: () => <BrandIcon name="customize" />,
               onSelect: () =>
-                openCustomizeAgentModal(agent, { focusField: "avatar" }),
+                openCustomizeAgentModal(agent, {
+                  focusField: "avatar",
+                  displayName: displayName !== name ? displayName : undefined,
+                }),
             },
           ]
         : canCustomize && (agent.kind === "main" || agent.kind === "chat")
@@ -956,7 +959,10 @@ export function useSidebarContextMenus() {
                 label: t(msg("Rename")),
                 icon: () => <BrandIcon name="edit" />,
                 onSelect: () =>
-                  openCustomizeAgentModal(agent, { focusField: "name" }),
+                  openCustomizeAgentModal(agent, {
+                    focusField: "name",
+                    displayName: displayName !== name ? displayName : undefined,
+                  }),
               },
             ]
           : []),

@@ -80,6 +80,7 @@ import {
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
 import { AddCreditsAction } from "@/components/workflows/AddCreditsAction"
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
@@ -950,16 +951,22 @@ export const RecipeRunDetail: Component<{
                             {(target) => (
                               // Nothing in the workflow needs fixing: the app's
                               // connection does.
-                              <ActionRow class="mt-3">
-                                <ReconnectAppAction target={target()} primary />
-                                <Show when={props.onBack}>
-                                  <SecondaryAction
-                                    onClick={() => props.onBack?.()}
-                                  >
-                                    <T>Open workflow</T>
-                                  </SecondaryAction>
-                                </Show>
-                              </ActionRow>
+                              <>
+                                <ActionRow class="mt-3">
+                                  <ReconnectAppAction
+                                    target={target()}
+                                    primary
+                                  />
+                                  <Show when={props.onBack}>
+                                    <SecondaryAction
+                                      onClick={() => props.onBack?.()}
+                                    >
+                                      <T>Open workflow</T>
+                                    </SecondaryAction>
+                                  </Show>
+                                </ActionRow>
+                                <AccountReach class="mt-3" />
+                              </>
                             )}
                           </Show>
                         }

@@ -509,7 +509,11 @@ describe("useSidebarContextMenus", () => {
         <button
           type="button"
           data-testid="logo-agent-btn"
-          onContextMenu={(e) => menus.openAgentContextMenu(e, logoAgent)}
+          onContextMenu={(e) =>
+            menus.openAgentContextMenu(e, logoAgent, {
+              displayName: "Research Bot · t-logo",
+            })
+          }
         >
           Logo Agent
         </button>
@@ -535,6 +539,7 @@ describe("useSidebarContextMenus", () => {
     flush()
     expect(customizeAgentTarget()).toEqual({
       agent: logoAgent,
+      displayName: "Research Bot · t-logo",
       focusField: "name",
     })
     closeCustomizeAgentModal()

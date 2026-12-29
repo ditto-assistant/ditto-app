@@ -50414,10 +50414,6 @@
       "hash": "098018814df98c02",
       "source": "An account that isn't signed in here"
     },
-    "An account that's being deleted can't be part of a merge. Choose another account.": {
-      "hash": "963abd3b74b0f004",
-      "source": "An account that's being deleted can't be part of a merge. Choose another account."
-    },
     "Another Space": {
       "hash": "8eec504635228489",
       "source": "Another Space"
@@ -89986,22 +89982,6 @@
       "hash": "4388326520f685f7",
       "source": "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed."
     },
-    "Stored files keep this Space from being handed over": {
-      "hash": "21787aac6603f053",
-      "source": "Stored files keep this Space from being handed over"
-    },
-    "Its files can't move to a new owner at the moment. Nothing was changed.": {
-      "hash": "a4f3c934c0886f11",
-      "source": "Its files can't move to a new owner at the moment. Nothing was changed."
-    },
-    "Recorded requests keep this agent from being handed over": {
-      "hash": "adb9dc935ad4db78",
-      "source": "Recorded requests keep this agent from being handed over"
-    },
-    "The requests it has recorded can't move to a new owner at the moment. Nothing was changed.": {
-      "hash": "4a0b6ee6c4d93b4d",
-      "source": "The requests it has recorded can't move to a new owner at the moment. Nothing was changed."
-    },
     "Private chats keep this Space from being handed over": {
       "hash": "26288140ac4a135a",
       "source": "Private chats keep this Space from being handed over"
@@ -90590,6 +90570,38 @@
       "hash": "c21334cedca403c9",
       "source": "See what happened to a file request"
     },
+    "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer.": {
+      "hash": "b1bbe24361dfd3dd",
+      "source": "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+    },
+    "Your {{app}} history is saved in your personal Space, not in {{space}}.": {
+      "hash": "e006aaef9723d0b5",
+      "source": "Your {{app}} history is saved in your personal Space, not in {{space}}."
+    },
+    "People you share your personal Space with may get answers from this history.": {
+      "hash": "6c1600540d587fce",
+      "source": "People you share your personal Space with may get answers from this history."
+    },
+    "This includes chat history saved from apps you've connected.": {
+      "hash": "422075bb2f18a7b5",
+      "source": "This includes chat history saved from apps you've connected."
+    },
+    "If this is your personal Space, it includes chat history saved from apps you've connected.": {
+      "hash": "4f89fe9f3b3b1a0c",
+      "source": "If this is your personal Space, it includes chat history saved from apps you've connected."
+    },
+    "Share {{connection}} with {{space}}?": {
+      "hash": "4674c1366ba22dbe",
+      "source": "Share {{connection}} with {{space}}?"
+    },
+    "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
+      "hash": "6e7e2fa1651eaad1",
+      "source": "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    },
+    "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
+      "hash": "5af8815b9cba3556",
+      "source": "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    },
     "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": {
       "hash": "e4dd9c177be9f039",
       "source": "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged."
@@ -90769,6 +90781,298 @@
     "Make pinned chats easier to identify": {
       "hash": "2b190ea5e7973622",
       "source": "Make pinned chats easier to identify"
+    },
+    "Couldn't take the deletion back": {
+      "hash": "64ef06a73e7e9adc",
+      "source": "Couldn't take the deletion back"
+    },
+    "Your account stays. Nothing was deleted.": {
+      "hash": "c5c12f8327c4c520",
+      "source": "Your account stays. Nothing was deleted."
+    },
+    "Your account will be deleted": {
+      "hash": "bb35da9b606429a0",
+      "source": "Your account will be deleted"
+    },
+    "By {{date}} at the latest": {
+      "hash": "d127b860e5ef3b1f",
+      "source": "By {{date}} at the latest"
+    },
+    "You handed a Space or an agent to another person, and its files have to reach them first. Until the deletion starts, nothing about your account changes, and a paid plan keeps running.": {
+      "hash": "1c1ee9847098fe15",
+      "source": "You handed a Space or an agent to another person, and its files have to reach them first. Until the deletion starts, nothing about your account changes, and a paid plan keeps running."
+    },
+    "Keep my account": {
+      "hash": "d62ce03448ec0787",
+      "source": "Keep my account"
+    },
+    "We've received your request. Settings shows by when your account is deleted, and how to keep it.": {
+      "hash": "81043a7b604917ce",
+      "source": "We've received your request. Settings shows by when your account is deleted, and how to keep it."
+    },
+    "This Space can't be handed over right now": {
+      "hash": "2870c8298a4f983e",
+      "source": "This Space can't be handed over right now"
+    },
+    "Handing a Space to another person isn't possible at the moment. Nothing was changed.": {
+      "hash": "a67601aa023c0ff8",
+      "source": "Handing a Space to another person isn't possible at the moment. Nothing was changed."
+    },
+    "This agent can't be handed over right now": {
+      "hash": "ba48aca5f83428bc",
+      "source": "This agent can't be handed over right now"
+    },
+    "Handing an agent to another person isn't possible at the moment. Nothing was changed.": {
+      "hash": "58c7373160327add",
+      "source": "Handing an agent to another person isn't possible at the moment. Nothing was changed."
+    },
+    "It still has files that belong to someone else": {
+      "hash": "a1c6c46cc45bf167",
+      "source": "It still has files that belong to someone else"
+    },
+    "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have.": {
+      "hash": "fa07fae0301db271",
+      "source": "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have."
+    },
+    "The account with this address will be deleted": {
+      "hash": "f495674731137339",
+      "source": "The account with this address will be deleted"
+    },
+    "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted.": {
+      "hash": "e99ebb531c6a0302",
+      "source": "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted."
+    },
+    "The deletion can't be taken back any more": {
+      "hash": "716b3cebd1a7077f",
+      "source": "The deletion can't be taken back any more"
+    },
+    "It has already started, or was taken back before.": {
+      "hash": "38b97470794ed333",
+      "source": "It has already started, or was taken back before."
+    },
+    "The account with this address is being deleted": {
+      "hash": "740a4d0595a88872",
+      "source": "The account with this address is being deleted"
+    },
+    "You can sign up again once that is done.": {
+      "hash": "43c9139512d7a48f",
+      "source": "You can sign up again once that is done."
+    },
+    "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer.": {
+      "hash": "0934a8348edbeda0",
+      "source": "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+    },
+    "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it.": {
+      "hash": "a66b777a92f51577",
+      "source": "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it."
+    },
+    "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time.": {
+      "hash": "dfe7940f019aacd1",
+      "source": "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time."
+    },
+    "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked.": {
+      "source": "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked.",
+      "hash": "d127beda4b4f0969"
+    },
+    "Get clearer approval notifications": {
+      "source": "Get clearer approval notifications",
+      "hash": "a0b9bb784cf478b4"
+    },
+    "If deleting your account has to wait while you transfer a Space or agent to someone else, Settings shows when deletion is due. You can choose Keep my account any time before it starts; your account and paid plan stay as they are while you wait.": {
+      "source": "If deleting your account has to wait while you transfer a Space or agent to someone else, Settings shows when deletion is due. You can choose Keep my account any time before it starts; your account and paid plan stay as they are while you wait.",
+      "hash": "9b26e0695a0a695e"
+    },
+    "Keep workflow answers with their approver": {
+      "source": "Keep workflow answers with their approver",
+      "hash": "c70838f79d48056d"
+    },
+    "Keep your account before deletion starts": {
+      "source": "Keep your account before deletion starts",
+      "hash": "71b4cde18c0d765b"
+    },
+    "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too.": {
+      "source": "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too.",
+      "hash": "a35b4b7deeece93f"
+    },
+    "See the latest status after a refresh": {
+      "source": "See the latest status after a refresh",
+      "hash": "359c35419d4af55c"
+    },
+    "Take back a waiting account deletion": {
+      "source": "Take back a waiting account deletion",
+      "hash": "7c6ae5427560fc23"
+    },
+    "Workflow reports now show which person approved an answer, so the decision stays clear when you review the run later.": {
+      "source": "Workflow reports now show which person approved an answer, so the decision stays clear when you review the run later.",
+      "hash": "431c71cd8ad8ae0f"
+    },
+    "Canceling an edit now returns focus to the right place. Pressing Escape during text composition also keeps your draft instead of dismissing it.": {
+      "hash": "a46a5fa6a3a289f6",
+      "source": "Canceling an edit now returns focus to the right place. Pressing Escape during text composition also keeps your draft instead of dismissing it."
+    },
+    "Customize and Rename now show enough context to distinguish agents that share a name, making it easier to choose the one you mean.": {
+      "hash": "ecfda5eac01aa8ad",
+      "source": "Customize and Rename now show enough context to distinguish agents that share a name, making it easier to choose the one you mean."
+    },
+    "Find and edit the right item": {
+      "hash": "99df77d4b1cae3d8",
+      "source": "Find and edit the right item"
+    },
+    "Keep your place when canceling an About you edit": {
+      "hash": "6e6a91711e78711e",
+      "source": "Keep your place when canceling an About you edit"
+    },
+    "Tell agents with the same name apart": {
+      "hash": "4390022f4ed4b1ec",
+      "source": "Tell agents with the same name apart"
+    },
+    "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": {
+      "hash": "755744695f509cd1",
+      "source": "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
+    },
+    "Confirm agent transfers with one key press": {
+      "source": "Confirm agent transfers with one key press",
+      "hash": "e133b0952a9c264a"
+    },
+    "Holding Enter while confirming an agent transfer no longer sends the request more than once.": {
+      "source": "Holding Enter while confirming an agent transfer no longer sends the request more than once.",
+      "hash": "6a58e4ca7d1fe617"
+    },
+    "If an account is waiting to be deleted, Ditto now explains that you can sign in to that account and cancel the pending deletion in Settings before including it in a merge.": {
+      "source": "If an account is waiting to be deleted, Ditto now explains that you can sign in to that account and cancel the pending deletion in Settings before including it in a merge.",
+      "hash": "a0ff20b22fa839fc"
+    },
+    "Prevent held Enter from repeating a transfer request": {
+      "source": "Prevent held Enter from repeating a transfer request",
+      "hash": "36cd030aca7a96bf"
+    },
+    "Recover a waiting account deletion": {
+      "source": "Recover a waiting account deletion",
+      "hash": "04381f0054313596"
+    },
+    "Take back an account before merging": {
+      "source": "Take back an account before merging",
+      "hash": "5b4cedb631ae00c2"
+    },
+    "Hear the recent chat count": {
+      "hash": "e38903a159edbde6",
+      "source": "Hear the recent chat count"
+    },
+    "Make recent chats easier to navigate": {
+      "hash": "308fa7fd562e57bd",
+      "source": "Make recent chats easier to navigate"
+    },
+    "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers.": {
+      "hash": "98e1deca4a20ae3f",
+      "source": "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers."
+    },
+    "A held Enter key no longer triggers to-do actions repeatedly.": {
+      "source": "A held Enter key no longer triggers to-do actions repeatedly.",
+      "hash": "839f07ffd612f9ef"
+    },
+    "Keep focus when leaving a workflow title": {
+      "source": "Keep focus when leaving a workflow title",
+      "hash": "c216c581fcc7ce5f"
+    },
+    "Prevent repeated to-do actions": {
+      "source": "Prevent repeated to-do actions",
+      "hash": "cd871f72da19f354"
+    },
+    "Tabbing away from a workflow title no longer causes focus to jump unexpectedly.": {
+      "source": "Tabbing away from a workflow title no longer causes focus to jump unexpectedly.",
+      "hash": "5f7ea92ff5d0d477"
+    },
+    "Hear when your agents are loading": {
+      "hash": "375f31a4a520e34f",
+      "source": "Hear when your agents are loading"
+    },
+    "Make temporary chats clearer": {
+      "hash": "62d2f58f061a3873",
+      "source": "Make temporary chats clearer"
+    },
+    "Screen readers now announce when the agent directory is still loading.": {
+      "hash": "9aee91ca9042aa8d",
+      "source": "Screen readers now announce when the agent directory is still loading."
+    },
+    "See what temporary chats save": {
+      "hash": "36c222a3af7398c9",
+      "source": "See what temporary chats save"
+    },
+    "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers.": {
+      "hash": "48bb9f25f6258429",
+      "source": "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers."
+    },
+    "Keep chat details closed": {
+      "hash": "1c8e5f76c950db2f",
+      "source": "Keep chat details closed"
+    },
+    "Know how connected apps share answers": {
+      "hash": "7fad7319027d9459",
+      "source": "Know how connected apps share answers"
+    },
+    "New Slack installations use your team's central Space by default. Ditto asks before the bot can read additional Spaces shared with your team, and existing installations keep their current choice.": {
+      "hash": "9b42666fb19f7834",
+      "source": "New Slack installations use your team's central Space by default. Ditto asks before the bot can read additional Spaces shared with your team, and existing installations keep their current choice."
+    },
+    "Prevent held Enter from opening chat details": {
+      "hash": "d9af23db00f1870e",
+      "source": "Prevent held Enter from opening chat details"
+    },
+    "See who can access an app's answers": {
+      "hash": "aa4fa0a113b43b9a",
+      "source": "See who can access an app's answers"
+    },
+    "Set the Spaces Slack can use for answers": {
+      "hash": "3327fd0739fd86df",
+      "source": "Set the Spaces Slack can use for answers"
+    },
+    "When connecting an app in a shared Space, see which account Ditto uses, who can read its answers, and where Ditto saves chat history. Ditto asks before you share an MCP connection with a Space.": {
+      "hash": "3b1495d25fa79c82",
+      "source": "When connecting an app in a shared Space, see which account Ditto uses, who can read its answers, and where Ditto saves chat history. Ditto asks before you share an MCP connection with a Space."
+    },
+    "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly.": {
+      "hash": "589016b37006ba42",
+      "source": "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly."
+    },
+    "Create one skill draft at a time": {
+      "source": "Create one skill draft at a time",
+      "hash": "d9e58cffb541fec3"
+    },
+    "Pressing Enter in the agent skills dialog now creates only one skill draft, even if you keep the key pressed.": {
+      "source": "Pressing Enter in the agent skills dialog now creates only one skill draft, even if you keep the key pressed.",
+      "hash": "cd1c69b9a46bb99b"
+    },
+    "Prevent duplicate skill drafts": {
+      "source": "Prevent duplicate skill drafts",
+      "hash": "de120c00b4ffadef"
+    },
+    "Holding Enter on a notification action or Space on a chat action no longer triggers the next control after the first action.": {
+      "hash": "6c28964c0eb3ad18",
+      "source": "Holding Enter on a notification action or Space on a chat action no longer triggers the next control after the first action."
+    },
+    "Keep held keys on the current action": {
+      "hash": "691eb23953801ee5",
+      "source": "Keep held keys on the current action"
+    },
+    "Prevent repeated keys from activating another control": {
+      "hash": "696d568e4f5031d3",
+      "source": "Prevent repeated keys from activating another control"
+    },
+    "Favorite removal": {
+      "hash": "57dd7d299373c59d",
+      "source": "Favorite removal"
+    },
+    "Keeping Enter pressed while removing a favorite no longer removes the next item in the list.": {
+      "hash": "c7f081c551badadb",
+      "source": "Keeping Enter pressed while removing a favorite no longer removes the next item in the list."
+    },
+    "Closing the skills editor or reloading its saved list now asks before discarding your unsaved Markdown changes.": {
+      "hash": "e68326c9b99d95d9",
+      "source": "Closing the skills editor or reloading its saved list now asks before discarding your unsaved Markdown changes."
+    },
+    "Protect unsaved skill changes": {
+      "hash": "48c163699110af13",
+      "source": "Protect unsaved skill changes"
     }
   }
 }

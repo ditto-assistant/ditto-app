@@ -193,6 +193,13 @@ export function CustomizeAgentModal() {
         >
           <DialogTitle class="customize-agent-modal__title">
             {heading()}
+            <Show when={target()?.displayName}>
+              {(label) => (
+                <span class="block text-sm font-normal [overflow-wrap:anywhere]">
+                  {label()}
+                </span>
+              )}
+            </Show>
           </DialogTitle>
 
           <Show when={isPixelAgent() && target()}>

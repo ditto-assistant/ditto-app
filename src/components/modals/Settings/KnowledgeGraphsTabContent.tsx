@@ -302,6 +302,11 @@ const GROUP_VISIBILITY_OPTIONS = [
   },
 ]
 
+// Connected chat apps save their history to the personal Space.
+const historyShared = msg(
+  "This includes chat history saved from apps you've connected."
+)
+
 // FriendShareManager is the allow-list shown when sharing with specific friends:
 // add a friend by username, see who has access, revoke per-friend.
 function FriendShareManager(props: {
@@ -327,12 +332,12 @@ function FriendShareManager(props: {
     if (!friend || share.isPending || props.kg() !== "") return
     showConfirmationDialog({
       title: t(msg("Share your entire Personal Space?")),
-      content: t(
+      content: `${t(
         msg(
           "@{{username}} gets read-only access immediately. They can read and search existing and future memories in your Personal Space. If they subscribe, Ditto includes this Space in memory searches. To stop sharing, choose Revoke beside their name in Spaces & sharing."
         ),
         { username: friend }
-      ),
+      )} ${t(historyShared)}`,
       confirmLabel: t(msg("Share entire Space")),
       onConfirm: async () => {
         if (
@@ -1002,7 +1007,12 @@ export function GraphSharingPanel(props: {
         </h3>
         <p class="mt-1 text-sm text-muted-foreground">
           {props.kg() === "" ? (
-            <T>Choose who can subscribe to your Space as read-only context.</T>
+            <>
+              <T>
+                Choose who can subscribe to your Space as read-only context.
+              </T>{" "}
+              {t(historyShared)}
+            </>
           ) : (
             <T>
               Set whether this Space is restricted to people with access or

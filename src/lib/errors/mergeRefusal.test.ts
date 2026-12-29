@@ -110,12 +110,12 @@ describe("merge error copy", () => {
     [
       409,
       "graph_transfer_stored_files",
-      "Stored files keep this Space from being handed over",
+      "This Space can't be handed over right now",
     ],
     [
       409,
       "agent_transfer_stored_files",
-      "Recorded requests keep this agent from being handed over",
+      "This agent can't be handed over right now",
     ],
     [
       409,

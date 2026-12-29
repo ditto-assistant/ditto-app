@@ -474,6 +474,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "files_of_others":
+      return {
+        title: t(msg("It still has files that belong to someone else")),
+        fix: t(
+          msg(
+            "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have."
+          )
+        ),
+      }
     case "retained_traffic_encrypted":
       return {
         title: t(msg("It encrypts its retained AI traffic with its own key")),
@@ -545,7 +554,7 @@ export function blockerCopy(
         title: t(msg("It's being deleted")),
         fix: t(
           msg(
-            "An account that's being deleted can't be part of a merge. Choose another account."
+            "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
           )
         ),
       }

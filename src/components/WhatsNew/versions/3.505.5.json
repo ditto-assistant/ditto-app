@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Agent skills",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Protect unsaved skill changes",
+          "description": "Closing the skills editor or reloading its saved list now asks before discarding your unsaved Markdown changes."
+        }
+      ]
+    }
+  ]
+}

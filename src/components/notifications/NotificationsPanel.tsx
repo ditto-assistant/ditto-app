@@ -1632,6 +1632,9 @@ export const NotificationsPopover: Component<{
           <button
             type="button"
             class="notifications-view-all"
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && event.repeat) event.preventDefault()
+            }}
             ref={(button) => {
               viewAllRef = button
             }}

@@ -13,6 +13,7 @@ export function SpaceSkills(props: {
   principal: () => User
   sameScope: () => boolean
   refresh: () => Promise<unknown>
+  onNewFolderDirtyChange?: (dirty: boolean) => void
 }) {
   const graphs = useCachedAccessibleKnowledgeGraphs()
   const client = useQueryClient()
@@ -23,6 +24,12 @@ export function SpaceSkills(props: {
   const [files, setFiles] = createSignal<Record<string, string>>({
     "SKILL.md": "",
   })
+  const updateFiles = (next: Record<string, string>) => {
+    setFiles(next)
+    props.onNewFolderDirtyChange?.(
+      Object.keys(next).length > 1 || !!next["SKILL.md"]?.trim()
+    )
+  }
   const uid = untrack(() => props.principal().uid)
   const home = untrack(() => props.kg) || "user_memories_" + uid
   const label = (id: string) =>
@@ -104,13 +111,13 @@ export function SpaceSkills(props: {
         </T>
       </p>
       <Show when={creating()}>
-        <FolderFiles files={files()} update={setFiles} />
+        <FolderFiles files={files()} update={updateFiles} />
         <Button
           type="button"
           disabled={pending() || !files()["SKILL.md"]?.trim()}
           onClick={async () => {
             if (await change({ action: "create", files: files() })) {
-              setFiles({ "SKILL.md": "" })
+              updateFiles({ "SKILL.md": "" })
               setCreating(false)
             }
           }}

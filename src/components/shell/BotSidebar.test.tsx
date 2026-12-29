@@ -1757,6 +1757,20 @@ describe("BotSidebar", () => {
     ).toBeVisible()
   })
 
+  it.each([false, true])(
+    "announces loading only while waiting for the first agents (mobile=%s)",
+    (mobile) => {
+      const [listed, setListed] = createSignal<ChatAgent[]>([])
+      mocks.agents = listed
+      mocks.pending = true
+      render(() => <BotSidebar mobile={mobile} />)
+      expect(screen.getByRole("status")).toHaveTextContent("Loading agents…")
+      setListed([agent("ops")])
+      flush()
+      expect(screen.queryByText("Loading agents…")).toBeNull()
+    }
+  )
+
   it("shows Ditto while the directory is still loading or failed", () => {
     mocks.agents = () => []
     mocks.pending = true
@@ -3339,7 +3353,7 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     expect(
-      screen.getByRole("button", { name: "Recent Ops agent chats" })
+      screen.getByRole("button", { name: "Recent Ops agent chats · 1" })
     ).toHaveTextContent("Recent · 1")
   })
 
@@ -3352,7 +3366,7 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     const toggle = screen.getByRole("button", {
-      name: "Recent Ops agent chats",
+      name: "Recent Ops agent chats · 1",
     })
     expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
     expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
@@ -3363,6 +3377,7 @@ describe("BotSidebar", () => {
 
   it("folds an agent's recent threads and remembers it", () => {
     mocks.sessions = [
+      thread("ops-other", { agentId: "ops", pinned: true }),
       thread("ops-today", {
         agentId: "ops",
         lastActivityAt: new Date().toISOString(),
@@ -3370,7 +3385,7 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     const toggle = screen.getByRole("button", {
-      name: "Recent Ops agent chats",
+      name: "Recent Ops agent chats · 2",
     })
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
@@ -3379,6 +3394,7 @@ describe("BotSidebar", () => {
     fireEvent.click(toggle)
     flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).toHaveAccessibleName("Recent Ops agent chats · 2")
     expect(
       screen.queryByRole("list", { name: "Recent Ops agent chats" })
     ).toBeNull()
