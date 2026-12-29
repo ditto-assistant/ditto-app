@@ -1107,6 +1107,71 @@ describe("a proposed list item beside another one", () => {
     expect(editor.state.doc.childCount).toBe(3)
     expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
   })
+  const lists = (editor: ReturnType<typeof propose>) => {
+    const found: [string, string[]][] = []
+    editor.state.doc.forEach((node) => {
+      if (/List$/.test(node.type.name))
+        found.push([
+          node.type.name,
+          Array.from({ length: node.childCount }, (_, index) =>
+            node.child(index).textContent.trim()
+          ),
+        ])
+    })
+    return found
+  }
+  const all = ["Compare three tanks", "Ask the council", "Find a place"]
+  const later = "5. Compare three tanks\n6. Ask the council"
+  it.each([
+    ["bullets", bullets, "- Find a place", [["bulletList", all]]],
+    ["numbers", numbers, "3. Find a place", [["orderedList", all]]],
+    ["a bare item", numbers, "<li>Find a place</li>", [["orderedList", all]]],
+    ["a later start", later, "7. Find a place", [["orderedList", all]]],
+    ["a done task", tasks, "- [x] Find a place", [["taskList", all]]],
+    [
+      "a number after bullets",
+      bullets,
+      "1. Find a place",
+      [
+        ["bulletList", all.slice(0, 2)],
+        ["orderedList", all.slice(2)],
+      ],
+    ],
+    [
+      "a bullet after numbers",
+      numbers,
+      "- Find a place",
+      [
+        ["orderedList", all.slice(0, 2)],
+        ["bulletList", all.slice(2)],
+      ],
+    ],
+  ] as const)("keeps the kind of list: %s", (_name, source, content, want) => {
+    const editor = propose(source, "insert_after", content)
+    expect(lists(editor)).toEqual(want)
+    if (source === later) expect(editor.state.doc.child(1).attrs.start).toBe(5)
+    if (source === tasks)
+      expect(editor.state.doc.child(1).child(2).attrs.checked).toBe(true)
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+    const after = editor.getJSON()
+    editor.commands.undo()
+    expect(lists(editor)).toEqual([[want[0][0], all.slice(0, 2)]])
+    editor.commands.redo()
+    expect(editor.getJSON()).toEqual(after)
+  })
+  it("joins the nested list it was proposed for", () => {
+    const editor = propose(
+      "1. Compare three tanks\n   - Ask the council\n2. Decide",
+      "insert_after",
+      "- Find a place"
+    )
+    const outer = editor.state.doc.child(1)
+    expect([outer.type.name, outer.childCount]).toEqual(["orderedList", 2])
+    const inner = outer.child(0).child(1)
+    expect([inner.type.name, inner.childCount]).toEqual(["bulletList", 2])
+    expect(inner.child(1).textContent).toBe("Find a place")
+    expect(roundtrip(editor).getJSON()).toEqual(editor.getJSON())
+  })
   it("goes before the item, and takes several items in order", () => {
     const editor = propose(
       bullets,

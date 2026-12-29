@@ -205,6 +205,12 @@ describe("workbook editing", () => {
         workbook
       )
     ).toEqual({ type: "answer", message: "Ready" })
+    expect(
+      parseWorkbookResponse(
+        'The total is 240.\n{"type":"answer","message":"Ready"}',
+        workbook
+      )
+    ).toEqual({ type: "answer", message: "Ready" })
   })
 })
 

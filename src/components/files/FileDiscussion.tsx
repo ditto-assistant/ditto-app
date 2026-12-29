@@ -33,6 +33,7 @@ import {
   saveDraft,
 } from "@/lib/composerDrafts"
 import DiscussionSources, { type ReferenceFile } from "./DiscussionSources"
+import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
 import { notifyError } from "@/lib/errors"
 import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
 import {
@@ -316,11 +317,14 @@ export default function FileDiscussion(props: {
                 where: "file-discussion",
                 readOnly: true,
               }).message
-            : t(
-                msg(
-                  "Ditto could not answer. Refresh the file, reselect any changed references or try a shorter question."
+            : cause instanceof DocumentAssistantValidationError &&
+                cause.code === "response_incomplete"
+              ? t(msg("The response was cut off"))
+              : t(
+                  msg(
+                    "Ditto could not answer. Refresh the file, reselect any changed references or try a shorter question."
+                  )
                 )
-              )
         )
       setUsed(previousSources)
       setAnswer(previous)

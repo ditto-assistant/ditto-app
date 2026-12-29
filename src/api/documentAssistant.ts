@@ -13,6 +13,8 @@ export interface DocumentAssistantRequest {
   /** Plain text Q&A only. Structured proposals must validate before display. */
   onText?: (text: string) => void
   model?: "gpt-4o" | "gpt-4.1"
+  /** The answer has to be one JSON object, so the server uses the model's JSON mode. */
+  json?: boolean
 }
 
 const MAX_INPUT_BYTES = 200_000
@@ -32,6 +34,7 @@ export async function requestDocumentAssistant({
   signal,
   onText,
   model = "gpt-4o",
+  json,
 }: DocumentAssistantRequest): Promise<string> {
   if (!user?.uid) throw new AuthRequiredError()
   signal.throwIfAborted()
@@ -66,6 +69,7 @@ export async function requestDocumentAssistant({
         model,
         userPrompt: prompt,
         systemPrompt,
+        ...(json ? { json } : {}),
       }),
       signal: controller.signal,
     })
