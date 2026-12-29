@@ -19,6 +19,7 @@ import { within } from "@solidjs/testing-library"
 
 const mocks = vi.hoisted(() => ({
   uid: "qa-user",
+  offline: false,
   upload: vi.fn(),
   update: vi.fn(),
   create: vi.fn(),
@@ -49,14 +50,35 @@ vi.mock("@/api/userContent", () => ({ uploadFile: mocks.upload }))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.request,
 }))
-vi.mock("@tanstack/solid-query", () => ({
-  useMutation: (
-    options: () => { mutationFn: (input: unknown) => unknown }
-  ) => ({
-    isPending: false,
-    mutate: (input: unknown) => options().mutationFn(input),
-  }),
-}))
+vi.mock("@tanstack/solid-query", async () => {
+  const { createSignal } = await import("solid-js")
+  return {
+    useMutation: (
+      options: () => {
+        mutationFn: (input: unknown) => unknown
+        networkMode?: string
+      }
+    ) => {
+      const [pending, setPending] = createSignal(false)
+      return {
+        get isPending() {
+          return pending()
+        },
+        // Offline, the library holds a mutation back unless told otherwise.
+        mutate: async (input: unknown) => {
+          setPending(true)
+          try {
+            return await (mocks.offline && options().networkMode !== "always"
+              ? new Promise(() => {})
+              : options().mutationFn(input))
+          } finally {
+            setPending(false)
+          }
+        },
+      }
+    },
+  }
+})
 // These functional assertions include real XLSX compression and IndexedDB
 // transactions; the full suite can exceed the DOM helper's default one second.
 const waitFor: typeof waitForDOM = (callback, options) =>
@@ -994,6 +1016,14 @@ describe("Workbook editor persistence and permissions", () => {
       /^Ditto returned an incomplete edit\./,
     ],
     [
+      "a request that is too large",
+      () =>
+        Promise.reject(
+          new DocumentAssistantValidationError("document_too_large")
+        ),
+      "This workbook is too large for one AI request. Use a smaller workbook.",
+    ],
+    [
       "an answer that is no JSON",
       () => Promise.resolve('{"type":"answer","message":"raw "words""}'),
       /^Ditto returned an incomplete edit\./,
@@ -1041,6 +1071,64 @@ describe("Workbook editor persistence and permissions", () => {
     expect(mocks.request).toHaveBeenCalledWith(
       expect.objectContaining({ json: true })
     )
+  })
+  const ask = async (words: string) => {
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      { target: { value: words } }
+    )
+    flush()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Send editing request" })
+    )
+    flush()
+  }
+  it("shows a stopped request once when it is sent again", async () => {
+    mocks.request.mockImplementationOnce(
+      ({ signal }: { signal: AbortSignal }) =>
+        new Promise((_, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason))
+        })
+    )
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await fireEvent.click(
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    )
+    flush()
+    await ask("What is in A1?")
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Stop editing request" })
+    )
+    flush()
+    await waitFor(() =>
+      expect(
+        screen.getByRole("textbox", { name: "Document editing instructions" })
+      ).toHaveValue("What is in A1?")
+    )
+    expect(screen.queryByRole("log")).toBeNull()
+    mocks.request.mockResolvedValueOnce('{"type":"answer","message":"Nothing"}')
+    await ask("What is in A1?")
+    await waitFor(() => expect(screen.getByText("Nothing")).toBeVisible())
+    expect(screen.getAllByText("What is in A1?")).toHaveLength(1)
+  })
+  it("says at once that there is no connection", async () => {
+    mocks.request.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    mocks.offline = true
+    try {
+      await fireEvent.click(
+        previewBar().getByRole("button", { name: "Edit with Ditto" })
+      )
+      flush()
+      await ask("Set A1 to 99")
+      await waitFor(() =>
+        expect(screen.getByText(/^Check your connection/)).toBeVisible()
+      )
+    } finally {
+      mocks.offline = false
+    }
   })
   it("rejects AI results after cells changed during the request", async () => {
     let finish!: (value: string) => void

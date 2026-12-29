@@ -345,7 +345,14 @@ function classify(
   code: string | undefined,
   t: TranslateFn
 ): Verdict {
-  if (error instanceof AuthRequiredError || status === 401) {
+  if (
+    error instanceof AuthRequiredError ||
+    status === 401 ||
+    // Firebase could not renew the session's token.
+    code === "auth/user-token-expired" ||
+    code === "auth/invalid-user-token" ||
+    code === "auth/invalid-refresh-token"
+  ) {
     return {
       title: t(msg("You're signed out")),
       message: t(msg("Sign in again to continue.")),

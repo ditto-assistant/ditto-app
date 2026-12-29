@@ -85,6 +85,8 @@ export function useDocumentAssistant(options: {
     retry: false,
     // Do not retain full document snapshots in the mutation cache.
     gcTime: 0,
+    // Offline, fail at once and say so instead of waiting for a connection.
+    networkMode: "always" as const,
   }))
 
   const stop = () => {

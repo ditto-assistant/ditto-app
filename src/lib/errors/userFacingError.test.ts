@@ -422,6 +422,10 @@ describe("toUserFacingError", () => {
 
   it("puts what the user can do first", () => {
     expect(toUserFacingError(new AuthRequiredError()).action).toBe("sign_in")
+    const expired = Object.assign(new Error("expired"), {
+      code: "auth/user-token-expired",
+    })
+    expect(toUserFacingError(expired).action).toBe("sign_in")
     expect(
       toUserFacingError(
         new DittoBackendError({ status: 402, message: "payment required" })

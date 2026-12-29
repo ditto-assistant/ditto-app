@@ -35,7 +35,7 @@ import {
 import DiscussionSources, { type ReferenceFile } from "./DiscussionSources"
 import { DocumentAssistantValidationError } from "@/lib/documentAssistant"
 import { notifyError } from "@/lib/errors"
-import { DittoHTTPError, hasErrorStatus } from "@/types/errors"
+import { DittoHTTPError, getErrorCode, hasErrorStatus } from "@/types/errors"
 import {
   type Discussion,
   discussionEntry,
@@ -311,7 +311,8 @@ export default function FileDiscussion(props: {
           // What fails here itself, or an answer that broke off, is named below.
           cause instanceof DittoHTTPError ||
             cause instanceof DOMException ||
-            cause instanceof TypeError
+            cause instanceof TypeError ||
+            getErrorCode(cause)?.startsWith("auth/")
             ? notifyError(cause, t, {
                 operation: t(msg("Ditto couldn't answer this one.")),
                 where: "file-discussion",

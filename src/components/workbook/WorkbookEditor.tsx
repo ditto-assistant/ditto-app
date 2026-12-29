@@ -347,6 +347,7 @@ export default function WorkbookEditor(props: {
       }),
     retry: false,
     gcTime: 0,
+    networkMode: "always" as const,
   }))
   const persist = (quiet = false) => {
     const key = scope(),
@@ -874,24 +875,20 @@ export default function WorkbookEditor(props: {
       key = scope(),
       requestVersion = ++version
     controller = new AbortController()
-    let asked: ReturnType<typeof messages> | undefined
+    const tooLarge = () =>
+      t(
+        msg(
+          "This workbook is too large for one AI request. Use a smaller workbook."
+        )
+      )
     try {
       const context = readable(
         () => workbookContext(book()),
         (cause) =>
           cause instanceof WorkbookTooLargeError
-            ? t(
-                msg(
-                  "This workbook is too large for one AI request. Use a smaller workbook."
-                )
-              )
+            ? tooLarge()
             : t(msg("Couldn't edit the workbook"))
       )
-      asked = messages()
-      setMessages([
-        ...messages().slice(-9),
-        { role: "user", content: instruction },
-      ])
       const text = await ai.mutate({
         instruction,
         context,
@@ -919,8 +916,10 @@ export default function WorkbookEditor(props: {
             t
           )
       )
+      // Only now: until it has worked, the instruction is in the box.
       setMessages([
-        ...messages(),
+        ...messages().slice(-9),
+        { role: "user", content: instruction },
         { role: "assistant", content: response.message },
       ])
       if (response.type === "proposal") {
@@ -929,14 +928,14 @@ export default function WorkbookEditor(props: {
       }
       return true
     } catch (cause) {
-      // The instruction is still in the box, so it leaves the conversation again.
-      if (requestVersion === version && asked) setMessages(asked)
       if (requestVersion === version)
         setError(
           cause instanceof WorkbookAssistantError
             ? cause.message
             : cause instanceof DocumentAssistantValidationError
-              ? documentAssistantValidationMessage(cause, t)
+              ? cause.code === "document_too_large"
+                ? tooLarge()
+                : documentAssistantValidationMessage(cause, t)
               : notifyError(cause, t, {
                   operation: t(msg("Couldn't edit the workbook")),
                   where: "workbook-assistant",
