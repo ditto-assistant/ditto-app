@@ -90913,6 +90913,22 @@
     "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers.": {
       "hash": "98e1deca4a20ae3f",
       "source": "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers."
+    },
+    "A held Enter key no longer triggers to-do actions repeatedly.": {
+      "hash": "839f07ffd612f9ef",
+      "source": "A held Enter key no longer triggers to-do actions repeatedly."
+    },
+    "Keep focus when leaving a workflow title": {
+      "hash": "c216c581fcc7ce5f",
+      "source": "Keep focus when leaving a workflow title"
+    },
+    "Prevent repeated to-do actions": {
+      "hash": "cd871f72da19f354",
+      "source": "Prevent repeated to-do actions"
+    },
+    "Tabbing away from a workflow title no longer causes focus to jump unexpectedly.": {
+      "hash": "5f7ea92ff5d0d477",
+      "source": "Tabbing away from a workflow title no longer causes focus to jump unexpectedly."
     }
   }
 }

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard navigation predictable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep focus when leaving a workflow title",
+          "description": "Tabbing away from a workflow title no longer causes focus to jump unexpectedly."
+        },
+        {
+          "type": "fixed",
+          "title": "Prevent repeated to-do actions",
+          "description": "A held Enter key no longer triggers to-do actions repeatedly."
+        }
+      ]
+    }
+  ]
+}
