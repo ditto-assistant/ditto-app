@@ -4,7 +4,7 @@ import { DeviceRecall } from "./DeviceRecall"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { queryData } from "@/lib/queryData"
 import { modelRoutingSummary } from "@/lib/autoModel"
-import { ArrowLeft, Check, X } from "lucide-solid"
+import { ArrowLeft, Check, LoaderCircle, X } from "lucide-solid"
 import { Component, createMemo, createSignal, For, Show } from "solid-js"
 import type { ProposedAction } from "@/api/automations"
 import { AgentTurnEvent } from "./AgentTurnEvent"
@@ -35,7 +35,10 @@ export const AutomationRunDetail: Component<{
   const detail = useAutomationRunDetail(() => props.runId)
   const resolve = useResolveAutomationAction()
   // The action currently being resolved, so only its buttons disable (not all).
-  const [resolvingId, setResolvingId] = createSignal<string | null>(null)
+  const [resolving, setResolving] = createSignal<{
+    id: string
+    apply: boolean
+  } | null>(null)
 
   const run = () => (detail.isPending ? undefined : queryData(detail)?.run)
   const events = () =>
@@ -64,10 +67,11 @@ export const AutomationRunDetail: Component<{
   )
 
   const act = (a: ProposedAction, apply: boolean) => {
-    setResolvingId(a.id)
+    if (resolving()) return
+    setResolving({ id: a.id, apply })
     void resolve.mutate({ actionId: a.id, apply, runId: props.runId }).then(
-      () => setResolvingId(null),
-      () => setResolvingId(null)
+      () => setResolving(null),
+      () => setResolving(null)
     )
   }
 
@@ -161,9 +165,25 @@ export const AutomationRunDetail: Component<{
                           <Button
                             size="sm"
                             onClick={() => act(a, true)}
-                            disabled={resolvingId() === a.id}
+                            disabled={resolving()?.id === a.id}
                           >
-                            <Check size={14} /> <T>Apply</T>
+                            <Show
+                              when={
+                                resolving()?.id === a.id && resolving()?.apply
+                              }
+                              fallback={
+                                <>
+                                  <Check size={14} /> <T>Apply</T>
+                                </>
+                              }
+                            >
+                              <LoaderCircle
+                                size={14}
+                                aria-hidden="true"
+                                class="shrink-0 motion-safe:animate-spin"
+                              />{" "}
+                              <T>Applying…</T>
+                            </Show>
                           </Button>
                         }
                       >
@@ -188,9 +208,23 @@ export const AutomationRunDetail: Component<{
                         size="sm"
                         variant="outline"
                         onClick={() => act(a, false)}
-                        disabled={resolvingId() === a.id}
+                        disabled={resolving()?.id === a.id}
                       >
-                        <X size={14} /> <T>Reject</T>
+                        <Show
+                          when={resolving()?.id === a.id && !resolving()?.apply}
+                          fallback={
+                            <>
+                              <X size={14} /> <T>Reject</T>
+                            </>
+                          }
+                        >
+                          <LoaderCircle
+                            size={14}
+                            aria-hidden="true"
+                            class="shrink-0 motion-safe:animate-spin"
+                          />{" "}
+                          <T>Rejecting…</T>
+                        </Show>
                       </Button>
                     </div>
                   </div>

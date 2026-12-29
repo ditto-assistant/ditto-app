@@ -741,6 +741,66 @@ export function useResolveRecipeAction() {
     onSuccess: (action, vars) => {
       const downgradedFromAlways = downgradedAlwaysActions.has(action)
       const wasAlways = Boolean(vars.always && !downgradedFromAlways)
+      // Immediately reflect the resolved action(s) in the cached run and
+      // approvals inbox so the UI transitions right away instead of showing
+      // stale "Needs approval" cards while the background refetch runs.
+      const resolvedRunId = vars.runId || action.recipeRunId
+      if (resolvedRunId) {
+        queryClient.setQueryData<RecipeRun>(
+          ["recipe-run", resolvedRunId],
+          (prev) => {
+            if (!prev?.actions) return prev
+            const matchesSibling = (a: RecipeProposedAction) =>
+              wasAlways &&
+              (action.status === "applied" || action.status === "failed") &&
+              a.status === "pending" &&
+              a.toolName === action.toolName &&
+              a.stepRunId === action.stepRunId
+            const nextActions = prev.actions.map((a) => {
+              if (a.id === action.id) return { ...a, status: action.status }
+              if (matchesSibling(a)) return { ...a, status: "applied" as const }
+              return a
+            })
+            const stillPending = nextActions.some((a) => a.status === "pending")
+            const nextStepRuns =
+              !stillPending && prev.stepRuns
+                ? prev.stepRuns.map((sr) =>
+                    sr.id === action.stepRunId &&
+                    sr.status === "awaiting_approval"
+                      ? { ...sr, status: "running" as const }
+                      : sr
+                  )
+                : prev.stepRuns
+            return {
+              ...prev,
+              status:
+                !stillPending && prev.status === "awaiting_approval"
+                  ? ("running" as const)
+                  : prev.status,
+              actions: nextActions,
+              stepRuns: nextStepRuns,
+            }
+          }
+        )
+      }
+      queryClient.setQueriesData<RecipeProposedAction[]>(
+        { queryKey: ["recipe-pending-actions"] },
+        (prev) => {
+          if (!Array.isArray(prev)) return prev
+          return prev.filter((a) => {
+            if (a.id === action.id) return false
+            if (
+              wasAlways &&
+              (action.status === "applied" || action.status === "failed") &&
+              a.toolName === action.toolName &&
+              a.stepRunId === action.stepRunId
+            ) {
+              return false
+            }
+            return true
+          })
+        }
+      )
       track("recipes", {
         action: vars.apply ? "apply_action" : "reject_action",
       })
