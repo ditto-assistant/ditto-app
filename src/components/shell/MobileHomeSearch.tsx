@@ -27,6 +27,7 @@ import {
   invalidateStudentPrivateThreadQueries,
   tryUseQueryClient,
 } from "@/lib/studentPrivateThread"
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import AgentAvatar from "./AgentAvatar"
 import { BrandIcon } from "./Brand"
@@ -145,19 +146,22 @@ export default function MobileHomeSearch(props: {
       !activeGraphIsStudent(activeGraph()) || others.length === 0
         ? pane.primary()
         : undefined
-    const agents: AgentResult[] = [main, ...others]
-      .filter((agent): agent is ChatAgent => !!agent)
-      .map((agent) => ({
-        kind: "agent",
-        key: `agent:${agent.id}`,
-        agent,
-        name:
-          agent.kind === "main"
-            ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
-            : agent.name,
-        detail: agent.lastMessage?.text.trim() ?? "",
-        unread: agent.unreadMessages ?? 0,
-      }))
+    const visible = [main, ...others].filter(
+      (agent): agent is ChatAgent => !!agent
+    )
+    const labels = agentDisplayLabels(visible, (agent) =>
+      agent.kind === "main"
+        ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+        : agent.name
+    )
+    const agents: AgentResult[] = visible.map((agent) => ({
+      kind: "agent",
+      key: `agent:${agent.id}`,
+      agent,
+      name: labels.get(agent.id)!,
+      detail: agent.lastMessage?.text.trim() ?? "",
+      unread: agent.unreadMessages ?? 0,
+    }))
     const apps: AppResult[] = pane.apps().map((app) => ({
       kind: "app",
       key: `app:${app.provider}`,

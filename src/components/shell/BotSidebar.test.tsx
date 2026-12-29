@@ -1227,6 +1227,26 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("finds namesakes by their full sidebar labels in mobile search", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Research" }),
+      agent("plan", { name: "Research", mainThreadId: "planning-chat" }),
+    ]
+    render(() => <MobileHomeSearch onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+    flush()
+    const result = (name: string) => screen.queryByRole("button", { name })
+    expect(result("Research · ops")).toBeVisible()
+    expect(result("Research · plan")).toBeVisible()
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "Research · plan" },
+    })
+    flush()
+    expect(result("Research · ops")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Research · plan" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("planning-chat")
+  })
+
   const searchScenarios = [
     "failed",
     "created",
