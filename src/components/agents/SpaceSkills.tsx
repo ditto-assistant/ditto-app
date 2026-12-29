@@ -1,5 +1,13 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createSignal, flush, For, Show, snapshot, untrack } from "solid-js"
+import {
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  Show,
+  snapshot,
+  untrack,
+} from "solid-js"
 import type { User } from "firebase/auth"
 import { type SkillFolder, writeSkillFolder } from "@/api/agentSkills"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
@@ -348,6 +356,9 @@ function FolderFiles(props: {
   const t = useT()
   let editor: HTMLDivElement | undefined
   const [path, setPath] = createSignal("")
+  const errorId = createUniqueId()
+  const [checked, setChecked] = createSignal(false)
+  const duplicate = () => Object.hasOwn(props.files, path())
   const valid = () =>
     /^[a-zA-Z0-9_+.-]+(?:\/[a-zA-Z0-9_+.-]+)*\.(?:md|txt|csv|json|ya?ml|tsv)$/i.test(
       path()
@@ -355,7 +366,8 @@ function FolderFiles(props: {
     !path()
       .split("/")
       .some((part) => part === "." || part === "..") &&
-    !Object.hasOwn(props.files, path())
+    !duplicate()
+  const invalid = () => checked() && !!path() && !valid()
   return (
     <div
       class="space-y-2"
@@ -411,11 +423,17 @@ function FolderFiles(props: {
         <div class="flex flex-wrap gap-2">
           <input
             aria-label="Reference path"
+            aria-invalid={invalid() ? "true" : undefined}
+            aria-describedby={invalid() ? errorId : undefined}
             placeholder="references/style.md"
             class="min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
             value={path()}
             maxlength={255}
-            onInput={(e) => setPath(e.currentTarget.value.trim())}
+            onInput={(e) => {
+              setChecked(false)
+              setPath(e.currentTarget.value.trim())
+            }}
+            onBlur={() => setChecked(true)}
           />
           <Button
             type="button"
@@ -435,6 +453,17 @@ function FolderFiles(props: {
             <T>Add file</T>
           </Button>
         </div>
+        <Show when={invalid()}>
+          <p id={errorId} role="alert" class="text-sm text-destructive">
+            {duplicate()
+              ? t(msg("This file already exists. Choose a different path."))
+              : t(
+                  msg(
+                    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
+                  )
+                )}
+          </p>
+        </Show>
       </Show>
     </div>
   )
