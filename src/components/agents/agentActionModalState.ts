@@ -7,6 +7,7 @@ export type AgentActionKind = "merge" | "transfer"
 export interface AgentActionModalTarget {
   kind: AgentActionKind
   agent: ChatAgent
+  displayName?: string
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   /** Called after a merge removed the agent. */
@@ -33,9 +34,10 @@ export function openMergeAgentModal(
 
 export function openTransferAgentModal(
   agent: ChatAgent,
-  currentKgID: string
+  currentKgID: string,
+  displayName?: string
 ): void {
-  setAgentActionTarget({ kind: "transfer", agent, currentKgID })
+  setAgentActionTarget({ kind: "transfer", agent, currentKgID, displayName })
 }
 
 export function closeAgentActionModal(): void {

@@ -748,7 +748,7 @@ export function useSidebarContextMenus() {
             icon: () => <Send class="h-4 w-4" />,
             onSelect: () => {
               if (!confirmStillWritable()) return
-              openTransferAgentModal(agent, agentKgID)
+              openTransferAgentModal(agent, agentKgID, options?.displayName)
             },
           },
         ]

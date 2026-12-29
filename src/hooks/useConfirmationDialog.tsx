@@ -33,6 +33,11 @@ export interface ConfirmationDialogConfig {
    * later, under this provider. Bare JSX is a type error for that reason.
    */
   content: string | (() => JSX.Element)
+  /**
+   * Shown below the text and not part of the dialog's description, so it may
+   * hold buttons. A function for the same reason as `content`.
+   */
+  notice?: () => JSX.Element
   confirmLabel?: string
   pendingLabel?: string
   cancelLabel?: string
@@ -282,6 +287,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               >
                 {config()!.content}
               </DialogDescription>
+              {config()!.notice?.()}
             </DialogHeader>
             <Show when={error()}>
               <div role="alert" class="feedback-dialog-error">

@@ -8338,6 +8338,10 @@
       "hash": "7dc70093fc2b1e64",
       "source": "That step already leads here, so a forward connection would create a loop. Add a"
     },
+    "That was too many changes at once. Select a smaller part of the document and try again.": {
+      "hash": "a3387118c9244f0c",
+      "source": "That was too many changes at once. Select a smaller part of the document and try again."
+    },
     "That workspace isn't available right now. Switch workspaces and try again.": {
       "hash": "aa96ce4cf558530e",
       "source": "That workspace isn't available right now. Switch workspaces and try again."
@@ -50446,10 +50450,6 @@
       "hash": "56196683592dab4d",
       "source": "Cancel request"
     },
-    "Cancelled. Purchased credits move; plan allowances don't.": {
-      "hash": "55426ad9d7d44944",
-      "source": "Cancelled. Purchased credits move; plan allowances don't."
-    },
     "Check the email, or sign in to that account on this device and choose it.": {
       "hash": "f9aa772f5bfc19e7",
       "source": "Check the email, or sign in to that account on this device and choose it."
@@ -89978,6 +89978,22 @@
       "hash": "4388326520f685f7",
       "source": "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed."
     },
+    "Stored files keep this Space from being handed over": {
+      "hash": "21787aac6603f053",
+      "source": "Stored files keep this Space from being handed over"
+    },
+    "Its files can't move to a new owner at the moment. Nothing was changed.": {
+      "hash": "a4f3c934c0886f11",
+      "source": "Its files can't move to a new owner at the moment. Nothing was changed."
+    },
+    "Recorded requests keep this agent from being handed over": {
+      "hash": "adb9dc935ad4db78",
+      "source": "Recorded requests keep this agent from being handed over"
+    },
+    "The requests it has recorded can't move to a new owner at the moment. Nothing was changed.": {
+      "hash": "4a0b6ee6c4d93b4d",
+      "source": "The requests it has recorded can't move to a new owner at the moment. Nothing was changed."
+    },
     "Private chats keep this Space from being handed over": {
       "hash": "26288140ac4a135a",
       "source": "Private chats keep this Space from being handed over"
@@ -90597,6 +90613,50 @@
     "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
       "hash": "5af8815b9cba3556",
       "source": "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    },
+    "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": {
+      "hash": "e4dd9c177be9f039",
+      "source": "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged."
+    },
+    "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": {
+      "hash": "8ccbd504e7deeffa",
+      "source": "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged."
+    },
+    "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": {
+      "hash": "bde335d0caf9bce6",
+      "source": "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store."
+    },
+    "Open App Store subscriptions": {
+      "hash": "9a4202e5c39329b1",
+      "source": "Open App Store subscriptions"
+    },
+    "Open Google Play subscriptions": {
+      "hash": "04ac1f1763455089",
+      "source": "Open Google Play subscriptions"
+    },
+    "Couldn't open your store subscriptions": {
+      "hash": "3e4bce007ba590f0",
+      "source": "Couldn't open your store subscriptions"
+    },
+    "Ends with the account. Purchased credits move; plan allowances don't.": {
+      "hash": "11586d49205dab7a",
+      "source": "Ends with the account. Purchased credits move; plan allowances don't."
+    },
+    "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": {
+      "hash": "159b30bcf095b582",
+      "source": "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store."
+    },
+    "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": {
+      "hash": "6064c9eead817e1d",
+      "source": "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged."
+    },
+    "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser.": {
+      "hash": "2c88a03d76bf374a",
+      "source": "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser."
+    },
+    "If you subscribed on another device, cancel the subscription there too.": {
+      "hash": "6ce00fc379388d05",
+      "source": "If you subscribed on another device, cancel the subscription there too."
     }
   }
 }

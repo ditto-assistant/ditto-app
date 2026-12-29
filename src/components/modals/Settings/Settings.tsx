@@ -59,6 +59,10 @@ import {
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
+import {
+  MyStoreSubscriptionNotice,
+  PreloadStoreSubscription,
+} from "@/components/billing/StoreSubscriptionNotice"
 import { ConfirmCancelledError, withConfirmation } from "@/lib/confirmIdentity"
 import { notifyError } from "@/lib/errors"
 import { getActiveAuth } from "@/lib/firebase"
@@ -206,6 +210,7 @@ function useSettingsContent(
               "Are you sure you want to delete your account? This action cannot be undone."
             )
           ),
+      notice: () => <MyStoreSubscriptionNotice />,
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: handleDeleteAccount,
@@ -217,6 +222,7 @@ function useSettingsContent(
   // requests and Spaces, which no other tab needs.
   const dangerTabContent = () => (
     <SettingsPage>
+      <PreloadStoreSubscription />
       {/* Merging accounts or Spaces deletes what is merged away, so it sits
           with Delete account (DITTO-2669, DITTO-2670). */}
       <MergeSettingsGroups />
