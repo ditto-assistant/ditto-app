@@ -529,11 +529,9 @@ export const RecipeRunDetail: Component<{
                           class="shrink-0 text-muted-foreground motion-safe:animate-spin"
                         />
                         <span>
-                          <T>
-                            Applying <Var>{String(active().count)}</Var>{" "}
-                            <Var>{toolLabel(active().toolName, t)}</Var>{" "}
-                            actions…
-                          </T>
+                          <T>Applying…</T>
+                          {" · "}
+                          {toolLabel(active().toolName, t)} ({active().count})
                         </span>
                       </div>
                     </Show>

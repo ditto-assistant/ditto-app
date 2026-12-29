@@ -848,7 +848,7 @@ describe("a run whose decision step decided what happened", () => {
       runId: "run-1",
     })
     // Batch progress banner appears immediately.
-    expect(screen.getByText(/Applying 3 .* actions…/)).toBeVisible()
+    expect(screen.getByText(/Applying… · Jira: edit issue \(3\)/)).toBeVisible()
     // Clicked button shows "Allowing…"; sibling cards show "Applying…" and all buttons are disabled.
     expect(screen.getByRole("button", { name: /Allowing…/ })).toBeDisabled()
     const applyingButtons = screen.getAllByRole("button", {
@@ -869,7 +869,7 @@ describe("a run whose decision step decided what happened", () => {
     await Promise.resolve()
     flush()
 
-    expect(screen.queryByText(/Applying 3 .* actions…/)).toBeNull()
+    expect(screen.queryByText(/Applying… · Jira: edit issue \(3\)/)).toBeNull()
     expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
   })
 })
