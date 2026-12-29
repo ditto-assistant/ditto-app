@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what happens to subscriptions",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review subscriptions before deleting an account",
+          "description": "Before you delete your account or review a merge, Ditto explains when you need to cancel an App Store or Google Play subscription in that store and provides a link to manage it. If the subscription source isn’t known, Ditto gives a general notice; web plans end with the account."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose what Slack can read",
+      "features": [
+        {
+          "type": "new",
+          "title": "Set Slack’s shared Space access",
+          "description": "Choose whether the Slack bot reads only the team's central Space or also reads Spaces shared with your team. Ditto asks you to confirm before expanding access, and existing installations keep their current choice."
+        }
+      ]
+    }
+  ]
+}
