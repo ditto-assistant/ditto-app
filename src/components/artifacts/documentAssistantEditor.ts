@@ -340,11 +340,19 @@ const LIST_ITEMS = new Set(["listItem", "taskItem"])
 /**
  * One list item in HTML or Markdown parses as a list of its own, which inside another
  * list is a shape no saved document has. Beside an item it means more items, so this
- * returns those. Anything else stays as proposed.
+ * returns those. A list of another kind stays a list of its own; an item without a list
+ * around it (`<li>`) takes the kind of the one it joins. Anything else stays as proposed.
  */
-function besideListItem(content: Fragment, item: ProseMirrorNode): Fragment {
+function besideListItem(
+  content: Fragment,
+  proposed: string,
+  item: ProseMirrorNode,
+  parent: ProseMirrorNode
+): Fragment {
   const list = content.childCount === 1 ? content.firstChild! : null
-  return LIST_ITEMS.has(item.type.name) && list?.firstChild?.type === item.type
+  return LIST_ITEMS.has(item.type.name) &&
+    list?.firstChild?.type === item.type &&
+    (list.type === parent.type || /^\s*<li[\s>]/i.test(proposed))
     ? list.content
     : content
 }
@@ -610,7 +618,12 @@ export function createDocumentAssistantEditorBridge(
             block.node.textContent.length +
             content.textBetween(0, content.size).length
         } else {
-          content = besideListItem(content, block.node)
+          content = besideListItem(
+            content,
+            operation.content,
+            block.node,
+            source.doc.resolve(block.from).parent
+          )
           const position =
             operation.type === "insert_before" ? block.from : block.to
           constrain(position, position)

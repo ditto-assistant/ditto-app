@@ -44,6 +44,7 @@ import {
   documentAssistantValidationMessage,
 } from "@/lib/documentAssistant"
 import { notifyError } from "@/lib/errors"
+import { getErrorCode } from "@/types/errors"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { XLSX_CONTENT_TYPE } from "@/lib/workbookArtifact"
@@ -68,6 +69,7 @@ import {
   workbookContext,
   workbookLibrarySnapshot,
   type WorkbookResponse,
+  WorkbookTooLargeError,
   writeWorkbook,
 } from "./workbookEngine"
 import {
@@ -341,6 +343,7 @@ export default function WorkbookEditor(props: {
           workbook: JSON.parse(request.context),
         }),
         signal: request.signal,
+        json: true,
       }),
     retry: false,
     gcTime: 0,
@@ -871,16 +874,20 @@ export default function WorkbookEditor(props: {
       key = scope(),
       requestVersion = ++version
     controller = new AbortController()
+    let asked: ReturnType<typeof messages> | undefined
     try {
       const context = readable(
         () => workbookContext(book()),
-        () =>
-          t(
-            msg(
-              "This workbook is too large for one AI request. Use a smaller workbook."
-            )
-          )
+        (cause) =>
+          cause instanceof WorkbookTooLargeError
+            ? t(
+                msg(
+                  "This workbook is too large for one AI request. Use a smaller workbook."
+                )
+              )
+            : t(msg("Couldn't edit the workbook"))
       )
+      asked = messages()
       setMessages([
         ...messages().slice(-9),
         { role: "user", content: instruction },
@@ -922,6 +929,8 @@ export default function WorkbookEditor(props: {
       }
       return true
     } catch (cause) {
+      // The instruction is still in the box, so it leaves the conversation again.
+      if (requestVersion === version && asked) setMessages(asked)
       if (requestVersion === version)
         setError(
           cause instanceof WorkbookAssistantError
@@ -931,6 +940,8 @@ export default function WorkbookEditor(props: {
               : notifyError(cause, t, {
                   operation: t(msg("Couldn't edit the workbook")),
                   where: "workbook-assistant",
+                  // The other wording speaks of a document.
+                  readOnly: getErrorCode(cause) === "prompt_unavailable",
                 }).message
         )
       return false

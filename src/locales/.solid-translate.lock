@@ -90358,6 +90358,30 @@
       "hash": "d24bbd7e7164f2e1",
       "source": "The request list keeps the reason visible after a closing answer, and closed workflow reports no longer offer actions. When you move through workflow questions, Ditto skips cards you have already answered."
     },
+    "Pay with TAO now explains when private chats prevent you from linking a hotkey, so you know why Ditto can't connect it.": {
+      "source": "Pay with TAO now explains when private chats prevent you from linking a hotkey, so you know why Ditto can't connect it.",
+      "hash": "94f2601559aca98d"
+    },
+    "See why a hotkey with private chats can't connect": {
+      "source": "See why a hotkey with private chats can't connect",
+      "hash": "768eb04a892393e6"
+    },
+    "Understand why Ditto won't link a hotkey": {
+      "source": "Understand why Ditto won't link a hotkey",
+      "hash": "fb028239e00b0c00"
+    },
+    "Context menus no longer open when you use a modified keyboard shortcut or compose text with an input method. This helps keep shortcuts and in-progress text entry from triggering a menu unexpectedly.": {
+      "hash": "c1cb73d1dc0a3682",
+      "source": "Context menus no longer open when you use a modified keyboard shortcut or compose text with an input method. This helps keep shortcuts and in-progress text entry from triggering a menu unexpectedly."
+    },
+    "Keep shortcuts and text composition from opening menus": {
+      "hash": "cbd9b625bb0f2bb1",
+      "source": "Keep shortcuts and text composition from opening menus"
+    },
+    "Prevent accidental context menus while typing": {
+      "hash": "d1b3797d447e20bb",
+      "source": "Prevent accidental context menus while typing"
+    },
     "The company that runs this model may keep your prompts under its own terms.": {
       "hash": "5b8ae2879bedc94d",
       "source": "The company that runs this model may keep your prompts under its own terms."
