@@ -24,6 +24,13 @@ import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
+/**
+ * The search gives no uid, or a temporary "ref:" one, for somebody the person
+ * doesn't know. Access is only for people in the same organization.
+ */
+const hasAccountId = (person: FriendUser) =>
+  person.uid !== "" && !person.uid.startsWith("ref:")
+
 export default function RemoteSessionAccessDialog(props: {
   remote: RemoteSessionController
   sessionTitle: string
@@ -51,7 +58,8 @@ export default function RemoteSessionAccessDialog(props: {
     // publish the previous search's results after changing the input.
     term()
     return (untrackedQueryData(search) ?? []).filter(
-      (person) => person.uid !== props.remote.scope()?.user.uid
+      (person) =>
+        hasAccountId(person) && person.uid !== props.remote.scope()?.user.uid
     )
   })
   const granted = (uid: string) =>

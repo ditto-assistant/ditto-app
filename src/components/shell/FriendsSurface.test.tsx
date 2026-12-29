@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -521,6 +521,89 @@ describe("FriendsSurface", () => {
     expect(sent).toBeDisabled()
     expect(sent.querySelector('[data-v2-icon="check"]')).not.toBeNull()
     expect(samConnect).toHaveTextContent("Connect")
+  })
+
+  it("tells two people without a uid apart", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      { uid: "", username: "sampatel" },
+      { uid: "", username: "SamRivera" },
+      { uid: "", username: "samlee" },
+    ]
+    mocks.friendRequests = [
+      {
+        id: 12,
+        status: "pending",
+        direction: "outgoing",
+        recipient: { uid: "known-now", username: "samrivera" },
+      },
+    ]
+    render(() => <FriendsSurface />)
+
+    // An earlier request is recognized by its handle.
+    expect(
+      screen.getByRole("button", { name: /Friend request sent to .*SamRivera/ })
+    ).toBeDisabled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Connect with .*sampatel/ })
+    )
+    expect(
+      await screen.findByRole("button", {
+        name: /Friend request sent to .*sampatel/,
+      })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Connect with .*samlee/ })
+    ).toBeEnabled()
+  })
+
+  it("keeps Sent when a stranger's temporary id changes", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "pat@example.com"
+    mocks.userSearchResults = [{ uid: "ref:1", username: "" }]
+    render(() => <FriendsSurface />)
+    await fireEvent.click(screen.getByRole("button", { name: /Connect with/ }))
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
+      email: "pat@example.com",
+    })
+    await screen.findByRole("button", { name: /Friend request sent/ })
+    cleanup()
+
+    // Opened again: another temporary id, and the request is in the list.
+    mocks.userSearchResults = [{ uid: "ref:2", username: "" }]
+    mocks.friendRequests = [
+      {
+        id: 13,
+        status: "pending",
+        direction: "outgoing",
+        recipient: null,
+        friendEmail: "Pat@Example.com",
+      },
+    ]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: /Friend request sent/ })
+    ).toBeDisabled()
+    cleanup()
+
+    // The invited person has signed up since and has a handle.
+    mocks.userSearchResults = [{ uid: "ref:3", username: "pat" }]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: /Friend request sent/ })
+    ).toBeDisabled()
+    cleanup()
+
+    // Two people: the address doesn't say which one was invited.
+    mocks.userSearchResults = [
+      { uid: "ref:4", username: "pat" },
+      { uid: "ref:5", username: "sam", firstName: "pat@example.com" },
+    ]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getAllByRole("button", { name: /Connect with/ })
+    ).toHaveLength(2)
   })
 
   it("closes Add friend without switching to another Friends page", async () => {
