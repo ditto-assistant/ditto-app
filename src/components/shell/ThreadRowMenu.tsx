@@ -242,6 +242,19 @@ export default function ThreadRowMenu(props: {
         <DropdownMenuTrigger
           as="button"
           type="button"
+          ref={(element: HTMLButtonElement) => {
+            // Archive can move focus here before keyup. Intercept repeats before Kobalte.
+            const stopRepeat = (event: KeyboardEvent) => {
+              if (!event.repeat || (event.key !== "Enter" && event.key !== " "))
+                return
+              event.preventDefault()
+              event.stopPropagation()
+            }
+            element.addEventListener("keydown", stopRepeat, true)
+            onCleanup(() =>
+              element.removeEventListener("keydown", stopRepeat, true)
+            )
+          }}
           class="thread-row-menu"
           // Named after the chat it acts on. A sidebar of 100 chats otherwise
           // presents 100 buttons all called "Chat actions", which tells a
