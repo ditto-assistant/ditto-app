@@ -2135,9 +2135,10 @@ const SlackInstallRow: Component<{
     }
   )
 
-  // Every edit sends the whole settings, so none may start before the draft
-  // has the list saved along with a new central Space.
-  const [savingCentral, setSavingCentral] = createSignal(false)
+  // The central Space being saved. Every edit sends the whole settings, so none
+  // may start before the draft has the list saved along with it.
+  const [nextCentral, setNextCentral] = createSignal<string>()
+  const savingCentral = () => nextCentral() !== undefined
 
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     if (savingCentral()) return
@@ -2158,6 +2159,15 @@ const SlackInstallRow: Component<{
   const allowedTools = createMemo(() => draft().allowedTools ?? [])
   const autoApproveTools = createMemo(() => draft().autoApproveTools ?? [])
   const readGraphIds = createMemo(() => draft().readGraphIds ?? [])
+  // Spaces ticked by hand stay a list with checkboxes, also when only the
+  // central Space is left. Choosing "Only the central Space" ends that.
+  const [pickedByHand, setPickedByHand] = createSignal(false)
+  // Kept while a new central Space is saved: it arrives before the draft does.
+  const centralOnly = createMemo<boolean>((shown) =>
+    savingCentral() && shown !== undefined
+      ? shown
+      : !pickedByHand() && readsOnlyCentral(readGraphIds(), defaultKgId())
+  )
   const codeMode = createMemo(() => draft().codeMode ?? "auto")
 
   // Graphs the user may WRITE channel memories into: their writable, non-main
@@ -2221,8 +2231,20 @@ const SlackInstallRow: Component<{
       action: "slack_read_scope",
       mode: readsOnlyCentral(ids, defaultKgId()) ? "central" : "shared",
     })
+    setPickedByHand(false)
     commitSettings({ readGraphIds: ids })
   }
+
+  let pickerToFocus: Element | null = null
+  createEffect(
+    () => savingCentral() || updateInstall.isPending,
+    (busy) => {
+      if (busy || !(pickerToFocus instanceof HTMLElement)) return
+      // A control loses the focus while it is disabled.
+      if (document.activeElement === document.body) pickerToFocus.focus()
+      pickerToFocus = null
+    }
+  )
 
   const handleGraphChange = (kgID: string) => {
     if (savingCentral()) return
@@ -2232,21 +2254,22 @@ const SlackInstallRow: Component<{
     // Shown as "Only the central Space", so channels go on to the new one,
     // also when the list names the old one by its id.
     const settings =
-      kgID && readsOnlyCentral(reads, old) && reads.includes(old)
+      kgID && centralOnly() && reads.includes(old)
         ? {
             ...draft(),
             readGraphIds: reads.map((id) => (id === old ? kgID : id)),
           }
         : undefined
-    setSavingCentral(true)
+    pickerToFocus = document.activeElement
+    setNextCentral(kgID)
     void updateInstall
       .mutate({
         installId: props.install.id,
         patch: { ...(settings && { settings }), defaultKgId: kgID },
       })
-      // The hook shows why. Nothing was stored, and the draft wasn't changed.
+      // The hook shows why. Nothing was stored, so the old Space is shown again.
       .catch(() => {})
-      .finally(() => setSavingCentral(false))
+      .finally(() => setNextCentral(undefined))
   }
 
   const readSpaces = createMemo(() =>
@@ -2260,11 +2283,18 @@ const SlackInstallRow: Component<{
       kgID,
       input.checked
     )
-    const save = () => commitSettings({ readGraphIds: next })
-    if (next.length > 0) return save()
+    const named = (ids: string[]) => namedReadSpaces(ids, defaultKgId())
+    const save = (ids: string[]) => {
+      setPickedByHand(named(ids).length > 0)
+      commitSettings({ readGraphIds: ids })
+    }
+    // A list that follows the central Space keeps it, so unchecking it last
+    // leaves the list as it was.
+    const lastOne = !input.checked && named(next).includes(kgID)
+    if (next.length > 0 && !lastOne) return save(next)
     // Without its last Space, the list would read every shared Space.
     input.checked = true
-    confirmWideReads(save)
+    confirmWideReads(() => save([]))
   }
 
   const handleCodeModeChange = (mode: "off" | "auto" | "always") => {
@@ -2331,8 +2361,8 @@ const SlackInstallRow: Component<{
       >
         <SlackReadScope
           installId={props.install.id}
-          readGraphIds={readGraphIds()}
-          centralKgId={defaultKgId()}
+          centralOnly={centralOnly()}
+          centralKgId={nextCentral() ?? defaultKgId()}
           centralLabel={centralLabel()}
           centralUnavailable={
             !graphs.isPending &&
@@ -2410,10 +2440,10 @@ const SlackInstallRow: Component<{
         <Show when={memorySavesEnabled()}>
           <div class="space-y-1.5 border-t pt-3">
             {/* With the central Space alone, it is chosen above. */}
-            <Show when={!readsOnlyCentral(readGraphIds(), defaultKgId())}>
+            <Show when={!centralOnly()}>
               <CentralSpacePicker
                 installId={props.install.id}
-                value={defaultKgId()}
+                value={nextCentral() ?? defaultKgId()}
                 valueLabel={centralLabel()}
                 spaces={writableSpaces()}
                 disabled={updateInstall.isPending}

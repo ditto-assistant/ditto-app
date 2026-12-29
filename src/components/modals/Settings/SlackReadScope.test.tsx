@@ -95,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.clearAllMocks()
+  mocks.mutate.mockImplementation(() => Promise.resolve())
 })
 
 it("shows a new install its central Space and lets it be chosen without saving", () => {
@@ -226,15 +227,8 @@ it.each([
   })
 })
 
-it("shows a list with the central Space's id alone as only the central Space", () => {
-  show({ readGraphIds: ["app_launch", "app_sales"] }, "app_launch")
-  expect(others().checked).toBe(true)
-  fireEvent.click(screen.getByRole("checkbox", { name: "Sales" }))
-  flush()
-  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
-    installId: "i1",
-    patch: { settings: { readGraphIds: ["app_launch"] } },
-  })
+it("shows a stored list with the central Space's id alone as only the central Space", () => {
+  show({ readGraphIds: ["app_launch"] }, "app_launch")
   expect(onlyCentral().checked).toBe(true)
   expect(others().checked).toBe(false)
   expect(picker()).toHaveDisplayValue("Launch")
@@ -243,7 +237,115 @@ it("shows a list with the central Space's id alone as only the central Space", (
   fireEvent.click(others())
   flush()
   expect(mocks.confirm).toHaveBeenCalledOnce()
-  expect(mocks.mutate).toHaveBeenCalledOnce()
+  expect(mocks.mutate).not.toHaveBeenCalled()
+})
+
+/** Like the server: applies each save, unless it is told to refuse one. */
+const showLive = (readGraphIds: string[] | undefined, central: string) => {
+  const [settings, setSettings] = createSignal<Record<string, unknown>>({
+    readGraphIds,
+  })
+  const [defaultKgId, setDefaultKgId] = createSignal(central)
+  mocks.install = {
+    id: "i1",
+    teamId: "T1",
+    teamName: "Acme",
+    get settings() {
+      return settings()
+    },
+    get defaultKgId() {
+      return defaultKgId()
+    },
+  }
+  type Vars = { patch: { settings?: object; defaultKgId?: string } }
+  mocks.mutate.mockImplementation((async ({ patch }: Vars) => {
+    if (patch.settings) setSettings({ ...patch.settings })
+    if (patch.defaultKgId !== undefined) setDefaultKgId(patch.defaultKgId)
+    flush()
+  }) as never)
+  const view = render(() => <SlackBotPanel />)
+  flush()
+  return { view, saved: () => settings().readGraphIds }
+}
+const box = (name: string) =>
+  screen.getByRole<HTMLInputElement>("checkbox", { name })
+const tick = async (name: string) => {
+  fireEvent.click(box(name))
+  flush()
+  await Promise.resolve()
+  flush()
+}
+
+it("lets the central Space be checked first, then a second one", async () => {
+  const { saved } = showLive(undefined, "app_launch")
+  await tick("Launch")
+  expect(saved()).toEqual(["app_launch"])
+  expect(others().checked).toBe(true)
+  expect(box("Launch").checked).toBe(true)
+  await tick("Sales")
+  expect(saved()).toEqual(["app_launch", "app_sales"])
+  expect(mocks.confirm).not.toHaveBeenCalled()
+})
+
+it.each([
+  ["by its id", ["app_launch", "app_sales"]],
+  ["as the central Space", ["central", "app_sales"]],
+])(
+  "goes from two Spaces to the central one and back to two, listed %s",
+  async (_, list) => {
+    const { view, saved } = showLive(list, "app_launch")
+    await tick("Sales")
+    expect(saved()).toEqual(list.slice(0, 1))
+    expect(others().checked).toBe(true)
+    expect(box("Launch").checked).toBe(true)
+    await tick("Sales")
+    expect(saved()).toEqual(list)
+    await tick("Sales")
+    expect(mocks.confirm).not.toHaveBeenCalled()
+    // Without the last one, every shared Space would be read.
+    await tick("Launch")
+    expect(mocks.confirm).toHaveBeenCalledOnce()
+    expect(box("Launch").checked).toBe(true)
+    expect(saved()).toEqual(list.slice(0, 1))
+    mocks.confirm.mock.calls[0][0].onConfirm()
+    flush()
+    expect(saved()).toEqual([])
+    await tick("Launch")
+    // Opened again, it is shown as what channels read.
+    view.unmount()
+    render(() => <SlackBotPanel />)
+    flush()
+    expect(onlyCentral().checked).toBe(true)
+  }
+)
+
+it("ends a list checked by hand when only the central Space is chosen", async () => {
+  const { saved } = showLive(["app_launch", "app_sales"], "app_launch")
+  await tick("Sales")
+  fireEvent.click(onlyCentral())
+  flush()
+  expect(saved()).toEqual(["central"])
+  expect(onlyCentral().checked).toBe(true)
+  expect(screen.queryByRole("checkbox", { name: "Launch" })).toBeNull()
+})
+
+it("shows one picker for a list checked by hand, and leaves that list as it is", async () => {
+  const { saved } = showLive(["app_launch", "app_sales"], "app_launch")
+  await tick("Sales")
+  fireEvent.click(screen.getByRole("switch", { name: "Save channel memories" }))
+  flush()
+  await waitFor(() =>
+    expect(
+      screen.getAllByRole("combobox", { name: "Central Space" })
+    ).toHaveLength(1)
+  )
+  fireEvent.change(picker()!, { target: { value: "app_sales" } })
+  await waitFor(() => expect(picker()).toBeEnabled())
+  expect(saved()).toEqual(["app_launch"])
+  expect(mocks.mutate).toHaveBeenLastCalledWith({
+    installId: "i1",
+    patch: { defaultKgId: "app_sales" },
+  })
 })
 
 it.each([
@@ -303,15 +405,23 @@ it.each([
     const saves = () =>
       screen.getByRole("switch", { name: "Save channel memories" })
     expect(turns()).toBeEnabled()
+    picker()!.focus()
     fireEvent.change(picker()!, { target: { value: "app_sales" } })
+    // Browsers take the focus from a control that gets disabled.
+    picker()!.blur()
     flush()
     for (const control of [turns(), saves(), picker()!, onlyCentral()])
       expect(control).toBeDisabled()
     fireEvent.click(saves())
     expect(mocks.mutate).toHaveBeenCalledOnce()
 
+    expect(picker()).toHaveValue("app_sales")
+    expect(document.body).toHaveFocus()
+
     settle()
     await waitFor(() => expect(turns()).toBeEnabled())
+    expect(picker()).toHaveValue(want[0])
+    expect(picker()).toHaveFocus()
     expect(onlyCentral().checked).toBe(true)
     fireEvent.change(turns(), { target: { value: "8" } })
     expect(mocks.mutate).toHaveBeenLastCalledWith({
