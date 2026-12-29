@@ -589,7 +589,7 @@ class Studio {
     const at = now?.frame ?? restingFrame(wish)
     model.setLook(wish.path, wish.color, wish.outfit)
     model.setFace(
-      faceFor(now?.mood ?? wish.mood, now?.twist),
+      faceFor(now?.mood ?? wish.mood, now?.mouth),
       1 - (now?.shut ?? 0),
       canvas.width,
       now?.over && ((ctx) => now.over?.(ctx, 1))

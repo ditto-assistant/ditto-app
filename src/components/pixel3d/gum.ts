@@ -1,5 +1,5 @@
 import * as THREE from "three"
-import type { Twist } from "./faces"
+import type { Mouth } from "./faces"
 import { hold } from "./frames"
 import type { Touch } from "./model"
 import {
@@ -72,7 +72,7 @@ const wiped = (t: number, { from, to }: (typeof WIPES)[number]) =>
   THREE.MathUtils.clamp((t - from) / (to - from), 0, 1)
 
 /** Chews, blows with its lips together, is not amused, and chews on. */
-export const gumMouth = (t: number): Twist | undefined => {
+export const gumMouth = (t: number): Mouth | undefined => {
   if (t < 0.2 || t > GUM - 0.7) return undefined
   if (t > EAT + 0.25 || t < BLOW - 0.15)
     return Math.floor(t / 0.36) % 2 ? "chewLeft" : "chewRight"

@@ -1,8 +1,7 @@
 import * as THREE from "three"
 import { type Frame, frame, hold } from "./frames"
-import { ACHOO, puff } from "./sneeze"
 import type { SceneMaker } from "./stage"
-import type { Twist } from "./faces"
+import type { Mouth } from "./faces"
 import { GUM, gum, gumMouth, gumOver, gumShut } from "./gum"
 
 /**
@@ -22,8 +21,8 @@ export type Move = {
   label: string
   /** The face that goes with it. */
   mood: string | ((t: number) => string)
-  /** What the face does that its mood does not, if anything. */
-  twist?: (t: number) => Twist | undefined
+  /** What the mouth does instead of the mood's own, if anything. */
+  mouth?: (t: number) => Mouth | undefined
   /** How far the eyes are closed, besides the blinks. */
   shut?: (t: number) => number
   /** Paints what lands on the face, with `keep` of it left. */
@@ -51,19 +50,6 @@ export const STANCES: Partial<Frame>[] = [
 /** When it catches itself nodding off, and when that is over. */
 const CAUGHT = 4.5
 const NOD = 9.2
-
-/** When each hiccup comes, and when it holds its breath to stop them. */
-const HICS = [0.9, 2.9, 8]
-const HOLDS = 4.8
-
-/** Closed at each of these moments, for a change of face to hide behind. */
-const cues = (t: number, ...at: number[]) =>
-  Math.max(0, ...at.map((c) => 1 - Math.abs(t - c) / 0.08))
-/** A face from each moment on. */
-const acting =
-  (...faces: [from: number, mood: string][]) =>
-  (t: number) =>
-    faces.findLast(([from]) => t >= from)?.[1] ?? "happy"
 
 export const MOVES: Move[] = [
   {
@@ -110,7 +96,7 @@ export const MOVES: Move[] = [
     mood: (t) =>
       t < CAUGHT ? "sleepy" : t < CAUGHT + 1.1 ? "shocked" : "happy",
     // It whistles, as if nothing had happened.
-    twist: (t) => (t > CAUGHT + 1.1 && t < NOD - 0.6 ? "pursed" : undefined),
+    mouth: (t) => (t > CAUGHT + 1.1 && t < NOD - 0.6 ? "pursed" : undefined),
     shut: (t) =>
       Math.max(
         1 - Math.abs(t - CAUGHT) / 0.06,
@@ -158,106 +144,43 @@ export const MOVES: Move[] = [
     },
   },
   {
-    id: "hiccups",
-    label: "Gets the hiccups",
-    mood: acting(
-      [0, "happy"],
-      [HICS[0], "shocked"],
-      [HICS[0] + 0.55, "curious"],
-      [HICS[1], "shocked"],
-      [HICS[1] + 0.55, "oops"],
-      [HOLDS, "flat"],
-      [HOLDS + 1.9, "cozy"],
-      [HICS[2], "shocked"],
-      [HICS[2] + 0.8, "flat"],
-      [HICS[2] + 2.1, "happy"]
-    ),
-    shut: (t) =>
-      cues(
-        t,
-        ...HICS.flatMap((h, i) => [h, h + (i < 2 ? 0.55 : 0.8)]),
-        HOLDS,
-        HOLDS + 1.9,
-        HICS[2] + 2.1
-      ),
-    twist: (t) => (t > HOLDS && t < HOLDS + 1.9 ? "puffed" : undefined),
-    seconds: HICS[2] + 2.9,
-    // Two of them, and it wonders where they come from. It holds its breath,
-    // is ever so pleased with itself, and then comes the biggest one.
+    id: "hum",
+    label: "Hums to itself",
+    mood: "cozy",
+    seconds: 6.4,
+    // Rocks slowly from side to side with its eyes closed.
     at: (t, p) => {
-      const pops = HICS.map((h) =>
-        hold(t, h - 0.02, h + 0.1, h + 0.12, h + 0.4)
-      )
-      const pop = 0.7 * pops[0] + 0.8 * pops[1] + 1.15 * pops[2]
-      const belly = hold(t, HICS[0] + 0.7, HICS[0] + 1, HICS[1] - 0.4, HICS[1])
-      const puzzled = hold(t, HICS[1] + 0.6, HICS[1] + 0.9, HOLDS - 0.4, HOLDS)
-      const held = hold(t, HOLDS, HOLDS + 0.5, HOLDS + 1.7, HOLDS + 2.1)
-      const phew = hold(t, HOLDS + 1.9, HOLDS + 2.4, HICS[2] - 0.2, HICS[2])
-      const done = hold(
-        t,
-        HICS[2] + 0.8,
-        HICS[2] + 1.1,
-        HICS[2] + 1.9,
-        HICS[2] + 2.3
-      )
-      const shake = held * Math.sin(t * 38)
+      const on = hold(t, 0, 1, 5.3, 6.3)
+      const rock = Math.sin((t * 2 * Math.PI) / 2.6)
       return {
-        nod: p.nod - 6 * pop + 9 * belly - 3 * held + 4 * phew + 3 * done,
-        lean: p.lean + 5 * puzzled + 0.6 * shake,
-        turn: lerp(p.turn, 0, Math.min(1, pop + belly + held + done)),
-        gx: 4 * puzzled,
-        gy: -5 * belly + 5 * puzzled - 1.5 * done,
-        fl: p.fl + 4 * pop,
-        fr: p.fr + 4 * pop,
-        la: p.la + 16 * pop + 9 * held - 6 * phew,
-        ra: p.ra + 16 * pop + 9 * held - 6 * phew,
-        squash: -0.09 * pop + 0.1 * held + 0.035 * phew + 0.03 * done,
+        lean: lerp(p.lean, 5.5 * rock, on),
+        shift: lerp(p.shift, 3 * rock, on),
+        turn: lerp(p.turn, 6 * rock, on),
+        nod: p.nod + on * 2 * Math.abs(rock),
+        la: p.la + on * (5 + 7 * rock),
+        ra: p.ra + on * (5 - 7 * rock),
       }
     },
   },
   {
-    id: "sneeze",
-    label: "Sneezes so hard that it sits down",
-    mood: acting(
-      [0, "happy"],
-      [0.6, "oops"],
-      [ACHOO - 0.75, "chatty"],
-      [ACHOO + 0.5, "shocked"],
-      [ACHOO + 2.6, "bashful"],
-      [ACHOO + 3.9, "happy"]
-    ),
-    shut: (t) =>
-      Math.max(
-        cues(t, 0.6, ACHOO + 2.6, ACHOO + 3.9),
-        hold(t, 1.5, 1.6, 1.7, 1.85),
-        hold(t, ACHOO - 0.85, ACHOO - 0.76, ACHOO + 0.52, ACHOO + 0.6),
-        hold(t, ACHOO + 1.02, ACHOO + 1.09, ACHOO + 1.11, ACHOO + 1.18)
-      ),
-    twist: (t) => (t > ACHOO + 1.1 && t < ACHOO + 2.6 ? "dizzy" : undefined),
-    seconds: ACHOO + 4.9,
-    scene: puff,
-    // Ah. Ah! It stops, as if that was it. Then it goes off, lands on its
-    // bottom, wonders what happened, and gets back up.
+    id: "stretch",
+    label: "Has a small stretch",
+    mood: "cozy",
+    seconds: 4.8,
+    // The arms go down and back, never up, where they would ask for something.
     at: (t, p) => {
-      const a = ACHOO
-      const ah =
-        0.5 * hold(t, 0.7, 1.4, 1.5, 1.9) +
-        hold(t, a - 1.1, a - 0.3, a - 0.16, a + 0.12)
-      const choo = hold(t, a - 0.12, a + 0.12, a + 0.18, a + 0.5)
-      const down = hold(t, a + 0.06, a + 0.34, a + 3.1, a + 3.8)
-      const land = hold(t, a + 0.28, a + 0.38, a + 0.42, a + 0.7)
-      const dazed =
-        Math.sin((t - a) * 5) * hold(t, a + 0.9, a + 1.3, a + 2.2, a + 2.6)
+      const back = hold(t, 0.5, 1.6, 2.6, 3.6)
+      const sway = Math.sin((t - 1.4) * 2.6) * hold(t, 1.4, 1.8, 2.4, 2.9)
       return {
-        nod: p.nod - 11 * ah + 13 * choo - 3 * down,
-        lean: lerp(p.lean, 0, Math.min(1, ah + down)) + 5 * dazed,
-        shift: lerp(p.shift, 0, Math.min(1, ah + down)),
-        turn: lerp(p.turn, 0, Math.min(1, ah + down)),
-        gy: 3 * ah,
-        sit: down,
-        la: p.la + 14 * ah + 18 * choo + 6 * down,
-        ra: p.ra + 14 * ah + 18 * choo + 6 * down,
-        squash: -0.06 * ah + 0.07 * choo + 0.06 * land + 0.07 * down,
+        la: p.la + 17 * back,
+        ra: p.ra + 17 * back,
+        lf: p.lf - 0.3 * back,
+        rf: p.rf - 0.3 * back,
+        lb: p.lb * (1 - back),
+        rb: p.rb * (1 - back),
+        nod: p.nod - 7 * back,
+        lean: p.lean + 3 * sway,
+        squash: 0.04 * hold(t, 0, 0.5, 0.6, 1.2) - 0.07 * back,
       }
     },
   },
@@ -266,7 +189,7 @@ export const MOVES: Move[] = [
     label: "Blows a bubble that pops on its face",
     mood: "happy",
     seconds: GUM,
-    twist: gumMouth,
+    mouth: gumMouth,
     shut: gumShut,
     over: gumOver,
     scene: gum,
@@ -343,7 +266,7 @@ export function atEase(seed: number): Frame {
 export type AtEase = {
   frame: Frame
   mood: string
-  twist?: Twist
+  mouth?: Mouth
   /** 1 = eyes closed. */
   shut: number
   over?: (ctx: CanvasRenderingContext2D, keep: number) => void
@@ -414,7 +337,7 @@ export function moving(move: Move, seed: number, t: number): AtEase {
         : typeof mood === "string"
           ? mood
           : mood(t),
-    twist: move.twist?.(t),
+    mouth: move.mouth?.(t),
     over: over && ((ctx, keep) => over(ctx, t, keep)),
     shut,
     toy: scene && {
