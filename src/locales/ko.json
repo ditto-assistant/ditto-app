@@ -22481,5 +22481,18 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Confirm that your private chats are deleted": "비공개 채팅 삭제를 확인하세요",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "이 병합을 진행하면 다른 사람의 스페이스에 있는 내 비공개 채팅이 삭제됩니다. 이를 안내하는 확인란을 선택한 다음 다시 시도하세요. 확인란이 보이지 않으면 앱을 업데이트하거나 웹에서 Ditto를 사용하세요. 변경된 내용은 없습니다.",
+  "Private chats keep this Space from being handed over": "비공개 채팅이 있어 이 스페이스를 넘길 수 없습니다",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "비공개 채팅의 메모리는 아직 새 소유자에게 옮길 수 없습니다. 변경된 내용은 없습니다.",
+  "Private chats keep this organization from being merged": "비공개 채팅이 있어 이 조직을 병합할 수 없습니다",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "기본 스페이스에 있는 비공개 채팅의 메모리는 아직 옮길 수 없습니다. 변경된 내용은 없습니다.",
+  "Your private chats in {{n}} Space you don't own": "내 소유가 아닌 스페이스 {{n}}개에 있는 비공개 채팅",
+  "Your private chats in {{n}} Spaces you don't own": "내 소유가 아닌 스페이스 {{n}}개에 있는 비공개 채팅",
+  "Your private chats in other people's Spaces": "다른 사람의 스페이스에 있는 비공개 채팅",
+  "Deleted with the account, along with what Ditto remembers from them.": "계정과 함께 삭제되며, Ditto가 그 채팅에서 기억한 내용도 삭제됩니다.",
+  "Tick the box that says your private chats are deleted.": "비공개 채팅이 삭제된다는 확인란을 선택하세요.",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "다른 사람의 스페이스에 있는 내 비공개 채팅과 Ditto가 그 채팅에서 기억한 내용을 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
+  "Private chats keep this agent from being moved": "비공개 채팅이 있어 이 에이전트를 옮길 수 없습니다"
 }

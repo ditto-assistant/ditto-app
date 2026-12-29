@@ -1468,6 +1468,7 @@ export default function BotSidebar(props: {
         <Match keyed when={historyKey()}>
           {(_key) => (
             <BotThreads
+              agentName={agentName}
               drill={sidebarDrill()!}
               agents={agents()}
               mobile={props.mobile}
@@ -2466,6 +2467,7 @@ function LocalChatPane(props: {
 }
 
 function BotThreads(props: {
+  agentName: (agent: ChatAgent) => string
   drill: SidebarDrill
   agents: readonly ChatAgent[]
   mobile?: boolean
@@ -2591,10 +2593,9 @@ function BotThreads(props: {
     if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current && isRouterEndpointAgent(current))
       return routerEndpointName(current) || t(msg("Router"))
-    if (current)
-      return current.kind === "main"
-        ? mainAgentVisibleName(current.name, t(msg("Ditto")))
-        : sidebarAppDisplayName(current) || current.name || t(msg("Ditto"))
+    if (current && current.kind !== "main" && sidebarAppMeta(current))
+      return sidebarAppDisplayName(current) || t(msg("Ditto"))
+    if (current) return props.agentName(current) || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its

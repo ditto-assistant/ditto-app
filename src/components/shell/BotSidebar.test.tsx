@@ -2311,6 +2311,19 @@ describe("BotSidebar", () => {
         name: "Agent actions for Research · ops",
       })
       expect(menu).toHaveTextContent("Research · ops")
+      selectAllChats("Enter")
+      expect(
+        screen.getByRole("region", { name: "Research · ops" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("heading", { name: "Research · ops" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("searchbox", { name: "Search Research · ops chats" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: "Agent actions for Research · ops" })
+      ).toBeVisible()
       expect(ops.name).toBe("Research")
     }
   )
