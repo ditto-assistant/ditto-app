@@ -57,7 +57,7 @@ import {
 import { getPlatformInfo, isDesktopApp, isNativePlatform } from "@/lib/platform"
 import { isRevenueCatNativeAvailable } from "@/lib/revenueCatPurchases"
 import { notifyError } from "@/lib/errors"
-import { planTierDisplayName } from "@/lib/planTierNames"
+import { isPayAsYouGoPlan, planTierDisplayName } from "@/lib/planTierNames"
 import {
   canShowTestFlightBillingFields,
   formatTestFlightSubscriptionStatus,
@@ -184,8 +184,7 @@ const WebBillingTabContent: Component<{
       return formatSubscriptionStatus(legacyStatus)
     }
     if (versioned.status === "unavailable") return t(msg("Unavailable"))
-    if (versioned.planKey === "free" || versioned.planKey === "payg")
-      return t(msg("Pay as you go"))
+    if (isPayAsYouGoPlan(versioned.planKey)) return t(msg("Pay as you go"))
     return versioned.status === "active"
       ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
       : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })

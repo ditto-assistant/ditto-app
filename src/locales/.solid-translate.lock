@@ -31494,6 +31494,10 @@
       "hash": "a1c274abeef87e2e",
       "source": "Checking account billing access…"
     },
+    "Compare Pay as you go, Plus and Pro": {
+      "hash": "50abf3b4d2a85d36",
+      "source": "Compare Pay as you go, Plus and Pro"
+    },
     "Compare plans": {
       "hash": "30d9abfd7c7af513",
       "source": "Compare plans"
@@ -69573,10 +69577,6 @@
     "Comment posted on GitHub": {
       "hash": "1382b5061da276ab",
       "source": "Comment posted on GitHub"
-    },
-    "Compare Free, Plus and Pro": {
-      "hash": "883a0f2abefc765b",
-      "source": "Compare Free, Plus and Pro"
     },
     "Compare with other files in this Space": {
       "hash": "80dd68299845659f",

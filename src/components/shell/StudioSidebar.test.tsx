@@ -109,6 +109,7 @@ const mocks = vi.hoisted(() => ({
   signOut: vi.fn(async () => {}),
   signOutAll: vi.fn(async () => {}),
   billingRefetchError: false,
+  billingPlan: { planKey: "pro", planName: "Pro" },
   accountSessions: [
     {
       id: "rowan-session",
@@ -210,7 +211,12 @@ vi.mock("@/hooks/useResourceBilling", () => ({
       data: {
         payerScope: "personal",
         status: "active",
-        planName: "Pro",
+        get planKey() {
+          return mocks.billingPlan.planKey
+        },
+        get planName() {
+          return mocks.billingPlan.planName
+        },
         periodEnd: "2099-01-01",
         flexibleAllowance: { remaining: 100 },
       },
@@ -577,6 +583,26 @@ describe("Studio sidebar: the agents pane", () => {
     await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
     expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
     expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it.each([
+    { planKey: "free", planName: "Free" },
+    { planKey: "payg", planName: "Flex" },
+  ])("names the $planKey plan Pay as you go", async (plan) => {
+    const previous = mocks.billingPlan
+    mocks.billingPlan = plan
+    try {
+      render(() => <StudioSidebar />)
+      const account = screen.getByRole("button", {
+        name: "Account menu for Rowan Ellis",
+      })
+      expect(account).toHaveTextContent("Pay as you go · 2.5B credits")
+      await openMenu(account)
+      expect(
+        await screen.findByRole("menuitem", { name: /^Pay as you go/ })
+      ).toBeVisible()
+    } finally {
+      mocks.billingPlan = previous
+    }
   })
   it("keeps the scoped plan when a background refresh fails", () => {
     mocks.billingRefetchError = true

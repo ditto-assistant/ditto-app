@@ -7,6 +7,7 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatCredits, formatTimeUntilReset } from "@/lib/billingFormat"
+import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import UsageForecastSection from "./UsageForecast"
 
 export function resourceBillingLabel(
@@ -106,7 +107,9 @@ const ResourceUsageCard: Component<{
       <Show when={billing.snapshot()}>
         {(current) => (
           <>
-            <p class="text-sm font-medium">{current().planName}</p>
+            <p class="text-sm font-medium">
+              {resourcePlanDisplayName(current(), t)}
+            </p>
             <Show
               when={
                 current().status === "payment_required" ||
