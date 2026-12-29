@@ -90749,6 +90749,18 @@
     "Selecting text in the Apply to search field no longer loses your selection, so you can edit or replace the text you highlighted.": {
       "hash": "a56560116e86c392",
       "source": "Selecting text in the Apply to search field no longer loses your selection, so you can edit or replace the text you highlighted."
+    },
+    "Hear a chat's pin status": {
+      "hash": "deed038b86cca917",
+      "source": "Hear a chat's pin status"
+    },
+    "In Recent and All chats, assistive technology now announces each chat's pin status.": {
+      "hash": "9351398b316e2853",
+      "source": "In Recent and All chats, assistive technology now announces each chat's pin status."
+    },
+    "Make pinned chats easier to identify": {
+      "hash": "2b190ea5e7973622",
+      "source": "Make pinned chats easier to identify"
     }
   }
 }
