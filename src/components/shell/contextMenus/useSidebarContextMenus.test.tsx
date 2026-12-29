@@ -278,6 +278,7 @@ describe("useSidebarContextMenus", () => {
             data-testid="other-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, otherSpaceAgent, {
+                displayName: "Research Bot · -space",
                 onNavigate: onNavigateAgent,
                 onMoved: onMovedAgent,
               })
@@ -673,6 +674,7 @@ describe("useSidebarContextMenus", () => {
     expect(agentActionTarget()).toMatchObject({
       kind: "transfer",
       agent: otherSpaceAgent,
+      displayName: "Research Bot · -space",
       currentKgID: "app_other_u1",
     })
     expect(onMovedAgent).not.toHaveBeenCalled()
