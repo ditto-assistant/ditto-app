@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More predictable sidebar navigation",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Stay in the sidebar after deleting a section",
+          "description": "Deleting a sidebar section no longer opens the New agent dialog unexpectedly, so you can continue where you were without an unrelated interruption."
+        }
+      ]
+    }
+  ]
+}
