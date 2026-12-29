@@ -390,6 +390,7 @@ describe("persister", () => {
         // A stored "pending" would offer a call again that may have run.
         "tool-approval",
         "toolApprovals",
+        "composio-action-proposal",
         "sharedAgentsWithMe",
         "personality",
       ]) {

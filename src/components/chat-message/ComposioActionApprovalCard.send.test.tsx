@@ -181,7 +181,9 @@ describe("a connected Outlook email", () => {
     )
     expect(mocks.approve).toHaveBeenCalledTimes(1)
     expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
-      body: "Hi Sam, see you at 6.",
+      shownMark: undefined,
+      edits: { body: "Hi Sam, see you at 6." },
+      draftVersion: undefined,
     })
   })
 
@@ -306,7 +308,9 @@ describe("a connected Slack message", () => {
     flush()
     await screen.findByText("Sent to #launch")
     expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
-      text: "Ship it today",
+      shownMark: undefined,
+      edits: { text: "Ship it today" },
+      draftVersion: undefined,
     })
   })
 
@@ -358,7 +362,9 @@ describe("connected sends after code review", () => {
     fireEvent.click(sendButton())
     await screen.findByText("Sent to #launch")
     expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
-      text: "Edited, not dropped",
+      shownMark: undefined,
+      edits: { text: "Edited, not dropped" },
+      draftVersion: undefined,
     })
   })
 

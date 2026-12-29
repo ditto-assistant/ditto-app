@@ -40,6 +40,12 @@ export function openToolApprovalText(
           "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again."
         )
       )
+    case "tool_approval_arguments_changed":
+      return t(
+        msg(
+          "Ditto filled in a detail that was missing on this card. Nothing was run. Please check it and approve it again."
+        )
+      )
     case "tool_approval_tool_unchecked":
       return t(
         msg(
@@ -88,6 +94,12 @@ export function closedToolApprovalText(
       return t(
         msg(
           "This tool's server is no longer there, so this request is closed. Nothing was run."
+        )
+      )
+    case "tool_approval_action_gone":
+      return t(
+        msg(
+          "This action is no longer available, so this request is closed. Nothing was run."
         )
       )
     case "tool_approval_tool_unverifiable":

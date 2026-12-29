@@ -29074,6 +29074,10 @@
       "hash": "4b95a9d363915273",
       "source": "This tool's server is no longer there, so this request is closed. Nothing was run."
     },
+    "This action is no longer available, so this request is closed. Nothing was run.": {
+      "hash": "4dbbc12f0a0c4e05",
+      "source": "This action is no longer available, so this request is closed. Nothing was run."
+    },
     "This tool couldn't be checked, so this request is closed. Nothing was run.": {
       "hash": "5600e3d85b65bbf5",
       "source": "This tool couldn't be checked, so this request is closed. Nothing was run."
@@ -29089,6 +29093,10 @@
     "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again.": {
       "hash": "81937a15db913827",
       "source": "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again."
+    },
+    "Ditto filled in a detail that was missing on this card. Nothing was run. Please check it and approve it again.": {
+      "hash": "97b715e3577af1d2",
+      "source": "Ditto filled in a detail that was missing on this card. Nothing was run. Please check it and approve it again."
     },
     "Couldn't check this tool right now. Nothing was run. You can try again in a moment.": {
       "hash": "132025d5f13c5bbf",
