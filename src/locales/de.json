@@ -18787,6 +18787,7 @@
   "That wallet approval expired. Start again and sign the fresh request.": "Diese Wallet-Genehmigung ist abgelaufen. Starte erneut und signiere die neue Anfrage.",
   "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again.": "Diese Wallet-Signatur stimmte nicht überein. Genehmige die exakt gleiche Anfrage mit deinem verknüpften Coldkey und versuche es erneut.",
   "That workflow isn't in your list anymore.": "Dieser Workflow ist nicht mehr in deiner Liste.",
+  "That was too many changes at once. Select a smaller part of the document and try again.": "Das waren zu viele Änderungen auf einmal. Wähle einen kleineren Teil des Dokuments aus und versuche es erneut.",
   "That workspace isn't available right now. Switch workspaces and try again.": "Dieser Arbeitsbereich ist derzeit nicht verfügbar. Wechseln Sie den Arbeitsbereich und versuchen Sie es erneut.",
   "That's a different account. Reload the page and try again.": "Das ist ein anderes Konto. Lade die Seite neu und versuche es noch einmal.",
   "That's a different account. Try again and choose the right one.": "Das ist ein anderes Konto. Versuche es noch einmal und wähle das richtige aus.",

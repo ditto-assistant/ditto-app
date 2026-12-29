@@ -18787,6 +18787,7 @@
   "That wallet approval expired. Start again and sign the fresh request.": "そのウォレットの承認は期限切れです。最初からやり直し、新しいリクエストに署名してください。",
   "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again.": "そのウォレット署名は一致しませんでした。リンク済みのコールドキーで同じリクエストを承認して、もう一度お試しください。",
   "That workflow isn't in your list anymore.": "そのワークフローはもうリストにありません。",
+  "That was too many changes at once. Select a smaller part of the document and try again.": "一度の変更が多すぎました。ドキュメントのより小さな範囲を選択して、もう一度お試しください。",
   "That workspace isn't available right now. Switch workspaces and try again.": "そのワークスペースは現在利用できません。ワークスペースを切り替えてもう一度お試しください。",
   "That's a different account. Reload the page and try again.": "別のアカウントです。ページを再読み込みして、もう一度お試しください。",
   "That's a different account. Try again and choose the right one.": "別のアカウントです。もう一度試して、正しいアカウントを選択してください。",

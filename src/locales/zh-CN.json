@@ -18787,6 +18787,7 @@
   "That wallet approval expired. Start again and sign the fresh request.": "该钱包授权已过期。请重新开始，并为新请求签名。",
   "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again.": "该钱包签名不匹配。请使用关联的冷密钥批准完全相同的请求，然后重试。",
   "That workflow isn't in your list anymore.": "该工作流已不在你的列表中。",
+  "That was too many changes at once. Select a smaller part of the document and try again.": "一次更改的内容过多。请选择文档中较小的部分，然后重试。",
   "That workspace isn't available right now. Switch workspaces and try again.": "该工作区目前不可用。请切换工作区并重试。",
   "That's a different account. Reload the page and try again.": "这是另一个帐户。请重新加载页面，然后重试。",
   "That's a different account. Try again and choose the right one.": "这是另一个账户。请重试并选择正确的账户。",
