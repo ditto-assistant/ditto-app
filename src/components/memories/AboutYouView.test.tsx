@@ -173,6 +173,24 @@ describe("AboutYouView", () => {
     }
   )
 
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps the correction draft when Escape belongs to the IME (%o)",
+    (composition) => {
+      mount([fact({})])
+      fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+      flush()
+      const input = screen.getByLabelText("Corrected value")
+      fireEvent.input(input, { target: { value: "東京" } })
+      fireEvent.keyDown(input, { key: "Escape", ...composition })
+      flush()
+      expect(screen.getByLabelText("Corrected value")).toHaveValue("東京")
+      fireEvent.keyDown(input, { key: "Escape" })
+      flush()
+      expect(screen.queryByLabelText("Corrected value")).toBeNull()
+      expect(state.save).not.toHaveBeenCalled()
+    }
+  )
+
   it("corrects a fact in place", async () => {
     mount([fact({})])
     fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))

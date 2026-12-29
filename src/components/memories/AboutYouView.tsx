@@ -18,6 +18,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
@@ -621,7 +622,12 @@ const FactRow: Component<{
             aria-label={t(msg("Corrected value"))}
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (!props.busy && event.key === "Escape") cancelEdit()
+              if (
+                !props.busy &&
+                event.key === "Escape" &&
+                !isComposingKey(event)
+              )
+                cancelEdit()
             }}
           />
           <Button
