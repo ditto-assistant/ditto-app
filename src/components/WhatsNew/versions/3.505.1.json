@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep chat details closed",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from opening chat details",
+          "description": "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly."
+        }
+      ]
+    }
+  ]
+}
