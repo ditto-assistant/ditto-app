@@ -11821,8 +11821,8 @@ describe("SendMessage", () => {
         finishSharedAgentsLoading()
         forgetOwnThreads()
       })
-      const sendWhilePending = async () => {
-        mockCommandProtocolEnabled[1](true)
+      const sendWhilePending = async (socket = true) => {
+        mockCommandProtocolEnabled[1](socket)
         mockActiveThreadId[1]("thread-followup")
         mockMessage[1]("hello there")
         const release = beginSharedAgentsLoading()
@@ -11831,6 +11831,7 @@ describe("SendMessage", () => {
         await new Promise((resolve) => setTimeout(resolve, 50))
         flush()
         expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        expect(mockPrompt).not.toHaveBeenCalled()
         return release
       }
 
@@ -11850,6 +11851,24 @@ describe("SendMessage", () => {
         await waitFor(() =>
           expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
         )
+      })
+
+      it("also holds a send without a chat socket until the chat is known", async () => {
+        const release = await sendWhilePending(false)
+        setSharedAgentsRegistry([shared(true)])
+        release()
+        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
+        await waitFor(() =>
+          expect(screen.getByLabelText("Send message")).toBeEnabled()
+        )
+        expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+      })
+
+      it("sends an own chat without a chat socket as soon as it is known", async () => {
+        await sendWhilePending(false)
+        confirmOwnThread("thread-followup")
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
       })
 
       it("sends once a shared chat turns out to need no note", async () => {

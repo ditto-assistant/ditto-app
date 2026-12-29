@@ -7950,24 +7950,26 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "completed" as const }
         }
 
-        const noticeCameAfterSend = () =>
+        // Before either way of sending: without a chat socket yet, a cold start
+        // takes the direct one.
+        if (
+          !(await awaitSharedRegistryForPersonalThread(
+            activeGraph().kgID,
+            targetThreadId,
+            () =>
+              sameSubmissionScope() &&
+              chatableActiveGraphTargetMatches(target, activeGraph())
+          ))
+        ) {
+          throw new WorkspaceChangedDuringSubmitError()
+        }
+        if (
           ownerUnknownAtSend &&
           !target.kgID &&
           sharedAgentNeedsNotice(targetThreadId)
+        )
+          throw new SharedAgentNoticeFirstError()
         if (commandDrivenSubmit) {
-          const graphForSubmit = activeGraph()
-          if (
-            !(await awaitSharedRegistryForPersonalThread(
-              graphForSubmit.kgID,
-              targetThreadId,
-              () =>
-                sameSubmissionScope() &&
-                chatableActiveGraphTargetMatches(target, activeGraph())
-            ))
-          ) {
-            throw new WorkspaceChangedDuringSubmitError()
-          }
-          if (noticeCameAfterSend()) throw new SharedAgentNoticeFirstError()
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
             userID,
@@ -8128,7 +8130,6 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
-        if (noticeCameAfterSend()) throw new SharedAgentNoticeFirstError()
         ownedSubmission.dispatched = true
         ownedSubmission.pairID = optimisticPairID
         if (sameSubmissionAccount()) {
