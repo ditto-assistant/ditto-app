@@ -89929,6 +89929,34 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "Allow voice in the Ditto window, then try again.": {
+      "hash": "9f79184edc7863f8",
+      "source": "Allow voice in the Ditto window, then try again."
+    },
+    "Couldn’t turn that into text. Try again.": {
+      "hash": "892726685e0d49e5",
+      "source": "Couldn’t turn that into text. Try again."
+    },
+    "Ditto couldn’t open that chat, so this wasn’t sent.": {
+      "hash": "9c7340f7f3a2222a",
+      "source": "Ditto couldn’t open that chat, so this wasn’t sent."
+    },
+    "Sign in to Ditto to use voice.": {
+      "hash": "773b53a2e7e17f22",
+      "source": "Sign in to Ditto to use voice."
+    },
+    "Sign in to Ditto, then send this again.": {
+      "hash": "7d945b91e78e506d",
+      "source": "Sign in to Ditto, then send this again."
+    },
+    "That agent isn’t available in this Space.": {
+      "hash": "e39a8287ef0b1094",
+      "source": "That agent isn’t available in this Space."
+    },
+    "That didn’t send. Your message is still here.": {
+      "hash": "c16d80ee032f9a64",
+      "source": "That didn’t send. Your message is still here."
     }
   }
 }
