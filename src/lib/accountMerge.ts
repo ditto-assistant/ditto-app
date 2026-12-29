@@ -165,6 +165,8 @@ export interface WizardGate {
   planValid: boolean
   /** The typed email matches the source account. */
   confirmed: boolean
+  /** Private chats would be deleted and the person hasn't agreed to it. */
+  privateChatsUnconfirmed?: boolean
   /** A create or approve call is in flight. */
   running: boolean
 }
@@ -190,6 +192,7 @@ export function canContinue(step: WizardStep, gate: WizardGate): boolean {
         !gate.blocked &&
         gate.planValid &&
         gate.confirmed &&
+        !gate.privateChatsUnconfirmed &&
         !gate.running
       )
   }
@@ -205,6 +208,7 @@ export type ReviewBlockReason =
   | "preview"
   | "blocked"
   | "plan"
+  | "private_chats"
   | "confirm"
   | "running"
 
@@ -216,6 +220,7 @@ export function reviewBlockReason(
   if (!gate.previewReady) return "preview"
   if (gate.blocked) return "blocked"
   if (!gate.planValid) return "plan"
+  if (gate.privateChatsUnconfirmed) return "private_chats"
   if (!gate.confirmed) return "confirm"
   return undefined
 }

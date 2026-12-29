@@ -22481,5 +22481,18 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Confirm that your private chats are deleted": "Bestätige, dass deine privaten Chats gelöscht werden",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "Beim Zusammenführen werden deine privaten Chats in Spaces anderer Personen gelöscht. Setze das Häkchen dafür und versuche es erneut. Wenn du es nicht siehst, aktualisiere die App oder nutze Ditto im Web. Es wurde nichts geändert.",
+  "Private chats keep this Space from being handed over": "Private Chats verhindern die Übergabe dieses Space",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "Die Erinnerungen aus seinen privaten Chats können noch nicht an einen neuen Besitzer übergehen. Es wurde nichts geändert.",
+  "Private chats keep this organization from being merged": "Private Chats verhindern die Zusammenführung dieser Organisation",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "Die Erinnerungen aus privaten Chats in ihrem Haupt-Space können noch nicht verschoben werden. Es wurde nichts geändert.",
+  "Your private chats in {{n}} Space you don't own": "Deine privaten Chats in {{n}} Space, der dir nicht gehört",
+  "Your private chats in {{n}} Spaces you don't own": "Deine privaten Chats in {{n}} Spaces, die dir nicht gehören",
+  "Your private chats in other people's Spaces": "Deine privaten Chats in Spaces anderer Personen",
+  "Deleted with the account, along with what Ditto remembers from them.": "Werden mit dem Konto gelöscht, ebenso das, was Ditto sich daraus gemerkt hat.",
+  "Tick the box that says your private chats are deleted.": "Setze das Häkchen, dass deine privaten Chats gelöscht werden.",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Meine privaten Chats in Spaces anderer Personen löschen, ebenso das, was Ditto sich daraus gemerkt hat. Das lässt sich nicht rückgängig machen.",
+  "Private chats keep this agent from being moved": "Private Chats verhindern das Verschieben dieses Agenten"
 }

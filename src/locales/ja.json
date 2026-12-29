@@ -22481,5 +22481,18 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Confirm that your private chats are deleted": "プライベートチャットの削除を確認してください",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "この統合を行うと、他の人のスペースにあるあなたのプライベートチャットが削除されます。その旨のチェックボックスをオンにして、もう一度お試しください。表示されない場合は、アプリを更新するか、Web版のDittoをご利用ください。変更は行われていません。",
+  "Private chats keep this Space from being handed over": "プライベートチャットがあるため、このスペースを譲渡できません",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "プライベートチャットのメモリは、まだ新しい所有者に移動できません。変更は行われていません。",
+  "Private chats keep this organization from being merged": "プライベートチャットがあるため、この組織を統合できません",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "メインスペースにあるプライベートチャットのメモリは、まだ移動できません。変更は行われていません。",
+  "Your private chats in {{n}} Space you don't own": "自分が所有していない{{n}}個のスペースにあるプライベートチャット",
+  "Your private chats in {{n}} Spaces you don't own": "自分が所有していない{{n}}個のスペースにあるプライベートチャット",
+  "Your private chats in other people's Spaces": "他の人のスペースにあるプライベートチャット",
+  "Deleted with the account, along with what Ditto remembers from them.": "アカウントとともに削除されます。Dittoがそこから記憶した内容も削除されます。",
+  "Tick the box that says your private chats are deleted.": "プライベートチャットが削除されることを確認するチェックボックスをオンにしてください。",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "他の人のスペースにある自分のプライベートチャットと、Dittoがそこから記憶した内容を削除します。この操作は元に戻せません。",
+  "Private chats keep this agent from being moved": "プライベートチャットがあるため、このエージェントを移動できません"
 }

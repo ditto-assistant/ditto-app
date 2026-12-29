@@ -48,6 +48,8 @@ vi.mock("@/hooks/useFriends", () => ({
           firstName: "Another",
           lastName: "Person",
         },
+        { uid: "", username: "stranger", firstName: "", lastName: "" },
+        { uid: "ref:x", username: "stranger-2", firstName: "", lastName: "" },
       ],
       dataUpdatedAt: 1,
       status: "success",
@@ -125,6 +127,16 @@ it("grants the selected immutable UID after showing the exact session and termin
   )
   await waitFor(() => expect(mocks.success).toHaveBeenCalled())
   expect(mocks.grant).not.toHaveBeenCalledWith("omarzanji")
+})
+
+it("offers nobody the server gave no UID for", () => {
+  mount()
+  fireEvent.input(screen.getByLabelText("Add a person"), {
+    target: { value: "stranger" },
+  })
+  flush()
+  expect(screen.getAllByRole("radio")).toHaveLength(2)
+  expect(screen.queryByRole("radio", { name: /stranger/ })).toBeNull()
 })
 
 it("revokes the exact grantee UID rather than a display name", async () => {
