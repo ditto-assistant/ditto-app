@@ -22,4 +22,4 @@
 
 - [ ] PR title follows conventional commits (`<type>(<scope>)?: <subject>`)
 - [ ] External contributors: posted `I agree to the Ditto Contributor License Agreement (v1).` as a PR comment (see [CLA.md](https://github.com/ditto-assistant/ditto-app/blob/main/CLA.md))
-- [ ] No secrets, tokens, or private user data included
+- [ ] No secrets, tokens, private user data, preview URLs, or test account credentials included
