@@ -155,10 +155,17 @@ function technicalOf(error: unknown): string {
   }
 }
 
-function isOffline(error: unknown): boolean {
+function isOffline(
+  error: unknown,
+  status: number | undefined,
+  code: string | undefined
+): boolean {
+  // Someone answered, so the connection is not what failed.
+  if (status !== undefined) return false
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return true
   }
+  if (code === "auth/network-request-failed") return true
   // fetch rejects with a TypeError, but several layers (LLM.ts, the queue
   // transport) rethrow it as a plain Error with the same text.
   return (
@@ -167,6 +174,11 @@ function isOffline(error: unknown): boolean {
       error.message
     )
   )
+}
+
+/** The request never reached a server, so it is worth repeating once there is a connection. */
+export function isConnectionError(error: unknown): boolean {
+  return isOffline(error, getErrorStatus(error), getErrorCode(error))
 }
 
 function isTimeout(error: unknown): boolean {
@@ -345,7 +357,15 @@ function classify(
   code: string | undefined,
   t: TranslateFn
 ): Verdict {
-  if (error instanceof AuthRequiredError || status === 401) {
+  if (
+    error instanceof AuthRequiredError ||
+    status === 401 ||
+    // Firebase could not renew the session's token.
+    code === "auth/user-token-expired" ||
+    code === "auth/user-not-found" ||
+    code === "auth/invalid-user-token" ||
+    code === "auth/invalid-refresh-token"
+  ) {
     return {
       title: t(msg("You're signed out")),
       message: t(msg("Sign in again to continue.")),
@@ -1292,7 +1312,7 @@ function classify(
       reportable: true,
     }
   }
-  if (isOffline(error)) {
+  if (isOffline(error, status, code)) {
     return {
       title: t(msg("You're offline")),
       message: t(msg("Check your connection and try again.")),

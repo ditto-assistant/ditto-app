@@ -11,6 +11,8 @@ import {
   parseWorkbookResponse,
   readWorkbook,
   sortCellRange,
+  workbookContext,
+  WorkbookTooLargeError,
   writeWorkbook,
 } from "./workbookEngine"
 
@@ -211,6 +213,19 @@ describe("workbook editing", () => {
         workbook
       )
     ).toEqual({ type: "answer", message: "Ready" })
+  })
+})
+
+describe("what Ditto gets of a workbook", () => {
+  it("tells a workbook that is too large from any other failure", () => {
+    const workbook = newWorkbook()
+    workbook.worksheets[0].getCell("A1").value = "x".repeat(150_001)
+    expect(() => workbookContext(workbook)).toThrow(WorkbookTooLargeError)
+    workbook.worksheets[0].eachRow = () => {
+      throw new Error("another failure")
+    }
+    expect(() => workbookContext(workbook)).toThrow("another failure")
+    expect(() => workbookContext(workbook)).not.toThrow(WorkbookTooLargeError)
   })
 })
 
