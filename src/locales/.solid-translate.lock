@@ -90625,6 +90625,130 @@
     "If you subscribed on another device, cancel the subscription there too.": {
       "hash": "6ce00fc379388d05",
       "source": "If you subscribed on another device, cancel the subscription there too."
+    },
+    "After you reset profile changes, focus returns to the first field so you can continue editing with your keyboard.": {
+      "source": "After you reset profile changes, focus returns to the first field so you can continue editing with your keyboard.",
+      "hash": "5ea37d3610481e88"
+    },
+    "Before you delete your account or review a merge, Ditto explains when you need to cancel an App Store or Google Play subscription in that store and provides a link to manage it. If the subscription source isn’t known, Ditto gives a general notice; web plans end with the account.": {
+      "source": "Before you delete your account or review a merge, Ditto explains when you need to cancel an App Store or Google Play subscription in that store and provides a link to manage it. If the subscription source isn’t known, Ditto gives a general notice; web plans end with the account.",
+      "hash": "2360b07bd13389a2"
+    },
+    "Choose the right agent to transfer": {
+      "source": "Choose the right agent to transfer",
+      "hash": "c3179b3d81b80580"
+    },
+    "Choose what Slack can read": {
+      "source": "Choose what Slack can read",
+      "hash": "737a8d375218ade5"
+    },
+    "Choose whether the Slack bot reads only the team's central Space or also reads Spaces shared with your team. Ditto asks you to confirm before expanding access, and existing installations keep their current choice.": {
+      "source": "Choose whether the Slack bot reads only the team's central Space or also reads Spaces shared with your team. Ditto asks you to confirm before expanding access, and existing installations keep their current choice.",
+      "hash": "347abd4f30b62b93"
+    },
+    "Clarify GitHub chat access": {
+      "source": "Clarify GitHub chat access",
+      "hash": "1094efac6f4ea2df"
+    },
+    "Continue long edits in smaller parts": {
+      "source": "Continue long edits in smaller parts",
+      "hash": "4af535d0049d9075"
+    },
+    "Handle larger document edits": {
+      "source": "Handle larger document edits",
+      "hash": "df41afce91e3ba18"
+    },
+    "Identify agents with the same name": {
+      "source": "Identify agents with the same name",
+      "hash": "6381c7395db1ff18"
+    },
+    "If you type an @ in front of your Ditto handle, it is removed without moving the caret to the end, so you can keep editing where you were.": {
+      "source": "If you type an @ in front of your Ditto handle, it is removed without moving the caret to the end, so you can keep editing where you were.",
+      "hash": "0b52d88d3ea70c88"
+    },
+    "Keep account deletion controls steady": {
+      "source": "Keep account deletion controls steady",
+      "hash": "0c50f4f2815e5daa"
+    },
+    "Keep keyboard focus after resetting your profile": {
+      "source": "Keep keyboard focus after resetting your profile",
+      "hash": "670249f8069b525f"
+    },
+    "Keep subscription details from shifting the dialog": {
+      "source": "Keep subscription details from shifting the dialog",
+      "hash": "17885cb53f31a823"
+    },
+    "Keep your place when entering a handle": {
+      "source": "Keep your place when entering a handle",
+      "hash": "0fcb86ec592dfba7"
+    },
+    "Know what happens to subscriptions": {
+      "source": "Know what happens to subscriptions",
+      "hash": "9715df52dae8a226"
+    },
+    "Know which actions the setting controls": {
+      "source": "Know which actions the setting controls",
+      "hash": "00999e06c6837439"
+    },
+    "Make profile editing easier": {
+      "source": "Make profile editing easier",
+      "hash": "507ff3a6facfb15f"
+    },
+    "Review subscriptions before deleting an account": {
+      "source": "Review subscriptions before deleting an account",
+      "hash": "b00e0394d6339f6e"
+    },
+    "See which agent you’re chatting with": {
+      "source": "See which agent you’re chatting with",
+      "hash": "2d9fe3e05020236c"
+    },
+    "See why a handover can’t continue": {
+      "source": "See why a handover can’t continue",
+      "hash": "ac8e0ed283f957c6"
+    },
+    "Set Slack’s shared Space access": {
+      "source": "Set Slack’s shared Space access",
+      "hash": "1eed208d9e493c34"
+    },
+    "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes.": {
+      "source": "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes.",
+      "hash": "1960f67798c8f0e1"
+    },
+    "The transfer dialog now includes enough context to distinguish agents that share a name, helping you confirm the right agent before transferring it.": {
+      "source": "The transfer dialog now includes enough context to distinguish agents that share a name, helping you confirm the right agent before transferring it.",
+      "hash": "4991d07ccb3f1d2d"
+    },
+    "Understand transfer limits": {
+      "source": "Understand transfer limits",
+      "hash": "01de66dac6753f2f"
+    },
+    "When a document request needs more changes than Ditto can handle at once, it now completes the first part and tells you where to continue. Select the next part of the document and ask Ditto to finish the remaining changes.": {
+      "source": "When a document request needs more changes than Ditto can handle at once, it now completes the first part and tells you where to continue. Select the next part of the document and ask Ditto to finish the remaining changes.",
+      "hash": "a5b4555745c43f27"
+    },
+    "When a Space or agent contains stored files that prevent a handover, Ditto now explains why you can’t transfer it.": {
+      "source": "When a Space or agent contains stored files that prevent a handover, Ditto now explains why you can’t transfer it.",
+      "hash": "8a4fb5b7682461d5"
+    },
+    "When agents share a name, the chat header and composer now show additional context to help you identify the one you’re talking to.": {
+      "source": "When agents share a name, the chat header and composer now show additional context to help you identify the one you’re talking to.",
+      "hash": "69f3514de841daba"
+    },
+    "While the account deletion dialog is open, a late subscription update no longer moves the Delete and Cancel buttons. When you don't need store-management links, the notice also avoids leaving an empty row.": {
+      "source": "While the account deletion dialog is open, a late subscription update no longer moves the Delete and Cancel buttons. When you don't need store-management links, the notice also avoids leaving an empty row.",
+      "hash": "edb8ef90983648f2"
+    },
+    "Keep your search selection": {
+      "hash": "f95f54af40c78086",
+      "source": "Keep your search selection"
+    },
+    "Preserve selected text in Apply to search": {
+      "hash": "ebea0a95152debda",
+      "source": "Preserve selected text in Apply to search"
+    },
+    "Selecting text in the Apply to search field no longer loses your selection, so you can edit or replace the text you highlighted.": {
+      "hash": "a56560116e86c392",
+      "source": "Selecting text in the Apply to search field no longer loses your selection, so you can edit or replace the text you highlighted."
     }
   }
 }

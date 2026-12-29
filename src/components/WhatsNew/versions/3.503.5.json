@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your search selection",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve selected text in Apply to search",
+          "description": "Selecting text in the Apply to search field no longer loses your selection, so you can edit or replace the text you highlighted."
+        }
+      ]
+    }
+  ]
+}
