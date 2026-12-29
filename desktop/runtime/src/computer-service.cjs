@@ -92,9 +92,44 @@ function readBundleId(pid) {
   });
 }
 
+// Paths and names of the installed apps with this bundle ID, for apps that the
+// engine's app list leaves out.
+const NAMES_SCRIPT = `
+function run([id]) {
+  ObjC.import("AppKit");
+  const text = (value) => ObjC.unwrap(value) || "";
+  const urls = $.NSWorkspace.sharedWorkspace.URLsForApplicationsWithBundleIdentifier($(id)).js;
+  return JSON.stringify(urls.flatMap((url) => {
+    const info = $.NSBundle.bundleWithURL(url);
+    return [
+      text(url.path),
+      text($.NSFileManager.defaultManager.displayNameAtPath(url.path)),
+      ...["CFBundleDisplayName", "CFBundleName"].map((key) => text(info.objectForInfoDictionaryKey(key))),
+    ];
+  }).filter(Boolean));
+}
+`;
+function readNamesForBundleId(id) {
+  if (process.platform !== "darwin") return Promise.resolve([]);
+  return new Promise((resolve) => {
+    execFile(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", NAMES_SCRIPT, "--", id],
+      { timeout: 2000 },
+      (error, stdout) => {
+        try {
+          resolve(error ? [] : JSON.parse(stdout));
+        } catch {
+          resolve([]);
+        }
+      },
+    );
+  });
+}
+
 // The engine opens an app by bundle ID, or else by its name on disk. Every app
 // the call could mean counts, so each name of each one is checked.
-function launchTarget(args, apps) {
+async function launchTarget(args, apps, namesForBundleId) {
   const text = (value) => (typeof value === "string" ? value.trim() : "");
   const key = (value) => text(value).normalize("NFC").replace(/\.app$/i, "").toLowerCase();
   const id = text(args.bundle_id);
@@ -105,10 +140,14 @@ function launchTarget(args, apps) {
   });
   const appBundleId = id || text(matches[0]?.bundle_id);
   if (!appBundleId || matches.some((app) => !text(app.bundle_id))) return { verified: false };
+  const aliases = matches.length
+    ? matches.flatMap((app) => [app.bundle_id, app.name, app.launch_path])
+    : await namesForBundleId(appBundleId);
+  if (!aliases.length) return { verified: false };
   return {
     appName: text(matches[0]?.name) || text(args.name),
     appBundleId,
-    aliases: matches.flatMap((app) => [app.bundle_id, app.name, app.launch_path]),
+    aliases,
     verified: true,
   };
 }
@@ -211,6 +250,7 @@ class ComputerService {
     localPolicy = null,
     resolveTarget = null,
     bundleIdForPid = readBundleId,
+    namesForBundleId = readNamesForBundleId,
     monitor = watchInput,
     highlight = showRing,
   } = {}) {
@@ -227,6 +267,7 @@ class ComputerService {
       localPolicy || new ComputerLocalPolicy({ userDataDir: dataDir });
     this.resolveTarget = typeof resolveTarget === "function" ? resolveTarget : null;
     this.bundleIdForPid = bundleIdForPid;
+    this.namesForBundleId = namesForBundleId;
     this.enabled = false;
     this.generation = 0;
     this.sessions = new Map();
@@ -704,7 +745,8 @@ class ComputerService {
   async resolveTrustedTarget(args, sessionId, toolName) {
     if (toolName === "computer_launch_app") {
       const apps = (await this.probe("list_apps", sessionId))?.apps;
-      return launchTarget(args, Array.isArray(apps) ? apps : []);
+      if (!Array.isArray(apps)) return { verified: false };
+      return launchTarget(args, apps, this.namesForBundleId);
     }
     const hasPid = args.pid != null;
     const hasWindow = args.window_id != null || args.windowId != null;
@@ -763,8 +805,11 @@ class ComputerService {
     );
     this.recordObservedTargets(await this.probe("list_apps", sessionId), Infinity);
     const target = this.lookupCachedTarget(args);
-    if (target.verified && !target.appBundleId && target.pid)
+    if (target.verified && !target.appBundleId && target.pid) {
       target.appBundleId = await this.bundleIdForPid(target.pid);
+      if (target.appBundleId)
+        target.aliases = [...target.aliases, ...(await this.namesForBundleId(target.appBundleId))];
+    }
     return target;
   }
 

@@ -30,13 +30,19 @@ const APPS = [
   app(0, "Passwörter", "com.apple.Passwords", "Passwords"),
 ];
 
-async function open(t, { ratio = 1, windows = WINDOWS, apps = APPS } = {}) {
+async function open(t, options = {}) {
+  const { ratio, windows, apps } = { ratio: 1, windows: WINDOWS, apps: APPS, ...options };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "app-identity-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const service = new ComputerService({
     dataDir,
     monitor: () => () => {},
     bundleIdForPid: async (pid) => (pid === 5 ? "com.example.menu" : ""),
+    namesForBundleId: async (id) =>
+      ({
+        "com.example.unlisted": ["/Library/Tools/Unlisted.app", "Nicht gelistet"],
+        "com.example.menu": ["/Library/Tools/Menu Tool.app"],
+      })[id] ?? [],
   });
   const sent = [];
   // As in the engine, only the on-screen list is front to back.
@@ -58,9 +64,16 @@ async function open(t, { ratio = 1, windows = WINDOWS, apps = APPS } = {}) {
     if (name === "list_windows") structured[name] = listWindows(args);
     if (name === "get_desktop_state")
       structured[name] = { screenshot_width: 1000 * state.ratio, screen_width: 1000 };
+    if (name === "list_apps" && !apps) return { isError: true, content: [] };
     if (!structured[name]) sent.push({ name, args });
     return { content: [], structuredContent: structured[name] };
   };
+  // Undefined stands for an engine that has no app list tool.
+  if (!apps) {
+    structured.list_apps = undefined;
+    if (apps === undefined)
+      service.catalog = service.catalog.filter((tool) => tool.name !== "computer_list_apps");
+  }
   service.enabled = true;
   const session = await service.createSession();
   t.after(() => session.close());
@@ -94,6 +107,10 @@ for (const [route, call] of Object.entries(routes))
       service.localPolicy.setDeniedApps([entry]);
       assert.equal(await allowed(...call(6, 60)), false, entry);
     }
+    for (const entry of ["com.example.menu", "Menu Extra", "Menu Tool"]) {
+      service.localPolicy.setDeniedApps([entry]);
+      assert.equal(await allowed(...call(5, 50)), false, entry);
+    }
     service.localPolicy.setDeniedApps([]);
     assert.equal(await allowed(...call(6, 60)), true, "entry removed");
   });
@@ -113,6 +130,26 @@ test("apps are matched by bundle ID: launch", async (t) => {
     service.localPolicy.setDeniedApps([entry]);
     for (const args of [{ name: "Calendar" }, { bundle_id: "com.apple.iCal" }])
       assert.equal(await launch(args), false, `${entry} ${JSON.stringify(args)}`);
+  }
+});
+
+for (const [state, apps] of [["fails", null], ["is missing", undefined]])
+  test(`an app is not opened when the app list ${state}`, async (t) => {
+    const { service, allowed } = await open(t, { apps });
+    service.localPolicy.setDeniedApps(["Kalender"]);
+    assert.equal(await allowed("launch_app", { bundle_id: "com.apple.iCal" }), false);
+    assert.equal(await allowed("launch_app", { bundle_id: "com.example.unlisted" }), false);
+    assert.equal(await allowed("launch_app", { name: "Notes" }), false);
+  });
+
+test("an app outside the app list is matched by the names macOS has for it", async (t) => {
+  const { service, allowed } = await open(t);
+  const launch = (bundle_id) => allowed("launch_app", { bundle_id });
+  assert.equal(await launch("com.example.unlisted"), true);
+  assert.equal(await launch("com.example.unknown"), false, "macOS does not know it");
+  for (const entry of ["com.example.unlisted", "Unlisted", "Nicht gelistet"]) {
+    service.localPolicy.setDeniedApps([entry]);
+    assert.equal(await launch("com.example.unlisted"), false, entry);
   }
 });
 
