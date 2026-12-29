@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand why an account merge can't continue",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when private chats prevent a merge",
+          "description": "If private chats prevent an account merge, Ditto now explains why the merge can't continue."
+        }
+      ]
+    }
+  ]
+}

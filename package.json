@@ -1,6 +1,6 @@
 {
   "name": "ditto-pwa",
-  "version": "3.495.13",
+  "version": "3.498.0",
   "private": true,
   "license": "Apache-2.0",
   "workspaces": [

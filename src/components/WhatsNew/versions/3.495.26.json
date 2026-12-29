@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Stay in the current library view",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent unintended view changes from keyboard shortcuts",
+          "description": "Holding Enter or using modified keyboard shortcuts in the library no longer switches views unexpectedly."
+        }
+      ]
+    }
+  ]
+}
