@@ -353,17 +353,15 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const [validateLinks, setValidateLinks] = createSignal(false)
   const linkError = createMemo(() => {
     // Keep the displayed row numbers. Completely blank rows are omitted on save.
-    const rows = profileForm.profileLinks.map(trimProfileLink)
-    const incomplete = rows.findIndex((link) => !!link.title !== !!link.url)
-    if (incomplete >= 0) {
-      return {
-        index: incomplete,
-        field: rows[incomplete].title ? "url" : "title",
-        incomplete: true,
+    for (const [index, row] of profileForm.profileLinks.entries()) {
+      const { title, url } = trimProfileLink(row)
+      if (!!title !== !!url) {
+        return { index, field: title ? "url" : "title", incomplete: true }
+      }
+      if (url && !isHTTPURL(url)) {
+        return { index, field: "url", incomplete: false }
       }
     }
-    const invalid = rows.findIndex((link) => link.url && !isHTTPURL(link.url))
-    if (invalid >= 0) return { index: invalid, field: "url", incomplete: false }
   })
   const invalidLinkField = (index: number, field: "title" | "url") => {
     const error = linkError()

@@ -1014,6 +1014,32 @@ describe("AccountTabContent", () => {
     }
   )
 
+  it("focuses a malformed link before a later incomplete link", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    const first = screen.getByLabelText("Link 1 URL")
+    const second = screen.getByLabelText("Link 2 URL")
+    await fireEvent.input(first, { target: { value: "example.org" } })
+    await fireEvent.input(screen.getByLabelText("Link 2 title"), {
+      target: { value: "Portfolio" },
+    })
+    const save = screen.getByRole("button", { name: "Save profile" })
+    await fireEvent.click(save)
+    expect(first).toHaveFocus()
+    expect(first).toHaveAttribute("aria-invalid", "true")
+    expect(second).not.toHaveAttribute("aria-invalid", "true")
+
+    await fireEvent.input(first, { target: { value: "https://example.org" } })
+    await fireEvent.click(save)
+    expect(first).not.toHaveAttribute("aria-invalid", "true")
+    expect(second).toHaveAttribute("aria-invalid", "true")
+    expect(second).toHaveFocus()
+  })
+
   it("blocks held Enter after link actions move focus without swallowing fresh Enter or line breaks", async () => {
     render(() => (
       <QueryClientProvider client={queryClient}>
