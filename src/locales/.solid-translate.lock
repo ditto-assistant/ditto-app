@@ -91185,6 +91185,42 @@
     "Trust the outcome shown on approval cards": {
       "hash": "a9df721397690895",
       "source": "Trust the outcome shown on approval cards"
+    },
+    "Clearer account and usage limits": {
+      "source": "Clearer account and usage limits",
+      "hash": "df9cae439175208b"
+    },
+    "Easier Space skill editing": {
+      "source": "Easier Space skill editing",
+      "hash": "1716e4d24726d2b2"
+    },
+    "Know when you can try again": {
+      "source": "Know when you can try again",
+      "hash": "15964cb15d429359"
+    },
+    "Remove buttons now identify the file they affect to assistive technology. After removing a file, keyboard focus returns to the path field so you can keep managing your references.": {
+      "source": "Remove buttons now identify the file they affect to assistive technology. After removing a file, keyboard focus returns to the path field so you can keep managing your references.",
+      "hash": "f4081e482ea526c1"
+    },
+    "Stay oriented while managing reference files": {
+      "source": "Stay oriented while managing reference files",
+      "hash": "da42070f820287c8"
+    },
+    "When you reach a daily limit, Ditto explains which limit you reached and when you can try again. If your email address needs confirmation, Ditto shows how to verify it before you continue.": {
+      "source": "When you reach a daily limit, Ditto explains which limit you reached and when you can try again. If your email address needs confirmation, Ditto shows how to verify it before you continue.",
+      "hash": "2d741d1455a558dd"
+    },
+    "Clearer Slack Space settings": {
+      "hash": "6b73302dfb5d56fa",
+      "source": "Clearer Slack Space settings"
+    },
+    "Keep your Slack read scope clear": {
+      "hash": "27caf227683e3461",
+      "source": "Keep your Slack read scope clear"
+    },
+    "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker.": {
+      "hash": "3e181b9bd414900e",
+      "source": "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker."
     }
   }
 }
