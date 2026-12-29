@@ -1,4 +1,5 @@
 import * as THREE from "three"
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js"
 import { faceFor, type Mouth } from "./faces"
 import { hold } from "./frames"
 import {
@@ -94,7 +95,7 @@ const curve = (...points: [number, number, number][]) =>
   new THREE.CatmullRomCurve3(points.map((p) => v3(...p)))
 
 /** A black mouthpiece, a thin neck, and a wide body that bends up to a bell. */
-const REED = curve([0, -0.8, -2], [3, 0.6, 3], [6.4, 2.4, 7])
+const REED = curve([0, -0.8, -2], [3.4, 0.9, 3.2], [7.4, 3, 7.6])
 const NECK = curve([5.4, 2, 6], [8.8, 3.8, 9.6], [11.4, 3, 12], [12, -0.5, 13])
 const BODY = curve(
   [11.8, 1.5, 13],
@@ -110,6 +111,10 @@ const BODY = curve(
 const thick = (u: number) =>
   lerp(4, 6.8, smoothstep(u, 0, 0.6)) +
   7 * Math.max(0, (u - 0.72) / 0.28) ** 2.4
+
+/** From 0 to 1, for a rounded end that is `size` of the length. */
+const closed = (u: number, size: number) =>
+  Math.sqrt(1 - (1 - Math.min(1, Math.min(u, 1.02 - u) / size)) ** 2)
 
 /** A round pipe along `way`. Inside out, it is a line around the same pipe. */
 function pipe(
@@ -138,6 +143,28 @@ function pipe(
   return geo
 }
 
+/** Makes one mesh of all the parts that look the same, which draws faster. */
+function fewer(o: THREE.Group) {
+  const same = new Map<THREE.Material, THREE.BufferGeometry[]>()
+  const solid = new Set<THREE.Material>()
+  o.updateMatrixWorld(true)
+  o.traverse((part) => {
+    if (!(part instanceof THREE.Mesh)) return
+    const geo = part.geometry.clone().applyMatrix4(part.matrixWorld)
+    for (const name of Object.keys(geo.attributes))
+      if (name !== "position" && name !== "normal") geo.deleteAttribute(name)
+    if (part.castShadow) solid.add(part.material)
+    same.set(part.material, [...(same.get(part.material) ?? []), geo])
+  })
+  o.clear()
+  for (const [material, geos] of same) {
+    const mesh = new THREE.Mesh(mergeGeometries(geos), material)
+    mesh.castShadow = mesh.receiveShadow = solid.has(material)
+    o.add(mesh)
+  }
+  return o
+}
+
 /** All of the saxophone, with the lips at 0. */
 function saxophone(m: PixelModel) {
   const horn = new THREE.Group()
@@ -147,22 +174,22 @@ function saxophone(m: PixelModel) {
     return part
   }
   const tubes: [THREE.Curve<THREE.Vector3>, (u: number) => number, string][] = [
-    [REED, (u) => lerp(2.3, 3.7, u), REED_BLACK],
-    [NECK, (u) => lerp(2.9, 3.5, u), BRASS],
+    [
+      REED,
+      (u) => lerp(2.2, 4, smoothstep(u, 0, 0.7)) * closed(u, 0.12),
+      REED_BLACK,
+    ],
+    [NECK, (u) => lerp(3, 3.6, u) * closed(u, 0.1), BRASS],
     [BODY, thick, BRASS],
   ]
   for (const [way, r, color] of tubes) {
     horn.add(m.softPart(pipe(way, r), color))
     if (color === BRASS)
       add(
-        pipe(way, (u) => r(u) + 1.8, true),
+        pipe(way, (u) => r(u) + 1.8 * Math.min(1, r(u) / 2), true),
         TINT.ink
       )
   }
-
-  // A cork where the mouthpiece goes in, which closes the end of the neck.
-  const cork = NECK.getPointAt(0)
-  put(add(ball(3.7), REED_BLACK), cork.x, cork.y, cork.z)
 
   /** A flat disc or a ring that faces along the pipe. */
   const across = (part: THREE.Object3D, u: number) => {
@@ -182,7 +209,7 @@ function saxophone(m: PixelModel) {
     across(add(new THREE.TorusGeometry(thick(u), 0.9, 10, 30), DARK), u)
 
   // Round key cups down the front, each with a pearl.
-  for (const u of [0.08, 0.18, 0.28]) {
+  for (const u of [0.08, 0.19]) {
     const at = BODY.getPointAt(u)
     const cup = add(rod(3.3, 1.4), DARK)
     cup.rotation.x = Math.PI / 2
@@ -197,7 +224,7 @@ function saxophone(m: PixelModel) {
   const top = add(rod(2.5, 1.8), SHINE)
   top.rotation.x = Math.PI / 2
   put(top, at.x, at.y, at.z + thick(0.78) + 0.5)
-  return m.joinParts(horn, 80)
+  return m.joinParts(fewer(horn), 80)
 }
 
 /** A quaver, about 11 high. */
@@ -272,7 +299,7 @@ export const sax: SceneMaker = (m) => {
       const beat = ((t - PLAY) / BEAT) * Math.PI
       const sway = Math.sin(beat / 2) * on
       const bob = Math.abs(Math.sin(beat / 2 + Math.PI / 4)) * on
-      const turn = SIDE + 4 * right - 32 * left
+      const turn = SIDE + 4 * right - 24 * left
       // Room for the bell.
       const shift = -9 - 4 * right + 5 * left
       const lean = 4.5 * sway - 5 * long
@@ -333,7 +360,7 @@ export const sax: SceneMaker = (m) => {
       )
       dud.rotation.z = -1.75 * smoothstep(fallen, 0.1, 1)
 
-      const [high, low] = [spot(0.3), spot(0.66)]
+      const [high, low] = [spot(0.35), spot(0.66)]
       return {
         body: {
           turn,
@@ -344,9 +371,9 @@ export const sax: SceneMaker = (m) => {
           fr: 4 * bob * +(sway > 0),
         },
         gaze: [6 * (right - left), 0],
-        l: touch(high.add(v3(-2, tap(0), 6)), [0.7, 0.2, 0.6], {
+        l: touch(high.add(v3(0, tap(0), 8)), [0.7, 0.1, 0.5], {
           from: 20,
-          root: 0,
+          root: -8,
         }),
         r: touch(low.add(v3(5, tap(2), 5)), [-0.75, 0.1, 0.6], {
           from: 20,
