@@ -65,7 +65,7 @@ const ToolApprovalSchema = z.object({
   shownMark: z.string().nullish().catch(undefined),
   /** The chat it waits in, only for a person who may open that chat. */
   chat: z
-    .object({ graphId: z.string(), sessionId: z.string() })
+    .object({ graphId: z.string(), sessionId: z.string().trim().min(1) })
     .nullish()
     .catch(undefined),
 })

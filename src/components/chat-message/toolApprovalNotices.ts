@@ -151,6 +151,8 @@ export type ToolApprovalRefusal = {
   notRun: string
   /** The answer closed the card. */
   closed: boolean
+  /** The call may have run. */
+  outcomeUnknown: boolean
   /** The tool may be another one now. Its card says what it is. */
   toolChanged: boolean
 }
@@ -165,6 +167,7 @@ export function toolApprovalRefusal(
     ? {
         notRun,
         closed: !!closing,
+        outcomeUnknown: code === OUTCOME_UNKNOWN,
         toolChanged: !closing && !RETRY_CODES.has(code ?? ""),
       }
     : undefined

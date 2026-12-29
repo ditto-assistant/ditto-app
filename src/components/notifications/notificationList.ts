@@ -214,7 +214,9 @@ export type Notification = {
   approvedOnCardOnly?: boolean
   /** Whether the call was held in a chat, so that a card there asks for it. */
   approvalInChat?: boolean
-  /** The chat its own notification names, if any. */
+  /** Nobody knows whether the approved call ran, so the person has to check. */
+  outcomeUnknown?: boolean
+  /** The chat it waits in, as far as known. */
   approvalChat?: { graphId: string; sessionId: string }
   /** Local computer approval metadata (DITTO-3258). */
   approvalCanGrantScoped?: boolean

@@ -21,7 +21,8 @@ vi.mock("@/api/toolApprovals", () => ({
   rejectToolApproval: mocks.rejectToolApproval,
 }))
 
-vi.mock("@/api/passkeys", () => ({
+vi.mock("@/api/passkeys", async (original) => ({
+  ...(await original<typeof import("@/api/passkeys")>()),
   DESKTOP_PASSKEY_APPROVAL_GUIDANCE:
     "Approve this purchase on heyditto.ai in your browser.",
   isBundledDesktopPasskeyUnsupported: mocks.isBundledDesktopPasskeyUnsupported,
@@ -94,11 +95,15 @@ describe("allowToolApproval passkey support", () => {
       allowToolApproval("apr", { shownMark: "mark", requiresPasskey: true })
     for (const [status, code] of [
       [428, "passkey_required"],
+      [403, "passkey_origin_rejected"],
       [401, "passkey_verification_failed"],
       [503, "passkey_unavailable"],
     ] as const) {
       answer(status, code)
       expect(await allow()).toBe("unproven")
+      expect(mocks.toastError).not.toHaveBeenLastCalledWith(
+        expect.stringContaining("server sentence")
+      )
     }
     answer(409, "some_new_code")
     expect(await allow()).toBe(false)

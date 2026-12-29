@@ -4,7 +4,7 @@ import {
   toolApprovalRefusal,
 } from "@/components/chat-message/toolApprovalNotices"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
-import type { TranslateFn } from "@/i18n"
+import { msg, type TranslateFn } from "@/i18n"
 import {
   approveToolApproval,
   rejectToolApproval,
@@ -12,6 +12,7 @@ import {
 } from "@/api/toolApprovals"
 import {
   DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
+  formatPasskeyError,
   isBundledDesktopPasskeyUnsupported,
   requestPasskeyApprovalProof,
 } from "@/api/passkeys"
@@ -38,20 +39,16 @@ const PASSKEY_REFUSALS = new Set([
   "passkey_unavailable",
 ])
 
-function passkeyErrorText(error: unknown): string {
+function passkeyErrorText(error: unknown, t: TranslateFn): string {
   const code = getErrorCode(error)
   if (code === "passkey_origin_rejected") {
     return isBundledDesktopPasskeyUnsupported()
       ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
       : NATIVE_PASSKEY_APPROVAL_GUIDANCE
   }
-  if (
-    error instanceof Error &&
-    (error.name === "AbortError" || error.name === "NotAllowedError")
-  ) {
-    return "Passkey verification was cancelled."
-  }
-  return errorText(error, "Passkey verification failed.")
+  return isPasskeyRequiredError(error)
+    ? t(msg("Passkey verification is required to approve this purchase."))
+    : formatPasskeyError(error, t).message
 }
 
 /**
@@ -109,7 +106,7 @@ export async function allowToolApproval(
     const proof = await requestPasskeyApprovalProof(id)
     if (revision !== getNotificationScopeRevision()) return null
     if (proof.err || !proof.ok) {
-      toast.error(passkeyErrorText(proof.err))
+      toast.error(passkeyErrorText(proof.err, t))
       return null
     }
     return approveToolApproval(id, { ...sent, passkeyProof: proof.ok })
@@ -141,7 +138,7 @@ export async function allowToolApproval(
     toast.error(
       refusal?.notRun ??
         (unproven
-          ? passkeyErrorText(error)
+          ? passkeyErrorText(error, t)
           : errorText(error, "Could not run that tool"))
     )
     return refusal ?? (unproven ? "unproven" : false)

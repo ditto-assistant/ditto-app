@@ -16,6 +16,7 @@ import {
   hydratedCardState,
   toolApprovalCardKey,
 } from "@/lib/chatCardState"
+import { resetClosedApprovalsForTest } from "@/hooks/useNotificationInbox"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 import { ToolApprovalCard } from "./ToolApprovalCard"
@@ -169,6 +170,7 @@ describe("ToolApprovalCard", () => {
     cleanup()
     vi.clearAllMocks()
     clearHydratedChatCardStates()
+    resetClosedApprovalsForTest()
   })
 
   it("never suspends the conversation while the row loads", async () => {
@@ -775,6 +777,69 @@ describe("ToolApprovalCard", () => {
     expect(approveButtons()).toHaveLength(0)
     expect(screen.getByText("The outcome is unknown")).toBeInTheDocument()
     expect(document.body.textContent).not.toContain("Nothing was run")
+  })
+
+  it("stays closed when an older pending row comes in after an unknown outcome", async () => {
+    const live = (toolApproval: ToolApproval) => ({
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: toolApproval.status,
+        toolApproval,
+      },
+    })
+    api.get.mockResolvedValue(mcpRow("pending"))
+    api.approve.mockResolvedValue(refusal(504, "tool_approval_outcome_unknown"))
+    const client = newClient()
+    const view = renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    const closed = () => {
+      expect(screen.getByText("The outcome is unknown")).toBeInTheDocument()
+      expect(approveButtons()).toHaveLength(0)
+      expect(document.body.textContent).not.toMatch(
+        /wasn't run|Nothing was run|open again|waiting for your answer/
+      )
+    }
+    await waitFor(closed)
+    // A late history load or live update, also one that opened the card again.
+    for (const old of [
+      mcpRow("pending"),
+      { ...mcpRow("pending"), noteCode: "tool_approval_tool_changed" },
+    ]) {
+      hydrateChatCardStates(client, "user-1", live(old))
+      flush()
+      await waitFor(closed)
+    }
+    // Shown anew, for example after another chat.
+    view.unmount()
+    renderCards(envelope(), 1, client)
+    await waitFor(closed)
+    // An end state from the server counts.
+    hydrateChatCardStates(client, "user-1", live(mcpRow("applied")))
+    flush()
+    await waitFor(() =>
+      expect(screen.queryByText("The outcome is unknown")).toBeNull()
+    )
+    expect(approveButtons()).toHaveLength(0)
+  })
+
+  it("says that the outcome is unknown on a card that is loaded later", async () => {
+    api.get.mockResolvedValue({
+      ...mcpRow("failed"),
+      error: "server sentence",
+      noteCode: "tool_approval_outcome_unknown",
+    })
+    renderCards(envelope(), 1, newClient())
+    await waitFor(() =>
+      expect(screen.getByText("The outcome is unknown")).toBeInTheDocument()
+    )
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "We don't know whether this ran."
+    )
+    expect(document.body.textContent).not.toContain("server sentence")
   })
 
   it("follows the server when it still has a card open that an answer closed", async () => {
@@ -1628,6 +1693,7 @@ describe("ToolApprovalCard for an operation-running tool", () => {
     cleanup()
     vi.clearAllMocks()
     clearHydratedChatCardStates()
+    resetClosedApprovalsForTest()
   })
 
   it("names the operation, not Execute Operation, and lists labelled arguments", async () => {
@@ -1789,6 +1855,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     cleanup()
     vi.clearAllMocks()
     clearHydratedChatCardStates()
+    resetClosedApprovalsForTest()
     clearAllGenUIDrafts()
     sessionStorage.clear()
   })

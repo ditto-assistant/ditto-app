@@ -221,17 +221,24 @@ describe("Needs you projection", () => {
 
   it("leads to the chat the list names when the alert doesn't", () => {
     const chat = { graphId: "", sessionId: "chat-1" }
-    const [plain, own] = inboxEntries(
-      [alert("a"), alert("b", { kgId: "space", agentId: "chat-2" })],
+    const [plain, guessed] = inboxEntries(
+      [alert("a"), alert("b", { kgId: "space" })],
       "person",
       [
-        { ...open("a"), chat },
-        { ...open("b"), chat },
+        {
+          ...open("a"),
+          chat: { graphId: "user_memories_person", sessionId: "chat-1" },
+        },
+        { ...open("b"), chat: { graphId: "space", sessionId: "chat-2" } },
       ],
       useT()
     )
     expect(plain.approvalChat).toEqual(chat)
-    expect(own.approvalChat).toEqual({ graphId: "space", sessionId: "chat-2" })
+    // Also when the alert knows only the Space and guesses the chat.
+    expect(guessed.approvalChat).toEqual({
+      graphId: "space",
+      sessionId: "chat-2",
+    })
   })
 
   it("takes the person's own Main for Main, and no one else's", () => {
