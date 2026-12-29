@@ -3153,6 +3153,34 @@ describe("AppCatalog", () => {
     expect(mocks.connect).not.toHaveBeenCalled()
   })
 
+  it.each(["Connected", "Suggested", "Needs attention (1)"])(
+    "prevents held Enter from toggling %s twice",
+    (name) => {
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "github-native",
+              name: "GitHub",
+              description: "Code access expired",
+              categories: ["Developer tools"],
+              connected: false,
+              status: "attention",
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      ))
+      const view = screen.getByRole("button", { name })
+      expect(fireEvent.keyDown(view, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(view, { key: " ", repeat: true })).toBe(true)
+      expect(fireEvent.keyDown(view, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+    }
+  )
+
   it("browses available services and limits attention to reported connection problems", () => {
     const change = vi.fn()
     render(() => (
