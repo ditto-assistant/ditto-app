@@ -15,6 +15,7 @@ import {
 } from "@/types/errors"
 import { accountExistsRefusal } from "./accountExistsRefusal"
 import { bittensorRefusal } from "./bittensorRefusal"
+import { limitRefusal } from "./limitRefusal"
 import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
@@ -313,6 +314,7 @@ export function toUserFacingError(
   const pinned =
     code === "wallet_funds_reserved" ||
     // "Sign in again" only reloads, which keeps the old sign-in.
+    code === "email_confirmation_required" ||
     code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
     isBlockedAccountCode(code) ||
@@ -501,6 +503,8 @@ function classify(
   // fallbacks below, which would call a Space limit "out of credits".
   const template = spaceTemplateRefusal(error, code, t)
   if (template) return template
+  const limit = limitRefusal(error, code, t)
+  if (limit) return limit
   const accountExists = accountExistsRefusal(code, t)
   if (accountExists) return accountExists
   // Archived Spaces are read-only on purpose; nothing is broken or lost.

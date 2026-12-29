@@ -22771,5 +22771,20 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Today's limit is reached": "O limite de hoje foi atingido",
+  "Today's search limit is reached": "O limite de busca de hoje foi atingido",
+  "You've reached today's limit for this.": "Você atingiu o limite de hoje para este recurso.",
+  "You've reached today's limit for finding people. People you know still show up.": "Você atingiu o limite de hoje para buscar pessoas. As pessoas que você conhece continuam aparecendo.",
+  "Try again tomorrow.": "Tente novamente amanhã.",
+  "Try again in an hour.": "Tente novamente em uma hora.",
+  "Try again in {{hours}} hours.": "Tente novamente em {{hours}} horas.",
+  "Your recording is saved.": "Sua gravação está salva.",
+  "Confirm your email address first": "Confirme primeiro seu endereço de e-mail",
+  "We couldn't check your email address": "Não foi possível verificar seu endereço de e-mail",
+  "We couldn't check your email address. Try again in a moment.": "Não foi possível verificar seu endereço de e-mail. Tente novamente em instantes.",
+  "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Abra o link no e-mail que enviamos e tente novamente. Se precisar de um novo, saia, faça login com sua senha e solicite-o ali.",
+  "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Confirme primeiro seu endereço de e-mail. Abra o link no e-mail que enviamos e tente novamente. Se precisar de um novo, saia, faça login com sua senha e solicite-o ali.",
+  "Too many meeting bots are running": "Há bots de reunião demais em execução",
+  "Stop one first, then try again.": "Pare um deles primeiro e tente novamente."
 }

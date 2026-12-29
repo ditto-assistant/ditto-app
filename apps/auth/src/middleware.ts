@@ -70,9 +70,23 @@ const devicePermissionsInvalid = msg(
 const deviceRateLimited = msg(
   "Too many attempts. Wait a minute, then try again."
 )
+const emailUnconfirmed = msg(
+  "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there."
+)
+const emailNotChecked = msg(
+  "We couldn't check your email address. Try again in a moment."
+)
 const deviceNotApproved = msg("Couldn't approve this sign-in. Try again.")
 
+function emailConfirmationError(result: { code?: string }) {
+  if (result.code === "email_confirmation_required") return emailUnconfirmed
+  if (result.code === "email_confirmation_unavailable") return emailNotChecked
+  return undefined
+}
+
 function deviceVerifyError(result: { status: number; code?: string }) {
+  const unconfirmed = emailConfirmationError(result)
+  if (unconfirmed) return unconfirmed
   if (result.code === "device_permissions_invalid")
     return devicePermissionsInvalid
   if (result.status === 404 || result.status === 410 || result.status === 409)
@@ -653,9 +667,10 @@ export default async function authMiddleware(
         !isNavigableOAuthRedirect(nextURL, page.oauth.params.redirect_uri)
       ) {
         page.error = publicError(
-          msg(
-            "The connection could not be completed. Start again from the application."
-          ),
+          emailConfirmationError(result) ??
+            msg(
+              "The connection could not be completed. Start again from the application."
+            ),
           result
         )
         return render(page, result.status === 429 ? 429 : 400)

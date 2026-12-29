@@ -1163,6 +1163,23 @@ describe("useRealtimeDictation", () => {
       expect(mockTranscribeSession).toHaveBeenCalledTimes(1)
     })
 
+    it("does not upload the WAV when the daily limit is reached", async () => {
+      const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
+      const { dictation } = await startWithKeeper(keeper)
+      mockTranscribeSession.mockResolvedValueOnce({
+        err: Object.assign(new Error("internal"), {
+          code: "daily_limit_reached",
+        }),
+      })
+      expect(await dictation.stop()).toBeNull()
+      flush()
+      expect(dictation.error()).toBe(
+        "You've reached today's limit for this. Try again tomorrow. Your recording is saved."
+      )
+      expect(dictation.status()).toBe("post-recording")
+      expect(mockTranscribeAudio).not.toHaveBeenCalled()
+    })
+
     it("does not upload the WAV for a session transcription that was cancelled", async () => {
       const { keeper } = makeKeeper({ sessionId: "sess-9", chunkCount: 4 })
       const { dictation } = await startWithKeeper(keeper)

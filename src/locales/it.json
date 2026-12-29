@@ -22771,5 +22771,20 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Today's limit is reached": "Limite di oggi raggiunto",
+  "Today's search limit is reached": "Hai raggiunto il limite di ricerca di oggi",
+  "You've reached today's limit for this.": "Hai raggiunto il limite di oggi per questa funzione.",
+  "You've reached today's limit for finding people. People you know still show up.": "Hai raggiunto il limite di oggi per la ricerca di persone. Le persone che conosci vengono ancora mostrate.",
+  "Try again tomorrow.": "Riprova domani.",
+  "Try again in an hour.": "Riprova tra un'ora.",
+  "Try again in {{hours}} hours.": "Riprova tra {{hours}} ore.",
+  "Your recording is saved.": "La tua registrazione è salvata.",
+  "Confirm your email address first": "Conferma prima il tuo indirizzo email",
+  "We couldn't check your email address": "Non siamo riusciti a verificare il tuo indirizzo email",
+  "We couldn't check your email address. Try again in a moment.": "Non siamo riusciti a verificare il tuo indirizzo email. Riprova tra un momento.",
+  "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Apri il link nell'email che ti abbiamo inviato, poi riprova. Se te ne serve una nuova, esci, accedi con la tua password e richiedila lì.",
+  "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Conferma prima il tuo indirizzo email. Apri il link nell'email che ti abbiamo inviato, poi riprova. Se te ne serve una nuova, esci, accedi con la tua password e richiedila lì.",
+  "Too many meeting bots are running": "Sono attivi troppi bot per riunioni",
+  "Stop one first, then try again.": "Fermane prima uno, poi riprova."
 }
