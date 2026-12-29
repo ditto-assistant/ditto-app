@@ -215,6 +215,8 @@ export const handover: SceneMaker = (m) => {
  */
 const signHeld =
   (
+    /** Half the width and height of the shape. */
+    [w, h]: [number, number],
     build: (m: PixelModel) => THREE.Object3D[],
     move: (t: number) => {
       x?: number
@@ -230,25 +232,42 @@ const signHeld =
     const face = put(new THREE.Group(), 0, 62, 0)
     face.add(...build(m))
     face.scale.setScalar(1.05)
-    sign.add(put(m.softPart(rod(3.7, 65), TINT.shell), 0, 13.5, 0), face)
-    group.add(m.joinParts(sign, 16))
+    const stick = put(m.softPart(rod(3.7, 65), TINT.shell), 0, 13.5, 0)
+    // The shape's outline goes behind the stick, and both stay in front of Pixel.
+    sign.add(m.joinParts(stick, 4), m.joinParts(face, 13))
+    group.add(sign)
+    /** Where it is held to suit the head, its ears and what it wears. */
+    const hold = () => {
+      // Higher where an ear is in the way.
+      const tight = m.beside(1, 108, 16, 16, 3) > 49
+      const up = tight ? 7 : 0
+      // Slim bodies hold it closer, so the arm needn't reach.
+      const x = 59 - clamp(1.6 * (45 - m.beside(1, 50, 0, 0, 1)), 0, 5)
+      // Leans out as far as it takes for the shape to stand clear, measured
+      // where the sign sinks to.
+      const out = clamp(m.beside(1, 100 + up, w, h, 9) - x, 3, 21)
+      return { tight, up, x, out }
+    }
     return {
       group,
-      // A touch further back, so a wave never leaves the picture.
-      view: { turn: 0, tilt: 5, focus: [17, 71, 0], units: STEADY + 12 },
+      get view(): ReturnType<SceneMaker>["view"] {
+        // A touch further back, so a wave never leaves the picture, and over
+        // toward the sign when it leans out.
+        const { x, out } = hold()
+        const wide = x + out - 62
+        return {
+          turn: 0,
+          tilt: 5,
+          focus: [19 + 0.55 * wide, 71, 0],
+          units: STEADY + 12 + 0.8 * Math.max(0, wide),
+        }
+      },
       at(t) {
         const { x = 0, y = 0, tilt = 0, body } = move(t)
-        // Held higher where an ear is in the way, and further forward when it sinks.
-        const tight = m.beside(1, 108, 16, 16, 3) > 49
-        // Slim bodies hold it closer, so the arm needn't reach.
-        const near = clamp(1.6 * (45 - m.beside(1, 50, 0, 0, 1)), 0, 5)
-        put(
-          sign,
-          57 - near + x,
-          46 + (tight ? 7 : 0) + y,
-          26 + (tight ? Math.max(0, -y) : 0)
-        )
-        sign.rotation.set(0.04, 0, -0.05 + tilt)
+        const { tight, up, x: beside, out } = hold()
+        // Further forward when it sinks beside an ear.
+        put(sign, beside + x, 46 + up + y, 29 + (tight ? Math.max(0, -y) : 0))
+        sign.rotation.set(0.04, 0, -Math.asin(out / 62) + tilt)
         const jump = body.jump ?? 0
         sign.position.y += jump
         return {
@@ -269,6 +288,7 @@ const gesture = (t: number, k: number, up = 46): Partial<Frame> => ({
 })
 
 export const askSign = signHeld(
+  [20, 18],
   (m) => {
     const hook = new THREE.CatmullRomCurve3(
       [
@@ -317,6 +337,7 @@ export const askSign = signHeld(
 )
 
 export const stuckSign = signHeld(
+  [23, 20],
   (m) => {
     const s = new THREE.Shape()
     s.moveTo(-3.2, 21)
@@ -356,6 +377,7 @@ export const stuckSign = signHeld(
 )
 
 export const doneSign = signHeld(
+  [18, 16],
   (m) => {
     const tick = new THREE.Shape()
     const pts: [number, number][] = [

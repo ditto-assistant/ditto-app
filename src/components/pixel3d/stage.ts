@@ -396,12 +396,10 @@ export class Stage {
   }
 
   /** Outline width as it should look in the picture, whatever the scale. */
-  look(line: number, dark: boolean) {
+  look(line: number) {
     const others = [...this.scenes.values()].flatMap((s) => s.others ?? [])
-    for (const m of [this.model, ...others]) {
+    for (const m of [this.model, ...others])
       m.setLine(line / this.model.root.scale.x)
-      m.setDark(dark)
-    }
   }
 
   dispose() {
