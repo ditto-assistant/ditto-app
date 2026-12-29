@@ -90529,6 +90529,18 @@
     "See what happened to a file request": {
       "hash": "c21334cedca403c9",
       "source": "See what happened to a file request"
+    },
+    "Clarify GitHub chat access": {
+      "hash": "1094efac6f4ea2df",
+      "source": "Clarify GitHub chat access"
+    },
+    "Know which actions the setting controls": {
+      "hash": "00999e06c6837439",
+      "source": "Know which actions the setting controls"
+    },
+    "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes.": {
+      "hash": "1960f67798c8f0e1",
+      "source": "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes."
     }
   }
 }
