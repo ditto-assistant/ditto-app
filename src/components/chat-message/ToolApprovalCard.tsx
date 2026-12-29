@@ -1037,6 +1037,9 @@ export const ToolApprovalCard: Component<{
       ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
       : undefined
 
+  // A failed card asks for nothing any more, whether or not it says why.
+  const isClosed = () => state() === "failed" || !!closedNotice()
+
   const outcomeUnknown = () =>
     row()?.noteCode === OUTCOME_UNKNOWN || unknownToPerson()
 
@@ -1952,10 +1955,7 @@ export const ToolApprovalCard: Component<{
                         <Show
                           when={isGitHubReview()}
                           fallback={
-                            <Show
-                              when={!closedNotice()}
-                              fallback={<T>Closed</T>}
-                            >
+                            <Show when={!isClosed()} fallback={<T>Closed</T>}>
                               <T>Approval required</T>
                             </Show>
                           }
@@ -1989,14 +1989,14 @@ export const ToolApprovalCard: Component<{
                             {(app) => (
                               <span class="font-medium">
                                 {app()}
-                                {closedNotice() ? "" : " · "}
+                                {isClosed() ? "" : " · "}
                               </span>
                             )}
                           </Show>
                           <Show
                             when={state() === "expired"}
                             fallback={
-                              <Show when={!closedNotice()}>
+                              <Show when={!isClosed()}>
                                 <Show
                                   when={isSend()}
                                   fallback={

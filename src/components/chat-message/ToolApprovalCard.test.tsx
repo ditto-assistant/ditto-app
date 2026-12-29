@@ -871,6 +871,9 @@ describe("ToolApprovalCard", () => {
       )
       expect(screen.getByText(says)).toBeInTheDocument()
       expect(document.body.textContent).not.toContain("We don't know whether")
+      expect(screen.getByText("Closed")).toBeInTheDocument()
+      expect(screen.queryByText("Approval required")).toBeNull()
+      expect(document.body.textContent).not.toContain("waiting for your answer")
       expect(approveButtons()).toHaveLength(0)
     }
   )
