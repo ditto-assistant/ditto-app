@@ -91153,6 +91153,18 @@
     "Keep new skill folder drafts safe": {
       "hash": "1b8844bb43fddf7b",
       "source": "Keep new skill folder drafts safe"
+    },
+    "A smoother sidebar": {
+      "hash": "e9fdda66907707f5",
+      "source": "A smoother sidebar"
+    },
+    "Keep moved agents from reopening": {
+      "hash": "b74bdc79065e9e7b",
+      "source": "Keep moved agents from reopening"
+    },
+    "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position.": {
+      "hash": "a324b72b73eafe6d",
+      "source": "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position."
     }
   }
 }
