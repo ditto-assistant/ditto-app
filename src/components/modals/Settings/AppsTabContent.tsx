@@ -2332,7 +2332,11 @@ const SlackInstallRow: Component<{
                 <span class="font-medium">
                   {selectedGraphLabel() || t(msg("the selected workspace"))}
                 </span>
-                <T>, visible to anyone with access to it.</T>
+                <T>, visible to anyone with access to it.</T>{" "}
+                <T>
+                  Tasks started through the bot in channels, and their results,
+                  can be seen by everyone with access to it.
+                </T>
               </p>
             </Show>
           </div>
@@ -2836,7 +2840,10 @@ export const DiscordBotPanel: Component<{
       <p class="text-sm text-muted-foreground">
         <T>Add the Ditto bot to a Discord server, then ask it with</T>{" "}
         <code>/ditto</code>
-        <T>. It answers from your memories.</T>
+        <T>
+          . It uses your memories in direct messages and the Spaces you share in
+          channels.
+        </T>
       </p>
 
       <Show

@@ -12658,9 +12658,9 @@
       "hash": "2d8d905f3e5137b2",
       "source": ". Check your inbox and follow the instructions to reset your password."
     },
-    ". It answers from your memories.": {
-      "hash": "02a600a5a2730fbc",
-      "source": ". It answers from your memories."
+    ". It uses your memories in direct messages and the Spaces you share in channels.": {
+      "hash": "0076ef5e991e08bc",
+      "source": ". It uses your memories in direct messages and the Spaces you share in channels."
     },
     ". Tools are the only I/O.": {
       "hash": "84b47ad80412be28",
@@ -28742,9 +28742,9 @@
       "hash": "282ffae4b2b5b473",
       "source": "Take ownership of \"{{name}}\" for {{company}}? The company will co-own this Space (no data moves; the sender's keys keep working)."
     },
-    "Talk to Ditto from inside the app. It answers from your memories, and only when you address it.": {
-      "hash": "908bb5dcfcb55642",
-      "source": "Talk to Ditto from inside the app. It answers from your memories, and only when you address it."
+    "Talk to Ditto from inside the app. It uses your memories in direct messages and the Spaces you share in channels, and answers only when you address it.": {
+      "hash": "f0a0ff87629c4d9e",
+      "source": "Talk to Ditto from inside the app. It uses your memories in direct messages and the Spaces you share in channels, and answers only when you address it."
     },
     "Tap to restart Ditto on the new version. Drafts are kept.": {
       "hash": "e3ee6db9164879a9",
@@ -89929,6 +89929,10 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "Tasks started through the bot in channels, and their results, can be seen by everyone with access to it.": {
+      "hash": "86904aae296e362a",
+      "source": "Tasks started through the bot in channels, and their results, can be seen by everyone with access to it."
     }
   }
 }

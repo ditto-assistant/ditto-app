@@ -350,8 +350,9 @@ export const ChatAppDialog: Component<{
                     </T>
                   ) : (
                     <T>
-                      Talk to Ditto from inside the app. It answers from your
-                      memories, and only when you address it.
+                      Talk to Ditto from inside the app. It uses your memories
+                      in direct messages and the Spaces you share in channels,
+                      and answers only when you address it.
                     </T>
                   )
                 }
