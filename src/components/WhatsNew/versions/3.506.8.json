@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Space skill references",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand reference path errors",
+          "description": "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving."
+        }
+      ]
+    }
+  ]
+}

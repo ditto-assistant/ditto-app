@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "A launcher for Ditto Desktop",
+      "features": [
+        {
+          "type": "new",
+          "title": "Find apps, chats, and agents from anywhere",
+          "description": "Open the launcher over any Mac app to find apps, Ditto chats and files, and agents that need your attention. Start a prompt with text, images, files, or voice and continue it in Ditto's composer."
+        },
+        {
+          "type": "new",
+          "title": "Send a draft to a chat or email",
+          "description": "Choose a connected chat or enter an email address to send the text and files in your launcher draft. The selected recipient stays visible while you review, and unsent drafts return to the launcher with their files."
+        }
+      ]
+    }
+  ]
+}
