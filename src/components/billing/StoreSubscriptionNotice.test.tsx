@@ -6,6 +6,7 @@ import {
   screen,
   waitFor,
 } from "@solidjs/testing-library"
+import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/api/getUser"
 import {
@@ -65,10 +66,13 @@ const free: Partial<User> = {
   planTier: 0,
 }
 
-function renderMine(hasPlan = false) {
+/** `plan` is the answer that the settings page has already asked for. */
+function renderMine(hasPlan = false, plan?: object) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
+  if (plan)
+    client.setQueryData(["resourceSubscription", "u1", "personal"], plan)
   render(() => (
     <QueryClientProvider client={client}>
       <MyStoreSubscriptionNotice hasPlan={hasPlan} />
@@ -101,8 +105,7 @@ afterEach(() => {
 
 describe("MyStoreSubscriptionNotice", () => {
   it("shows nothing to somebody without a plan", async () => {
-    const planStatus = renderMine()
-    await waitFor(() => expect(planStatus()).toBe("success"))
+    renderMine(false, { status: "none" })
     expect(notice()).toBeNull()
   })
 
@@ -118,11 +121,7 @@ describe("MyStoreSubscriptionNotice", () => {
       billingProvider: "revenuecat",
       subscriptionStatus: "active",
     }
-    mocks.getPlan.mockResolvedValue({
-      status: "native",
-      nativeStore: "google_play",
-    })
-    renderMine()
+    renderMine(false, { status: "native", nativeStore: "google_play" })
     expect(
       await screen.findByText(/your Google Play subscription/)
     ).toBeInTheDocument()
@@ -141,6 +140,28 @@ describe("MyStoreSubscriptionNotice", () => {
       await screen.findByText(/^Your web plan is canceled with the account/)
     ).toBeInTheDocument()
   })
+
+  it.each([
+    ["no subscription", { status: "none" }],
+    ["one store", { status: "native", nativeStore: "apple" }],
+  ])(
+    "keeps the notice as it is when a late answer says: %s",
+    async (_name, answer) => {
+      let respond = (_plan: object) => {}
+      mocks.getPlan.mockReturnValue(
+        new Promise((resolve) => {
+          respond = resolve
+        })
+      )
+      const planStatus = renderMine()
+      const before = notice()?.textContent
+      expect(before).toContain("If you subscribed through an app store")
+      respond(answer)
+      await waitFor(() => expect(planStatus()).toBe("success"))
+      flush()
+      expect(notice()?.textContent).toBe(before)
+    }
+  )
 
   it("says the careful sentence while the plan loads", () => {
     mocks.getPlan.mockReturnValue(new Promise(() => {}))
@@ -207,6 +228,8 @@ describe("opening the store", () => {
       />
     ))
     expect(buttons()).toEqual([])
+    // Only the text: an empty row would leave a gap.
+    expect(notice()?.children).toHaveLength(1)
     expect(notice()).not.toHaveTextContent("Google")
     expect(notice()).toHaveTextContent(
       "Your subscription was bought on another device"

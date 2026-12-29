@@ -1,5 +1,5 @@
 import { ExternalLink } from "lucide-solid"
-import { For, Show } from "solid-js"
+import { createMemo, For, Show } from "solid-js"
 import { Button } from "@/components/ui/button"
 import { useStoreSubscription } from "@/hooks/useStoreSubscription"
 import { msg, useT } from "@/i18n"
@@ -112,24 +112,26 @@ export function StoreSubscriptionNotice(props: {
             )}
           </p>
         </Show>
-        <div class="flex flex-wrap gap-2">
-          <For each={stores()}>
-            {(store) => (
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                class="h-auto min-h-11 whitespace-normal md:min-h-9"
-                onClick={() => void open(store)}
-              >
-                {store === "apple"
-                  ? t(msg("Open App Store subscriptions"))
-                  : t(msg("Open Google Play subscriptions"))}
-                <ExternalLink class="size-4 shrink-0" aria-hidden="true" />
-              </Button>
-            )}
-          </For>
-        </div>
+        <Show when={stores().length > 0}>
+          <div class="flex flex-wrap gap-2">
+            <For each={stores()}>
+              {(store) => (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  class="h-auto min-h-11 whitespace-normal md:min-h-9"
+                  onClick={() => void open(store)}
+                >
+                  {store === "apple"
+                    ? t(msg("Open App Store subscriptions"))
+                    : t(msg("Open Google Play subscriptions"))}
+                  <ExternalLink class="size-4 shrink-0" aria-hidden="true" />
+                </Button>
+              )}
+            </For>
+          </div>
+        </Show>
       </div>
     </Show>
   )
@@ -141,8 +143,14 @@ export function StoreSubscriptionNotice(props: {
  */
 export function MyStoreSubscriptionNotice(props: { hasPlan?: boolean }) {
   const known = useStoreSubscription()
-  const subscription = (): StoreSubscription =>
-    props.hasPlan && known().kind === "none" ? { kind: "unsure" } : known()
+  // What is shown first stays until the dialog closes. A late answer that
+  // changed it would move Delete and Cancel under the finger, and the general
+  // sentence is true in every case.
+  const subscription = createMemo<StoreSubscription>((shown) => {
+    if (shown && shown.kind !== "none") return shown
+    const now = known()
+    return props.hasPlan && now.kind === "none" ? { kind: "unsure" } : now
+  })
   return <StoreSubscriptionNotice subscription={subscription()} />
 }
 
