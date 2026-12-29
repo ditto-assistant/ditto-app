@@ -90317,6 +90317,22 @@
     "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change.": {
       "hash": "ca66b66dcda319cb",
       "source": "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change."
+    },
+    "This hotkey's own account has private chats": {
+      "hash": "f5436814f4b87ef9",
+      "source": "This hotkey's own account has private chats"
+    },
+    "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": {
+      "hash": "c37c60e526b2793f",
+      "source": "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before."
+    },
+    "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": {
+      "hash": "2e80f22e076c5410",
+      "source": "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them."
+    },
+    "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": {
+      "hash": "2dadb980d5e0d811",
+      "source": "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you."
     }
   }
 }

@@ -22577,5 +22577,9 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "This hotkey's own account has private chats": "此热键自己的账户中有私密聊天",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Ditto 目前还无法将其移至您的账户，因此未关联该热键。未进行任何更改，该热键可照常使用。",
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "如果此密钥曾使用过 Ditto，则它有自己的账户。只会转移余额。其记忆和聊天会留在该账户中，此密钥将无法再打开它们。",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "如需全部带走，请不要在此处关联。请使用此密钥运行“heyditto claim-link”，然后打开它给出的链接。"
 }

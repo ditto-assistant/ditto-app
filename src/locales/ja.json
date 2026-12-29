@@ -22577,5 +22577,9 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "This hotkey's own account has private chats": "このホットキー自身のアカウントにプライベートチャットがあります",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Dittoはまだそれらをあなたのアカウントに移動できないため、ホットキーはリンクされませんでした。変更は行われておらず、これまでどおり使えます。",
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "このキーで以前にDittoを使ったことがある場合、キー専用のアカウントがあります。移動するのは残高だけです。メモリとチャットはそのアカウントに残り、このキーでは開けなくなります。",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "すべてを引き継ぐには、ここでリンクしないでください。このキーで「heyditto claim-link」を実行し、表示されたリンクを開いてください。"
 }

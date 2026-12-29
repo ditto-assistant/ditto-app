@@ -22577,5 +22577,9 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "This hotkey's own account has private chats": "Le compte propre à cette hotkey contient des discussions privées",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Ditto ne peut pas encore les déplacer vers votre compte, la hotkey n’a donc pas été associée. Rien n’a été modifié et elle fonctionne comme avant.",
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "Si cette clé a déjà utilisé Ditto, elle a son propre compte. Seul son solde est transféré. Ses souvenirs et ses discussions y restent, et cette clé ne pourra plus les ouvrir.",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "Pour tout emporter, ne l’associez pas ici. Exécutez « heyditto claim-link » avec cette clé et ouvrez le lien obtenu."
 }
