@@ -90877,6 +90877,30 @@
     "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": {
       "hash": "755744695f509cd1",
       "source": "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
+    },
+    "Confirm agent transfers with one key press": {
+      "source": "Confirm agent transfers with one key press",
+      "hash": "e133b0952a9c264a"
+    },
+    "Holding Enter while confirming an agent transfer no longer sends the request more than once.": {
+      "source": "Holding Enter while confirming an agent transfer no longer sends the request more than once.",
+      "hash": "6a58e4ca7d1fe617"
+    },
+    "Prevent held Enter from repeating a transfer request": {
+      "source": "Prevent held Enter from repeating a transfer request",
+      "hash": "36cd030aca7a96bf"
+    },
+    "If an account is waiting to be deleted, Ditto now explains that you can sign in to that account and cancel the pending deletion in Settings before including it in a merge.": {
+      "hash": "a0ff20b22fa839fc",
+      "source": "If an account is waiting to be deleted, Ditto now explains that you can sign in to that account and cancel the pending deletion in Settings before including it in a merge."
+    },
+    "Recover a waiting account deletion": {
+      "hash": "04381f0054313596",
+      "source": "Recover a waiting account deletion"
+    },
+    "Take back an account before merging": {
+      "hash": "5b4cedb631ae00c2",
+      "source": "Take back an account before merging"
     }
   }
 }
