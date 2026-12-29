@@ -66,13 +66,15 @@ const free: Partial<User> = {
   planTier: 0,
 }
 
-/** `plan` is the answer that the settings page has already asked for. */
-function renderMine(hasPlan = false, plan?: object) {
+/** `plan` is the answer that the settings page got `ageMs` ago. */
+function renderMine(hasPlan = false, plan?: object, ageMs = 0) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   if (plan)
-    client.setQueryData(["resourceSubscription", "u1", "personal"], plan)
+    client.setQueryData(["resourceSubscription", "u1", "personal"], plan, {
+      updatedAt: Date.now() - ageMs,
+    })
   render(() => (
     <QueryClientProvider client={client}>
       <MyStoreSubscriptionNotice hasPlan={hasPlan} />
@@ -162,6 +164,14 @@ describe("MyStoreSubscriptionNotice", () => {
       expect(notice()?.textContent).toBe(before)
     }
   )
+
+  it("corrects a stored answer that names the wrong store", async () => {
+    mocks.getPlan.mockResolvedValue({ status: "native", nativeStore: "apple" })
+    renderMine(false, { status: "native", nativeStore: "google_play" }, 60_000)
+    expect(buttons()).toEqual([GOOGLE])
+    await waitFor(() => expect(buttons()).toEqual([APPLE]))
+    expect(notice()).toHaveTextContent("your App Store subscription")
+  })
 
   it("says the careful sentence while the plan loads", () => {
     mocks.getPlan.mockReturnValue(new Promise(() => {}))

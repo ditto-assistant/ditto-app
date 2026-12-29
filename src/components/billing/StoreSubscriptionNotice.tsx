@@ -137,18 +137,26 @@ export function StoreSubscriptionNotice(props: {
   )
 }
 
+const namesOtherStore = (shown: StoreSubscription, now: StoreSubscription) =>
+  shown.kind === "store" &&
+  now.kind === "store" &&
+  !!shown.name &&
+  !!now.name &&
+  shown.name !== now.name
+
 /**
  * The notice for the signed-in account. `hasPlan` when the server has just said
  * that there is a plan: then "none" from the billing data can't be right.
  */
 export function MyStoreSubscriptionNotice(props: { hasPlan?: boolean }) {
   const known = useStoreSubscription()
-  // What is shown first stays until the dialog closes. A late answer that
-  // changed it would move Delete and Cancel under the finger, and the general
-  // sentence is true in every case.
+  // What is shown first stays until the dialog closes: a late answer must not
+  // move Delete and Cancel under the finger, and the general sentence is true in
+  // every case. Only a named store that turns out to be the wrong one changes.
   const subscription = createMemo<StoreSubscription>((shown) => {
-    if (shown && shown.kind !== "none") return shown
     const now = known()
+    if (shown && shown.kind !== "none" && !namesOtherStore(shown, now))
+      return shown
     return props.hasPlan && now.kind === "none" ? { kind: "unsure" } : now
   })
   return <StoreSubscriptionNotice subscription={subscription()} />
