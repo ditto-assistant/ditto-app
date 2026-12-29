@@ -1165,6 +1165,39 @@ describe("Workbook editor persistence and permissions", () => {
     expect(client.isMutating()).toBe(0)
     expect(mocks.request).toHaveBeenCalledTimes(1)
   })
+  it("shows Stop at once, and keeps nothing of a request for an account that is gone", async () => {
+    const answer = Promise.withResolvers<string>()
+    mocks.request.mockReturnValueOnce(answer.promise)
+    const [graph, setGraph] = createSignal({
+      ready: true,
+      canWrite: true,
+      kgID: "",
+    })
+    mocks.graph.mockImplementation(graph)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    await openAssistant()
+    await ask("First question")
+    await fireEvent.click(
+      await panel().findByRole("button", { name: "Stop editing request" })
+    )
+    flush()
+    // The request itself has not ended yet.
+    expect(client.isMutating()).toBe(1)
+    expect(panel().queryByText("Working on your edit…")).toBeNull()
+
+    setGraph({ ready: false, canWrite: false, kgID: "elsewhere" })
+    flush()
+    answer.reject(new Error("too late"))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    setGraph({ ready: true, canWrite: true, kgID: "elsewhere" })
+    flush()
+    await waitFor(() => expect(save).toBeEnabled())
+    await openAssistant()
+    expect(box()).toHaveValue("")
+    expect(panel().queryByText("First question")).toBeNull()
+    expect(panel().queryByRole("alert")).toBeNull()
+  })
   it("takes no request along to another workbook", async () => {
     const answer = Promise.withResolvers<string>()
     mocks.request.mockReturnValueOnce(answer.promise)

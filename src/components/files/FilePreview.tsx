@@ -6,6 +6,7 @@ import {
   createSignal,
   createUniqueId,
   deep,
+  flush,
   For,
   lazy,
   Loading,
@@ -320,6 +321,8 @@ export default function FilePreview(props: {
   const [draftSourceContent, setDraftSourceContent] = createSignal(draft())
   const [saveConflict, setSaveConflict] = createSignal(false)
   const [savePending, setSavePending] = createSignal(false)
+  // The last save failed for want of a connection.
+  let saveNeedsConnection = false
   const [saveError, setSaveError] = createSignal("")
   const [saved, setSaved] = createSignal(false)
   const [restoredDraft, setRestoredDraft] = createSignal(false)
@@ -665,6 +668,7 @@ export default function FilePreview(props: {
         setRenaming(false)
         setSaveConflict(false)
         setSaveError("")
+        saveNeedsConnection = false
         setSavePending(false)
         setConflictResolutionPending(false)
         setSaved(false)
@@ -1733,12 +1737,24 @@ export default function FilePreview(props: {
     if (failure) sendErrorFeedback(failure, t, "Files")
   }
 
-  let saveNeedsConnection = false
+  // One write at a time. A second one would carry the same base revision and come back as
+  // a conflict with the person's own change.
+  let saveInFlight: { key: string; done: Promise<boolean> } | null = null
   const save = async (options?: {
     baseRevision?: number
     allowConflict?: boolean
     content?: string
   }): Promise<boolean> => {
+    const running = saveInFlight
+    if (running && running.key === draftOwnershipKey()) {
+      await running.done
+      flush()
+      if (draftOwnershipKey() !== running.key) return false
+      if (options) return save(options)
+      if (saveError() || saveConflict()) return false
+      // What was typed meanwhile is not in the write that just ended.
+      return dirty() ? save() : true
+    }
     const file = artifact()
     const scope = draftScope()
     const baseRevision = options?.baseRevision ?? draftBaseRevision()
@@ -1747,24 +1763,38 @@ export default function FilePreview(props: {
       !scope ||
       !canEditContent() ||
       baseRevision === null ||
-      savePending() ||
       (saveConflict() && !options?.allowConflict)
     )
       return false
     const scopeKey = draftOwnershipKey()
     if (!scopeKey || !stillOwnsDraft(scopeKey)) return false
-    const content = options?.content ?? draft()
+    const write = {
+      agentId: scope.agentId,
+      artifactId: scope.artifactId,
+      kg: scope.kgID,
+      content: options?.content ?? draft(),
+      baseRevision,
+      silent: true,
+    }
+    const current = { key: scopeKey, done: Promise.resolve(false) }
+    saveInFlight = current
+    current.done = writeDraft(scopeKey, write).finally(() => {
+      if (saveInFlight === current) saveInFlight = null
+    })
+    return current.done
+  }
+  const writeDraft = async (
+    scopeKey: string,
+    write: Parameters<typeof updateArtifact.mutate>[0]
+  ): Promise<boolean> => {
+    const { content } = write
+    saveNeedsConnection = false
     setSavePending(true)
     setSaveError("")
+    // Written along with the start of the request, these would only show at its end.
+    flush()
     try {
-      const updated = await updateArtifact.mutate({
-        agentId: scope.agentId,
-        artifactId: scope.artifactId,
-        kg: scope.kgID,
-        content,
-        baseRevision,
-        silent: true,
-      })
+      const updated = await updateArtifact.mutate(write)
       if (!stillOwnsDraft(scopeKey)) return false
 
       setDraftSourceContent(content)
@@ -1788,11 +1818,13 @@ export default function FilePreview(props: {
     }
   }
   // A save that failed for want of a connection is repeated when it returns.
+  const saveAgainOnline = async (): Promise<void> => {
+    await saveInFlight?.done
+    flush()
+    if (!disposed && saveError() && saveNeedsConnection) await save()
+  }
   createEffect(useOnline(), (online, before) => {
-    if (!online || before !== false) return
-    untrack(() => {
-      if (saveError() && saveNeedsConnection) void save()
-    })
+    if (online && before === false) void saveAgainOnline()
   })
 
   createEffect(
@@ -2160,6 +2192,7 @@ export default function FilePreview(props: {
     setDraft(draftSourceContent())
     setRestoredDraft(false)
     setSaveError("")
+    saveNeedsConnection = false
 
     finishLeave(true)
   }

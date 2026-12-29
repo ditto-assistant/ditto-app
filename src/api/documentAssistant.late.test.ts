@@ -115,9 +115,19 @@ it.each([
   }
 )
 
-it("ends at once when it is stopped, whatever it is waiting for", async () => {
+it.each([
   // The sign-in token, fetched before anything is sent, knows of no Stop.
-  mocks.fetch.mockReturnValue(new Promise(() => {}))
+  ["the sign-in", () => new Promise(() => {})],
+  [
+    "the rest of an answer",
+    () => Promise.resolve(new Response(new ReadableStream())),
+  ],
+])("ends at once when it is stopped while waiting for %s", async (_, wait) => {
+  const waiting = Promise.withResolvers<void>()
+  mocks.fetch.mockImplementation(() => {
+    waiting.resolve()
+    return wait()
+  })
   const controller = new AbortController()
   const request = requestDocumentAssistant({
     user: { uid: "qa" } as User,
@@ -125,6 +135,7 @@ it("ends at once when it is stopped, whatever it is waiting for", async () => {
     systemPrompt: "system",
     signal: controller.signal,
   })
+  await waiting.promise
   const stopped = new DOMException("Stopped", "AbortError")
   controller.abort(stopped)
   await expect(request).rejects.toBe(stopped)

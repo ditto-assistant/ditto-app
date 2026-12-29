@@ -29,6 +29,7 @@ function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
     void work
       .then(resolve, reject)
       .finally(() => signal.removeEventListener("abort", stop))
+    if (signal.aborted) stop()
   })
 }
 
@@ -101,7 +102,10 @@ export async function requestDocumentAssistant({
     try {
       while (true) {
         controller.signal.throwIfAborted()
-        const { done, value } = await reader.read().catch((cause: unknown) => {
+        const { done, value } = await untilAborted(
+          controller.signal,
+          reader.read()
+        ).catch((cause: unknown) => {
           controller.signal.throwIfAborted()
           // The server ends the connection when an answer breaks off.
           if (response.ok && bytes > 0)
@@ -122,6 +126,7 @@ export async function requestDocumentAssistant({
       output += tail
       if (tail && response.ok && !controller.signal.aborted) onText?.(output)
     } finally {
+      if (controller.signal.aborted) void reader.cancel().catch(() => {})
       reader.releaseLock()
     }
     controller.signal.throwIfAborted()

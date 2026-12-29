@@ -324,10 +324,13 @@ export default function WorkbookEditor(props: {
       ? String(result)
       : safeCellText(cell)
   }
+  // Of its own, so that Stop shows at once and not when the request has ended.
+  const [asking, setAsking] = createSignal(false)
   const stop = () => {
     version++
     controller?.abort()
     controller = undefined
+    setAsking(false)
   }
   const failed = useFailedInstructions()
   // Which workbook the instructions are for; one that comes back late belongs to the old one.
@@ -873,7 +876,7 @@ export default function WorkbookEditor(props: {
     const principal = user()
     if (
       !principal ||
-      ai.isPending ||
+      asking() ||
       !graph().ready ||
       !graph().canWrite ||
       props.canSave === false ||
@@ -901,6 +904,7 @@ export default function WorkbookEditor(props: {
             ? tooLarge()
             : t(msg("Couldn't edit the workbook"))
       )
+      setAsking(true)
       // Written along with the start of the request, the above would only show at its end.
       flush()
       const text = await ai.mutate({
@@ -943,7 +947,7 @@ export default function WorkbookEditor(props: {
       }
       return true
     } catch (cause) {
-      if (requestVersion === version) {
+      if (requestVersion === version && key === scope()) {
         failed.keep(instruction)
         setError(
           cause instanceof WorkbookAssistantError
@@ -962,7 +966,10 @@ export default function WorkbookEditor(props: {
       }
       return false
     } finally {
-      if (requestVersion === version) controller = undefined
+      if (requestVersion === version) {
+        controller = undefined
+        setAsking(false)
+      }
     }
   }
   const reviewVariants = (): DocumentAssistantReviewVariant[] => {
@@ -1097,12 +1104,12 @@ export default function WorkbookEditor(props: {
     setAssistant(false)
     setUndoStack([])
     setRedoStack([])
+    stop()
     if (!graph().ready) {
       setLoading(true)
       return
     }
     const key = scope()
-    stop()
     if (assistantScope && key !== assistantScope) clearInstructions()
     assistantScope = key
     setLoading(true)
@@ -2514,7 +2521,7 @@ export default function WorkbookEditor(props: {
               )}
               selectionText=""
               imageHydrationToken={0}
-              busy={ai.isPending}
+              busy={asking()}
               error={error()}
               messages={messages()}
               variants={reviewVariants()}
