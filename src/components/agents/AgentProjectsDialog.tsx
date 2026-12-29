@@ -1,6 +1,14 @@
 import "@/components/code/Code.css"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
-import { createEffect, createSignal, For, Match, Show, Switch } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js"
 import { listAgentProjects, setAgentProjects } from "@/api/projects"
 import { Button } from "@/components/ui/button"
 import {
@@ -44,6 +52,11 @@ export function AgentProjectsDialog(props: {
   const [selected, setSelected] = createSignal<ReadonlySet<string> | null>(null)
   const [saving, setSaving] = createSignal(false)
 
+  let disposed = false
+  onCleanup(() => {
+    disposed = true
+  })
+
   // Seed the checkboxes once from what is attached; the dialog edits a copy.
   createEffect(
     () => (attached.isSuccess ? attached.data : undefined),
@@ -52,6 +65,10 @@ export function AgentProjectsDialog(props: {
       setSelected(new Set(current.projects.map((project) => project.id)))
     }
   )
+
+  const preventRepeatedToggle = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault()
+  }
 
   const toggle = (id: string) =>
     setSelected((current) => {
@@ -80,7 +97,8 @@ export function AgentProjectsDialog(props: {
       )
       // Reopening seeds from this cache. Don't recreate a cleared entry.
       client.setQueriesData({ queryKey, exact: true }, saved)
-      props.onClose()
+      // A different capability dialog may already be open.
+      if (!disposed) props.onClose()
     } catch (err) {
       notifyError(err, t, {
         operation: t(msg("Couldn't update this Ditto's projects")),
@@ -150,6 +168,7 @@ export function AgentProjectsDialog(props: {
                     ]}
                     data-testid="agent-project-option"
                     data-project-id={project.id}
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => toggle(project.id)}
                   >
                     <span class="code-repo-check" aria-hidden="true">
