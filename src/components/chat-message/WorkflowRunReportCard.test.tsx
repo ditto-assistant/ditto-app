@@ -8,6 +8,7 @@ import {
 } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
 import { WorkflowRunReportCard } from "./WorkflowRunReportCard"
 import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 
@@ -216,5 +217,38 @@ describe("WorkflowRunReportCard", () => {
     expect(mocks.openWorkflowTarget).toHaveBeenCalledWith({
       automationId: "auto-7",
     })
+  })
+
+  it("says why a tool approval ran nothing", async () => {
+    mocks.approveTool.mockRejectedValue(
+      new DittoHTTPError(412, "server sentence", {
+        payload: { code: "tool_approval_tool_changed" },
+      })
+    )
+    const report = parseWorkflowRunReport({
+      kind: "workflow_run_report",
+      provenance: { runId: "run-42", status: "awaiting_approval" },
+      pendingApprovals: [
+        {
+          source: "tool_approval",
+          approvalId: "ta-7",
+          runId: "run-42",
+          toolName: "notes__create_note",
+          summary: "Create a note",
+        },
+      ],
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowRunReportCard report={report!} />
+      </QueryClientProvider>
+    ))
+    fireEvent.click(screen.getByTestId("workflow-approval-approve-btn"))
+    await waitFor(() =>
+      expect(
+        screen.getByText(/This tool has changed since the card appeared/)
+      ).toBeTruthy()
+    )
+    expect(screen.queryByText(/server sentence/)).toBeNull()
   })
 })

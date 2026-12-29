@@ -762,9 +762,9 @@ describe("approval cards and small surfaces", () => {
       text: "hello",
     })
     expect((await confirmBrowserAction("token-1")).success).toBe(true)
-    await expect(approveToolApproval("approval-1")).rejects.toSatisfy(
-      (error) => statusOf(error) === 404
-    )
+    await expect(
+      approveToolApproval("approval-1", { shownMark: undefined })
+    ).rejects.toSatisfy((error) => statusOf(error) === 404)
     await expect(rejectToolApproval("approval-1")).rejects.toBeTruthy()
     await expect(
       executeChatCommandREST({
