@@ -91497,6 +91497,30 @@
     "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened.": {
       "hash": "fadc834320ca6d17",
       "source": "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened."
+    },
+    "Choose instruction targets with confidence": {
+      "source": "Choose instruction targets with confidence",
+      "hash": "9b881879098715f5"
+    },
+    "In long Apply to lists, your selected target stays visible even when it falls beyond the first results. Holding Enter also won’t repeatedly change the selected target.": {
+      "source": "In long Apply to lists, your selected target stays visible even when it falls beyond the first results. Holding Enter also won’t repeatedly change the selected target.",
+      "hash": "593cc52c678ccc33"
+    },
+    "Keep your Apply to selection in reach": {
+      "source": "Keep your Apply to selection in reach",
+      "hash": "101aee5f0f9f84f0"
+    },
+    "Keep agent avatars consistent": {
+      "hash": "9cb55dd2cb69ae32",
+      "source": "Keep agent avatars consistent"
+    },
+    "See 3D avatars in the launcher": {
+      "hash": "f390b14afeb831c5",
+      "source": "See 3D avatars in the launcher"
+    },
+    "The Ditto Desktop launcher now shows your agents’ 3D avatars, matching the characters you see elsewhere in the app. Ditto now uses the updated look instead of paper-style avatars.": {
+      "hash": "ec93909335ad0837",
+      "source": "The Ditto Desktop launcher now shows your agents’ 3D avatars, matching the characters you see elsewhere in the app. Ditto now uses the updated look instead of paper-style avatars."
     }
   }
 }
