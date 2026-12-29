@@ -408,6 +408,7 @@ function ProjectFixture() {
       projects={{
         projects: () => [project],
         available: () => true,
+        isError: () => false,
         byId: () => new Map([[project.id, project]]),
         applyProject: noop,
         refetch: noop,

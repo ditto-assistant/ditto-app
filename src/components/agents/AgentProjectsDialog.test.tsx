@@ -1,14 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Project } from "@/api/projects"
 
 const api = vi.hoisted(() => ({
+  listProjects: vi.fn(),
   listAgentProjects: vi.fn(),
   setAgentProjects: vi.fn(),
 }))
 vi.mock("@/api/projects", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/projects")>()),
+  listProjects: api.listProjects,
   listAgentProjects: api.listAgentProjects,
   setAgentProjects: api.setAgentProjects,
 }))
@@ -23,14 +25,8 @@ const project = (id: string, name: string): Project => ({
   agents: [],
   taskCount: 0,
 })
-vi.mock("@/hooks/useProjects", () => ({
-  useProjects: () => ({
-    projects: () => [project("p1", "backend"), project("p2", "ditto-app")],
-    available: () => true,
-    byId: () => new Map(),
-    applyProject: () => {},
-    refetch: () => {},
-  }),
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "maya" }) }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => "",
@@ -50,6 +46,54 @@ const openDialog = (client: QueryClient, onClose: () => void) =>
   ))
 
 describe("AgentProjectsDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    api.listProjects.mockResolvedValue({
+      kgId: "",
+      projects: [project("p1", "backend"), project("p2", "ditto-app")],
+    })
+    api.listAgentProjects.mockResolvedValue({
+      agentId: "agent-1",
+      kgId: "",
+      projects: [],
+    })
+  })
+
+  it("waits for a real empty catalog after attachments load", async () => {
+    const empty = { kgId: "", projects: [] }
+    const pending = Promise.withResolvers<typeof empty>()
+    api.listProjects.mockReturnValueOnce(pending.promise)
+    const client = new QueryClient()
+    openDialog(client, vi.fn())
+    await waitFor(() =>
+      expect(
+        client.getQueryState(["agent-projects", "agent-1", ""])?.status
+      ).toBe("success")
+    )
+    expect(screen.getByText("Loading projects…")).toBeInTheDocument()
+    expect(screen.queryByText(/No projects in this space/)).toBeNull()
+    expect(screen.getByTestId("agent-projects-save")).toBeDisabled()
+    pending.resolve(empty)
+    expect(
+      await screen.findByText(/No projects in this space/)
+    ).toBeInTheDocument()
+    expect(screen.getByTestId("agent-projects-save")).toBeEnabled()
+  })
+
+  it("lets the user retry a failed catalog without reloading attachments", async () => {
+    api.listProjects.mockRejectedValueOnce(new Error("offline"))
+    openDialog(new QueryClient(), vi.fn())
+    expect(
+      await screen.findByText("Couldn't load this Ditto's projects.")
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/No projects in this space/)).toBeNull()
+    expect(screen.getByTestId("agent-projects-save")).toBeDisabled()
+    await fireEvent.click(screen.getByText("Try again"))
+    await screen.findAllByTestId("agent-project-option")
+    expect(screen.getByTestId("agent-projects-save")).toBeEnabled()
+    expect(api.listAgentProjects).toHaveBeenCalledTimes(1)
+  })
+
   it("shows the saved attachments when reopened within the cache freshness window", async () => {
     api.listAgentProjects.mockResolvedValue({
       agentId: "agent-1",

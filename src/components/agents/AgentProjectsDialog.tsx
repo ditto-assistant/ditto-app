@@ -61,9 +61,15 @@ export function AgentProjectsDialog(props: {
       return next
     })
 
+  const ready = () => attached.isSuccess && !!selected() && projects.available()
+  const retry = () => {
+    if (attached.isError) void attached.refetch()
+    if (projects.isError()) projects.refetch()
+  }
+
   const save = async () => {
     const ids = selected()
-    if (!ids || saving()) return
+    if (!ids || !ready() || saving()) return
     setSaving(true)
     try {
       const queryKey = attachmentKey()
@@ -105,12 +111,15 @@ export function AgentProjectsDialog(props: {
           </DialogDescription>
         </DialogHeader>
         <Switch>
-          <Match when={attached.status === "error"}>
+          <Match when={attached.isError || projects.isError()}>
             <p class="code-repo-note" role="status">
               <T>Couldn't load this Ditto's projects.</T>
             </p>
+            <Button type="button" variant="outline" onClick={retry}>
+              <T>Try again</T>
+            </Button>
           </Match>
-          <Match when={!selected()}>
+          <Match when={!ready()}>
             <p class="code-repo-note" role="status">
               <T>Loading projects…</T>
             </p>
@@ -161,7 +170,7 @@ export function AgentProjectsDialog(props: {
             <T>Cancel</T>
           </Button>
           <Button
-            disabled={!selected() || saving()}
+            disabled={!ready() || saving()}
             aria-busy={saving() ? "true" : "false"}
             onClick={() => void save()}
             data-testid="agent-projects-save"
