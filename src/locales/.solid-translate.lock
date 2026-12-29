@@ -52814,9 +52814,17 @@
       "hash": "185beea43d3e4728",
       "source": "Understand model privacy"
     },
-    "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers.": {
-      "hash": "f32e7825cf33356f",
-      "source": "With your own or your organization's provider key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers."
+    "With your own or your organization's provider key, that account's privacy settings apply to the answer.": {
+      "hash": "17c4157fb10f2237",
+      "source": "With your own or your organization's provider key, that account's privacy settings apply to the answer."
+    },
+    "Other features, such as safety checks, search, and building memories, may use other providers.": {
+      "hash": "3601bc03c5e0f35a",
+      "source": "Other features, such as safety checks, search, and building memories, may use other providers."
+    },
+    "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms.": {
+      "hash": "c7cc7f3279862d17",
+      "source": "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms."
     },
     "{{count}} files attached": {
       "hash": "65c6260f13d68d19",

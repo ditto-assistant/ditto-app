@@ -11,7 +11,9 @@ import {
 } from "@/components/ui/dialog"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
 import { restoreFocusAfterModalClose } from "@/lib/modal-accessibility"
+import { isAutoModel } from "@/lib/autoModel"
 import {
+  AUTO_MAY_KEEP_PROMPTS_NOTE,
   MAY_KEEP_PROMPTS_NOTE,
   modelDataPolicy,
   routedWithDittoPrivacy,
@@ -49,6 +51,8 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
       ? props.model
       : undefined
   const isLLMModel = () => !!llmModel()
+  // Auto's details come from one model, but it can answer with others.
+  const isAuto = () => isAutoModel(llmModel()?.name)
   const dataPolicy = () => {
     const model = llmModel()
     return model ? modelDataPolicy(model) : "unknown"
@@ -105,12 +109,16 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
             <DialogHeader class="text-left">
               <DialogTitle class="flex flex-wrap items-center gap-x-3 gap-y-1 pr-8">
                 <span class="text-xl">{model().displayName}</span>
-                <span class="text-sm font-normal text-muted-foreground">
-                  {model().provider}
-                </span>
+                <Show when={!isAuto()}>
+                  <span class="text-sm font-normal text-muted-foreground">
+                    {model().provider}
+                  </span>
+                </Show>
               </DialogTitle>
               <DialogDescription class="text-left leading-relaxed">
-                {formatDescription(model().description)}
+                {isAuto()
+                  ? t(msg("Ditto picks the model for each message"))
+                  : formatDescription(model().description)}
               </DialogDescription>
             </DialogHeader>
 
@@ -206,31 +214,44 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         </T>
                       </p>
                     </Show>
-                    <Show when={dataPolicy() !== "tee"}>
+                    <Show when={dataPolicy() === "may-keep"}>
                       <p class="text-muted-foreground">
-                        <Show when={dataPolicy() === "may-keep"}>
-                          {t(MAY_KEEP_PROMPTS_NOTE)}{" "}
-                        </Show>
-                        <Show
-                          when={
-                            dataPolicy() === "zero-retention" &&
-                            routedWithDittoPrivacy(model() as LLMModel)
-                          }
-                        >
-                          <T>
-                            In chats and workflows, Ditto sends this model only
-                            to providers that keep no copy of your prompts and
-                            don't train on them. Ditto Code may also use
-                            providers that keep prompts to check for abuse.
-                          </T>{" "}
-                        </Show>
+                        {t(
+                          isAuto()
+                            ? AUTO_MAY_KEEP_PROMPTS_NOTE
+                            : MAY_KEEP_PROMPTS_NOTE
+                        )}
+                      </p>
+                    </Show>
+                    <Show
+                      when={
+                        dataPolicy() === "zero-retention" &&
+                        routedWithDittoPrivacy(model() as LLMModel)
+                      }
+                    >
+                      <p class="text-muted-foreground">
                         <T>
-                          With your own or your organization's provider key,
-                          that account's privacy settings apply to the answer.
-                          Other features may still use Ditto's providers.
+                          In chats and workflows, Ditto sends this model only to
+                          providers that keep no copy of your prompts and don't
+                          train on them. Ditto Code may also use providers that
+                          keep prompts to check for abuse.
                         </T>
                       </p>
                     </Show>
+                    <Show when={dataPolicy() !== "tee"}>
+                      <p class="text-muted-foreground">
+                        <T>
+                          With your own or your organization's provider key,
+                          that account's privacy settings apply to the answer.
+                        </T>
+                      </p>
+                    </Show>
+                    <p class="text-muted-foreground">
+                      <T>
+                        Other features, such as safety checks, search, and
+                        building memories, may use other providers.
+                      </T>
+                    </p>
                   </div>
                 </div>
               </Show>

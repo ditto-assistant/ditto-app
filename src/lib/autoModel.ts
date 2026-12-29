@@ -64,6 +64,11 @@ export const AUTO_BASE_MODEL: Model = "anthropic/claude-haiku-5.5"
  * Auto's own identity. Reasoning levels are cleared because Auto chooses how
  * long to think per message; offering the control would promise a setting the
  * backend does not use.
+ *
+ * What the base model says about itself alone is not passed on: Auto can answer
+ * with models that keep prompts, cost more and came out at another time. The
+ * backend's own answer for Auto also reports no zero retention.
+ * `catalogProvider` stays, because the composer reads which key to repair from it.
  */
 export function autoModelDetails(
   model: string,
@@ -78,6 +83,10 @@ export function autoModelDetails(
     catalogLabel: undefined,
     maxReasoningLevel: 0,
     reasoningEfforts: [],
+    zeroDataRetentionSupported: false,
+    tee: undefined,
+    hasCatalogPricing: false,
+    releaseTimestamp: undefined,
   }
 }
 

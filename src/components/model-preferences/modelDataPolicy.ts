@@ -33,6 +33,11 @@ export const MAY_KEEP_PROMPTS_NOTE = msg(
   "The company that runs this model may keep your prompts under its own terms."
 )
 
+/** The same for Auto, which can use several companies' models. */
+export const AUTO_MAY_KEEP_PROMPTS_NOTE = msg(
+  "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms."
+)
+
 type PolicyFields = Pick<
   LLMModel,
   | "name"

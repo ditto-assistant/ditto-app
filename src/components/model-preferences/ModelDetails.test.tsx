@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
+import { AUTO_LEVELS, autoModelDetails, autoModelId } from "@/lib/autoModel"
 import { ModelDetails } from "./ModelDetails"
 
 const baseModel: LLMModel = {
@@ -296,6 +297,8 @@ describe("ModelDetails", () => {
 
   const ownKey =
     /your organization.s provider key, that account.s privacy settings apply to the answer/
+  const otherFeatures =
+    "Other features, such as safety checks, search, and building memories, may use other providers."
   const training = /train/
 
   it("limits the zero retention promise to where it holds", async () => {
@@ -304,8 +307,49 @@ describe("ModelDetails", () => {
     expect(screen.getByText("Zero Data Retention")).toBeVisible()
     expect(
       screen.getByText(/^In chats and workflows, .* Ditto Code may also use/)
-    ).toHaveTextContent(ownKey)
+    ).toBeVisible()
+    // Each in its own paragraph: the second holds without an own key, too.
+    expect(screen.getByText(ownKey)).toBeVisible()
+    expect(screen.getByText(otherFeatures)).toBeVisible()
   })
+
+  it.each(AUTO_LEVELS.map(autoModelId))(
+    "describes %s, not the model its details come from",
+    async (id) => {
+      renderDetails(
+        autoModelDetails(
+          id,
+          {
+            ...baseModel,
+            provider: "anthropic",
+            zeroDataRetentionSupported: true,
+          },
+          "Auto"
+        )
+      )
+      await Promise.resolve()
+      expect(screen.getByText("May keep prompts")).toBeVisible()
+      expect(
+        screen.getByText(
+          "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms."
+        )
+      ).toBeVisible()
+      expect(
+        screen.getByText("Ditto picks the model for each message")
+      ).toBeVisible()
+      expect(screen.getByText(otherFeatures)).toBeVisible()
+      for (const wrong of [
+        /Zero Data Retention/,
+        /The company that runs this model/,
+        "anthropic",
+        "Open-weight model",
+        "Pricing Details",
+        "Release Date",
+      ]) {
+        expect(screen.queryByText(wrong)).toBeNull()
+      }
+    }
+  )
 
   it.each(["openrouter", "openai", "gm"] as const)(
     "says what the question says about a %s model that may keep prompts",
@@ -315,7 +359,8 @@ describe("ModelDetails", () => {
       expect(screen.getByText("May keep prompts")).toBeVisible()
       expect(
         screen.getByText(/may keep your prompts under its own terms\./)
-      ).toHaveTextContent(ownKey)
+      ).toBeVisible()
+      expect(screen.getByText(ownKey)).toBeVisible()
       expect(screen.queryByText(training)).toBeNull()
     }
   )
