@@ -2,6 +2,7 @@ import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
 import type { KeyStorageListResponse } from "@/api/keyStorage"
 import type { LLMModel } from "@/api/services"
 import {
+  MAY_KEEP_PROMPTS_NOTE,
   mayKeepPrompts,
   ownKeyServes,
 } from "@/components/model-preferences/modelDataPolicy"
@@ -95,12 +96,7 @@ export function useModelDataPolicyWarning() {
     void requestConfirmation({
       drawerPriority: true,
       title: t(msg("Allow {{name}}?"), { name: model.displayName }),
-      // True on every route a request can take, so it promises nothing more.
-      content: t(
-        msg(
-          "The company that runs this model may keep your prompts under its own terms."
-        )
-      ),
+      content: t(MAY_KEEP_PROMPTS_NOTE),
       confirmLabel: t(msg("Allow")),
       cancelLabel: t(msg("Cancel")),
       // It may have waited behind another dialog.

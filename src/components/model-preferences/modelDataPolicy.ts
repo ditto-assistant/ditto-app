@@ -4,6 +4,7 @@ import {
   PROVIDER_CATALOG_ORDER,
   providerCatalogHasOwnKey,
 } from "@/lib/provider-catalogs"
+import { msg } from "@/i18n"
 import { isTEEModel } from "@/lib/tee"
 
 /**
@@ -14,33 +15,23 @@ import { isTEEModel } from "@/lib/tee"
  *   Environment. That is the provider's statement, which Ditto does not check,
  *   so it says nothing about retention or training. It comes before the rest,
  *   whatever the retention flag says.
- * - `zero-retention`: the server reports the model as zero retention. Through
- *   OpenRouter, Ditto sends it only to endpoints that keep no copy
- *   (`zdr: true`).
- * - `no-training`: Ditto sends it only to providers that do not train on
- *   prompts: through OpenRouter with `data_collection: "deny"`, or to the
- *   vendor's own API. They may still keep prompts for a limited time.
- * - `provider-terms`: a provider picked by prefix (gm/, chutes/, engy/,
- *   instant/, google-ai/) serves it under its own terms.
- * - `unknown`: a prefix-picked provider with no data policy metadata.
+ * - `zero-retention`: the server reports the model as zero retention. Ditto names
+ *   providers that keep nothing in every request, except in Ditto Code: its requests
+ *   go through Ditto Router, which asks OpenRouter for `zdr`, and that also allows
+ *   providers that keep prompts for a while to look for abuse.
+ * - `may-keep`: the server says it has no zero retention. A request can go to several
+ *   companies, so nothing is said beyond their own terms.
+ * - `unknown`: the server says neither, for example because the person's own key
+ *   answers the model.
  *
- * Sources, checked 2026-11-13; re-check when a vendor changes its terms:
- * - OpenRouter `data_collection` / `zdr`:
- *   https://openrouter.ai/docs/guides/routing/provider-selection and
- *   https://openrouter.ai/docs/guides/features/zdr
- * - OpenAI API data usage (no training by default, abuse-monitoring
- *   retention): https://developers.openai.com/api/docs/guides/your-data
- * - Anthropic commercial API (no training on API data):
- *   https://www.anthropic.com/legal/commercial-terms and
- *   https://privacy.claude.com/en/articles/7996868-is-my-data-used-for-model-training
- * - Backend routing: ditto-assistant/backend#4560 (DITTO-2772).
+ * https://openrouter.ai/docs/guides/features/zdr describes `zdr`.
  */
-export type ModelDataPolicy =
-  | "tee"
-  | "zero-retention"
-  | "no-training"
-  | "provider-terms"
-  | "unknown"
+export type ModelDataPolicy = "tee" | "zero-retention" | "may-keep" | "unknown"
+
+/** What to say about a model that may keep prompts, for `t()`. True on every route. */
+export const MAY_KEEP_PROMPTS_NOTE = msg(
+  "The company that runs this model may keep your prompts under its own terms."
+)
 
 type PolicyFields = Pick<
   LLMModel,
@@ -54,10 +45,7 @@ type PolicyFields = Pick<
 /** Providers a person picks by prefix; they serve under their own terms. */
 const PREFIX_PROVIDERS = ["gm", "chutes", "engy", "instant", "google-ai"]
 
-/**
- * Whether Ditto applies its own no-training routing to this model. A user's
- * own provider key is sent as is, under that account's settings.
- */
+/** Whether Ditto chooses the model's providers, rather than the person by a prefix. */
 export function routedWithDittoPrivacy(model: PolicyFields): boolean {
   if (
     model.catalogProvider &&
@@ -99,7 +87,5 @@ export function mayKeepPrompts(model: PolicyFields): boolean {
 export function modelDataPolicy(model: PolicyFields): ModelDataPolicy {
   if (isTEEModel(model)) return "tee"
   if (model.zeroDataRetentionSupported === true) return "zero-retention"
-  if (routedWithDittoPrivacy(model)) return "no-training"
-  if (model.zeroDataRetentionSupported === false) return "provider-terms"
-  return "unknown"
+  return mayKeepPrompts(model) ? "may-keep" : "unknown"
 }
