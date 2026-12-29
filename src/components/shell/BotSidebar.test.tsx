@@ -3446,6 +3446,19 @@ describe("BotSidebar", () => {
       await waitFor(() => expect(row(focused)).toHaveFocus())
     })
 
+    it("keeps the archived agent's distinguishing label in the undo toast", async () => {
+      mocks.agents = () => [
+        agent("ops", { name: "Research" }),
+        agent("plan", { name: "Research" }),
+      ]
+      render(() => <BotSidebar />)
+      await archive("Research · ops")
+      expect(button("Archive Research")).toBeVisible()
+      expect(mocks.toastSuccess.mock.calls[0]?.[0]).toBe(
+        "Research · ops archived"
+      )
+    })
+
     it("moves on when the write's response already removed the row", async () => {
       // useUpdateChatAgent patches the cached list before mutate() resolves.
       const [list, setList] = createSignal(three())
