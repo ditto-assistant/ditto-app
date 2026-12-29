@@ -1260,6 +1260,25 @@ describe("QuickSearch keyboard navigation", () => {
     )
   })
 
+  it.each([0, 1])(
+    "returns focus from Search memories only for keyboard activation (detail %i)",
+    async (detail) => {
+      render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+      await Promise.resolve()
+      const input = searchInput()
+      fireEvent.input(input, { target: { value: "Incident 37" } })
+      flush()
+      const button = screen.getByRole("button", { name: "Search memories" })
+      button.focus()
+      fireEvent.click(button, { detail })
+      flush()
+      expect(button).not.toBeInTheDocument()
+      expect(input).toHaveValue("Incident 37")
+      if (detail === 0) expect(input).toHaveFocus()
+      else expect(input).not.toHaveFocus()
+    }
+  )
+
   // DITTO-1772: the palette said "No results found" for a word the user had
   // just sent, because memory content had not been searched at all.
   it("does not claim no results before memory content was searched", async () => {
