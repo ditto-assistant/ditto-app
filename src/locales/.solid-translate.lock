@@ -90485,6 +90485,30 @@
     "Use Shift+Tab without inserting a mention": {
       "hash": "31936d22ca85776c",
       "source": "Use Shift+Tab without inserting a mention"
+    },
+    "Know when a shared agent may use its owner's AI account": {
+      "source": "Know when a shared agent may use its owner's AI account",
+      "hash": "ca11a4f91a7ef75c"
+    },
+    "More context for shared agents": {
+      "source": "More context for shared agents",
+      "hash": "c5363854ad2d7286"
+    },
+    "When you open or message a shared agent that can answer using its owner's AI account, Ditto explains this before sending. Ditto keeps your message in the composer until you review the notice and tap Send again.": {
+      "source": "When you open or message a shared agent that can answer using its owner's AI account, Ditto explains this before sending. Ditto keeps your message in the composer until you review the notice and tap Send again.",
+      "hash": "c501c16b43627f03"
+    },
+    "After you choose Search memories, keyboard focus returns to the search field so you can quickly refine your query.": {
+      "hash": "d1c3a62de4af586c",
+      "source": "After you choose Search memories, keyboard focus returns to the search field so you can quickly refine your query."
+    },
+    "Keep searching your memories": {
+      "hash": "6dc99388e721d738",
+      "source": "Keep searching your memories"
+    },
+    "Return to your search after choosing Search memories": {
+      "hash": "2da3af67202424c4",
+      "source": "Return to your search after choosing Search memories"
     }
   }
 }
