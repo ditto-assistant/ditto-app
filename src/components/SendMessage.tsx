@@ -9171,9 +9171,16 @@ export default function SendMessage(props: SendMessageProps) {
     // A tapped suggested reply is the person's own choice: no label.
     const stopListening = onLivePromptRequest(
       async ({ text, threadId, source, attachments }, control) => {
+        const scope = actionDraftScope()
         const attached = attachments?.length
           ? await asideAttachments(attachments)
           : undefined
+        // Checking a file takes a moment, and the account can change in it.
+        if (attachments?.length && actionDraftScope() !== scope)
+          return {
+            status: "blocked",
+            reason: "The account is still switching.",
+          }
         // Sending the text without a file it is about would be a wrong message.
         if (attached === null)
           return { status: "blocked", reason: "A file could not be attached." }

@@ -357,7 +357,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         // Only something the scan found: the panel never names a path to open.
         const found = apps.find((row) => row.id === args[0])
         if (!found) return false
-        pinned = false
         hide()
         const problem = await shell.openPath(found.id)
         if (problem) {
@@ -408,7 +407,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const prompt = parsePrompt(args[0])
         if (!prompt) return false
         if (prompt.agentId) remember(`agent:${prompt.agentId}`, "")
-        pinned = false
         hide()
         const id = randomUUID()
         unconfirmed.set(id, prompt)

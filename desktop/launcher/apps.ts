@@ -54,7 +54,7 @@ async function scan(path: string, depth: number): Promise<string[]> {
 
 /** Icons as PNG data URLs, kept on disk so a restart shows them at once. */
 export class AppIcons {
-  private readonly memory = new Map<string, string>()
+  private readonly memory = new Map<string, { icon: string; mtimeMs: number }>()
 
   constructor(
     private readonly dir: () => string,
@@ -62,32 +62,40 @@ export class AppIcons {
   ) {}
 
   known(): Record<string, string> {
-    return Object.fromEntries(this.memory)
+    return Object.fromEntries(
+      [...this.memory].map(([id, { icon }]) => [id, icon])
+    )
   }
 
-  /** Loads what is missing, a few at a time, reporting in small batches. */
+  /** Loads what is missing or was updated, a few at a time, reporting in small batches. */
   async load(
     apps: readonly LauncherApp[],
     onIcons: (icons: Record<string, string>) => void
   ): Promise<void> {
-    const queue = apps.filter((app) => !this.memory.has(app.id))
+    const queue = [...apps]
     while (queue.length > 0) {
       const batch = queue.splice(0, 12)
       const icons: Record<string, string> = {}
       await Promise.all(
         batch.map(async ({ id }) => {
-          const png = await this.read(id).catch(() => null)
+          const mtimeMs = await stat(id).then(
+            (info) => info.mtimeMs,
+            () => null
+          )
+          if (mtimeMs === null || this.memory.get(id)?.mtimeMs === mtimeMs)
+            return
+          const png = await this.read(id, mtimeMs).catch(() => null)
           if (!png) return
-          icons[id] = `data:image/png;base64,${png.toString("base64")}`
-          this.memory.set(id, icons[id])
+          const icon = `data:image/png;base64,${png.toString("base64")}`
+          icons[id] = icon
+          this.memory.set(id, { icon, mtimeMs })
         })
       )
       if (Object.keys(icons).length > 0) onIcons(icons)
     }
   }
 
-  private async read(path: string): Promise<Buffer | null> {
-    const { mtimeMs } = await stat(path)
+  private async read(path: string, mtimeMs: number): Promise<Buffer | null> {
     const key = createHash("sha256").update(`${path}\0${mtimeMs}`).digest("hex")
     const file = join(this.dir(), `${key}.png`)
     const cached = await readFile(file).catch(() => null)
@@ -112,7 +120,8 @@ export function watchApps(
   }
   const watchers = roots.flatMap((root) => {
     try {
-      const watcher = watch(root, changed)
+      // Recursive, since the scan also looks one folder down.
+      const watcher = watch(root, { recursive: true }, changed)
       // The folder can go away, e.g. ~/Applications.
       watcher.on("error", () => watcher.close())
       return [watcher]

@@ -296,8 +296,12 @@ export default function DesktopLauncherController() {
         return
       }
       const recording = dictation.detachRecording()
-      await api.dictation({ phase: "done", text })
-      recording.discard()
+      try {
+        await api.dictation({ phase: "done", text })
+        recording.discard()
+      } catch {
+        recording.keep()
+      }
       return
     }
     if (!(await until(() => !!auth.user()?.uid, READY_MS))) {

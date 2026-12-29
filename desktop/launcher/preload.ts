@@ -589,6 +589,11 @@ function run(ui: Elements) {
     }
     const text = event.dataTransfer?.getData("text/plain")
     if (!text) return
+    // The next words heard would replace it.
+    if (state.dictation !== "off") {
+      say("Stop dictation before dropping text")
+      return
+    }
     input.value = input.value ? `${input.value} ${text}` : text
     edited()
     input.focus()

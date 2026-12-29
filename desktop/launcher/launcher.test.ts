@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, rm, utimes, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
@@ -236,6 +236,15 @@ describe("app scan", () => {
       expect(await load()).toHaveLength(2)
       expect(await load()).toHaveLength(2)
       expect(render).toHaveBeenCalledTimes(2)
+
+      // An updated app shows its new icon without a restart.
+      const icons = new AppIcons(() => join(root, "icons"), render)
+      await icons.load(found, () => {})
+      await utimes(found[0].id, new Date(0), new Date(0))
+      const fresh: string[] = []
+      await icons.load(found, (loaded) => fresh.push(...Object.keys(loaded)))
+      expect(fresh).toEqual([found[0].id])
+      expect(render).toHaveBeenCalledTimes(3)
     } finally {
       await rm(root, { recursive: true, force: true })
     }
