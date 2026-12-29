@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose instruction targets with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your Apply to selection in reach",
+          "description": "In long Apply to lists, your selected target stays visible even when it falls beyond the first results. Holding Enter also won’t repeatedly change the selected target."
+        }
+      ]
+    }
+  ]
+}

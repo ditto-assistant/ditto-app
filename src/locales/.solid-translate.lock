@@ -91497,6 +91497,18 @@
     "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened.": {
       "hash": "fadc834320ca6d17",
       "source": "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened."
+    },
+    "Choose instruction targets with confidence": {
+      "hash": "9b881879098715f5",
+      "source": "Choose instruction targets with confidence"
+    },
+    "In long Apply to lists, your selected target stays visible even when it falls beyond the first results. Holding Enter also won’t repeatedly change the selected target.": {
+      "hash": "593cc52c678ccc33",
+      "source": "In long Apply to lists, your selected target stays visible even when it falls beyond the first results. Holding Enter also won’t repeatedly change the selected target."
+    },
+    "Keep your Apply to selection in reach": {
+      "hash": "101aee5f0f9f84f0",
+      "source": "Keep your Apply to selection in reach"
     }
   }
 }
