@@ -1,9 +1,10 @@
 import { ArrowRight, TriangleAlert } from "lucide-solid"
 import { createSignal, For, onCleanup, Show } from "solid-js"
-import type {
-  MergeNotice,
-  MergeSourceSpace,
-  MergeSpacePlanChoice,
+import {
+  type MergeNotice,
+  type MergeSourceSpace,
+  type MergeSpacePlanChoice,
+  OWN_PRIVATE_CHATS,
 } from "@/api/accountMerge"
 import { MERGE_INTO_MAIN, type SpaceMergeSummary } from "@/api/spaceMerge"
 import { AccountAvatar } from "@/components/AccountIdentity"
@@ -655,6 +656,23 @@ function notMovedCopy(
               )
             : t(msg("Custom MCP servers")),
         what: t(msg("Removed. Add them again on the account you keep.")),
+      }
+    case OWN_PRIVATE_CHATS:
+      return {
+        title:
+          n > 0
+            ? counted(
+                t,
+                n,
+                msg("Your private chats in {{n}} Space you don't own"),
+                msg("Your private chats in {{n}} Spaces you don't own")
+              )
+            : t(msg("Your private chats in other people's Spaces")),
+        what: t(
+          msg(
+            "Deleted with the account, along with what Ditto remembers from them."
+          )
+        ),
       }
     case "subscription":
       return {

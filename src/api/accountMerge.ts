@@ -165,11 +165,23 @@ export const AccountMergeRequestsSchema = z.object({
   requests: list(AccountMergeRequestSchema),
 })
 
+/**
+ * The notMoved notice for the merged-away account's own private chats in other
+ * people's Spaces. The merge deletes them, so the person agrees to it by itself.
+ */
+export const OWN_PRIVATE_CHATS = "own_private_chats"
+
 export interface CreateAccountMergeInput {
   targetUid?: string
   targetEmail?: string
   /** The SOURCE account's email, typed by the person. */
   confirmEmail: string
+  /**
+   * Agreed to when the preview lists OWN_PRIVATE_CHATS. Always sent: without it
+   * the backend takes the app for one that can't ask, and answers with a
+   * refusal such an app can explain.
+   */
+  confirmDeletesPrivateChats: boolean
   plan: MergePlan
 }
 

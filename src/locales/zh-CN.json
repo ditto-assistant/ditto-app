@@ -22480,5 +22480,18 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Confirm that your private chats are deleted": "请确认将删除您的私密聊天",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "此次合并会删除您在他人空间中的私密聊天。请勾选相应的复选框，然后重试。如果没有看到该复选框，请更新应用或使用网页版 Ditto。未进行任何更改。",
+  "Private chats keep this Space from being handed over": "私密聊天导致此空间无法移交",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "其私密聊天中的记忆目前还无法移交给新的所有者。未进行任何更改。",
+  "Private chats keep this organization from being merged": "私密聊天导致此组织无法合并",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "其主空间的私密聊天中的记忆目前还无法移动。未进行任何更改。",
+  "Your private chats in {{n}} Space you don't own": "您在 {{n}} 个他人空间中的私密聊天",
+  "Your private chats in {{n}} Spaces you don't own": "您在 {{n}} 个他人空间中的私密聊天",
+  "Your private chats in other people's Spaces": "您在他人空间中的私密聊天",
+  "Deleted with the account, along with what Ditto remembers from them.": "将随账户一起删除，Ditto 从中记住的内容也会删除。",
+  "Tick the box that says your private chats are deleted.": "请勾选表示将删除您私密聊天的复选框。",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "删除我在他人空间中的私密聊天，以及 Ditto 从中记住的内容。此操作无法撤销。",
+  "Private chats keep this agent from being moved": "私密聊天导致此智能体无法移动"
 }
