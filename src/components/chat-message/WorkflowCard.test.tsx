@@ -199,14 +199,16 @@ describe("WorkflowCard", () => {
     expect(mocks.setEnabled).toHaveBeenCalledWith({ id: "a1", enabled: true })
   })
 
-  it("offers no Resume while its creator isn't active, and says why", () => {
+  it("offers no Resume or Run now while its creator isn't active, and says why", () => {
     mocks.automations = [
       Object.assign(schedule(false), { attention: "paused_creator_inactive" }),
     ]
     renderCard({ state: "active" })
     expect(screen.getByText(/create it again under your own name/)).toBeTruthy()
     expect(screen.queryByText(/until you resume it/)).toBeNull()
-    expect(screen.queryByRole("button", { name: /Pause|Resume/ })).toBeNull()
+    expect(
+      screen.queryByRole("button", { name: /Pause|Resume|Run now/ })
+    ).toBeNull()
   })
 
   it("has no Pause for a workflow without a schedule", () => {

@@ -688,19 +688,21 @@ export const WorkflowCard: Component<{
                 >
                   <T>Open</T>
                 </PrimaryAction>
-                <SecondaryAction
-                  onClick={onRun}
-                  disabled={starting() || missingInputs()}
-                >
-                  <Show when={starting()} fallback={<T>Run now</T>}>
-                    <Loader2
-                      size={14}
-                      class="animate-spin motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />{" "}
-                    <T>Starting…</T>
-                  </Show>
-                </SecondaryAction>
+                <Show when={!creatorInactive()}>
+                  <SecondaryAction
+                    onClick={onRun}
+                    disabled={starting() || missingInputs()}
+                  >
+                    <Show when={starting()} fallback={<T>Run now</T>}>
+                      <Loader2
+                        size={14}
+                        class="animate-spin motion-reduce:animate-none"
+                        aria-hidden="true"
+                      />{" "}
+                      <T>Starting…</T>
+                    </Show>
+                  </SecondaryAction>
+                </Show>
                 <Show
                   when={
                     state() !== "manual" && automationId() && !creatorInactive()
