@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer model privacy details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review prompt-retention details before choosing a model",
+          "description": "When you use Ditto's key with a model that may retain prompts, Ditto asks once for your permission and remembers your choice. Model details avoid unsupported claims about training or retention, including for Auto, which can use different models."
+        }
+      ]
+    }
+  ]
+}

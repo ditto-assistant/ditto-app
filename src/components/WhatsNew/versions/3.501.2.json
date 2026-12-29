@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Shift+Tab from inserting a mention",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use Shift+Tab without adding a mention",
+          "description": "Pressing Shift+Tab in the message composer no longer inserts an @mention, so you can use the keyboard shortcut without changing your message."
+        }
+      ]
+    }
+  ]
+}
