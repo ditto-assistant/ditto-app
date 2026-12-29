@@ -36,6 +36,7 @@ const GLYPHS = {
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5",
   keyboard:
     "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h.01M11 10h.01M15 10h.01M8 14h8",
+  sum: "M8 5v6M5 8h6M14 8h5M5.5 14.5l5 5M10.5 14.5l-5 5M14 15.5h5M14 18.5h5",
   check: "m5 12.5 4.5 4.5L19 7.5",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
 } as const
@@ -219,7 +220,9 @@ function run(ui: Elements) {
           ? "Open chat"
           : selected.action.type === "open-app"
             ? "Open"
-            : "Choose"
+            : selected.action.type === "copy"
+              ? "Copy"
+              : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -249,6 +252,7 @@ function run(ui: Elements) {
       chats: state.chats,
       apps: state.apps,
       agents: state.snapshot?.agents ?? [],
+      connected: state.snapshot !== null,
       results:
         state.resultsQuery === normalizeQuery(input.value) ? state.results : [],
       usage: state.usage,
@@ -594,6 +598,10 @@ function run(ui: Elements) {
         return
       case "pick-chat":
         show({ step: "chat", chat: action.chat }, state.message)
+        return
+      case "copy":
+        clear()
+        await invoke("copy", action.text)
         return
       case "open-app":
         clear()

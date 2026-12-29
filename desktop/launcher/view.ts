@@ -28,9 +28,11 @@ import {
   rankApps,
   readsAsPrompt,
 } from "./rank"
+import { calculate } from "./calculate"
 
 export type RowAction =
   | { type: "open-app"; id: string }
+  | { type: "copy"; text: string }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
@@ -56,6 +58,7 @@ export type RowIcon =
         | "keyboard"
         | "ask"
         | "check"
+        | "sum"
     }
 
 export interface Row {
@@ -87,6 +90,8 @@ export interface ViewInput {
   chats: LauncherChats
   apps: readonly LauncherApp[]
   agents: readonly LauncherAgent[]
+  /** A signed-in Ditto window is telling the bar about its agents. */
+  connected: boolean
   results: readonly LauncherResult[]
   usage: LauncherUsage
   settings: LauncherSettings
@@ -280,6 +285,8 @@ export function buildView(input: ViewInput): View {
   const query = normalizeQuery(input.text)
 
   if (!query && !input.asking && !hasFiles) {
+    // Fewer without agents, so the line about them shows without scrolling.
+    const shownApps = input.connected ? 8 : 4
     const groups: Group[] = [
       {
         label: "Agents",
@@ -289,7 +296,25 @@ export function buildView(input: ViewInput): View {
             agentRow(agent, { type: "open-agent", id: agent.id })
           ),
       },
-      { label: "Apps", rows: frequentApps(apps, usage, now, 8).map(appRow) },
+      {
+        label: "Apps",
+        rows: frequentApps(apps, usage, now, shownApps).map(appRow),
+      },
+      {
+        label: "Your agents",
+        rows: input.connected
+          ? []
+          : [
+              {
+                key: "connect",
+                title: "Open Ditto to See Your Agents",
+                detail: "Sign in there if it asks",
+                icon: { type: "glyph", name: "ask" },
+                kind: "Ditto",
+                action: { type: "command", command: "new-chat" },
+              },
+            ],
+      },
       {
         label: "Ditto",
         rows: [...COMMANDS.map(commandRow), settingsRow(input.settings)],
@@ -297,7 +322,7 @@ export function buildView(input: ViewInput): View {
     ]
     // Until there is a shortcut, choosing one is the thing to do here.
     if (!input.settings.shortcut) {
-      groups[2].rows.pop()
+      groups[3].rows.pop()
       groups.unshift({ label: "Set up", rows: [settingsRow(input.settings)] })
     }
     return { mode: "search", groups: groups.filter((g) => g.rows.length > 0) }
@@ -329,6 +354,26 @@ export function buildView(input: ViewInput): View {
   const best = Math.max(0, ...scored.map((hit) => hit.match))
   const ask = askGroup(input)
 
+  const answer = input.asking || hasFiles ? null : calculate(input.text)
+  if (answer) {
+    const result: Group = {
+      label: "Answer",
+      rows: [
+        {
+          key: "answer",
+          title: answer.shown,
+          detail: input.text.trim().replace(/\s*=$/, ""),
+          icon: { type: "glyph", name: "sum" },
+          kind: "",
+          action: { type: "copy", text: answer.value },
+        },
+      ],
+    }
+    return {
+      mode: "search",
+      groups: [result, matches, ask].filter((group) => group.rows.length > 0),
+    }
+  }
   if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
     const others = input.asking || hasFiles ? [] : [matches]
     return {

@@ -1,6 +1,7 @@
 import {
   app,
   BrowserWindow,
+  clipboard,
   globalShortcut,
   ipcMain,
   nativeImage,
@@ -372,6 +373,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       case "hide":
         hide()
         return true
+      case "copy": {
+        const text = args[0]
+        if (typeof text !== "string" || text.length > 100) return false
+        clipboard.writeText(text)
+        hide()
+        return true
+      }
       case "open-app": {
         // Only something the scan found: the panel never names a path to open.
         const found = apps.find((row) => row.id === args[0])

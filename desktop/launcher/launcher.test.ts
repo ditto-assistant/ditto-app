@@ -20,6 +20,7 @@ import {
   LAUNCHER_APP_EVENT as APP_EVENT,
 } from "../preloadLauncher"
 import { AppIcons, scanApps, watchApps } from "./apps"
+import { calculate } from "./calculate"
 import { chatProblem } from "./chats"
 import { parseAppHistory, readAppHistory } from "./history"
 import {
@@ -73,6 +74,7 @@ const view = (input: Partial<ViewInput>) =>
     text: "",
     asking: false,
     settingsOpen: false,
+    connected: true,
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
@@ -149,6 +151,12 @@ describe("launcher view", () => {
     })
     expect(rows[0]).toBe("Reviewer")
     expect(rows).toContain("Slack")
+  })
+
+  it("says how to get agents when Ditto isn't signed in or open", () => {
+    const row = "Open Ditto to See Your Agents"
+    expect(titles({ agents: [], connected: false })).toContain(row)
+    expect(titles({ agents: [] })).not.toContain(row)
   })
 
   it("keeps a name search on the app, with asking Ditto one step away", () => {
@@ -476,5 +484,54 @@ kMDItemUsedDates    = (null)
       at === "/Applications/Safari.app" ? mdls(5, 1) : nothing
     )
     expect(history.get(id)?.score).toBeGreaterThan(0)
+  })
+})
+
+describe("answers", () => {
+  it.each([
+    ["2+2", "4"],
+    ["0.1 + 0.2 =", "0.3"],
+    ["1,200 * 3", "3,600"],
+    ["2 + 3 × 4", "14"],
+    ["(2 + 3) x 4", "20"],
+    ["-2^2", "-4"],
+    ["2^-1", "0.5"],
+    ["2 ** 3 ** 2", "512"],
+    ["15% of 80", "12"],
+    ["80 + 10%", "88"],
+    ["80 - 10%", "72"],
+    ["10 km in miles", "6.21371192237 mi"],
+    ["72 f to c", "22.2222222222 °C"],
+    ["0 c to f", "32 °F"],
+    ["10 in in cm", "25.4 cm"],
+    ["5 lbs to kg", "2.26796185 kg"],
+    ["(1+1) h to min", "120 min"],
+    ["2 gb in mb", "2,000 MB"],
+  ])("%s is %s", (text, shown) => {
+    expect(calculate(text)?.shown).toBe(shown)
+  })
+
+  it.each([
+    "42",
+    "2 +",
+    "1/0",
+    "(2",
+    "2026-12-29",
+    "555-1234",
+    "415-555-1234",
+    "7-zip",
+    "1password",
+    "5 km to kg",
+    "3 things to do",
+    "",
+  ])("leaves %j alone", (text) => {
+    expect(calculate(text)).toBeNull()
+  })
+
+  it("puts the answer first, and still offers to ask Ditto", () => {
+    const { groups } = view({ text: "1,200 * 3" })
+    expect(groups[0].rows[0].action).toEqual({ type: "copy", text: "3600" })
+    expect(groups.at(-1)?.rows[0].action.type).toBe("ask")
+    expect(view({ text: "2+2", asking: true }).mode).toBe("prompt")
   })
 })
