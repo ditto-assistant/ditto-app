@@ -93,6 +93,23 @@ describe("ModelFamilyRow", () => {
     )
   })
 
+  it.each([true, false])(
+    "shows no privacy badge while Fusion is on (retention flag %s)",
+    (zeroDataRetentionSupported) => {
+      const row = { ...model("Some Model", 1, 6), zeroDataRetentionSupported }
+      render(() => (
+        <ModelFamilyRow
+          {...rowProps}
+          fusionEnabled
+          family={groupIntoFamilies([row])[0]}
+        />
+      ))
+      flush()
+      expect(screen.queryByText("No data retention")).toBeNull()
+      expect(screen.queryByText("May keep prompts")).toBeNull()
+    }
+  )
+
   const KEPT = "Not used for training, but prompts may be kept"
   const TERMS = "Provider may retain or train on prompts"
   const RUNS_IN_TEE = "Runs in a Trusted Execution Environment"

@@ -600,11 +600,14 @@ const ManualModelPreferences: Component<{
     (state) => {
       if (!state.enabled) return
       if (state.view !== "list") setViewMode("list")
-      if (state.filters.catalogProvider === "openrouter") return
+      // A blended answer can't promise zero retention, so its filter is hidden and off.
+      const otherCatalog = state.filters.catalogProvider !== "openrouter"
+      if (!otherCatalog && !state.filters.zdrOnly) return
       setFilters({
         ...state.filters,
+        zdrOnly: false,
         catalogProvider: "openrouter",
-        vendor: null,
+        vendor: otherCatalog ? null : state.filters.vendor,
       })
     }
   )
@@ -1186,6 +1189,7 @@ const ManualModelPreferences: Component<{
               groupedModels={groupedModels()}
               filterOptions={filterOptions()}
               orientation="vertical"
+              hideRetention={fusion.enabled()}
             />
           </aside>
         </Show>
@@ -1315,6 +1319,7 @@ const ManualModelPreferences: Component<{
               groupedModels={groupedModels()}
               filterOptions={filterOptions()}
               orientation="panel"
+              hideRetention={fusion.enabled()}
             />
           </div>
           <footer class="flex shrink-0 items-center justify-between gap-3 border-t px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))]">
@@ -1332,6 +1337,7 @@ const ManualModelPreferences: Component<{
         open={comparisonOpen()}
         onOpenChange={setComparisonOpen}
         onRemove={toggleCompare}
+        fusionEnabled={fusion.enabled()}
         returnFocusTo={comparison().length ? comparisonTrigger : optionsTrigger}
       />
     </div>

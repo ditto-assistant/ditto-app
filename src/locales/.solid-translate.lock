@@ -90317,6 +90317,14 @@
     "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change.": {
       "hash": "ca66b66dcda319cb",
       "source": "Move and archive confirmations now include identifying details when agents share a name, helping you confirm the right agent before making a change."
+    },
+    "The company that runs this model may keep your prompts to check for abuse, but not to train on them.": {
+      "hash": "79007c8f1b27b43d",
+      "source": "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
+    },
+    "The company that runs this model may keep and use your prompts under its own terms.": {
+      "hash": "f38938da14f57cdf",
+      "source": "The company that runs this model may keep and use your prompts under its own terms."
     }
   }
 }

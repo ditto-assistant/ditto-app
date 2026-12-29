@@ -22,6 +22,8 @@ interface ModelDetailsProps {
   isOpen: boolean
   onClose: () => void
   returnFocusTo?: HTMLElement | null
+  /** A blended answer goes to several providers: no model's data policy holds. */
+  fusionEnabled?: boolean
 }
 
 // Format description with proper capitalization
@@ -162,7 +164,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               </Show>
               {/* LLM-specific info */}
               <Show
-                when={isLLMModel() && "costPerMillionInputTokens" in model()}
+                when={
+                  isLLMModel() &&
+                  !props.fusionEnabled &&
+                  "costPerMillionInputTokens" in model()
+                }
               >
                 <div class="border-t border-border pt-5">
                   <h4 class="mb-2 text-sm font-medium">

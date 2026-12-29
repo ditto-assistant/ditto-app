@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button"
 import ErrorState from "@/components/ui/ErrorState"
 import { Input } from "@/components/ui/input"
 import { useAllServices } from "@/hooks/useAllServices"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
 import { msg, T, useT } from "@/i18n"
@@ -92,6 +93,7 @@ export const ModelPicker: Component<{
 }> = (props) => {
   const t = useT()
   const modelPrefs = useModelPreferences()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const prefsPending = () => props.teeOnly === undefined && modelPrefs.isLoading
   const prefsError = () => props.teeOnly === undefined && modelPrefs.isError
   const teeOnly = () =>
@@ -151,11 +153,17 @@ export const ModelPicker: Component<{
   )
 
   const handleSelect = (name: string) => {
+    const matched = availableModels().find((m) => m.name === name)
     if (teeOnly() && name && !isAutoModel(name)) {
-      const matched = availableModels().find((m) => m.name === name)
       if (!(matched ? isTEEModel(matched) : isTEEModelId(name))) return
     }
-    props.onSelect(name)
+    if (!matched) {
+      props.onSelect(name)
+      return
+    }
+    maybeWarnBeforeModelSelect(matched, () => props.onSelect(name), {
+      inUse: name === props.value,
+    })
   }
 
   const catalogLoading = () => {

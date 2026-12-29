@@ -14,9 +14,12 @@ import { ConfirmationDialogProvider } from "./useConfirmationDialog"
 import { useModelDataPolicyWarning } from "./useModelDataPolicyWarning"
 
 // The real query client, hooks and dialog. Only the requests are made up.
-const mocks = vi.hoisted(() => ({ fetch: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  fetch: vi.fn(),
+  user: { uid: "u1" } as { uid: string } | null,
+}))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+  useAuth: () => ({ user: () => mocks.user }),
 }))
 vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: mocks.fetch }))
 
@@ -41,6 +44,7 @@ const picked = vi.fn()
 const unhandled = vi.fn()
 
 beforeEach(() => {
+  mocks.user = { uid: "u1" }
   picked.mockReset()
   unhandled.mockReset()
   load = async () => ({ acknowledgements: [] })
@@ -59,14 +63,16 @@ afterEach(() => {
   process.off("unhandledRejection", unhandled)
 })
 
-function Picker() {
+function Picker(props: { inUse?: string }) {
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   return (
     <>
       {["vendor/a", "vendor/b"].map((id) => (
         <button
           onClick={() =>
-            maybeWarnBeforeModelSelect(model(id), () => picked(id))
+            maybeWarnBeforeModelSelect(model(id), () => picked(id), {
+              inUse: id === props.inUse,
+            })
           }
         >
           {id}
@@ -84,11 +90,11 @@ const saves = () =>
     .map((call) => call[2].body.acknowledgementKey)
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20))
 
-async function open() {
+async function open(inUse?: string) {
   render(() => (
     <QueryClientProvider client={client}>
       <ConfirmationDialogProvider>
-        <Picker />
+        <Picker inUse={inUse} />
       </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
@@ -98,7 +104,7 @@ async function open() {
 // The dialog hides the rest of the page from roles while it is open.
 const pick = (id: string) => fireEvent.click(screen.getByText(id))
 const question = (id: string) =>
-  screen.findByText(`${id} is not marked Zero Data Retention.`)
+  screen.findByRole("dialog", { name: `Allow ${id}?` })
 const button = (name: RegExp) => screen.getByRole("button", { name })
 const closed = () =>
   waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
@@ -112,7 +118,7 @@ describe("the question about a model's data policy", () => {
     await open()
     pick("vendor/a")
     await question("vendor/a")
-    fireEvent.click(button(/^Use Model/))
+    fireEvent.click(button(/^Allow/))
     await closed()
     expect(picked.mock.calls).toEqual([["vendor/a"]])
     await waitFor(() => expect(saves()).toEqual(["model-data-policy:vendor/a"]))
@@ -138,7 +144,7 @@ describe("the question about a model's data policy", () => {
     await waitFor(() => expect(client.isFetching()).toBe(1))
     pick("vendor/a")
     await question("vendor/a")
-    fireEvent.click(button(/^Use Model/))
+    fireEvent.click(button(/^Allow/))
     await closed()
     await waitFor(() => expect(saves()).toHaveLength(1))
     finishLoad({ acknowledgements: [] })
@@ -148,19 +154,97 @@ describe("the question about a model's data policy", () => {
     await notAsked()
   })
 
-  it("comes again after a failed save, which blocks nothing", async () => {
+  it("is one plain sentence with Allow and Cancel", async () => {
+    await open()
+    pick("vendor/a")
+    const dialog = await question("vendor/a")
+    expect(dialog).toHaveAccessibleDescription(
+      "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
+    )
+    expect(button(/^Allow/)).toBeEnabled()
+    // Enter must not allow by accident.
+    await waitFor(() => expect(button(/^Cancel/)).toHaveFocus())
+  })
+
+  it("isn't asked again when saving fails, and the save is tried again", async () => {
     await open()
     save = () => Promise.reject(new Error("offline"))
     pick("vendor/a")
     await question("vendor/a")
-    fireEvent.click(button(/^Use Model/))
+    fireEvent.click(button(/^Allow/))
     await closed()
     expect(picked).toHaveBeenCalledOnce()
     await waitFor(() => expect(saves()).toHaveLength(1))
     await settled()
     expect(unhandled).not.toHaveBeenCalled()
+
+    save = async (input) => input
+    pick("vendor/a")
+    expect(picked).toHaveBeenCalledTimes(2)
+    await notAsked()
+    expect(saves()).toHaveLength(2)
+    // Saved now: nothing more to send.
+    pick("vendor/a")
+    await notAsked()
+    expect(saves()).toHaveLength(2)
+  })
+
+  it("keeps every other answer when a save fails", async () => {
+    load = async () => ({ acknowledgements: [answer("vendor/b")] })
+    await open()
+    save = () => Promise.reject(new Error("offline"))
     pick("vendor/a")
     await question("vendor/a")
+    fireEvent.click(button(/^Allow/))
+    await closed()
+    await waitFor(() => expect(saves()).toHaveLength(1))
+    await settled()
+    expect(client.getQueryData(["userAcknowledgements", "u1"])).toEqual({
+      acknowledgements: [answer("vendor/b")],
+    })
+    pick("vendor/b")
+    await notAsked()
+  })
+
+  it("saves with the account that clicked, also when another one signs in", async () => {
+    await open()
+    const clicked = mocks.user
+    let finishSave!: () => void
+    save = (input) =>
+      new Promise((resolve) => (finishSave = () => resolve(input)))
+    pick("vendor/a")
+    await question("vendor/a")
+    fireEvent.click(button(/^Allow/))
+    mocks.user = { uid: "u2" }
+    await waitFor(() => expect(saves()).toHaveLength(1))
+    const put = mocks.fetch.mock.calls.find((call) => call[2]?.method === "PUT")
+    expect(put![2].user).toBe(clicked)
+    finishSave()
+    await settled()
+    expect(client.getQueryData(["userAcknowledgements", "u1"])).toEqual({
+      acknowledgements: [expect.objectContaining(answer("vendor/a"))],
+    })
+    expect(client.getQueryData(["userAcknowledgements", "u2"])).toBeUndefined()
+  })
+
+  it("does nothing when another account answers", async () => {
+    await open()
+    pick("vendor/a")
+    await question("vendor/a")
+    mocks.user = { uid: "u2" }
+    fireEvent.click(button(/^Allow/))
+    await closed()
+    await settled()
+    expect(picked).not.toHaveBeenCalled()
+    expect(saves()).toEqual([])
+  })
+
+  it("isn't asked for the model already in use", async () => {
+    await open("vendor/a")
+    pick("vendor/a")
+    expect(picked).toHaveBeenCalledOnce()
+    await notAsked()
+    expect(saves()).toEqual([])
   })
 
   it.each([

@@ -18884,6 +18884,8 @@
   "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place.": "Codeタブには、接続済みのマシンとリモートコーディングセッションが表示され、オンライン状態の確認やセッションをすばやく開くことができます。同じ場所から接続済みデバイスを管理できます。",
   "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the CLI surface for OAuth.": "CodexアプリはカスタムMCPサーバーのOAuthをまだサポートしていません。ベアラートークンで接続してください。OAuthにはCLIインターフェースを使用してください。",
   "The command-line tool now has your token. You can close this page and return to your terminal.": "コマンドラインツールにトークンが設定されました。このページを閉じてターミナルに戻ることができます。",
+  "The company that runs this model may keep and use your prompts under its own terms.": "このモデルを運営する会社は、独自の規約に基づいてプロンプトを保持し、使用することがあります。",
+  "The company that runs this model may keep your prompts to check for abuse, but not to train on them.": "このモデルを運営する会社は、不正利用を確認するためにプロンプトを保持することがありますが、学習には使用しません。",
   "The compose modal has been refined with better controls and a smoother writing experience for longer messages.": "作成モーダルが改善され、操作性が向上し、長いメッセージもよりスムーズに入力できるようになりました。",
   "The composer gives clearer feedback while an attachment uploads and explains when Ditto will wait to send until the upload finishes.": "コンポーザーで添付ファイルのアップロード中の状態がより明確に表示され、Dittoがアップロード完了まで送信を待機する場合も説明されるようになりました。",
   "The composer menu now clearly marks which chats-in-other-Spaces mode is selected and closes after you choose another mode. If you haven't connected any chats, it shows a helpful note instead of empty choices.": "入力欄のメニューで、他のスペースのチャットモードのうちどれが選択されているかが明確に示され、別のモードを選択するとメニューが閉じるようになりました。チャットを接続していない場合は、空の選択肢ではなく役立つメモが表示されます。",

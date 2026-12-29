@@ -18884,6 +18884,8 @@
   "The Code tab shows your connected machines and remote coding sessions, with online status and a quick way to open a session. Manage your connected devices from the same place.": "Code 选项卡会显示您已连接的机器和远程编码会话，包括在线状态以及快速打开会话的方式。您也可以在同一位置管理已连接的设备。",
   "The Codex app does not yet support OAuth for custom MCP servers — connect with a bearer token. Use the CLI surface for OAuth.": "Codex 应用尚不支持自定义 MCP 服务器的 OAuth——请使用不记名令牌连接。请使用 CLI 界面进行 OAuth。",
   "The command-line tool now has your token. You can close this page and return to your terminal.": "命令行工具现在已获取您的令牌。您可以关闭此页面并返回您的终端。",
+  "The company that runs this model may keep and use your prompts under its own terms.": "运行此模型的公司可能会根据其自身条款保留和使用你的提示。",
+  "The company that runs this model may keep your prompts to check for abuse, but not to train on them.": "运行此模型的公司可能会保留你的提示以检查滥用行为，但不会用于训练。",
   "The compose modal has been refined with better controls and a smoother writing experience for longer messages.": "已优化撰写弹窗，提供更完善的控件，让长消息的编辑体验更加流畅。",
   "The composer gives clearer feedback while an attachment uploads and explains when Ditto will wait to send until the upload finishes.": "附件上传期间，撰写器会提供更清晰的反馈，并说明 Ditto 何时会等待上传完成后再发送。",
   "The composer menu now clearly marks which chats-in-other-Spaces mode is selected and closes after you choose another mode. If you haven't connected any chats, it shows a helpful note instead of empty choices.": "编辑器菜单现在会清楚标记当前选中的其他 Space 聊天模式，并在你选择其他模式后关闭。如果你尚未连接任何聊天，它会显示有帮助的提示，而不是显示空选项。",

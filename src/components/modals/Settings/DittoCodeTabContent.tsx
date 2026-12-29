@@ -37,6 +37,7 @@ import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { readableModelName } from "@/lib/model-display-names"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
@@ -226,6 +227,7 @@ const DittoCodeTabContent: Component = () => {
   const t = useT()
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const keyStorageQuery = useUserKeyStorage()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -649,9 +651,19 @@ const DittoCodeTabContent: Component = () => {
                             model={model}
                             selected={isSelectedModel(model, selectedModel())}
                             onSelect={() =>
-                              dittoCode.save({
-                                model: dittoCodeModelRef(model),
-                              })
+                              maybeWarnBeforeModelSelect(
+                                model,
+                                () =>
+                                  dittoCode.save({
+                                    model: dittoCodeModelRef(model),
+                                  }),
+                                {
+                                  inUse: isSelectedModel(
+                                    model,
+                                    selectedModel()
+                                  ),
+                                }
+                              )
                             }
                           />
                         )}

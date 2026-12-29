@@ -45,6 +45,12 @@ vi.mock("@/hooks/useHomeScreen", async (original) => ({
 vi.mock("@/lib/providerKeys", () => ({
   openProviderKeys: state.openProviderKeys,
 }))
+vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
+  useModelDataPolicyWarning: () => ({
+    maybeWarnBeforeModelSelect: (_model: unknown, onConfirm: () => void) =>
+      onConfirm(),
+  }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
     user: () => {

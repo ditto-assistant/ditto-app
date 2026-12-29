@@ -2,8 +2,7 @@ import { createRoot } from "solid-js"
 import { describe, expect, it, vi } from "vitest"
 import { LLMModel } from "@/api/services"
 import {
-  dataPolicyWarningDetail,
-  shouldWarnForModelDataPolicy,
+  promptKeepingNote,
   useModelDataPolicyWarning,
 } from "./useModelDataPolicyWarning"
 
@@ -11,9 +10,11 @@ const confirm = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
 }))
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
 vi.mock("@/hooks/useModelCuration", () => ({
-  useAcknowledgementCheck: () => () => false,
-  useSaveUserAcknowledgement: () => vi.fn(),
+  useAcknowledgements: () => ({ answered: () => false, save: vi.fn() }),
 }))
 
 const baseModel: LLMModel = {
@@ -45,55 +46,9 @@ const baseModel: LLMModel = {
   costPerMillionOutputTokens: 0.18,
 }
 
-describe("shouldWarnForModelDataPolicy", () => {
-  it("warns for OpenRouter models that are not marked ZDR", () => {
-    expect(
-      shouldWarnForModelDataPolicy({
-        ...baseModel,
-        zeroDataRetentionSupported: false,
-      })
-    ).toBe(true)
-  })
-
-  it("does not warn for OpenRouter models with unavailable data-policy metadata", () => {
-    expect(shouldWarnForModelDataPolicy(baseModel)).toBe(false)
-  })
-
-  it("does not warn for OpenRouter models marked ZDR", () => {
-    expect(
-      shouldWarnForModelDataPolicy({
-        ...baseModel,
-        zeroDataRetentionSupported: true,
-      })
-    ).toBe(false)
-  })
-
-  it("does not warn for first-party models without OpenRouter routing", () => {
-    expect(
-      shouldWarnForModelDataPolicy({
-        ...baseModel,
-        openrouterName: "",
-        characterClass: "genius",
-      })
-    ).toBe(false)
-  })
-
-  it("does not warn for direct provider models without ZDR metadata", () => {
-    expect(
-      shouldWarnForModelDataPolicy({
-        ...baseModel,
-        openrouterName: undefined,
-        characterClass: "anthropic",
-        catalogProvider: "anthropic",
-        zeroDataRetentionSupported: undefined,
-      })
-    ).toBe(false)
-  })
-})
-
 describe("useModelDataPolicyWarning", () => {
   // Model selection is a click handler, which has no reactive owner. The
-  // warning's content (an icon, a checkbox handler) must not be built there:
+  // question's content must not be built there:
   // production Solid throws where dev Solid only warns (DITTO-1936).
   it("asks before selecting from an ownerless click", () => {
     let dispose!: () => void
@@ -115,45 +70,49 @@ describe("useModelDataPolicyWarning", () => {
     expect(ownerless).toEqual([])
     expect(onConfirm).not.toHaveBeenCalled()
     expect(confirm).toHaveBeenCalledOnce()
-    expect(confirm.mock.calls[0]![0].content).toBeTypeOf("function")
+    expect(confirm.mock.calls[0]![0].content).toBeTypeOf("string")
   })
 
-  it("doesn't ask when the label isn't known", () => {
+  // Asked exactly where the app says "May keep prompts".
+  it.each<[string, Partial<LLMModel>, boolean]>([
+    ["no zero retention", { zeroDataRetentionSupported: false }, true],
+    [
+      "no zero retention, provider picked by prefix",
+      {
+        name: "gm/foo" as LLMModel["name"],
+        openrouterName: undefined,
+        catalogProvider: "gm",
+        zeroDataRetentionSupported: false,
+      },
+      true,
+    ],
+    ["zero retention", { zeroDataRetentionSupported: true }, false],
+    ["not known", {}, false],
+    ["a TEE model", { zeroDataRetentionSupported: false, tee: true }, false],
+  ])("%s", (_name, fields, asks) => {
     confirm.mockClear()
     const onConfirm = vi.fn()
     createRoot((dispose) => {
       useModelDataPolicyWarning().maybeWarnBeforeModelSelect(
-        baseModel,
+        { ...baseModel, ...fields },
         onConfirm
       )
       dispose()
     })
-    expect(confirm).not.toHaveBeenCalled()
-    expect(onConfirm).toHaveBeenCalledOnce()
+    expect(confirm).toHaveBeenCalledTimes(asks ? 1 : 0)
+    expect(onConfirm).toHaveBeenCalledTimes(asks ? 0 : 1)
   })
 })
 
-// DITTO-2772: the no-training assurance is only for models Ditto routes
-// itself; a prefix-picked provider keeps the original caution.
-describe("dataPolicyWarningDetail", () => {
-  it("promises no training only for Ditto-routed models", () => {
-    expect(dataPolicyWarningDetail(baseModel)).toContain(
-      "don't train on your prompts"
-    )
-    expect(dataPolicyWarningDetail(baseModel)).toContain(
-      "your organization's OpenRouter key"
-    )
+describe("promptKeepingNote", () => {
+  it("rules out training only for models Ditto routes itself", () => {
+    expect(promptKeepingNote(baseModel)).toContain("not to train on them")
     const prefixed = {
       ...baseModel,
       name: "chutes/foo" as LLMModel["name"],
       openrouterName: "chutes/foo",
-      catalogProvider: undefined,
     }
-    expect(dataPolicyWarningDetail(prefixed)).toContain(
-      "may retain prompts, review them, or use them for model training"
-    )
-    expect(dataPolicyWarningDetail(prefixed)).not.toContain(
-      "don't train on your prompts"
-    )
+    expect(promptKeepingNote(prefixed)).toContain("under its own terms")
+    expect(promptKeepingNote(prefixed)).not.toContain("train")
   })
 })

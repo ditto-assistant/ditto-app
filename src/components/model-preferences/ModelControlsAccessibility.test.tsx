@@ -1184,6 +1184,27 @@ describe("Models settings controls", () => {
     expect(document.getElementById("model-filter-panel")).toBeNull()
   })
 
+  it("switches the retention filter off and hides it while Fusion is on", () => {
+    mocks.desktop = true
+    render(() => <ModelPreferencesModal />)
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Filters: filter and sort models" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Zero data retention" }))
+    flush()
+    expect(mocks.filters.zdrOnly).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Model options" }))
+    flush()
+    fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    flush()
+    expect(mocks.filters.zdrOnly).toBe(false)
+    expect(
+      screen.queryByRole("button", { name: "Zero data retention" })
+    ).toBeNull()
+  })
+
   it("keeps Fusion in list view and disables incompatible catalog choices", async () => {
     render(() => <ModelPreferencesModal />)
     flush()

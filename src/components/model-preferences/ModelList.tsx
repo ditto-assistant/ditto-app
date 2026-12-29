@@ -540,6 +540,7 @@ export const ModelList = (props: ModelListProps) => {
           isOpen={!!selectedModelDetails()}
           onClose={() => setSelectedModelDetailsId(null)}
           returnFocusTo={detailReturnFocusTo()}
+          fusionEnabled={props.fusionEnabled}
         />
       </div>
     </Show>

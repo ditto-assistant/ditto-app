@@ -1,94 +1,87 @@
-import { CircleAlert } from "lucide-solid"
-import { LLMModel } from "@/api/services"
-import { routedWithDittoPrivacy } from "@/components/model-preferences/modelDataPolicy"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import type { LLMModel } from "@/api/services"
 import {
-  useAcknowledgementCheck,
-  useSaveUserAcknowledgement,
-} from "@/hooks/useModelCuration"
+  mayKeepPrompts,
+  routedWithDittoPrivacy,
+} from "@/components/model-preferences/modelDataPolicy"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useAcknowledgements } from "@/hooks/useModelCuration"
 import { msg, useT } from "@/i18n"
 
+/** Earlier answers are stored under this key, so it must not change. */
 export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
   return `model-data-policy:${model.openrouterName || model.name}`
 }
 
 /**
- * The warning's explanation, for `t()`. Ditto's no-training routing (DITTO-2772) covers
- * only models it sends itself; a provider picked by prefix keeps its own
- * terms, so it keeps the original caution.
+ * Who may keep prompts and what for, for `t()`. Ditto rules out training only for
+ * models it routes itself. A provider picked by prefix has its own terms, which may
+ * allow more.
  */
-export function dataPolicyWarningDetail(model: LLMModel) {
+export function promptKeepingNote(model: LLMModel) {
   return routedWithDittoPrivacy(model)
     ? msg(
-        "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers."
+        "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
       )
     : msg(
-        "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider."
+        "The company that runs this model may keep and use your prompts under its own terms."
       )
 }
 
-export function shouldWarnForModelDataPolicy(model: LLMModel) {
-  const isOpenRouterCatalog = model.catalogProvider
-    ? model.catalogProvider === "openrouter"
-    : model.characterClass === "openrouter" || !!model.openrouterName
-  return isOpenRouterCatalog && model.zeroDataRetentionSupported === false
-}
-
+/**
+ * Asks once per model whether its provider may keep prompts, before the model is
+ * chosen. Every place where a person picks a model goes through this.
+ */
 export function useModelDataPolicyWarning() {
   const t = useT()
-  const acknowledged = useAcknowledgementCheck()
-  const saveAcknowledgement = useSaveUserAcknowledgement()
+  const { user } = useAuth()
+  const { answered, save } = useAcknowledgements()
   const { showConfirmationDialog } = useConfirmationDialog()
 
+  /** `inUse`: the model is the one already chosen here, so there is nothing to ask. */
   const maybeWarnBeforeModelSelect = (
     model: LLMModel,
-    onConfirm: () => void
+    onConfirm: () => void,
+    { inUse = false }: { inUse?: boolean } = {}
   ) => {
+    // The account at the moment of the click, also if another one signs in meanwhile.
+    const actor = user()
+    if (!actor || inUse || !mayKeepPrompts(model)) {
+      onConfirm()
+      return
+    }
+
+    // Copied now: the row can be gone when the question is answered.
     const acknowledgementKey = modelDataPolicyAcknowledgementKey(model)
+    const metadata = {
+      modelId: model.name,
+      openrouterName: model.openrouterName,
+      provider: model.provider,
+    }
+    // Nothing waits for the save, and a failed one is tried again with the next pick.
+    const remember = () =>
+      void save(actor, { acknowledgementKey, metadata }).catch(() => {})
+
     // Asked only when it's known that there is no answer. While the answers load, or
     // when that failed, someone may have answered already. Nothing is saved then, so
     // the question still comes the next time.
-    if (
-      !shouldWarnForModelDataPolicy(model) ||
-      acknowledged(acknowledgementKey) !== false
-    ) {
+    const answer = answered(actor, acknowledgementKey)
+    if (answer !== false) {
+      if (answer === "unsaved") remember()
       onConfirm()
       return
     }
 
     showConfirmationDialog({
       drawerPriority: true,
-      title: t(msg("Model Data Policy")),
-      content: () => (
-        <div class="space-y-3">
-          <div class="flex items-start gap-2 text-[var(--app-ink)]">
-            <CircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--app-muted)]" />
-            <div class="space-y-1">
-              <p class="text-sm font-medium text-[var(--app-ink)]">
-                {t(msg("{{model}} is not marked Zero Data Retention."), {
-                  model: model.displayName,
-                })}
-              </p>
-              <p class="text-sm text-[var(--app-muted)]">
-                {t(dataPolicyWarningDetail(model))}
-              </p>
-            </div>
-          </div>
-        </div>
-      ),
-      confirmLabel: t(msg("Use Model")),
+      title: t(msg("Allow {{name}}?"), { name: model.displayName }),
+      content: t(promptKeepingNote(model)),
+      confirmLabel: t(msg("Allow")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: () => {
-        // Asked once per model: choosing it is the answer. It doesn't wait for the
-        // save; if that fails, the question comes again.
-        void saveAcknowledgement({
-          acknowledgementKey,
-          metadata: {
-            modelId: model.name,
-            openrouterName: model.openrouterName,
-            provider: model.provider,
-          },
-        }).catch(() => {})
+        // The question was for the account that clicked.
+        if (user()?.uid !== actor.uid) return
+        remember()
         onConfirm()
       },
     })
