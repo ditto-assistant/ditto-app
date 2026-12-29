@@ -59,6 +59,23 @@ describe("AgentProjectsDialog", () => {
     })
   })
 
+  it("blocks held Enter on project checkboxes", async () => {
+    openDialog(new QueryClient(), vi.fn())
+    const [option] = await screen.findAllByTestId("agent-project-option")
+    const allowed = (key: string, repeat: boolean) =>
+      option.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key,
+          repeat,
+          bubbles: true,
+          cancelable: true,
+        })
+      )
+    expect(allowed("Enter", false)).toBe(true)
+    expect(allowed("Enter", true)).toBe(false)
+    expect(allowed(" ", true)).toBe(true)
+  })
+
   it("waits for a real empty catalog after attachments load", async () => {
     const empty = { kgId: "", projects: [] }
     const pending = Promise.withResolvers<typeof empty>()
@@ -135,6 +152,30 @@ describe("AgentProjectsDialog", () => {
     expect(reopened[1]).toHaveAttribute("aria-checked", "true")
   })
 
+  it("caches a late save without closing a replacement dialog", async () => {
+    const saved = {
+      agentId: "agent-1",
+      kgId: "",
+      projects: [project("p1", "backend")],
+    }
+    const pending = Promise.withResolvers<typeof saved>()
+    api.setAgentProjects.mockReturnValueOnce(pending.promise)
+    const client = new QueryClient()
+    const onClose = vi.fn()
+    const dialog = openDialog(client, onClose)
+    const [option] = await screen.findAllByTestId("agent-project-option")
+    await fireEvent.click(option)
+    await fireEvent.click(screen.getByTestId("agent-projects-save"))
+    dialog.unmount()
+    pending.resolve(saved)
+    await waitFor(() =>
+      expect(client.getQueryData(["agent-projects", "agent-1", ""])).toEqual(
+        saved
+      )
+    )
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it("does not restore a cleared cache after a late save", async () => {
     const saved = { agentId: "agent-1", kgId: "", projects: [] }
     api.listAgentProjects.mockResolvedValue(saved)
@@ -147,8 +188,10 @@ describe("AgentProjectsDialog", () => {
     await fireEvent.click(screen.getByTestId("agent-projects-save"))
     dialog.unmount()
     client.clear()
+    const update = vi.spyOn(client, "setQueriesData")
     pending.resolve(saved)
-    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    await waitFor(() => expect(update).toHaveBeenCalled())
+    expect(onClose).not.toHaveBeenCalled()
     expect(
       client.getQueryData(["agent-projects", "agent-1", ""])
     ).toBeUndefined()
