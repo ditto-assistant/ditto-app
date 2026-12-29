@@ -129,6 +129,7 @@ export function recordUsage(
 
 export const appKey = (id: string) => `app:${id}`
 export const agentKey = (id: string) => `agent:${id}`
+export const chatKey = (id: string) => `chat:${id}`
 
 export interface Ranked<T> {
   item: T
@@ -137,7 +138,7 @@ export interface Ranked<T> {
   score: number
 }
 
-function habit(
+export function habit(
   usage: LauncherUsage,
   key: string,
   query: string,

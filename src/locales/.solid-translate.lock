@@ -89957,6 +89957,34 @@
     "That didn’t send. Your message is still here.": {
       "hash": "c16d80ee032f9a64",
       "source": "That didn’t send. Your message is still here."
+    },
+    "Ditto couldn’t confirm this was sent. Check the chat before retrying.": {
+      "hash": "2b8f04b036270c01",
+      "source": "Ditto couldn’t confirm this was sent. Check the chat before retrying."
+    },
+    "Sends as {{account}}": {
+      "hash": "87ce895d02ec4f94",
+      "source": "Sends as {{account}}"
+    },
+    "Sends as {{account}} from this computer": {
+      "hash": "bdc8506078c82b2f",
+      "source": "Sends as {{account}} from this computer"
+    },
+    "Sends as you": {
+      "hash": "0212b53b5b30b40b",
+      "source": "Sends as you"
+    },
+    "Sends as you from this computer": {
+      "hash": "5aa2476d2dcc066b",
+      "source": "Sends as you from this computer"
+    },
+    "That chat isn’t connected, so this wasn’t sent.": {
+      "hash": "f571fba0c1409942",
+      "source": "That chat isn’t connected, so this wasn’t sent."
+    },
+    "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": {
+      "hash": "ce10a031d659920d",
+      "source": "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}"
     }
   }
 }

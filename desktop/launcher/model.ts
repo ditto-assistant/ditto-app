@@ -48,9 +48,48 @@ export interface LauncherFile {
   bytes: Uint8Array
 }
 
+/** Somewhere a message can go that is not an agent: Slack, Telegram, email. */
+export interface LauncherChatApp {
+  id: string
+  name: string
+}
+
+export interface LauncherChat {
+  id: string
+  app: LauncherChatApp
+  title: string
+  /** Tells apart chats that share a title: a server, a handle. */
+  detail: string
+  /** Whose account the message leaves from. Shown before it is sent. */
+  sendsAs: string
+  lastActivityAt: number
+  limits: LauncherChatLimits
+}
+
+export interface LauncherChatLimits {
+  files: number
+  fileBytes: number
+  totalBytes: number
+  /** 0 when the app sets none that is known here. */
+  characters: number
+}
+
+/** The chats the Ditto window found for what was typed in the picker. */
+export interface LauncherChats {
+  apps: LauncherChatApp[]
+  chats: LauncherChat[]
+  loading: boolean
+}
+
+export const EMAIL_APP = "email"
+
 export interface LauncherPrompt {
   /** Null asks the main agent. */
   agentId: string | null
+  /** Set when this is a message to a chat rather than to an agent. */
+  chat: LauncherChat | null
+  /** The same for every try of one message, so a retry cannot post it twice. */
+  actionId: string
   text: string
   files: LauncherFile[]
 }
@@ -64,6 +103,8 @@ export type LauncherAppEvent =
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand; agentId: string | null }
   | { type: "search"; query: string }
+  /** The chat picker is open. `appId` is null for every app. */
+  | { type: "chats"; query: string; appId: string | null }
   | { type: "dictation"; action: "start" | "stop" | "cancel" }
 
 export type LauncherDictation =
@@ -104,6 +145,10 @@ export type LauncherPanelEvent =
   /** Hidden long enough that the next open starts empty. */
   | { type: "reset" }
   | { type: "results"; query: string; results: LauncherResult[] }
+  | ({ type: "chats" } & LauncherChats)
+  /** A message to a chat went out. */
+  | { type: "sent"; actionId: string }
+  | { type: "hidden" }
   | { type: "dictation"; dictation: LauncherDictation }
   | { type: "notice"; text: string }
   /** A prompt that was not sent comes back, with why. */
@@ -120,6 +165,7 @@ export const MAX_FILES = 10
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const MAX_AGENTS = 500
 export const MAX_RESULTS = 20
+export const MAX_CHATS = 300
 
 const str = (value: unknown, max: number): string =>
   typeof value === "string" ? value.slice(0, max) : ""
@@ -173,6 +219,49 @@ export function parseResults(value: unknown): LauncherResult[] {
   return results
 }
 
+function parseChatApp(value: unknown): LauncherChatApp | null {
+  const row = record(value)
+  const id = str(row?.id, 64)
+  const name = str(row?.name, 64).trim()
+  return id && name ? { id, name } : null
+}
+
+export function parseChat(value: unknown): LauncherChat | null {
+  const row = record(value)
+  const app = parseChatApp(row?.app)
+  const id = str(row?.id, 1024)
+  const title = str(row?.title, 300).trim()
+  const limits = record(row?.limits)
+  if (!row || !app || !id || !title || !limits) return null
+  return {
+    id,
+    app,
+    title,
+    detail: str(row.detail, 200),
+    sendsAs: str(row.sendsAs, 200),
+    lastActivityAt: count(row.lastActivityAt),
+    limits: {
+      files: count(limits.files),
+      fileBytes: count(limits.fileBytes),
+      totalBytes: count(limits.totalBytes),
+      characters: count(limits.characters),
+    },
+  }
+}
+
+export function parseChats(value: unknown): LauncherChats {
+  const row = record(value)
+  const list = (rows: unknown, max: number): unknown[] =>
+    Array.isArray(rows) ? rows.slice(0, max) : []
+  return {
+    apps: list(row?.apps, 50).flatMap((app) => parseChatApp(app) ?? []),
+    chats: list(row?.chats, MAX_CHATS).flatMap((chat) => parseChat(chat) ?? []),
+    loading: row?.loading === true,
+  }
+}
+
+const ACTION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+
 /** A prompt the panel asked to send, or null when there is nothing to send. */
 export function parsePrompt(value: unknown): LauncherPrompt | null {
   const row = record(value)
@@ -192,7 +281,18 @@ export function parsePrompt(value: unknown): LauncherPrompt | null {
     })
   }
   if (!text && files.length === 0) return null
-  return { agentId: str(row.agentId, 256) || null, text, files }
+  const actionId = str(row.actionId, 36)
+  if (!ACTION_ID.test(actionId)) return null
+  const chat = parseChat(row.chat)
+  // A chat that cannot be read must not turn into a message to an agent.
+  if (row.chat && !chat) return null
+  return {
+    agentId: chat ? null : str(row.agentId, 256) || null,
+    chat,
+    actionId,
+    text,
+    files,
+  }
 }
 
 export function parseDictation(value: unknown): LauncherDictation | null {

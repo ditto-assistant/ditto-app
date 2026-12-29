@@ -1,7 +1,10 @@
 import { cleanup, render } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { LauncherAppEvent } from "../../desktop/launcher/model"
+import type {
+  LauncherAppEvent,
+  LauncherChat,
+} from "../../desktop/launcher/model"
 import type { DittoDesktopLauncherAPI } from "@/types/desktop"
 
 const agent = (id: string, kind: string) => ({
@@ -20,6 +23,7 @@ const mocks = vi.hoisted(() => ({
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
   student: false,
+  sendToChat: vi.fn(),
 }))
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
 let activeThread: string | null = null
@@ -97,6 +101,10 @@ vi.mock("@/lib/livePromptEvents", () => ({
   submitWhenComposerReady: mocks.submit,
 }))
 
+vi.mock("./launcherChats", () => ({
+  useLauncherChats: () => ({ find: vi.fn(), send: mocks.sendToChat }),
+}))
+
 import DesktopLauncherController from "./DesktopLauncherController"
 
 function mount() {
@@ -114,12 +122,14 @@ function mount() {
   } satisfies DittoDesktopLauncherAPI
   window.dittoDesktop = { launcher: api } as unknown as Window["dittoDesktop"]
   render(() => <DesktopLauncherController />)
-  const prompt = (agentId: string | null) =>
+  const prompt = (agentId: string | null, chat: LauncherChat | null = null) =>
     emit({
       type: "prompt",
       id: "p",
       prompt: {
         agentId,
+        chat,
+        actionId: "0b8f0a52-3c57-4f0e-9d57-0d9f3a1c2b4e",
         text: "hello",
         files: [{ name: "a.png", type: "image/png", bytes: new Uint8Array(3) }],
       },
@@ -193,6 +203,36 @@ describe("DesktopLauncherController", () => {
     await vi.advanceTimersByTimeAsync(6_000)
     expect(mocks.submit).not.toHaveBeenCalled()
     expect(api.promptDone).toHaveBeenCalledWith("p", false, expect.any(String))
+  })
+
+  const chat = (app: string, title: string): LauncherChat => ({
+    id: `${app}:${title}`,
+    app: { id: app, name: app },
+    title,
+    detail: "",
+    sendsAs: "",
+    lastActivityAt: 0,
+    limits: { files: 1, fileBytes: 9, totalBytes: 9, characters: 0 },
+  })
+
+  it("sends to a chat without touching any agent's composer", async () => {
+    mocks.sendToChat.mockResolvedValue(null)
+    const { api, prompt } = mount()
+    prompt(null, chat("slack", "design"))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mocks.sendToChat).toHaveBeenCalledTimes(1)
+    expect(mocks.submit).not.toHaveBeenCalled()
+    expect(mocks.openMainAgent).not.toHaveBeenCalled()
+    expect(api.promptDone).toHaveBeenCalledWith("p", true, undefined)
+  })
+
+  it("has the main agent write an email and show it first", async () => {
+    const { prompt } = mount()
+    prompt(null, chat("email", "dana@example.com"))
+    await vi.advanceTimersByTimeAsync(200)
+    expect(mocks.sendToChat).not.toHaveBeenCalled()
+    const [{ text }] = mocks.submit.mock.calls[0]
+    expect(text).toMatch(/dana@example\.com.*before you send it.*hello/s)
   })
 
   it("hands back a prompt the composer refused", async () => {

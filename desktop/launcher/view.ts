@@ -3,12 +3,21 @@ import {
   LAUNCHER_SHORTCUTS,
   type LauncherAgent,
   type LauncherApp,
+  type LauncherChat,
+  type LauncherChatApp,
+  type LauncherChats,
   type LauncherCommand,
   type LauncherResult,
   type LauncherSettings,
   type LauncherUsage,
   type SpotlightConflict,
 } from "./model"
+import {
+  chatProblem,
+  type Destination,
+  destinationGroup,
+  pickerGroups,
+} from "./chats"
 import {
   frequentApps,
   matchScore,
@@ -24,6 +33,9 @@ export type RowAction =
   | { type: "open-app"; id: string }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
+  | { type: "pick-app"; app: LauncherChatApp }
+  | { type: "pick-chat"; chat: LauncherChat }
+  | { type: "send-chat"; chat: LauncherChat }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand }
   | { type: "settings" }
@@ -35,7 +47,15 @@ export type RowIcon =
   | { type: "face"; svg: string }
   | {
       type: "glyph"
-      name: "chat" | "file" | "live" | "settings" | "keyboard" | "ask" | "check"
+      name:
+        | "chat"
+        | "mail"
+        | "file"
+        | "live"
+        | "settings"
+        | "keyboard"
+        | "ask"
+        | "check"
     }
 
 export interface Row {
@@ -61,7 +81,10 @@ export interface ViewInput {
   asking: boolean
   /** The settings page is showing. */
   settingsOpen: boolean
-  hasFiles: boolean
+  files: readonly { name: string; size: number }[]
+  /** Set once Tab turned this into a message to a chat. */
+  to: Destination | null
+  chats: LauncherChats
   apps: readonly LauncherApp[]
   agents: readonly LauncherAgent[]
   results: readonly LauncherResult[]
@@ -73,7 +96,7 @@ export interface ViewInput {
 }
 
 export interface View {
-  mode: "search" | "prompt" | "settings"
+  mode: "search" | "prompt" | "settings" | "pick" | "chat"
   groups: Group[]
 }
 
@@ -243,10 +266,20 @@ function settingsView(input: ViewInput): View {
 
 export function buildView(input: ViewInput): View {
   if (input.settingsOpen) return settingsView(input)
-  const { apps, agents, usage, now } = input
+  const { apps, agents, usage, now, to } = input
+  if (to?.step === "pick")
+    return { mode: "pick", groups: pickerGroups(to.app, input) }
+  if (to) {
+    const problem = chatProblem(to.chat, input.text, input.files)
+    return {
+      mode: "chat",
+      groups: [destinationGroup(to.chat, problem, apps)],
+    }
+  }
+  const hasFiles = input.files.length > 0
   const query = normalizeQuery(input.text)
 
-  if (!query && !input.asking && !input.hasFiles) {
+  if (!query && !input.asking && !hasFiles) {
     const groups: Group[] = [
       {
         label: "Agents",
@@ -296,8 +329,8 @@ export function buildView(input: ViewInput): View {
   const best = Math.max(0, ...scored.map((hit) => hit.match))
   const ask = askGroup(input)
 
-  if (input.asking || input.hasFiles || readsAsPrompt(input.text, best)) {
-    const others = input.asking || input.hasFiles ? [] : [matches]
+  if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
+    const others = input.asking || hasFiles ? [] : [matches]
     return {
       mode: "prompt",
       groups: [ask, ...others, resultGroup(input.results)].filter(

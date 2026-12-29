@@ -1,5 +1,7 @@
 import type {
   LauncherAppEvent,
+  LauncherChats,
+  LauncherChats,
   LauncherDictation,
   LauncherResult,
   LauncherSnapshot,
@@ -22,6 +24,8 @@ export interface DittoDesktopLauncherAPI {
   /** Null when signed out. */
   publish(snapshot: LauncherSnapshot | null): Promise<unknown>
   results(query: string, results: LauncherResult[]): Promise<unknown>
+  /** Where a message could go. Absent before the bar could send to chats. */
+  chats?(chats: LauncherChats): Promise<unknown>
   dictation(dictation: LauncherDictation): Promise<unknown>
   /** An unsent prompt goes back to the bar with `reason`. */
   promptDone(id: string, sent: boolean, reason?: string): Promise<unknown>

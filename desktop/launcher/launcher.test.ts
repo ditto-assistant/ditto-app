@@ -10,10 +10,13 @@ import {
   LAUNCHER_APP_EVENT as APP_EVENT,
 } from "../preloadLauncher"
 import { AppIcons, scanApps } from "./apps"
+import { chatProblem } from "./chats"
 import {
   LAUNCHER_APP_CHANNEL,
   LAUNCHER_APP_EVENT,
   type LauncherAgent,
+  type LauncherChat,
+  type LauncherChatApp,
   type LauncherUsage,
   MAX_FILE_BYTES,
   parsePrompt,
@@ -26,6 +29,7 @@ import { buildView, type ViewInput } from "./view"
 
 const NOW = Date.UTC(2026, 11, 1)
 const DAY = 86_400_000
+const actionId = "0b8f0a52-3c57-4f0e-9d57-0d9f3a1c2b4e"
 const none: LauncherUsage = { items: {}, learned: {} }
 const apps = [
   "Safari",
@@ -57,7 +61,9 @@ const view = (input: Partial<ViewInput>) =>
     text: "",
     asking: false,
     settingsOpen: false,
-    hasFiles: false,
+    files: [],
+    to: null,
+    chats: { apps: [], chats: [], loading: false },
     apps,
     agents,
     results: [],
@@ -128,7 +134,7 @@ describe("launcher view", () => {
   it.each([
     { text: "xqzw" },
     { text: "summarize what changed in the repo since Monday" },
-    { hasFiles: true },
+    { files: [{ name: "a.png", size: 1 }] },
   ])("asks the main agent first for %o", (input) => {
     const result = view(input)
     expect(result.mode).toBe("prompt")
@@ -169,11 +175,12 @@ describe("launcher input from other windows", () => {
       agents: [agent("a", { face: "<img>" }), { id: "b" }, agent("a"), 4],
     })
     expect(snapshot?.agents).toEqual([agent("a")])
-    expect(parsePrompt({ text: "  ", files: [] })).toBeNull()
+    expect(parsePrompt({ actionId, text: "  ", files: [] })).toBeNull()
     const big = new Uint8Array(MAX_FILE_BYTES + 1)
     const small = new Uint8Array([1])
     expect(
       parsePrompt({
+        actionId,
         text: "hi",
         files: [{ name: "big", bytes: big }, { bytes: small }, "x"],
       })?.files
@@ -189,6 +196,104 @@ describe("launcher input from other windows", () => {
         usage: { items: { a: { score: "1" } }, learned: { a: 1 } },
       })
     ).toEqual(empty)
+  })
+})
+
+describe("sending to a chat", () => {
+  const chat = (
+    app: string,
+    title: string,
+    more: Partial<LauncherChat> = {}
+  ): LauncherChat => ({
+    id: `${app}/${title}`,
+    app: { id: app.toLowerCase(), name: app },
+    title,
+    detail: "",
+    sendsAs: "Sends as @me",
+    lastActivityAt: 0,
+    limits: { files: 2, fileBytes: 10, totalBytes: 15, characters: 20 },
+    ...more,
+  })
+  const chats = {
+    apps: [
+      { id: "slack", name: "Slack" },
+      { id: "telegram", name: "Telegram" },
+      { id: "email", name: "Email" },
+    ],
+    chats: [
+      chat("Slack", "design", { lastActivityAt: 1 }),
+      chat("Slack", "Maya Chen", { lastActivityAt: 2 }),
+      chat("Telegram", "Maya Chen", { lastActivityAt: 3 }),
+    ],
+    loading: false,
+  }
+  const pick = (text: string, app: LauncherChatApp | null = null) =>
+    view({ text, chats, to: { step: "pick", app } }).groups.flatMap((group) =>
+      group.rows.map((row) => [row.title, row.kind])
+    )
+
+  it("lists the latest chats, then the apps", () => {
+    expect(pick("")).toEqual([
+      ["Maya Chen", "Telegram"],
+      ["Maya Chen", "Slack"],
+      ["design", "Slack"],
+      ["Slack", "Choose a chat"],
+      ["Telegram", "Choose a chat"],
+      ["Email", "Choose a chat"],
+    ])
+  })
+
+  it("finds a chat by name, by app, or by both", () => {
+    expect(pick("slack maya")[0]).toEqual(["Maya Chen", "Slack"])
+    expect(pick("slack")[0]).toEqual(["Slack", "Choose a chat"])
+    expect(pick("maya", chats.apps[0])).toEqual([["Maya Chen", "Slack"]])
+    expect(pick("nobody")).toEqual([])
+  })
+
+  it("offers email only for a whole address", () => {
+    expect(pick("dana@example.com")).toEqual([["dana@example.com", "Email"]])
+    expect(pick("dana@", chats.apps[2])).toEqual([])
+    expect(pick("dana@example.com", chats.apps[0])).toEqual([])
+  })
+
+  it("shows only the chosen chat under the message, with whose account", () => {
+    const { mode, groups } = view({
+      text: "slack",
+      chats,
+      to: { step: "chat", chat: chats.chats[1] },
+    })
+    expect(mode).toBe("chat")
+    expect(groups.flatMap((group) => group.rows)).toEqual([
+      expect.objectContaining({
+        title: "Maya Chen",
+        detail: "Sends as @me",
+        kind: "Slack",
+        action: { type: "send-chat", chat: chats.chats[1] },
+      }),
+    ])
+  })
+
+  it("says what is in the way before sending", () => {
+    const file = (size: number) => ({ name: "a.png", size })
+    const slack = chats.chats[0]
+    const text = chat("LinkedIn", "Kai", {
+      limits: { files: 0, fileBytes: 0, totalBytes: 0, characters: 0 },
+    })
+    expect(chatProblem(slack, "hi", [file(10)])).toBe("")
+    expect(chatProblem(slack, "x".repeat(21), [])).toMatch(/^1 characters/)
+    expect(chatProblem(slack, "", [file(11)])).toMatch(/over Slack/)
+    expect(chatProblem(slack, "", [file(9), file(9)])).toMatch(/together/)
+    expect(chatProblem(slack, "", [1, 1, 1].map(file))).toMatch(/up to 2/)
+    expect(chatProblem(text, "hi", [file(1)])).toMatch(/text only/)
+  })
+
+  it("never turns a chat it can't read into a prompt for an agent", () => {
+    const prompt = { actionId, text: "hi", files: [] }
+    expect(parsePrompt({ ...prompt, chat: { id: "x" } })).toBeNull()
+    expect(
+      parsePrompt({ ...prompt, agentId: "a", chat: chats.chats[0] })
+    ).toEqual({ ...prompt, agentId: null, chat: chats.chats[0] })
+    expect(parsePrompt({ ...prompt, actionId: "1" })).toBeNull()
   })
 })
 

@@ -109,6 +109,22 @@ button:focus-visible {
   outline: 2px solid var(--ink);
   outline-offset: -2px;
 }
+.quote {
+  flex: none;
+  padding: 10px 20px 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote:empty {
+  display: none;
+}
+.empty {
+  padding: 24px 10px;
+  color: var(--muted);
+  text-align: center;
+}
 .files {
   display: flex;
   gap: 8px;

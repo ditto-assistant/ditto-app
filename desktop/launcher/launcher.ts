@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import {
+  EMAIL_APP,
   LAUNCHER_APP_CHANNEL,
   LAUNCHER_APP_EVENT,
   LAUNCHER_PANEL_CHANNEL,
@@ -21,13 +22,14 @@ import {
   type LauncherPanelEvent,
   type LauncherPrompt,
   type LauncherSnapshot,
+  parseChats,
   parseDictation,
   parsePrompt,
   parseResults,
   parseSnapshot,
   type SpotlightConflict,
 } from "./model"
-import { appKey, recordUsage } from "./rank"
+import { appKey, chatKey, recordUsage } from "./rank"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
 import { markLauncherWindow } from "./windows"
@@ -146,6 +148,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const hide = () => {
     if (!panel || panel.isDestroyed() || !panel.isVisible()) return
     panel.hide()
+    send({ type: "hidden" })
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
     resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
@@ -406,6 +409,15 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       case "prompt": {
         const prompt = parsePrompt(args[0])
         if (!prompt) return false
+        const { chat } = prompt
+        if (chat && chat.app.id !== EMAIL_APP) {
+          // Sent from behind the bar, which stays to say whether it went.
+          remember(chatKey(chat.id), "")
+          const id = randomUUID()
+          unconfirmed.set(id, prompt)
+          deliver({ type: "prompt", id, prompt }, false)
+          return true
+        }
         if (prompt.agentId) remember(`agent:${prompt.agentId}`, "")
         hide()
         const id = randomUUID()
@@ -421,6 +433,17 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
             type: "search",
             query: query.slice(0, 128),
           })
+        return true
+      }
+      case "chats": {
+        const [query, appId] = args
+        if (typeof query !== "string") return false
+        if (!appContents || appContents.isDestroyed()) return false
+        appContents.send(LAUNCHER_APP_EVENT, {
+          type: "chats",
+          query: query.slice(0, 128),
+          appId: typeof appId === "string" ? appId : null,
+        } satisfies LauncherAppEvent)
         return true
       }
       case "dictation": {
@@ -520,6 +543,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           })
           return true
         }
+        case "chats":
+          send({ type: "chats", ...parseChats(value) })
+          return true
         case "dictation": {
           const dictation = parseDictation(value)
           if (!dictation) return false
@@ -535,8 +561,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
             reason?: unknown
           } | null
           if (typeof row?.id !== "string") return false
-          if (row.sent === true) unconfirmed.delete(row.id)
-          else
+          if (row.sent === true) {
+            const prompt = unconfirmed.get(row.id)
+            unconfirmed.delete(row.id)
+            if (prompt?.chat) send({ type: "sent", actionId: prompt.actionId })
+          } else
             restorePrompt(
               row.id,
               typeof row.reason === "string" && row.reason

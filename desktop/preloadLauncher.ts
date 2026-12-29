@@ -2,6 +2,7 @@ import { ipcRenderer } from "electron"
 import type { IpcRendererEvent } from "electron"
 import type {
   LauncherAppEvent,
+  LauncherChats,
   LauncherDictation,
   LauncherResult,
   LauncherSnapshot,
@@ -21,6 +22,7 @@ export const launcherPreload = Object.freeze({
   publish: (snapshot: LauncherSnapshot | null) => invoke("publish", snapshot),
   results: (query: string, results: LauncherResult[]) =>
     invoke("results", { query: String(query), results }),
+  chats: (chats: LauncherChats) => invoke("chats", chats),
   dictation: (dictation: LauncherDictation) => invoke("dictation", dictation),
   promptDone: (id: string, sent: boolean, reason?: string) =>
     invoke("prompt-done", { id: String(id), sent: sent === true, reason }),

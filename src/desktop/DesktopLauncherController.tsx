@@ -7,11 +7,12 @@ import {
   onSettled,
   untrack,
 } from "solid-js"
-import type {
-  LauncherAgent,
-  LauncherAppEvent,
-  LauncherPrompt,
-  LauncherResult,
+import {
+  EMAIL_APP,
+  type LauncherAgent,
+  type LauncherAppEvent,
+  type LauncherPrompt,
+  type LauncherResult,
 } from "../../desktop/launcher/model"
 import type { ChatAgent } from "@/api/chatAgents"
 import { agentFaceSVG } from "@/components/shell/AgentAvatar"
@@ -54,6 +55,7 @@ import { queryData } from "@/lib/queryData"
 import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { buildViewPath } from "@/lib/viewRoutes"
+import { useLauncherChats } from "./launcherChats"
 
 const RESULTS_EACH = 5
 /** Sign-in and the directory may still be loading when Ditto was closed. */
@@ -91,6 +93,7 @@ export default function DesktopLauncherController() {
   const live = useOptionalLiveMode()
   const { viewArtifact } = useArtifactViewer()
   const consent = useAIDataConsent()
+  const chatApps = useLauncherChats()
 
   const [query, setQuery] = createSignal("")
   const chats = useThreadSearch(query)
@@ -239,6 +242,16 @@ export default function DesktopLauncherController() {
   const sendPrompt = async (prompt: LauncherPrompt): Promise<string | null> => {
     if (!(await until(() => !!auth.user()?.uid, READY_MS)))
       return t(msg("Sign in to Ditto, then send this again."))
+    const { chat } = prompt
+    if (chat && chat.app.id !== EMAIL_APP) return chatApps.send(prompt)
+    const text = chat
+      ? t(
+          msg(
+            "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}"
+          ),
+          { address: chat.title, text: prompt.text }
+        )
+      : prompt.text
     if (!(await until(() => !!findAgent(prompt.agentId), READY_MS)))
       return t(msg("That agent isn’t available in this Space."))
     const agent = untrack(() => findAgent(prompt.agentId)!)
@@ -249,7 +262,7 @@ export default function DesktopLauncherController() {
       return t(msg("Ditto couldn’t open that chat, so this wasn’t sent."))
     const receipt = await submitWhenComposerReady(
       {
-        text: prompt.text,
+        text,
         threadId: untrack(threads.activeThreadId) ?? undefined,
         source: "launcher",
         attachments: prompt.files.map(
@@ -327,7 +340,13 @@ export default function DesktopLauncherController() {
     switch (event.type) {
       case "prompt": {
         const problem = await sendPrompt(event.prompt).catch(() =>
-          t(msg("That didn’t send. Your message is still here."))
+          event.prompt.chat
+            ? t(
+                msg(
+                  "Ditto couldn’t confirm this was sent. Check the chat before retrying."
+                )
+              )
+            : t(msg("That didn’t send. Your message is still here."))
         )
         await api.promptDone(event.id, problem === null, problem ?? undefined)
         return
@@ -371,6 +390,9 @@ export default function DesktopLauncherController() {
       }
       case "search":
         setQuery(event.query.trim())
+        return
+      case "chats":
+        chatApps.find(event.query.trim(), event.appId)
         return
       case "dictation":
         await dictate(event.action)
