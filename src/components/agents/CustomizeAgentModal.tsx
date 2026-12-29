@@ -8,7 +8,7 @@ import {
   hasCustomMainAgentName,
   mainAgentDisplayName,
 } from "@/lib/mainAgentIdentity"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import PixelAvatar, {
   type PixelColor,
   pixelLookFor,

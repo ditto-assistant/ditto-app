@@ -129,9 +129,7 @@ function picture(src: string): HTMLImageElement {
 function rowIcon(row: Row): Node {
   const { icon } = row
   if (icon.type === "glyph") return glyph(icon.name)
-  // An <img> never runs what is inside its SVG.
-  if (icon.type === "face")
-    return picture(`data:image/svg+xml,${encodeURIComponent(icon.svg)}`)
+  if (icon.type === "face") return picture(icon.src)
   const src = icons.get(icon.id)
   return src ? picture(src) : document.createTextNode("")
 }
