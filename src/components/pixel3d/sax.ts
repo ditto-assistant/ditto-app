@@ -301,8 +301,8 @@ export const sax: SceneMaker = (m) => {
       const bob = Math.abs(Math.sin(beat / 2 + Math.PI / 4)) * on
       const turn = SIDE + 4 * right - 24 * left
       // Room for the bell.
-      const shift = -9 - 4 * right + 5 * left
-      const lean = 4.5 * sway - 5 * long
+      const shift = -6.5 - 4 * right + 5 * left
+      const lean = 3.5 * sway - 5 * long
       const nod = 2.5 * bob - 6 * long + 4 * squeak
       const squash =
         0.03 * bob -
