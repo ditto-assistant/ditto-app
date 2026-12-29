@@ -33,6 +33,9 @@ const mocks = vi.hoisted(() => ({
   requestConnectorManager: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => <p data-testid="account-reach" />,
+}))
 vi.mock("@/hooks/useHomeScreen", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useHomeScreen")>()),
   requestSettings: mocks.requestSettings,
@@ -177,6 +180,8 @@ describe("MCPServersTabContent", () => {
     expect(
       within(group).getByText("No third-party servers yet")
     ).toBeInTheDocument()
+    // Who can read the answers is said before a server is added.
+    expect(within(group).getByTestId("account-reach")).toBeInTheDocument()
     expect(container.querySelector('[data-slot="card"]')).toBeNull()
   })
 

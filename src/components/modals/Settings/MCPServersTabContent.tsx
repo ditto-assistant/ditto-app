@@ -1,3 +1,4 @@
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import { useSearchParams } from "@solidjs/router"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
@@ -1345,6 +1346,7 @@ const MCPServersTabContent: Component = () => {
               </Show>
             }
           >
+            <AccountReach class="px-4 py-3" />
             <Switch>
               <Match when={serversQuery.isPending && !serversResolved()}>
                 <div class="space-y-2">

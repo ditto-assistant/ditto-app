@@ -47,6 +47,9 @@ const routerMocks = vi.hoisted(() => ({
   setSearchParams: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => <p data-testid="account-reach" />,
+}))
 vi.mock("@solidjs/router", () => ({
   useSearchParams: () => [
     routerMocks.searchParams,

@@ -59,7 +59,7 @@ const OwnSpaceShared: Component<{ appId: string; children: JSX.Element }> = (
     return (
       (!!uid &&
         (queryData(shares)?.shares ?? []).some(
-          (share) => share.subjectType !== "agent" && share.subjectId !== uid
+          (share) => share.subjectId !== uid
         )) ||
       !!queryData(settings)?.publicSubscriptionsEnabled
     )
@@ -116,7 +116,7 @@ export const HistoryReach: Component<{ app: string; class?: string }> = (
   }
   return (
     <Show when={hasPersonalMain()}>
-      <div class={cn("space-y-1 text-sm text-muted-foreground", props.class)}>
+      <div class={cn("space-y-3 text-sm text-muted-foreground", props.class)}>
         <InSharedSpace>
           {(space) => (
             <p data-testid="history-reach">

@@ -75,11 +75,7 @@ it("says nothing in a personal Space nobody else can open", () => {
   expect(document.body.textContent).toBe("")
   cleanup()
   open("resolved", "personal", "plans", "Plans")
-  // The owner's own agent is no reader.
-  mocks.shares = [
-    { subjectId: "me" },
-    { subjectId: "scout", subjectType: "agent" },
-  ]
+  mocks.shares = [{ subjectId: "me" }]
   show()
   expect(document.body.textContent).toBe("")
   expect(mocks.asked).toContain("plans")
@@ -100,6 +96,11 @@ it.each(["company", "shared"])("names the open %s Space", (mode) => {
 
 it.each([
   ["a person", () => (mocks.shares = [{ subjectId: "someone" }])],
+  // An agent with its own account signs in and opens the chat like a person.
+  [
+    "an agent's account",
+    () => (mocks.shares = [{ subjectId: "scout", subjectType: "agent" }]),
+  ],
   ["the public", () => (mocks.publicKg = "plans")],
 ])("counts an own Space as shared once it is open to %s", (_, share) => {
   open("resolved", "personal", "plans", "Plans")
