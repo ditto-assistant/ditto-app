@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Easier Space skill editing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay oriented while managing reference files",
+          "description": "Remove buttons now identify the file they affect to assistive technology. After removing a file, keyboard focus returns to the path field so you can keep managing your references."
+        }
+      ]
+    }
+  ]
+}

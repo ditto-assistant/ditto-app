@@ -91165,6 +91165,50 @@
     "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position.": {
       "hash": "a324b72b73eafe6d",
       "source": "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position."
+    },
+    "Approval cards now show the action and arguments that are currently ready to run, along with an explanation when an action fails. If the card cannot load the latest action, it asks you to reload instead of offering approval for outdated details.": {
+      "source": "Approval cards now show the action and arguments that are currently ready to run, along with an explanation when an action fails. If the card cannot load the latest action, it asks you to reload instead of offering approval for outdated details.",
+      "hash": "e29bb3065060ee5f"
+    },
+    "Cards now reflect the latest result after a decision, including when an action was closed without running. They also prevent further decisions until the updated status appears, helping avoid outdated or repeated approvals.": {
+      "source": "Cards now reflect the latest result after a decision, including when an action was closed without running. They also prevent further decisions until the updated status appears, helping avoid outdated or repeated approvals.",
+      "hash": "c6630b66f754116b"
+    },
+    "Clearer app approvals": {
+      "source": "Clearer app approvals",
+      "hash": "f493fd339638c195"
+    },
+    "See what an app action will do before approving": {
+      "source": "See what an app action will do before approving",
+      "hash": "931ca9a8fbb8d005"
+    },
+    "Trust the outcome shown on approval cards": {
+      "source": "Trust the outcome shown on approval cards",
+      "hash": "a9df721397690895"
+    },
+    "Clearer account and usage limits": {
+      "hash": "df9cae439175208b",
+      "source": "Clearer account and usage limits"
+    },
+    "Easier Space skill editing": {
+      "hash": "1716e4d24726d2b2",
+      "source": "Easier Space skill editing"
+    },
+    "Know when you can try again": {
+      "hash": "15964cb15d429359",
+      "source": "Know when you can try again"
+    },
+    "Remove buttons now identify the file they affect to assistive technology. After removing a file, keyboard focus returns to the path field so you can keep managing your references.": {
+      "hash": "f4081e482ea526c1",
+      "source": "Remove buttons now identify the file they affect to assistive technology. After removing a file, keyboard focus returns to the path field so you can keep managing your references."
+    },
+    "Stay oriented while managing reference files": {
+      "hash": "da42070f820287c8",
+      "source": "Stay oriented while managing reference files"
+    },
+    "When you reach a daily limit, Ditto explains which limit you reached and when you can try again. If your email address needs confirmation, Ditto shows how to verify it before you continue.": {
+      "hash": "2d741d1455a558dd",
+      "source": "When you reach a daily limit, Ditto explains which limit you reached and when you can try again. If your email address needs confirmation, Ditto shows how to verify it before you continue."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer account and usage limits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when you can try again",
+          "description": "When you reach a daily limit, Ditto explains which limit you reached and when you can try again. If your email address needs confirmation, Ditto shows how to verify it before you continue."
+        }
+      ]
+    }
+  ]
+}
