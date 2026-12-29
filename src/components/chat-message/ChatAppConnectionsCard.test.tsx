@@ -242,6 +242,29 @@ it("keeps a valid app when its setup instructions are long", () => {
   expect(apps[0].setupInstructions).toBe(instructions)
 })
 
+it.each([
+  ["offered to connect", "available", 1],
+  ["not connectable in this Space", "unknown", 0],
+])("says who can read the answers for a Ditto app %s", (_, status, notes) => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "slack",
+          name: "Slack",
+          source: "ditto",
+          connectionStatus: status as "available",
+          connectUrl:
+            status === "available"
+              ? "/connections/apps?connect=slack&connectSource=ditto"
+              : undefined,
+        },
+      ]}
+    />
+  ))
+  expect(screen.queryAllByTestId("account-reach")).toHaveLength(notes)
+})
+
 it("shows connected-only panels with an empty feature map", () => {
   setTestFlags({})
   render(() => (

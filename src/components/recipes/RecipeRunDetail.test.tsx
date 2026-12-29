@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => ({
   answer: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => <p data-testid="account-reach" />,
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipeRunDetail: () => ({
     isPending: false,
@@ -450,6 +453,8 @@ describe("RecipeRunDetail", () => {
         document.querySelector("[data-run-failure-reason]")?.textContent
       ).toBe(reason)
       const reconnect = screen.getByRole("link", { name: "Reconnect Google" })
+      // The link opens Settings outside this Space, so it is said here.
+      expect(screen.getByTestId("account-reach")).toBeInTheDocument()
       expect(reconnect).toHaveAttribute(
         "href",
         "/settings/apps?connect=google&connectSource=ditto"

@@ -494,7 +494,11 @@ function CardBody(props: {
       <Show
         when={props.apps.some(
           (app) =>
-            (app.source === "composio" || app.slug.startsWith("mcp-")) &&
+            // A connect link means an account of the person's own. Said here,
+            // because the link opens Settings outside this Space.
+            (app.source === "composio" ||
+              app.slug.startsWith("mcp-") ||
+              !!app.connectUrl) &&
             effectiveStatus(app) !== "connected"
         )}
       >
