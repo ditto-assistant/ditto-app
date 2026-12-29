@@ -1,11 +1,12 @@
-import { Info } from "lucide-solid"
 import { type Component, createMemo, Show } from "solid-js"
 import { getSharedAgentForThread } from "@/api/agentShares"
+import { Info } from "@/components/shell/AppIcons"
+import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useThreads } from "@/hooks/useThreads"
 import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
 
-/** Says that the owner's AI account answers a guest. */
+/** Says that a guest's messages can reach the owner's AI account. */
 export const OwnerAccountNotice: Component<{ class?: string }> = (props) => (
   <p
     role="note"
@@ -15,11 +16,11 @@ export const OwnerAccountNotice: Component<{ class?: string }> = (props) => (
     )}
     data-testid="owner-account-notice"
   >
-    <Info class="mt-px size-3.5 shrink-0" aria-hidden="true" />
+    <Info class="shrink-0" aria-hidden="true" />
     <span class="min-w-0">
       <T>
-        Your messages to this agent are answered with the owner's AI account;
-        its privacy settings apply.
+        Your messages to this agent can be processed with the owner's AI
+        account. Its privacy settings then apply.
       </T>
     </span>
   </p>
@@ -33,10 +34,13 @@ export const SharedAgentAccountNotice: Component<{ class?: string }> = (
   props
 ) => {
   const threads = useThreads()
+  const graph = useActiveGraphState()
   const applies = createMemo(
     () =>
+      graph().ready &&
+      graph().kgID === "" &&
       getSharedAgentForThread(threads.activeThreadId())?.ownerAccountAnswers ===
-      true
+        true
   )
   return (
     <Show when={applies()}>

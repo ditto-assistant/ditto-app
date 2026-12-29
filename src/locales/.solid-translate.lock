@@ -62002,9 +62002,9 @@
       "hash": "5cec16a7834b8504",
       "source": "Shared agent"
     },
-    "Your messages to this agent are answered with the owner's AI account; its privacy settings apply.": {
-      "hash": "ce4dc1b323b2540a",
-      "source": "Your messages to this agent are answered with the owner's AI account; its privacy settings apply."
+    "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply.": {
+      "hash": "5842de772ceec2f0",
+      "source": "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply."
     },
     "Shared agent with {{who}}": {
       "hash": "02bb1c534004ba26",

@@ -12,6 +12,11 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => "shared-thread" }),
 }))
 
+const graph = vi.hoisted(() => ({ kgID: "" }))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphState: () => () => ({ ready: true, kgID: graph.kgID }),
+}))
+
 const share = (ownerAccountAnswers: boolean) =>
   setSharedAgentsRegistry([
     SharedAgentSummarySchema.parse({
@@ -26,6 +31,7 @@ const share = (ownerAccountAnswers: boolean) =>
 
 afterEach(() => {
   cleanup()
+  graph.kgID = ""
   setSharedAgentsRegistry([])
 })
 
@@ -37,10 +43,17 @@ describe("SharedAgentAccountNotice", () => {
     share(true)
     flush()
     expect(screen.getByRole("note").textContent).toBe(
-      "Your messages to this agent are answered with the owner's AI account; its privacy settings apply."
+      "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply."
     )
     share(false)
     flush()
+    expect(screen.queryByRole("note")).toBeNull()
+  })
+
+  it("shows nothing in a shared Space", () => {
+    graph.kgID = "space-1"
+    share(true)
+    render(() => <SharedAgentAccountNotice />)
     expect(screen.queryByRole("note")).toBeNull()
   })
 

@@ -75,6 +75,7 @@ import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import {
   getSharedAgentForThread,
   isSharedAgentsLoading,
+  isSharedAgentsSettling,
 } from "@/api/agentShares"
 import { requestDeadline } from "@/lib/requestDeadline"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
@@ -90,9 +91,12 @@ import {
   readAgentsHomeSnapshot,
   writeAgentsHomeCountsSnapshot,
 } from "@/lib/agentsHomeSnapshot"
+import { dismissNotificationPeek } from "@/components/notifications/notificationList"
 import type { JSX } from "@solidjs/web"
 
 const RECENT_PAGE_SIZE = 50
+/** How long a chat that was not found is still returned to. */
+const SHARED_SELECTION_RETURN_MS = 30_000
 const PINNED_PAGE_SIZE = 10
 const UNREAD_PAGE_SIZE = 50
 const IGNORED_LANE_SIZE = 1
@@ -664,8 +668,12 @@ export function ThreadProvider(props: {
         !isOptimisticAgentId(selectedSessionId()) &&
         // A chat shared with this account is in its owner's directory, so this
         // one has no item for it. The shared list decides who may open it.
-        !getSharedAgentForThread(selectedSessionId()) &&
-        !isSharedAgentsLoading() &&
+        !(
+          activeKgID() === "" &&
+          (getSharedAgentForThread(selectedSessionId()) ||
+            isSharedAgentsLoading() ||
+            isSharedAgentsSettling())
+        ) &&
         (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
@@ -708,6 +716,9 @@ export function ThreadProvider(props: {
     }
   }
 
+  const [unreadableSelection, setUnreadableSelection] = createSignal<
+    { id: string; at: number } | undefined
+  >(undefined, { ownedWrite: true })
   // The selected item lookup is the one request that asks the server whether
   // an unloaded selection exists in this workspace. A 404/403 there (a link to
   // a deleted chat, an id from another space or account) means every surface
@@ -717,6 +728,7 @@ export function ThreadProvider(props: {
     () => {
       const id = activeThreadId()
       if (!id || selectedQuery.status !== "error") return undefined
+      if (activeKgID() === "" && getSharedAgentForThread(id)) return undefined
       const error = selectedQuery.error
       return hasErrorStatus(error, 404) || hasErrorStatus(error, 403)
         ? { id, error }
@@ -727,6 +739,8 @@ export function ThreadProvider(props: {
       if (loadedLaneSessionById(unreadable.id)) return
       const origin = selectionOrigin
       setActiveThreadId(null)
+      if (activeKgID() === "")
+        setUnreadableSelection({ id: unreadable.id, at: Date.now() })
       // A selection resolved from ANOTHER space's data (DITTO-2802: Main read
       // from the directory of the space being left) is not a broken link the
       // user followed: falling back to this space's Main is the whole answer,
@@ -744,6 +758,28 @@ export function ThreadProvider(props: {
         id: `chat-unreadable-${unreadable.id}`,
         transient: true,
       })
+    }
+  )
+
+  // The list of shared agents can arrive after its chat was looked up and not
+  // found. Go back to that chat, unless the person has moved on.
+  createEffect(
+    () => {
+      const left = unreadableSelection()
+      if (!left) return undefined
+      return {
+        ...left,
+        moved: activeThreadId() !== null || activeKgID() !== "",
+        shared: !!getSharedAgentForThread(left.id),
+      }
+    },
+    (left) => {
+      if (!left || (!left.moved && !left.shared)) return
+      setUnreadableSelection(undefined)
+      if (left.moved || Date.now() - left.at > SHARED_SELECTION_RETURN_MS)
+        return
+      dismissNotificationPeek(`err:chat-unreadable-${left.id}`)
+      setActiveThreadId(left.id)
     }
   )
 

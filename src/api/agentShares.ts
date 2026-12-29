@@ -18,8 +18,8 @@ export const SharedAgentSummarySchema = z.object({
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
   /**
-   * The agent's answers can run on its owner's own AI account. The backend
-   * decides; an answer that says nothing about it counts as yes.
+   * Messages to the agent can be processed with its owner's own AI account.
+   * The backend decides; an answer that says nothing about it counts as yes.
    */
   ownerAccountAnswers: z.boolean().optional().default(true),
 })
@@ -184,6 +184,22 @@ export function finishSharedAgentsLoading(): void {
     setSharedAgentsVersion((v) => v + 1)
   }
   resolve?.()
+}
+
+// Whether this account has shared agents is still unknown: its flags or the list
+// are on their way. Plain state plus the version signal, like the map, so the
+// thread lookup below the mount sees it in the same pass.
+let sharedAgentsSettling = false
+
+export function isSharedAgentsSettling(): boolean {
+  sharedAgentsVersion()
+  return sharedAgentsSettling
+}
+
+export function setSharedAgentsSettling(settling: boolean): void {
+  if (sharedAgentsSettling === settling) return
+  sharedAgentsSettling = settling
+  setSharedAgentsVersion((v) => v + 1)
 }
 
 export async function waitForSharedAgentsRegistry(

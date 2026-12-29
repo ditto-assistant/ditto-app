@@ -188,7 +188,7 @@ describe("PeerTalk", () => {
     render(() => <PeerTalk />)
     flush()
     expect(screen.getByRole("note").textContent).toBe(
-      "Your messages to this agent are answered with the owner's AI account; its privacy settings apply."
+      "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply."
     )
   })
 
