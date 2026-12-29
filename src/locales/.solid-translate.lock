@@ -90562,6 +90562,38 @@
       "hash": "c21334cedca403c9",
       "source": "See what happened to a file request"
     },
+    "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer.": {
+      "hash": "b1bbe24361dfd3dd",
+      "source": "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+    },
+    "Your {{app}} history is saved in your personal Space, not in {{space}}.": {
+      "hash": "e006aaef9723d0b5",
+      "source": "Your {{app}} history is saved in your personal Space, not in {{space}}."
+    },
+    "People you share your personal Space with may get answers from this history.": {
+      "hash": "6c1600540d587fce",
+      "source": "People you share your personal Space with may get answers from this history."
+    },
+    "This includes chat history saved from apps you've connected.": {
+      "hash": "422075bb2f18a7b5",
+      "source": "This includes chat history saved from apps you've connected."
+    },
+    "If this is your personal Space, it includes chat history saved from apps you've connected.": {
+      "hash": "4f89fe9f3b3b1a0c",
+      "source": "If this is your personal Space, it includes chat history saved from apps you've connected."
+    },
+    "Share {{connection}} with {{space}}?": {
+      "hash": "4674c1366ba22dbe",
+      "source": "Share {{connection}} with {{space}}?"
+    },
+    "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
+      "hash": "6e7e2fa1651eaad1",
+      "source": "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    },
+    "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.": {
+      "hash": "5af8815b9cba3556",
+      "source": "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+    },
     "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": {
       "hash": "e4dd9c177be9f039",
       "source": "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged."
@@ -90817,6 +90849,18 @@
     "You can sign up again once that is done.": {
       "hash": "43c9139512d7a48f",
       "source": "You can sign up again once that is done."
+    },
+    "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer.": {
+      "hash": "0934a8348edbeda0",
+      "source": "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+    },
+    "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it.": {
+      "hash": "a66b777a92f51577",
+      "source": "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it."
+    },
+    "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time.": {
+      "hash": "dfe7940f019aacd1",
+      "source": "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time."
     },
     "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked.": {
       "source": "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked.",

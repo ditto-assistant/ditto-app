@@ -131,6 +131,7 @@ import {
   SettingsAppStatusPill,
 } from "../modals/Settings/SettingsAppShell"
 import ConnectorLogo from "../connectors/ConnectorLogo"
+import { AccountReach } from "./ConnectionReach"
 import { DirectorySearch } from "../files/DirectorySearch"
 import "../shell/StudioDirectories.css"
 import "../shell/StudioConnections.css"
@@ -2314,6 +2315,7 @@ export const AppCatalog: Component<{
         props.connectionDirectory ? undefined : "app-catalog-heading"
       }
     >
+      <AccountReach />
       <Show when={rawConnectRequest() !== undefined && !openedConnectRequest()}>
         <div
           class="rounded-xl border border-border p-4 space-y-3"
@@ -3789,6 +3791,7 @@ const AccountManagerDialog: Component<{
           </div>
         </DialogHeader>
 
+        <AccountReach />
         <div class="min-w-0 divide-y divide-border rounded-lg border border-border">
           <For each={props.app.connections}>
             {(connection, index) => {
