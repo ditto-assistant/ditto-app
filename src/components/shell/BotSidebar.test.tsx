@@ -3931,9 +3931,15 @@ describe("BotSidebar", () => {
         scenario === "detached" ||
         scenario === "unpin" ||
         scenario === "immediate"
-      )
-        expect(button()).toHaveFocus()
-      else if (scenario === "moved") expect(other).toHaveFocus()
+      ) {
+        const target = button()
+        expect(target).toHaveFocus()
+        expect(fireEvent.keyDown(target, { key: "Enter", repeat: true })).toBe(
+          false
+        )
+        fireEvent.keyUp(target, { key: "Enter" })
+        expect(fireEvent.keyDown(target, { key: "Enter" })).toBe(true)
+      } else if (scenario === "moved") expect(other).toHaveFocus()
       else expect(document.body).toHaveFocus()
     }
   )

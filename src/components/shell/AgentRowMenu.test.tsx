@@ -115,6 +115,19 @@ afterEach(() => {
 })
 
 describe("AgentRowMenu", () => {
+  it("ignores held Enter when a menu action returns focus", () => {
+    renderMenu(() => <AgentRowMenu agentId="ops" agentName="Ops" />)
+    const trigger = screen.getByRole("button", {
+      name: "Agent actions for Ops",
+    })
+    trigger.focus()
+    expect(fireEvent.keyDown(trigger, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    fireEvent.keyUp(trigger, { key: "Enter" })
+    expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true)
+  })
+
   it("offers no New chat once threads are folded into the main chat", () => {
     renderMenu(() => (
       <AgentRowMenu agentId="research" agentName="Research" newThread={false} />
