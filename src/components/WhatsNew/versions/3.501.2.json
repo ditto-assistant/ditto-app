@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep keyboard navigation predictable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use Shift+Tab without inserting a mention",
+          "description": "Pressing Shift+Tab in the chat composer now moves focus as expected instead of inserting the highlighted @mention."
+        }
+      ]
+    }
+  ]
+}

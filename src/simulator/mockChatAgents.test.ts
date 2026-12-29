@@ -41,6 +41,23 @@ afterEach(() => {
   }
 })
 
+describe("shared agent scenario", () => {
+  it("answers only for its own agent and leaves the messages alone", () => {
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) =>
+        key === "ditto:sim:shared-agent" ? "owner" : null,
+      setItem: () => {},
+      removeItem: () => {},
+    })
+    const peer = "/api/v5/peer/agents"
+    expect(
+      handleMockChatAgents(`${peer}/avery/agent_main`)?.body
+    ).toMatchObject({ agent: { owner_account_answers: true } })
+    expect(handleMockChatAgents(`${peer}/avery/agent_main/messages`)).toBeNull()
+    expect(handleMockChatAgents(`${peer}/robin/agent_main`)).toBeNull()
+  })
+})
+
 describe("simulator agent and chat mutations", () => {
   it("returns the new status when an agent is archived and restored", () => {
     const path = "/api/v5/chat-agents/sim-chat-agent"

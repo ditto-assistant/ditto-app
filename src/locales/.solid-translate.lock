@@ -62030,6 +62030,14 @@
       "hash": "5cec16a7834b8504",
       "source": "Shared agent"
     },
+    "Read the note above the message field, then send again.": {
+      "hash": "514b42001a7a3c5d",
+      "source": "Read the note above the message field, then send again."
+    },
+    "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply.": {
+      "hash": "5842de772ceec2f0",
+      "source": "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply."
+    },
     "Shared agent with {{who}}": {
       "hash": "02bb1c534004ba26",
       "source": "Shared agent with {{who}}"
@@ -90481,6 +90489,34 @@
     "use and save your personal memory. In channels, Ditto draws on the shared Spaces set for the workspace that you have access to, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below.": {
       "hash": "72727ca55c0fd779",
       "source": "use and save your personal memory. In channels, Ditto draws on the shared Spaces set for the workspace that you have access to, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below."
+    },
+    "Review prompt-retention details before choosing a model": {
+      "source": "Review prompt-retention details before choosing a model",
+      "hash": "2513ac911e9221da"
+    },
+    "When you use Ditto's key with a model that may retain prompts, Ditto asks once for your permission and remembers your choice. Model details avoid unsupported claims about training or retention, including for Auto, which can use different models.": {
+      "source": "When you use Ditto's key with a model that may retain prompts, Ditto asks once for your permission and remembers your choice. Model details avoid unsupported claims about training or retention, including for Auto, which can use different models.",
+      "hash": "f49e0d4acc300d48"
+    },
+    "All chats now announces loading and search progress to assistive technology, so you know when it refreshes the results.": {
+      "hash": "0313f85f8da4ba89",
+      "source": "All chats now announces loading and search progress to assistive technology, so you know when it refreshes the results."
+    },
+    "Follow chat loading and search": {
+      "hash": "60fdc39a9456bf6b",
+      "source": "Follow chat loading and search"
+    },
+    "Hear when All chats is loading or searching": {
+      "hash": "b8176645b365b752",
+      "source": "Hear when All chats is loading or searching"
+    },
+    "Pressing Shift+Tab in the chat composer now moves focus as expected instead of inserting the highlighted @mention.": {
+      "hash": "ac84c7cb06e6cd61",
+      "source": "Pressing Shift+Tab in the chat composer now moves focus as expected instead of inserting the highlighted @mention."
+    },
+    "Use Shift+Tab without inserting a mention": {
+      "hash": "31936d22ca85776c",
+      "source": "Use Shift+Tab without inserting a mention"
     }
   }
 }

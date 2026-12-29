@@ -72,9 +72,18 @@ import {
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import {
+  confirmOwnThread,
+  getSharedAgentForThread,
+  isSharedOwnerPending,
+} from "@/api/agentShares"
 import { requestDeadline } from "@/lib/requestDeadline"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
-import { sessionAgentId } from "@/components/threads/agentFolders"
+import {
+  sessionAgentId,
+  synthesizeAgentMainThread,
+} from "@/components/threads/agentFolders"
+import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { clearChatSurfaceReturn } from "@/lib/chat/scrollController"
 import { noteUnreadableThreadReported } from "@/lib/chat/unreadableThreads"
 import { clearPendingAgentThread } from "@/hooks/usePendingAgentThread"
@@ -658,6 +667,11 @@ export function ThreadProvider(props: {
         !!principal?.uid &&
         activeKgID() !== undefined &&
         !isOptimisticAgentId(selectedSessionId()) &&
+        // A chat shared with this account is in its owner's directory, so this
+        // one has no item for it. The shared list decides who may open it.
+        !(
+          activeKgID() === "" && getSharedAgentForThread(selectedSessionId())
+        ) &&
         (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,
@@ -709,6 +723,13 @@ export function ThreadProvider(props: {
     () => {
       const id = activeThreadId()
       if (!id || selectedQuery.status !== "error") return undefined
+      // Not in this directory, but the shared list can still have it: stay until
+      // that is known.
+      if (
+        activeKgID() === "" &&
+        (getSharedAgentForThread(id) || isSharedOwnerPending(id))
+      )
+        return undefined
       const error = selectedQuery.error
       return hasErrorStatus(error, 404) || hasErrorStatus(error, 403)
         ? { id, error }
@@ -736,6 +757,40 @@ export function ThreadProvider(props: {
         id: `chat-unreadable-${unreadable.id}`,
         transient: true,
       })
+    }
+  )
+
+  // A shared chat opened by a link has no row in this account's lanes. Its name
+  // comes from the shared list, for as long as it is open and shared.
+  const openShared = createMemo(
+    () => {
+      const id = activeThreadId()
+      const shared = getSharedAgentForThread(id)
+      return shared && shared.mainThreadId === id ? shared : undefined
+    },
+    { equals: (a, b) => a?.id === b?.id && a?.name === b?.name }
+  )
+  function openSharedAgent(kgID: string): ChatAgent[] {
+    const shared = kgID === "" ? openShared() : undefined
+    return shared ? [sharedChatAgent(shared)] : []
+  }
+
+  // A chat in this account's directory never waits for the shared list.
+  createEffect(
+    () => {
+      const id = activeThreadId()
+      const uid = user()?.uid
+      if (!id || !uid || activeKgID() !== "") return undefined
+      void selectedQuery.dataUpdatedAt
+      void recentQuery.dataUpdatedAt
+      void pinnedQuery.dataUpdatedAt
+      return loadedLaneSessionById(id) ||
+        queryClient.getQueryData(selectedSessionKey("", uid, id))
+        ? { id, uid }
+        : undefined
+    },
+    (own) => {
+      if (own) confirmOwnThread(own.id)
     }
   )
 
@@ -812,8 +867,10 @@ export function ThreadProvider(props: {
       exact: true,
     })
     void refreshAgentDirectoryHeads(queryClient)
-    if (user()?.uid === uid && activeKgID() === kgID)
+    if (user()?.uid === uid && activeKgID() === kgID) {
       registerThreadMetadata(session)
+      if (!kgID) confirmOwnThread(session.id)
+    }
     return session
   }
 
@@ -1352,6 +1409,7 @@ export function ThreadProvider(props: {
       ...loadedLaneSessions(kgID, uid),
       ...(!props.directoryOnly ? selectedItems : []),
       ...registeredSessions(),
+      ...openSharedAgent(kgID).map(synthesizeAgentMainThread),
     ])
   }
 
@@ -1377,6 +1435,7 @@ export function ThreadProvider(props: {
       ...(unread?.pages.flatMap((page) => page.agents) ?? []),
       ...(selected?.agents ?? []),
       ...registeredAgents(),
+      ...openSharedAgent(kgID),
     ])
   }
 

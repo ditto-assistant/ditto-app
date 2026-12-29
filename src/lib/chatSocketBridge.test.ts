@@ -162,6 +162,7 @@ describe("activeThreadChatTopicForGraph", () => {
           mainThreadId: "shared-thread-1",
           shareId: "share-1",
           role: "editor",
+          ownerAccountAnswers: false,
           metadata: {},
           lastActivityAt: null,
           sharedAt: "2026-10-01T00:00:00Z",

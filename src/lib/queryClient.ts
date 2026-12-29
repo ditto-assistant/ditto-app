@@ -291,9 +291,10 @@ export const persister: ReturnType<typeof createAsyncStoragePersister> = {
   restoreClient: async () => {
     const snapshot = await writer.restoreClient()
     if (snapshot) {
-      // Older clients included device metadata in their startup snapshot.
+      // Older clients included these in their startup snapshot.
       snapshot.clientState.queries = snapshot.clientState.queries.filter(
-        (query) => !sovereignRoots.has(query.queryKey[0])
+        ({ queryKey: [root] }) =>
+          !sovereignRoots.has(root) && root !== "sharedAgentsWithMe"
       )
     }
     return snapshot
@@ -352,6 +353,8 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   // A saved "Last 30 days" page is from the day it was loaded: reopened days
   // later, it listed receipts from outside the range (DITTO-4252).
   "me-receipts",
+  // Whether a chat needs a note before the first message is always asked anew.
+  "sharedAgentsWithMe",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {
