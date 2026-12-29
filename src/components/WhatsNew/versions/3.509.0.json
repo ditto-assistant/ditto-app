@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Quick answers from the launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Calculate and convert without leaving the launcher",
+          "description": "Type a sum, percentage, or unit conversion to see the answer first. Press Enter to copy it."
+        },
+        {
+          "type": "improved",
+          "title": "Get help finding your agents",
+          "description": "If Ditto is open without an active session, the launcher now explains how to get to your agents."
+        }
+      ]
+    }
+  ]
+}

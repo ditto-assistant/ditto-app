@@ -91465,6 +91465,38 @@
     "When you save a profile with an invalid link, focus now moves to the first field that needs attention in the order the links appear.": {
       "hash": "2e0a831953b47b71",
       "source": "When you save a profile with an invalid link, focus now moves to the first field that needs attention in the order the links appear."
+    },
+    "Calculate and convert without leaving the launcher": {
+      "source": "Calculate and convert without leaving the launcher",
+      "hash": "033c9385954cb789"
+    },
+    "Get help finding your agents": {
+      "source": "Get help finding your agents",
+      "hash": "54cc292792dfba76"
+    },
+    "If Ditto is open without an active session, the launcher now explains how to get to your agents.": {
+      "source": "If Ditto is open without an active session, the launcher now explains how to get to your agents.",
+      "hash": "909272a548c4f0d9"
+    },
+    "Quick answers from the launcher": {
+      "source": "Quick answers from the launcher",
+      "hash": "6f214d0f3ac4763c"
+    },
+    "Type a sum, percentage, or unit conversion to see the answer first. Press Enter to copy it.": {
+      "source": "Type a sum, percentage, or unit conversion to see the answer first. Press Enter to copy it.",
+      "hash": "92433c9fb9f27213"
+    },
+    "Keep project settings steady": {
+      "hash": "cb9a0a7deeb436a0",
+      "source": "Keep project settings steady"
+    },
+    "Keep your project choices and other dialogs intact": {
+      "hash": "798caee27814a2f5",
+      "source": "Keep your project choices and other dialogs intact"
+    },
+    "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened.": {
+      "hash": "fadc834320ca6d17",
+      "source": "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened."
     }
   }
 }
