@@ -22617,5 +22617,6 @@
   "Open App Store subscriptions": "Apri gli abbonamenti App Store",
   "Open Google Play subscriptions": "Apri gli abbonamenti Google Play",
   "Couldn't open your store subscriptions": "Impossibile aprire gli abbonamenti del tuo store",
-  "Ends with the account. Purchased credits move; plan allowances don't.": "Termina con l'account. I crediti acquistati vengono trasferiti, mentre le quote del piano no."
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Termina con l'account. I crediti acquistati vengono trasferiti, mentre le quote del piano no.",
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Il tuo piano web viene annullato con l'account. Se hai anche un abbonamento di un app store, annullalo nello store."
 }

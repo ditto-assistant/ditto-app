@@ -22617,5 +22617,6 @@
   "Open App Store subscriptions": "打开 App Store 订阅",
   "Open Google Play subscriptions": "打开 Google Play 订阅",
   "Couldn't open your store subscriptions": "无法打开您的商店订阅",
-  "Ends with the account. Purchased credits move; plan allowances don't.": "随帐户一起终止。购买的额度会迁移，但套餐限额不会迁移。"
+  "Ends with the account. Purchased credits move; plan allowances don't.": "随帐户一起终止。购买的额度会迁移，但套餐限额不会迁移。",
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "您的网页版套餐会随帐户一起取消。如果您还有应用商店的订阅，请在商店中取消该订阅。"
 }

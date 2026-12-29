@@ -29,7 +29,15 @@ export function StoreSubscriptionNotice(props: {
   const t = useT()
   const knownStore = () =>
     props.subscription.kind === "store" ? props.subscription.name : undefined
+  const besideWebPlan = () =>
+    props.subscription.kind === "unsure" && props.subscription.besideWebPlan
   const text = () => {
+    if (besideWebPlan())
+      return t(
+        msg(
+          "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store."
+        )
+      )
     if (props.subscription.kind === "unsure")
       return t(
         msg(

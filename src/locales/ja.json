@@ -22617,5 +22617,6 @@
   "Open App Store subscriptions": "App Storeのサブスクリプションを開く",
   "Open Google Play subscriptions": "Google Playのサブスクリプションを開く",
   "Couldn't open your store subscriptions": "ストアのサブスクリプションを開けませんでした",
-  "Ends with the account. Purchased credits move; plan allowances don't.": "アカウントとともに終了します。購入済みクレジットは移行されますが、プランの利用枠は移行されません。"
+  "Ends with the account. Purchased credits move; plan allowances don't.": "アカウントとともに終了します。購入済みクレジットは移行されますが、プランの利用枠は移行されません。",
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Webで契約したプランは、アカウントとともに解約されます。アプリストアのサブスクリプションもある場合は、そちらはストアで解約してください。"
 }

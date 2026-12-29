@@ -22617,5 +22617,6 @@
   "Open App Store subscriptions": "Ouvrir les abonnements App Store",
   "Open Google Play subscriptions": "Ouvrir les abonnements Google Play",
   "Couldn't open your store subscriptions": "Impossible d'ouvrir les abonnements de votre boutique",
-  "Ends with the account. Purchased credits move; plan allowances don't.": "Prend fin avec le compte. Les crédits achetés sont transférés, mais pas les quotas du forfait."
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Prend fin avec le compte. Les crédits achetés sont transférés, mais pas les quotas du forfait.",
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Votre forfait web est résilié avec le compte. Si vous avez aussi un abonnement d'une boutique d'applications, résiliez-le dans la boutique."
 }

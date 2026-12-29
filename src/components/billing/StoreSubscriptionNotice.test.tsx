@@ -118,6 +118,19 @@ describe("MyStoreSubscriptionNotice", () => {
     expect(buttons()).toEqual([GOOGLE])
   })
 
+  it("says that a web plan ends with the account", async () => {
+    mocks.user.data = {
+      ...free,
+      billingProvider: "stripe",
+      subscriptionStatus: "active",
+    }
+    mocks.getPlan.mockResolvedValue({ status: "active" })
+    renderMine()
+    expect(
+      await screen.findByText(/^Your web plan is canceled with the account/)
+    ).toBeInTheDocument()
+  })
+
   it("says the careful sentence while the plan loads", () => {
     mocks.getPlan.mockReturnValue(new Promise(() => {}))
     renderMine()

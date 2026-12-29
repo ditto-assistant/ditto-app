@@ -22617,5 +22617,6 @@
   "Open App Store subscriptions": "App Store 구독 열기",
   "Open Google Play subscriptions": "Google Play 구독 열기",
   "Couldn't open your store subscriptions": "스토어 구독을 열 수 없습니다",
-  "Ends with the account. Purchased credits move; plan allowances don't.": "계정과 함께 종료됩니다. 구매한 크레딧은 이동하지만 요금제 제공량은 이동하지 않습니다."
+  "Ends with the account. Purchased credits move; plan allowances don't.": "계정과 함께 종료됩니다. 구매한 크레딧은 이동하지만 요금제 제공량은 이동하지 않습니다.",
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "웹에서 결제한 요금제는 계정과 함께 취소됩니다. 앱 스토어 구독도 있다면 그 구독은 스토어에서 취소하세요."
 }

@@ -90477,6 +90477,10 @@
     "Ends with the account. Purchased credits move; plan allowances don't.": {
       "hash": "11586d49205dab7a",
       "source": "Ends with the account. Purchased credits move; plan allowances don't."
+    },
+    "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": {
+      "hash": "159b30bcf095b582",
+      "source": "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store."
     }
   }
 }

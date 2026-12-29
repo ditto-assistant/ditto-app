@@ -52,17 +52,27 @@ describe("resolveStoreSubscription", () => {
     ["only the plan answered", undefined, plan("none")],
     ["a plan state this version doesn't know", profile(), plan("new-state")],
     [
-      "a web plan, which can hide a second subscription",
-      profile({ billingProvider: "stripe", subscriptionStatus: "active" }),
-      plan("active"),
-    ],
-    [
       "a store plan already set to end",
       { ...store, cancelAtPeriodEnd: true },
       plan("native", "apple"),
     ],
   ])("is unsure: %s", (_name, user, current) => {
     expect(resolveStoreSubscription(user, current)).toEqual({ kind: "unsure" })
+  })
+
+  // Its own store subscription may be missing from both answers.
+  it.each([
+    [
+      "older web plan",
+      profile({ billingProvider: "stripe", subscriptionStatus: "active" }),
+      undefined,
+    ],
+    ["newer web plan", profile({ billingProvider: "stripe" }), plan("active")],
+  ])("is unsure beside a web plan: %s", (_name, user, current) => {
+    expect(resolveStoreSubscription(user, current)).toEqual({
+      kind: "unsure",
+      besideWebPlan: true,
+    })
   })
 
   it.each([
