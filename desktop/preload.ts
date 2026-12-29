@@ -9,6 +9,7 @@ import { computerKillSwitchPreload } from "./preloadComputerKillSwitch"
 import { computerPermissionsPreload } from "./preloadComputerPermissions"
 import { computerRelayPreload } from "./preloadComputerRelay"
 import { edgeNodePreload } from "./preloadEdgeNode"
+import { launcherPreload } from "./preloadLauncher"
 import { macRunnerPreload } from "./preloadMacRunner"
 import { egressTunnelPreload } from "./preloadEgressTunnel"
 import { localBrowserPreload } from "./preloadLocalBrowser"
@@ -322,6 +323,7 @@ contextBridge.exposeInMainWorld("dittoDesktop", {
   localBrowser: localBrowserPreload,
   edgeNode: edgeNodePreload,
   macRunner: macRunnerPreload,
+  ...(process.platform === "darwin" ? { launcher: launcherPreload } : {}),
   egressTunnel: egressTunnelPreload,
   googleMessages: {
     supportsWebPairing: true,

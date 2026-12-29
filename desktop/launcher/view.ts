@@ -1,0 +1,327 @@
+/** What the launcher lists for its current state. Pure, so it is testable. */
+import {
+  LAUNCHER_SHORTCUTS,
+  type LauncherAgent,
+  type LauncherApp,
+  type LauncherCommand,
+  type LauncherResult,
+  type LauncherSettings,
+  type LauncherUsage,
+  type SpotlightConflict,
+} from "./model"
+import {
+  frequentApps,
+  matchScore,
+  normalizeQuery,
+  orderAgents,
+  promptAgents,
+  rankAgents,
+  rankApps,
+  readsAsPrompt,
+} from "./rank"
+
+export type RowAction =
+  | { type: "open-app"; id: string }
+  | { type: "open-agent"; id: string }
+  | { type: "ask"; agentId: string | null }
+  | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
+  | { type: "command"; command: LauncherCommand }
+  | { type: "settings" }
+  | { type: "shortcut"; accelerator: string | null }
+  | { type: "keyboard-settings" }
+
+export type RowIcon =
+  | { type: "app"; id: string }
+  | { type: "face"; svg: string }
+  | {
+      type: "glyph"
+      name: "chat" | "file" | "live" | "settings" | "keyboard" | "ask" | "check"
+    }
+
+export interface Row {
+  /** Stable across redraws, so late results never move the selection. */
+  key: string
+  title: string
+  detail: string
+  icon: RowIcon
+  /** What kind of thing it is, on the right. */
+  kind: string
+  badge?: { text: string; urgent: boolean }
+  action: RowAction
+}
+
+export interface Group {
+  label: string
+  rows: Row[]
+}
+
+export interface ViewInput {
+  text: string
+  /** Set when the person chose to write to an agent (Right arrow). */
+  asking: boolean
+  /** The settings page is showing. */
+  settingsOpen: boolean
+  hasFiles: boolean
+  apps: readonly LauncherApp[]
+  agents: readonly LauncherAgent[]
+  results: readonly LauncherResult[]
+  usage: LauncherUsage
+  settings: LauncherSettings
+  shortcutActive: boolean
+  spotlight: SpotlightConflict
+  now: number
+}
+
+export interface View {
+  mode: "search" | "prompt" | "settings"
+  groups: Group[]
+}
+
+const MATCHES = 8
+
+const COMMANDS: {
+  command: LauncherCommand
+  title: string
+  icon: RowIcon
+}[] = [
+  {
+    command: "live",
+    title: "Start Live Mode",
+    icon: { type: "glyph", name: "live" },
+  },
+  {
+    command: "new-chat",
+    title: "New Chat",
+    icon: { type: "glyph", name: "chat" },
+  },
+  {
+    command: "settings",
+    title: "Ditto Settings",
+    icon: { type: "glyph", name: "settings" },
+  },
+]
+
+const count = (value: number) => (value > 99 ? "99+" : String(value))
+
+function agentRow(agent: LauncherAgent, action: RowAction): Row {
+  const badge = agent.needsYou
+    ? {
+        text:
+          agent.needsYou > 1
+            ? `Needs you · ${count(agent.needsYou)}`
+            : "Needs you",
+        urgent: true,
+      }
+    : agent.unread
+      ? { text: count(agent.unread), urgent: false }
+      : undefined
+  return {
+    key: `${action.type}:${agent.id}`,
+    title: agent.name,
+    detail: agent.detail,
+    icon: agent.face
+      ? { type: "face", svg: agent.face }
+      : { type: "glyph", name: "ask" },
+    kind: action.type === "ask" ? "" : "Agent",
+    badge,
+    action,
+  }
+}
+
+const appRow = (app: LauncherApp): Row => ({
+  key: `app:${app.id}`,
+  title: app.name,
+  detail: "",
+  icon: { type: "app", id: app.id },
+  kind: "App",
+  action: { type: "open-app", id: app.id },
+})
+
+const commandRow = ({ command, title, icon }: (typeof COMMANDS)[number]) => ({
+  key: `command:${command}`,
+  title,
+  detail: "",
+  icon,
+  kind: "Ditto",
+  action: { type: "command", command } as const,
+})
+
+function settingsRow(settings: LauncherSettings): Row {
+  const chosen = LAUNCHER_SHORTCUTS.find(
+    (option) => option.accelerator === settings.shortcut
+  )
+  return {
+    key: "settings",
+    title: chosen ? "Launcher Shortcut" : "Set a Launcher Shortcut",
+    detail: chosen?.label ?? "Open this bar from any app",
+    icon: { type: "glyph", name: "keyboard" },
+    kind: "Ditto",
+    action: { type: "settings" },
+  }
+}
+
+const askGroup = (input: ViewInput): Group => {
+  const agents = promptAgents(input.agents, input.usage, input.now)
+  return {
+    label: "Send to",
+    rows: agents.length
+      ? agents.map((agent) =>
+          agentRow(agent, { type: "ask", agentId: agent.id })
+        )
+      : [
+          {
+            key: "ask:",
+            title: "Ask Ditto",
+            detail: "",
+            icon: { type: "glyph", name: "ask" },
+            kind: "",
+            action: { type: "ask", agentId: null },
+          },
+        ],
+  }
+}
+
+const resultGroup = (results: readonly LauncherResult[]): Group => ({
+  label: "In Ditto",
+  rows: results.map((result) => ({
+    key: `${result.kind}:${result.id}`,
+    title: result.title,
+    detail: result.detail,
+    icon: { type: "glyph", name: result.kind },
+    kind: result.kind === "chat" ? "Chat" : "File",
+    action: { type: "open-result", kind: result.kind, id: result.id },
+  })),
+})
+
+function settingsView(input: ViewInput): View {
+  const { shortcut } = input.settings
+  const conflict =
+    shortcut === "Command+Space" && input.spotlight === "command-space"
+  const rows: Row[] = LAUNCHER_SHORTCUTS.map((option) => {
+    const chosen = option.accelerator === shortcut
+    return {
+      key: `shortcut:${option.accelerator}`,
+      title: option.label,
+      detail: !chosen
+        ? ""
+        : !input.shortcutActive
+          ? "Another app is using it"
+          : conflict
+            ? "Spotlight still opens instead"
+            : "On",
+      icon: { type: "glyph", name: chosen ? "check" : "keyboard" },
+      kind: "",
+      action: { type: "shortcut", accelerator: option.accelerator },
+    }
+  })
+  if (shortcut)
+    rows.push({
+      key: "shortcut:",
+      title: "Turn Off",
+      detail: "",
+      icon: { type: "glyph", name: "keyboard" },
+      kind: "",
+      action: { type: "shortcut", accelerator: null },
+    })
+  const groups: Group[] = [{ label: "Open the launcher with", rows }]
+  if (conflict)
+    groups.unshift({
+      label: "One more step",
+      rows: [
+        {
+          key: "keyboard-settings",
+          title: "Turn off Spotlight’s shortcut",
+          detail: "Keyboard Shortcuts › Spotlight › Show Spotlight search",
+          icon: { type: "glyph", name: "settings" },
+          kind: "",
+          action: { type: "keyboard-settings" },
+        },
+      ],
+    })
+  return { mode: "settings", groups }
+}
+
+export function buildView(input: ViewInput): View {
+  if (input.settingsOpen) return settingsView(input)
+  const { apps, agents, usage, now } = input
+  const query = normalizeQuery(input.text)
+
+  if (!query && !input.asking && !input.hasFiles) {
+    const groups: Group[] = [
+      {
+        label: "Agents",
+        rows: orderAgents(agents, usage, now)
+          .slice(0, 6)
+          .map((agent) =>
+            agentRow(agent, { type: "open-agent", id: agent.id })
+          ),
+      },
+      { label: "Apps", rows: frequentApps(apps, usage, now, 8).map(appRow) },
+      {
+        label: "Ditto",
+        rows: [...COMMANDS.map(commandRow), settingsRow(input.settings)],
+      },
+    ]
+    // Until there is a shortcut, choosing one is the thing to do here.
+    if (!input.settings.shortcut) {
+      groups[2].rows.pop()
+      groups.unshift({ label: "Set up", rows: [settingsRow(input.settings)] })
+    }
+    return { mode: "search", groups: groups.filter((g) => g.rows.length > 0) }
+  }
+
+  const settings = settingsRow(input.settings)
+  const scored = [
+    ...rankApps(apps, query, usage, now, MATCHES).map((hit) => ({
+      ...hit,
+      row: appRow(hit.item),
+    })),
+    ...rankAgents(agents, query, usage, now, MATCHES).map((hit) => ({
+      ...hit,
+      row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
+    })),
+    ...[...COMMANDS.map(commandRow), settings].map((row) => {
+      const match = matchScore(query, row.title)
+      // An app or agent of the same name is what was meant.
+      return { row, match, score: match - 50 }
+    }),
+  ]
+    .filter((hit) => hit.match > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MATCHES)
+  const matches: Group = {
+    label: "Results",
+    rows: scored.map((hit) => hit.row),
+  }
+  const best = Math.max(0, ...scored.map((hit) => hit.match))
+  const ask = askGroup(input)
+
+  if (input.asking || input.hasFiles || readsAsPrompt(input.text, best)) {
+    const others = input.asking || input.hasFiles ? [] : [matches]
+    return {
+      mode: "prompt",
+      groups: [ask, ...others, resultGroup(input.results)].filter(
+        (group) => group.rows.length > 0
+      ),
+    }
+  }
+  const main = ask.rows[0]
+  return {
+    mode: "search",
+    groups: [
+      matches,
+      resultGroup(input.results),
+      {
+        label: "Ask",
+        rows: [
+          {
+            ...main,
+            title: `Ask ${main.title.replace(/^Ask /, "")}`,
+            detail: input.text.trim(),
+            badge: undefined,
+          },
+        ],
+      },
+    ].filter((group) => group.rows.length > 0),
+  }
+}

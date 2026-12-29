@@ -54,6 +54,28 @@ function roles(items: MenuItemConstructorOptions[]): string[] {
 }
 
 describe("buildDesktopMenuTemplate", () => {
+  it("offers the launcher only where there is one", () => {
+    const onOpenLauncher = vi.fn()
+    const base = {
+      appName: "Ditto",
+      isMac: true,
+      isPackaged: true,
+      onCommand: () => {},
+      onOpenDocs: () => {},
+      onTraverseHistory: () => {},
+    }
+    const open = child(
+      buildDesktopMenuTemplate({ ...base, onOpenLauncher }),
+      "File",
+      "Open Launcher"
+    )
+    ;(open.click as () => void)()
+    expect(onOpenLauncher).toHaveBeenCalledOnce()
+    expect(JSON.stringify(buildDesktopMenuTemplate(base))).not.toContain(
+      "Open Launcher"
+    )
+  })
+
   it("offers a local resume instead of a second STOP while stopped", () => {
     const stop = vi.fn()
     const resume = vi.fn()

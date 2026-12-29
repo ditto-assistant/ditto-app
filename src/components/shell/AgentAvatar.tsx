@@ -9,6 +9,7 @@ import {
 } from "./PaperAvatar"
 import PixelAvatar, {
   PIXEL_PALETTES,
+  pixelFaceSVG,
   pixelLookFor,
   storedPixelLook,
 } from "./PixelAvatar"
@@ -35,6 +36,11 @@ function agentPixelLook(agent: ChatAgent) {
 /** The colour an agent's Pixel wears, for surfaces about that agent. */
 export function agentAccent(agent: ChatAgent): string {
   return PIXEL_PALETTES[agentPixelLook(agent).color].accent
+}
+
+/** An agent's face as standalone SVG, for the desktop launcher bar. */
+export function agentFaceSVG(agent: ChatAgent): string {
+  return pixelFaceSVG(agentPixelLook(agent))
 }
 
 /**

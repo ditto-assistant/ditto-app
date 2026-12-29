@@ -393,6 +393,7 @@ import {
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
 import {
+  type AsideAttachments,
   createAsideQueue,
   restoreAsideList,
   restoreAsideText,
@@ -9127,7 +9128,8 @@ export default function SendMessage(props: SendMessageProps) {
   const submitAside = (
     text: string,
     options?: { targetThreadID?: string; voiceAgent?: boolean },
-    control?: LivePromptControl
+    control?: LivePromptControl,
+    attached?: AsideAttachments<string | File, File, File>
   ): Promise<ComposeSubmitReceipt> => {
     const scope = actionDraftScope()
     // Before the queue: a held aside never swaps the person's draft out.
@@ -9145,7 +9147,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
       const heldNow = consentHold()
       if (heldNow) return Promise.resolve(heldNow)
-      return runAside(asideComposer, text, options, control)
+      return runAside(asideComposer, text, options, control, attached)
     })
   }
   onSettled(() => {
@@ -9168,15 +9170,23 @@ export default function SendMessage(props: SendMessageProps) {
     // but they did not type it (ditto-app#3910).
     // A tapped suggested reply is the person's own choice: no label.
     const stopListening = onLivePromptRequest(
-      ({ text, threadId, source }, control) =>
-        submitAside(
+      async ({ text, threadId, source, attachments }, control) => {
+        const attached = attachments?.length
+          ? await asideAttachments(attachments)
+          : undefined
+        // Sending the text without a file it is about would be a wrong message.
+        if (attached === null)
+          return { status: "blocked", reason: "A file could not be attached." }
+        return submitAside(
           text,
           {
             ...(threadId ? { targetThreadID: threadId } : {}),
-            voiceAgent: source !== "suggestion",
+            voiceAgent: source === undefined || source === "voice",
           },
-          control
+          control,
+          attached
         )
+      }
     )
     return stopListening
   })
@@ -9238,6 +9248,26 @@ export default function SendMessage(props: SendMessageProps) {
     } finally {
       finishValidation?.()
     }
+  }
+
+  /** Files for an out-of-band message, or null when any one is refused. */
+  const asideAttachments = async (
+    files: File[]
+  ): Promise<AsideAttachments<string | File, File, File> | null> => {
+    const routing = routeAttachmentFiles(
+      files,
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    reportAttachmentRoutingRejections(routing)
+    const documents = needsDocxValidation(routing.documents)
+      ? await validateDocxDocuments(routing.documents, (message) =>
+          toast.error(message)
+        )
+      : routing.documents
+    const { images, audios } = routing
+    const kept = images.length + audios.length + documents.length
+    return kept === files.length ? { images, documents, audios } : null
   }
 
   /** One toast per rejection category, shared by every attachment entry point. */

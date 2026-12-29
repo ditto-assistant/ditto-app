@@ -18,6 +18,7 @@ import {
   disableTailscaleServe,
   ensureTailscaleServe,
 } from "../transport/tailscale"
+import { openDittoWindows } from "../launcher/windows"
 import { AccountVault, redactSecrets } from "./accountVault"
 import { resolveDesktopApiBase } from "./apiBase"
 import { createMacOSSecureEnclaveHelper, DeviceKeyStore } from "./deviceKey"
@@ -80,7 +81,7 @@ function installPasskeySupport(options: {
           )
             return 0
           const window =
-            BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+            BrowserWindow.getFocusedWindow() ?? openDittoWindows()[0]
           return promptForPasskey(window, relyingPartyId, accounts)
         },
       }).then(settle, () => {

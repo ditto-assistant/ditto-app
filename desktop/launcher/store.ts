@@ -1,0 +1,87 @@
+import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
+import { dirname } from "node:path"
+import {
+  LAUNCHER_SHORTCUTS,
+  type LauncherSettings,
+  type LauncherUsage,
+  type UsageEntry,
+} from "./model"
+
+interface LauncherStoreData {
+  settings: LauncherSettings
+  usage: LauncherUsage
+}
+
+export function parseStore(value: unknown): LauncherStoreData {
+  const data = (value && typeof value === "object" ? value : {}) as {
+    settings?: { shortcut?: unknown }
+    usage?: { items?: unknown; learned?: unknown }
+  }
+  const items: Record<string, UsageEntry> = {}
+  for (const [id, entry] of entries(data.usage?.items)) {
+    const { score, at } = (entry ?? {}) as Partial<UsageEntry>
+    if (Number.isFinite(score) && Number.isFinite(at))
+      items[id] = { score: score as number, at: at as number }
+  }
+  const learned: Record<string, string> = {}
+  for (const [query, id] of entries(data.usage?.learned))
+    if (typeof id === "string") learned[query] = id
+  const shortcut = data.settings?.shortcut
+  return {
+    settings: { shortcut: isLauncherShortcut(shortcut) ? shortcut : null },
+    usage: { items, learned },
+  }
+}
+
+const entries = (value: unknown): [string, unknown][] =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? Object.entries(value).filter(([key]) => key !== "__proto__")
+    : []
+
+export function isLauncherShortcut(value: unknown): value is string {
+  return LAUNCHER_SHORTCUTS.some((option) => option.accelerator === value)
+}
+
+/** The launcher's own small file: the chosen shortcut and what gets opened. */
+export class LauncherStore {
+  private data: LauncherStoreData = parseStore(null)
+  private writing: Promise<void> = Promise.resolve()
+
+  constructor(
+    private readonly file: () => string,
+    private readonly logError: (message: string, error?: unknown) => void
+  ) {}
+
+  async load(): Promise<void> {
+    try {
+      this.data = parseStore(JSON.parse(await readFile(this.file(), "utf8")))
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+        this.logError("Could not read launcher settings", error)
+    }
+  }
+
+  get settings(): LauncherSettings {
+    return this.data.settings
+  }
+
+  get usage(): LauncherUsage {
+    return this.data.usage
+  }
+
+  update(patch: Partial<LauncherStoreData>): Promise<void> {
+    this.data = { ...this.data, ...patch }
+    const text = JSON.stringify(this.data)
+    this.writing = this.writing.then(async () => {
+      try {
+        const file = this.file()
+        await mkdir(dirname(file), { recursive: true })
+        await writeFile(`${file}.tmp`, text, { mode: 0o600 })
+        await rename(`${file}.tmp`, file)
+      } catch (error) {
+        this.logError("Could not save launcher settings", error)
+      }
+    })
+    return this.writing
+  }
+}

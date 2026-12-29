@@ -1,0 +1,209 @@
+/**
+ * What the launcher panel, the main process and the signed-in Ditto window say
+ * to each other. The panel holds no account credentials: it shows what the
+ * Ditto window published, and hands prompts back to that window to send.
+ */
+
+/** Panel <-> main. */
+export const LAUNCHER_PANEL_CHANNEL = "launcher:panel"
+export const LAUNCHER_PANEL_EVENT = "launcher:panel-event"
+/** Ditto window <-> main. */
+export const LAUNCHER_APP_CHANNEL = "desktop:launcher"
+export const LAUNCHER_APP_EVENT = "desktop:launcher-event"
+
+export interface LauncherApp {
+  id: string
+  name: string
+}
+
+export interface LauncherAgent {
+  id: string
+  name: string
+  /** One line under the name: the newest message, or what the agent is for. */
+  detail: string
+  /** The agent the bar asks by default. */
+  main: boolean
+  /** Tool calls waiting for a decision. */
+  needsYou: number
+  unread: number
+  lastActivityAt: number
+  /** The agent's face as standalone SVG markup. Only ever drawn in an <img>. */
+  face: string
+}
+
+export interface LauncherResult {
+  id: string
+  kind: "chat" | "file"
+  title: string
+  detail: string
+}
+
+export interface LauncherSnapshot {
+  agents: LauncherAgent[]
+}
+
+export interface LauncherFile {
+  name: string
+  type: string
+  bytes: Uint8Array
+}
+
+export interface LauncherPrompt {
+  /** Null asks the main agent. */
+  agentId: string | null
+  text: string
+  files: LauncherFile[]
+}
+
+export type LauncherCommand = "new-chat" | "settings" | "live"
+
+/** What the Ditto window is asked to do. */
+export type LauncherAppEvent =
+  | { type: "prompt"; id: string; prompt: LauncherPrompt }
+  | { type: "open-agent"; agentId: string }
+  | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
+  | { type: "command"; command: LauncherCommand; agentId: string | null }
+  | { type: "search"; query: string }
+  | { type: "dictation"; action: "start" | "stop" | "cancel" }
+
+export type LauncherDictation =
+  | { phase: "listening" | "text" | "done"; text: string }
+  | { phase: "error"; text: string }
+
+export type SpotlightConflict = "none" | "command-space"
+
+export interface LauncherSettings {
+  /** An Electron accelerator, or null while no shortcut is chosen. */
+  shortcut: string | null
+}
+
+export interface UsageEntry {
+  score: number
+  at: number
+}
+
+export interface LauncherUsage {
+  items: Record<string, UsageEntry>
+  /** What the person last opened for a short query. */
+  learned: Record<string, string>
+}
+
+/** What main sends the panel. */
+export type LauncherPanelEvent =
+  | {
+      type: "state"
+      apps: LauncherApp[]
+      snapshot: LauncherSnapshot | null
+      usage: LauncherUsage
+      settings: LauncherSettings
+      shortcutActive: boolean
+      spotlight: SpotlightConflict
+    }
+  | { type: "icons"; icons: Record<string, string> }
+  | { type: "shown" }
+  /** Hidden long enough that the next open starts empty. */
+  | { type: "reset" }
+  | { type: "results"; query: string; results: LauncherResult[] }
+  | { type: "dictation"; dictation: LauncherDictation }
+  | { type: "notice"; text: string }
+  /** A prompt that was not sent comes back, with why. */
+  | { type: "restore"; prompt: LauncherPrompt; text: string }
+
+export const LAUNCHER_SHORTCUTS = [
+  { accelerator: "Command+Space", label: "⌘ Space" },
+  { accelerator: "Alt+Space", label: "⌥ Space" },
+  { accelerator: "Control+Space", label: "⌃ Space" },
+] as const
+
+export const MAX_PROMPT_LENGTH = 100_000
+export const MAX_FILES = 10
+export const MAX_FILE_BYTES = 25 * 1024 * 1024
+export const MAX_AGENTS = 500
+export const MAX_RESULTS = 20
+
+const str = (value: unknown, max: number): string =>
+  typeof value === "string" ? value.slice(0, max) : ""
+const count = (value: unknown): number =>
+  typeof value === "number" && Number.isFinite(value) && value > 0
+    ? Math.floor(value)
+    : 0
+const record = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+
+/** The published snapshot, or null when the window published none. */
+export function parseSnapshot(value: unknown): LauncherSnapshot | null {
+  const rows = record(value)?.agents
+  if (!Array.isArray(rows)) return null
+  const agents: LauncherAgent[] = []
+  const seen = new Set<string>()
+  for (const raw of rows.slice(0, MAX_AGENTS)) {
+    const row = record(raw)
+    const id = str(row?.id, 256)
+    const name = str(row?.name, 200).trim()
+    if (!row || !id || !name || seen.has(id)) continue
+    seen.add(id)
+    const face = str(row.face, 20_000)
+    agents.push({
+      id,
+      name,
+      detail: str(row.detail, 200),
+      main: row.main === true,
+      needsYou: count(row.needsYou),
+      unread: count(row.unread),
+      lastActivityAt: count(row.lastActivityAt),
+      face: face.startsWith("<svg") ? face : "",
+    })
+  }
+  return { agents }
+}
+
+export function parseResults(value: unknown): LauncherResult[] {
+  if (!Array.isArray(value)) return []
+  const results: LauncherResult[] = []
+  for (const raw of value.slice(0, MAX_RESULTS)) {
+    const row = record(raw)
+    const id = str(row?.id, 256)
+    const title = str(row?.title, 300).trim()
+    if (!row || !id || !title) continue
+    if (row.kind !== "chat" && row.kind !== "file") continue
+    results.push({ id, kind: row.kind, title, detail: str(row.detail, 200) })
+  }
+  return results
+}
+
+/** A prompt the panel asked to send, or null when there is nothing to send. */
+export function parsePrompt(value: unknown): LauncherPrompt | null {
+  const row = record(value)
+  if (!row) return null
+  const text = str(row.text, MAX_PROMPT_LENGTH).trim()
+  const files: LauncherFile[] = []
+  for (const raw of Array.isArray(row.files) ? row.files : []) {
+    const file = record(raw)
+    const bytes = file?.bytes
+    if (!file || !(bytes instanceof Uint8Array)) continue
+    if (bytes.byteLength === 0 || bytes.byteLength > MAX_FILE_BYTES) continue
+    if (files.length >= MAX_FILES) break
+    files.push({
+      name: str(file.name, 255) || "file",
+      type: str(file.type, 200),
+      bytes,
+    })
+  }
+  if (!text && files.length === 0) return null
+  return { agentId: str(row.agentId, 256) || null, text, files }
+}
+
+export function parseDictation(value: unknown): LauncherDictation | null {
+  const row = record(value)
+  const phase = row?.phase
+  if (
+    phase !== "listening" &&
+    phase !== "text" &&
+    phase !== "done" &&
+    phase !== "error"
+  )
+    return null
+  return { phase, text: str(row?.text, MAX_PROMPT_LENGTH) }
+}

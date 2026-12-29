@@ -76,6 +76,17 @@ export function restoreAsideList<T>(
   return [...stashed, ...current]
 }
 
+/** What an aside sends along with its text. */
+export interface AsideAttachments<Image, Doc, Audio> {
+  images?: readonly Image[]
+  documents?: readonly Doc[]
+  audios?: readonly Audio[]
+}
+
+/** A refused submit leaves the aside's own files behind; they are not a draft. */
+const withoutPlaced = <T>(current: readonly T[], placed?: readonly T[]): T[] =>
+  current.filter((item) => !placed?.includes(item))
+
 /** The slice of the chat composer an aside reads and writes. */
 export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   message: () => string
@@ -127,7 +138,8 @@ export async function runAside<Image, Doc, Audio, Mention>(
   composer: AsideComposer<Image, Doc, Audio, Mention>,
   text: string,
   options?: { targetThreadID?: string; voiceAgent?: boolean },
-  control?: LivePromptControl
+  control?: LivePromptControl,
+  attached: AsideAttachments<Image, Doc, Audio> = {}
 ): Promise<ComposeSubmitReceipt> {
   // Live Mode may have given up while this waited its turn.
   if (control?.signal.aborted)
@@ -149,11 +161,24 @@ export async function runAside<Image, Doc, Audio, Mention>(
     unregister()
     composer.setMessage(restoreAsideText(draft, text, composer.message()))
     composer.setMentions(restoreAsideList(draftMentions, composer.mentions()))
-    composer.setImages(restoreAsideList(pendingImages, composer.images()))
-    composer.setDocuments(
-      restoreAsideList(pendingDocuments, composer.documents())
+    composer.setImages(
+      restoreAsideList(
+        pendingImages,
+        withoutPlaced(composer.images(), attached.images)
+      )
     )
-    composer.setAudios(restoreAsideList(pendingAudios, composer.audios()))
+    composer.setDocuments(
+      restoreAsideList(
+        pendingDocuments,
+        withoutPlaced(composer.documents(), attached.documents)
+      )
+    )
+    composer.setAudios(
+      restoreAsideList(
+        pendingAudios,
+        withoutPlaced(composer.audios(), attached.audios)
+      )
+    )
   }
   const orphan = () => {
     if (restored || accountScope === undefined || !composer.orphanAccountDraft)
@@ -180,9 +205,9 @@ export async function runAside<Image, Doc, Audio, Mention>(
       orphan
     ) ?? unregister
   try {
-    composer.setImages([])
-    composer.setDocuments([])
-    composer.setAudios([])
+    composer.setImages([...(attached.images ?? [])])
+    composer.setDocuments([...(attached.documents ?? [])])
+    composer.setAudios([...(attached.audios ?? [])])
     // The aside's text has no mentions; the draft's must not ride along.
     composer.setMentions([])
     composer.setMessage(text)

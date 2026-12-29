@@ -20,6 +20,7 @@ import {
   isSs58Address,
   ss58Decode,
 } from "./btauth"
+import { openDittoWindows } from "./launcher/windows"
 import {
   BITTENSOR_SS58_PREFIX,
   canSealSecrets,
@@ -862,10 +863,7 @@ interface GammaWalletOptions {
 }
 
 function appWindow(): BrowserWindow | undefined {
-  return (
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed())
-  )
+  return BrowserWindow.getFocusedWindow() ?? openDittoWindows()[0]
 }
 
 async function chooseHotkeyFileNatively(): Promise<string | null> {
