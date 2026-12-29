@@ -8,10 +8,10 @@ const { tools: engineTools } = require("./fixtures/cua-driver-tools.json");
 
 const ajv = new Ajv({ strict: false });
 const engineSchema = new Map(
-  engineTools.map((tool) => [tool.name, ajv.compile(tool.input_schema)]),
+  engineTools.map((tool) => [tool.name, ajv.compile(tool.inputSchema)]),
 );
 const catalog = buildCatalog(engineTools);
-const catalogSchema = new Map(catalog.map((tool) => [tool.name, ajv.compile(tool.input_schema)]));
+const catalogSchema = new Map(catalog.map((tool) => [tool.name, ajv.compile(tool.inputSchema)]));
 
 async function send(name, args) {
   const calls = [];
@@ -164,16 +164,16 @@ test("stable names keep working and reach the engine in its own vocabulary", asy
 
 test("the catalog never offers real-pointer, desktop-wide or host-only options", () => {
   for (const tool of catalog) {
-    const { properties } = tool.input_schema;
+    const { properties } = tool.inputSchema;
     for (const hidden of ["scope", "target", "session", "debug_image_out", "screenshot_out_file"])
       assert.equal(hidden in properties, false, `${tool.name}.${hidden}`);
     if (["click", "double_click", "right_click", "drag"].includes(tool.name)) {
       assert.deepEqual(properties.delivery_mode.enum, ["background"]);
-      assert.ok(tool.input_schema.required.includes("pid"));
+      assert.ok(tool.inputSchema.required.includes("pid"));
     }
   }
   assert.deepEqual(
-    buildCatalog([{ name: "kill_app", input_schema: {} }, { name: "set_config", input_schema: {} }]),
+    buildCatalog([{ name: "kill_app", inputSchema: {} }, { name: "set_config", inputSchema: {} }]),
     [],
   );
 });
@@ -191,4 +191,34 @@ test("results keep Ditto's verified flag and replace advice to use the foregroun
   const hinted = await reply({ effect: "suspected_noop" }, "Retry with delivery_mode foreground.");
   assert.match(hinted.content.at(-1).text, /computer_bring_to_front/);
   assert.equal((await reply({})).content.length, 1);
+});
+
+test("the engine's own tool list yields usable inputs and marks looking as read-only", () => {
+  const looks = catalog.filter((tool) => tool.annotations.readOnlyHint).map((tool) => tool.name);
+  assert.deepEqual(looks, [
+    "list_apps",
+    "list_windows",
+    "get_window_state",
+    "get_desktop_state",
+    "get_accessibility_tree",
+    "get_screen_size",
+    "get_cursor_position",
+    "move_cursor",
+  ]);
+  const properties = (name) =>
+    Object.keys(catalog.find((tool) => tool.name === name).inputSchema.properties);
+  for (const key of ["pid", "element_token", "x", "y", "menu"])
+    assert.ok(properties("click").includes(key), key);
+  assert.ok(properties("type_text").includes("text"));
+  assert.throws(
+    () => buildCatalog(engineTools.map(({ inputSchema, ...tool }) => ({ ...tool, input_schema: inputSchema }))),
+    /unsupported tool profile/,
+  );
+});
+
+test("a drag that could not drop names a way without the real pointer", async () => {
+  const drop = { isError: true, content: [{ type: "text", text: "foreground" }], structuredContent: { effect: "no_drop" } };
+  const result = await callEngine(async () => drop, "drag", { pid: 1, window_id: 2 });
+  assert.match(result.content.at(-1).text, /cmd\+option\+v/);
+  assert.doesNotMatch(result.content.map((part) => part.text).join(), /bring_to_front/);
 });

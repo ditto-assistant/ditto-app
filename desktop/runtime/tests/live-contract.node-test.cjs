@@ -95,7 +95,7 @@ const { buildCatalog, callEngine } = require("../src/computer-engine.cjs");
 const { tools: engineTools } = require("./fixtures/cua-driver-tools.json");
 const ajv = new Ajv({ strict: false });
 const compile = (tools) =>
-  new Map(tools.map((tool) => [tool.name, ajv.compile(tool.input_schema)]));
+  new Map(tools.map((tool) => [tool.name, ajv.compile(tool.inputSchema)]));
 const engineSchemas = compile(engineTools);
 const catalogSchemas = compile(buildCatalog(engineTools));
 async function checkCall(name, args) {

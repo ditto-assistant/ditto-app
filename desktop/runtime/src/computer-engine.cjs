@@ -40,10 +40,13 @@ const HIDDEN = [
 const CLICK_TEXT =
   "Click in one window without moving the real mouse pointer. Pass pid with element_token from the latest computer_get_window_state, or pid, window_id and x, y in that window's screenshot pixels. Set button or count for right and double clicks. Prefer element_token.";
 const DRAG_TEXT =
-  "Drag inside one window without moving the real mouse pointer. Pass pid, window_id and from/to points in that window's latest computer_get_window_state screenshot pixels.";
+  "Drag inside one window without moving the real mouse pointer. Pass pid, window_id and from/to points in that window's latest computer_get_window_state screenshot pixels. This cannot drop files or other items; use copy and paste for those.";
+// Dropping an item needs the real pointer, so name a way that does not.
+const NO_DROP_TEXT =
+  "Nothing was dropped. Do not repeat this drag. Use copy and paste instead. To move a file in Finder, select it and press cmd+c, select the destination folder and press cmd+down to open it, then press cmd+option+v.";
 
 function cleanSchema(tool, { hide = [], require = [], add = {}, backgroundOnly = false } = {}) {
-  const schema = tool.input_schema ?? {};
+  const schema = tool.inputSchema;
   const properties = { ...omit(schema.properties, [...HIDDEN, ...hide]), ...add };
   if (backgroundOnly && properties.delivery_mode)
     properties.delivery_mode = {
@@ -68,7 +71,7 @@ const MENU = {
 
 const pointer = { require: ["pid"], backgroundOnly: true };
 const none = { type: "object", additionalProperties: false, properties: {}, required: [] };
-const readOnly = { read_only: true, destructive: false, idempotent: true };
+const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true };
 
 // Stable tool name -> how to describe it from the engine's own tool.
 const TOOLS = {
@@ -181,13 +184,16 @@ function buildCatalog(engineTools) {
   return Object.entries(TOOLS).flatMap(([name, spec]) => {
     const tool = available.get(spec.from);
     if (!tool) return [];
+    // Without these, agents get tools with no inputs, and looking at a window
+    // counts as an action that needs a look first.
+    if (!tool.inputSchema?.properties || typeof tool.annotations?.readOnlyHint !== "boolean")
+      throw new Error("Computer Use returned an unsupported tool profile.");
     return [
       {
-        ...tool,
         name,
         description: spec.description ?? tool.description,
-        input_schema: spec.schema ?? cleanSchema(tool, spec.options),
-        ...spec.extra,
+        inputSchema: spec.schema ?? cleanSchema(tool, spec.options),
+        annotations: { ...tool.annotations, ...spec.extra },
       },
     ];
   });
@@ -248,6 +254,8 @@ function adaptResult(name, result) {
   // The engine's own advice for these is a foreground retry, which Ditto refuses.
   if (POINTER_TOOLS.has(name) && /foreground/i.test(text))
     adapted.content = [...result.content, { type: "text", text: FRONT_HINT }];
+  if (structured?.effect === "no_drop")
+    adapted.content = [...(result.content ?? []), { type: "text", text: NO_DROP_TEXT }];
   return adapted;
 }
 

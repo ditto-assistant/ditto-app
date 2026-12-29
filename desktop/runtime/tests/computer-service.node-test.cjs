@@ -46,9 +46,9 @@ async function fixture(
               tools: ["click", "get_window_state", "press_key", "set_config", "kill_app"].map(
                 (name) => ({
                   name,
-                  input_schema: { type: "object", properties: {} },
+                  inputSchema: { type: "object", properties: {} },
                   description: name,
-                  read_only: name === "get_window_state",
+                  annotations: { readOnlyHint: name === "get_window_state" },
                 }),
               ),
             };
@@ -388,9 +388,9 @@ test("PID-, window-, and coordinate-targeted actions enforce local denied-app po
               tools: ["list_apps", "list_windows", "get_window_state", "click", "press_key", "set_config"].map(
                 (name) => ({
                   name,
-                  input_schema: { type: "object", properties: {} },
+                  inputSchema: { type: "object", properties: {} },
                   description: name,
-                  read_only: name === "list_apps" || name === "list_windows" || name === "get_window_state",
+                  annotations: { readOnlyHint: ["list_apps", "list_windows", "get_window_state"].includes(name) },
                 }),
               ),
             };
@@ -552,9 +552,9 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
             result = {
               tools: ["list_apps", "list_windows", "click", "set_config"].map((name) => ({
                 name,
-                input_schema: { type: "object", properties: {} },
+                inputSchema: { type: "object", properties: {} },
                 description: name,
-                read_only: name === "list_apps" || name === "list_windows",
+                annotations: { readOnlyHint: ["list_apps", "list_windows"].includes(name) },
               })),
             };
           } else if (request.method === "permissions_status") {
