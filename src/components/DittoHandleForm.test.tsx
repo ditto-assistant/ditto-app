@@ -29,6 +29,17 @@ describe("DittoHandleForm (DITTO-1766)", () => {
     }
   )
 
+  it("keeps the caret before the existing suffix after stripping @", async () => {
+    render(() => <DittoHandleForm />)
+    const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
+    field.value = "  @mayarivera"
+    field.setSelectionRange(7, 7)
+    await fireEvent.input(field)
+    expect(field.value).toBe("mayarivera")
+    expect(field.selectionStart).toBe(4)
+    expect(field.selectionEnd).toBe(4)
+  })
+
   it("shows the rule a handle breaks inline", async () => {
     render(() => <DittoHandleForm />)
     const field = screen.getByLabelText("Ditto handle") as HTMLInputElement

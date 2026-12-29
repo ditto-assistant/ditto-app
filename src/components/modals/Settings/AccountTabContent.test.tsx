@@ -765,6 +765,18 @@ describe("AccountTabContent", () => {
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()
   })
 
+  it("keeps the caret before the existing suffix after stripping @", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
+    field.value = "@rivera"
+    field.setSelectionRange(1, 1)
+    await fireEvent.input(field)
+    expect(field.value).toBe("rivera")
+    expect(field.selectionStart).toBe(0)
+    expect(field.selectionEnd).toBe(0)
+  })
+
   it("validates the handle inline as you type and never saves a malformed one (DITTO-1766)", async () => {
     const { toast } = await import("@/lib/toast")
     vi.mocked(toast.error).mockClear()
