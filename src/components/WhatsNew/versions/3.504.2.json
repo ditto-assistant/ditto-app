@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Confirm agent transfers with one key press",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from repeating a transfer request",
+          "description": "Holding Enter while confirming an agent transfer no longer sends the request more than once."
+        }
+      ]
+    }
+  ]
+}

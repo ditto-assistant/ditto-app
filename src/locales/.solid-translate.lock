@@ -90877,6 +90877,18 @@
     "Tell agents with the same name apart": {
       "hash": "4390022f4ed4b1ec",
       "source": "Tell agents with the same name apart"
+    },
+    "Confirm agent transfers with one key press": {
+      "hash": "e133b0952a9c264a",
+      "source": "Confirm agent transfers with one key press"
+    },
+    "Holding Enter while confirming an agent transfer no longer sends the request more than once.": {
+      "hash": "6a58e4ca7d1fe617",
+      "source": "Holding Enter while confirming an agent transfer no longer sends the request more than once."
+    },
+    "Prevent held Enter from repeating a transfer request": {
+      "hash": "36cd030aca7a96bf",
+      "source": "Prevent held Enter from repeating a transfer request"
     }
   }
 }
