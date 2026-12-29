@@ -6,12 +6,14 @@ import {
   ball,
   cutout,
   put,
+  rod,
   type SceneMaker,
   STEADY,
   TINT,
   touch,
   v3,
 } from "./stage"
+import type { PixelModel } from "./model"
 
 /**
  * Pixel gets out a saxophone, puts its shades on and plays to itself. The bell
@@ -21,7 +23,11 @@ import {
 const { degToRad, lerp, smoothstep } = THREE.MathUtils
 
 const BRASS = "#f2b544"
+const SHINE = "#ffd577"
+const DARK = "#c47f1f"
 const INSIDE = "#a8691c"
+const DEEP = "#6b3d10"
+const REED_BLACK = "#1d1b26"
 
 /** When the shades are on. */
 const SHADES = [0.9, 9.7]
@@ -84,32 +90,39 @@ export function saxOver(
   }
 }
 
-/** From the lips, over the neck, down the body, round the bow and up. */
-const PIPE = new THREE.CatmullRomCurve3(
-  [
-    [1, 0, 0],
-    [7, 3.5, 3],
-    [13, 1, 5],
-    [16, -8, 6],
-    [18.5, -16, 6],
-    [23, -22.5, 6],
-    [30, -22.5, 6],
-    [35, -15, 6],
-    [37, -5, 7],
-  ].map(([x, y, z]) => v3(x, y, z))
-)
-/** How thick the pipe is on the way, which ends in a wide bell. */
-const thick = (u: number) =>
-  lerp(1.5, 4.6, smoothstep(u, 0.05, 0.75)) +
-  5.2 * Math.max(0, (u - 0.78) / 0.22) ** 2
+const curve = (...points: [number, number, number][]) =>
+  new THREE.CatmullRomCurve3(points.map((p) => v3(...p)))
 
-function pipe() {
-  const [along, round] = [72, 20]
-  const geo = new THREE.TubeGeometry(PIPE, along, 1, round)
+/** A black mouthpiece, a thin neck, and a wide body that bends up to a bell. */
+const REED = curve([0, -0.8, -2], [3, 0.6, 3], [6.4, 2.4, 7])
+const NECK = curve([5.4, 2, 6], [8.8, 3.8, 9.6], [11.4, 3, 12], [12, -0.5, 13])
+const BODY = curve(
+  [11.8, 1.5, 13],
+  [13, -5, 13],
+  [14.6, -12, 13],
+  [18.4, -19, 13],
+  [26, -21.6, 13],
+  [33.6, -18, 13],
+  [37, -10, 13.4],
+  [38.6, -1, 14.6],
+  [40.6, 7.5, 17]
+)
+const thick = (u: number) =>
+  lerp(4, 6.8, smoothstep(u, 0, 0.6)) +
+  7 * Math.max(0, (u - 0.72) / 0.28) ** 2.4
+
+/** A round pipe along `way`. Inside out, it is a line around the same pipe. */
+function pipe(
+  way: THREE.Curve<THREE.Vector3>,
+  thickness: (u: number) => number,
+  insideOut = false
+) {
+  const [along, round] = [64, 24]
+  const geo = new THREE.TubeGeometry(way, along, 1, round)
   const at = geo.getAttribute("position")
   for (let i = 0; i <= along; i++) {
-    const c = PIPE.getPointAt(i / along)
-    const r = thick(i / along)
+    const c = way.getPointAt(i / along)
+    const r = thickness(i / along)
     for (let j = 0; j <= round; j++) {
       const n = i * (round + 1) + j
       at.setXYZ(
@@ -120,8 +133,71 @@ function pipe() {
       )
     }
   }
+  if (insideOut) geo.index!.array.reverse()
   geo.computeVertexNormals()
   return geo
+}
+
+/** All of the saxophone, with the lips at 0. */
+function saxophone(m: PixelModel) {
+  const horn = new THREE.Group()
+  const add = (geo: THREE.BufferGeometry, color: string) => {
+    const part = m.propPart(geo, color, false)
+    horn.add(part)
+    return part
+  }
+  const tubes: [THREE.Curve<THREE.Vector3>, (u: number) => number, string][] = [
+    [REED, (u) => lerp(2.3, 3.7, u), REED_BLACK],
+    [NECK, (u) => lerp(2.9, 3.5, u), BRASS],
+    [BODY, thick, BRASS],
+  ]
+  for (const [way, r, color] of tubes) {
+    horn.add(m.softPart(pipe(way, r), color))
+    if (color === BRASS)
+      add(
+        pipe(way, (u) => r(u) + 1.8, true),
+        TINT.ink
+      )
+  }
+
+  // A cork where the mouthpiece goes in, which closes the end of the neck.
+  const cork = NECK.getPointAt(0)
+  put(add(ball(3.7), REED_BLACK), cork.x, cork.y, cork.z)
+
+  /** A flat disc or a ring that faces along the pipe. */
+  const across = (part: THREE.Object3D, u: number) => {
+    part.position.copy(BODY.getPointAt(u))
+    part.quaternion.setFromUnitVectors(v3(0, 0, 1), BODY.getTangentAt(u))
+    return part
+  }
+  const wide = thick(1)
+  across(add(new THREE.CircleGeometry(wide, 36), DARK), 1).translateZ(0.1)
+  across(add(new THREE.CircleGeometry(wide - 1, 36), INSIDE), 1).translateZ(0.2)
+  across(add(new THREE.CircleGeometry(wide * 0.55, 30), DEEP), 1).translateZ(
+    0.3
+  )
+  across(add(new THREE.TorusGeometry(wide, 1.1, 12, 40), SHINE), 1)
+  // Bands where its pieces join.
+  for (const u of [0.02, 0.68])
+    across(add(new THREE.TorusGeometry(thick(u), 0.9, 10, 30), DARK), u)
+
+  // Round key cups down the front, each with a pearl.
+  for (const u of [0.08, 0.18, 0.28]) {
+    const at = BODY.getPointAt(u)
+    const cup = add(rod(3.3, 1.4), DARK)
+    cup.rotation.x = Math.PI / 2
+    put(cup, at.x, at.y, at.z + thick(u) + 0.3)
+    put(add(ball(2.3), TINT.paper), at.x, at.y, at.z + thick(u) + 2.7)
+  }
+  // One big pad on the bow.
+  const at = BODY.getPointAt(0.78)
+  const pad = add(rod(3.6, 1.6), DARK)
+  pad.rotation.x = Math.PI / 2
+  put(pad, at.x, at.y, at.z + thick(0.78) + 0.1)
+  const top = add(rod(2.5, 1.8), SHINE)
+  top.rotation.x = Math.PI / 2
+  put(top, at.x, at.y, at.z + thick(0.78) + 0.5)
+  return m.joinParts(horn, 80)
 }
 
 /** A quaver, about 11 high. */
@@ -146,6 +222,9 @@ const NOTES = [
   [8.2, 2],
 ]
 
+/** How far he turns to the side that the horn is on, in degrees. */
+const SIDE = 15
+
 /** Seconds that a note is in the air. */
 const FLOAT = 1.9
 
@@ -154,27 +233,8 @@ export const sax: SceneMaker = (m) => {
   /** Moves with the body, from the floor up. */
   const body = new THREE.Group()
   /** Turns about the lips. */
-  const horn = new THREE.Group()
-  horn.add(m.softPart(pipe(), BRASS))
-  const end = PIPE.getPointAt(1)
-  const way = PIPE.getTangentAt(1)
-  const mouth = m.propPart(new THREE.CircleGeometry(8.4, 28), INSIDE, false)
-  mouth.position.copy(end).addScaledVector(way, 0.1)
-  mouth.quaternion.setFromUnitVectors(v3(0, 0, 1), way)
-  const rim = m.propPart(
-    new THREE.TorusGeometry(9.4, 1.1, 10, 32),
-    BRASS,
-    false
-  )
-  rim.position.copy(end)
-  rim.quaternion.copy(mouth.quaternion)
-  horn.add(mouth, rim)
-  for (const u of [0.36, 0.44, 0.52]) {
-    const key = PIPE.getPointAt(u)
-    const pearl = m.propPart(ball(1.7), TINT.paper, false)
-    horn.add(put(pearl, key.x, key.y, key.z + thick(u) + 0.2))
-  }
-  body.add(airborne(m.joinParts(horn, 25)))
+  const horn = airborne(saxophone(m))
+  body.add(horn)
   group.add(body)
   const quaverIn = (color: string) => {
     const note = new THREE.Group()
@@ -212,7 +272,9 @@ export const sax: SceneMaker = (m) => {
       const beat = ((t - PLAY) / BEAT) * Math.PI
       const sway = Math.sin(beat / 2) * on
       const bob = Math.abs(Math.sin(beat / 2 + Math.PI / 4)) * on
-      const turn = 17 * (right - left)
+      const turn = SIDE + 4 * right - 32 * left
+      // Room for the bell.
+      const shift = -9 - 4 * right + 5 * left
       const lean = 4.5 * sway - 5 * long
       const nod = 2.5 * bob - 9 * long + 4 * squeak
       const squash =
@@ -224,16 +286,17 @@ export const sax: SceneMaker = (m) => {
       // The horn goes where the head goes.
       const lips = 31
       body.rotation.set(degToRad(nod), degToRad(turn), degToRad(-lean), "ZXY")
+      body.position.x = shift
       body.scale.set(1 + 0.9 * squash, 1 - squash, 1 + 0.9 * squash)
       // It comes off the lips while he looks round.
       const off = hold(t, SQUEAK, SQUEAK + 0.25, AGAIN - 0.4, AGAIN - 0.1)
-      put(horn, 5 * off, lips + 1 - off, m.skinAt(0, lips) + 1 + 2 * off)
-      horn.rotation.set(0, 0, 0.05 * sway + 0.22 * long - 0.05 * squeak)
-      horn.scale.setScalar(0.94)
+      put(horn, 5 * off, lips + 1, m.skinAt(0, lips) + 1 + 2 * off)
+      horn.rotation.set(0, -0.42, 0.05 * sway + 0.22 * long - 0.05 * squeak)
+      horn.scale.setScalar(0.88)
       body.updateMatrix()
       horn.updateMatrix()
       const spot = (u: number) =>
-        PIPE.getPointAt(u).applyMatrix4(horn.matrix).applyMatrix4(body.matrix)
+        BODY.getPointAt(u).applyMatrix4(horn.matrix).applyMatrix4(body.matrix)
       const tap = (shift: number) =>
         0.9 * on * Math.max(0, Math.sin(2 * beat + shift))
 
@@ -255,7 +318,8 @@ export const sax: SceneMaker = (m) => {
 
       const age = (t - SQUEAK) / 0.75
       const size =
-        smoothstep(age, 0, 0.2) * (1 - smoothstep(t, AGAIN - 0.7, AGAIN - 0.4))
+        smoothstep(age, 0, 0.2) *
+        (1 - smoothstep(t, SQUEAK + 1.2, SQUEAK + 1.45))
       const from = spot(1)
       const fallen = Math.min(1, Math.max(0, age))
       dud.visible = size > 0.03
@@ -263,30 +327,30 @@ export const sax: SceneMaker = (m) => {
       // Up a little, and then down on its back in front of the feet.
       put(
         dud,
-        lerp(from.x, 40, fallen),
+        lerp(from.x, 46, fallen),
         lerp(from.y + 6, 13, fallen) + 34 * fallen * (1 - fallen),
         lerp(from.z + 6, m.skinAt(0, lips) + 16, fallen)
       )
       dud.rotation.z = -1.75 * smoothstep(fallen, 0.1, 1)
 
-      const [high, low] = [spot(0.45), spot(0.62)]
+      const [high, low] = [spot(0.3), spot(0.66)]
       return {
         body: {
           turn,
-          shift: 0,
+          shift,
           lean,
           nod,
           squash,
           fr: 4 * bob * +(sway > 0),
         },
         gaze: [6 * (right - left), 0],
-        l: touch(high.add(v3(-4, tap(0) + 1, 3)), [0.85, 0.2, 0.45], {
-          from: 16,
-          root: 46,
+        l: touch(high.add(v3(-2, tap(0), 6)), [0.7, 0.2, 0.6], {
+          from: 20,
+          root: 0,
         }),
-        r: touch(low.add(v3(4, tap(2), 1)), [-0.8, 0.1, 0.5], {
-          from: 18,
-          root: 52,
+        r: touch(low.add(v3(5, tap(2), 5)), [-0.75, 0.1, 0.6], {
+          from: 20,
+          root: 60,
         }),
       }
     },
