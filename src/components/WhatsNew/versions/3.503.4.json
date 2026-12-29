@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Identify agents with the same name",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See which agent you’re chatting with",
+          "description": "When agents share a name, the chat header and composer now show additional context to help you identify the one you’re talking to."
+        }
+      ]
+    }
+  ]
+}

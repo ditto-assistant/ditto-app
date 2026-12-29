@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Handle larger document edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Continue long edits in smaller parts",
+          "description": "When a document request needs more changes than Ditto can handle at once, it now completes the first part and tells you where to continue. Select the next part of the document and ask Ditto to finish the remaining changes."
+        }
+      ]
+    }
+  ]
+}
