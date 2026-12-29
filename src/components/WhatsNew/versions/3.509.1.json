@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep project settings steady",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your project choices and other dialogs intact",
+          "description": "Your project selections stay stable while you edit. If a save finishes after you close the Projects dialog, it no longer closes another dialog you opened."
+        }
+      ]
+    }
+  ]
+}
