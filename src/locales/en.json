@@ -3051,7 +3051,6 @@
   "Cancelled — nothing was posted to Instagram": "Cancelled — nothing was posted to Instagram",
   "Cancelled — nothing was sent to X": "Cancelled — nothing was sent to X",
   "Cancelled.": "Cancelled.",
-  "Cancelled. Purchased credits move; plan allowances don't.": "Cancelled. Purchased credits move; plan allowances don't.",
   "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.",
   "Cancelling…": "Cancelling…",
   "Cannot save a truncated artifact window": "Cannot save a truncated artifact window",
@@ -22610,5 +22609,13 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.",
+  "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.",
+  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.",
+  "Open App Store subscriptions": "Open App Store subscriptions",
+  "Open Google Play subscriptions": "Open Google Play subscriptions",
+  "Couldn't open your store subscriptions": "Couldn't open your store subscriptions",
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Ends with the account. Purchased credits move; plan allowances don't."
 }

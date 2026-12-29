@@ -3051,7 +3051,6 @@
   "Cancelled — nothing was posted to Instagram": "Cancelado — nada foi publicado no Instagram",
   "Cancelled — nothing was sent to X": "Cancelado — nada foi enviado para o X",
   "Cancelled.": "Cancelado.",
-  "Cancelled. Purchased credits move; plan allowances don't.": "Cancelada. Os créditos comprados são transferidos; as franquias do plano, não.",
   "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": "Cancelar uma edição de assunto agora devolve o foco do teclado ao controle usado para editá-lo.",
   "Cancelling…": "Cancelando…",
   "Cannot save a truncated artifact window": "Não é possível salvar uma janela de artefato truncada",
@@ -22610,5 +22609,13 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Excluir a conta não cancela sua assinatura da App Store. Cancele com a Apple ou você continuará sendo cobrado.",
+  "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Excluir a conta não cancela sua assinatura do Google Play. Cancele no Google Play ou você continuará sendo cobrado.",
+  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Excluir a conta não cancela a assinatura da sua loja de apps. Cancele na loja ou você continuará sendo cobrado.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Se você assinou por uma loja de apps, excluir a conta não cancela essa assinatura. Cancele na loja.",
+  "Open App Store subscriptions": "Abrir assinaturas da App Store",
+  "Open Google Play subscriptions": "Abrir assinaturas do Google Play",
+  "Couldn't open your store subscriptions": "Não foi possível abrir as assinaturas da sua loja",
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Termina com a conta. Os créditos comprados são transferidos; as franquias do plano, não."
 }

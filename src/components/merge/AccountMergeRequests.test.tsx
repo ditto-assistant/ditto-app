@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import type { AccountMergeRequest } from "@/api/accountMerge"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { MergeStoreSubscriptionNotice } from "@/components/merge/mergeParts"
 
 const state = vi.hoisted(() => ({
   requests: [] as AccountMergeRequest[],
@@ -112,6 +113,28 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   document.body.innerHTML = ""
+})
+
+describe("MergeStoreSubscriptionNotice", () => {
+  const shown = (codes: string[]) => {
+    render(() => (
+      <MergeStoreSubscriptionNotice
+        notMoved={codes.map((code) => ({ code }))}
+        sourceIsActive={false}
+      />
+    ))
+    return screen.queryByTestId("store-subscription-notice")
+  }
+
+  it("speaks of store subscriptions when the account has a plan", () => {
+    expect(shown(["api_keys", "subscription"])).toHaveTextContent(
+      "If you subscribed through an app store"
+    )
+  })
+
+  it("shows nothing when the account has no plan", () => {
+    expect(shown(["api_keys"])).toBeNull()
+  })
 })
 
 describe("AccountMergeRequests", () => {

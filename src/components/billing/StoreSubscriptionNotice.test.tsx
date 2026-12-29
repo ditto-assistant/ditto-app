@@ -1,0 +1,203 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@solidjs/testing-library"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import type { User } from "@/api/getUser"
+import {
+  MyStoreSubscriptionNotice,
+  StoreSubscriptionNotice,
+} from "@/components/billing/StoreSubscriptionNotice"
+
+const mocks = vi.hoisted(() => ({
+  user: {} as {
+    data?: Partial<User>
+    isSuccess: boolean
+    isError: boolean
+    isRefetchError: boolean
+  },
+  getPlan: vi.fn(),
+  ios: false,
+  android: false,
+  desktop: false,
+  openExternalBrowser: vi.fn(),
+  manageSheet: vi.fn(),
+  notifyError: vi.fn(),
+}))
+
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "u1" }) }),
+}))
+vi.mock("@/hooks/useUser", () => ({ useUser: () => mocks.user }))
+vi.mock("@/api/resourceSubscriptions", () => ({
+  getResourceSubscription: mocks.getPlan,
+}))
+vi.mock("@/lib/errors", () => ({ notifyError: mocks.notifyError }))
+vi.mock("@/lib/platform", () => ({
+  isNativeIOSPlatform: () => mocks.ios,
+  isNativeAndroidPlatform: () => mocks.android,
+  isNativePlatform: () => mocks.ios || mocks.android,
+  isDesktopApp: () => mocks.desktop,
+}))
+vi.mock("@capacitor/core", () => ({
+  registerPlugin: () => ({ showManageSubscriptions: mocks.manageSheet }),
+}))
+vi.mock("@capacitor/inappbrowser", () => ({
+  InAppBrowser: { openInExternalBrowser: mocks.openExternalBrowser },
+}))
+
+const APPLE = "Open App Store subscriptions"
+const GOOGLE = "Open Google Play subscriptions"
+const notice = () => screen.queryByTestId("store-subscription-notice")
+const buttons = () =>
+  screen.queryAllByRole("button").map((button) => button.textContent)
+
+const free: Partial<User> = {
+  billingProvider: "none",
+  subscriptionStatus: "free",
+  cancelAtPeriodEnd: false,
+  planTier: 0,
+}
+
+function renderMine() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <MyStoreSubscriptionNotice />
+    </QueryClientProvider>
+  ))
+  return () =>
+    client.getQueryState(["resourceSubscription", "u1", "personal"])?.status
+}
+
+beforeEach(() => {
+  mocks.user = {
+    data: free,
+    isSuccess: true,
+    isError: false,
+    isRefetchError: false,
+  }
+  mocks.ios = mocks.android = mocks.desktop = false
+  mocks.getPlan.mockReset().mockResolvedValue({ status: "none" })
+  mocks.openExternalBrowser.mockReset().mockResolvedValue(undefined)
+  mocks.manageSheet.mockReset().mockResolvedValue(undefined)
+  mocks.notifyError.mockReset()
+})
+afterEach(() => {
+  cleanup()
+  vi.restoreAllMocks()
+  delete (window as { dittoDesktop?: unknown }).dittoDesktop
+})
+
+describe("MyStoreSubscriptionNotice", () => {
+  it("shows nothing to somebody without a plan", async () => {
+    renderMine()
+    await waitFor(() => expect(notice()).toBeNull())
+  })
+
+  it("names the store that bills the person", async () => {
+    mocks.user.data = {
+      ...free,
+      billingProvider: "revenuecat",
+      subscriptionStatus: "active",
+    }
+    mocks.getPlan.mockResolvedValue({
+      status: "native",
+      nativeStore: "google_play",
+    })
+    renderMine()
+    expect(
+      await screen.findByText(/your Google Play subscription/)
+    ).toBeInTheDocument()
+    expect(buttons()).toEqual([GOOGLE])
+  })
+
+  it("says the careful sentence while the plan loads", () => {
+    mocks.getPlan.mockReturnValue(new Promise(() => {}))
+    renderMine()
+    expect(notice()).toHaveTextContent("If you subscribed through an app store")
+  })
+
+  it("says the careful sentence when the plan can't be read", async () => {
+    mocks.getPlan.mockRejectedValue(new Error("unsupported contract"))
+    const planStatus = renderMine()
+    await waitFor(() => expect(planStatus()).toBe("error"))
+    expect(notice()).toHaveTextContent("If you subscribed through an app store")
+  })
+
+  it("says the careful sentence when the profile can't be read", async () => {
+    mocks.user = {
+      data: free,
+      isSuccess: false,
+      isError: true,
+      isRefetchError: true,
+    }
+    const planStatus = renderMine()
+    await waitFor(() => expect(planStatus()).toBe("success"))
+    expect(notice()).toHaveTextContent("If you subscribed through an app store")
+  })
+})
+
+describe("opening the store", () => {
+  const unsure = () =>
+    render(() => <StoreSubscriptionNotice subscription={{ kind: "unsure" }} />)
+
+  it("offers both stores on the web, each in a new tab", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null)
+    unsure()
+    expect(buttons()).toEqual([APPLE, GOOGLE])
+    await fireEvent.click(screen.getByRole("button", { name: APPLE }))
+    await fireEvent.click(screen.getByRole("button", { name: GOOGLE }))
+    expect(open.mock.calls.map((call) => call[0])).toEqual([
+      "https://apps.apple.com/account/subscriptions",
+      "https://play.google.com/store/account/subscriptions?package=ai.omniaura.ditto",
+    ])
+  })
+
+  it("offers only its own store on iPhone, in Apple's sheet", async () => {
+    mocks.ios = true
+    unsure()
+    expect(buttons()).toEqual([APPLE])
+    await fireEvent.click(screen.getByRole("button", { name: APPLE }))
+    expect(mocks.manageSheet).toHaveBeenCalledOnce()
+  })
+
+  it("offers only its own store on Android, outside the app", async () => {
+    mocks.android = true
+    unsure()
+    expect(buttons()).toEqual([GOOGLE])
+    await fireEvent.click(screen.getByRole("button", { name: GOOGLE }))
+    expect(mocks.openExternalBrowser).toHaveBeenCalledWith({
+      url: expect.stringContaining("play.google.com"),
+    })
+  })
+
+  it("leads an App Store subscriber on Android to Apple's page", async () => {
+    mocks.android = true
+    render(() => (
+      <StoreSubscriptionNotice
+        subscription={{ kind: "store", name: "apple" }}
+      />
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: APPLE }))
+    expect(mocks.openExternalBrowser).toHaveBeenCalledWith({
+      url: "https://apps.apple.com/account/subscriptions",
+    })
+  })
+
+  it("uses the system browser on desktop and reports a failure", async () => {
+    mocks.desktop = true
+    const openExternal = vi.fn().mockResolvedValue({ ok: false })
+    Object.assign(window, { dittoDesktop: { openExternal } })
+    unsure()
+    await fireEvent.click(screen.getByRole("button", { name: APPLE }))
+    expect(openExternal).toHaveBeenCalledOnce()
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalledOnce())
+  })
+})

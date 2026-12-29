@@ -1,0 +1,116 @@
+import { ExternalLink } from "lucide-solid"
+import { For, Show } from "solid-js"
+import { Button } from "@/components/ui/button"
+import { useStoreSubscription } from "@/hooks/useStoreSubscription"
+import { msg, useT } from "@/i18n"
+import { notifyError } from "@/lib/errors"
+import { openStoreSubscriptions } from "@/lib/nativeSubscriptionManagement"
+import { isNativeAndroidPlatform, isNativeIOSPlatform } from "@/lib/platform"
+import type {
+  StoreSubscription,
+  SubscriptionStore,
+} from "@/lib/storeSubscription"
+
+/** The stores to offer when it isn't known which one bills the person. */
+function likelyStores(): SubscriptionStore[] {
+  if (isNativeIOSPlatform()) return ["apple"]
+  if (isNativeAndroidPlatform()) return ["google_play"]
+  return ["apple", "google_play"]
+}
+
+/**
+ * Says, before an account is deleted, that a store subscription goes on, and
+ * leads to the store's subscription page. Shows nothing without one. It only
+ * informs: the deletion never waits for it.
+ */
+export function StoreSubscriptionNotice(props: {
+  subscription: StoreSubscription
+}) {
+  const t = useT()
+  const knownStore = () =>
+    props.subscription.kind === "store" ? props.subscription.name : undefined
+  const text = () => {
+    if (props.subscription.kind === "unsure")
+      return t(
+        msg(
+          "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store."
+        )
+      )
+    switch (knownStore()) {
+      case "apple":
+        return t(
+          msg(
+            "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged."
+          )
+        )
+      case "google_play":
+        return t(
+          msg(
+            "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged."
+          )
+        )
+      default:
+        return t(
+          msg(
+            "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged."
+          )
+        )
+    }
+  }
+  const stores = () => {
+    const known = knownStore()
+    return known ? [known] : likelyStores()
+  }
+  const open = async (store: SubscriptionStore) => {
+    try {
+      await openStoreSubscriptions(store)
+    } catch (error) {
+      notifyError(error, t, {
+        operation: t(msg("Couldn't open your store subscriptions")),
+        where: "store-subscription-notice",
+      })
+    }
+  }
+
+  return (
+    <Show when={props.subscription.kind !== "none"}>
+      <div
+        role="note"
+        class="mt-3 space-y-2 rounded-lg border border-border bg-muted/40 p-3 text-left text-sm"
+        data-testid="store-subscription-notice"
+      >
+        <p class="text-foreground">{text()}</p>
+        <div class="flex flex-wrap gap-2">
+          <For each={stores()}>
+            {(store) => (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                class="h-auto min-h-11 whitespace-normal md:min-h-9"
+                onClick={() => void open(store)}
+              >
+                {store === "apple"
+                  ? t(msg("Open App Store subscriptions"))
+                  : t(msg("Open Google Play subscriptions"))}
+                <ExternalLink class="size-4 shrink-0" aria-hidden="true" />
+              </Button>
+            )}
+          </For>
+        </div>
+      </div>
+    </Show>
+  )
+}
+
+/** The notice for the signed-in account. */
+export function MyStoreSubscriptionNotice() {
+  const subscription = useStoreSubscription()
+  return <StoreSubscriptionNotice subscription={subscription()} />
+}
+
+/** Asks early, so that the notice is settled when the dialog opens. */
+export function PreloadStoreSubscription() {
+  useStoreSubscription()
+  return null
+}

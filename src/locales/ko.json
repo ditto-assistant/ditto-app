@@ -3051,7 +3051,6 @@
   "Cancelled — nothing was posted to Instagram": "취소됨 — Instagram에 게시된 내용이 없습니다",
   "Cancelled — nothing was sent to X": "취소됨 — X에 전송된 내용이 없습니다",
   "Cancelled.": "취소됨.",
-  "Cancelled. Purchased credits move; plan allowances don't.": "취소되었습니다. 구매한 크레딧은 이동하지만 요금제 제공량은 이동하지 않습니다.",
   "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": "제목 편집을 취소하면 이제 편집에 사용한 컨트롤로 키보드 포커스가 돌아갑니다.",
   "Cancelling…": "취소하는 중…",
   "Cannot save a truncated artifact window": "잘린 아티팩트 창을 저장할 수 없습니다",
@@ -22610,5 +22609,13 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "계정을 삭제해도 App Store 구독은 취소되지 않습니다. Apple에서 취소하지 않으면 계속 요금이 청구됩니다.",
+  "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "계정을 삭제해도 Google Play 구독은 취소되지 않습니다. Google Play에서 취소하지 않으면 계속 요금이 청구됩니다.",
+  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "계정을 삭제해도 앱 스토어 구독은 취소되지 않습니다. 스토어에서 취소하지 않으면 계속 요금이 청구됩니다.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "앱 스토어를 통해 구독했다면 계정을 삭제해도 구독은 취소되지 않습니다. 스토어에서 취소하세요.",
+  "Open App Store subscriptions": "App Store 구독 열기",
+  "Open Google Play subscriptions": "Google Play 구독 열기",
+  "Couldn't open your store subscriptions": "스토어 구독을 열 수 없습니다",
+  "Ends with the account. Purchased credits move; plan allowances don't.": "계정과 함께 종료됩니다. 구매한 크레딧은 이동하지만 요금제 제공량은 이동하지 않습니다."
 }

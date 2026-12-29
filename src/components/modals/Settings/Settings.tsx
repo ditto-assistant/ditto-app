@@ -59,6 +59,10 @@ import {
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
+import {
+  MyStoreSubscriptionNotice,
+  PreloadStoreSubscription,
+} from "@/components/billing/StoreSubscriptionNotice"
 import { ConfirmCancelledError, withConfirmation } from "@/lib/confirmIdentity"
 import { notifyError } from "@/lib/errors"
 import { getActiveAuth } from "@/lib/firebase"
@@ -195,17 +199,24 @@ function useSettingsContent(
     showConfirmationDialog({
       title: t(msg("Confirm account deletion")),
       // Nobody can bring the vault back: the server never had its key.
-      content: sovereign()
-        ? t(
-            msg(
-              "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back."
-            )
-          )
-        : t(
-            msg(
-              "Are you sure you want to delete your account? This action cannot be undone."
-            )
-          ),
+      content: () => (
+        <>
+          <p>
+            {sovereign()
+              ? t(
+                  msg(
+                    "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back."
+                  )
+                )
+              : t(
+                  msg(
+                    "Are you sure you want to delete your account? This action cannot be undone."
+                  )
+                )}
+          </p>
+          <MyStoreSubscriptionNotice />
+        </>
+      ),
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: handleDeleteAccount,
@@ -217,6 +228,7 @@ function useSettingsContent(
   // requests and Spaces, which no other tab needs.
   const dangerTabContent = () => (
     <SettingsPage>
+      <PreloadStoreSubscription />
       {/* Merging accounts or Spaces deletes what is merged away, so it sits
           with Delete account (DITTO-2669, DITTO-2670). */}
       <MergeSettingsGroups />

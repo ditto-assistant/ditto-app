@@ -3051,7 +3051,6 @@
   "Cancelled — nothing was posted to Instagram": "Annullato — non è stato pubblicato nulla su Instagram",
   "Cancelled — nothing was sent to X": "Annullato — non è stato inviato nulla su X",
   "Cancelled.": "Annullato.",
-  "Cancelled. Purchased credits move; plan allowances don't.": "Annullato. I crediti acquistati vengono trasferiti, mentre le quote del piano no.",
   "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": "Annullando la modifica dell'oggetto, lo stato attivo della tastiera torna ora al controllo usato per modificarlo.",
   "Cancelling…": "Annullamento…",
   "Cannot save a truncated artifact window": "Impossibile salvare una finestra artefatto troncata",
@@ -22610,5 +22609,13 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Eliminare l'account non annulla il tuo abbonamento App Store. Annullalo con Apple, altrimenti continuerai a ricevere addebiti.",
+  "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Eliminare l'account non annulla il tuo abbonamento Google Play. Annullalo in Google Play, altrimenti continuerai a ricevere addebiti.",
+  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Eliminare l'account non annulla l'abbonamento del tuo app store. Annullalo nello store, altrimenti continuerai a ricevere addebiti.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Se ti sei abbonato tramite un app store, eliminare l'account non annulla quell'abbonamento. Annullalo nello store.",
+  "Open App Store subscriptions": "Apri gli abbonamenti App Store",
+  "Open Google Play subscriptions": "Apri gli abbonamenti Google Play",
+  "Couldn't open your store subscriptions": "Impossibile aprire gli abbonamenti del tuo store",
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Termina con l'account. I crediti acquistati vengono trasferiti, mentre le quote del piano no."
 }

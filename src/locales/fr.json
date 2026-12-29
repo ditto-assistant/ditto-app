@@ -3051,7 +3051,6 @@
   "Cancelled — nothing was posted to Instagram": "Annulée — rien n’a été publié sur Instagram",
   "Cancelled — nothing was sent to X": "Annulée — rien n’a été envoyé sur X",
   "Cancelled.": "Annulée.",
-  "Cancelled. Purchased credits move; plan allowances don't.": "Annulée. Les crédits achetés sont transférés, mais pas les quotas du forfait.",
   "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": "L’annulation de la modification d’un objet redonne désormais le focus du clavier au contrôle utilisé pour le modifier.",
   "Cancelling…": "Annulation…",
   "Cannot save a truncated artifact window": "Impossible d'enregistrer une fenêtre d'artefact tronquée",
@@ -22610,5 +22609,13 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Supprimer le compte ne résilie pas votre abonnement App Store. Résiliez-le auprès d'Apple, sinon vous continuerez d'être facturé.",
+  "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Supprimer le compte ne résilie pas votre abonnement Google Play. Résiliez-le dans Google Play, sinon vous continuerez d'être facturé.",
+  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Supprimer le compte ne résilie pas l'abonnement de votre boutique d'applications. Résiliez-le dans la boutique, sinon vous continuerez d'être facturé.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Si vous vous êtes abonné via une boutique d'applications, supprimer le compte ne résilie pas cet abonnement. Résiliez-le dans la boutique.",
+  "Open App Store subscriptions": "Ouvrir les abonnements App Store",
+  "Open Google Play subscriptions": "Ouvrir les abonnements Google Play",
+  "Couldn't open your store subscriptions": "Impossible d'ouvrir les abonnements de votre boutique",
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Prend fin avec le compte. Les crédits achetés sont transférés, mais pas les quotas du forfait."
 }

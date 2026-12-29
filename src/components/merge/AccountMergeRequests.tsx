@@ -55,6 +55,7 @@ import {
   MergeDialogBody,
   MergeDialogFooter,
   MergeReview,
+  MergeStoreSubscriptionNotice,
   moveItems,
   notMovedItems,
 } from "./mergeParts"
@@ -624,6 +625,10 @@ function ApproveMergeDialog(props: {
                   <Var name="email">{sourceEmail()}</Var>.
                 </T>
               </p>
+              <MergeStoreSubscriptionNotice
+                notMoved={props.request?.summary.notMoved ?? []}
+                sourceIsActive={false}
+              />
             </DeletionWarning>
             <Show when={approveNotice()}>
               {(notice) => (
