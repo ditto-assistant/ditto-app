@@ -2302,6 +2302,22 @@ describe("BotSidebar", () => {
   )
 
   it.each([false, true])(
+    "keeps the generated suffix outside the truncated agent name (mobile %s)",
+    (mobile) => {
+      const name = "Research · Development and project operations"
+      mocks.agents = () => [agent("ops", { name }), agent("plan", { name })]
+      render(() => <BotSidebar mobile={mobile} />)
+      for (const id of ["ops", "plan"]) {
+        const row = screen.getByRole("button", { name: name + " · " + id })
+        expect(row.querySelector(".bot-row__name-base")?.textContent).toBe(name)
+        expect(row.querySelector(".bot-row__name-suffix")?.textContent).toBe(
+          "· " + id
+        )
+      }
+    }
+  )
+
+  it.each([false, true])(
     "distinguishes namesake agent actions (mobile %s)",
     (mobile) => {
       const ops = agent("ops", { name: "Research", pinned: true })

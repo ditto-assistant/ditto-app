@@ -351,6 +351,22 @@
   white-space: nowrap;
 }
 
+/* A long name can shrink, but its distinguishing suffix must stay visible. */
+.bot-row__name:has(> .bot-row__name-suffix) {
+  display: flex;
+}
+
+.bot-row__name-base {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bot-row__name-suffix {
+  flex: none;
+  margin-inline-start: 0.25em;
+}
+
 .bot-row__subtitle {
   overflow: hidden;
   color: var(--app-muted);
