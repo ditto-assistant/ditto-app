@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose models with clearer data-use information",
+      "features": [
+        {
+          "type": "new",
+          "title": "Review models that may retain prompts",
+          "description": "When you choose a model using a key from Ditto that may retain prompts, Ditto asks once whether you want to allow it. You can allow or cancel, and Ditto saves your answer; models used with your own key do not show this prompt."
+        }
+      ]
+    }
+  ]
+}
