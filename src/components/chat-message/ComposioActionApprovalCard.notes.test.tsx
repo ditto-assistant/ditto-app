@@ -342,4 +342,66 @@ describe("a held app action that is not what its card showed", () => {
       flush()
     }
   })
+
+  it("neither offers nor denies a run whose outcome is unknown", async () => {
+    mocks.get.mockResolvedValue({ ok: row() })
+    mocks.approve.mockResolvedValue(
+      refused("tool_approval_outcome_unknown", 504)
+    )
+    mount()
+    await screen.findByText(/"id": "first"/)
+    fireEvent.click(approve())
+    const unknown = /Please check before you ask for it again/
+    await screen.findByText(unknown)
+    // An old copy of the row, read again later, changes nothing about that.
+    live(row())
+    await settled()
+    expect(approve()).toBeDisabled()
+    fireEvent.click(approve())
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(unknown)).toBeInTheDocument()
+    expect(document.body.textContent).not.toMatch(/Nothing was run/)
+  })
+
+  it("gives the outcome the focus when its own approval closed the card", async () => {
+    mocks.get.mockResolvedValue({ ok: row() })
+    mocks.approve.mockResolvedValue({
+      ok: row({ status: "failed", noteCode: "tool_approval_call_differs" }),
+    })
+    mount()
+    await screen.findByText(/"id": "first"/)
+    fireEvent.click(approve())
+    const closed = await screen.findByText("Closed. Nothing was run.")
+    await waitFor(() => {
+      expect(document.activeElement).not.toBe(document.body)
+      expect(document.activeElement).toContainElement(closed)
+    })
+  })
+
+  it("finds the notice in the card that is on the page when the answer comes", async () => {
+    let answerRead!: (value: unknown) => void
+    mocks.get.mockResolvedValueOnce({ ok: row() })
+    mocks.get.mockReturnValue(new Promise((done) => (answerRead = done)))
+    mocks.approve.mockResolvedValue(refused("tool_approval_tool_changed"))
+    const { container } = mount()
+    await screen.findByText(/"id": "first"/)
+    approve().focus()
+    const button = approve()
+    fireEvent.click(button)
+    button.blur()
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    // The message is drawn again: another element for the same card.
+    const old = container.querySelector("[data-composio-action-proposal]")!
+    const next = document.createElement("div")
+    next.setAttribute("data-composio-action-proposal", ID)
+    old.replaceWith(next)
+    next.append(...Array.from(old.childNodes))
+    answerRead({ ok: reopened() })
+    const alert = await screen.findByText(CHANGED)
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        alert.closest("[data-composio-action-notice]")
+      )
+    )
+  })
 })

@@ -433,6 +433,8 @@ export const ComposioActionApprovalCard: Component<{
   // has a mark, and not the one that was just refused.
   const refusal = () => toolApprovalRefusal(t, answer()?.code)
   const actionNotShown = () => {
+    // It may have run, so an old "pending" must not offer it again.
+    if (refusal()?.outcomeUnknown) return true
     // Closed by its answer, and not read since.
     if (refusal()?.closed && answer()?.readAt === serverQuery.dataUpdatedAt)
       return true
@@ -588,7 +590,11 @@ export const ComposioActionApprovalCard: Component<{
         flush()
         guard.present()
         scheduleRestoreFocusIfDropped(
-          () => focused?.querySelector<HTMLElement>(NOTICE),
+          () =>
+            (focused?.isConnected
+              ? focused
+              : cardOf(proposalId)
+            )?.querySelector<HTMLElement>(NOTICE),
           { preventScroll: true }
         )
       } else if (refreshed.isError) {
@@ -974,7 +980,9 @@ export const ComposioActionApprovalCard: Component<{
         ? currentSend === "applied" ||
           currentSend === "rejected" ||
           currentSend === "failed"
-        : currentState === "approved" || currentState === "denied"
+        : currentState === "approved" ||
+          currentState === "denied" ||
+          currentState === "failed"
       if (settled) {
         queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
       }
@@ -1421,7 +1429,11 @@ export const ComposioActionApprovalCard: Component<{
                           </div>
                         }
                       >
-                        <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                        <span
+                          ref={(el) => (statusRef = el)}
+                          tabindex="-1"
+                          class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                        >
                           <Show
                             when={state() === "approved"}
                             fallback={<X size={14} aria-hidden="true" />}

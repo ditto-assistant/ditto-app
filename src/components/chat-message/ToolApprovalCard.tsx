@@ -1048,6 +1048,8 @@ export const ToolApprovalCard: Component<{
 
   const outcomeUnknown = () =>
     row()?.noteCode === OUTCOME_UNKNOWN || unknownToPerson()
+  /** Closed by the server before anything ran. */
+  const closedNotRun = () => !!closedNotice() && !outcomeUnknown()
 
   // A signed proposal is immutable. Require a confirmed discard before
   // putting editable text in this PR's composer for a fresh proposal.
@@ -1096,9 +1098,11 @@ export const ToolApprovalCard: Component<{
     if (decisionInFlight || deciding() || state() !== "pending") return
     if (decision !== "reject" && toolNotShown()) return
     if (decision !== "reject" && !markGuard.ready()) {
-      const notice = document.querySelector<HTMLElement>(
-        `[data-tool-approval="${CSS.escape(approvalId())}"] [data-tool-approval-reason]`
-      )
+      // The same card can be on the page twice: the notice next to the click.
+      const card = `[data-tool-approval="${CSS.escape(approvalId())}"]`
+      const notice = (
+        document.activeElement?.closest(card) ?? document.querySelector(card)
+      )?.querySelector<HTMLElement>("[data-tool-approval-reason]")
       notice?.scrollIntoView?.({ block: "nearest" })
       notice?.focus({ preventScroll: true })
       return
@@ -1685,6 +1689,8 @@ export const ToolApprovalCard: Component<{
                   setDraft={setEmailDraft}
                   decisionError={decisionError}
                   refused={refused}
+                  blocked={toolNotShown}
+                  closedNotRun={closedNotRun}
                   outcome={emailOutcome}
                   search={(query, signal) =>
                     searchApprovalContacts(
@@ -1726,6 +1732,8 @@ export const ToolApprovalCard: Component<{
               setDraft={setDraft}
               decisionError={decisionError}
               refused={refused}
+              blocked={toolNotShown}
+              closedNotRun={closedNotRun}
               onSend={sendChat}
               onDiscard={() => void decide("reject")}
               onReload={() => void query.refetch()}

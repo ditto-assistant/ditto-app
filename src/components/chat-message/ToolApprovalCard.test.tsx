@@ -1490,6 +1490,41 @@ describe("ToolApprovalCard", () => {
     expect(api.approve).toHaveBeenCalledTimes(1)
   })
 
+  it("shows the notice in the copy of the card that was clicked", async () => {
+    api.get.mockResolvedValue(mcpRow("pending", { shownMark: "mark-1" }))
+    const client = newClient()
+    renderCards(envelope(), 2, client)
+    await waitFor(() => expect(approveButtons()[1]).toBeEnabled())
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: mcpRow("pending", {
+          shownMark: "mark-2",
+          note: "server sentence",
+          noteCode: "tool_approval_tool_address_changed",
+          toolHost: "other.example",
+        }),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")).toHaveLength(2)
+    )
+    const second = approveButtons()[1]
+    second.focus()
+    fireEvent.click(second)
+    expect(api.approve).not.toHaveBeenCalled()
+    const reason = second
+      .closest("[data-tool-approval]")!
+      .querySelector("[data-tool-approval-reason]")
+    expect(reason).not.toBeNull()
+    expect(document.activeElement).toBe(reason)
+  })
+
   it("does not offer Approve once the request has lapsed", () => {
     api.get.mockReturnValue(new Promise(() => {}))
     renderCards(envelope({ expiresAt: "2020-01-01T00:00:00Z" }))
