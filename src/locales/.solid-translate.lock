@@ -90333,6 +90333,50 @@
     "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": {
       "hash": "2dadb980d5e0d811",
       "source": "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you."
+    },
+    "Bot settings explain that direct messages use your memories, while messages in channels use shared Spaces. Everyone with access to that Space can see tasks started in its channels.": {
+      "source": "Bot settings explain that direct messages use your memories, while messages in channels use shared Spaces. Everyone with access to that Space can see tasks started in its channels.",
+      "hash": "705cdbc535e29e46"
+    },
+    "Keep sidebar shortcuts working as expected": {
+      "source": "Keep sidebar shortcuts working as expected",
+      "hash": "f4060d98c16ce06f"
+    },
+    "Preserve modified shortcuts on the resize handle": {
+      "source": "Preserve modified shortcuts on the resize handle",
+      "hash": "b5de945acbc92b81"
+    },
+    "See how Slack and Discord bots use Spaces": {
+      "source": "See how Slack and Discord bots use Spaces",
+      "hash": "fab454783fedf423"
+    },
+    "Understand who can see chat bot tasks": {
+      "source": "Understand who can see chat bot tasks",
+      "hash": "ca0a803d8ccb0502"
+    },
+    "Using modified keyboard shortcuts while the sidebar resize handle is focused no longer interferes with resizing or triggers an unintended action.": {
+      "source": "Using modified keyboard shortcuts while the sidebar resize handle is focused no longer interferes with resizing or triggers an unintended action.",
+      "hash": "3d09551e407d70e1"
+    },
+    "Ditto now distinguishes a missing passkey from an answer it cannot explain, so you can better understand why an approval cannot continue.": {
+      "hash": "f9c29e13a161091b",
+      "source": "Ditto now distinguishes a missing passkey from an answer it cannot explain, so you can better understand why an approval cannot continue."
+    },
+    "Get clearer passkey guidance": {
+      "hash": "99f772cbf691f5d8",
+      "source": "Get clearer passkey guidance"
+    },
+    "Make completed requests easier to follow": {
+      "hash": "19fa7ec872f02dcd",
+      "source": "Make completed requests easier to follow"
+    },
+    "See why a request was closed": {
+      "hash": "69f671caff7ebeb8",
+      "source": "See why a request was closed"
+    },
+    "The request list keeps the reason visible after a closing answer, and closed workflow reports no longer offer actions. When you move through workflow questions, Ditto skips cards you have already answered.": {
+      "hash": "d24bbd7e7164f2e1",
+      "source": "The request list keeps the reason visible after a closing answer, and closed workflow reports no longer offer actions. When you move through workflow questions, Ditto skips cards you have already answered."
     }
   }
 }
