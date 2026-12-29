@@ -91333,6 +91333,98 @@
     "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": {
       "hash": "ce10a031d659920d",
       "source": "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}"
+    },
+    "A launcher for Ditto Desktop": {
+      "source": "A launcher for Ditto Desktop",
+      "hash": "b10dbfd3f25a9b87"
+    },
+    "After you respond to an action approval, focus stays with that card even if it updates or moves. If the result is unknown, Ditto locks every copy of the approval to prevent an accidental repeat, and the card explains what happened.": {
+      "source": "After you respond to an action approval, focus stays with that card even if it updates or moves. If the result is unknown, Ditto locks every copy of the approval to prevent an accidental repeat, and the card explains what happened.",
+      "hash": "41efbb1bf336b2e2"
+    },
+    "Choose a connected chat or enter an email address to send the text and files in your launcher draft. The selected recipient stays visible while you review, and unsent drafts return to the launcher with their files.": {
+      "source": "Choose a connected chat or enter an email address to send the text and files in your launcher draft. The selected recipient stays visible while you review, and unsent drafts return to the launcher with their files.",
+      "hash": "7f720a52521fd66e"
+    },
+    "Clearer action approval outcomes": {
+      "source": "Clearer action approval outcomes",
+      "hash": "37b0ef894314285f"
+    },
+    "Clearer skill name warnings": {
+      "source": "Clearer skill name warnings",
+      "hash": "5255924b6792ff7a"
+    },
+    "Clearer Space skill references": {
+      "source": "Clearer Space skill references",
+      "hash": "a7ceb69b4e86b19c"
+    },
+    "Find apps, chats, and agents from anywhere": {
+      "source": "Find apps, chats, and agents from anywhere",
+      "hash": "85c9ee79eece1ba8"
+    },
+    "Keep focus on the action you approved": {
+      "source": "Keep focus on the action you approved",
+      "hash": "2138ef1d360019a1"
+    },
+    "Keep the expand shortcut available": {
+      "source": "Keep the expand shortcut available",
+      "hash": "6da5290bf6ed7544"
+    },
+    "Keep your edits when an import finishes": {
+      "source": "Keep your edits when an import finishes",
+      "hash": "1aac1c0c8bad8b94"
+    },
+    "More reliable skill imports": {
+      "source": "More reliable skill imports",
+      "hash": "bda07dea8a55af90"
+    },
+    "Open the larger composer with suggestions showing": {
+      "source": "Open the larger composer with suggestions showing",
+      "hash": "04c3d0480d010134"
+    },
+    "Open the launcher over any Mac app to find apps, Ditto chats and files, and agents that need your attention. Start a prompt with text, images, files, or voice and continue it in Ditto's composer.": {
+      "source": "Open the launcher over any Mac app to find apps, Ditto chats and files, and agents that need your attention. Start a prompt with text, images, files, or voice and continue it in Ditto's composer.",
+      "hash": "78756e2d88d67a43"
+    },
+    "Refresh duplicate warnings after a rename": {
+      "source": "Refresh duplicate warnings after a rename",
+      "hash": "16619895a24a8134"
+    },
+    "Send a draft to a chat or email": {
+      "source": "Send a draft to a chat or email",
+      "hash": "6846531c10211f17"
+    },
+    "Shift+Up now opens the expanded composer even while a prompt suggestion is visible, so you can keep editing in a larger space without dismissing the suggestion first.": {
+      "source": "Shift+Up now opens the expanded composer even while a prompt suggestion is visible, so you can keep editing in a larger space without dismissing the suggestion first.",
+      "hash": "ea88408718f7691f"
+    },
+    "Skill import errors clear when you retry or change the import. If you edit a skill while an import is in progress, its late response no longer replaces your newer changes.": {
+      "source": "Skill import errors clear when you retry or change the import. If you edit a skill while an import is in progress, its late response no longer replaces your newer changes.",
+      "hash": "613352b81a80cf92"
+    },
+    "Understand reference path errors": {
+      "source": "Understand reference path errors",
+      "hash": "0b9cd6b4555cd9f8"
+    },
+    "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.": {
+      "source": "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.",
+      "hash": "4da3929b7873a512"
+    },
+    "When you rename a skill to resolve a duplicate name, the warning now clears once the names no longer conflict.": {
+      "source": "When you rename a skill to resolve a duplicate name, the warning now clears once the names no longer conflict.",
+      "hash": "8671c3704f0f90cc"
+    },
+    "After archiving a chat, a held Enter or Space key no longer opens the menu for the next chat as focus moves. A fresh key press still opens the menu as expected.": {
+      "hash": "36ea12b5d1ff7ebe",
+      "source": "After archiving a chat, a held Enter or Space key no longer opens the menu for the next chat as focus moves. A fresh key press still opens the menu as expected."
+    },
+    "More reliable chat menus": {
+      "hash": "48775473c06edb1e",
+      "source": "More reliable chat menus"
+    },
+    "Prevent held keys from opening another chat menu": {
+      "hash": "ea24be7bb40c9617",
+      "source": "Prevent held keys from opening another chat menu"
     }
   }
 }

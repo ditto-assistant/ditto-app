@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable chat menus",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held keys from opening another chat menu",
+          "description": "After archiving a chat, a held Enter or Space key no longer opens the menu for the next chat as focus moves. A fresh key press still opens the menu as expected."
+        }
+      ]
+    }
+  ]
+}
