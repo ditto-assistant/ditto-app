@@ -77,8 +77,11 @@ export default function DocumentAssistantSheet(props: {
   failedInstructions?: string[]
   failedRequestLimitReached?: boolean
   onDiscardFailedInstruction?: (instruction: string) => void
-  /** Takes a request that got no answer while the box already holds another. */
-  onKeepInstruction: (instruction: string) => void
+  /**
+   * Takes back a request that got no answer. The owner knows which file it was for, and
+   * whether that file's box holds other words by now.
+   */
+  onReturnInstruction: (instruction: string) => void
   messages: Array<{ role: "user" | "assistant"; content: string }>
   clarification?: { message: string; choices: string[] }
   variants: DocumentAssistantReviewVariant[]
@@ -183,10 +186,8 @@ export default function DocumentAssistantSheet(props: {
     // A request is one transaction: what is written along with its start shows at its end.
     flush()
     try {
-      if (!(await props.onSubmit(value.trim())) && fromComposer) {
-        if (instruction().trim()) props.onKeepInstruction(value.trim())
-        else setInstruction(value)
-      }
+      if (!(await props.onSubmit(value.trim())) && fromComposer)
+        props.onReturnInstruction(value)
     } finally {
       submitting = false
       setRunning("")

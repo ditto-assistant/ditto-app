@@ -3324,11 +3324,17 @@ export default function FilePreview(props: {
               onDiscardFailedInstruction={
                 documentAssistant.discardFailedInstruction
               }
-              onKeepInstruction={(instruction) => {
-                if (assistantScopeKey() === openedFor)
-                  documentAssistant.keepFailedInstruction(instruction)
-                else if (scope && !readLocalDraft(scope)?.prompt)
-                  writeInstruction(instruction)
+              onReturnInstruction={(instruction) => {
+                const here = assistantScopeKey() === openedFor
+                const words = here
+                  ? assistantPrompt()
+                  : ((scope && readLocalDraft(scope)?.prompt) ?? "")
+                if (!words.trim()) writeInstruction(instruction)
+                else if (here)
+                  documentAssistant.keepFailedInstruction(instruction.trim())
+                // The failed requests on screen are the open file's. For another
+                // file there is only its box, so it gets both.
+                else writeInstruction(`${words}\n\n${instruction}`)
               }}
               messages={documentAssistant
                 .messages()

@@ -163,7 +163,10 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 const assistantSheets = vi.hoisted(() => ({
-  instances: [] as Array<{ onInstructionChange: (value: string) => void }>,
+  instances: [] as Array<{
+    onInstructionChange: (value: string) => void
+    onReturnInstruction: (value: string) => void
+  }>,
 }))
 // Renders the real sheet and records each mounted instance's props, so a test
 // can replay a callback the way a closed sheet's unfinished send does.
@@ -2109,13 +2112,44 @@ describe("FilePreview", () => {
       ).toBeNull()
     )
     // The aborted send hands its text back through the closed sheet.
-    firstSheet.onInstructionChange("Tighten the intro")
+    firstSheet.onReturnInstruction("Tighten the intro")
 
     expect(await openDocumentAssistant()).toHaveValue("")
     setGraph("")
     flush()
     expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
   })
+
+  it.each(["", "Words for the other Space"])(
+    "keeps a failed send and the words typed after it when the Space on screen now holds %j",
+    async (elsewhere) => {
+      const [graph, setGraph] = createSignal("")
+      mocks.activeKgIDAccessor.mockImplementation(graph)
+      assistantSheets.instances.length = 0
+      renderPreview()
+      const box = await openDocumentAssistant()
+      const firstSheet = assistantSheets.instances.at(-1)!
+      // "Tighten the intro" is on its way when the next words are typed.
+      await fireEvent.input(box, { target: { value: "And shorten the end" } })
+
+      setGraph("app_other_owner")
+      flush()
+      await fireEvent.input(await openDocumentAssistant(), {
+        target: { value: elsewhere },
+      })
+      firstSheet.onReturnInstruction("Tighten the intro")
+      flush()
+
+      expect(
+        screen.getByRole("textbox", { name: "Document editing instructions" })
+      ).toHaveValue(elsewhere)
+      setGraph("")
+      flush()
+      expect(await openDocumentAssistant()).toHaveValue(
+        "And shorten the end\n\nTighten the intro"
+      )
+    }
+  )
 
   it("closes the document assistant when the active graph changes", async () => {
     const [graph, setGraph] = createSignal("")

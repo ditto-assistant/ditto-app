@@ -2507,7 +2507,11 @@ export default function WorkbookEditor(props: {
               failedInstructions={failed.failedInstructions()}
               failedRequestLimitReached={failed.limitReached()}
               onDiscardFailedInstruction={failed.discard}
-              onKeepInstruction={forThisFile(failed.keep)}
+              onReturnInstruction={forThisFile((instruction) =>
+                prompt().trim()
+                  ? failed.keep(instruction.trim())
+                  : setPrompt(instruction)
+              )}
               selectionText=""
               imageHydrationToken={0}
               busy={ai.isPending}

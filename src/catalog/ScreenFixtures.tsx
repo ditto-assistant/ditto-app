@@ -237,7 +237,7 @@ function AssistantFixture(props: { variations?: boolean }) {
       onApply={noop}
       onDiscard={noop}
       onUndo={noop}
-      onKeepInstruction={noop}
+      onReturnInstruction={noop}
       onStop={noop}
       onClose={noop}
     />

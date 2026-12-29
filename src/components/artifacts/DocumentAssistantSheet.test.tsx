@@ -134,7 +134,11 @@ const mountAssistant = (
             onDiscardFailedInstruction={(value) =>
               assistant.discardFailedInstruction?.(value)
             }
-            onKeepInstruction={assistant.keepFailedInstruction}
+            onReturnInstruction={(value) =>
+              instruction().trim()
+                ? assistant.keepFailedInstruction(value.trim())
+                : setInstruction(value)
+            }
             messages={assistant.messages()}
             variants={variants}
             selectedVariantId={variants[0]?.id ?? ""}
