@@ -6,6 +6,14 @@
       "hash": "df165949f5ddf03d",
       "source": "Search history"
     },
+    "This file already exists. Choose a different path.": {
+      "hash": "788b5def249a6558",
+      "source": "This file already exists. Choose a different path."
+    },
+    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension.": {
+      "hash": "9ff33a255c3d8ec5",
+      "source": "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
+    },
     "Clear search history": {
       "hash": "95d460729621b72c",
       "source": "Clear search history"
@@ -91222,13 +91230,29 @@
       "hash": "3e181b9bd414900e",
       "source": "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker."
     },
-    "This file already exists. Choose a different path.": {
-      "hash": "788b5def249a6558",
-      "source": "This file already exists. Choose a different path."
+    "Choose the right app for computer actions": {
+      "source": "Choose the right app for computer actions",
+      "hash": "01429f7a22e31aed"
     },
-    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension.": {
-      "hash": "9ff33a255c3d8ec5",
-      "source": "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
+    "Computer actions now use an app’s bundle ID to identify the app they act on. If Ditto can’t identify the app, it stops the action rather than risking a change in the wrong place.": {
+      "source": "Computer actions now use an app’s bundle ID to identify the app they act on. If Ditto can’t identify the app, it stops the action rather than risking a change in the wrong place.",
+      "hash": "2f8d8402d0d7750f"
+    },
+    "More reliable computer actions": {
+      "source": "More reliable computer actions",
+      "hash": "ff51ba0c5b6dda85"
+    },
+    "Deleting a sidebar section no longer opens the New agent dialog unexpectedly, so you can continue where you were without an unrelated interruption.": {
+      "hash": "9a23aa16d1583507",
+      "source": "Deleting a sidebar section no longer opens the New agent dialog unexpectedly, so you can continue where you were without an unrelated interruption."
+    },
+    "More predictable sidebar navigation": {
+      "hash": "9f6c320a11adddfe",
+      "source": "More predictable sidebar navigation"
+    },
+    "Stay in the sidebar after deleting a section": {
+      "hash": "0d664e6d3ac31644",
+      "source": "Stay in the sidebar after deleting a section"
     }
   }
 }
