@@ -287,8 +287,9 @@ export function AgentSkillsDialog(props: {
     }
   }
   let confirmingDiscard = false
-  const discardAllowed = async () => {
-    if (!dirty()) return true
+  const discardAllowed = async (action: "close" | "reload") => {
+    // Reload replaces the skill list but preserves the pending Markdown.
+    if (!dirty() && (action === "reload" || !source().trim())) return true
     if (confirmingDiscard) return false
     confirmingDiscard = true
     try {
@@ -307,10 +308,11 @@ export function AgentSkillsDialog(props: {
   const requestClose = async () => {
     // A submitted save cannot be discarded while it is in flight.
     if (save.isPending) return
-    if ((await discardAllowed()) && sameScope()) props.onClose()
+    if ((await discardAllowed("close")) && sameScope()) props.onClose()
   }
   const reload = async () => {
-    if (busy() || !(await discardAllowed()) || !sameScope() || busy()) return
+    if (busy() || !(await discardAllowed("reload")) || !sameScope() || busy())
+      return
     setReloading(true)
     try {
       const result = await query.refetch()
