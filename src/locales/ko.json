@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "계정은 자기 자신과 병합할 수 없습니다",
   "An account merge didn't finish": "계정 병합이 완료되지 않았습니다",
   "An account that isn't signed in here": "여기에 로그인되어 있지 않은 계정",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "삭제 중인 계정은 병합에 포함할 수 없습니다. 다른 계정을 선택하세요.",
   "An account with {{email}} already exists.": "{{email}}을(를) 사용하는 계정이 이미 존재합니다.",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "이 이메일을 사용하는 계정이 이미 다른 로그인 방법으로 존재합니다. 기존 로그인 방법으로 로그인하여 연결하세요",
   "An account with this email already exists.": "이 이메일로 된 계정이 이미 존재합니다.",
@@ -22717,5 +22716,6 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "삭제 중인 계정은 병합할 수 없습니다. 삭제가 아직 대기 중이라면 해당 계정으로 로그인하여 먼저 설정에서 취소하세요."
 }

@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "An account can't merge into itself",
   "An account merge didn't finish": "An account merge didn't finish",
   "An account that isn't signed in here": "An account that isn't signed in here",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "An account that's being deleted can't be part of a merge. Choose another account.",
   "An account with {{email}} already exists.": "An account with {{email}} already exists.",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "An account with this email already exists using another sign-in method. Sign in with your existing method to link",
   "An account with this email already exists.": "An account with this email already exists.",
@@ -22717,5 +22716,6 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
 }

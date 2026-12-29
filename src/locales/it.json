@@ -1876,7 +1876,6 @@
   "An account can't merge into itself": "Un account non può essere unito a se stesso",
   "An account merge didn't finish": "L'unione di un account non è stata completata",
   "An account that isn't signed in here": "Un account a cui non hai effettuato l'accesso qui",
-  "An account that's being deleted can't be part of a merge. Choose another account.": "Un account in fase di eliminazione non può partecipare a un'unione. Scegli un altro account.",
   "An account with {{email}} already exists.": "Esiste già un account con {{email}}.",
   "An account with this email already exists using another sign-in method. Sign in with your existing method to link": "Esiste già un account con questa e-mail che utilizza un altro metodo di accesso. Accedi con il metodo che usi già per collegarlo",
   "An account with this email already exists.": "Esiste già un account con questa email.",
@@ -22717,5 +22716,6 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first.": "Un account in fase di eliminazione non può essere unito. Se l'eliminazione è ancora in attesa, accedi a quell'account e annullala prima nelle impostazioni."
 }
