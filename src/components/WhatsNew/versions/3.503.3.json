@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Make profile editing easier",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your place when entering a handle",
+          "description": "If you type an @ in front of your Ditto handle, it is removed without moving the caret to the end, so you can keep editing where you were."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after resetting your profile",
+          "description": "After you reset profile changes, focus returns to the first field so you can continue editing with your keyboard."
+        }
+      ]
+    }
+  ]
+}
