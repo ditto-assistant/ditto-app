@@ -161,6 +161,48 @@ describe("AgentSkillsDialog", () => {
       "min-w-0"
     )
   })
+  it("recovers from a rejected file without losing pasted Markdown", async () => {
+    show()
+    await fireEvent.click(await screen.findByText("Import a SKILL.md"))
+    const picker = screen.getByLabelText("Choose Markdown file")
+    const source = screen.getByLabelText("Or paste a skill")
+    await fireEvent.input(source, { target: { value: "Keep me" } })
+    const oversized = new File(["x".repeat(65537)], "large.md")
+    await fireEvent.change(picker, { target: { files: [oversized] } })
+    expect(await screen.findByText(/at most 64 KiB/)).toBeVisible()
+    expect(source).toHaveValue("Keep me")
+    const valid = new File(["Valid"], "valid.md")
+    Object.defineProperty(valid, "text", { value: async () => "Valid" })
+    await fireEvent.change(picker, { target: { files: [valid] } })
+    await waitFor(() => expect(source).toHaveValue("Valid"))
+    expect(screen.queryByText(/at most 64 KiB/)).toBeNull()
+  })
+  it("clears read errors and ignores a slow file after manual correction", async () => {
+    show()
+    await fireEvent.click(await screen.findByText("Import a SKILL.md"))
+    const picker = screen.getByLabelText("Choose Markdown file")
+    const source = screen.getByLabelText("Or paste a skill")
+    const file = new File(["Old"], "old.md")
+    const read = Promise.withResolvers<string>()
+    Object.defineProperty(file, "text", {
+      value: vi
+        .fn()
+        .mockRejectedValueOnce(new Error())
+        .mockReturnValueOnce(read.promise),
+    })
+    await fireEvent.change(picker, { target: { files: [file] } })
+    expect(await screen.findByText("Couldn't read this file.")).toBeVisible()
+    await fireEvent.input(source, { target: { value: "First paste" } })
+    expect(screen.queryByText("Couldn't read this file.")).toBeNull()
+    await fireEvent.change(picker, { target: { files: [file] } })
+    const button = screen.getByRole("button", { name: "Import as draft" })
+    expect(button).toBeDisabled()
+    await fireEvent.input(source, { target: { value: "Later paste" } })
+    read.resolve("Old")
+    await read.promise
+    expect(source).toHaveValue("Later paste")
+    expect(button).toBeEnabled()
+  })
   it("protects pending Markdown on close but retains it on reload", async () => {
     show()
     await fireEvent.click(await screen.findByText("Import a SKILL.md"))
