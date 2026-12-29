@@ -5,7 +5,7 @@ const os = require("node:os");
 const net = require("node:net");
 const http = require("node:http");
 const { randomBytes, randomUUID } = require("node:crypto");
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const { installComputerHelper } = require("./computer-helper.cjs");
 const { ComputerLocalPolicy } = require("./computer-local-policy.cjs");
 
@@ -41,6 +41,7 @@ const guardedInputs = new Set([
   "computer_type_text", "computer_type_text_chars", "computer_hotkey",
   "computer_press_key", "computer_set_value", "computer_drag", "computer_drag_cursor",
 ]);
+const windowReads = new Set(["computer_get_window_state", "computer_zoom"]);
 const highlightTool = {
   name: "computer_highlight",
   description: "After computer_get_desktop_state, show a temporary ring at global Mac logical coordinates. Use for pointing only. This session becomes observation-only.",
@@ -76,6 +77,40 @@ function showRing(launcher, x, y) {
     });
     child.stdout.once("data", () => resolve(child));
   });
+}
+
+// The engine's app list covers only apps in the Dock. macOS names the rest.
+function readBundleId(pid) {
+  if (process.platform !== "darwin") return Promise.resolve("");
+  return new Promise((resolve) => {
+    execFile(
+      "/usr/bin/lsappinfo",
+      ["info", "-only", "bundleid", String(pid)],
+      { timeout: 2000 },
+      (error, stdout) => resolve(error ? "" : (/bundleID"?="([^"]+)"/i.exec(stdout)?.[1] ?? "")),
+    );
+  });
+}
+
+// The engine opens an app by bundle ID, or else by its name on disk. Every app
+// the call could mean counts, so each name of each one is checked.
+function launchTarget(args, apps) {
+  const text = (value) => (typeof value === "string" ? value.trim() : "");
+  const key = (value) => text(value).normalize("NFC").replace(/\.app$/i, "").toLowerCase();
+  const id = text(args.bundle_id);
+  const wanted = key(args.name);
+  const matches = apps.filter((app) => {
+    if (text(app?.bundle_id).toLowerCase() === (id || text(args.name)).toLowerCase()) return true;
+    return !id && [app?.name, path.basename(text(app?.launch_path))].some((name) => key(name) === wanted);
+  });
+  const appBundleId = id || text(matches[0]?.bundle_id);
+  if (!appBundleId || matches.some((app) => !text(app.bundle_id))) return { verified: false };
+  return {
+    appName: text(matches[0]?.name) || text(args.name),
+    appBundleId,
+    aliases: matches.flatMap((app) => [app.bundle_id, app.name, app.launch_path]),
+    verified: true,
+  };
 }
 
 const MAX_RESULT = 24 * 1024 * 1024;
@@ -175,6 +210,7 @@ class ComputerService {
     onChange = () => {},
     localPolicy = null,
     resolveTarget = null,
+    bundleIdForPid = readBundleId,
     monitor = watchInput,
     highlight = showRing,
   } = {}) {
@@ -190,6 +226,7 @@ class ComputerService {
     this.localPolicy =
       localPolicy || new ComputerLocalPolicy({ userDataDir: dataDir });
     this.resolveTarget = typeof resolveTarget === "function" ? resolveTarget : null;
+    this.bundleIdForPid = bundleIdForPid;
     this.enabled = false;
     this.generation = 0;
     this.sessions = new Map();
@@ -200,6 +237,7 @@ class ComputerService {
     this.knownWindows = new Map();
     this.knownWindowsById = new Map();
     this.frontmostApp = null;
+    this.desktopRatio = null;
   }
 
   async prepare() {
@@ -440,6 +478,7 @@ class ComputerService {
     this.knownWindows.clear();
     this.knownWindowsById.clear();
     this.frontmostApp = null;
+    this.desktopRatio = null;
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     for (const socket of this.sockets) socket.destroy();
@@ -464,7 +503,7 @@ class ComputerService {
     return this.status();
   }
 
-  recordObservedTargets(structured) {
+  recordObservedTargets(structured, limit = MAX_OBSERVED_ENTRIES) {
     if (!structured || typeof structured !== "object") return;
     const pickString = (...vals) => {
       for (const v of vals) {
@@ -512,8 +551,11 @@ class ComputerService {
           pid,
           appName: appName || prev.appName || "",
           appBundleId: appBundleId || prev.appBundleId || "",
+          aliases: [
+            ...new Set([...(prev.aliases ?? []), appName, pickString(entry.launch_path)]),
+          ].filter(Boolean),
         });
-        while (this.knownAppsByPid.size > MAX_OBSERVED_ENTRIES) {
+        while (this.knownAppsByPid.size > limit) {
           this.knownAppsByPid.delete(this.knownAppsByPid.keys().next().value);
         }
       }
@@ -560,19 +602,21 @@ class ComputerService {
           appName,
           appBundleId,
           bounds,
+          visible: entry.is_on_screen !== false && entry.on_current_space !== false,
+          z: Number(entry.z_index) || 0,
         };
         if (record.pid != null) {
           const key = `${record.pid}:${windowId}`;
           this.knownWindows.delete(key);
           this.knownWindows.set(key, record);
-          while (this.knownWindows.size > MAX_OBSERVED_ENTRIES) {
+          while (this.knownWindows.size > limit) {
             this.knownWindows.delete(this.knownWindows.keys().next().value);
           }
         }
         const idKey = String(windowId);
         this.knownWindowsById.delete(idKey);
         this.knownWindowsById.set(idKey, record);
-        while (this.knownWindowsById.size > MAX_OBSERVED_ENTRIES) {
+        while (this.knownWindowsById.size > limit) {
           this.knownWindowsById.delete(this.knownWindowsById.keys().next().value);
         }
       }
@@ -600,72 +644,80 @@ class ComputerService {
     rememberWindow(structured);
   }
 
+  // A window record has only a localized name, so the app list for the same
+  // process supplies the bundle ID and the app's other names.
   lookupCachedTarget(args) {
-    const pid = args.pid != null ? Number(args.pid) : null;
-    const windowId = args.window_id ?? args.windowId ?? null;
-    if (pid != null && Number.isInteger(pid) && windowId != null) {
-      const win = this.knownWindows.get(`${pid}:${windowId}`);
-      if (win && (win.appName || win.appBundleId)) {
-        return {
-          appName: win.appName,
-          appBundleId: win.appBundleId,
-          pid,
-          windowId,
-          verified: true,
-        };
-      }
-    }
-    if (pid != null && Number.isInteger(pid)) {
-      const app = this.knownAppsByPid.get(pid);
-      if (app && (app.appName || app.appBundleId)) {
-        return {
-          appName: app.appName,
-          appBundleId: app.appBundleId,
-          pid,
-          verified: true,
-        };
-      }
-    }
-    if (windowId != null) {
-      const win = this.knownWindowsById.get(String(windowId));
-      if (win && (win.appName || win.appBundleId)) {
-        return {
-          appName: win.appName,
-          appBundleId: win.appBundleId,
-          pid: win.pid,
-          windowId,
-          verified: true,
-        };
-      }
-    }
-    if (typeof args.x === "number" && typeof args.y === "number") {
-      for (const win of this.knownWindows.values()) {
-        const b = win.bounds;
-        if (
-          b &&
-          args.x >= b.x &&
-          args.x <= b.x + b.width &&
-          args.y >= b.y &&
-          args.y <= b.y + b.height &&
-          (win.appName || win.appBundleId)
-        ) {
-          return {
-            appName: win.appName,
-            appBundleId: win.appBundleId,
-            pid: win.pid,
-            windowId: win.windowId,
-            verified: true,
-          };
-        }
-      }
-      // Never assume an unbounded frontmost app owns coordinates outside every
-      // observed window: return unverified so state-changing calls fail closed.
-      return { verified: false };
-    }
-    return { verified: false };
+    const target = this.findCachedTarget(args);
+    if (!target) return { verified: false };
+    const app = this.knownAppsByPid.get(target.pid);
+    const appName = target.appName || app?.appName || "";
+    const appBundleId = target.appBundleId || app?.appBundleId || "";
+    if (!appName && !appBundleId) return { verified: false };
+    return {
+      appName,
+      appBundleId,
+      aliases: app?.aliases ?? [],
+      pid: target.pid,
+      windowId: target.windowId,
+      verified: true,
+    };
   }
 
-  async resolveTrustedTarget(args, sessionId) {
+  findCachedTarget(args) {
+    const pid = args.pid != null ? Number(args.pid) : null;
+    const windowId = args.window_id ?? args.windowId ?? null;
+    if (windowId != null) {
+      // The window decides the app, so a process ID must agree with it.
+      const win = this.knownWindowsById.get(String(windowId));
+      return win && (pid == null || win.pid === pid) ? win : null;
+    }
+    if (pid != null) return this.knownAppsByPid.get(pid) ?? null;
+    if (typeof args.x !== "number" || typeof args.y !== "number") return null;
+    // Never assume an unbounded frontmost app owns coordinates outside every
+    // observed window: return nothing so state-changing calls fail closed.
+    let top = null;
+    for (const win of this.knownWindowsById.values()) {
+      const b = win.bounds;
+      if (
+        b &&
+        win.visible &&
+        args.x >= b.x &&
+        args.x <= b.x + b.width &&
+        args.y >= b.y &&
+        args.y <= b.y + b.height &&
+        (!top || win.z > top.z)
+      )
+        top = win;
+    }
+    return top;
+  }
+
+  async probe(name, sessionId) {
+    if (!(this.catalog || []).some((tool) => tool.name === `computer_${name}`)) return null;
+    try {
+      const res = await this.request({
+        method: "call",
+        name,
+        args: { session: sessionId },
+        session_id: sessionId,
+      });
+      return res && !res.isError ? (res.structuredContent ?? null) : null;
+    } catch {
+      // The caller fails closed while target identity remains unverified.
+      return null;
+    }
+  }
+
+  recordDesktopRatio(structured) {
+    const ratio = structured?.screenshot_width / structured?.screen_width;
+    this.desktopRatio = ratio > 0 && Number.isFinite(ratio) ? Math.max(1, ratio) : null;
+  }
+
+  async resolveTrustedTarget(args, sessionId, toolName) {
+    if (toolName === "computer_launch_app") {
+      const apps = (await this.probe("list_apps", sessionId))?.apps;
+      return launchTarget(args, Array.isArray(apps) ? apps : []);
+    }
     const hasPid = args.pid != null;
     const hasWindow = args.window_id != null || args.windowId != null;
     const hasCoords = typeof args.x === "number" && typeof args.y === "number";
@@ -702,30 +754,24 @@ class ComputerService {
       }
     }
 
-    // Refresh trusted OS app/window metadata directly from the local helper
-    // whenever a call targets a PID, window, or screen coordinates not yet seen.
-    const catalogNames = new Set((this.catalog || []).map((t) => t.name));
-    const probes = [];
-    if (catalogNames.has("computer_list_windows")) probes.push("list_windows");
-    if (catalogNames.has("computer_list_apps")) probes.push("list_apps");
-    for (const probe of probes) {
-      try {
-        const res = await this.request({
-          method: "call",
-          name: probe,
-          args: { session: sessionId },
-          session_id: sessionId,
-        });
-        if (res && !res.isError && res.structuredContent) {
-          this.recordObservedTargets(res.structuredContent);
-        }
-      } catch {
-        // Fail closed below if target identity remains unverified.
-      }
-      const afterProbe = this.lookupCachedTarget(args);
-      if (afterProbe.verified) return afterProbe;
+    // A click without a window uses desktop screenshot pixels, but window
+    // bounds use logical points.
+    if (toolName === "computer_click" && !hasPid && !hasWindow) {
+      if (!this.desktopRatio)
+        this.recordDesktopRatio(await this.probe("get_desktop_state", sessionId));
+      if (!this.desktopRatio) return { verified: false };
+      args = { x: args.x / this.desktopRatio, y: args.y / this.desktopRatio };
     }
-    return { verified: false };
+
+    // Refresh trusted OS app/window metadata directly from the local helper
+    // before every targeted call. This list is dropped on the next call, so
+    // keep all of it: a missing window would be mistaken for another one.
+    for (const name of ["list_windows", "list_apps"])
+      this.recordObservedTargets(await this.probe(name, sessionId), Infinity);
+    const target = this.lookupCachedTarget(args);
+    if (target.verified && !target.appBundleId && target.pid)
+      target.appBundleId = await this.bundleIdForPid(target.pid);
+    return target;
   }
 
   subscribeToInput(listener) {
@@ -804,20 +850,21 @@ class ComputerService {
               return refused("Inspect the desktop first and supply only global x and y.");
           }
           const isTargeted =
+            (name === "computer_launch_app" && Boolean(args.bundle_id || args.name)) ||
             args.pid != null ||
             args.window_id != null ||
             args.windowId != null ||
             (typeof args.x === "number" && typeof args.y === "number");
           if (this.localPolicy) {
             const trustedTarget = isTargeted
-              ? await this.resolveTrustedTarget(args, id)
+              ? await this.resolveTrustedTarget(args, id, name)
               : {};
             check();
             const localDecision = this.localPolicy.evaluate(
               name,
               args,
               trustedTarget,
-              { requireVerifiedTarget: isTargeted && (action || marker) },
+              { requireVerifiedTarget: isTargeted && (action || marker || windowReads.has(name)) },
             );
             if (!localDecision.allowed) {
               this.localPolicy.appendLog({
@@ -932,6 +979,7 @@ class ComputerService {
             return refused("Local input detected. Inspect again after handback.");
           if (epoch === inputEpoch && !result.isError && name === "computer_get_desktop_state" &&
               result.content?.some((part) => part.type === "image")) {
+            this.recordDesktopRatio(result.structuredContent);
             desktopSeen = true;
             interrupted = false;
             previous = null;
