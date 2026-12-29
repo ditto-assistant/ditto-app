@@ -122,6 +122,34 @@ describe("AgentSkillsDialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
     await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
   })
+  it("protects pending Markdown on close but retains it on reload", async () => {
+    show()
+    await fireEvent.click(await screen.findByText("Import a SKILL.md"))
+    const source = screen.getByLabelText("Or paste a skill")
+    await fireEvent.input(source, { target: { value: "# draft notes" } })
+    expect(screen.getByRole("button", { name: "Save skills" })).toBeDisabled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Reload saved skills" })
+    )
+    await screen.findByText("Loaded the latest saved skills.")
+    expect(source).toHaveValue("# draft notes")
+    await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Discard skill changes?" })
+      ).toBeNull()
+    )
+    expect(mocks.closed).not.toHaveBeenCalled()
+    expect(source).toHaveValue("# draft notes")
+    await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Discard changes" })
+    )
+    await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
+  })
   it("identifies the active skill when creating and switching drafts", async () => {
     show()
     const active = () => screen.getByRole("button", { pressed: true })
