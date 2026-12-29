@@ -22494,5 +22494,7 @@
   "Deleted with the account, along with what Ditto remembers from them.": "Deleted with the account, along with what Ditto remembers from them.",
   "Tick the box that says your private chats are deleted.": "Tick the box that says your private chats are deleted.",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.",
-  "Private chats keep this agent from being moved": "Private chats keep this agent from being moved"
+  "Private chats keep this agent from being moved": "Private chats keep this agent from being moved",
+  "This hotkey's own account has private chats": "This hotkey's own account has private chats",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before."
 }

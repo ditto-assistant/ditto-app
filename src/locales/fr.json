@@ -22494,5 +22494,7 @@
   "Deleted with the account, along with what Ditto remembers from them.": "Supprimées avec le compte, ainsi que ce que Ditto en a retenu.",
   "Tick the box that says your private chats are deleted.": "Cochez la case indiquant que vos discussions privées seront supprimées.",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Supprimer mes discussions privées dans les Espaces d’autres personnes et ce que Ditto en a retenu. Cette action est irréversible.",
-  "Private chats keep this agent from being moved": "Des discussions privées empêchent de déplacer cet agent"
+  "Private chats keep this agent from being moved": "Des discussions privées empêchent de déplacer cet agent",
+  "This hotkey's own account has private chats": "Le compte propre à cette hotkey contient des discussions privées",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Ditto ne peut pas encore les déplacer vers votre compte, la hotkey n’a donc pas été associée. Rien n’a été modifié et elle fonctionne comme avant."
 }

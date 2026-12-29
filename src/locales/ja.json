@@ -22494,5 +22494,7 @@
   "Deleted with the account, along with what Ditto remembers from them.": "アカウントとともに削除されます。Dittoがそこから記憶した内容も削除されます。",
   "Tick the box that says your private chats are deleted.": "プライベートチャットが削除されることを確認するチェックボックスをオンにしてください。",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "他の人のスペースにある自分のプライベートチャットと、Dittoがそこから記憶した内容を削除します。この操作は元に戻せません。",
-  "Private chats keep this agent from being moved": "プライベートチャットがあるため、このエージェントを移動できません"
+  "Private chats keep this agent from being moved": "プライベートチャットがあるため、このエージェントを移動できません",
+  "This hotkey's own account has private chats": "このホットキー自身のアカウントにプライベートチャットがあります",
+  "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": "Dittoはまだそれらをあなたのアカウントに移動できないため、ホットキーはリンクされませんでした。変更は行われておらず、これまでどおり使えます。"
 }

@@ -89985,6 +89985,14 @@
     "Private chats keep this agent from being moved": {
       "hash": "dcd8940306d4c379",
       "source": "Private chats keep this agent from being moved"
+    },
+    "This hotkey's own account has private chats": {
+      "hash": "f5436814f4b87ef9",
+      "source": "This hotkey's own account has private chats"
+    },
+    "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before.": {
+      "hash": "c37c60e526b2793f",
+      "source": "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before."
     }
   }
 }
