@@ -42,7 +42,8 @@ export default function MobileAgentMenu(props: {
           props.triggerRef(element)
           // Kobalte opens even after preventDefault, so intercept repeats first.
           const stopRepeat = (event: KeyboardEvent) => {
-            if (event.key !== "Enter" || !event.repeat) return
+            if (!event.repeat || (event.key !== "Enter" && event.key !== " "))
+              return
             event.preventDefault()
             event.stopPropagation()
           }

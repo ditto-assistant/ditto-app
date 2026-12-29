@@ -31,11 +31,11 @@ describe("MobileAgentMenu", () => {
   }
 
   it.each(["Enter", " "])(
-    "ignores held Enter after notifications but accepts a fresh %j",
+    "ignores held %j after notifications but accepts a fresh press",
     async (key) => {
       const { trigger, onOpen } = setup()
       trigger.focus()
-      await fireEvent.keyDown(trigger, { key: "Enter", repeat: true })
+      await fireEvent.keyDown(trigger, { key, repeat: true })
       flush()
       expect(onOpen).not.toHaveBeenCalled()
       expect(screen.queryByRole("menu")).toBeNull()
