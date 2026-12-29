@@ -60,8 +60,13 @@ export function matchScore(query: string, name: string): number {
 
 /** "vscode" → "v" + "s" + "code" in "Visual Studio Code". */
 function matchesWordStarts(query: string, words: string[]): boolean {
+  // Dead ends, so repeated short words can't multiply the paths to try.
+  const tried = new Set<number>()
   const from = (at: number, word: number): boolean => {
     if (at === query.length) return true
+    const state = at * (words.length + 1) + word
+    if (tried.has(state)) return false
+    tried.add(state)
     for (let next = word; next < words.length; next++) {
       const text = words[next]
       let length = 0

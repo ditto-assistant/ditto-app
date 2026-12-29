@@ -116,6 +116,12 @@ describe("launcher ranking", () => {
     expect(first("cal", recordUsage(none, key, "cal", NOW))).toBe("Calculator")
   })
 
+  it("gives up quickly on a name made of repeated words", () => {
+    const started = performance.now()
+    matchScore(`${"a".repeat(63)}b`, "aa ".repeat(100))
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
   it("keeps the latest searches, numbers included", () => {
     let usage = none
     for (let i = 0; i < 300; i++)

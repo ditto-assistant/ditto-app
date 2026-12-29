@@ -123,6 +123,17 @@ describe("cloudLauncherChat", () => {
       t
     )
     expect(chat?.sendsAs).toBe("Sends as you")
+    const readOnly = connection({
+      id: "c2",
+      capabilities: { canSend: false, sendHint: "", sendMode: "read_only" },
+    })
+    const unknown = session({ provider: "slack" })
+    expect(cloudLauncherChat(unknown, [connection(), readOnly], "", t)).toBe(
+      null
+    )
+    expect(
+      cloudLauncherChat(slack, [connection(), readOnly], "", t)
+    ).not.toBeNull()
   })
 
   it("needs the computer a synced chat goes through", () => {

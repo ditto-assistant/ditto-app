@@ -163,6 +163,23 @@ export function cloudLauncherChat(
       : connection.desktopOnline === true
     : connection.capabilities?.canSend === true
   if (!canSend) return null
+  // Not knowing which connection it is, any of them has to be able to send.
+  const siblings = owner
+    ? [owner]
+    : connections.filter(
+        (entry) =>
+          entry.provider.trim().toLowerCase() === provider &&
+          entry.status === connection.status
+      )
+  if (
+    !relayed &&
+    !siblings.every((entry) => entry.capabilities?.canSend === true)
+  )
+    return null
+  const hint =
+    !relayed && siblings.length === 1
+      ? connection.capabilities?.sendHint.trim()
+      : ""
   const sender = relayed
     ? metadata?.desktopAccountLabel?.trim()
     : owner?.displayName.trim()
@@ -176,7 +193,7 @@ export function cloudLauncherChat(
     title: connectorThreadBaseTitle(session),
     detail: qualifier || metadata?.guildName || "",
     sendsAs:
-      (!relayed && connection.capabilities?.sendHint.trim()) ||
+      hint ||
       (sender
         ? t(msg("Sends as {{account}}"), { account: sender })
         : t(msg("Sends as you"))),
