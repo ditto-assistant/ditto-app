@@ -1,4 +1,9 @@
+import type { KeyStorageStatus } from "@/api/keyStorage"
 import type { LLMModel } from "@/api/services"
+import {
+  PROVIDER_CATALOG_ORDER,
+  providerCatalogHasOwnKey,
+} from "@/lib/provider-catalogs"
 import { isTEEModel } from "@/lib/tee"
 
 /**
@@ -62,6 +67,24 @@ export function routedWithDittoPrivacy(model: PolicyFields): boolean {
   }
   const id = String(model.openrouterName || model.name || "").toLowerCase()
   return !PREFIX_PROVIDERS.some((prefix) => id.startsWith(`${prefix}/`))
+}
+
+/**
+ * Whether one of the person's own keys certainly answers the model in chat: the key of
+ * the provider its name starts with, else their OpenRouter key. Their agreement with
+ * that company applies then.
+ */
+export function ownKeyServes(
+  model: PolicyFields,
+  keys: KeyStorageStatus[]
+): boolean {
+  const vendor = model.name.trim().toLowerCase().split("/")[0]
+  const own = PROVIDER_CATALOG_ORDER.find((id) => id === vendor)
+  return (
+    (!!own && providerCatalogHasOwnKey(keys, own)) ||
+    (!PREFIX_PROVIDERS.includes(vendor) &&
+      providerCatalogHasOwnKey(keys, "openrouter"))
+  )
 }
 
 /**

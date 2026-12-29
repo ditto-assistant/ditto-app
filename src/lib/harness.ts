@@ -126,3 +126,7 @@ export function billingLabelForHarness(
   const option = harnessOption(harnessId)
   return option.billingLabel ?? billingModeLabel(billingMode)
 }
+
+// The model the backend runs when the user has not selected one. Keep it equal
+// to AgentModel in the backend's pkg/services/agentjobs/config.go.
+export const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6.1-sol"

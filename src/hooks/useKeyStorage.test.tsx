@@ -13,6 +13,7 @@ const mockUser = vi.hoisted(() => ({
 
 vi.mock("@/lib/fetchDittoAPI", () => ({
   fetchDittoAPIOrThrow,
+  fetchDittoAPI: async () => ({ ok: { keys: [] } }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -21,7 +22,13 @@ vi.mock("@/hooks/useAuth", () => ({
   }),
 }))
 
-import { useSavedKeys } from "./useKeyStorage"
+import {
+  useDeleteUserKeys,
+  useSavedKeys,
+  useUpdateUserKeys,
+  useUpsertUserKeys,
+} from "./useKeyStorage"
+import { OPENROUTER_MODELS_SYNC_QUERY_KEY } from "./useModelsSync"
 
 let client: QueryClient | undefined
 
@@ -91,5 +98,36 @@ describe("useSavedKeys", () => {
     expect(savedKeys()).not.toBe(retained)
     expect(retained).toEqual(initial)
     expect(savedKeys()).toEqual(updated)
+  })
+})
+
+describe("a changed key", () => {
+  // The labels in the list depend on whose key answers.
+  it.each([
+    ["added", () => useUpsertUserKeys(), [{ provider: "openai", key: "k" }]],
+    [
+      "switched",
+      () => useUpdateUserKeys(),
+      [{ provider: "openai", enabled: false }],
+    ],
+    ["removed", () => useDeleteUserKeys(), ["openai"]],
+  ])("refreshes the synced model list when %s", async (_name, hook, input) => {
+    client = new QueryClient()
+    const list = [...OPENROUTER_MODELS_SYNC_QUERY_KEY, "keys-user"]
+    client.setQueryData(list, { models: [], syncedAt: 1 })
+    let mutation!: { mutateAsync?: unknown; mutate: (value: any) => unknown }
+    render(() => (
+      <QueryClientProvider client={client!}>
+        {(() => {
+          mutation = hook() as typeof mutation
+          return null
+        })()}
+      </QueryClientProvider>
+    ))
+    expect(client.getQueryState(list)?.isInvalidated).toBe(false)
+    void mutation.mutate(input)
+    await waitFor(() =>
+      expect(client!.getQueryState(list)?.isInvalidated).toBe(true)
+    )
   })
 })

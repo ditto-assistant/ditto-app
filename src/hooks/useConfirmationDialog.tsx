@@ -39,6 +39,11 @@ export interface ConfirmationDialogConfig {
   onConfirm?: () => unknown
   onCancel?: () => unknown
   variant?: "default" | "destructive"
+  /**
+   * Asked when it is this dialog's turn. True confirms it without showing it, because
+   * the answer was given while it waited.
+   */
+  alreadyConfirmed?: () => boolean
   /** A decision launched by the active drawer may temporarily replace it. */
   drawerPriority?: boolean
 }
@@ -86,6 +91,11 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     if (disposed || activeRequest || closeTimer !== undefined) return
     const next = requests.shift()
     if (!next) return
+    if (next.resolve && next.config.alreadyConfirmed?.()) {
+      next.resolve(true)
+      openNext()
+      return
+    }
     activeRequest = next
     setConfig(next.config)
     setError("")

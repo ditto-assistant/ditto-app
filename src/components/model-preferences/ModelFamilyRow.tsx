@@ -320,7 +320,7 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
                   {modelFamilyFlavorLabel(props.family, displayModel())}
                 </span>
               </Show>
-              <Show when={privacyBadge(displayModel())}>
+              <Show when={privacyBadge(displayModel(), props.fusionEnabled)}>
                 {(badge) => (
                   <span class="model-family-privacy">{t(badge())}</span>
                 )}
@@ -718,7 +718,13 @@ export const ModelFamilyRow: Component<ModelFamilyRowProps> = (props) => {
   )
 }
 
-function privacyBadge(model: LLMModel): string | undefined {
+function privacyBadge(
+  model: LLMModel,
+  fusionEnabled: boolean
+): string | undefined {
+  // A blended answer goes to several providers, and what one model's label says
+  // doesn't hold for it.
+  if (fusionEnabled) return undefined
   // Only what the server reports, so the badges and the details agree.
   const policy = modelDataPolicy(model)
   if (policy === "tee") return "TEE"

@@ -104,6 +104,21 @@ describe("ModelDetails", () => {
     expect(screen.getByText("Jan 15, 2027")).toBeInTheDocument()
   })
 
+  it("says nothing about data while Fusion is on", () => {
+    render(() => (
+      <ModelDetails
+        model={{ ...baseModel, zeroDataRetentionSupported: true }}
+        isOpen
+        fusionEnabled
+        onClose={() => undefined}
+      />
+    ))
+    flush()
+    expect(screen.getByText("Model ID")).toBeInTheDocument()
+    expect(screen.queryByText("Data Policy")).toBeNull()
+    expect(screen.queryByText(/retention/i)).toBeNull()
+  })
+
   it("shows model facts without generated character traits or ratings", async () => {
     renderDetails({
       ...baseModel,
