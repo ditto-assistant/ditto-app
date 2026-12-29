@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer plan names",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See one name for pay-as-you-go plans",
+          "description": "The sidebar, plan cards, and billing details now consistently call plans without a subscription “Pay as you go,” so you won't see conflicting names for the same plan."
+        }
+      ]
+    }
+  ]
+}
