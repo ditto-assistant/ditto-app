@@ -8,10 +8,19 @@ import { msg, T, useT } from "@/i18n"
 /** In readGraphIds, stands for whatever central Space the install has. */
 export const CENTRAL_SPACE = "central"
 
-/** Whether channels read the central Space and no other. */
-export function readsOnlyCentral(readGraphIds: readonly string[]): boolean {
+/**
+ * Whether channels read the central Space and no other. A list can also name
+ * that Space by its id.
+ */
+export function readsOnlyCentral(
+  readGraphIds: readonly string[],
+  centralKgId: string
+): boolean {
   return (
-    readGraphIds.length > 0 && readGraphIds.every((id) => id === CENTRAL_SPACE)
+    readGraphIds.length > 0 &&
+    readGraphIds.every(
+      (id) => id === CENTRAL_SPACE || (!!id && id === centralKgId)
+    )
   )
 }
 
@@ -132,7 +141,8 @@ export const CentralSpacePicker: Component<{
  */
 export const SlackReadScope: Component<{
   installId: string
-  readGraphIds: string[]
+  /** The choice shown: the central Space alone, or other Spaces too. */
+  centralOnly: boolean
   centralKgId: string
   spaces: SpaceOption[]
   centralLabel?: string
@@ -148,14 +158,13 @@ export const SlackReadScope: Component<{
 }> = (props) => {
   const t = useT()
   const confirmWideReads = useConfirmWideReads()
-  const centralOnly = () => readsOnlyCentral(props.readGraphIds)
   const name = () => `slack-reads-${props.installId}`
   let centralRadio: HTMLInputElement | undefined
 
   // Pointer, arrow keys and assistive tools all arrive as a change. The choice
   // shown stays the saved one until the person confirms.
   const widen = (event: Event & { currentTarget: HTMLInputElement }) => {
-    if (!centralOnly()) return
+    if (!props.centralOnly) return
     event.currentTarget.checked = false
     if (centralRadio) centralRadio.checked = true
     confirmWideReads(() => props.onReadChange([]))
@@ -171,7 +180,7 @@ export const SlackReadScope: Component<{
           type="radio"
           name={name()}
           class="mt-0.5 h-4 w-4 shrink-0"
-          checked={centralOnly()}
+          checked={props.centralOnly}
           ref={(el) => (centralRadio = el)}
           onChange={() => props.onReadChange([CENTRAL_SPACE])}
         />
@@ -186,7 +195,7 @@ export const SlackReadScope: Component<{
           </span>
         </span>
       </label>
-      <Show when={centralOnly()}>
+      <Show when={props.centralOnly}>
         <div class="space-y-1.5 pl-6">
           <CentralSpacePicker
             installId={props.installId}
@@ -238,7 +247,7 @@ export const SlackReadScope: Component<{
           type="radio"
           name={name()}
           class="mt-0.5 h-4 w-4 shrink-0"
-          checked={!centralOnly()}
+          checked={!props.centralOnly}
           onChange={widen}
         />
         <span class="space-y-0.5">
@@ -254,7 +263,7 @@ export const SlackReadScope: Component<{
           </span>
         </span>
       </label>
-      <Show when={!centralOnly()}>
+      <Show when={!props.centralOnly}>
         <div class="pl-6">{props.children}</div>
       </Show>
     </fieldset>
