@@ -481,10 +481,8 @@ export async function runNotificationApproval(
         })
       return false
     }
+    if (answer === "unproven") return false
     if (!answer) {
-      if (decision === "approve" && entry.approvalRequiresPasskey) {
-        return false
-      }
       if (current)
         upsertNotification({
           ...current,
@@ -536,7 +534,7 @@ export const NotificationApprovalActions: Component<{
     <>
       <Show when={props.entry.approvedOnCardOnly}>
         <Show when={!chat()?.pairId}>
-          <p class="m-0 w-full text-xs text-muted-foreground">
+          <p class="notification-actions-note m-0 w-full text-xs text-muted-foreground">
             {props.entry.approvalInChat || chat()
               ? t(msg("This request is waiting in its chat."))
               : t(msg("This request can't be approved from here."))}

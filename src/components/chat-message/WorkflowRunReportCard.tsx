@@ -155,14 +155,15 @@ export const WorkflowRunReportCard: Component<{
       }
       setItemDecision(key, approve ? "approved" : "rejected")
     } catch (error) {
+      const refusal = toolApprovalRefusal(t, getErrorCode(error))
       const msgText =
-        toolApprovalRefusal(t, getErrorCode(error))?.notRun ??
+        refusal?.notRun ??
         toUserFacingError(error, t, {
           operation: approve
             ? t(msg("Couldn't approve action"))
             : t(msg("Couldn't reject action")),
         }).message
-      setItemDecision(key, "error", msgText)
+      setItemDecision(key, refusal?.closed ? "failed" : "error", msgText)
     }
   }
 
