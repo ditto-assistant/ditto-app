@@ -26,7 +26,10 @@ import {
   type ToolApproval,
 } from "@/api/toolApprovals"
 import { msg, type TranslateFn, useT } from "@/i18n"
-import { reopenedToolApprovalText } from "@/components/chat-message/toolApprovalNotices"
+import {
+  closedToolApprovalText,
+  reopenedToolApprovalText,
+} from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -46,6 +49,7 @@ import {
   keyCreditFromMetadata,
   kindFromServerKind,
   type Notification,
+  notificationScopeUserId,
   removeClearableNotifications,
   removeNotification,
   replaceServerNotifications,
@@ -378,18 +382,29 @@ function toStoreEntry(
   }
 }
 
-// Why a request closed without running, in the app's words. Its alert is
-// written once, so the list read afterwards doesn't say it.
-const MAX_CLOSED_REASONS = 50
-const closedReasons = new Map<string, string>()
+// The code a request closed with, per account. Its alert is written once, so the
+// list read afterwards doesn't say it.
+const MAX_CLOSED_APPROVALS = 50
+const closedApprovals = new Map<string, string>()
+const closedKey = (uid: string, approvalId: string) => `${uid}\n${approvalId}`
 
-export function keepClosedReason(approvalId: string, reason: string): void {
-  closedReasons.delete(approvalId)
-  closedReasons.set(approvalId, reason)
-  for (const oldest of closedReasons.keys()) {
-    if (closedReasons.size <= MAX_CLOSED_REASONS) break
-    closedReasons.delete(oldest)
+/** An answer closed this request: it says why, and can't be decided any more. */
+export function closeListedApproval(
+  approvalId: string,
+  code: string,
+  uid = notificationScopeUserId()
+): void {
+  closedApprovals.delete(closedKey(uid, approvalId))
+  closedApprovals.set(closedKey(uid, approvalId), code)
+  for (const oldest of closedApprovals.keys()) {
+    if (closedApprovals.size <= MAX_CLOSED_APPROVALS) break
+    closedApprovals.delete(oldest)
   }
+  // The list still has it until it is read again.
+  queryClient.setQueryData<ToolApproval[]>(
+    [...decidableApprovalsKey, uid],
+    (listed) => listed?.filter((approval) => approval.id !== approvalId)
+  )
 }
 
 /** Join durable alerts to the caller's live approval queue. The server page
@@ -420,10 +435,15 @@ export function inboxEntries(
   ): Notification => {
     const approval = openById?.get(approvalId ?? "")
     if (!approval || !entry.approvalId) {
-      const closed = closedReasons.get(approvalId ?? "")
-      return closed ? { ...entry, body: closed } : entry
+      const code = closedApprovals.get(closedKey(uid, approvalId ?? ""))
+      const body = closedToolApprovalText(t, code)
+      return body ? { ...entry, body } : entry
     }
-    const listed = { ...entry, approvalInChat: approval.surface === "chat" }
+    const listed = {
+      ...entry,
+      approvalInChat: approval.surface === "chat",
+      approvalChat: entry.approvalChat ?? approval.chat ?? undefined,
+    }
     const body = reopenedToolApprovalText(t, approval)
     return body
       ? { ...listed, body, approvedOnCardOnly: true }

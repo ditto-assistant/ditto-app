@@ -18,7 +18,7 @@ import {
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
 import {
-  keepClosedReason,
+  closeListedApproval,
   refreshNotificationInbox,
 } from "@/hooks/useNotificationInbox"
 
@@ -30,6 +30,13 @@ function isPasskeyRequiredError(error: unknown): boolean {
     getErrorCode(error) === "passkey_required" || getErrorStatus(error) === 428
   )
 }
+
+// The server checks the passkey first, so nothing ran.
+const PASSKEY_REFUSALS = new Set([
+  "passkey_origin_rejected",
+  "passkey_verification_failed",
+  "passkey_unavailable",
+])
 
 function passkeyErrorText(error: unknown): string {
   const code = getErrorCode(error)
@@ -126,11 +133,11 @@ export async function allowToolApproval(
     return true
   } catch (error) {
     if (revision !== getNotificationScopeRevision()) return false
-    refusal = toolApprovalRefusal(t, getErrorCode(error))
-    if (refusal?.closed) keepClosedReason(id, refusal.notRun)
+    const code = getErrorCode(error)
+    refusal = toolApprovalRefusal(t, code)
+    if (code && refusal?.closed) closeListedApproval(id, code)
     const unproven =
-      isPasskeyRequiredError(error) ||
-      getErrorCode(error) === "passkey_origin_rejected"
+      isPasskeyRequiredError(error) || PASSKEY_REFUSALS.has(code ?? "")
     toast.error(
       refusal?.notRun ??
         (unproven

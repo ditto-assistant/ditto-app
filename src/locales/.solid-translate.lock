@@ -29150,6 +29150,22 @@
       "hash": "8b782afb094d1eda",
       "source": "This request can't be approved from here."
     },
+    "This connection is shared with you, and its owner has to reconnect it first. Nothing was run. You can approve again after that.": {
+      "hash": "6a0ab7ea8472089f",
+      "source": "This connection is shared with you, and its owner has to reconnect it first. Nothing was run. You can approve again after that."
+    },
+    "There was no time left to run this one. Nothing was run. You can approve it again.": {
+      "hash": "67cae4644d45c97c",
+      "source": "There was no time left to run this one. Nothing was run. You can approve it again."
+    },
+    "We don't know whether this ran. Please check before you ask for it again.": {
+      "hash": "dc5359e6f48f528c",
+      "source": "We don't know whether this ran. Please check before you ask for it again."
+    },
+    "The outcome is unknown": {
+      "hash": "2e3d2a562c1d441d",
+      "source": "The outcome is unknown"
+    },
     "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again.": {
       "hash": "21d1dde2d6052cec",
       "source": "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again."

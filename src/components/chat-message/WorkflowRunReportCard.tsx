@@ -1,5 +1,5 @@
 import { AlertTriangle, Check, Loader2, Workflow, X } from "lucide-solid"
-import { Component, createSignal, For, Show } from "solid-js"
+import { Component, createSignal, flush, For, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
 import { NOT_SHOWN } from "@/api/chatToolApprovals"
@@ -61,6 +61,8 @@ export const WorkflowRunReportCard: Component<{
     ReadonlyMap<string, { state: ApprovalItemDecision; error?: string }>
   >(new Map())
 
+  const rows = new Map<string, HTMLElement>()
+
   const itemDecision = (key: string) =>
     decisions().get(key) ?? { state: "pending" as ApprovalItemDecision }
 
@@ -79,6 +81,7 @@ export const WorkflowRunReportCard: Component<{
   ) => {
     const key = approvalItemKey(item, index)
     if (itemDecision(key).state === "busy") return
+    const hadFocus = !!rows.get(key)?.contains(document.activeElement)
     setItemDecision(key, "busy")
     try {
       if (item.source === "recipe_action" && item.actionId) {
@@ -164,6 +167,14 @@ export const WorkflowRunReportCard: Component<{
             : t(msg("Couldn't reject action")),
         }).message
       setItemDecision(key, refusal?.closed ? "failed" : "error", msgText)
+    } finally {
+      // The buttons go with the decision, so the focus moves to what came of it.
+      flush()
+      const row = rows.get(key)
+      if (hadFocus && row && !row.contains(document.activeElement))
+        row
+          .querySelector<HTMLElement>("[data-workflow-approval-outcome]")
+          ?.focus()
     }
   }
 
@@ -235,7 +246,11 @@ export const WorkflowRunReportCard: Component<{
               const key = () => approvalItemKey(item, index())
               const dec = () => itemDecision(key())
               return (
-                <div class={insetBox} data-testid="workflow-inline-approval">
+                <div
+                  ref={(el: HTMLElement) => rows.set(key(), el)}
+                  class={insetBox}
+                  data-testid="workflow-inline-approval"
+                >
                   <div class="space-y-1">
                     <div class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-foreground">
                       <span>
@@ -266,22 +281,34 @@ export const WorkflowRunReportCard: Component<{
                         dec().state !== "failed"
                       }
                       fallback={
-                        <span class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                        <span
+                          tabindex="-1"
+                          data-workflow-approval-outcome
+                          class="inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
                           <Show
                             when={dec().state === "approved"}
                             fallback={
                               dec().state === "failed" ? (
                                 <AlertTriangle
                                   size={13}
-                                  class="text-amber-600 dark:text-amber-400"
+                                  class="shrink-0 text-amber-600 dark:text-amber-400"
                                   aria-hidden="true"
                                 />
                               ) : (
-                                <X size={13} aria-hidden="true" />
+                                <X
+                                  size={13}
+                                  class="shrink-0"
+                                  aria-hidden="true"
+                                />
                               )
                             }
                           >
-                            <Check size={13} aria-hidden="true" />
+                            <Check
+                              size={13}
+                              class="shrink-0"
+                              aria-hidden="true"
+                            />
                           </Show>
                           {dec().state === "approved" ? (
                             <T>Approved</T>

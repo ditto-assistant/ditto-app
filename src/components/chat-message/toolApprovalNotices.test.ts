@@ -72,9 +72,12 @@ describe("why an approved call did not run", () => {
     for (const code of [
       "tool_approval_tool_unchecked",
       "tool_approval_tool_reconnect",
+      "tool_approval_tool_owner_reconnect",
+      "tool_approval_not_started",
     ])
       expect(kinds(code)).toEqual([false, false])
     expect(kinds("tool_approval_tool_keeps_changing")).toEqual([true, false])
+    expect(kinds("tool_approval_outcome_unknown")).toEqual([true, false])
     expect(kinds("some_other_error")).toBeUndefined()
     expect(kinds()).toBeUndefined()
   })

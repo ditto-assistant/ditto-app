@@ -63,6 +63,11 @@ const ToolApprovalSchema = z.object({
   noteCode: z.string().nullish().catch(undefined),
   /** Stands for the tool this row describes. Approving sends it back. */
   shownMark: z.string().nullish().catch(undefined),
+  /** The chat it waits in, only for a person who may open that chat. */
+  chat: z
+    .object({ graphId: z.string(), sessionId: z.string() })
+    .nullish()
+    .catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

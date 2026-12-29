@@ -99,6 +99,7 @@ import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
   closedToolApprovalText,
   openAgainText,
+  OUTCOME_UNKNOWN,
   reopenedToolApprovalText,
   toolApprovalRefusal,
   visibleToolHost,
@@ -998,11 +999,14 @@ export const ToolApprovalCard: Component<{
     wasReopened(row()) ? visibleToolText(row()?.toolDescription) : ""
   const currentToolHost = () =>
     wasReopened(row()) ? visibleToolHost(row()?.toolHost) : ""
-  // Why this card is closed without having run anything.
+  // Why this card is closed without a result.
   const closedNotice = () =>
     state() === "failed"
       ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
       : undefined
+
+  const outcomeUnknown = () =>
+    row()?.noteCode === OUTCOME_UNKNOWN || answer()?.code === OUTCOME_UNKNOWN
 
   // A signed proposal is immutable. Require a confirmed discard before
   // putting editable text in this PR's composer for a fresh proposal.
@@ -2688,7 +2692,12 @@ export const ToolApprovalCard: Component<{
                               changed.
                             </T>
                           ) : closedNotice() ? (
-                            <T>Closed. Nothing was run.</T>
+                            <Show
+                              when={outcomeUnknown()}
+                              fallback={<T>Closed. Nothing was run.</T>}
+                            >
+                              <T>The outcome is unknown</T>
+                            </Show>
                           ) : githubReviewNotSent() ? (
                             <T>Review not sent</T>
                           ) : isGitHubReview() ? (

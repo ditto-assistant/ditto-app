@@ -758,6 +758,25 @@ describe("ToolApprovalCard", () => {
     }
   )
 
+  it("doesn't say that nothing ran when nobody knows", async () => {
+    api.get
+      .mockResolvedValueOnce(mcpRow("pending"))
+      .mockRejectedValue(new Error("offline"))
+    api.approve.mockResolvedValue(refusal(504, "tool_approval_outcome_unknown"))
+    renderCards(envelope(), 1, newClient())
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Please check before you ask for it again."
+      )
+    )
+    expect(approveButtons()).toHaveLength(0)
+    expect(screen.getByText("The outcome is unknown")).toBeInTheDocument()
+    expect(document.body.textContent).not.toContain("Nothing was run")
+  })
+
   it("follows the server when it still has a card open that an answer closed", async () => {
     const live = (toolApproval: ToolApproval) => ({
       [toolApprovalCardKey("approval-1")]: {

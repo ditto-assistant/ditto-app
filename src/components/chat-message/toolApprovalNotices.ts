@@ -52,12 +52,27 @@ export function openToolApprovalText(
           "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again."
         )
       )
+    case "tool_approval_tool_owner_reconnect":
+      return t(
+        msg(
+          "This connection is shared with you, and its owner has to reconnect it first. Nothing was run. You can approve again after that."
+        )
+      )
+    case "tool_approval_not_started":
+      return t(
+        msg(
+          "There was no time left to run this one. Nothing was run. You can approve it again."
+        )
+      )
     default:
       return undefined
   }
 }
 
-/** The codes that closed the card without running anything. */
+/** The call may have run: it did not answer in time. */
+export const OUTCOME_UNKNOWN = "tool_approval_outcome_unknown"
+
+/** The codes that closed the card. But for one, nothing was run. */
 export function closedToolApprovalText(
   t: Translate,
   code: string | null | undefined
@@ -85,6 +100,12 @@ export function closedToolApprovalText(
       return t(
         msg(
           "This request no longer matches its card, so it is closed. Nothing was run. You can ask for it again."
+        )
+      )
+    case OUTCOME_UNKNOWN:
+      return t(
+        msg(
+          "We don't know whether this ran. Please check before you ask for it again."
         )
       )
     default:
@@ -120,9 +141,11 @@ export function reopenedToolApprovalText(
 const RETRY_CODES = new Set([
   "tool_approval_tool_unchecked",
   "tool_approval_tool_reconnect",
+  "tool_approval_tool_owner_reconnect",
+  "tool_approval_not_started",
 ])
 
-/** Why an approval was answered without running the call. */
+/** Why an approval was answered without a result of the call. */
 export type ToolApprovalRefusal = {
   /** The reason, in the app's own words. */
   notRun: string

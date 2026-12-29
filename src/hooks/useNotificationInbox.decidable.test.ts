@@ -2,14 +2,16 @@ import { describe, expect, it } from "vitest"
 import { InboxRowSchema } from "@/api/notifications"
 import type { ToolApproval } from "@/api/toolApprovals"
 import { useT } from "@/i18n"
+import { queryClient } from "@/lib/queryClient"
 import {
   canDismissNotification,
   needsYou,
 } from "@/components/notifications/notificationList"
 import {
+  closeListedApproval,
+  decidableApprovalsKey,
   inboxEntries,
   isDecidableApproval,
-  keepClosedReason,
 } from "@/hooks/useNotificationInbox"
 
 // When a notification row is still answerable.
@@ -186,24 +188,50 @@ describe("Needs you projection", () => {
   const open = (id: string) =>
     ({ id, status: "pending", toolName: "create_note" }) as ToolApproval
 
-  it("keeps saying why a request closed after the list is read again", () => {
-    keepClosedReason("closed-1", "This tool keeps changing.")
-    const read = (approvals: ToolApproval[]) =>
+  it("keeps saying why a request closed, to that person", () => {
+    const listed = [...decidableApprovalsKey, "person"]
+    queryClient.setQueryData(listed, [open("closed-1"), open("closed-2")])
+    closeListedApproval(
+      "closed-1",
+      "tool_approval_tool_keeps_changing",
+      "person"
+    )
+    // Its buttons don't come back before the list is read again.
+    expect(queryClient.getQueryData(listed)).toEqual([open("closed-2")])
+    queryClient.removeQueries({ queryKey: listed })
+
+    const read = (uid: string, approvals: ToolApproval[]) =>
       inboxEntries(
         [alert("closed-1"), alert("closed-2")],
-        "person",
+        uid,
         approvals,
         useT()
       )
-    const [closed, other] = read([])
-    expect(closed.body).toBe("This tool keeps changing.")
+    const [closed, other] = read("person", [])
+    expect(closed.body).toMatch(/^This tool keeps changing/)
     expect(closed.approvalId).toBeUndefined()
     expect(other.body).toBe("Create note")
+    expect(read("somebody-else", [])[0].body).toBe("Create note")
     // The server's word counts: listed as open, it can be decided.
-    expect(read([open("closed-1")])[0]).toMatchObject({
+    expect(read("person", [open("closed-1")])[0]).toMatchObject({
       approvalId: "closed-1",
       body: "Create note",
     })
+  })
+
+  it("leads to the chat the list names when the alert doesn't", () => {
+    const chat = { graphId: "", sessionId: "chat-1" }
+    const [plain, own] = inboxEntries(
+      [alert("a"), alert("b", { kgId: "space", agentId: "chat-2" })],
+      "person",
+      [
+        { ...open("a"), chat },
+        { ...open("b"), chat },
+      ],
+      useT()
+    )
+    expect(plain.approvalChat).toEqual(chat)
+    expect(own.approvalChat).toEqual({ graphId: "space", sessionId: "chat-2" })
   })
 
   it("takes the person's own Main for Main, and no one else's", () => {

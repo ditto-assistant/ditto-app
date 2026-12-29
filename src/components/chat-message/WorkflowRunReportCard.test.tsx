@@ -246,8 +246,16 @@ describe("WorkflowRunReportCard", () => {
           <WorkflowRunReportCard report={report!} />
         </QueryClientProvider>
       ))
-      fireEvent.click(screen.getByTestId("workflow-approval-approve-btn"))
+      const approve = screen.getByTestId("workflow-approval-approve-btn")
+      approve.focus()
+      fireEvent.click(approve)
       await waitFor(() => expect(screen.getByText(why)).toBeTruthy())
+      // The focus is never left on a button that is gone.
+      await waitFor(() =>
+        expect(document.activeElement).toBe(
+          buttons ? approve : screen.getByText(why)
+        )
+      )
       // A closed request has nothing left to decide.
       expect(
         screen.queryAllByTestId(/^workflow-approval-.*-btn$/)
