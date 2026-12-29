@@ -109,6 +109,34 @@ describe("allowToolApproval passkey support", () => {
     expect(await allow()).toBe(false)
   })
 
+  it("says in the person's language where a passkey can be used", async () => {
+    const german = (text: string) => `de: ${text}`
+    const allow = () =>
+      allowToolApproval(
+        "apr",
+        { shownMark: "m", requiresPasskey: true },
+        german
+      )
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof" })
+    mocks.approveToolApproval.mockRejectedValue(
+      new DittoHTTPError(403, "server sentence", {
+        payload: { code: "passkey_origin_rejected" },
+      })
+    )
+    expect(await allow()).toBe("unproven")
+    mocks.isNativePlatform.mockReturnValue(true)
+    expect(await allow()).toBe("unproven")
+    expect(mocks.toastError.mock.calls).toEqual([
+      ["de: Approve this purchase on heyditto.ai or in Ditto Desktop."],
+      ["de: Approve this purchase on heyditto.ai or in Ditto Desktop."],
+    ])
+    mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(true)
+    await allow()
+    expect(mocks.toastError).toHaveBeenLastCalledWith(
+      "de: Approve this purchase on heyditto.ai in your browser."
+    )
+  })
+
   it("cannot forget to say which row was approved", () => {
     // Checked by the compiler, for each function that approves.
     const forgotten = [

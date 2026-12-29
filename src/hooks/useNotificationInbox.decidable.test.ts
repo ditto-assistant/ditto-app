@@ -219,6 +219,21 @@ describe("Needs you projection", () => {
     })
   })
 
+  it("says why a request closed only on its own alert", () => {
+    closeListedApproval(
+      "same-id",
+      "tool_approval_tool_keeps_changing",
+      "person"
+    )
+    const [other] = inboxEntries(
+      [alert("same-id", { resourceType: "agent_job", type: "job_done" })],
+      "person",
+      [],
+      useT()
+    )
+    expect(other.body).toBe("Create note")
+  })
+
   it("leads to the chat the list names when the alert doesn't", () => {
     const chat = { graphId: "", sessionId: "chat-1" }
     const [plain, guessed] = inboxEntries(

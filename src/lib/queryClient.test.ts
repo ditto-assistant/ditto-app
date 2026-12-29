@@ -387,6 +387,9 @@ describe("persister", () => {
         "sovereignStatus",
         "sovereignRoster",
         "sovereignLocalDevice",
+        // A stored "pending" would offer a call again that may have run.
+        "tool-approval",
+        "toolApprovals",
         "personality",
       ]) {
         client.setQueryData([root, "uid"], { synthetic: true })

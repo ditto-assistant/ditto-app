@@ -499,7 +499,12 @@ export function inboxEntries(
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
     if (entry.approvalId) open?.delete(entry.approvalId)
-    result.push(asListed(entry, row.resourceId))
+    result.push(
+      asListed(
+        entry,
+        row.resourceType === "tool_approval" ? row.resourceId : undefined
+      )
+    )
   }
   for (const id of open ?? []) {
     const approval = openById?.get(id)
@@ -778,8 +783,9 @@ export function useNotificationInbox() {
       const uid = authUser()?.uid ?? ""
       const inboxKey = [...notificationInboxKey, uid]
       return {
-        // The sentences in the list are the app's own.
-        language: locale(),
+        // The sentences in the list are the app's own. A language is chosen
+        // before its texts are loaded, so one of them is read here too.
+        language: `${locale()} ${t(msg("Closed"))}`,
         closed: closedVersion(),
         success: queryClient.getQueryState(inboxKey)?.status === "success",
         uid,
