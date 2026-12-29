@@ -4738,6 +4738,30 @@ describe("SendMessage", () => {
       })
     })
 
+    it("expands the draft with Shift+ArrowUp while mentions are open", async () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+        isSuccess: true,
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      const picker = () => mockRepoMentionPopover.mock.calls.at(-1)?.[0]
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      await waitFor(() => expect(picker()?.visible).toBe(true))
+      expect(fireEvent.keyDown(textarea, { key: "ArrowUp" })).toBe(false)
+      expect(mockOpenComposeModal).not.toHaveBeenCalled()
+      expect(
+        fireEvent.keyDown(textarea, { key: "ArrowUp", shiftKey: true })
+      ).toBe(false)
+      expect(mockOpenComposeModal).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(picker()?.visible).toBe(false))
+      expect(textarea).toHaveValue("Use @git")
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("accepts a mention with plain Tab and leaves modified Tab alone", async () => {
       mockUseGitHubStatus.mockReturnValue({
         data: { connected: true },
