@@ -289,6 +289,16 @@ it("keeps the chosen central Space selected when the list loads and refreshes", 
   expect(value()).toBe("app_sales")
 })
 
+it.each([
+  ["write to", { canRead: false }],
+  ["read", { canWrite: false }],
+])("names a central Space the person can only %s", (_, access) => {
+  mocks.graphs = [{ ...space("app_launch", "Launch"), ...access }]
+  show({ readGraphIds: ["central"] }, "app_launch")
+  expect(screen.queryByRole("alert")).toBeNull()
+  expect(picker()).toHaveDisplayValue("Launch")
+})
+
 it("says when the central Space is gone, but not while the list loads", () => {
   show({ readGraphIds: ["central"] }, "app_old")
   expect(screen.getByRole("alert")).toHaveTextContent(

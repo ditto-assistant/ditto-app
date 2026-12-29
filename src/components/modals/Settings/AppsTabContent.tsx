@@ -2190,8 +2190,12 @@ const SlackInstallRow: Component<{
         )
   )
 
+  // Any Space the picker offers has a name, also one the person can only
+  // write to.
   const centralLabel = createMemo(() => {
-    const g = readableGraphs().find((k) => k.kgID === defaultKgId())
+    const g = [...writableGraphs(), ...readableGraphs()].find(
+      (k) => k.kgID === defaultKgId()
+    )
     return g ? knowledgeGraphLabel(g) : ""
   })
 
