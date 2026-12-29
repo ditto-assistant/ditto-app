@@ -60,6 +60,8 @@ export function AgentSkillsDialog(props: {
   const [dirty, setDirty] = createSignal(false)
   const [message, setMessage] = createSignal("")
   let newFolderDirty = false
+  let editedFoldersDirty = false
+  let markdownFile: HTMLInputElement | undefined
   const [source, setSource] = createSignal("")
   const [reloading, setReloading] = createSignal(false)
   const [requiredAppsText, setRequiredAppsText] = createSignal("")
@@ -191,6 +193,7 @@ export function AgentSkillsDialog(props: {
       })
       setSelected(index)
       setDirty(true)
+      if (markdownFile) markdownFile.value = ""
       setSource("")
       setMessage(
         "Imported as a draft. Review it and save to add it to this Ditto."
@@ -314,9 +317,10 @@ export function AgentSkillsDialog(props: {
   }
   let confirmingDiscard = false
   const discardAllowed = async (action: "close" | "reload") => {
-    // Reload preserves both the pending Markdown and the new folder files.
+    // Reload preserves the pending Markdown and folder drafts.
     const losingDraft =
-      action === "close" && (newFolderDirty || source().trim())
+      action === "close" &&
+      (newFolderDirty || editedFoldersDirty || source().trim())
     if (!dirty() && !losingDraft) return true
     if (confirmingDiscard) return false
     confirmingDiscard = true
@@ -406,6 +410,9 @@ export function AgentSkillsDialog(props: {
                 principal={requirePrincipal}
                 sameScope={sameScope}
                 refresh={() => query.refetch({ throwOnError: true })}
+                onEditedFoldersDirtyChange={(dirty) => {
+                  editedFoldersDirty = dirty
+                }}
                 onNewFolderDirtyChange={(dirty) => {
                   newFolderDirty = dirty
                 }}
@@ -611,6 +618,7 @@ export function AgentSkillsDialog(props: {
                 <label class="grid gap-1 text-sm">
                   <T>Choose Markdown file</T>
                   <input
+                    ref={markdownFile}
                     type="file"
                     class="w-full min-w-0"
                     accept=".md,text/markdown"
@@ -632,6 +640,7 @@ export function AgentSkillsDialog(props: {
                       readId++
                       setReadingFile(false)
                       setFileError("")
+                      if (markdownFile) markdownFile.value = ""
                       setSource(e.currentTarget.value)
                     }}
                   />
