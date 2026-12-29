@@ -176,8 +176,12 @@ export interface CreateAccountMergeInput {
   targetEmail?: string
   /** The SOURCE account's email, typed by the person. */
   confirmEmail: string
-  /** Agreed to when the preview lists OWN_PRIVATE_CHATS. */
-  confirmDeletesPrivateChats?: boolean
+  /**
+   * Agreed to when the preview lists OWN_PRIVATE_CHATS. Always sent: without it
+   * the backend takes the app for one that can't ask, and answers with a
+   * refusal such an app can explain.
+   */
+  confirmDeletesPrivateChats: boolean
   plan: MergePlan
 }
 

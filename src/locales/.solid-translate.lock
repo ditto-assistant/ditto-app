@@ -89977,6 +89977,10 @@
     "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": {
       "hash": "bf33f89522b390a7",
       "source": "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone."
+    },
+    "Private chats keep this agent from being moved": {
+      "hash": "dcd8940306d4c379",
+      "source": "Private chats keep this agent from being moved"
     }
   }
 }

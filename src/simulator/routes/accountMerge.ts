@@ -673,7 +673,13 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       notMoved(uid).some((n) => n.code === "own_private_chats") &&
       body.confirmDeletesPrivateChats !== true
     )
-      return coded(409, "account_merge_confirm_private_chats", "Not confirmed")
+      return coded(
+        409,
+        body.confirmDeletesPrivateChats === undefined
+          ? "account_merge_blocked"
+          : "account_merge_confirm_private_chats",
+        "Not confirmed"
+      )
     if (live(uid) || live(targetUid))
       return coded(409, "account_merge_in_progress", "In progress")
     const plan = normalizePlan(uid, targetUid, body.plan)

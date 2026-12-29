@@ -368,9 +368,8 @@ export function useRunAccountMerge() {
                 {
                   ...vars.targetRef,
                   confirmEmail: vars.confirmEmail,
-                  ...(vars.confirmDeletesPrivateChats
-                    ? { confirmDeletesPrivateChats: true }
-                    : {}),
+                  confirmDeletesPrivateChats:
+                    vars.confirmDeletesPrivateChats ?? false,
                   plan: vars.plan,
                 },
                 passkeyProof

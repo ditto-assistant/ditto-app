@@ -473,9 +473,9 @@ describe("AccountMergeWizard", () => {
     flush()
     await submitAndConfirm(GMAIL.displayName)
     await waitFor(() => expect(state.create).toHaveBeenCalled())
-    expect(state.create.mock.calls[0][1]).not.toHaveProperty(
-      "confirmDeletesPrivateChats"
-    )
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      confirmDeletesPrivateChats: false,
+    })
   })
 
   it("with only this account here, requests the merge and waits for approval", async () => {

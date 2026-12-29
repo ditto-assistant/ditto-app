@@ -22492,5 +22492,6 @@
   "Your private chats in other people's Spaces": "다른 사람의 스페이스에 있는 비공개 채팅",
   "Deleted with the account, along with what Ditto remembers from them.": "계정과 함께 삭제되며, Ditto가 그 채팅에서 기억한 내용도 삭제됩니다.",
   "Tick the box that says your private chats are deleted.": "비공개 채팅이 삭제된다는 확인란을 선택하세요.",
-  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "다른 사람의 스페이스에 있는 내 비공개 채팅과 Ditto가 그 채팅에서 기억한 내용을 삭제합니다. 이 작업은 되돌릴 수 없습니다."
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "다른 사람의 스페이스에 있는 내 비공개 채팅과 Ditto가 그 채팅에서 기억한 내용을 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
+  "Private chats keep this agent from being moved": "비공개 채팅이 있어 이 에이전트를 옮길 수 없습니다"
 }

@@ -22492,5 +22492,6 @@
   "Your private chats in other people's Spaces": "您在他人空间中的私密聊天",
   "Deleted with the account, along with what Ditto remembers from them.": "将随账户一起删除，Ditto 从中记住的内容也会删除。",
   "Tick the box that says your private chats are deleted.": "请勾选表示将删除您私密聊天的复选框。",
-  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "删除我在他人空间中的私密聊天，以及 Ditto 从中记住的内容。此操作无法撤销。"
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "删除我在他人空间中的私密聊天，以及 Ditto 从中记住的内容。此操作无法撤销。",
+  "Private chats keep this agent from being moved": "私密聊天导致此智能体无法移动"
 }

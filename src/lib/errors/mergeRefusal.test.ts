@@ -112,6 +112,11 @@ describe("merge error copy", () => {
       "company_merge_private_chats",
       "Private chats keep this organization from being merged",
     ],
+    [
+      409,
+      "agent_move_private_memories",
+      "Private chats keep this agent from being moved",
+    ],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))
     expect(ue.title).toBe(title)
@@ -138,6 +143,7 @@ describe("merge error copy", () => {
     "account_merge_confirm_private_chats",
     "graph_transfer_private_chats",
     "company_merge_private_chats",
+    "agent_move_private_memories",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -168,6 +174,7 @@ describe("merge error copy", () => {
     "account_merge_confirm_private_chats",
     "graph_transfer_private_chats",
     "company_merge_private_chats",
+    "agent_move_private_memories",
   ])(
     "%s offers no retry, even when the backend says it may be retried",
     (code) => {

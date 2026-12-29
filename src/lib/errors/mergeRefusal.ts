@@ -69,6 +69,7 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_confirm_private_chats",
   "graph_transfer_private_chats",
   "company_merge_private_chats",
+  "agent_move_private_memories",
   "space_merge_encrypted",
   "space_merge_encryption_unavailable",
   "account_merge_encryption_unavailable",
@@ -175,6 +176,16 @@ export function mergeRefusal(
         t(
           msg(
             "The memories from its private chats can't move to a new owner yet. Nothing was changed."
+          )
+        )
+      )
+    // Moving or merging an agent into another Space.
+    case "agent_move_private_memories":
+      return refused(
+        t(msg("Private chats keep this agent from being moved")),
+        t(
+          msg(
+            "The memories from its private chats can't move to another Space yet. Nothing was changed."
           )
         )
       )
