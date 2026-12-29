@@ -34,7 +34,11 @@ vi.mock("@/hooks/useFusionModels", () => ({
     count: () => 2,
   }),
 }))
-vi.mock("./ModelDetails", () => ({ ModelDetails: () => null }))
+vi.mock("./ModelDetails", () => ({
+  ModelDetails: (props: { fusionEnabled?: boolean }) => (
+    <i data-testid="details">{String(props.fusionEnabled)}</i>
+  ),
+}))
 
 describe("SelectedModel", () => {
   beforeEach(() => {
@@ -60,6 +64,8 @@ describe("SelectedModel", () => {
     flush()
     expect(screen.queryByText("Fusion")).not.toBeInTheDocument()
     expect(screen.getByText("Example model")).toBeVisible()
+    // Several models still answer, so the details can't state one model's policy.
+    expect(screen.getByTestId("details")).toHaveTextContent("true")
     expect(state.fusionEnabled()).toBe(true)
     setAllowed(true)
     flush()

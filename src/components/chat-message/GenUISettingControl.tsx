@@ -12,6 +12,7 @@ import type { UserPreferencesUpdate } from "@/api/userPreferences"
 import { useAppearance } from "@/components/appearance-provider"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import { Button } from "@/components/ui/button"
+import { DEFAULT_PREFERENCES } from "@/constants"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
 import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { useVoices } from "@/hooks/useVoices"
@@ -263,7 +264,11 @@ export const GenUISettingControl: Component<{
               <ModelPicker
                 value={selected()}
                 savedValue={liveCurrent()}
-                onSelect={setSelected}
+                // "" is the picker's "Reset to default". The card saves a model, so
+                // the default is named, and can be applied like any other.
+                onSelect={(name) =>
+                  setSelected(name || DEFAULT_PREFERENCES.mainModel)
+                }
                 defaultLabel="Ditto default"
                 hideSelectedSummary
               />

@@ -110,26 +110,27 @@ describe("ModelFamilyRow", () => {
     }
   )
 
-  const KEPT = "Not used for training, but prompts may be kept"
-  const TERMS = "Provider may retain or train on prompts"
   const RUNS_IN_TEE = "Runs in a Trusted Execution Environment"
-  const OTHERS = ["gm", "chutes", "engy", "instant", "google-ai"] as const
-  const ROUTED = ["openrouter", "openai", "anthropic"] as const
+  const CATALOGS = [
+    "openrouter",
+    "openai",
+    "anthropic",
+    "gm",
+    "chutes",
+    "engy",
+    "instant",
+    "google-ai",
+  ] as const
   const FLAGS = [true, false, undefined] as const
   // provider, retention flag, tee, privacy badge, headline in the details
   it.each([
-    ...[...ROUTED, ...OTHERS].flatMap((id) =>
+    ...CATALOGS.flatMap((id) =>
       FLAGS.map((flag) => [id, flag, true, "TEE", RUNS_IN_TEE] as const)
     ),
     ...([false, undefined] as const).flatMap((tee) => [
-      ...ROUTED.flatMap((id) => [
+      ...CATALOGS.flatMap((id) => [
         [id, true, tee, "No data retention", "Zero Data Retention"] as const,
-        [id, false, tee, "May keep prompts", KEPT] as const,
-        [id, undefined, tee, null, "Not used for training"] as const,
-      ]),
-      ...OTHERS.flatMap((id) => [
-        [id, true, tee, "No data retention", "Zero Data Retention"] as const,
-        [id, false, tee, "May keep prompts", TERMS] as const,
+        [id, false, tee, "May keep prompts", "May keep prompts"] as const,
         [id, undefined, tee, null, "Data policy unavailable"] as const,
       ]),
     ]),
@@ -151,18 +152,16 @@ describe("ModelFamilyRow", () => {
         </>
       ))
       flush()
-      const shown = ["TEE", "No data retention", "May keep prompts"].filter(
-        (label) => screen.queryByText(label)
-      )
-      expect(shown).toEqual(badge ? [badge] : [])
+      expect(
+        document.querySelector(".model-family-privacy")?.textContent ?? null
+      ).toBe(badge)
+      const details = within(screen.getByRole("dialog"))
       const headlines = [
         RUNS_IN_TEE,
         "Zero Data Retention",
-        KEPT,
-        "Not used for training",
-        TERMS,
+        "May keep prompts",
         "Data policy unavailable",
-      ].filter((text) => screen.queryByText(text))
+      ].filter((text) => details.queryByText(text))
       expect(headlines).toEqual([headline])
     }
   )

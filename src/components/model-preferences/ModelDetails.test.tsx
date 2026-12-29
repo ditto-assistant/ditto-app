@@ -9,6 +9,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import { ImageModel, LLMModel } from "@/api/services"
+import { AUTO_LEVELS, autoModelDetails, autoModelId } from "@/lib/autoModel"
 import { ModelDetails } from "./ModelDetails"
 
 const baseModel: LLMModel = {
@@ -92,12 +93,7 @@ describe("ModelDetails", () => {
     await Promise.resolve()
 
     expect(screen.getByText("Data Policy")).toBeInTheDocument()
-    expect(
-      screen.getByText("Not used for training, but prompts may be kept")
-    ).toBeInTheDocument()
-    expect(
-      screen.queryByText("Provider may retain or train on prompts")
-    ).not.toBeInTheDocument()
+    expect(screen.getByText("May keep prompts")).toBeInTheDocument()
     expect(screen.getByText("Model ID")).toBeInTheDocument()
     expect(screen.getByText("openai/gpt-oss-120b")).toBeInTheDocument()
     expect(screen.getByText("Release Date")).toBeInTheDocument()
@@ -299,56 +295,111 @@ describe("ModelDetails", () => {
     expect(screen.queryByText("Stats")).not.toBeInTheDocument()
   })
 
-  // DITTO-2772: Ditto-funded OpenRouter requests always deny data collection
-  // and request zero retention for ZDR-badged models; a provider picked by
-  // prefix keeps its own terms.
-  it("matches the notice to how Ditto routes the model", async () => {
+  const ownKey =
+    /your organization.s provider key, that account.s privacy settings apply to the answer/
+  const otherFeatures =
+    "Other features, such as safety checks, search, and building memories, may use other providers."
+  const training = /train/
+
+  it("limits the zero retention promise to where it holds", async () => {
     renderDetails({ ...baseModel, zeroDataRetentionSupported: true })
     await Promise.resolve()
     expect(screen.getByText("Zero Data Retention")).toBeVisible()
     expect(
-      screen.getByText(/keep no copy of your prompts and don't train on them/)
+      screen.getByText(/^In chats and workflows, .* Ditto Code may also use/)
     ).toBeVisible()
-    expect(
-      screen.getByText(
-        /your organization.s provider key, that account.s privacy settings apply to the answer/
-      )
-    ).toBeVisible()
-    cleanup()
-    document.body.innerHTML = ""
-
-    renderDetails(baseModel)
-    await Promise.resolve()
-    expect(
-      screen.getByText("Not used for training, but prompts may be kept")
-    ).toBeVisible()
-    expect(
-      screen.getByText(/They may keep prompts for a limited time/)
-    ).toBeVisible()
-    cleanup()
-    document.body.innerHTML = ""
-
-    renderDetails({
-      ...baseModel,
-      name: "gm/gpt-6-luna" as LLMModel["name"],
-      openrouterName: "gm/gpt-6-luna",
-      catalogProvider: "gm",
-      zeroDataRetentionSupported: false,
-    })
-    await Promise.resolve()
-    expect(
-      screen.getByText("Provider may retain or train on prompts")
-    ).toBeVisible()
-    expect(
-      screen.queryByText(/that account.s privacy settings apply to the answer/)
-    ).not.toBeInTheDocument()
+    // Each in its own paragraph: the second holds without an own key, too.
+    expect(screen.getByText(ownKey)).toBeVisible()
+    expect(screen.getByText(otherFeatures)).toBeVisible()
   })
 
-  it("keeps the shorter headline when retention is unknown", async () => {
+  it.each(AUTO_LEVELS.map(autoModelId))(
+    "describes %s, not the model its details come from",
+    async (id) => {
+      renderDetails(
+        autoModelDetails(
+          id,
+          {
+            ...baseModel,
+            provider: "anthropic",
+            zeroDataRetentionSupported: true,
+          },
+          "Auto"
+        )
+      )
+      await Promise.resolve()
+      expect(screen.getByText("May keep prompts")).toBeVisible()
+      expect(
+        screen.getByText(
+          "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms."
+        )
+      ).toBeVisible()
+      expect(
+        screen.getByText("Ditto picks the model for each message")
+      ).toBeVisible()
+      expect(screen.getByText(otherFeatures)).toBeVisible()
+      for (const wrong of [
+        /Zero Data Retention/,
+        /The company that runs this model/,
+        "anthropic",
+        "Open-weight model",
+        "Pricing Details",
+        "Release Date",
+      ]) {
+        expect(screen.queryByText(wrong)).toBeNull()
+      }
+    }
+  )
+
+  // The browser can still hold what an earlier version saved for Auto.
+  it.each(AUTO_LEVELS.map(autoModelId))(
+    "shows saved, older details of %s without its base model's facts",
+    async (id) => {
+      renderDetails({
+        ...baseModel,
+        name: id,
+        displayName: "Auto",
+        openrouterName: "anthropic/claude-haiku-5.5",
+        zeroDataRetentionSupported: true,
+        hasCatalogPricing: true,
+        releaseTimestamp: 1_800_000_000,
+      })
+      await Promise.resolve()
+      expect(screen.getByText("May keep prompts")).toBeVisible()
+      expect(screen.getByText(/^Auto picks a model/)).toBeVisible()
+      for (const wrong of [
+        "Zero Data Retention",
+        "Pricing Details",
+        "OpenRouter ID",
+        "Release Date",
+      ]) {
+        expect(screen.queryByText(wrong)).toBeNull()
+      }
+    }
+  )
+
+  it.each(["openrouter", "openai", "gm"] as const)(
+    "says what the question says about a %s model that may keep prompts",
+    async (catalogProvider) => {
+      renderDetails({ ...baseModel, catalogProvider })
+      await Promise.resolve()
+      expect(screen.getByText("May keep prompts")).toBeVisible()
+      expect(
+        screen.getByText(/may keep your prompts under its own terms\./)
+      ).toBeVisible()
+      expect(screen.getByText(ownKey)).toBeVisible()
+      expect(screen.queryByText(training)).toBeNull()
+    }
+  )
+
+  // The server leaves the label out when the person's own key answers.
+  it("promises nothing when retention is unknown", async () => {
     renderDetails({ ...baseModel, zeroDataRetentionSupported: undefined })
     await Promise.resolve()
-    expect(screen.getByText("Not used for training")).toBeVisible()
-    expect(screen.queryByText(/prompts may be kept/)).not.toBeInTheDocument()
+    expect(screen.getByText("Data policy unavailable")).toBeVisible()
+    expect(screen.getByText(ownKey)).toBeVisible()
+    expect(screen.queryByText(training)).toBeNull()
+    expect(screen.queryByText(/may keep/)).toBeNull()
   })
 
   it.each(

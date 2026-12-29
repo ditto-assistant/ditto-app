@@ -49,9 +49,15 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
     savedValue?: string
     onSelect: (name: string) => void
   }) => (
-    <button data-testid="picker" onClick={() => props.onSelect("vendor/mine")}>
-      {props.value} in use: {props.savedValue}
-    </button>
+    <>
+      <button
+        data-testid="picker"
+        onClick={() => props.onSelect("vendor/mine")}
+      >
+        {props.value} in use: {props.savedValue}
+      </button>
+      <button onClick={() => props.onSelect("")}>Reset to default</button>
+    </>
   ),
 }))
 
@@ -93,6 +99,26 @@ describe("GenUISettingControl", () => {
       preferredModels: { mainModel: "vendor/mine" },
     })
     mocks.readUser = () => undefined
+  })
+
+  it("applies a reset to the default model", () => {
+    const view = render(() => (
+      <GenUISettingControl
+        control={{
+          key: "main_model",
+          label: "Model",
+          current: "vendor/old",
+          options: [],
+        }}
+      />
+    ))
+    fireEvent.click(view.getByRole("button", { name: "Reset to default" }))
+    flush()
+    expect(view.getByTestId("picker")).toHaveTextContent("ditto/auto-balanced")
+    fireEvent.click(view.getByRole("button", { name: "Apply" }))
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      preferredModels: { mainModel: "ditto/auto-balanced" },
+    })
   })
 
   it("maps only registered values to typed preference patches", () => {

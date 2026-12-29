@@ -3,6 +3,7 @@ import type { LLMModel } from "@/api/services"
 import {
   mayKeepPrompts,
   modelDataPolicy,
+  ownKeyServes,
   routedWithDittoPrivacy,
 } from "./modelDataPolicy"
 
@@ -20,11 +21,15 @@ const model = (fields: Partial<Fields>): Fields => ({
 // models also request zero retention; prefix-picked providers keep their own
 // terms.
 describe("modelDataPolicy", () => {
-  it("separates ZDR, no-training and provider terms", () => {
+  it("says only what the server reports, whoever serves the model", () => {
     expect(modelDataPolicy(model({ zeroDataRetentionSupported: true }))).toBe(
       "zero-retention"
     )
-    expect(modelDataPolicy(model({}))).toBe("no-training")
+    expect(modelDataPolicy(model({}))).toBe("may-keep")
+    // The label is left out, for example when the person's own key answers.
+    expect(
+      modelDataPolicy(model({ zeroDataRetentionSupported: undefined }))
+    ).toBe("unknown")
     expect(
       modelDataPolicy(
         model({
@@ -33,7 +38,7 @@ describe("modelDataPolicy", () => {
           catalogProvider: "gm",
         })
       )
-    ).toBe("provider-terms")
+    ).toBe("may-keep")
   })
 
   it("treats vendor catalogs as Ditto-routed and prefix catalogs as not", () => {
@@ -139,4 +144,25 @@ describe("mayKeepPrompts", () => {
       }
     }
   )
+})
+
+describe("ownKeyServes", () => {
+  const key = (provider: string) => ({
+    id: provider,
+    provider,
+    label: "",
+    configured: true,
+    enabled: true,
+    modelAllow: [],
+    modelDeny: [],
+  })
+  const listed = (name: string, openrouterName?: string) =>
+    model({ name: name as LLMModel["name"], openrouterName })
+
+  it("goes by the name the request goes out with", () => {
+    const row = listed("gpt-6-luna", "openai/gpt-6-luna")
+    expect(ownKeyServes(row, [key("openai")])).toBe(true)
+    expect(ownKeyServes(listed("gm/x", "openai/x"), [key("gm")])).toBe(false)
+    expect(ownKeyServes(listed("openai/x"), [key("openai")])).toBe(true)
+  })
 })

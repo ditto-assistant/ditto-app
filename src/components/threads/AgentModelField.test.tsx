@@ -110,11 +110,13 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ModelPicker: (props: {
     defaultLabel?: string
     teeOnly?: boolean
+    savedValue?: string
     onSelect: (name: string) => void
   }) => (
     <div
       data-testid="mock-model-picker"
       data-tee-only={String(!!props.teeOnly)}
+      data-saved-value={props.savedValue}
     >
       <span>{props.defaultLabel}</span>
       <button type="button" onClick={() => props.onSelect("openai/gpt-6")}>
@@ -178,6 +180,19 @@ describe("AgentModelField", () => {
       method: "GET",
     })
   })
+
+  it.each(["", "openai/gpt-6"])(
+    "tells the picker which model the agent runs on (own model: '%s')",
+    async (own) => {
+      stored = own
+      renderField()
+      fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+      expect(await screen.findByTestId("mock-model-picker")).toHaveAttribute(
+        "data-saved-value",
+        own || "anthropic/claude-opus-5.5"
+      )
+    }
+  )
 
   it("keeps keyboard focus on Retry after failure and Change after recovery", async () => {
     loadFailed = true
