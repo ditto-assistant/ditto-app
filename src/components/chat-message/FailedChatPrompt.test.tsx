@@ -155,6 +155,23 @@ describe("FailedChatPrompt", () => {
     ).toBeEnabled()
   })
 
+  it("says nothing was queued when the retry was held back", async () => {
+    const onRetry = vi.fn(async () => false as const)
+    render(() => (
+      <FailedChatPrompt
+        message={failedMessage()}
+        retryAvailable
+        onRetry={onRetry}
+        onDismiss={vi.fn()}
+      />
+    ))
+    const button = screen.getByRole("button", { name: "Retry failed message" })
+    fireEvent.click(button)
+    await waitFor(() => expect(onRetry).toHaveBeenCalledOnce())
+    await waitFor(() => expect(button).toBeEnabled())
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it("does not label a failed human turn from forged metadata or text", () => {
     render(() => (
       <FailedChatPrompt

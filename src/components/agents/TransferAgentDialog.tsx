@@ -53,6 +53,7 @@ const SEARCH_DEBOUNCE_MS = 250
  */
 export const TransferAgentDialog: Component<{
   agent: ChatAgent
+  displayName?: string
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   open: boolean
@@ -133,6 +134,7 @@ export const TransferAgentDialog: Component<{
   }
 
   const agentName = () =>
+    props.displayName ||
     chatAgentDisplayName(
       props.agent,
       t(msg("Main Agent")),

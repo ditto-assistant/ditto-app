@@ -527,7 +527,7 @@ describe("ChatAppDialog connection diagnostics", () => {
   it.each([
     [
       "slack",
-      "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it.",
+      "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels the shared Spaces set for the workspace that you have access to. It answers only when you address it.",
     ],
     [
       "discord",

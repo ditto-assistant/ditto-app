@@ -75,6 +75,25 @@ describe("autoModelDetails", () => {
   })
 })
 
+describe("what Auto doesn't take over from its base model", () => {
+  it.each(AUTO_LEVELS.map(autoModelId))("%s", (id) => {
+    const base = {
+      name: AUTO_BASE_MODEL,
+      zeroDataRetentionSupported: true,
+      tee: true,
+      hasCatalogPricing: true,
+      costPerMillionInputTokens: 0.1,
+      releaseTimestamp: 1_800_000_000,
+    } as LLMModel
+    expect(autoModelDetails(id, base, "Auto")).toMatchObject({
+      zeroDataRetentionSupported: false,
+      tee: undefined,
+      hasCatalogPricing: false,
+      releaseTimestamp: undefined,
+    })
+  })
+})
+
 describe("stepAutoLevelOf", () => {
   it("treats a step with no model chosen as Auto at the default balanced level", () => {
     expect(DEFAULT_AUTO_LEVEL).toBe("balanced")

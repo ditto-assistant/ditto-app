@@ -84,6 +84,10 @@ vi.mock("@/lib/fetchDittoAPI", () => ({
 }))
 vi.mock("@solidjs/router", () => ({ useNavigate: () => vi.fn() }))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+vi.mock("@/components/billing/StoreSubscriptionNotice", () => ({
+  MyStoreSubscriptionNotice: () => null,
+  PreloadStoreSubscription: () => null,
+}))
 vi.mock("@/api/userContent", () => ({ deleteUserAccount: vi.fn() }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),

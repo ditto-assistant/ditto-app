@@ -145,6 +145,11 @@ vi.mock("@/components/merge/MergeSettingsGroups", () => ({
   default: () => <div data-testid="merge-settings-groups" />,
 }))
 
+vi.mock("@/components/billing/StoreSubscriptionNotice", () => ({
+  MyStoreSubscriptionNotice: () => <div data-testid="my-store-notice" />,
+  PreloadStoreSubscription: () => null,
+}))
+
 vi.mock("@/api/userContent", () => ({
   deleteUserAccount: mocks.deleteUserAccount,
 }))
@@ -783,9 +788,11 @@ describe("SettingsSurfaceContent", () => {
       render(() => <SettingsSurfaceContent />)
       fireEvent.click(screen.getByRole("button", { name: "Delete account" }))
       mocks.featureOn = true
-      const { content } = mocks.showConfirmationDialog.mock.calls[0]![0]
+      const { content, notice } = mocks.showConfirmationDialog.mock.calls[0]![0]
       expect(content).toContain("This action cannot be undone.")
       expect(content.includes("Sovereign Vault")).toBe(on)
+      // Store subscriptions are named before the person confirms.
+      expect(render(notice).getByTestId("my-store-notice")).toBeInTheDocument()
     }
   )
 

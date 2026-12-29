@@ -378,7 +378,7 @@ describe("persister", () => {
     uninstallFakeIndexedDB()
   })
 
-  it("excludes Sovereign metadata on both startup and save", async () => {
+  it("excludes Sovereign metadata and the shared agents on both startup and save", async () => {
     const { persister, persistOptions } = await freshImport()
     const { QueryClient, dehydrate } = await import("@tanstack/solid-query")
     const client = new QueryClient()
@@ -390,6 +390,7 @@ describe("persister", () => {
         // A stored "pending" would offer a call again that may have run.
         "tool-approval",
         "toolApprovals",
+        "sharedAgentsWithMe",
         "personality",
       ]) {
         client.setQueryData([root, "uid"], { synthetic: true })
@@ -406,6 +407,31 @@ describe("persister", () => {
       ).toEqual(["personality"])
     } finally {
       client.clear()
+    }
+  })
+
+  it.each([
+    ["without the agent", { agents: [] }],
+    [
+      "from before its owner's account answered",
+      { agents: [{ id: "agent", ownerAccountAnswers: false }] },
+    ],
+  ])("never brings back a shared agents list %s", async (_, list) => {
+    const { persister } = await freshImport()
+    const { QueryClient, dehydrate, hydrate } =
+      await import("@tanstack/solid-query")
+    const saved = new QueryClient()
+    const restored = new QueryClient()
+    const key = ["sharedAgentsWithMe", "uid", "uid"]
+    try {
+      saved.setQueryData(key, list)
+      restoreSnapshot.mockResolvedValueOnce({ clientState: dehydrate(saved) })
+      hydrate(restored, (await persister.restoreClient())?.clientState)
+      // Nothing to show, so the first answer comes from the server.
+      expect(restored.getQueryState(key)).toBeUndefined()
+    } finally {
+      saved.clear()
+      restored.clear()
     }
   })
 

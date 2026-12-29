@@ -21,6 +21,7 @@ import {
   setRightSidebarOpen,
 } from "@/hooks/useArtifactViewer"
 import { requestFiles } from "@/hooks/useHomeScreen"
+import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { showChat } from "@/components/files/cardSurfaceState"
 import { requestFilePreview } from "@/lib/filePreview"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
@@ -37,6 +38,8 @@ import {
   isThreadWindow,
   openThreadWindow,
 } from "@/desktop/threadWindow"
+import { SharedAgentAccountNotice } from "@/components/agents/OwnerAccountNotice"
+import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { toast } from "@/lib/toast"
 import { useThreads } from "@/hooks/useThreads"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -62,6 +65,7 @@ export default function ContextRightPane(
   }
   const t = useT()
   const contact = useActiveChatContact()
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY)
   // The agent whose memory covers the overview, while its chat is open.
   const [memoryTarget, setMemoryTarget] = createSignal<{
     agent: ChatAgent
@@ -398,6 +402,10 @@ export default function ContextRightPane(
         hidden={!!chatPreview() || !!memoryAgent()}
         inert={!!chatPreview() || !!memoryAgent()}
       >
+        {/* On a desktop the message field beside this says it already. */}
+        <Show when={!isDesktop() || rightSidebarFullscreen()}>
+          <SharedAgentAccountNotice class="mx-0 justify-start px-2 pt-1 pb-3" />
+        </Show>
         <ChatSearchMedia
           threadId={activeThreadId() ?? "main"}
           // A drawer over the chat would hide the message it just revealed.

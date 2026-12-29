@@ -109,6 +109,16 @@ describe("merge error copy", () => {
     ],
     [
       409,
+      "graph_transfer_stored_files",
+      "Stored files keep this Space from being handed over",
+    ],
+    [
+      409,
+      "agent_transfer_stored_files",
+      "Recorded requests keep this agent from being handed over",
+    ],
+    [
+      409,
       "company_merge_private_chats",
       "Private chats keep this organization from being merged",
     ],
@@ -142,6 +152,8 @@ describe("merge error copy", () => {
     "account_merge_private_chats",
     "account_merge_confirm_private_chats",
     "graph_transfer_private_chats",
+    "graph_transfer_stored_files",
+    "agent_transfer_stored_files",
     "company_merge_private_chats",
     "agent_move_private_memories",
   ])("%s never asks to turn encryption off", (code) => {
@@ -173,6 +185,8 @@ describe("merge error copy", () => {
     "account_merge_private_chats",
     "account_merge_confirm_private_chats",
     "graph_transfer_private_chats",
+    "graph_transfer_stored_files",
+    "agent_transfer_stored_files",
     "company_merge_private_chats",
     "agent_move_private_memories",
   ])(

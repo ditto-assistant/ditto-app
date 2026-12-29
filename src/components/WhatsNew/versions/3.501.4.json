@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow chat loading and search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear when All chats is loading or searching",
+          "description": "All chats now announces loading and search progress to assistive technology, so you know when it refreshes the results."
+        }
+      ]
+    }
+  ]
+}

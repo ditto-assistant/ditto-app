@@ -13,6 +13,7 @@ import {
   searchInstructionScopes,
 } from "./instructionScopes"
 import { isComposingKey } from "@/lib/isComposingKey"
+import { hasShortcutModifier } from "./settingsKeyboard"
 
 // An account can have a target per chat it ever connected. Rows past this stay
 // out of the DOM, and the list says so.
@@ -125,6 +126,7 @@ export function InstructionScopePicker(props: {
       pick(rows()[active()])
       return
     }
+    if (event.shiftKey || hasShortcutModifier(event)) return
     const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[
       event.key
     ]

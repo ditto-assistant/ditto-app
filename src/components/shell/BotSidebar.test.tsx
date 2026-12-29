@@ -2126,30 +2126,35 @@ describe("BotSidebar", () => {
     }
   )
 
-  it("announces a settled empty chat search without moving focus", () => {
-    const [phase, setPhase] = createSignal("debounce")
+  it("announces chat loading and search progress without moving focus", () => {
+    const [phase, setPhase] = createSignal("pending")
     mocks.lanePhase = phase
     mocks.laneError = () => phase() === "error"
     mocks.laneSessions = () => (phase() === "match" ? [thread("found")] : [])
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
-    expect(screen.getByText("No other chats yet.")).toBeVisible()
-    setPhase("fetching")
-    flush()
-    expect(screen.getByText("No other chats yet.")).toBeVisible()
     const field = screen.getByRole("searchbox")
     const status = field
       .closest(".bot-threads")!
       .querySelector('[role="status"]')
     expect(status).toBeInTheDocument()
+    expect(status).toHaveTextContent("Loading chats…")
+    setPhase("settled")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    setPhase("fetching")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
     expect(status).toHaveTextContent(/^$/)
     field.focus()
     fireEvent.input(field, { target: { value: "found" } })
     for (const state of ["debounce", "pending", "fetching", "more", "error"]) {
       setPhase(state)
       flush()
-      expect(status).toHaveTextContent(/^$/)
+      expect(status).toHaveTextContent(
+        state === "debounce" || state === "pending" ? "Searching…" : /^$/
+      )
       expect(screen.queryByText("No chats match.")).toBeNull()
     }
     expect(
@@ -4732,6 +4737,7 @@ describe("BotSidebar", () => {
         ownerName: "Owner One",
         ownerHandle: "ownerone",
         role: "editor",
+        ownerAccountAnswers: false,
         lastActivityAt: null,
         sharedAt: "2026-10-01T00:00:00Z",
         createdAt: "2026-10-01T00:00:00Z",
@@ -4771,6 +4777,7 @@ describe("BotSidebar", () => {
         ownerName: "Owner One",
         ownerHandle: "ownerone",
         role: "editor",
+        ownerAccountAnswers: false,
         lastActivityAt: null,
         sharedAt: "2026-10-01T00:00:00Z",
         createdAt: "2026-10-01T00:00:00Z",
