@@ -1715,7 +1715,17 @@ export default function BotSidebar(props: {
               onNavigate={props.onNavigate}
             />
           </Show>
-          <Show when={agentsListed()} fallback={<BotSkeleton />}>
+          <Show
+            when={agentsListed()}
+            fallback={
+              <>
+                <p role="status" class="sr-only">
+                  <T>Loading agents…</T>
+                </p>
+                <BotSkeleton />
+              </>
+            }
+          >
             <Show when={directory.isError()}>
               <p class="bot-status" role="status">
                 <T>Couldn’t load your agents.</T>{" "}

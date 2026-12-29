@@ -1757,6 +1757,20 @@ describe("BotSidebar", () => {
     ).toBeVisible()
   })
 
+  it.each([false, true])(
+    "announces loading only while waiting for the first agents (mobile=%s)",
+    (mobile) => {
+      const [listed, setListed] = createSignal<ChatAgent[]>([])
+      mocks.agents = listed
+      mocks.pending = true
+      render(() => <BotSidebar mobile={mobile} />)
+      expect(screen.getByRole("status")).toHaveTextContent("Loading agents…")
+      setListed([agent("ops")])
+      flush()
+      expect(screen.queryByText("Loading agents…")).toBeNull()
+    }
+  )
+
   it("shows Ditto while the directory is still loading or failed", () => {
     mocks.agents = () => []
     mocks.pending = true
