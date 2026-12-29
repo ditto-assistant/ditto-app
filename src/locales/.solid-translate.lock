@@ -15854,9 +15854,9 @@
       "hash": "3adb13ed9cfaedc1",
       "source": "Resources that will move"
     },
-    "Restrict to reading code and issues. Prevents creating or editing issues and pull requests.": {
-      "hash": "8ba4628b684679a0",
-      "source": "Restrict to reading code and issues. Prevents creating or editing issues and pull requests."
+    "Limits the GitHub tools in chat to reading. Coding tasks and workflows aren't limited by this and can still make changes.": {
+      "hash": "30a2ddf8a7f788e8",
+      "source": "Limits the GitHub tools in chat to reading. Coding tasks and workflows aren't limited by this and can still make changes."
     },
     "Restricted": {
       "hash": "a00571bcb257e863",
@@ -90481,6 +90481,50 @@
     "Use Shift+Tab without inserting a mention": {
       "hash": "31936d22ca85776c",
       "source": "Use Shift+Tab without inserting a mention"
+    },
+    "After you choose Search memories, keyboard focus returns to the search field so you can quickly refine your query.": {
+      "source": "After you choose Search memories, keyboard focus returns to the search field so you can quickly refine your query.",
+      "hash": "d1c3a62de4af586c"
+    },
+    "Keep searching your memories": {
+      "source": "Keep searching your memories",
+      "hash": "6dc99388e721d738"
+    },
+    "Know when a shared agent may use its owner's AI account": {
+      "source": "Know when a shared agent may use its owner's AI account",
+      "hash": "ca11a4f91a7ef75c"
+    },
+    "More context for shared agents": {
+      "source": "More context for shared agents",
+      "hash": "c5363854ad2d7286"
+    },
+    "Return to your search after choosing Search memories": {
+      "source": "Return to your search after choosing Search memories",
+      "hash": "2da3af67202424c4"
+    },
+    "When you open or message a shared agent that can answer using its owner's AI account, Ditto explains this before sending. Ditto keeps your message in the composer until you review the notice and tap Send again.": {
+      "source": "When you open or message a shared agent that can answer using its owner's AI account, Ditto explains this before sending. Ditto keeps your message in the composer until you review the notice and tap Send again.",
+      "hash": "c501c16b43627f03"
+    },
+    "File help now makes it clearer when a request is running, stopped, failed, offline, or has ended. If your connection is unavailable, a save fails right away instead of leaving you waiting.": {
+      "hash": "baffee8a61ed18a8",
+      "source": "File help now makes it clearer when a request is running, stopped, failed, offline, or has ended. If your connection is unavailable, a save fails right away instead of leaving you waiting."
+    },
+    "If a file changes while a request fails, both the failure and the text you entered afterward remain visible. Ditto saves one change at a time, then saves any edits you made while that save was in progress.": {
+      "hash": "c10a5b498f16c8df",
+      "source": "If a file changes while a request fails, both the failure and the text you entered afterward remain visible. Ditto saves one change at a time, then saves any edits you made while that save was in progress."
+    },
+    "Keep file edits on track": {
+      "hash": "a2f9e5ba1e216028",
+      "source": "Keep file edits on track"
+    },
+    "Keep your latest edits safe while saving": {
+      "hash": "043b356431c57b5e",
+      "source": "Keep your latest edits safe while saving"
+    },
+    "See what happened to a file request": {
+      "hash": "c21334cedca403c9",
+      "source": "See what happened to a file request"
     },
     "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": {
       "hash": "e4dd9c177be9f039",
