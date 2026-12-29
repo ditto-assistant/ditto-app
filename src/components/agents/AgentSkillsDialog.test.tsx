@@ -122,6 +122,45 @@ describe("AgentSkillsDialog", () => {
     await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
     await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
   })
+  it.each(["SKILL.md", "references/style.md"])(
+    "protects %s in a collapsed new folder on close but not reload",
+    async (file) => {
+      show()
+      const click = async (name: string) =>
+        fireEvent.click(await screen.findByRole("button", { name }))
+      await click("New skill folder")
+      if (file !== "SKILL.md") {
+        await fireEvent.input(screen.getByLabelText("Reference path"), {
+          target: { value: file },
+        })
+        await click("Add file")
+      }
+      await fireEvent.input(screen.getByLabelText(file), {
+        target: { value: "Folder draft" },
+      })
+      await click("Cancel")
+      expect(screen.getByRole("button", { name: "Save skills" })).toBeDisabled()
+      await click("Reload saved skills")
+      await screen.findByText("Loaded the latest saved skills.")
+      await click("Close")
+      await click("Keep editing")
+      await waitFor(() => expect(screen.queryByText("Keep editing")).toBeNull())
+      expect(mocks.closed).not.toHaveBeenCalled()
+      await click("New skill folder")
+      expect(screen.getByLabelText(file)).toHaveValue("Folder draft")
+      await click("Close")
+      await click("Discard changes")
+      await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
+    }
+  )
+  it("lets the Markdown file picker shrink on narrow screens", async () => {
+    show()
+    await fireEvent.click(await screen.findByText("Import a SKILL.md"))
+    expect(screen.getByLabelText("Choose Markdown file")).toHaveClass(
+      "w-full",
+      "min-w-0"
+    )
+  })
   it("protects pending Markdown on close but retains it on reload", async () => {
     show()
     await fireEvent.click(await screen.findByText("Import a SKILL.md"))
