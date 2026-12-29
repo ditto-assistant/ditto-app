@@ -162,11 +162,24 @@ test("reconcile mode handles schedule and blank manual dispatch with bounded bat
     deferred: 0,
   })
   const many = Array.from({ length: 65 }, (_, i) => i + 1)
-  const bounded = selectReconcileBatch(many, 50)
+  const bounded = selectReconcileBatch(many, 50, 0)
   assert.equal(bounded.batch.length, 50)
   assert.equal(bounded.batch[0], 1)
   assert.equal(bounded.batch[49], 50)
   assert.equal(bounded.deferred, 15)
+
+  // Successive reconcile runs rotate past the previous window so persistent
+  // failures at the front cannot starve later PRs.
+  const nextRun = selectReconcileBatch(many, 50, 1)
+  assert.equal(nextRun.batch.length, 50)
+  assert.equal(nextRun.batch[0], 51)
+  assert.equal(nextRun.batch[14], 65)
+  assert.equal(nextRun.batch[15], 1)
+  assert.equal(nextRun.deferred, 15)
+
+  // Non-finite or negative run numbers fall back to offset 0.
+  assert.deepEqual(selectReconcileBatch(many, 50, Number.NaN), bounded)
+  assert.deepEqual(selectReconcileBatch(many, 50, -3), bounded)
 })
 
 test("reopened, foreign and paused PRs cannot execute cleanup", async () => {
@@ -297,8 +310,15 @@ test("no repository workflow uses pull_request_target (blocked by public-repo po
     const parsed = Bun.YAML.parse(
       readFileSync(new URL(file, dir), "utf8")
     ) as any
+    const on = parsed?.on
+    const usesPullRequestTarget =
+      on === "pull_request_target" ||
+      (Array.isArray(on) && on.includes("pull_request_target")) ||
+      (typeof on === "object" &&
+        on !== null &&
+        Object.hasOwn(on, "pull_request_target"))
     assert.equal(
-      Object.hasOwn(parsed?.on ?? {}, "pull_request_target"),
+      usesPullRequestTarget,
       false,
       `${file} must not use pull_request_target (blocked with startup_failure on public repo)`
     )

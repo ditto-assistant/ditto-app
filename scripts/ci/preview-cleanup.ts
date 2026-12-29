@@ -46,11 +46,16 @@ export function isReconcileRun(eventName: string, event: Event): boolean {
 
 export function selectReconcileBatch(
   eligible: readonly number[],
-  limit = 50
+  limit = 50,
+  runNumber = 0
 ): { batch: number[]; deferred: number } {
   if (eligible.length <= limit) return { batch: [...eligible], deferred: 0 }
+  const step =
+    Number.isFinite(runNumber) && runNumber > 0 ? Math.trunc(runNumber) : 0
+  const offset = (step * limit) % eligible.length
+  const rotated = [...eligible.slice(offset), ...eligible.slice(0, offset)]
   return {
-    batch: eligible.slice(0, limit),
+    batch: rotated.slice(0, limit),
     deferred: eligible.length - limit,
   }
 }
@@ -293,11 +298,15 @@ async function main() {
       if (await eligibleCleanupPR(n, api, reconcile)) eligible.push(n)
     let selected = eligible
     if (reconcile) {
-      const { batch, deferred } = selectReconcileBatch(eligible, 50)
+      const { batch, deferred } = selectReconcileBatch(
+        eligible,
+        50,
+        Number(process.env.GITHUB_RUN_NUMBER ?? 0)
+      )
       selected = batch
       if (deferred > 0)
         console.log(
-          `Cleanup backlog (${eligible.length}) exceeds 50; processing first ${batch.length} this run (${deferred} deferred)`
+          `Cleanup backlog (${eligible.length}) exceeds 50; processing ${batch.length} this run (${deferred} deferred)`
         )
     } else if (eligible.length > 50)
       throw new Error("Cleanup backlog exceeds 50 PRs; inspect before retrying")
