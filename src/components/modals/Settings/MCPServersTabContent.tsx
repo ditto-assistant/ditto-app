@@ -1346,7 +1346,7 @@ const MCPServersTabContent: Component = () => {
               </Show>
             }
           >
-            <AccountReach class="px-4 py-3" />
+            <AccountReach mcp class="px-4 py-3" />
             <Switch>
               <Match when={serversQuery.isPending && !serversResolved()}>
                 <div class="space-y-2">

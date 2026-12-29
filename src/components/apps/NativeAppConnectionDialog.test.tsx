@@ -19,8 +19,12 @@ const mocks = vi.hoisted(() => ({
   activity: (() => "") as () => string,
 }))
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => null,
-  HistoryReach: () => null,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock("@/hooks/useHomeScreen", () => ({
   requestSettings: mocks.manageChat,
@@ -102,6 +106,9 @@ describe("native app editing access", () => {
   it("keeps a read-only grant connected and updates its access only from server metadata", async () => {
     const setApp = mount()
     expect(screen.getByText("Read only")).toBeTruthy()
+    // Only an app whose history is saved says where it goes.
+    expect(screen.getByTestId("account-reach")).toBeTruthy()
+    expect(screen.queryByTestId("history-reach")).toBeNull()
     expect(screen.getByText("Connected", { exact: true })).toBeTruthy()
     await fireEvent.click(
       screen.getByRole("button", { name: "Enable editing" })

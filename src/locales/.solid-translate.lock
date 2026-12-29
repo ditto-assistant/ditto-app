@@ -90853,6 +90853,18 @@
     "You can sign up again once that is done.": {
       "hash": "43c9139512d7a48f",
       "source": "You can sign up again once that is done."
+    },
+    "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer.": {
+      "hash": "0934a8348edbeda0",
+      "source": "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+    },
+    "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it.": {
+      "hash": "a66b777a92f51577",
+      "source": "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it."
+    },
+    "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time.": {
+      "hash": "dfe7940f019aacd1",
+      "source": "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time."
     }
   }
 }

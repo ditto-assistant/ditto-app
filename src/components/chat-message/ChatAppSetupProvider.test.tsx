@@ -30,7 +30,12 @@ import { type ChatAppDiscoveryApp } from "./chatAppConnectionsCardProtocol"
 // to this same chat.
 
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => null,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock(
   "@/hooks/useFeatures",

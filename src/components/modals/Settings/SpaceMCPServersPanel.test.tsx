@@ -21,6 +21,8 @@ const mocks = vi.hoisted(() => ({
   personalServers: [] as Array<Record<string, unknown>>,
   confirmAction: null as null | (() => void),
   confirmText: "",
+  cancelAction: null as null | (() => void),
+  asked: 0,
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -37,10 +39,13 @@ vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
     showConfirmationDialog: (opts: {
       onConfirm: () => void
+      onCancel?: () => void
       title: string
       content: string
     }) => {
+      mocks.asked++
       mocks.confirmAction = opts.onConfirm
+      mocks.cancelAction = opts.onCancel ?? null
       mocks.confirmText = `${opts.title} ${opts.content}`
     },
   }),
@@ -158,6 +163,8 @@ beforeEach(() => {
   mocks.featureEnabled = true
   mocks.requests.length = 0
   mocks.confirmAction = null
+  mocks.cancelAction = null
+  mocks.asked = 0
   mocks.personalServers = []
   mocks.listResponse = {
     spaceAppId: "space-1",
@@ -344,7 +351,14 @@ describe("SpaceMCPServersPanel", () => {
     })
     const share = view.getByTestId("space-mcp-share-submit")
     await waitFor(() => expect(share).toBeEnabled())
+    // A double click asks once. After a No it can be asked again.
     fireEvent.click(share)
+    fireEvent.click(share)
+    expect(mocks.asked).toBe(1)
+    mocks.cancelAction!()
+    fireEvent.click(share)
+    expect(mocks.asked).toBe(2)
+    mocks.cancelAction!()
     expect(mocks.confirmText).toContain("Share Second MCP with this Space?")
     mocks.confirmText = ""
     mocks.personalServers = [{ ...second, enabled: false }]

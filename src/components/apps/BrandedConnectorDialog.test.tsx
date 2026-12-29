@@ -1,5 +1,11 @@
 /// <reference lib="dom" />
-import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MCPServer } from "@/api/mcpServers"
 import { FIXTURE_CONNECTORS } from "@/components/connectors/brandedConnectorsFixture"
@@ -12,8 +18,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => null,
-  HistoryReach: () => null,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({
@@ -106,6 +116,7 @@ describe("BrandedConnectorDialog", () => {
       const dialog = screen.getByRole("dialog")
       expect(dialog).toHaveTextContent(connector.name)
       expect(dialog).toHaveTextContent(connector.description)
+      expect(within(dialog).getByTestId("mcp-reach")).toBeInTheDocument()
       expect(dialog).not.toHaveTextContent("my renamed server")
       expect(dialog).not.toHaveTextContent(connector.url)
       expect(dialog).not.toHaveTextContent(/MCP/)

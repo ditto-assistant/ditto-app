@@ -74,7 +74,7 @@ const BrandedConnectorDialog: Component<{
           description={t(app().description)}
           status={props.status}
         >
-          <AccountReach class="mb-3" />
+          <AccountReach mcp class="mb-3" />
           <Show
             when={props.keyEntry && officialMcpAPIKey(app())}
             fallback={

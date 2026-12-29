@@ -122,7 +122,7 @@ it.each([
   )
 })
 
-it("waits for the Space list, and says nothing about history when a company took over Main", () => {
+it("waits for the Space list, and says where history stays when a company took over Main", () => {
   open("resolved", "company", "acme", "Acme")
   mocks.friends = [{ id: 1 }]
   mocks.graphs = undefined
@@ -130,11 +130,20 @@ it("waits for the Space list, and says nothing about history when a company took
   expect(history()).toBeUndefined()
   cleanup()
   mocks.graphs = [
-    { alias: "acme", kgID: "user_memories_me", isCompanyMain: true },
+    {
+      alias: "acme",
+      kgID: "user_memories_me",
+      isCompanyMain: true,
+      name: "Acme main",
+      companyName: "Acme",
+    },
   ]
   show()
   expect(account()).toContain("Acme")
   expect(history()).toBeUndefined()
+  expect(screen.getByTestId("history-company")).toHaveTextContent(
+    "Acme uses your personal Space as its own now. Your Slack history is still saved, but Acme doesn't show it."
+  )
   expect(personalShared()).toBeNull()
 })
 
@@ -149,5 +158,15 @@ it("does not take the owner for somebody else while the account loads", () => {
 it("does not guess while the open Space is unknown", () => {
   open("loading", "company", "acme", "Acme")
   show()
+  expect(account()).toBeUndefined()
+})
+
+it("says that others can use an MCP connection that was shared", () => {
+  open("resolved", "company", "acme", "Acme")
+  render(() => <AccountReach mcp />)
+  flush()
+  expect(screen.getByTestId("mcp-reach")).toHaveTextContent(
+    "Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in Acme, everyone who can open the chat can read the answer."
+  )
   expect(account()).toBeUndefined()
 })

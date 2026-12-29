@@ -2080,7 +2080,10 @@ export const ToolApprovalCard: Component<{
               <Show
                 when={
                   state() === "pending" &&
-                  sharingNote(row()?.toolName ?? props.proposal.spec.toolName)
+                  sharingNote(
+                    row()?.toolName ?? props.proposal.spec.toolName,
+                    row()?.arguments ?? props.proposal.spec.arguments
+                  )
                 }
               >
                 {(note) => (
@@ -2847,13 +2850,22 @@ export const ToolApprovalCard: Component<{
 // Mirrors backend core.IsOperationRunnerTool: a tool that runs whichever
 // operation its arguments name (HighLevel's execute_operation).
 /** What an approval that lets other people in gives them, or undefined. */
-function sharingNote(toolName: string | undefined) {
+function sharingNote(
+  toolName: string | undefined,
+  args: Record<string, unknown> | null | undefined
+) {
   switch (toolName) {
     case "share_mcp_server_with_space":
       return msg(
         "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
       )
+    case "share_mcp_server_with_teammate":
+      return msg(
+        "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time."
+      )
     case "set_space_sharing":
+      // Turning it off lets nobody in.
+      if (args?.publicSubscriptionsEnabled === false) return
       return msg(
         "If this is your personal Space, it includes chat history saved from apps you've connected."
       )

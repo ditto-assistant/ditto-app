@@ -28,6 +28,10 @@ import { setConversationalOnboarding } from "./conversationalOnboardingState"
 // covers the surfaces end to end; these pin the two mechanisms. Connecting a
 // chat app inside the setup chat is ChatAppSetupProvider.test.tsx.
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: () => null,
+  HistoryReach: () => null,
+}))
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock

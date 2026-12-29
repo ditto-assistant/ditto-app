@@ -491,18 +491,26 @@ function CardBody(props: {
           </p>
         )}
       </For>
+      {/* A connect link means an account of the person's own. Said here,
+          because the link opens Settings outside this Space. */}
       <Show
         when={props.apps.some(
           (app) =>
-            // A connect link means an account of the person's own. Said here,
-            // because the link opens Settings outside this Space.
+            !app.slug.startsWith("mcp-") &&
             (app.source === "composio" ||
-              app.slug.startsWith("mcp-") ||
-              !!app.connectUrl) &&
+              app.connectionStatus === "available") &&
             effectiveStatus(app) !== "connected"
         )}
       >
         <AccountReach class="mt-3" />
+      </Show>
+      <Show
+        when={props.apps.some(
+          (app) =>
+            app.slug.startsWith("mcp-") && effectiveStatus(app) !== "connected"
+        )}
+      >
+        <AccountReach mcp class="mt-3" />
       </Show>
       {/* The open app's form, under the tiles: in the chat, not over it. */}
       <Show when={openApp()}>

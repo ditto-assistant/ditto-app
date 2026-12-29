@@ -29,8 +29,12 @@ import type { NativeApp } from "@/api/nativeApps"
 import type { JSX } from "@solidjs/web"
 
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => null,
-  HistoryReach: () => null,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => mocks.flagsOn(),
@@ -443,6 +447,7 @@ describe("AppCatalog", () => {
     ])
     mocks.catalogState = catalog
     render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByTestId("account-reach")).toBeInTheDocument()
     expect(screen.getByText(/Create a private token/)).toBeVisible()
     setCatalog([
       {
@@ -1295,6 +1300,7 @@ describe("AppCatalog", () => {
         refusal("connection_reconnect_unavailable")
       )
       const dialog = openManager("gmail", "Gmail", { status: "EXPIRED" })
+      expect(dialog.getByTestId("account-reach")).toBeInTheDocument()
       press(dialog, "Reconnect Gmail")
 
       const alert = await dialog.findByRole("alert")

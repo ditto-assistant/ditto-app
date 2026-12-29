@@ -19,8 +19,12 @@ import {
 import type { JSX } from "@solidjs/web"
 
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => null,
-  HistoryReach: () => null,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock("@/i18n", () => ({
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
@@ -502,6 +506,8 @@ describe("ChatAppDialog connection diagnostics", () => {
       makeConnection({ status: "error", needsReconnect: false })
     )
     renderDialog(() => app)
+    expect(screen.getByTestId("account-reach")).toBeInTheDocument()
+    expect(screen.getByTestId("history-reach")).toHaveTextContent("Telegram")
     expect(screen.getByText("Needs attention")).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Reconnect Telegram" })

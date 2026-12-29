@@ -18,7 +18,12 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => <p data-testid="account-reach" />,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipeRunDetail: () => ({

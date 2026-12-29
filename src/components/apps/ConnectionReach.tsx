@@ -12,7 +12,7 @@ import {
   useKnowledgeGraphSharingSettings,
 } from "@/hooks/useKnowledgeGraphs"
 import { msg, T, useT } from "@/i18n"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import type { JSX } from "@solidjs/web"
 
@@ -58,29 +58,38 @@ const OwnSpaceShared: Component<{ appId: string; children: JSX.Element }> = (
     const uid = user()?.uid
     return (
       (!!uid &&
-        (queryData(shares)?.shares ?? []).some(
+        (latestQueryData(shares)?.shares ?? []).some(
           (share) => share.subjectId !== uid
         )) ||
-      !!queryData(settings)?.publicSubscriptionsEnabled
+      !!latestQueryData(settings)?.publicSubscriptionsEnabled
     )
   }
   return <Show when={shared()}>{props.children}</Show>
 }
 
-/** Accounts Ditto uses live, such as app catalog connections and GitHub. */
-export const AccountReach: Component<{ class?: string }> = (props) => {
+/**
+ * Accounts Ditto uses live, such as app catalog connections and GitHub. An MCP
+ * connection can be handed on, so others may use it when they ask.
+ */
+export const AccountReach: Component<{ class?: string; mcp?: boolean }> = (
+  props
+) => {
   const t = useT()
   return (
     <InSharedSpace>
       {(space) => (
         <p
           class={cn("text-sm text-muted-foreground", props.class)}
-          data-testid="account-reach"
+          data-testid={props.mcp ? "mcp-reach" : "account-reach"}
         >
           {t(
-            msg(
-              "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
-            ),
+            props.mcp
+              ? msg(
+                  "Ditto uses an MCP connection when you ask and for what you set up. Others can use it through your account too, if you share it with them or with a Space, or share an agent that has it. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+                )
+              : msg(
+                  "Ditto uses an account you connect when you ask, for what you set up, and for your own Home page. In a shared chat in {{space}}, everyone who can open the chat can read the answer."
+                ),
             { space: space() }
           )}
         </p>
@@ -99,52 +108,71 @@ export const HistoryReach: Component<{ app: string; class?: string }> = (
   // Space switch (see useActiveGraphState).
   useAccessibleKnowledgeGraphs()
   const graphs = useCachedAccessibleKnowledgeGraphs()
+  const text = () => cn("text-sm text-muted-foreground", props.class)
   // A Main that a company took over is no longer the person's personal Space.
-  const hasPersonalMain = () => {
-    const list = graphs()
+  const companyMain = () => {
     const uid = user()?.uid
-    return (
-      // Empty until loaded: everybody has at least their own Space.
-      list.length > 0 &&
-      !!uid &&
-      !list.some(
-        (graph) =>
-          graph.isCompanyMain &&
-          (graph.isMain || graph.kgID === `user_memories_${uid}`)
-      )
+    return graphs().find(
+      (graph) =>
+        graph.isCompanyMain &&
+        (graph.isMain || (!!uid && graph.kgID === `user_memories_${uid}`))
     )
   }
+  // The list is empty until loaded: everybody has at least their own Space.
+  const loaded = () => graphs().length > 0 && !!user()?.uid
   return (
-    <Show when={hasPersonalMain()}>
-      <div class={cn("space-y-3 text-sm text-muted-foreground", props.class)}>
-        <InSharedSpace>
-          {(space) => (
-            <p data-testid="history-reach">
-              {t(
-                msg(
-                  "Your {{app}} history is saved in your personal Space, not in {{space}}."
-                ),
-                { app: props.app, space: space() }
+    <Show when={loaded()}>
+      <Show
+        when={companyMain()}
+        fallback={
+          <>
+            <InSharedSpace>
+              {(space) => (
+                <p class={text()} data-testid="history-reach">
+                  {t(
+                    msg(
+                      "Your {{app}} history is saved in your personal Space, not in {{space}}."
+                    ),
+                    { app: props.app, space: space() }
+                  )}
+                </p>
               )}
-            </p>
-          )}
-        </InSharedSpace>
-        <PersonalSpaceShared />
-      </div>
+            </InSharedSpace>
+            <PersonalSpaceShared class={text()} />
+          </>
+        }
+      >
+        {(company) => (
+          <p class={text()} data-testid="history-company">
+            {t(
+              msg(
+                "{{space}} uses your personal Space as its own now. Your {{app}} history is still saved, but {{space}} doesn't show it."
+              ),
+              {
+                app: props.app,
+                space:
+                  company().companyName?.trim() ||
+                  company().name.trim() ||
+                  company().alias,
+              }
+            )}
+          </p>
+        )}
+      </Show>
     </Show>
   )
 }
 
-const PersonalSpaceShared: Component = () => {
+const PersonalSpaceShared: Component<{ class: string }> = (props) => {
   const main = () => ""
   const friends = useKnowledgeGraphFriendShares(main)
   const settings = useKnowledgeGraphSharingSettings(main)
   const shared = () =>
-    (queryData(friends)?.length ?? 0) > 0 ||
-    !!queryData(settings)?.publicSubscriptionsEnabled
+    (latestQueryData(friends)?.length ?? 0) > 0 ||
+    !!latestQueryData(settings)?.publicSubscriptionsEnabled
   return (
     <Show when={shared()}>
-      <p data-testid="personal-space-shared">
+      <p class={props.class} data-testid="personal-space-shared">
         <T>
           People you share your personal Space with may get answers from this
           history.

@@ -19,8 +19,12 @@ const mocks = vi.hoisted(() => ({
   notify: vi.fn(),
 }))
 vi.mock("@/components/apps/ConnectionReach", () => ({
-  AccountReach: () => null,
-  HistoryReach: () => null,
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
 }))
 vi.mock("@/lib/useDittoQuery", () => ({
   useDittoQuery: () => ({
@@ -137,6 +141,8 @@ it("uses the same personal account to enable sync when the sync flag is on", asy
     name: /Sync group messages to memory/,
   })
   expect(toggle).toBeEnabled()
+  expect(screen.getByTestId("account-reach")).toBeTruthy()
+  expect(screen.getByTestId("history-reach")).toHaveTextContent("GroupMe")
   fireEvent.click(toggle)
   await waitFor(() =>
     expect(mocks.connect).toHaveBeenCalledWith("groupme", {

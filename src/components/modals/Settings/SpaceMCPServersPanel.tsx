@@ -223,9 +223,11 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
         listQuery.isError)
   )
 
+  // The dialog opens a frame later, so a double click would ask twice.
+  let asking = false
   const handleShare = () => {
     const id = selectedServerId().trim()
-    if (!id || shareMutation.isPending) return
+    if (!id || asking || shareMutation.isPending) return
     const server = shareableServers().find((srv) => srv.id === id)
     if (!server) {
       setSelectedServerId("")
@@ -233,6 +235,7 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
     }
     const space = listData()?.spaceName || t(msg("this Space"))
     const appId = props.appId()
+    asking = true
     showConfirmationDialog({
       title: t(msg("Share {{connection}} with {{space}}?"), {
         connection: server.name,
@@ -246,13 +249,17 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
       ),
       confirmLabel: t(msg("Share with Space")),
       cancelLabel: t(msg("Cancel")),
-      onConfirm: () => {
+      onCancel: () => {
+        asking = false
+      },
+      onConfirm: async () => {
         // The mutation shares with the open Space, which may have changed.
-        if (props.appId() !== appId || shareMutation.isPending) return
-        void shareMutation
-          .mutate(id)
-          .then(() => setSelectedServerId(""))
-          .catch(() => {})
+        if (props.appId() === appId && !shareMutation.isPending) {
+          // A refusal stays in the dialog, where it can be tried again.
+          await shareMutation.mutate(id)
+          setSelectedServerId("")
+        }
+        asking = false
       },
     })
   }
