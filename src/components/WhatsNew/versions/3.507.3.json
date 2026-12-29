@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer skill name warnings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Refresh duplicate warnings after a rename",
+          "description": "When you rename a skill to resolve a duplicate name, the warning now clears once the names no longer conflict."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer action approval outcomes",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep focus on the action you approved",
+          "description": "After you respond to an action approval, focus stays with that card even if it updates or moves. If the result is unknown, Ditto locks every copy of the approval to prevent an accidental repeat, and the card explains what happened."
+        }
+      ]
+    }
+  ]
+}
