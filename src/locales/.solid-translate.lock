@@ -91245,6 +91245,18 @@
     "Stay in the sidebar after deleting a section": {
       "hash": "0d664e6d3ac31644",
       "source": "Stay in the sidebar after deleting a section"
+    },
+    "Clearer plan names": {
+      "hash": "4d24e7acffceecfa",
+      "source": "Clearer plan names"
+    },
+    "See one name for pay-as-you-go plans": {
+      "hash": "73c94d12674aa704",
+      "source": "See one name for pay-as-you-go plans"
+    },
+    "The sidebar, plan cards, and billing details now consistently call plans without a subscription “Pay as you go,” so you won't see conflicting names for the same plan.": {
+      "hash": "b2cef6a5c290434f",
+      "source": "The sidebar, plan cards, and billing details now consistently call plans without a subscription “Pay as you go,” so you won't see conflicting names for the same plan."
     }
   }
 }
