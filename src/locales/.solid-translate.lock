@@ -6,6 +6,14 @@
       "hash": "df165949f5ddf03d",
       "source": "Search history"
     },
+    "This file already exists. Choose a different path.": {
+      "hash": "788b5def249a6558",
+      "source": "This file already exists. Choose a different path."
+    },
+    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension.": {
+      "hash": "9ff33a255c3d8ec5",
+      "source": "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
+    },
     "Clear search history": {
       "hash": "95d460729621b72c",
       "source": "Clear search history"
