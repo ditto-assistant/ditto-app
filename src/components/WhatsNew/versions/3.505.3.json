@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep held keys on the current action",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated keys from activating another control",
+          "description": "Holding Enter on a notification action or Space on a chat action no longer triggers the next control after the first action."
+        }
+      ]
+    }
+  ]
+}

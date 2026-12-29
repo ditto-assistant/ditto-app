@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Create one skill draft at a time",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent duplicate skill drafts",
+          "description": "Pressing Enter in the agent skills dialog now creates only one skill draft, even if you keep the key pressed."
+        }
+      ]
+    }
+  ]
+}
