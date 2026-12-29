@@ -90449,6 +90449,34 @@
     "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse.": {
       "hash": "6521b8bea68585e7",
       "source": "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse."
+    },
+    "Review prompt-retention details before choosing a model": {
+      "source": "Review prompt-retention details before choosing a model",
+      "hash": "2513ac911e9221da"
+    },
+    "When you use Ditto's key with a model that may retain prompts, Ditto asks once for your permission and remembers your choice. Model details avoid unsupported claims about training or retention, including for Auto, which can use different models.": {
+      "source": "When you use Ditto's key with a model that may retain prompts, Ditto asks once for your permission and remembers your choice. Model details avoid unsupported claims about training or retention, including for Auto, which can use different models.",
+      "hash": "f49e0d4acc300d48"
+    },
+    "All chats now announces loading and search progress to assistive technology, so you know when it refreshes the results.": {
+      "hash": "0313f85f8da4ba89",
+      "source": "All chats now announces loading and search progress to assistive technology, so you know when it refreshes the results."
+    },
+    "Follow chat loading and search": {
+      "hash": "60fdc39a9456bf6b",
+      "source": "Follow chat loading and search"
+    },
+    "Hear when All chats is loading or searching": {
+      "hash": "b8176645b365b752",
+      "source": "Hear when All chats is loading or searching"
+    },
+    "Pressing Shift+Tab in the chat composer now moves focus as expected instead of inserting the highlighted @mention.": {
+      "hash": "ac84c7cb06e6cd61",
+      "source": "Pressing Shift+Tab in the chat composer now moves focus as expected instead of inserting the highlighted @mention."
+    },
+    "Use Shift+Tab without inserting a mention": {
+      "hash": "31936d22ca85776c",
+      "source": "Use Shift+Tab without inserting a mention"
     }
   }
 }
