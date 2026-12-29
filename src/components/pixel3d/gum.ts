@@ -59,7 +59,7 @@ const RUB: Dot[] = [
   [25, 74],
 ]
 /** The bit it misses, over an eye. */
-const MISSED: Dot = [-15, 35.5]
+const MISSED: Dot = [-16, 39]
 
 const alongRub = (k: number): Dot => {
   const at = Math.min(0.9999, Math.max(0, k)) * (RUB.length - 1)

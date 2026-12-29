@@ -20,7 +20,7 @@ export type Move = {
   id: string
   label: string
   /** The face that goes with it. */
-  mood: string
+  mood: string | ((t: number) => string)
   /** What the mouth does instead of the mood's own, if anything. */
   mouth?: (t: number) => Mouth | undefined
   /** How far the eyes are closed, besides the blinks. */
@@ -46,6 +46,10 @@ export const STANCES: Partial<Frame>[] = [
   { ...LOOSE, turn: 5 },
   { ...LOOSE, shift: 4, lean: -3, fl: 1.5, turn: -6 },
 ]
+
+/** When it catches itself nodding off, and when that is over. */
+const CAUGHT = 4.5
+const NOD = 9.2
 
 export const MOVES: Move[] = [
   {
@@ -88,20 +92,54 @@ export const MOVES: Move[] = [
   },
   {
     id: "nod",
-    label: "Nearly nods off",
-    mood: "sleepy",
-    seconds: 6,
-    // Sinks slowly, a little deeper each time, and gently comes to.
+    label: "Nods off, and jolts awake",
+    mood: (t) =>
+      t < CAUGHT ? "sleepy" : t < CAUGHT + 1.1 ? "shocked" : "happy",
+    // It whistles, as if nothing had happened.
+    mouth: (t) => (t > CAUGHT + 1.1 && t < NOD - 0.6 ? "pursed" : undefined),
+    shut: (t) =>
+      Math.max(
+        1 - Math.abs(t - CAUGHT) / 0.06,
+        1 - Math.abs(t - CAUGHT - 1.1) / 0.1
+      ),
+    seconds: NOD,
+    // Droops and catches itself. Then it tips over further and further, on one
+    // foot, until it wakes with a start and checks that nobody saw.
     at: (t, p) => {
-      const sink =
-        0.55 * hold(t, 0.3, 1.6, 1.8, 2.5) + hold(t, 2.3, 4, 4.5, 5.7)
+      const c = CAUGHT
+      const droop = hold(t, 0.3, 1.5, 1.6, 1.9)
+      const tip = hold(t, 2.1, 3.9, c, c + 0.3)
+      const teeter = Math.sin((t - 3.6) * 9) * hold(t, 3.6, 3.9, c - 0.1, c)
+      const start = hold(t, c, c + 0.18, c + 0.8, c + 1.3)
+      const shake =
+        Math.sin(t * 40) * hold(t, c + 0.2, c + 0.25, c + 0.4, c + 0.7)
+      const left = hold(t, c + 1.3, c + 1.5, c + 1.9, c + 2.1)
+      const right = hold(t, c + 2, c + 2.2, c + 2.6, c + 2.8)
+      const whistle = hold(t, c + 2.8, c + 3.1, NOD - 0.7, NOD - 0.3)
+      const sway = Math.sin((t - c - 2.8) * 5)
+      const sleepy = droop + tip
       return {
-        nod: p.nod + 11 * sink,
-        lean: p.lean + 4 * sink,
-        gy: -1.5 * sink,
-        la: p.la - 10 * sink,
-        ra: p.ra - 10 * sink,
-        squash: 0.05 * sink,
+        lean:
+          lerp(p.lean, 0, Math.min(1, sleepy + start)) +
+          6 * droop +
+          13 * tip +
+          1.3 * teeter +
+          0.5 * shake +
+          2.5 * sway * whistle,
+        // Its bottom slides out the other way, which keeps it in the picture.
+        shift:
+          lerp(p.shift, 0, Math.min(1, sleepy)) -
+          4 * droop -
+          6 * tip +
+          1.5 * sway * whistle,
+        nod: p.nod + 9 * droop + 10 * tip - 6 * start - 3 * whistle,
+        turn: lerp(p.turn, 0, start + left + right) - 18 * left + 18 * right,
+        gx: -6 * left + 6 * right + 4 * whistle,
+        gy: -2 * sleepy + 5 * whistle,
+        fl: p.fl * (1 - tip) + (7 + teeter) * tip,
+        la: p.la - 14 * sleepy + 14 * start,
+        ra: p.ra - 14 * sleepy + 14 * start,
+        squash: 0.05 * droop + 0.05 * tip - 0.075 * start,
       }
     },
   },
@@ -293,7 +331,12 @@ export function moving(move: Move, seed: number, t: number): AtEase {
       lb: then.lb,
       rb: then.rb,
     }),
-    mood: t < BLINK || left < BLINK ? "happy" : mood,
+    mood:
+      t < BLINK || left < BLINK
+        ? "happy"
+        : typeof mood === "string"
+          ? mood
+          : mood(t),
     mouth: move.mouth?.(t),
     over: over && ((ctx, keep) => over(ctx, t, keep)),
     shut,
