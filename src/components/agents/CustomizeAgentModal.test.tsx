@@ -116,6 +116,29 @@ describe("CustomizeAgentModal", () => {
     }
   }
 
+  it.each(["avatar", "name"] as const)(
+    "identifies the selected namesake without changing the editable name (%s)",
+    (focusField) => {
+      mountModal()
+      const agent =
+        focusField === "avatar"
+          ? customAgent
+          : { ...customAgent, metadata: { logoKey: "slack" } }
+      openCustomizeAgentModal(agent, {
+        focusField,
+        displayName: "Research Bot · search",
+      })
+      flush()
+      expect(screen.getByRole("dialog")).toHaveAccessibleName(
+        /Research Bot · search/
+      )
+      expect(screen.getByTestId("customize-agent-name-input")).toHaveValue(
+        "Research Bot"
+      )
+      expect(screen.getByTestId("customize-agent-save")).toBeDisabled()
+    }
+  )
+
   it.each([customAgent, mainAgent])(
     "prevents modified Enter from submitting a $kind name draft",
     (agent) => {
