@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand transfer limits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why a handover can’t continue",
+          "description": "When a Space or agent contains stored files that prevent a handover, Ditto now explains why you can’t transfer it."
+        }
+      ]
+    }
+  ]
+}
