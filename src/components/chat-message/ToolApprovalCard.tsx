@@ -1126,13 +1126,21 @@ export const ToolApprovalCard: Component<{
     const focusedCard = document.activeElement?.closest("[data-tool-approval]")
     // The card may be another element by the time the answer is here: its
     // message is drawn again when the server says that the card changed.
-    const answerOnCard = () =>
+    const copies = () =>
       Array.from(
-        (focusedCard?.isConnected
-          ? focusedCard
-          : document.querySelector(`[data-tool-approval="${CSS.escape(id)}"]`)
-        )?.querySelectorAll<HTMLElement>("[data-tool-approval-feedback]") ?? []
+        document.querySelectorAll(`[data-tool-approval="${CSS.escape(id)}"]`)
+      )
+    // With several copies on the page, the one in the same place is meant.
+    const place = focusedCard ? copies().indexOf(focusedCard) : -1
+    const answerOnCard = () => {
+      const card = focusedCard?.isConnected
+        ? focusedCard
+        : (copies()[place] ?? copies().at(-1))
+      return Array.from(
+        card?.querySelectorAll<HTMLElement>("[data-tool-approval-feedback]") ??
+          []
       ).at(-1)
+    }
     /** This card is off the page: the new one gets the focus once it says why. */
     const focusRedrawn = () => {
       if (focusedCard && !focusedCard.isConnected && auth.user()?.uid === uid)

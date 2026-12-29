@@ -72,18 +72,18 @@ const live = (next: ComposioActionProposalResponse) => {
 const settled = () =>
   new Promise((resolve) => setTimeout(resolve, NOTICE_SETTLE_MS + 20))
 
-const mount = () => {
+const mount = (proposalId = ID) => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(() => (
     <QueryClientProvider client={client}>
       <ComposioActionApprovalCard
         proposal={{
           kind: "composio_action_proposal",
-          proposalId: ID,
+          proposalId,
           status: "awaiting_confirmation",
           message: "",
           spec: {
-            proposalId: ID,
+            proposalId,
             appName: "Notes",
             toolkitSlug: "notes",
             actionName: "Delete note",
@@ -343,23 +343,52 @@ describe("a held app action that is not what its card showed", () => {
     }
   })
 
-  it("neither offers nor denies a run whose outcome is unknown", async () => {
-    mocks.get.mockResolvedValue({ ok: row() })
+  it("neither offers nor denies a run whose outcome is unknown, on any copy", async () => {
+    // Its own id: an unknown outcome stays known as long as the page is open.
+    const id = "5b0f3d0e-0c4e-4b53-8f3e-6a1f0a6f1c11"
+    const old = row({ proposalId: id })
+    const unknown = /Please check before you ask for it again/
+    const locked = async (copies: number) => {
+      await waitFor(() =>
+        expect(screen.getAllByText(unknown)).toHaveLength(copies)
+      )
+      for (const button of screen.queryAllByRole("button", {
+        name: "Approve",
+      })) {
+        expect(button).toBeDisabled()
+        fireEvent.click(button)
+      }
+      expect(mocks.approve).toHaveBeenCalledTimes(1)
+      expect(document.body.textContent).not.toMatch(/Nothing was run/)
+    }
+    mocks.get.mockResolvedValue({ ok: old })
     mocks.approve.mockResolvedValue(
       refused("tool_approval_outcome_unknown", 504)
     )
-    mount()
+    const first = mount(id)
     await screen.findByText(/"id": "first"/)
     fireEvent.click(approve())
-    const unknown = /Please check before you ask for it again/
-    await screen.findByText(unknown)
+    await locked(1)
     // An old copy of the row, read again later, changes nothing about that.
-    live(row())
+    client.setQueryData(composioActionProposalQueryKey("u1", id), old)
+    flush()
     await settled()
+    await locked(1)
+    // Neither does another card for it, beside this one or in its place.
+    mount(id)
+    await locked(2)
+    first.unmount()
+    flush()
+    await locked(1)
+  })
+
+  it("goes by the row when that says that the outcome is unknown", async () => {
+    mocks.get.mockResolvedValue({
+      ok: row({ noteCode: "tool_approval_outcome_unknown" }),
+    })
+    mount("5b0f3d0e-0c4e-4b53-8f3e-6a1f0a6f1c12")
+    await screen.findByText(/Please check before you ask for it again/)
     expect(approve()).toBeDisabled()
-    fireEvent.click(approve())
-    expect(mocks.approve).toHaveBeenCalledTimes(1)
-    expect(screen.getByText(unknown)).toBeInTheDocument()
     expect(document.body.textContent).not.toMatch(/Nothing was run/)
   })
 

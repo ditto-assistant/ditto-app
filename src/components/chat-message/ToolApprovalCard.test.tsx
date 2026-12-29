@@ -1216,8 +1216,52 @@ describe("ToolApprovalCard", () => {
       await waitFor(() =>
         expect(screen.getByTestId("tool-approval-notice")).toHaveFocus()
       )
+      // The person's next press ends the watch over the focus.
+      fireEvent.pointerDown(document.body)
+      ;(document.activeElement as HTMLElement).blur()
+      await new Promise((done) => setTimeout(done, 40))
+      expect(document.body).toHaveFocus()
     }
   )
+
+  it("puts the focus on the redrawn copy that was clicked, not on another one", async () => {
+    const pending = mcpRow("pending", {
+      noteCode: "tool_approval_tool_changed",
+    })
+    let answerApprove!: (value: unknown) => void
+    api.get.mockResolvedValueOnce(mcpRow("pending")).mockResolvedValue(pending)
+    api.approve.mockReturnValue(new Promise((done) => (answerApprove = done)))
+    const client = newClient()
+    const old = renderCards(envelope(), 2, client)
+    await waitFor(() => expect(approveButtons()[1]).toBeEnabled())
+    approveButtons()[1].focus()
+    fireEvent.click(approveButtons()[1])
+    flush()
+    old.unmount()
+    renderCards(envelope(), 2, client)
+    flush()
+    answerApprove(refusal(412, "tool_approval_tool_changed"))
+    await new Promise((done) => setTimeout(done, 20))
+    // The live update that also drew the cards again.
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: pending,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")).toHaveLength(2)
+    )
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")[1]).toHaveFocus()
+    )
+    fireEvent.pointerDown(document.body)
+  })
 
   it("says something when a click only takes note of a change", async () => {
     api.get.mockResolvedValue(mcpRow("pending", { shownMark: "mark-1" }))
