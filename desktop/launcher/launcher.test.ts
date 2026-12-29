@@ -3,13 +3,23 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 
-vi.mock("electron", () => ({ ipcRenderer: {} }))
+const windows = vi.hoisted(() => ({
+  all: [] as unknown[],
+  focused: null as unknown,
+}))
+vi.mock("electron", () => ({
+  ipcRenderer: {},
+  BrowserWindow: {
+    getAllWindows: () => windows.all,
+    getFocusedWindow: () => windows.focused,
+  },
+}))
 
 import {
   LAUNCHER_APP_CHANNEL as APP_CHANNEL,
   LAUNCHER_APP_EVENT as APP_EVENT,
 } from "../preloadLauncher"
-import { AppIcons, scanApps } from "./apps"
+import { AppIcons, scanApps, watchApps } from "./apps"
 import { chatProblem } from "./chats"
 import {
   LAUNCHER_APP_CHANNEL,
@@ -26,6 +36,7 @@ import { appKey, matchScore, rankApps, recordUsage } from "./rank"
 import { spotlightConflict } from "./spotlight"
 import { parseStore } from "./store"
 import { buildView, type ViewInput } from "./view"
+import { dialogParentWindow, markLauncherWindow } from "./windows"
 
 const NOW = Date.UTC(2026, 11, 1)
 const DAY = 86_400_000
@@ -102,6 +113,17 @@ describe("launcher ranking", () => {
     expect(first("cal")).toBe("Calendar")
     const key = appKey("/Applications/Calculator.app")
     expect(first("cal", recordUsage(none, key, "cal", NOW))).toBe("Calculator")
+  })
+
+  it("keeps the latest searches, numbers included", () => {
+    let usage = none
+    for (let i = 0; i < 300; i++)
+      usage = recordUsage(usage, "app:x", `q${i}`, NOW + i)
+    usage = recordUsage(usage, "app:calc", "123", NOW + 300)
+    expect(usage.learned["123"]?.id).toBe("app:calc")
+    expect(usage.learned.q0).toBeUndefined()
+    expect(Object.keys(usage.learned)).toHaveLength(300)
+    expect(parseStore({ usage }).usage).toEqual(usage)
   })
 
   it("never stores a prompt, and lets old habits fade", () => {
@@ -352,6 +374,43 @@ describe("app scan", () => {
       expect(render).toHaveBeenCalledTimes(3)
     } finally {
       await rm(root, { recursive: true, force: true })
+    }
+  })
+})
+
+describe("dialogParentWindow", () => {
+  it("never puts a dialog on the launcher", () => {
+    const window = () =>
+      ({ isDestroyed: () => false, webContents: {} }) as never
+    const [bar, first, second] = [window(), window(), window()]
+    markLauncherWindow(bar)
+    windows.all = [bar, first, second]
+    windows.focused = bar
+    expect(dialogParentWindow()).toBe(first)
+    windows.focused = second
+    expect(dialogParentWindow()).toBe(second)
+    windows.all = [bar]
+    windows.focused = bar
+    expect(dialogParentWindow()).toBeNull()
+  })
+})
+
+describe("watchApps", () => {
+  it("starts watching a folder that appears later", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "launcher-watch-"))
+    const root = join(dir, "Applications")
+    const appeared = Promise.withResolvers<void>()
+    const installed = Promise.withResolvers<void>()
+    const waiting = [appeared, installed]
+    const stop = watchApps([root], () => waiting.shift()?.resolve(), 20)
+    try {
+      await mkdir(root)
+      await appeared.promise
+      await mkdir(join(root, "New.app"))
+      await installed.promise
+    } finally {
+      stop()
+      await rm(dir, { recursive: true, force: true })
     }
   })
 })

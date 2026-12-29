@@ -222,6 +222,43 @@ describe("useLauncherChats", () => {
     ])
   })
 
+  it("stops when the picker closes", async () => {
+    const { result } = renderHook(() => useLauncherChats())
+    result.find("", null)
+    await settle()
+    result.done()
+    await settle()
+    published.mockClear()
+    setChannels({ telegram: { rows: [row()], status: signedIn("dana") } })
+    await settle()
+    expect(published).not.toHaveBeenCalled()
+    result.find("", null)
+    await settle()
+    expect(titles()).toContain("desktop-local:telegram:r1")
+  })
+
+  it("keeps a synced chat that belongs to another account", async () => {
+    const synced = (account: string) =>
+      session(
+        {
+          provider: "discord",
+          source: "desktop-local",
+          desktopChannelId: "r1",
+          desktopAccountId: account,
+        },
+        account
+      )
+    mocks.connections = [
+      connection({ provider: "discord", desktopAccounts: ["dana", "work"] }),
+    ]
+    mocks.sessions = [synced("dana"), synced("work")]
+    setChannels({ discord: { rows: [row()], status: signedIn("dana") } })
+    const { result } = renderHook(() => useLauncherChats())
+    result.find("", null)
+    await settle()
+    expect(titles().sort()).toEqual(["desktop-local:discord:r1", "work"])
+  })
+
   it("wakes only the local apps this account has used here", async () => {
     const { result } = renderHook(() => useLauncherChats())
     result.find("", null)

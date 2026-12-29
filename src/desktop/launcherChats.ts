@@ -217,7 +217,7 @@ export function useLauncherChats() {
     query: string
     appId: string | null
   } | null>(null)
-  /** Only while the picker has been opened, by the account now signed in. */
+  /** Only while the picker is open, for the account now signed in. */
   const request = () => {
     const current = asked()
     return current && current.uid === uid() ? current : null
@@ -280,7 +280,7 @@ export function useLauncherChats() {
     const qualifiers = connectorThreadQualifiers(external)
     const chats: LauncherChat[] = []
     const cloud = new Set<string>()
-    const relayed: { chat: LauncherChat; key: string }[] = []
+    const relayed: { chat: LauncherChat; key: string; account?: string }[] = []
     const keyOf = (provider: string, threadId?: string) =>
       `${provider}:${threadId ?? ""}`
     for (const session of external) {
@@ -291,19 +291,29 @@ export function useLauncherChats() {
         t
       )
       if (!chat) continue
-      const { source, desktopChannelId, threadId } = session.metadata ?? {}
+      const {
+        source,
+        desktopChannelId,
+        threadId,
+        desktopAccountId,
+        accountId,
+      } = session.metadata ?? {}
       if (source === "desktop-local")
         relayed.push({
           chat,
           key: keyOf(chat.app.id, desktopChannelId ?? threadId),
+          account: (desktopAccountId ?? accountId)?.trim(),
         })
       else {
         chats.push(chat)
         cloud.add(keyOf(chat.app.id, threadId))
       }
     }
-    const here = new Set<string>()
-    for (const service of localServices)
+    /** The accounts each chat is listed for here, "" when not known. */
+    const here = new Map<string, string[]>()
+    for (const service of localServices) {
+      const accounts = connectedLocalAccounts(channels()[service]?.status)
+      const only = accounts.length === 1 ? accounts[0].accountId : ""
       for (const row of channels()[service]?.rows ?? []) {
         // The servers take files where this computer may not.
         if (cloud.has(keyOf(service, row.id))) continue
@@ -314,10 +324,19 @@ export function useLauncherChats() {
           t
         )
         if (!chat) continue
-        here.add(keyOf(service, row.id))
+        const key = keyOf(service, row.id)
+        here.set(key, [...(here.get(key) ?? []), row.accountId || only])
         chats.push(chat)
       }
-    for (const { chat, key } of relayed) if (!here.has(key)) chats.push(chat)
+    }
+    for (const { chat, key, account } of relayed) {
+      const listed = here.get(key) ?? []
+      // The same chat seen by another account is another place to send from.
+      const same = account
+        ? listed.includes(account) || listed.includes("")
+        : listed.length > 0
+      if (!same) chats.push(chat)
+    }
 
     const terms = words(current.query)
     const named = (chat: LauncherChat) => {
@@ -454,5 +473,8 @@ export function useLauncherChats() {
     return null
   }
 
-  return { find, send }
+  /** The picker closed, so nothing here needs to stay fresh. */
+  const done = () => void setAsked(null)
+
+  return { find, done, send }
 }

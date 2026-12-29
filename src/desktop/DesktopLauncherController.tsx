@@ -394,6 +394,9 @@ export default function DesktopLauncherController() {
       case "chats":
         chatApps.find(event.query.trim(), event.appId)
         return
+      case "chats-done":
+        chatApps.done()
+        return
       case "dictation":
         await dictate(event.action)
     }

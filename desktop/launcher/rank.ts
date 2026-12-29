@@ -117,13 +117,13 @@ export function recordUsage(
   }
   const key = normalizeQuery(query)
   if (!key || key.length > MAX_LEARNED_QUERY) return { ...usage, items }
-  const learned = { ...usage.learned }
-  // Re-inserted last, so the ones dropped are the longest unused.
-  delete learned[key]
-  learned[key] = id
+  const learned = { ...usage.learned, [key]: { id, at: now } }
   const keys = Object.keys(learned)
-  for (const old of keys.slice(0, Math.max(0, keys.length - MAX_LEARNED)))
-    delete learned[old]
+  if (keys.length > MAX_LEARNED) {
+    keys.sort((a, b) => learned[a].at - learned[b].at)
+    for (const old of keys.slice(0, keys.length - MAX_LEARNED))
+      delete learned[old]
+  }
   return { items, learned }
 }
 
@@ -145,7 +145,7 @@ export function habit(
   now: number
 ): number {
   const used = 150 * (1 - Math.exp(-usageScore(usage, key, now) / 4))
-  return used + (query && usage.learned[query] === key ? 400 : 0)
+  return used + (query && usage.learned[query]?.id === key ? 400 : 0)
 }
 
 function rank<T>(

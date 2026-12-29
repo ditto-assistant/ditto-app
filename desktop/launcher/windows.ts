@@ -17,3 +17,10 @@ export function openDittoWindows(): BrowserWindow[] {
       !window.isDestroyed() && !launcherContents.has(window.webContents)
   )
 }
+
+/** The window a dialog belongs to: the focused one, unless it's the launcher. */
+export function dialogParentWindow(): BrowserWindow | null {
+  const focused = BrowserWindow.getFocusedWindow()
+  const windows = openDittoWindows()
+  return windows.find((window) => window === focused) ?? windows[0] ?? null
+}

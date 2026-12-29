@@ -105,6 +105,7 @@ export type LauncherAppEvent =
   | { type: "search"; query: string }
   /** The chat picker is open. `appId` is null for every app. */
   | { type: "chats"; query: string; appId: string | null }
+  | { type: "chats-done" }
   | { type: "dictation"; action: "start" | "stop" | "cancel" }
 
 export type LauncherDictation =
@@ -126,7 +127,7 @@ export interface UsageEntry {
 export interface LauncherUsage {
   items: Record<string, UsageEntry>
   /** What the person last opened for a short query. */
-  learned: Record<string, string>
+  learned: Record<string, { id: string; at: number }>
 }
 
 /** What main sends the panel. */

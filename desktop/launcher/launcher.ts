@@ -446,6 +446,12 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         } satisfies LauncherAppEvent)
         return true
       }
+      case "chats-done":
+        if (appContents && !appContents.isDestroyed())
+          appContents.send(LAUNCHER_APP_EVENT, {
+            type: "chats-done",
+          } satisfies LauncherAppEvent)
+        return true
       case "dictation": {
         const action = args[0]
         if (action === "start") {
@@ -509,6 +515,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (watched.has(contents)) return
     watched.add(contents)
     contents.once("destroyed", () => forgetApp(contents))
+    contents.on("render-process-gone", () => forgetApp(contents))
     // A reload drops the controller; it reports ready again once it is back.
     contents.on("did-start-navigation", (details) => {
       if (details.isMainFrame && !details.isSameDocument) forgetApp(contents)

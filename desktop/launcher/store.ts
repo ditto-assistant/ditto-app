@@ -23,9 +23,12 @@ export function parseStore(value: unknown): LauncherStoreData {
     if (Number.isFinite(score) && Number.isFinite(at))
       items[id] = { score: score as number, at: at as number }
   }
-  const learned: Record<string, string> = {}
-  for (const [query, id] of entries(data.usage?.learned))
-    if (typeof id === "string") learned[query] = id
+  const learned: LauncherUsage["learned"] = {}
+  for (const [query, entry] of entries(data.usage?.learned)) {
+    const { id, at } = (entry ?? {}) as { id?: unknown; at?: unknown }
+    if (typeof id === "string" && Number.isFinite(at))
+      learned[query] = { id, at: at as number }
+  }
   const shortcut = data.settings?.shortcut
   return {
     settings: { shortcut: isLauncherShortcut(shortcut) ? shortcut : null },

@@ -356,9 +356,19 @@ function run(ui: Elements) {
       searchTimer = setTimeout(() => void invoke("search", query), 120)
   }
 
+  /** Ditto keeps its chat list fresh only while the picker is on screen. */
+  let listing = false
+  const doneListing = () => {
+    if (!listing) return
+    listing = false
+    if (state.to?.step === "pick") clearTimeout(searchTimer)
+    void invoke("chats-done")
+  }
+
   const findChats = async () => {
     if (state.to?.step !== "pick") return
     const appId = state.to.app?.id ?? null
+    listing = true
     const asked = await invoke("chats", input.value.trim(), appId)
     if (!asked && state.to?.step === "pick")
       say("Open Ditto to send to your chats")
@@ -366,6 +376,7 @@ function run(ui: Elements) {
 
   const show = (to: Destination | null, text: string) => {
     state.to = to
+    if (to?.step !== "pick") doneListing()
     state.asking = false
     state.settingsOpen = false
     input.value = text
@@ -375,7 +386,7 @@ function run(ui: Elements) {
 
   const pick = (app: LauncherChatApp | null) => {
     if (state.to?.step !== "pick") {
-      state.message = state.settingsOpen ? "" : input.value
+      state.message = input.value
       state.previous = state.to?.chat ?? null
     }
     show({ step: "pick", app }, "")
@@ -462,6 +473,7 @@ function run(ui: Elements) {
     input.readOnly = false
     state.sending = null
     state.to = null
+    doneListing()
     state.message = ""
     state.previous = null
     state.attempt = null
@@ -569,7 +581,6 @@ function run(ui: Elements) {
   const openSettings = () => {
     state.settingsOpen = true
     state.selected = null
-    input.value = ""
     draw()
     fit()
   }
@@ -605,6 +616,8 @@ function run(ui: Elements) {
         await invoke("command", action.command)
         return
       case "settings":
+        // What was typed was the search that found this row.
+        input.value = ""
         openSettings()
         return
       case "shortcut": {
@@ -647,13 +660,14 @@ function run(ui: Elements) {
       void invoke("dictation", "cancel")
       edited()
     } else if (state.sending) void invoke("hide")
-    else if (state.to) back()
-    else if (
-      input.value ||
-      files.length ||
-      state.asking ||
-      state.settingsOpen
-    ) {
+    else if (state.settingsOpen) {
+      state.settingsOpen = false
+      state.selected = null
+      say("")
+      draw()
+      fit()
+    } else if (state.to) back()
+    else if (input.value || files.length || state.asking) {
       clear()
     } else {
       setPinned(false)
@@ -864,8 +878,10 @@ function run(ui: Elements) {
           clearTimeout(sentTimer)
           // It is still on its way, and comes back here if it fails.
           if (state.sending) clear()
+          doneListing()
           break
         case "shown":
+          if (state.to?.step === "pick") void findChats()
           fit()
           input.focus()
           input.select()

@@ -1,6 +1,6 @@
 import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import { registerLauncher } from "./launcher/launcher"
-import { openDittoWindows } from "./launcher/windows"
+import { dialogParentWindow, openDittoWindows } from "./launcher/windows"
 import {
   app,
   BrowserWindow,
@@ -1324,8 +1324,7 @@ const xLocalAuthManager = registerXLocalAuth({
   registerSignInWebContents: (contents) => {
     xSignInWebContents.add(contents)
   },
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ?? openDittoWindows()[0] ?? null,
+  getParentWindow: dialogParentWindow,
 })
 
 registerXWriteService({
@@ -1340,8 +1339,7 @@ registerXWriteService({
   trustedSender,
   isQuitting: () => quitting,
   logError: logDesktopError,
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ?? openDittoWindows()[0] ?? null,
+  getParentWindow: dialogParentWindow,
 })
 
 async function clearXLocalAuthForSignOut(): Promise<void> {
@@ -1362,8 +1360,7 @@ const { manager: instagramLocalAuthManager, driver: instagramCdpDriver } =
     trustedSender,
     isQuitting: () => quitting,
     logError: logDesktopError,
-    getParentWindow: () =>
-      BrowserWindow.getFocusedWindow() ?? openDittoWindows()[0] ?? null,
+    getParentWindow: dialogParentWindow,
     onDisconnectOrStop: () => {
       instagramWriteServiceRef?.stopScheduler()
     },
@@ -1376,8 +1373,7 @@ const instagramWriteService = registerInstagramWriteService({
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   isQuitting: () => quitting,
   logError: logDesktopError,
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ?? openDittoWindows()[0] ?? null,
+  getParentWindow: dialogParentWindow,
 })
 instagramWriteServiceRef = instagramWriteService
 

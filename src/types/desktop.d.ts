@@ -1,7 +1,6 @@
 import type {
   LauncherAppEvent,
   LauncherChats,
-  LauncherChats,
   LauncherDictation,
   LauncherResult,
   LauncherSnapshot,

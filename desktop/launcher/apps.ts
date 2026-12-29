@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto"
-import { watch } from "node:fs"
+import { type FSWatcher, watch } from "node:fs"
 import { mkdir, readdir, readFile, stat, writeFile } from "node:fs/promises"
 import { homedir } from "node:os"
 import { basename, join } from "node:path"
@@ -111,26 +111,38 @@ export class AppIcons {
 /** Calls back shortly after an app is installed, moved or removed. */
 export function watchApps(
   roots: readonly string[],
-  onChange: () => void
+  onChange: () => void,
+  retryMs = 60_000
 ): () => void {
   let timer: ReturnType<typeof setTimeout> | undefined
   const changed = () => {
     clearTimeout(timer)
     timer = setTimeout(onChange, 1500)
   }
-  const watchers = roots.flatMap((root) => {
+  const watchers = new Map<string, FSWatcher>()
+  const arm = (root: string) => {
     try {
       // Recursive, since the scan also looks one folder down.
       const watcher = watch(root, { recursive: true }, changed)
-      // The folder can go away, e.g. ~/Applications.
-      watcher.on("error", () => watcher.close())
-      return [watcher]
+      watchers.set(root, watcher)
+      watcher.on("error", () => {
+        watcher.close()
+        watchers.delete(root)
+      })
+      return true
     } catch {
-      return []
+      return false
     }
-  })
+  }
+  for (const root of roots) arm(root)
+  // A folder can come and go, e.g. ~/Applications.
+  const rearm = setInterval(() => {
+    for (const root of roots) if (!watchers.has(root) && arm(root)) changed()
+  }, retryMs)
+  rearm.unref()
   return () => {
     clearTimeout(timer)
-    for (const watcher of watchers) watcher.close()
+    clearInterval(rearm)
+    for (const watcher of watchers.values()) watcher.close()
   }
 }
