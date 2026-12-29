@@ -60,7 +60,7 @@ function setup() {
   })
   const invalidated = () =>
     invalidate.mock.calls.map((call) => JSON.stringify(call[0]?.queryKey))
-  return { result, invalidated }
+  return { result, invalidated, client }
 }
 
 const action = {
@@ -216,5 +216,58 @@ describe("resolving a workflow approval", () => {
     )
     expect(mocks.notifyError).not.toHaveBeenCalled()
     mocks.isNativePlatform.mockReturnValue(false)
+  })
+
+  it("immediately updates cached run and pending inbox on Always allow so the UI transitions before refetch completes", async () => {
+    mocks.applyRecipeAction.mockResolvedValue({
+      ok: { ...action, status: "applied", result: { ok: true } },
+    })
+    const { result, client } = setup()
+
+    const sibling = { ...action, id: "action-2", status: "pending" }
+    const otherTool = {
+      ...action,
+      id: "action-3",
+      toolName: "slack__send_message",
+      status: "pending",
+    }
+    client.setQueryData(["recipe-run", "run-1"], {
+      id: "run-1",
+      recipeId: "r1",
+      status: "awaiting_approval",
+      actions: [{ ...action, status: "pending" }, sibling],
+      stepRuns: [{ id: "step-run-1", status: "awaiting_approval" }],
+    })
+    client.setQueryData(
+      ["recipe-pending-actions", "", "workflow-user"],
+      [{ ...action, status: "pending" }, sibling, otherTool]
+    )
+
+    await result.mutate({
+      actionId: "action-1",
+      apply: true,
+      always: true,
+      runId: "run-1",
+    })
+    flush()
+
+    const cachedRun = client.getQueryData<{
+      status: string
+      actions: { id: string; status: string }[]
+      stepRuns: { id: string; status: string }[]
+    }>(["recipe-run", "run-1"])
+    expect(cachedRun?.status).toBe("running")
+    expect(cachedRun?.stepRuns[0]?.status).toBe("running")
+    expect(cachedRun?.actions.map((a) => [a.id, a.status])).toEqual([
+      ["action-1", "applied"],
+      ["action-2", "applied"],
+    ])
+
+    const cachedInbox = client.getQueryData<{ id: string }[]>([
+      "recipe-pending-actions",
+      "",
+      "workflow-user",
+    ])
+    expect(cachedInbox?.map((a) => a.id)).toEqual(["action-3"])
   })
 })
