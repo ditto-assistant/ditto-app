@@ -9535,6 +9535,22 @@ export default function SendMessage(props: SendMessageProps) {
       promptSuggestions.dismiss()
       return
     }
+    // Expand the editor before the picker can consume Shift+ArrowUp.
+    if (
+      (!isMobile || isTablet) &&
+      e.key === "ArrowUp" &&
+      e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault()
+      if (mentionActive()) closeMobileMentionMenu({ dismissCurrentAt: true })
+      track("compose", { action: "view", entry: "keyboard_shortcut" })
+      openComposeModal()
+      return
+    }
+
     // Escape dismisses the @ search or skill picker and keeps that @ dismissed while typing.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
@@ -9629,19 +9645,6 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } else {
-      if (
-        e.key === "ArrowUp" &&
-        e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault()
-        track("compose", { action: "view", entry: "keyboard_shortcut" })
-        openComposeModal()
-        return
-      }
-
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 
