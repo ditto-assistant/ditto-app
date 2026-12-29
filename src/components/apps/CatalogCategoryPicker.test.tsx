@@ -12,6 +12,26 @@ import { createHotkey } from "@/lib/hotkeys"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
 afterEach(cleanup)
 describe("full catalog category picker", () => {
+  it("prevents held Enter from reopening the category picker", async () => {
+    render(() => (
+      <CatalogCategoryPicker
+        value=""
+        options={[{ value: "sales", label: "Sales" }]}
+        onChange={vi.fn()}
+      />
+    ))
+    const trigger = screen.getByRole("button", { name: /App category/ })
+    fireEvent.click(trigger)
+    const option = await screen.findByRole("button", { name: "Sales" })
+    option.focus()
+    fireEvent.click(option)
+    await waitFor(() => expect(trigger).toHaveFocus())
+    expect(fireEvent.keyDown(trigger, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true)
+  })
+
   it.each([
     { key: "ArrowDown", isComposing: true },
     { key: "ArrowUp", keyCode: 229 },

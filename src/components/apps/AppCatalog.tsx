@@ -2511,6 +2511,9 @@ export const AppCatalog: Component<{
           class="connector-status-pills flex flex-wrap gap-2"
           role="group"
           aria-label={t(msg("Connection views"))}
+          onKeyDown={(event: KeyboardEvent) => {
+            if (event.key === "Enter" && event.repeat) event.preventDefault()
+          }}
         >
           <For
             each={
