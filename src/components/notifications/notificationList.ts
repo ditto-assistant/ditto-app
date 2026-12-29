@@ -212,6 +212,8 @@ export type Notification = {
   approvalMark?: string
   /** Set while the call can only be approved on its card in the chat. */
   approvedOnCardOnly?: boolean
+  /** Whether the call was held in a chat, so that a card there asks for it. */
+  approvalInChat?: boolean
   /** The chat its own notification names, if any. */
   approvalChat?: { graphId: string; sessionId: string }
   /** Local computer approval metadata (DITTO-3258). */

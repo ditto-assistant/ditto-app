@@ -318,7 +318,8 @@ function toStoreEntry(
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
     approvalChat:
-      approval && (row.kgId || row.agentId)
+      // Personal Main has an id here too: an empty one is an unknown space.
+      approval && row.kgId
         ? {
             graphId: notificationGraphId(row.kgId, userId),
             sessionId: row.agentId || "main",
@@ -405,10 +406,11 @@ export function inboxEntries(
   ): Notification => {
     const approval = openById?.get(approvalId ?? "")
     if (!approval || !entry.approvalId) return entry
+    const listed = { ...entry, approvalInChat: approval.surface === "chat" }
     const body = reopenedToolApprovalText(t, approval)
     return body
-      ? { ...entry, body, approvedOnCardOnly: true }
-      : { ...entry, approvalMark: approval.shownMark ?? undefined }
+      ? { ...listed, body, approvedOnCardOnly: true }
+      : { ...listed, approvalMark: approval.shownMark ?? undefined }
   }
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)

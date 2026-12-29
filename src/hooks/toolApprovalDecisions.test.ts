@@ -49,6 +49,23 @@ describe("allowToolApproval passkey support", () => {
     mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(false)
   })
 
+  it.each([
+    ["tool_approval_tool_changed", 1],
+    ["tool_approval_tool_unchecked", 0],
+    ["tool_approval_tool_keeps_changing", 0],
+    ["another_error", 1],
+  ])(
+    "reads the list again unless that would take the reason away (%s)",
+    async (code, reads) => {
+      mocks.approveToolApproval.mockRejectedValue(
+        new DittoHTTPError(409, "server sentence", { payload: { code } })
+      )
+      await allowToolApproval("apr", { shownMark: "mark" })
+      expect(mocks.refreshNotificationInbox).toHaveBeenCalledTimes(reads)
+      expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    }
+  )
+
   it("cannot forget to say which row was approved", () => {
     // Checked by the compiler, for each function that approves.
     const forgotten = [

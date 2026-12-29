@@ -19712,6 +19712,7 @@
   "This request wasn't run and is open again. Please check it before you approve.": "このリクエストは実行されず、再び承認待ちになっています。承認する前に確認してください。",
   "Check in chat": "チャットで確認",
   "This request is waiting in its chat.": "このリクエストはチャット内で承認を待っています。",
+  "This request can't be approved from here.": "このリクエストはここでは承認できません。",
   "This tool's server is no longer there, so this request is closed. Nothing was run.": "このツールのサーバーはもう存在しないため、このリクエストは終了しました。何も実行されていません。",
   "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!": "通常、これには3～5分かかります。アプリを閉じて後で確認しても大丈夫です。Dittoはバックグラウンドで学習を続けます！",
   "This update can't be installed": "このアップデートはインストールできません",

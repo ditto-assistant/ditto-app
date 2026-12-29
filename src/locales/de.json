@@ -19712,6 +19712,7 @@
   "This request wasn't run and is open again. Please check it before you approve.": "Diese Anfrage wurde nicht ausgeführt und ist wieder offen. Bitte prüfe sie, bevor du sie genehmigst.",
   "Check in chat": "Im Chat prüfen",
   "This request is waiting in its chat.": "Diese Anfrage wartet in ihrem Chat.",
+  "This request can't be approved from here.": "Diese Anfrage kann hier nicht genehmigt werden.",
   "This tool's server is no longer there, so this request is closed. Nothing was run.": "Der Server dieses Tools ist nicht mehr da, deshalb ist diese Anfrage geschlossen. Es wurde nichts ausgeführt.",
   "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!": "Dies dauert in der Regel 3-5 Minuten. Sie können die App schließen und später wieder nachsehen – Ditto lernt im Hintergrund weiter!",
   "This update can't be installed": "Dieses Update kann nicht installiert werden",

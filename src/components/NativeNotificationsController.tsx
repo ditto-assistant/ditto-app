@@ -18,10 +18,7 @@ import {
   registerLiveActivityToken,
   registerNativeNotificationDevice,
 } from "@/api/nativeNotifications"
-import {
-  ingestSocketNotification,
-  toggleNotificationsPopover,
-} from "@/components/notifications/notificationList"
+import { ingestSocketNotification } from "@/components/notifications/notificationList"
 import {
   allowToolApproval,
   declineToolApproval,
@@ -385,6 +382,8 @@ export default function NativeNotificationsController() {
               resolved?.kind === "approve" ||
               resolved?.kind === "approve-15m"
             ) {
+              // It says itself what came of it. The list stays closed: it
+              // would cover that.
               void allowToolApproval(
                 resolved.approvalId,
                 {
@@ -397,11 +396,7 @@ export default function NativeNotificationsController() {
                       : undefined,
                 },
                 t
-              ).then((answer) => {
-                void refreshNotificationInbox()
-                // Nothing ran. The list says why and leads to the card.
-                if (answer !== true) toggleNotificationsPopover(true)
-              })
+              )
               return
             }
             if (resolved?.kind === "deny") {

@@ -998,23 +998,25 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
     }
+    // A settled approval has no reason to wait for.
     const onlyNear = (el: HTMLElement | null) =>
-      !!el?.matches(
-        target.question?.approvalId
-          ? ":not([data-tool-approval-reason])"
-          : ".message-pair"
-      )
+      target.question?.approvalId
+        ? !!el &&
+          !el.matches("[data-tool-approval-reason]") &&
+          !el.querySelector("[data-tool-approval-settled]")
+        : !!el?.matches(".message-pair")
     if (target.question && targetEl && onlyNear(targetEl)) {
       const active = () =>
         runId === replyJumpRunId &&
         feedKey() === scope &&
         view.isConnected &&
         transcriptShown()
-      await refreshAuthoringRunsAtPair(
-        queryClient,
-        target.question.uid,
-        targetEl
-      )
+      if (!target.question.approvalId)
+        await refreshAuthoringRunsAtPair(
+          queryClient,
+          target.question.uid,
+          targetEl
+        )
       // The run detail loads after the receipt, and an approval's reason with
       // its card. Wait briefly for the exact element, retaining the fallback
       // for one that is resolved or missing.

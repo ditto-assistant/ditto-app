@@ -204,11 +204,14 @@ describe("the buttons of a phone notification", () => {
     ["APPROVE_ACTION", undefined, notRun],
     ["APPROVE_15M_ACTION", 15, false],
   ])(
-    "opens the list when nothing was run (%s)",
+    "leaves the notice of what came of it uncovered (%s)",
     async (action, minutes, answer) => {
       mocks.allow.mockResolvedValue(answer)
       await press(action)
-      await waitFor(() => expect(notificationsPopoverOpen()).toBe(true))
+      await waitFor(() => expect(mocks.allow).toHaveBeenCalled())
+      await Promise.resolve()
+      flush()
+      expect(notificationsPopoverOpen()).toBe(false)
       expect(mocks.allow).toHaveBeenCalledWith(
         "approval-1",
         {
@@ -220,15 +223,6 @@ describe("the buttons of a phone notification", () => {
       )
     }
   )
-
-  it("stays out of the way when it ran", async () => {
-    mocks.allow.mockResolvedValue(true)
-    await press("APPROVE_ACTION")
-    await waitFor(() => expect(mocks.allow).toHaveBeenCalled())
-    await Promise.resolve()
-    flush()
-    expect(notificationsPopoverOpen()).toBe(false)
-  })
 })
 
 describe("native foreground completion delivery", () => {

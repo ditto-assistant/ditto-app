@@ -19712,6 +19712,7 @@
   "This request wasn't run and is open again. Please check it before you approve.": "This request wasn't run and is open again. Please check it before you approve.",
   "Check in chat": "Check in chat",
   "This request is waiting in its chat.": "This request is waiting in its chat.",
+  "This request can't be approved from here.": "This request can't be approved from here.",
   "This tool's server is no longer there, so this request is closed. Nothing was run.": "This tool's server is no longer there, so this request is closed. Nothing was run.",
   "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!": "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!",
   "This update can't be installed": "This update can't be installed",

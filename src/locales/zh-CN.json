@@ -19712,6 +19712,7 @@
   "This request wasn't run and is open again. Please check it before you approve.": "此请求未执行，已重新开放。请在批准前检查。",
   "Check in chat": "在聊天中检查",
   "This request is waiting in its chat.": "此请求正在其聊天中等待处理。",
+  "This request can't be approved from here.": "无法在此处批准此请求。",
   "This tool's server is no longer there, so this request is closed. Nothing was run.": "此工具的服务器已不存在，因此该请求已关闭。未执行任何操作。",
   "This typically takes 3-5 minutes. Feel free to close the app and check back later - Ditto keeps learning in the background!": "这通常需要 3-5 分钟。您可以随时关闭应用程序稍后再查看 - Ditto 会在后台持续学习！",
   "This update can't be installed": "无法安装此更新",

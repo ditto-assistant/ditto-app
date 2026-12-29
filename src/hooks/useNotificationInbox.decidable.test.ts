@@ -130,20 +130,23 @@ describe("Needs you projection", () => {
     const approval = {
       id: "reopened",
       status: "pending",
+      surface: "chat",
       toolName: "notes__create_note",
       note: "server sentence",
       noteCode: "tool_approval_tool_address_changed",
       shownMark: "mark-2",
     } as ToolApproval
-    const [reopened, plain, closed] = inboxEntries(
+    const [reopened, plain, closed, elsewhere] = inboxEntries(
       [
         row,
         { ...row, id: "plain-alert", resourceId: "plain" },
         { ...row, id: "closed-alert", resourceId: "closed" },
+        { ...row, id: "elsewhere-alert", resourceId: "elsewhere", kgId: "" },
       ],
       "person",
       [
         approval,
+        { ...approval, id: "elsewhere", surface: "inference_endpoint" },
         { ...approval, id: "plain", note: "", noteCode: "", shownMark: "mark" },
       ],
       useT()
@@ -161,6 +164,10 @@ describe("Needs you projection", () => {
     expect(plain).toMatchObject({ body: "Create note", approvalMark: "mark" })
     expect(plain.approvedOnCardOnly).toBeUndefined()
     expect(closed.approvalId).toBeUndefined()
+    // Not in a chat, and a space that isn't named is not Main.
+    expect(reopened.approvalInChat).toBe(true)
+    expect(elsewhere.approvalInChat).toBe(false)
+    expect(elsewhere.approvalChat).toBeUndefined()
   })
 
   it("exposes one decision per held call, retaining passkey and grant restrictions beyond the history page", () => {

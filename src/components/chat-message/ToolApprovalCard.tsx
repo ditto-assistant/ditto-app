@@ -29,6 +29,7 @@ import {
   NOT_SHOWN,
   rejectToolApproval,
   type SendEdits,
+  type ShownMark,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
 import {
@@ -499,13 +500,23 @@ export const ToolApprovalCard: Component<{
 
   // Why the last approval here ran nothing. It is about the row as it was read
   // then: a later read or a live update brings what the server says now.
-  const [answer, setAnswer] = createSignal<{ code?: string; readAt: number }>()
+  const [answer, setAnswer] = createSignal<{
+    code?: string
+    readAt: number
+    shownMark: ShownMark
+  }>()
   const refusal = () => toolApprovalRefusal(t, answer()?.code)
-  const rowIsFromBefore = () => answer()?.readAt === query.dataUpdatedAt
   const closedByAnswer = () =>
-    refusal()?.closed && rowIsFromBefore() ? refusal()?.notRun : undefined
-  // The current tool is not on the card yet, so it can't be approved.
-  const toolNotShown = () => !!refusal()?.toolChanged && rowIsFromBefore()
+    refusal()?.closed && answer()?.readAt === query.dataUpdatedAt
+      ? refusal()?.notRun
+      : undefined
+  // The current tool is not on the card, so it can't be approved: there is no
+  // mark of it, or only the one that was just refused.
+  const toolNotShown = () => {
+    const mark = row()?.shownMark
+    if (!mark) return !!refusal()?.toolChanged || wasReopened(row())
+    return !!refusal()?.toolChanged && mark === answer()?.shownMark
+  }
 
   const state = createMemo<CardState>(() => {
     const local = deciding()
@@ -1042,6 +1053,9 @@ export const ToolApprovalCard: Component<{
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
+    // What the person sees now. The row may change before the request goes out,
+    // while a passkey is asked for, and the server compares this with the card.
+    const shownMark = row()?.shownMark ?? NOT_SHOWN
     setReviewAlways(false)
     decisionInFlight = true
     const generation = decisionGeneration
@@ -1092,8 +1106,6 @@ export const ToolApprovalCard: Component<{
         setAwaitingServerGate(false)
     }
     if (gated) setAwaitingServerGate(true)
-    // The server compares this with the card, so it is what is shown here.
-    const shownMark = row()?.shownMark ?? NOT_SHOWN
     setAnswer(undefined)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
@@ -1224,6 +1236,7 @@ export const ToolApprovalCard: Component<{
       setAnswer({
         code: getErrorCode(response.err),
         readAt: query.dataUpdatedAt,
+        shownMark,
       })
       flush()
       if (refusal())
@@ -2397,7 +2410,7 @@ export const ToolApprovalCard: Component<{
                       variant="outline"
                       class="min-h-11 sm:min-h-9"
                       onClick={() => setReviewAlways(true)}
-                      disabled={state() !== "pending"}
+                      disabled={state() !== "pending" || toolNotShown()}
                       data-tool-approval-always
                     >
                       <Show
@@ -2412,7 +2425,13 @@ export const ToolApprovalCard: Component<{
                         <T>Running…</T>
                       </Show>
                     </Button>
-                    <Show when={reviewAlways() && state() === "pending"}>
+                    <Show
+                      when={
+                        reviewAlways() &&
+                        state() === "pending" &&
+                        !toolNotShown()
+                      }
+                    >
                       <div class="w-full space-y-2 rounded-md border p-3 text-sm">
                         <Show
                           when={row()?.chatAppRead}
@@ -2646,6 +2665,7 @@ export const ToolApprovalCard: Component<{
                   <span
                     ref={(el: HTMLElement) => (statusRef = el)}
                     tabindex="-1"
+                    data-tool-approval-settled
                     class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Show

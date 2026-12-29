@@ -537,7 +537,9 @@ export const NotificationApprovalActions: Component<{
       <Show when={props.entry.approvedOnCardOnly}>
         <Show when={!chat()?.pairId}>
           <p class="m-0 w-full text-xs text-muted-foreground">
-            {t(msg("This request is waiting in its chat."))}
+            {props.entry.approvalInChat || chat()
+              ? t(msg("This request is waiting in its chat."))
+              : t(msg("This request can't be approved from here."))}
           </p>
         </Show>
         <Show when={chat()}>

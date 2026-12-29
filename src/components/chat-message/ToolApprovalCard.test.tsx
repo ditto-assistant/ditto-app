@@ -597,6 +597,8 @@ describe("ToolApprovalCard", () => {
       toolName: "notes__create_note",
       toolTitle: "Create note",
       arguments: { title: "Standup" },
+      // The server marks what each row shows.
+      shownMark: extra.noteCode || extra.note ? "mark-2" : "mark-1",
       ...extra,
     })
 
@@ -791,6 +793,67 @@ describe("ToolApprovalCard", () => {
     expect(
       screen.queryByText("Closed. Nothing was run.")
     ).not.toBeInTheDocument()
+  })
+
+  it("sends the mark the person saw, whatever changes while a passkey is asked for", async () => {
+    let prove: ((proof: { ok: string }) => void) | undefined
+    passkey.proof.mockImplementation(
+      () => new Promise((resolve) => (prove = resolve))
+    )
+    api.get.mockResolvedValue(mcpRow("pending", { requiresPasskey: true }))
+    api.approve.mockResolvedValue(refusal(412, "tool_approval_tool_changed"))
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await waitFor(() => expect(prove).toBeDefined())
+    const changed = mcpRow("pending", {
+      requiresPasskey: true,
+      noteCode: "tool_approval_tool_changed",
+    })
+    api.get.mockResolvedValue(changed)
+    client.setQueriesData({ queryKey: ["tool-approval"] }, changed)
+    flush()
+    prove?.({ ok: "proof" })
+    await waitFor(() => expect(api.approve).toHaveBeenCalled())
+    expect(api.approve.mock.calls[0][1]).toMatchObject({
+      passkeyProof: "proof",
+      shownMark: "mark-1",
+    })
+  })
+
+  it.each([
+    ["no mark", undefined],
+    ["the refused mark", "mark-1"],
+  ])("can't be approved again on a row with %s", async (_name, shownMark) => {
+    api.get
+      .mockResolvedValueOnce(mcpRow("pending"))
+      .mockResolvedValue(mcpRow("pending", { shownMark }))
+    api.approve.mockResolvedValue(refusal(412, "tool_approval_tool_changed"))
+    renderCards(envelope({ alwaysAllowKey: "notes__create_note" }))
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    fireEvent.click(approveButtons()[0])
+    flush()
+    await screen.findByRole("button", { name: "Reload" })
+    expect(api.get.mock.calls.length).toBeGreaterThan(1)
+    const approving = screen.getAllByRole("button", { name: /approve/i })
+    expect(approving.length).toBeGreaterThan(1)
+    for (const button of approving) expect(button).toBeDisabled()
+    expect(screen.getByRole("button", { name: /reject/i })).toBeEnabled()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it("can't be approved while a reopened row doesn't show the tool", async () => {
+    api.get.mockResolvedValue(
+      mcpRow("pending", {
+        noteCode: "tool_approval_tool_changed",
+        shownMark: undefined,
+      })
+    )
+    renderCards()
+    expect(await screen.findByRole("button", { name: "Reload" })).toBeEnabled()
+    expect(approveButtons()[0]).toBeDisabled()
   })
 
   it("closes at once, and opens again when the server still has it open", async () => {

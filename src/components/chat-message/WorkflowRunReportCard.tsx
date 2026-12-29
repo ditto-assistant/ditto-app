@@ -3,6 +3,8 @@ import { Component, createSignal, For, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
 import { NOT_SHOWN } from "@/api/chatToolApprovals"
+import { toolApprovalRefusal } from "./toolApprovalNotices"
+import { getErrorCode } from "@/types/errors"
 import { approveToolApproval, rejectToolApproval } from "@/api/toolApprovals"
 import { StatusBadge } from "@/components/automations/automationsShared"
 import {
@@ -153,11 +155,13 @@ export const WorkflowRunReportCard: Component<{
       }
       setItemDecision(key, approve ? "approved" : "rejected")
     } catch (error) {
-      const msgText = toUserFacingError(error, t, {
-        operation: approve
-          ? t(msg("Couldn't approve action"))
-          : t(msg("Couldn't reject action")),
-      }).message
+      const msgText =
+        toolApprovalRefusal(t, getErrorCode(error))?.notRun ??
+        toUserFacingError(error, t, {
+          operation: approve
+            ? t(msg("Couldn't approve action"))
+            : t(msg("Couldn't reject action")),
+        }).message
       setItemDecision(key, "error", msgText)
     }
   }

@@ -180,7 +180,7 @@ describe("V2 notification tool approvals", () => {
     "says that the call was not run, as its card does (%s)",
     async (code, text, [allows, declines]) => {
       refuseWith(code)
-      seedApproval()
+      seedApproval({ approvalInChat: true })
       flush()
       render(() => <NotificationList />)
       fireEvent.click(screen.getByRole("button", allow))
@@ -205,7 +205,7 @@ describe("V2 notification tool approvals", () => {
     // The history says where the card is, a live update may not.
     knowCard({ pairId: "pair-1" }, { graphId: "", sessionId: "chat-1" })
     knowCard({ sessionId: "chat-1" })
-    seedApproval({ approvedOnCardOnly: true })
+    seedApproval({ approvedOnCardOnly: true, approvalInChat: true })
     flush()
     render(() => <NotificationList />)
     expect(screen.queryByRole("button", allow)).toBeNull()
@@ -243,10 +243,21 @@ describe("V2 notification tool approvals", () => {
     })
   })
 
+  it("doesn't speak of a chat when there is none", () => {
+    seedApproval({ approvedOnCardOnly: true, approvalInChat: false })
+    flush()
+    render(() => <NotificationList />)
+    expect(
+      screen.getByText("This request can't be approved from here.")
+    ).toBeTruthy()
+    expect(screen.queryByText(waiting)).toBeNull()
+    expect(screen.getByRole("button", decline)).toBeTruthy()
+  })
+
   it("does not guess the space of a card", () => {
     setNotificationScope("person")
     knowCard({ pairId: "pair-1", sessionId: "chat-1" })
-    seedApproval({ approvedOnCardOnly: true })
+    seedApproval({ approvedOnCardOnly: true, approvalInChat: true })
     flush()
     render(() => <NotificationList />)
     expect(screen.queryByRole("button", check)).toBeNull()
@@ -307,7 +318,7 @@ describe("V2 notification tool approvals", () => {
   it("opens the chat of a card without a place in it", () => {
     setNotificationScope("person")
     knowCard({ graphId: "", sessionId: "chat-1" })
-    seedApproval({ approvedOnCardOnly: true })
+    seedApproval({ approvedOnCardOnly: true, approvalInChat: true })
     flush()
     render(() => <NotificationList />)
     fireEvent.click(screen.getByRole("button", { name: "Open chat" }))

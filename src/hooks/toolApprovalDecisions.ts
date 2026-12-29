@@ -83,6 +83,7 @@ export async function allowToolApproval(
 ): Promise<boolean | ToolApprovalRefusal> {
   const revision = getNotificationScopeRevision()
   const { requiresPasskey, ...sent } = options
+  let refusal: ToolApprovalRefusal | undefined
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
@@ -121,7 +122,7 @@ export async function allowToolApproval(
     return true
   } catch (error) {
     if (revision !== getNotificationScopeRevision()) return false
-    const refusal = toolApprovalRefusal(t, getErrorCode(error))
+    refusal = toolApprovalRefusal(t, getErrorCode(error))
     toast.error(
       refusal?.notRun ??
         (isPasskeyRequiredError(error) ||
@@ -131,7 +132,13 @@ export async function allowToolApproval(
     )
     return refusal ?? false
   } finally {
-    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
+    // The list has nothing new about a call that was only not run, and reading
+    // it would take the reason away again.
+    if (
+      revision === getNotificationScopeRevision() &&
+      (!refusal || refusal.toolChanged)
+    )
+      refreshNotificationInbox()
   }
 }
 
