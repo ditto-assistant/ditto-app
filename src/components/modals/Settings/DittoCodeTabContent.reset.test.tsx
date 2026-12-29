@@ -180,12 +180,18 @@ describe("Ditto Code settings query resets", () => {
     ]
     mount()
     fireEvent.click(screen.getByRole("button", { name: /Test model/ }))
-    expect(state.ask.mock.calls[0]![2]).toEqual({ inUse: true })
+    expect(state.ask.mock.calls[0]![2]).toEqual({
+      inUse: true,
+      dittoKeyOnly: true,
+    })
     state.ask.mockClear()
     fireEvent.click(screen.getByRole("button", { name: /Other model/ }))
     flush()
     expect(state.ask.mock.calls[0]![0].name).toBe("other-model")
-    expect(state.ask.mock.calls[0]![2]).toEqual({ inUse: false })
+    expect(state.ask.mock.calls[0]![2]).toEqual({
+      inUse: false,
+      dittoKeyOnly: true,
+    })
     // Cancel is never calling back.
     await Promise.resolve()
     expect(state.savePreferences).not.toHaveBeenCalled()

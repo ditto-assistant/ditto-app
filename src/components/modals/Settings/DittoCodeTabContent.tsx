@@ -48,13 +48,14 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
+import {
+  DEFAULT_DITTO_CODE_MODEL,
+  HARNESS_DITTO_CODE,
+  HARNESSES,
+} from "@/lib/harness"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 import type { JSX } from "@solidjs/web"
 
-// The model the backend runs when the user has not selected one. Keep it equal
-// to AgentModel in the backend's pkg/services/agentjobs/config.go.
-const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6.1-sol"
 const DIRECT_CODE_CATALOGS = new Set([
   "gm",
   "openai",
@@ -660,8 +661,9 @@ const DittoCodeTabContent: Component = () => {
                                 {
                                   inUse: isSelectedModel(
                                     model,
-                                    selectedModel()
+                                    selectedModel() || DEFAULT_DITTO_CODE_MODEL
                                   ),
+                                  dittoKeyOnly: true,
                                 }
                               )
                             }

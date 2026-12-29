@@ -69,7 +69,8 @@ afterEach(() => {
   process.off("unhandledRejection", unhandled)
 })
 
-function Picker(props: { inUse?: string; models?: LLMModel[] }) {
+type Options = { inUse?: string; models?: LLMModel[]; dittoKeyOnly?: boolean }
+function Picker(props: Options) {
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   return (
     <>
@@ -78,6 +79,7 @@ function Picker(props: { inUse?: string; models?: LLMModel[] }) {
           onClick={() =>
             maybeWarnBeforeModelSelect(row, () => picked(row.displayName), {
               inUse: row.name === props.inUse,
+              dittoKeyOnly: props.dittoKeyOnly,
             })
           }
         >
@@ -96,11 +98,11 @@ const saves = () =>
     .map((call) => call[2].body.acknowledgementKey)
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20))
 
-async function open(inUse?: string, models?: LLMModel[]) {
+async function open(options: Options = {}) {
   render(() => (
     <QueryClientProvider client={client}>
       <ConfirmationDialogProvider>
-        <Picker inUse={inUse} models={models} />
+        <Picker {...options} />
       </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
@@ -165,7 +167,7 @@ describe("the question about a model's data policy", () => {
     pick("vendor/a")
     const dialog = await question("vendor/a")
     expect(dialog).toHaveAccessibleDescription(
-      "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
+      "The company that runs this model may keep your prompts under its own terms."
     )
     expect(button(/^Allow/)).toBeEnabled()
     // Enter must not allow by accident.
@@ -271,7 +273,7 @@ describe("the question about a model's data policy", () => {
   })
 
   it("isn't asked for the model already in use", async () => {
-    await open("vendor/a")
+    await open({ inUse: "vendor/a" })
     pick("vendor/a")
     expect(picked).toHaveBeenCalledOnce()
     await notAsked()
@@ -321,10 +323,6 @@ describe("the question about a model's data policy", () => {
   })
 })
 
-const NO_TRAINING =
-  "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
-const OWN_TERMS =
-  "The company that runs this model may keep and use your prompts under its own terms."
 const key = (provider: string, fields: object = {}) => ({
   provider,
   label: "",
@@ -332,86 +330,55 @@ const key = (provider: string, fields: object = {}) => ({
   enabled: true,
   ...fields,
 })
-const row = (catalogProvider: string, id: string) =>
-  ({
-    ...model(id),
-    catalogProvider,
-    displayName: `${catalogProvider}: ${id}`,
-  }) as LLMModel
 
 describe("whose key answers", () => {
-  // The server sends "no zero retention" for the OpenAI and Anthropic catalogs also when
-  // the person's own key answers.
   it.each([
-    ["openrouter", "deepseek/x", "openrouter"],
-    ["openrouter", "openai/gpt-x", "openai"],
-    ["openrouter", "anthropic/claude-x", "claude"],
-    ["openai", "openai/gpt-x", "openai"],
-    ["openai", "openai/gpt-x", "openrouter"],
-    ["anthropic", "anthropic/claude-x", "claude"],
-    ["anthropic", "anthropic/claude-x", "openrouter"],
-    ["gm", "gm/x", "gm"],
-  ])(
-    "doesn't ask in %s for %s on the person's own %s key",
-    async (catalog, id, provider) => {
-      loadKeys = async () => ({ keys: [key(provider)] })
-      const picks = row(catalog, id)
-      await open(undefined, [picks])
-      pick(picks.displayName)
-      expect(picked).toHaveBeenCalledOnce()
-      await notAsked()
-      expect(saves()).toEqual([])
-    }
-  )
-
-  it.each([
-    ["openrouter", "deepseek/x", NO_TRAINING],
-    // These may go to the vendor directly, on Ditto's account there.
-    ["openrouter", "openai/gpt-x", OWN_TERMS],
-    ["openrouter", "anthropic/claude-x", OWN_TERMS],
-    ["openrouter", "google/gemini-x", OWN_TERMS],
-    ["openai", "openai/gpt-x", OWN_TERMS],
-    ["anthropic", "anthropic/claude-x", OWN_TERMS],
-    ["gm", "gm/x", OWN_TERMS],
-  ])("on Ditto's key, %s with %s says: %s", async (catalog, id, note) => {
-    // None of these keys answers: another provider's, a labelled and a disabled one.
-    loadKeys = async () => ({
-      keys: [
-        key("groq"),
-        key("openrouter", { label: "work" }),
-        key("openai", { enabled: false }),
-      ],
-    })
-    const picks = row(catalog, id)
-    await open(undefined, [picks])
-    pick(picks.displayName)
-    expect(await question(picks.displayName)).toHaveAccessibleDescription(note)
+    ["deepseek/x", "openrouter"],
+    ["openai/gpt-x", "openai"],
+    ["openai/gpt-x", "openrouter"],
+    ["anthropic/claude-x", "claude"],
+    ["anthropic/claude-x", "openrouter"],
+    ["gm/x", "gm"],
+  ])("doesn't ask for %s on the person's own %s key", async (id, provider) => {
+    loadKeys = async () => ({ keys: [key(provider)] })
+    await open({ models: [model(id)] })
+    pick(id)
+    expect(picked).toHaveBeenCalledOnce()
+    await notAsked()
+    expect(saves()).toEqual([])
   })
 
   it.each([
-    ["load", () => new Promise<never>(() => {})],
-    ["failed", () => Promise.reject(new DittoHTTPError(403, "no"))],
-  ])(
-    "promises nothing about training when the keys aren't known (%s)",
-    async (_name, keys) => {
-      loadKeys = keys
-      render(() => (
-        <QueryClientProvider client={client}>
-          <ConfirmationDialogProvider>
-            <Picker />
-          </ConfirmationDialogProvider>
-        </QueryClientProvider>
-      ))
-      await waitFor(() =>
-        expect(
-          client.getQueryData(["userAcknowledgements", "u1"])
-        ).toBeDefined()
-      )
-      await settled()
-      pick("vendor/a")
-      expect(await question("vendor/a")).toHaveAccessibleDescription(OWN_TERMS)
-    }
-  )
+    ["no key", "deepseek/x", []],
+    ["a key chat doesn't use", "mistral/x", [key("mistral")]],
+    ["a labelled key", "deepseek/x", [key("openrouter", { label: "work" })]],
+    ["a disabled key", "openai/gpt-x", [key("openai", { enabled: false })]],
+    // Picked by prefix, it never goes through OpenRouter.
+    ["another provider's key", "gm/x", [key("openrouter")]],
+  ])("asks with %s", async (_name, id, keys) => {
+    loadKeys = async () => ({ keys })
+    await open({ models: [model(id)] })
+    pick(id)
+    await question(id)
+  })
+
+  // Workflow steps, automations and Ditto Code.
+  it("asks where only Ditto's key is used", async () => {
+    loadKeys = async () => ({ keys: [key("openrouter")] })
+    await open({ dittoKeyOnly: true })
+    pick("vendor/a")
+    await question("vendor/a")
+  })
+
+  it("asks when the keys couldn't be loaded again", async () => {
+    client.setDefaultOptions({ queries: { retry: false } })
+    loadKeys = async () => ({ keys: [key("openrouter")] })
+    await open()
+    loadKeys = () => Promise.reject(new DittoHTTPError(403, "no"))
+    await client.refetchQueries({ queryKey: ["keyStorage"] })
+    pick("vendor/a")
+    await question("vendor/a")
+  })
 
   it("follows a key that was just added", async () => {
     await open()
@@ -419,14 +386,12 @@ describe("whose key answers", () => {
     loadKeys = () => new Promise((resolve) => (finish = resolve))
     void client.invalidateQueries({ queryKey: ["keyStorage"] })
     await waitFor(() => expect(client.isFetching()).toBe(1))
-    // The old list says "no key", which may be wrong by now.
     pick("vendor/a")
-    expect(await question("vendor/a")).toHaveAccessibleDescription(OWN_TERMS)
+    await question("vendor/a")
     fireEvent.click(button(/^Cancel/))
     await closed()
     finish({ keys: [key("openrouter")] })
     await waitFor(() => expect(client.isFetching()).toBe(0))
-    await settled()
     pick("vendor/a")
     expect(picked).toHaveBeenCalledOnce()
     await notAsked()

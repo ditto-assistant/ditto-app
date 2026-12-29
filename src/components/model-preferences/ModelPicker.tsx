@@ -84,6 +84,8 @@ export const ModelPicker: Component<{
   value: string
   /** The model in use, when `value` is only a draft. */
   savedValue?: string
+  /** What is chosen here runs on Ditto's key, whatever keys the person has. */
+  dittoKeyOnly?: boolean
   onSelect: (name: string) => void
   toolsOnly?: boolean
   teeOnly?: boolean
@@ -165,6 +167,7 @@ export const ModelPicker: Component<{
     }
     maybeWarnBeforeModelSelect(matched, () => props.onSelect(name), {
       inUse: name === props.value || name === props.savedValue,
+      dittoKeyOnly: props.dittoKeyOnly,
     })
   }
 

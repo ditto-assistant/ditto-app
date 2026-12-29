@@ -106,7 +106,7 @@ describe("ModelPicker", () => {
     render(() => <ModelPicker value="other/model" onSelect={select} />)
     fireEvent.click(screen.getByRole("button", { name: /GPT-6 Luna/ }))
     expect(mocks.ask.mock.calls[0]![0].name).toBe(nonTeeModel.name)
-    expect(mocks.ask.mock.calls[0]![2]).toEqual({ inUse: false })
+    expect(mocks.ask.mock.calls[0]![2]).toMatchObject({ inUse: false })
     expect(select).not.toHaveBeenCalled()
     allow()
     expect(select.mock.calls).toEqual([[nonTeeModel.name]])
@@ -125,13 +125,13 @@ describe("ModelPicker", () => {
       />
     ))
     fireEvent.click(screen.getByRole("button", { name: /GPT-6 Luna/ }))
-    expect(mocks.ask.mock.calls[0]![2]).toEqual({ inUse: true })
+    expect(mocks.ask.mock.calls[0]![2]).toMatchObject({ inUse: true })
   })
 
   it("says when the model is already in use", () => {
     render(() => <ModelPicker value={nonTeeModel.name} onSelect={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { pressed: true }))
-    expect(mocks.ask.mock.calls[0]![2]).toEqual({ inUse: true })
+    expect(mocks.ask.mock.calls[0]![2]).toMatchObject({ inUse: true })
   })
 
   afterEach(cleanup)

@@ -18,6 +18,7 @@ import { useSavedKeys } from "@/hooks/useKeyStorage"
 import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { msg, T, useT } from "@/i18n"
 import {
+  DEFAULT_DITTO_CODE_MODEL,
   HARNESS_DITTO_CODE,
   HARNESSES,
   harnessNeedsKey,
@@ -570,7 +571,11 @@ function CodeComposerHarnessSheet(props: {
                           {
                             inUse:
                               selected() ||
-                              matchesSelectedModel(model, props.defaultModel),
+                              matchesSelectedModel(
+                                model,
+                                props.defaultModel || DEFAULT_DITTO_CODE_MODEL
+                              ),
+                            dittoKeyOnly: true,
                           }
                         )
                       }

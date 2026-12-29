@@ -119,7 +119,10 @@ describe("CodeComposerHarness", () => {
     await fireEvent.click(screen.getByTestId("code-harness-picker"))
     await fireEvent.click(screen.getByRole("option", { name: /Kimi/ }))
     expect(mocks.ask.mock.calls[0]![0].name).toBe("moonshotai/kimi-k2.7-code")
-    expect(mocks.ask.mock.calls[0]![2]).toEqual({ inUse: false })
+    expect(mocks.ask.mock.calls[0]![2]).toEqual({
+      inUse: false,
+      dittoKeyOnly: true,
+    })
     // Not answered: nothing is chosen and the picker stays.
     expect(codeRuntime("user-1")).toEqual({})
     expect(screen.getByRole("option", { name: /Kimi/ })).toBeInTheDocument()
@@ -141,7 +144,10 @@ describe("CodeComposerHarness", () => {
       .getAllByTestId("code-model-option")
       .find((el) => el.dataset.modelRef?.endsWith("openai/gpt-5.5"))!
     await fireEvent.click(option)
-    expect(mocks.ask.mock.calls[0]![2]).toEqual({ inUse: true })
+    expect(mocks.ask.mock.calls[0]![2]).toEqual({
+      inUse: true,
+      dittoKeyOnly: true,
+    })
   })
 
   it("shows default harness, searches and selects a coding model, and resets to default", async () => {

@@ -3,7 +3,6 @@ import type { KeyStorageListResponse } from "@/api/keyStorage"
 import type { LLMModel } from "@/api/services"
 import {
   mayKeepPrompts,
-  noTrainingOnDittoKey,
   ownKeyServes,
 } from "@/components/model-preferences/modelDataPolicy"
 import { useAuth } from "@/hooks/useAuth"
@@ -15,21 +14,6 @@ import { msg, useT } from "@/i18n"
 /** Earlier answers are stored under this key, so it must not change. */
 export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
   return `model-data-policy:${model.openrouterName || model.name}`
-}
-
-/**
- * Who may keep prompts and what for, for `t()`. "Not to train" is said only when it is
- * certain that Ditto's key answers through OpenRouter. Everything else is under the
- * company's own terms.
- */
-export function promptKeepingNote(model: LLMModel, dittoKeyAnswers: boolean) {
-  return dittoKeyAnswers && noTrainingOnDittoKey(model)
-    ? msg(
-        "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
-      )
-    : msg(
-        "The company that runs this model may keep and use your prompts under its own terms."
-      )
 }
 
 /** Clients with a question open or waiting. A second tap doesn't add another one. */
@@ -49,21 +33,27 @@ export function useModelDataPolicyWarning() {
 
   /**
    * The account's keys, or `undefined` while they aren't known: not loaded, or changed
-   * and not loaded again yet. Read from the cache, as in `useAcknowledgements`.
+   * and not loaded again. Read from the cache, as in `useAcknowledgements`.
    */
   const savedKeys = (uid: string) => {
     const state = queryClient.getQueryState<KeyStorageListResponse>([
       "keyStorage",
       uid,
     ])
-    return state?.isInvalidated ? undefined : state?.data?.keys
+    return state?.isInvalidated || state?.error ? undefined : state?.data?.keys
   }
 
-  /** `inUse`: the model is the one already chosen here, so there is nothing to ask. */
+  /**
+   * `inUse`: the model is the one already chosen here, so there is nothing to ask.
+   * `dittoKeyOnly`: what is chosen here runs on Ditto's key, whatever keys the person has.
+   */
   const maybeWarnBeforeModelSelect = (
     model: LLMModel,
     onConfirm: () => void,
-    { inUse = false }: { inUse?: boolean } = {}
+    {
+      inUse = false,
+      dittoKeyOnly = false,
+    }: { inUse?: boolean; dittoKeyOnly?: boolean } = {}
   ) => {
     // The account at the moment of the click, also if another one signs in meanwhile.
     const actor = user()
@@ -73,7 +63,7 @@ export function useModelDataPolicyWarning() {
       inUse ||
       !mayKeepPrompts(model) ||
       // On their own key the person's agreement with that company applies.
-      (keys && ownKeyServes(model, keys))
+      (!dittoKeyOnly && keys && ownKeyServes(model, keys))
     ) {
       onConfirm()
       return
@@ -105,7 +95,12 @@ export function useModelDataPolicyWarning() {
     void requestConfirmation({
       drawerPriority: true,
       title: t(msg("Allow {{name}}?"), { name: model.displayName }),
-      content: t(promptKeepingNote(model, !!keys)),
+      // True on every route a request can take, so it promises nothing more.
+      content: t(
+        msg(
+          "The company that runs this model may keep your prompts under its own terms."
+        )
+      ),
       confirmLabel: t(msg("Allow")),
       cancelLabel: t(msg("Cancel")),
       // It may have waited behind another dialog.
