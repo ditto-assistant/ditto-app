@@ -669,4 +669,20 @@ describe("Gmail send-draft approval card", () => {
     expect(screen.queryByRole("button", { name: /save draft/i })).toBeNull()
     expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled()
   })
+
+  it("saves no draft while the current action is not on the screen", async () => {
+    mocks.get.mockResolvedValue({
+      ok: { ...gmailDraftResponse(), noteCode: "tool_approval_tool_changed" },
+      err: undefined,
+    })
+    mount(draftEnvelope(), true)
+    await screen.findByText(/This tool has changed/)
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Edited" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: /save draft/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled()
+    expect(mocks.editDraft).not.toHaveBeenCalled()
+  })
 })

@@ -25,7 +25,11 @@ vi.mock("@/api/composio", () => ({
   denyComposioActionProposal: mocks.deny,
 }))
 
-import { ComposioActionApprovalCard } from "./ComposioActionApprovalCard"
+import {
+  ComposioActionApprovalCard,
+  composioActionProposalQueryKey,
+} from "./ComposioActionApprovalCard"
+import { NOTICE_SETTLE_MS } from "./shownMarkGuard"
 
 const ID = "4fe876a5-485a-4fa8-b771-b9c1570f2832"
 
@@ -59,13 +63,19 @@ const refused = (code: string, status = 412) => ({
   err: new DittoHTTPError(status, "server text", { payload: { status, code } }),
 })
 
-const mount = () =>
-  render(() => (
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+let client: QueryClient
+/** A live update, as another window or the server causes it. */
+const live = (next: ComposioActionProposalResponse) => {
+  client.setQueryData(composioActionProposalQueryKey("u1", ID), next)
+  flush()
+}
+const settled = () =>
+  new Promise((resolve) => setTimeout(resolve, NOTICE_SETTLE_MS + 20))
+
+const mount = () => {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  return render(() => (
+    <QueryClientProvider client={client}>
       <ComposioActionApprovalCard
         proposal={{
           kind: "composio_action_proposal",
@@ -85,6 +95,7 @@ const mount = () =>
       />
     </QueryClientProvider>
   ))
+}
 
 const approve = () => screen.getByRole("button", { name: "Approve" })
 const CHANGED =
@@ -137,11 +148,123 @@ describe("a held app action that is not what its card showed", () => {
         document.activeElement
       )
     )
+    await settled()
     fireEvent.click(approve())
     await waitFor(() => expect(mocks.approve).toHaveBeenCalledTimes(2))
     expect(mocks.approve.mock.calls[1]![2]).toMatchObject({
       shownMark: "mark-2",
     })
+  })
+
+  it("stays locked from the click until the new state is on the screen", async () => {
+    let answerApprove!: (value: unknown) => void
+    let answerRead!: (value: unknown) => void
+    mocks.get.mockResolvedValueOnce({ ok: row() })
+    mocks.get.mockReturnValue(new Promise((done) => (answerRead = done)))
+    mocks.approve.mockReturnValueOnce(
+      new Promise((done) => (answerApprove = done))
+    )
+    mocks.approve.mockResolvedValue({ ok: row({ status: "approved" }) })
+    mount()
+    await screen.findByText(/"id": "first"/)
+    const button = approve()
+    const again = async () => {
+      expect(button).toBeDisabled()
+      fireEvent.click(button)
+      await Promise.resolve()
+      expect(mocks.approve).toHaveBeenCalledTimes(1)
+    }
+    fireEvent.click(button)
+    flush()
+    await again()
+    // The live update with the changed action comes first, then the refusal.
+    live(reopened())
+    await again()
+    answerApprove(refused("tool_approval_tool_changed"))
+    await waitFor(() => expect(mocks.get).toHaveBeenCalledTimes(2))
+    await again()
+    answerRead({ ok: reopened() })
+    await screen.findByText(CHANGED)
+    // The rest of a double click, right after the notice came.
+    fireEvent.click(approve())
+    await Promise.resolve()
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+    await settled()
+    fireEvent.click(approve())
+    await waitFor(() => expect(mocks.approve).toHaveBeenCalledTimes(2))
+    expect(mocks.approve.mock.calls[1]![2]).toMatchObject({
+      shownMark: "mark-2",
+    })
+  })
+
+  it("offers nothing to approve before the server's row is there", async () => {
+    let answer!: (value: unknown) => void
+    mocks.get.mockReturnValueOnce(new Promise((done) => (answer = done)))
+    mocks.get.mockResolvedValue({ ok: row() })
+    mount()
+    expect(approve()).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled()
+    fireEvent.click(approve())
+    answer({ err: new Error("offline") })
+    await screen.findByText("Couldn't load this request.")
+    expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(approve()).toBeEnabled())
+    expect(screen.queryByText("Couldn't load this request.")).toBeNull()
+    expect(mocks.approve).not.toHaveBeenCalled()
+  })
+
+  it("keeps the reason and offers no Approve when the row can't be read again", async () => {
+    mocks.get.mockResolvedValueOnce({ ok: row() })
+    mocks.get.mockResolvedValueOnce({ err: new Error("offline") })
+    mocks.get.mockResolvedValue({ ok: reopened() })
+    mocks.approve.mockResolvedValue(refused("tool_approval_tool_changed"))
+    mount()
+    await screen.findByText(/"id": "first"/)
+    fireEvent.click(approve())
+    await screen.findByText(CHANGED)
+    expect(screen.queryByText(/server text|offline/)).toBeNull()
+    expect(approve()).toBeDisabled()
+    await settled()
+    fireEvent.click(approve())
+    expect(mocks.approve).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole("button", { name: "Reload" }))
+    await waitFor(() => expect(approve()).toBeEnabled())
+  })
+
+  it("only shows the notice on the first click after a change from elsewhere", async () => {
+    mocks.get.mockResolvedValue({ ok: row() })
+    mocks.approve.mockResolvedValue({ ok: row({ status: "approved" }) })
+    mount()
+    await screen.findByText(/"id": "first"/)
+    live(reopened())
+    const notice = (await screen.findByText(CHANGED)).closest(
+      "[data-composio-action-notice]"
+    )
+    fireEvent.click(approve())
+    expect(mocks.approve).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(notice)
+    await settled()
+    fireEvent.click(approve())
+    await waitFor(() =>
+      expect(mocks.approve).toHaveBeenCalledWith(
+        "u1",
+        ID,
+        expect.objectContaining({ shownMark: "mark-2" })
+      )
+    )
+  })
+
+  it("opens the arguments when a detail was filled in", async () => {
+    mocks.get.mockResolvedValue({
+      ok: reopened({
+        noteCode: "tool_approval_arguments_changed",
+        arguments: { id: "filled in" },
+      }),
+    })
+    mount()
+    const shown = await screen.findByText(/"id": "filled in"/)
+    expect(shown.closest("details")).toHaveAttribute("open")
   })
 
   it("offers no Approve while the current action is not on the screen", async () => {
@@ -209,6 +332,11 @@ describe("a held app action that is not what its card showed", () => {
       await screen.findByText(text)
       expect(screen.queryByText("server text")).toBeNull()
       expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
+      expect(screen.getByText("Closed")).toBeInTheDocument()
+      expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
+      expect(card.container.textContent).not.toMatch(
+        /Confirmation required|failed|will run only|before Ditto runs/
+      )
       card.unmount()
       flush()
     }

@@ -835,4 +835,52 @@ describe("Gmail sent receipt (Composio)", () => {
     ).not.toBeNull()
     expect(toast.success).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["outlook", "OUTLOOK_SEND_EMAIL", outlook],
+    ["slack", "SLACK_SEND_MESSAGE", slack],
+  ] as const)(
+    "says only what is true when %s was closed without sending",
+    async (toolkit, tool, answer) => {
+      mocks.get.mockResolvedValue({
+        ok: { ...answer("failed"), noteCode: "tool_approval_action_gone" },
+        err: undefined,
+      })
+      const view = mount(envelope(toolkit, tool))
+      await screen.findByText(/no longer available/)
+      expect(screen.getByText("Closed")).toBeInTheDocument()
+      expect(screen.getByText("Closed. Nothing was run.")).toBeInTheDocument()
+      expect(view.container.textContent).not.toMatch(
+        /confirm|Check (your|Slack)/
+      )
+    }
+  )
+
+  it.each([
+    ["outlook", "OUTLOOK_SEND_EMAIL", outlook],
+    ["slack", "SLACK_SEND_MESSAGE", slack],
+  ] as const)(
+    "sends nothing from %s while the current message is not on the screen",
+    async (toolkit, tool, answer) => {
+      const changed = {
+        ...answer(),
+        noteCode: "tool_approval_tool_changed",
+        note: "server",
+      }
+      mocks.get.mockResolvedValueOnce({ ok: changed, err: undefined })
+      mocks.get.mockResolvedValue({
+        ok: { ...changed, shownMark: "mark-2" },
+        err: undefined,
+      })
+      mount(envelope(toolkit, tool))
+      await screen.findByText(/This tool has changed/)
+      expect(sendButton()).toBeDisabled()
+      const field = screen.getAllByRole("textbox").at(-1)!
+      fireEvent.keyDown(field, { key: "Enter", metaKey: true })
+      fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+      expect(mocks.approve).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByRole("button", { name: "Reload" }))
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+    }
+  )
 })

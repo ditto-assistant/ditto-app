@@ -458,7 +458,9 @@ describe("approval card collapse behavior", () => {
       <ComposioActionApprovalCard proposal={proposal} />
     ))
 
-    await screen.findByRole("button", { name: /reject/i })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /reject/i })).toBeEnabled()
+    )
     expect(screen.getByText(/pg-999/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /reject/i }))
@@ -524,7 +526,9 @@ describe("approval card collapse behavior", () => {
       <ComposioActionApprovalCard proposal={proposal} />
     ))
 
-    await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^approve$/i })).toBeEnabled()
+    )
     fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
     flush()
 
