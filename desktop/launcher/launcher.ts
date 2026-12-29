@@ -134,7 +134,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const refreshHistory = async () => {
     historyAt = performance.now()
     const history = await readHistory(apps)
-    apps = apps.map((row) => ({ ...row, used: history.get(row.id) }))
+    apps = apps.map((row) => ({
+      ...row,
+      used: history.get(row.id) ?? row.used,
+    }))
     sendState()
   }
 
