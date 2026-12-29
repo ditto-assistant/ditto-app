@@ -51,6 +51,13 @@ import {
   describeGoogleWorkspace,
   isGoogleWorkspaceConnected,
 } from "@/components/apps/googleWorkspace"
+import {
+  CentralSpacePicker,
+  namedReadSpaces,
+  readsOnlyCentral,
+  SlackReadScope,
+  toggleReadSpace,
+} from "./SlackReadScope"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { userAvatarSrc } from "@/lib/userAvatar"
@@ -2155,6 +2162,12 @@ const SlackInstallRow: Component<{
           (g) => g.canWrite && !g.isMain
         )
   )
+  const writableSpaces = createMemo(() =>
+    writableGraphs().map((g) => ({
+      kgID: g.kgID,
+      label: knowledgeGraphLabel(g),
+    }))
+  )
   const selectedGraphLabel = createMemo(() => {
     const g = writableGraphs().find((k) => k.kgID === defaultKgId())
     return g ? knowledgeGraphLabel(g) : ""
@@ -2187,6 +2200,14 @@ const SlackInstallRow: Component<{
     commitSettings({ memorySavesEnabled: enabled })
   }
 
+  const handleReadScopeChange = (ids: string[]) => {
+    track("apps", {
+      action: "slack_read_scope",
+      mode: readsOnlyCentral(ids) ? "central" : "shared",
+    })
+    commitSettings({ readGraphIds: ids })
+  }
+
   const handleGraphChange = (kgID: string) => {
     track("apps", { action: "slack_default_graph", set: !!kgID })
     updateInstall.mutate({
@@ -2195,11 +2216,18 @@ const SlackInstallRow: Component<{
     })
   }
 
+  const readSpaces = createMemo(() =>
+    namedReadSpaces(readGraphIds(), defaultKgId())
+  )
   const toggleReadGraph = (kgID: string, checked: boolean) => {
-    const next = new Set(readGraphIds())
-    if (checked) next.add(kgID)
-    else next.delete(kgID)
-    commitSettings({ readGraphIds: [...next] })
+    commitSettings({
+      readGraphIds: toggleReadSpace(
+        readGraphIds(),
+        defaultKgId(),
+        kgID,
+        checked
+      ),
+    })
   }
 
   const handleCodeModeChange = (mode: "off" | "auto" | "always") => {
@@ -2261,8 +2289,57 @@ const SlackInstallRow: Component<{
 
       {/* Per-install config */}
       <div class="rounded-lg border p-3 space-y-3">
+        <SlackReadScope
+          installId={props.install.id}
+          readGraphIds={readGraphIds()}
+          centralKgId={defaultKgId()}
+          spaces={writableSpaces()}
+          spacesLoaded={!graphs.isPending && !graphs.isError}
+          disabled={updateInstall.isPending}
+          onReadChange={handleReadScopeChange}
+          onCentralChange={handleGraphChange}
+        >
+          <Show when={readableGraphs().length > 0}>
+            <div class="space-y-1">
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  Check specific Spaces to limit reads to just those. In direct
+                  messages, your personal memory is always available.
+                </T>
+              </p>
+              <For each={readableGraphs()}>
+                {(g) => (
+                  <label class="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
+                    <input
+                      type="checkbox"
+                      checked={readSpaces().includes(g.kgID)}
+                      onChange={(e) =>
+                        toggleReadGraph(g.kgID, e.currentTarget.checked)
+                      }
+                      disabled={updateInstall.isPending}
+                      class="h-3.5 w-3.5"
+                    />
+                    <span class="truncate">{knowledgeGraphLabel(g)}</span>
+                  </label>
+                )}
+              </For>
+              <p class="text-xs text-muted-foreground">
+                {readSpaces().length === 0 ? (
+                  <T>Reading from all accessible workspaces.</T>
+                ) : (
+                  <Plural
+                    n={readSpaces().length}
+                    one="Reading from 1 selected workspace only."
+                    other="Reading from {n} selected workspaces only."
+                  />
+                )}
+              </p>
+            </div>
+          </Show>
+        </SlackReadScope>
+
         {/* Channel memory saving */}
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex items-center justify-between gap-3 border-t pt-3">
           <div class="space-y-0.5">
             <div class="text-sm font-medium">
               <T>Save channel memories</T>
@@ -2287,32 +2364,16 @@ const SlackInstallRow: Component<{
         {/* Shared graph picker — required for channel saving to take effect */}
         <Show when={memorySavesEnabled()}>
           <div class="space-y-1.5 border-t pt-3">
-            <label
-              for={`slack-graph-${props.install.id}`}
-              class="text-xs font-medium"
-            >
-              <T>Shared memory workspace</T>
-            </label>
-            <select
-              id={`slack-graph-${props.install.id}`}
-              value={defaultKgId()}
-              onChange={(e) => handleGraphChange(e.currentTarget.value)}
-              disabled={updateInstall.isPending}
-              class="w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
-            >
-              <option value="">{t(msg("Select a workspace…"))}</option>
-              {/* Keep the current value visible even if it isn't in the writable
-                  list (e.g. a company graph not returned here) so opening
-                  settings never silently drops the target. */}
-              <Show when={defaultKgId() && !selectedGraphLabel()}>
-                <option value={defaultKgId()}>{defaultKgId()}</option>
-              </Show>
-              <For each={writableGraphs()}>
-                {(g) => (
-                  <option value={g.kgID}>{knowledgeGraphLabel(g)}</option>
-                )}
-              </For>
-            </select>
+            {/* With the central Space alone, it is chosen above. */}
+            <Show when={!readsOnlyCentral(readGraphIds())}>
+              <CentralSpacePicker
+                installId={props.install.id}
+                value={defaultKgId()}
+                spaces={writableSpaces()}
+                disabled={updateInstall.isPending}
+                onChange={handleGraphChange}
+              />
+            </Show>
             <Show
               when={defaultKgId()}
               fallback={
@@ -2468,53 +2529,6 @@ const SlackInstallRow: Component<{
           </div>
         </details>
 
-        {/* Memory Ditto can read from */}
-        <Show when={readableGraphs().length > 0}>
-          <div class="space-y-2 border-t pt-3">
-            <div class="space-y-0.5">
-              <div class="text-sm font-medium">
-                <T>Memory Ditto can read</T>
-              </div>
-              <p class="text-xs text-muted-foreground">
-                <T>
-                  By default Ditto reads from every shared workspace you can
-                  access. Check specific workspaces to limit reads to just
-                  those. Your personal DM memory is always available regardless.
-                </T>
-              </p>
-            </div>
-            <div class="space-y-1">
-              <For each={readableGraphs()}>
-                {(g) => (
-                  <label class="flex items-center gap-2 rounded-md border border-border px-2 py-1.5 text-xs">
-                    <input
-                      type="checkbox"
-                      checked={readGraphIds().includes(g.kgID)}
-                      onChange={(e) =>
-                        toggleReadGraph(g.kgID, e.currentTarget.checked)
-                      }
-                      disabled={updateInstall.isPending}
-                      class="h-3.5 w-3.5"
-                    />
-                    <span class="truncate">{knowledgeGraphLabel(g)}</span>
-                  </label>
-                )}
-              </For>
-            </div>
-            <p class="text-xs text-muted-foreground">
-              {readGraphIds().length === 0 ? (
-                <T>Reading from all accessible workspaces.</T>
-              ) : (
-                <Plural
-                  n={readGraphIds().length}
-                  one="Reading from 1 selected workspace only."
-                  other="Reading from {n} selected workspaces only."
-                />
-              )}
-            </p>
-          </div>
-        </Show>
-
         <p class="text-xs text-muted-foreground border-t pt-3">
           <T>Ditto responds</T>{" "}
           <span class="font-medium">
@@ -2647,9 +2661,9 @@ const SlackSetupGuide: Component<{ connected: boolean }> = (props) => {
           </span>{" "}
           <T>
             use and save your personal memory. In channels, Ditto draws on the
-            shared and company knowledge you're authorized to read, but never
-            anyone's private notes. It can save channel memories to a shared
-            team workspace once you enable it below.
+            shared Spaces set for the workspace that you have access to, but
+            never anyone's private notes. It can save channel memories to a
+            shared team workspace once you enable it below.
           </T>
         </p>
       </details>

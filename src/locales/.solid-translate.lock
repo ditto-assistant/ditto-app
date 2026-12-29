@@ -15078,10 +15078,6 @@
       "hash": "8e6f3e607051360a",
       "source": "Memory & web"
     },
-    "Memory Ditto can read": {
-      "hash": "f457b2fb52482cda",
-      "source": "Memory Ditto can read"
-    },
     "Memory Search Results": {
       "hash": "0bfc53df8f29c6d1",
       "source": "Memory Search Results"
@@ -16590,10 +16586,6 @@
       "hash": "f0bae9827e7a2702",
       "source": "Use a bucket-scoped Hippius Sub Token with read, write, and delete access. Existing files stay where they are."
     },
-    "use and save your personal memory. In channels, Ditto draws on the shared and company knowledge you're authorized to read, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below.": {
-      "hash": "6208f30cc27a73ad",
-      "source": "use and save your personal memory. In channels, Ditto draws on the shared and company knowledge you're authorized to read, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below."
-    },
     "Use as default bucket": {
       "hash": "b64fd9d4ec30e7d9",
       "source": "Use as default bucket"
@@ -17146,10 +17138,6 @@
       "hash": "8da52f11c04c8bcc",
       "source": "By default Ditto can use every tool you've connected. Uncheck"
     },
-    "By default Ditto reads from every shared workspace you can access. Check specific workspaces to limit reads to just those. Your personal DM memory is always available regardless.": {
-      "hash": "a78b8aefa9288551",
-      "source": "By default Ditto reads from every shared workspace you can access. Check specific workspaces to limit reads to just those. Your personal DM memory is always available regardless."
-    },
     "By frequency": {
       "hash": "60cb1e8981e81333",
       "source": "By frequency"
@@ -17458,17 +17446,9 @@
       "hash": "0b3ae1036b66921c",
       "source": "Shared memories"
     },
-    "Shared memory workspace": {
-      "hash": "f360568e258d7b83",
-      "source": "Shared memory workspace"
-    },
     "Tasks started through the bot in channels, and their results, can be seen by everyone with access to that Space.": {
       "hash": "1005c23f99e7ffbf",
       "source": "Tasks started through the bot in channels, and their results, can be seen by everyone with access to that Space."
-    },
-    "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it.": {
-      "hash": "ebc0fbcc7bba088f",
-      "source": "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it."
     },
     "Talk to Ditto from inside the app. It answers from shared Spaces you have access to, and only when you address it.": {
       "hash": "89c10ef35eb30813",
@@ -90449,6 +90429,58 @@
     "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse.": {
       "hash": "6521b8bea68585e7",
       "source": "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse."
+    },
+    "What Ditto reads in channels": {
+      "hash": "eecd4103e5e0977f",
+      "source": "What Ditto reads in channels"
+    },
+    "Central Space": {
+      "hash": "354438ba54b16dbf",
+      "source": "Central Space"
+    },
+    "Only the central Space": {
+      "hash": "b185baf86694da18",
+      "source": "Only the central Space"
+    },
+    "In channels, Ditto answers only from your team's central Space.": {
+      "hash": "9f4af2a11c9635a6",
+      "source": "In channels, Ditto answers only from your team's central Space."
+    },
+    "Create a Space your team shares, then choose it here. Until then, Ditto can't use shared Spaces in channels.": {
+      "hash": "e4787ea5d6b8626c",
+      "source": "Create a Space your team shares, then choose it here. Until then, Ditto can't use shared Spaces in channels."
+    },
+    "Choose a Space your team shares. Until then, Ditto can't use shared Spaces in channels.": {
+      "hash": "566b331dda04d16c",
+      "source": "Choose a Space your team shares. Until then, Ditto can't use shared Spaces in channels."
+    },
+    "Other shared Spaces too": {
+      "hash": "5998456a8842c807",
+      "source": "Other shared Spaces too"
+    },
+    "In channels, Ditto also answers from other shared Spaces the asking person has access to. Everyone in the channel can read what it quotes.": {
+      "hash": "446a6521b25d3cc6",
+      "source": "In channels, Ditto also answers from other shared Spaces the asking person has access to. Everyone in the channel can read what it quotes."
+    },
+    "Answer from other shared Spaces too?": {
+      "hash": "35a1e807be47a980",
+      "source": "Answer from other shared Spaces too?"
+    },
+    "Use other Spaces too": {
+      "hash": "378266bda54bf656",
+      "source": "Use other Spaces too"
+    },
+    "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": {
+      "hash": "84793f411f622073",
+      "source": "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available."
+    },
+    "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels the shared Spaces set for the workspace that you have access to. It answers only when you address it.": {
+      "hash": "e1d2c44d4b27a125",
+      "source": "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels the shared Spaces set for the workspace that you have access to. It answers only when you address it."
+    },
+    "use and save your personal memory. In channels, Ditto draws on the shared Spaces set for the workspace that you have access to, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below.": {
+      "hash": "72727ca55c0fd779",
+      "source": "use and save your personal memory. In channels, Ditto draws on the shared Spaces set for the workspace that you have access to, but never anyone's private notes. It can save channel memories to a shared team workspace once you enable it below."
     }
   }
 }
