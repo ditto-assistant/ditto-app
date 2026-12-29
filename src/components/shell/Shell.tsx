@@ -86,6 +86,7 @@ import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { installDesktopCommandHandler } from "@/lib/desktopCommands"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
@@ -777,6 +778,17 @@ export default function Shell(props: ShellProps) {
   // step), Home/End jump to the extremes, Enter restores the default — the
   // keyboard equivalent of double-clicking the handle.
   const nudgeDesktopSidebarWidth = (event: KeyboardEvent): void => {
+    if (
+      isComposingKey(event) ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      (event.shiftKey &&
+        event.key !== "ArrowLeft" &&
+        event.key !== "ArrowRight")
+    )
+      return
+
     if (event.key === "Enter") {
       event.preventDefault()
       resetDesktopSidebarWidth()
