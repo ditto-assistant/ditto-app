@@ -91245,6 +91245,30 @@
     "Stay in the sidebar after deleting a section": {
       "hash": "0d664e6d3ac31644",
       "source": "Stay in the sidebar after deleting a section"
+    },
+    "Clearer plan names": {
+      "source": "Clearer plan names",
+      "hash": "4d24e7acffceecfa"
+    },
+    "See one name for pay-as-you-go plans": {
+      "source": "See one name for pay-as-you-go plans",
+      "hash": "73c94d12674aa704"
+    },
+    "The sidebar, plan cards, and billing details now consistently call plans without a subscription “Pay as you go,” so you won't see conflicting names for the same plan.": {
+      "source": "The sidebar, plan cards, and billing details now consistently call plans without a subscription “Pay as you go,” so you won't see conflicting names for the same plan.",
+      "hash": "b2cef6a5c290434f"
+    },
+    "Clearer workflow approvals": {
+      "hash": "10d8e01cce556a73",
+      "source": "Clearer workflow approvals"
+    },
+    "Track workflow approval responses": {
+      "hash": "d8a1ddc7e2e2d19b",
+      "source": "Track workflow approval responses"
+    },
+    "Workflow approval actions now show an “Applying…” status and update in place while Ditto processes your response. Ditto disables pending action buttons during processing to help prevent duplicate submissions.": {
+      "hash": "fd9fe2d71a49cced",
+      "source": "Workflow approval actions now show an “Applying…” status and update in place while Ditto processes your response. Ditto disables pending action buttons during processing to help prevent duplicate submissions."
     }
   }
 }
