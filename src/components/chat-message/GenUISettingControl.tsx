@@ -163,7 +163,10 @@ export const GenUISettingControl: Component<{
         return props.control.current
     }
   })
-  const [selected, setSelected] = createSignal(liveCurrent())
+  // Only what the person changed. Until then the card follows the value in use, which
+  // can load after the card is shown.
+  const [draft, setSelected] = createSignal<string>()
+  const selected = () => draft() ?? liveCurrent()
   const [status, setStatus] = createSignal<
     "editing" | "applying" | "applied" | "dismissed" | "error"
   >("editing")
