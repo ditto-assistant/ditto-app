@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   rejectToolApproval: vi.fn(),
   requestPasskeyApprovalProof: vi.fn(),
   isBundledDesktopPasskeyUnsupported: vi.fn(() => false),
-  keepClosedReason: vi.fn(),
+  closeListedApproval: vi.fn(),
   refreshNotificationInbox: vi.fn(),
   isNativePlatform: vi.fn(() => false),
   toastSuccess: vi.fn(),
@@ -21,7 +21,8 @@ vi.mock("@/api/toolApprovals", () => ({
   rejectToolApproval: mocks.rejectToolApproval,
 }))
 
-vi.mock("@/api/passkeys", () => ({
+vi.mock("@/api/passkeys", async (original) => ({
+  ...(await original<typeof import("@/api/passkeys")>()),
   DESKTOP_PASSKEY_APPROVAL_GUIDANCE:
     "Approve this purchase on heyditto.ai in your browser.",
   isBundledDesktopPasskeyUnsupported: mocks.isBundledDesktopPasskeyUnsupported,
@@ -30,7 +31,7 @@ vi.mock("@/api/passkeys", () => ({
 
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: mocks.refreshNotificationInbox,
-  keepClosedReason: mocks.keepClosedReason,
+  closeListedApproval: mocks.closeListedApproval,
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -75,11 +76,11 @@ describe("allowToolApproval passkey support", () => {
       })
     )
     await allowToolApproval("apr", { shownMark: "mark" })
-    expect(mocks.keepClosedReason).toHaveBeenCalledWith(
+    expect(mocks.closeListedApproval).toHaveBeenCalledWith(
       "apr",
-      expect.stringMatching(/^This tool keeps changing/)
+      "tool_approval_tool_keeps_changing"
     )
-    expect(mocks.keepClosedReason.mock.invocationCallOrder[0]).toBeLessThan(
+    expect(mocks.closeListedApproval.mock.invocationCallOrder[0]).toBeLessThan(
       mocks.refreshNotificationInbox.mock.invocationCallOrder[0]
     )
   })
@@ -92,8 +93,18 @@ describe("allowToolApproval passkey support", () => {
       )
     const allow = () =>
       allowToolApproval("apr", { shownMark: "mark", requiresPasskey: true })
-    answer(428, "passkey_required")
-    expect(await allow()).toBe("unproven")
+    for (const [status, code] of [
+      [428, "passkey_required"],
+      [403, "passkey_origin_rejected"],
+      [401, "passkey_verification_failed"],
+      [503, "passkey_unavailable"],
+    ] as const) {
+      answer(status, code)
+      expect(await allow()).toBe("unproven")
+      expect(mocks.toastError).not.toHaveBeenLastCalledWith(
+        expect.stringContaining("server sentence")
+      )
+    }
     answer(409, "some_new_code")
     expect(await allow()).toBe(false)
   })

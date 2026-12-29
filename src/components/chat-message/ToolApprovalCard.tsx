@@ -99,6 +99,7 @@ import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
 import {
   closedToolApprovalText,
   openAgainText,
+  OUTCOME_UNKNOWN,
   reopenedToolApprovalText,
   toolApprovalRefusal,
   visibleToolHost,
@@ -108,7 +109,11 @@ import {
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
-import { decidableApprovalsKey } from "@/hooks/useNotificationInbox"
+import {
+  closeListedApproval,
+  decidableApprovalsKey,
+  outcomeIsUnknown,
+} from "@/hooks/useNotificationInbox"
 import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
@@ -506,10 +511,14 @@ export const ToolApprovalCard: Component<{
     shownMark: ShownMark
   }>()
   const refusal = () => toolApprovalRefusal(t, answer()?.code)
-  const closedByAnswer = () =>
-    refusal()?.closed && answer()?.readAt === query.dataUpdatedAt
+  const unknownToPerson = () => outcomeIsUnknown(auth.user()?.uid, approvalId())
+  const closedByAnswer = () => {
+    // It may have run, so an old "pending" must not offer it again.
+    if (unknownToPerson()) return closedToolApprovalText(t, OUTCOME_UNKNOWN)
+    return refusal()?.closed && answer()?.readAt === query.dataUpdatedAt
       ? refusal()?.notRun
       : undefined
+  }
   // The current tool is not on the card, so it can't be approved: there is no
   // mark of it, or only the one that was just refused.
   const toolNotShown = () => {
@@ -998,11 +1007,14 @@ export const ToolApprovalCard: Component<{
     wasReopened(row()) ? visibleToolText(row()?.toolDescription) : ""
   const currentToolHost = () =>
     wasReopened(row()) ? visibleToolHost(row()?.toolHost) : ""
-  // Why this card is closed without having run anything.
+  // Why this card is closed without a result.
   const closedNotice = () =>
     state() === "failed"
       ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
       : undefined
+
+  const outcomeUnknown = () =>
+    row()?.noteCode === OUTCOME_UNKNOWN || unknownToPerson()
 
   // A signed proposal is immutable. Require a confirmed discard before
   // putting editable text in this PR's composer for a fresh proposal.
@@ -1239,6 +1251,11 @@ export const ToolApprovalCard: Component<{
         shownMark,
       })
       flush()
+      const code = getErrorCode(response.err)
+      if (code && uid && refusal()?.closed) {
+        closeListedApproval(id, code, uid)
+        flush()
+      }
       if (refusal())
         void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
       if (closedByAnswer()) {
@@ -1946,22 +1963,29 @@ export const ToolApprovalCard: Component<{
                             when={state() === "expired"}
                             fallback={
                               <Show
-                                when={isSend()}
-                                fallback={
-                                  <Show
-                                    when={props.fromDigest}
-                                    fallback={
-                                      <T>
-                                        Ditto is waiting for your answer and
-                                        continues once you decide.
-                                      </T>
-                                    }
-                                  >
-                                    <T>Review this request before deciding.</T>
-                                  </Show>
-                                }
+                                when={!closedNotice()}
+                                fallback={<T>Closed</T>}
                               >
-                                <T>Ready for you to review and send.</T>
+                                <Show
+                                  when={isSend()}
+                                  fallback={
+                                    <Show
+                                      when={props.fromDigest}
+                                      fallback={
+                                        <T>
+                                          Ditto is waiting for your answer and
+                                          continues once you decide.
+                                        </T>
+                                      }
+                                    >
+                                      <T>
+                                        Review this request before deciding.
+                                      </T>
+                                    </Show>
+                                  }
+                                >
+                                  <T>Ready for you to review and send.</T>
+                                </Show>
                               </Show>
                             }
                           >
@@ -2672,7 +2696,22 @@ export const ToolApprovalCard: Component<{
                       when={state() === "applied"}
                       fallback={
                         <>
-                          <X size={14} aria-hidden="true" />
+                          <Show
+                            when={closedNotice() && outcomeUnknown()}
+                            fallback={
+                              <X
+                                size={14}
+                                class="shrink-0"
+                                aria-hidden="true"
+                              />
+                            }
+                          >
+                            <ShieldAlert
+                              size={14}
+                              class="shrink-0"
+                              aria-hidden="true"
+                            />
+                          </Show>
                           {state() === "rejected" ? (
                             <Show
                               when={isGitHubReview()}
@@ -2688,7 +2727,12 @@ export const ToolApprovalCard: Component<{
                               changed.
                             </T>
                           ) : closedNotice() ? (
-                            <T>Closed. Nothing was run.</T>
+                            <Show
+                              when={outcomeUnknown()}
+                              fallback={<T>Closed. Nothing was run.</T>}
+                            >
+                              <T>The outcome is unknown</T>
+                            </Show>
                           ) : githubReviewNotSent() ? (
                             <T>Review not sent</T>
                           ) : isGitHubReview() ? (

@@ -25,8 +25,12 @@ import {
   listDecidableToolApprovals,
   type ToolApproval,
 } from "@/api/toolApprovals"
-import { msg, type TranslateFn, useT } from "@/i18n"
-import { reopenedToolApprovalText } from "@/components/chat-message/toolApprovalNotices"
+import { msg, type TranslateFn, useAppLocale, type useT } from "@/i18n"
+import {
+  closedToolApprovalText,
+  OUTCOME_UNKNOWN,
+  reopenedToolApprovalText,
+} from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -46,6 +50,7 @@ import {
   keyCreditFromMetadata,
   kindFromServerKind,
   type Notification,
+  notificationScopeUserId,
   removeClearableNotifications,
   removeNotification,
   replaceServerNotifications,
@@ -378,18 +383,57 @@ function toStoreEntry(
   }
 }
 
-// Why a request closed without running, in the app's words. Its alert is
-// written once, so the list read afterwards doesn't say it.
-const MAX_CLOSED_REASONS = 50
-const closedReasons = new Map<string, string>()
+// The code a request closed with, per account. Its alert is written once, so the
+// list read afterwards doesn't say it.
+const MAX_CLOSED_APPROVALS = 50
+const closedApprovals = new Map<string, string>()
+const closedKey = (uid: string, approvalId: string) => `${uid}\n${approvalId}`
+const [closedVersion, setClosedVersion] = createSignal(0, { ownedWrite: true })
 
-export function keepClosedReason(approvalId: string, reason: string): void {
-  closedReasons.delete(approvalId)
-  closedReasons.set(approvalId, reason)
-  for (const oldest of closedReasons.keys()) {
-    if (closedReasons.size <= MAX_CLOSED_REASONS) break
-    closedReasons.delete(oldest)
+/**
+ * Whether this person was told that nobody knows if the call ran. Then a row
+ * that still says "pending" is an old one: only an end state settles it.
+ */
+export function outcomeIsUnknown(
+  uid: string | undefined,
+  approvalId: string | undefined
+): boolean {
+  closedVersion()
+  return (
+    !!uid &&
+    !!approvalId &&
+    closedApprovals.get(closedKey(uid, approvalId)) === OUTCOME_UNKNOWN
+  )
+}
+
+export function resetClosedApprovalsForTest(): void {
+  closedApprovals.clear()
+  setClosedVersion((version) => version + 1)
+}
+
+/** An answer closed this request: it says why, and can't be decided any more. */
+export function closeListedApproval(
+  approvalId: string,
+  code: string,
+  uid = notificationScopeUserId()
+): void {
+  closedApprovals.delete(closedKey(uid, approvalId))
+  closedApprovals.set(closedKey(uid, approvalId), code)
+  for (const oldest of closedApprovals.keys()) {
+    if (closedApprovals.size <= MAX_CLOSED_APPROVALS) break
+    closedApprovals.delete(oldest)
   }
+  setClosedVersion((version) => version + 1)
+  // The list still has it until it is read again, and so has a read that is
+  // under way.
+  void queryClient.cancelQueries(
+    { queryKey: [...decidableApprovalsKey, uid] },
+    { silent: true, revert: false }
+  )
+  queryClient.setQueryData<ToolApproval[]>(
+    [...decidableApprovalsKey, uid],
+    (listed) => listed?.filter((approval) => approval.id !== approvalId)
+  )
 }
 
 /** Join durable alerts to the caller's live approval queue. The server page
@@ -419,11 +463,34 @@ export function inboxEntries(
     approvalId: string | null | undefined
   ): Notification => {
     const approval = openById?.get(approvalId ?? "")
-    if (!approval || !entry.approvalId) {
-      const closed = closedReasons.get(approvalId ?? "")
-      return closed ? { ...entry, body: closed } : entry
+    const unknown = untrack(() =>
+      outcomeIsUnknown(uid, approvalId ?? undefined)
+    )
+    if (!approval || !entry.approvalId || unknown) {
+      const code = closedApprovals.get(closedKey(uid, approvalId ?? ""))
+      const body = closedToolApprovalText(t, code)
+      return body
+        ? {
+            ...entry,
+            body,
+            approvalId: undefined,
+            actionable: false,
+            done: true,
+            outcomeUnknown: unknown || undefined,
+          }
+        : entry
     }
-    const listed = { ...entry, approvalInChat: approval.surface === "chat" }
+    const listed = {
+      ...entry,
+      approvalInChat: approval.surface === "chat",
+      // The list names the exact chat. An alert may have to guess it.
+      approvalChat: approval.chat
+        ? {
+            graphId: notificationGraphId(approval.chat.graphId, uid),
+            sessionId: approval.chat.sessionId,
+          }
+        : entry.approvalChat,
+    }
     const body = reopenedToolApprovalText(t, approval)
     return body
       ? { ...listed, body, approvedOnCardOnly: true }
@@ -569,7 +636,7 @@ export function forgetOlderNotifications(): void {
  * boundary — which is the documented hazard for an always-mounted reader.
  */
 export function useNotificationInbox() {
-  const t = useT()
+  const { t, locale } = useAppLocale()
   const { user: authUser } = useAuth()
 
   const query = useQuery(() => ({
@@ -664,6 +731,8 @@ export function useNotificationInbox() {
   let appliedRows: typeof query.data | undefined
   let appliedDecidable: typeof decidable.data | undefined
   let appliedUid = ""
+  let appliedLocale = ""
+  let appliedClosed = 0
   // Installed by an effect (not during setup) so the store write lands outside
   // an owned scope, and only while signed in: a signed-out session must not
   // send read requests for rows still in the store.
@@ -709,6 +778,9 @@ export function useNotificationInbox() {
       const uid = authUser()?.uid ?? ""
       const inboxKey = [...notificationInboxKey, uid]
       return {
+        // The sentences in the list are the app's own.
+        language: locale(),
+        closed: closedVersion(),
         success: queryClient.getQueryState(inboxKey)?.status === "success",
         uid,
         inboxData: queryClient.getQueryData<typeof query.data>(inboxKey),
@@ -718,7 +790,7 @@ export function useNotificationInbox() {
         ]),
       }
     },
-    ({ success, uid, inboxData, decidableData }) => {
+    ({ success, uid, inboxData, decidableData, language, closed }) => {
       // Another account, or signed out: the last one's history is not ours.
       if (!inboxData) {
         setHasOlderNotifications(false)
@@ -731,12 +803,16 @@ export function useNotificationInbox() {
       if (
         inboxData === appliedRows &&
         decidableData === appliedDecidable &&
-        uid === appliedUid
+        uid === appliedUid &&
+        language === appliedLocale &&
+        closed === appliedClosed
       )
         return
       appliedRows = inboxData
       appliedDecidable = decidableData
       appliedUid = uid
+      appliedLocale = language
+      appliedClosed = closed
       const rows = inboxData?.items ?? []
       rememberLoadedInbox(rows)
       // null until the approvals query has EVER resolved, which keeps a settled
