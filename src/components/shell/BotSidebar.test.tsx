@@ -2914,6 +2914,27 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each(["Recent", "All chats"])("names pinned chats in %s", (view) => {
+    const lastActivityAt = new Date().toISOString()
+    const rows = [
+      thread("Incident 7", { agentId: "ops", pinned: true, lastActivityAt }),
+      thread("Incident 8", { agentId: "ops", lastActivityAt }),
+    ]
+    if (view === "Recent") mocks.sessions = rows
+    else mocks.laneSessions = () => rows
+    render(() => <BotSidebar />)
+    if (view === "All chats") {
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+    }
+    expect(
+      screen.getByRole("button", { name: /^Incident 7/ })
+    ).toHaveAccessibleName(/Pinned/)
+    expect(
+      screen.getByRole("button", { name: /^Incident 8/ })
+    ).not.toHaveAccessibleName(/Pinned/)
+  })
+
   it("updates the unread marker in All chats even without a pin or timestamp", () => {
     const [unread, setUnread] = createSignal(true)
     mocks.laneSessions = () => [

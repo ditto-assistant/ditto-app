@@ -1277,7 +1277,7 @@ export default function BotSidebar(props: {
                     streaming={isThreadStreaming(session().id)}
                   />
                   <Show when={session().pinned}>
-                    <BrandIcon name="pin" size={12} />
+                    <BrandIcon name="pin" size={12} label={t(msg("Pinned"))} />
                   </Show>
                   <Show when={threads.isThreadUnread(session())}>
                     <span
@@ -2900,7 +2900,11 @@ function BotThreads(props: {
                           />
                         </Show>
                         <Show when={session().pinned}>
-                          <BrandIcon name="pin" size={12} />
+                          <BrandIcon
+                            name="pin"
+                            size={12}
+                            label={t(msg("Pinned"))}
+                          />
                         </Show>
                         <Show when={when(session())}>
                           <span class="bot-thread__when">
