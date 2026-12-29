@@ -188,6 +188,9 @@ describe("ActivityIsland", () => {
     flush()
     expect(screen.queryByRole("dialog", { name: "Notifications" })).toBeNull()
     expect(bell).toHaveFocus()
+    expect(fireEvent.keyDown(bell, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(bell, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(bell, { key: " " })).toBe(true)
   })
 
   it("preserves an open notification drawer while Escape is composing text", async () => {

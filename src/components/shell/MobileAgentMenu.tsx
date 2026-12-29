@@ -1,4 +1,4 @@
-import { Show } from "solid-js"
+import { onCleanup, Show } from "solid-js"
 import { BrandIcon } from "./Brand"
 import {
   DropdownMenu,
@@ -38,7 +38,19 @@ export default function MobileAgentMenu(props: {
       }}
     >
       <DropdownMenuTrigger
-        ref={props.triggerRef}
+        ref={(element: HTMLButtonElement) => {
+          props.triggerRef(element)
+          // Kobalte opens even after preventDefault, so intercept repeats first.
+          const stopRepeat = (event: KeyboardEvent) => {
+            if (event.key !== "Enter" || !event.repeat) return
+            event.preventDefault()
+            event.stopPropagation()
+          }
+          element.addEventListener("keydown", stopRepeat, true)
+          onCleanup(() =>
+            element.removeEventListener("keydown", stopRepeat, true)
+          )
+        }}
         class="studio-icon-button mobile-agent-menu-trigger"
         aria-label={
           unread() > 0
