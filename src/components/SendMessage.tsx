@@ -9477,7 +9477,9 @@ export default function SendMessage(props: SendMessageProps) {
         setMentionIndex((i) => Math.max(i - 1, 0))
         return
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      const plainTab =
+        e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+      if (e.key === "Enter" || plainTab) {
         e.preventDefault()
         const item = mentionFiltered()[mentionIndex()]
         if (item) handleMentionSelect(item)
