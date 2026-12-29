@@ -18,6 +18,8 @@ interface ModelComparisonProps {
   onOpenChange: (open: boolean) => void
   onRemove: (model: LLMModel) => void
   returnFocusTo?: HTMLElement
+  /** A blended answer goes to several providers: no model's data policy holds. */
+  fusionEnabled?: boolean
 }
 
 export function ModelComparison(props: ModelComparisonProps) {
@@ -201,22 +203,24 @@ export function ModelComparison(props: ModelComparisonProps) {
                     )}
                   </For>
                 </tr>
-                <tr>
-                  <th scope="row">
-                    <T>Zero data retention</T>
-                  </th>
-                  <For each={props.models}>
-                    {(model) => (
-                      <td>
-                        {model.zeroDataRetentionSupported === true
-                          ? t(msg("Supported"))
-                          : model.zeroDataRetentionSupported === false
-                            ? t(msg("Not supported"))
-                            : t(msg("Unavailable"))}
-                      </td>
-                    )}
-                  </For>
-                </tr>
+                <Show when={!props.fusionEnabled}>
+                  <tr>
+                    <th scope="row">
+                      <T>Zero data retention</T>
+                    </th>
+                    <For each={props.models}>
+                      {(model) => (
+                        <td>
+                          {model.zeroDataRetentionSupported === true
+                            ? t(msg("Supported"))
+                            : model.zeroDataRetentionSupported === false
+                              ? t(msg("Not supported"))
+                              : t(msg("Unavailable"))}
+                        </td>
+                      )}
+                    </For>
+                  </tr>
+                </Show>
                 <tr>
                   <th scope="row">
                     <T>Catalog</T>

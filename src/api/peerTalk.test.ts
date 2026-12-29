@@ -84,6 +84,13 @@ const message = (
   }).messages[0]!
 
 describe("PeerTalkAgentResponseSchema", () => {
+  it("reads an answer without the owner's account field as yes", () => {
+    const { agent } = PeerTalkAgentResponseSchema.parse(agentBody)
+    expect(agent.owner_account_answers).toBe(true)
+  })
+})
+
+describe("PeerTalkAgentResponseSchema", () => {
   it("reads the price, the turn deposit and the shared note", () => {
     const parsed = PeerTalkAgentResponseSchema.parse(agentBody).agent
     expect(parsed.price.fee_credits).toBe(1_000_000)

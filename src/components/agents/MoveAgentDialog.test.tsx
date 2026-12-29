@@ -178,6 +178,19 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     closeMoveAgentModal()
   })
 
+  it("keeps the sidebar label in the move heading without renaming the agent", () => {
+    render(() => <MoveAgentModalHost />)
+    openMoveAgentModal(customAgent, "", { displayName: "Researcher · gent-1" })
+    flush()
+    expect(
+      screen.getByRole("heading", {
+        name: "Move Researcher · gent-1 to another Space",
+      })
+    ).toBeVisible()
+    expect(moveAgentTarget()?.agent).toBe(customAgent)
+    expect(customAgent.name).toBe("Researcher")
+  })
+
   it("offers retry instead of access advice when Spaces fail to load", async () => {
     setGraphError("initial")
     mocks.refetch.mockImplementation(async () => setGraphError(null))

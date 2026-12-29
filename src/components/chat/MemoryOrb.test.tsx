@@ -10,6 +10,9 @@ const open = () =>
 const PLAY_MS = 4000
 const LINGER_MS = 5000
 
+const device = vi.hoisted(() => ({ calm: false }))
+vi.mock("@/components/pixel3d/calm", () => ({ isCalm: () => device.calm }))
+
 const orb = (root: Element) => root.querySelector(".ditto-memory-orb")!
 const wait = (ms: number) => vi.advanceTimersByTimeAsync(ms)
 
@@ -33,6 +36,7 @@ beforeEach(() => {
 })
 
 afterEach(async () => {
+  device.calm = false
   // Orbs left playing hold the sheet, which every test shares.
   cleanup()
   await wait(LINGER_MS)
@@ -49,6 +53,16 @@ describe("MemoryOrb", () => {
     await wait(LINGER_MS)
     expect(open()).toBe(0)
     expect(orb(container)).toHaveClass("is-held")
+  })
+
+  it("goes to the end when the device runs short of time", async () => {
+    const { container } = render(() => <MemoryOrb hold pulse />)
+    await wait(500)
+    expect(orb(container)).toHaveClass("is-lit")
+    device.calm = true
+    await wait(400)
+    expect(orb(container)).toHaveClass("is-held")
+    expect(orb(container)).not.toHaveClass("is-lit")
   })
 
   it("shares one sheet and keeps it while any orb still plays", async () => {

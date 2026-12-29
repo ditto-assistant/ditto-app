@@ -295,7 +295,7 @@ describe("one Memory encryption flow", async () => {
       screen.getByLabelText("Your passphrase").getAttribute("autocomplete")
     ).toBe("current-password")
     expect(screen.getByText(/Keyword search will be unavailable/)).toBeTruthy()
-    expect(screen.getByText(/remove this extra protection/)).toBeTruthy()
+    expect(screen.getByText(/it can't be turned off/)).toBeTruthy()
     confirm()
     expect(mocks.enable).toHaveBeenCalledTimes(1)
     expect(mocks.enable.mock.calls[0][0]).toEqual({
@@ -519,12 +519,40 @@ describe("truthful completion", async () => {
     mount()
     expect(screen.getByRole("status").textContent).toBe("Extra protection on")
     expect(
-      screen.getByText(/It does not cover uploaded files/).closest("details")
+      screen
+        .getByText(/See the list under "About encryption"/)
+        .closest("details")
     ).toBeNull()
+    // The list that the sentence points to.
+    const covered = screen.getByText("Other copies not covered")
+    expect(
+      covered.closest("details")?.querySelector("summary")?.textContent
+    ).toContain("About encryption")
     expect(
       screen.queryByRole("button", { name: "Add Space protection" })
     ).toBeNull()
   })
+  it.each([undefined, null, []])(
+    "points to the list only when there is one (%s)",
+    (notYetProtected) => {
+      setServer(
+        graph({
+          enrolled: true,
+          subjectTextMode: "encrypted",
+          embeddingMode: "encrypted",
+          backfillState: "done",
+          notYetProtected,
+        })
+      )
+      flush()
+      mount()
+      expect(
+        screen.getByText(/Some of your content isn't covered yet/)
+      ).toBeTruthy()
+      expect(screen.queryByText(/See the list under/)).toBeNull()
+      expect(screen.queryByText("Other copies not covered")).toBeNull()
+    }
+  )
   it("offers an authenticated retry on a parked conversion", async () => {
     setServer(
       graph({

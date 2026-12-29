@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   AuthRequiredError,
   DittoBackendError,
@@ -11,6 +11,7 @@ import { errorActionLabel } from "./notifyError"
 import {
   formatErrorDetails,
   handleRefusalMessage,
+  isConnectionError,
   isRequestCancelledError,
   toUserFacingError,
   workflowInvalidReason,
@@ -420,8 +421,42 @@ describe("toUserFacingError", () => {
     )
   })
 
+  it("blames the connection only when nobody answered", () => {
+    const noNetwork = Object.assign(new Error("raw"), {
+      code: "auth/network-request-failed",
+    })
+    expect(toUserFacingError(noNetwork).title).toBe("You're offline")
+    expect(isConnectionError(noNetwork)).toBe(true)
+    const connection = vi
+      .spyOn(navigator, "onLine", "get")
+      .mockReturnValue(false)
+    try {
+      expect(isConnectionError(new Error("anything"))).toBe(true)
+      const answered = new DittoHTTPError(429, "slow down")
+      expect(isConnectionError(answered)).toBe(false)
+      expect(toUserFacingError(answered).title).toBe(
+        "Too many requests right now"
+      )
+    } finally {
+      connection.mockRestore()
+    }
+  })
+
   it("puts what the user can do first", () => {
     expect(toUserFacingError(new AuthRequiredError()).action).toBe("sign_in")
+    for (const code of [
+      "auth/user-token-expired",
+      "auth/user-not-found",
+      "auth/invalid-user-token",
+      "auth/invalid-refresh-token",
+    ]) {
+      const ended = toUserFacingError(Object.assign(new Error("raw"), { code }))
+      expect(ended.action, code).toBe("sign_in")
+      expect(ended.message, code).toBe("Sign in again to continue.")
+    }
+    expect(toUserFacingError(new DittoHTTPError(403, "no")).action).not.toBe(
+      "sign_in"
+    )
     expect(
       toUserFacingError(
         new DittoBackendError({ status: 402, message: "payment required" })
@@ -860,6 +895,35 @@ describe("expected conflicts", () => {
   })
 })
 
+describe("a blocked account", () => {
+  it("names the contact and offers no retry", () => {
+    const err = parseDittoErrorResponse(
+      ...response(403, {
+        code: "account_blocked",
+        message: "This account is blocked.",
+      })
+    )
+    const ue = toUserFacingError(err)
+    expect(ue.title).toBe("This account is blocked")
+    expect(ue.message).toContain("support@heyditto.ai")
+    expect(ue.retryable).toBe(false)
+    expect(ue.reportable).toBe(false)
+  })
+
+  it("still says so under a caller's own title, also for Firebase's answer", () => {
+    const ue = toUserFacingError(
+      Object.assign(new Error("disabled"), { code: "auth/user-disabled" }),
+      undefined,
+      { operation: "Couldn't sign in with ChatGPT" }
+    )
+    expect(ue.title).toBe("Couldn't sign in with ChatGPT")
+    expect(ue.message).toBe(
+      "This account is blocked. If you think this is a mistake, write to support@heyditto.ai."
+    )
+    expect(ue.retryable).toBe(false)
+  })
+})
+
 describe("region blocks (backend#1702)", () => {
   const blocked = {
     type: "https://heyditto.ai/problems/region-blocked",
@@ -1143,5 +1207,20 @@ describe("an account that can't be deleted yet", () => {
     // Refreshing or trying again doesn't change it.
     expect(ue.retryable).toBe(false)
     expect(ue.action).toBeUndefined()
+  })
+})
+
+describe("the AI help in a document has no model to ask", () => {
+  it("says that nothing was changed, and names no setting or number", () => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(503, "HTTP 503", {
+        payload: { code: "prompt_unavailable", message: RAW },
+      })
+    )
+    expect(ue.message).toBe(
+      "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+    )
+    expect(`${ue.title} ${ue.message}`).not.toMatch(/settings|model|\d/i)
+    expect(ue.retryable).toBe(true)
   })
 })

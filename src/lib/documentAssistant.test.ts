@@ -137,4 +137,40 @@ describe("assistant bounded document validation", () => {
       )
     ).toThrow(/response_invalid/)
   })
+  it.each([
+    '{"type":"answer","message":"Ready"}',
+    '```json\n{"type":"answer","message":"Ready"}\n```',
+    'Small is 180/500 = 0.36 {per litre}.\n\n{"type":"answer","message":"Ready"}',
+    'Here it is:\n```json\n{ "type": "answer", "message": "Ready" }\n```',
+    '{"message":"Ready","type":"answer"}',
+    '{per litre} is cheaper. {"type":"answer","message":"Ready"}',
+  ])("finds the JSON object in %j", (text) => {
+    const snapshot = { blocks: [] } as unknown as Parameters<
+      typeof parseDocumentAssistantResponse
+    >[1]
+    expect(parseDocumentAssistantResponse(text, snapshot)).toMatchObject({
+      type: "answer",
+      message: "Ready",
+    })
+  })
+  it("reads long runs of spaces quickly", () => {
+    const start = performance.now()
+    expect(() =>
+      parseDocumentAssistantResponse(`{"${" ".repeat(200_000)}x`, {
+        blocks: [],
+      } as unknown as DocumentAssistantContext["snapshot"])
+    ).toThrow(/response_incomplete/)
+    // Tens of seconds with a pattern that starts over at every space.
+    expect(performance.now() - start).toBeLessThan(2_000)
+  })
+  it.each(["", "No JSON here.", 'Sure. {"type":"answer","message":"Rea'])(
+    "still refuses %j",
+    (text) => {
+      expect(() =>
+        parseDocumentAssistantResponse(text, {
+          blocks: [],
+        } as unknown as DocumentAssistantContext["snapshot"])
+      ).toThrow(/response_incomplete/)
+    }
+  )
 })

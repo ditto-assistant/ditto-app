@@ -15,8 +15,10 @@ import { useAuth } from "@/hooks/useAuth"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useSavedKeys } from "@/hooks/useKeyStorage"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { msg, T, useT } from "@/i18n"
 import {
+  DEFAULT_DITTO_CODE_MODEL,
   HARNESS_DITTO_CODE,
   HARNESSES,
   harnessNeedsKey,
@@ -297,6 +299,7 @@ function CodeComposerHarnessSheet(props: {
 }): JSX.Element {
   const t = useT()
   const services = useAllServices()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const [search, setSearch] = createSignal("")
   const titleId = `${props.sheetId}-title`
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -560,7 +563,22 @@ function CodeComposerHarnessSheet(props: {
                       class={["code-repo-option", { "is-current": selected() }]}
                       data-testid="code-model-option"
                       data-model-ref={ref}
-                      onClick={() => pickModel(ref, model.displayName)}
+                      onClick={() =>
+                        maybeWarnBeforeModelSelect(
+                          model,
+                          () => pickModel(ref, model.displayName),
+                          // The account default was allowed where it was chosen.
+                          {
+                            inUse:
+                              selected() ||
+                              matchesSelectedModel(
+                                model,
+                                props.defaultModel || DEFAULT_DITTO_CODE_MODEL
+                              ),
+                            dittoKeyOnly: true,
+                          }
+                        )
+                      }
                     >
                       <span class="code-repo-check" aria-hidden="true">
                         <Show when={selected()}>

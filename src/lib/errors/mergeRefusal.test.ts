@@ -52,6 +52,16 @@ describe("merge error copy", () => {
     ],
     [
       409,
+      "space_merge_private_chats",
+      "Private chats keep this Space from being merged",
+    ],
+    [
+      409,
+      "account_merge_private_chats",
+      "Private chats keep a Space from moving",
+    ],
+    [
+      409,
       "account_merge_encryption_unsupported",
       "A Space you chose can't take part in the merge",
     ],
@@ -87,6 +97,26 @@ describe("merge error copy", () => {
       "account_merge_status_unavailable",
       "The merge went through, but its status couldn't be loaded",
     ],
+    [
+      409,
+      "account_merge_confirm_private_chats",
+      "Confirm that your private chats are deleted",
+    ],
+    [
+      409,
+      "graph_transfer_private_chats",
+      "Private chats keep this Space from being handed over",
+    ],
+    [
+      409,
+      "company_merge_private_chats",
+      "Private chats keep this organization from being merged",
+    ],
+    [
+      409,
+      "agent_move_private_memories",
+      "Private chats keep this agent from being moved",
+    ],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))
     expect(ue.title).toBe(title)
@@ -108,6 +138,12 @@ describe("merge error copy", () => {
     "space_merge_team_encrypted",
     "space_merge_encryption_unsupported",
     "account_merge_encryption_unsupported",
+    "space_merge_private_chats",
+    "account_merge_private_chats",
+    "account_merge_confirm_private_chats",
+    "graph_transfer_private_chats",
+    "company_merge_private_chats",
+    "agent_move_private_memories",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -130,7 +166,16 @@ describe("merge error copy", () => {
 
   // A team's key never moves, and an older kind of encryption never becomes
   // mergeable: retrying would only be refused again.
-  it.each(["space_merge_team_encrypted", "space_merge_encryption_unsupported"])(
+  it.each([
+    "space_merge_team_encrypted",
+    "space_merge_encryption_unsupported",
+    "space_merge_private_chats",
+    "account_merge_private_chats",
+    "account_merge_confirm_private_chats",
+    "graph_transfer_private_chats",
+    "company_merge_private_chats",
+    "agent_move_private_memories",
+  ])(
     "%s offers no retry, even when the backend says it may be retried",
     (code) => {
       const ue = toUserFacingError(

@@ -1,3 +1,4 @@
+import { waitsForCreator } from "./workflowAttention"
 import { AlertTriangle, Bot, CheckCircle2, Clock, Send } from "lucide-solid"
 import { Component, For, Show } from "solid-js"
 import {
@@ -119,12 +120,17 @@ export const WorkflowStatusCard: Component<{
               >
                 <span class="inline-flex items-center gap-1 rounded bg-amber-500/15 px-2 py-0.5 text-xs font-medium text-amber-700 dark:text-amber-300">
                   <AlertTriangle size={13} aria-hidden="true" />
-                  {s().health.attentionDetail ||
-                    (s().health.consecutiveFailures > 0
-                      ? t(msg("{{count}} consecutive failures"), {
-                          count: s().health.consecutiveFailures,
-                        })
-                      : s().health.attention)}
+                  <Show
+                    when={!waitsForCreator(s().health)}
+                    fallback={<T>Paused</T>}
+                  >
+                    {s().health.attentionDetail ||
+                      (s().health.consecutiveFailures > 0
+                        ? t(msg("{{count}} consecutive failures"), {
+                            count: s().health.consecutiveFailures,
+                          })
+                        : s().health.attention)}
+                  </Show>
                 </span>
               </Show>
             </div>

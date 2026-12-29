@@ -1377,6 +1377,7 @@ export const AutomationForm: Component<{
                   }
                 >
                   <ModelPicker
+                    dittoKeyOnly
                     value={autoLevel() ? "" : selectedModelName()}
                     teeOnly={teeOnly()}
                     onSelect={(m) => {

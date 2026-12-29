@@ -51,6 +51,7 @@ import { isComposingKey } from "@/lib/isComposingKey"
  */
 export const MoveAgentDialog: Component<{
   agent: ChatAgent
+  displayName?: string
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   open: boolean
@@ -86,6 +87,7 @@ export const MoveAgentDialog: Component<{
   const movable = () => canMoveChatAgent(props.agent)
 
   const agentName = () =>
+    props.displayName ||
     chatAgentDisplayName(
       props.agent,
       t(msg("Main Agent")),
@@ -359,6 +361,7 @@ export function MoveAgentModalHost() {
         return (
           <MoveAgentDialog
             agent={current.agent}
+            displayName={current.displayName}
             currentKgID={current.currentKgID}
             open
             onOpenChange={(open) => {

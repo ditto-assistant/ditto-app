@@ -923,7 +923,8 @@ describe("ModelSwitchModal keyboard search navigation", () => {
     flush()
     expect(mocks.maybeWarnBeforeModelSelect).toHaveBeenCalledWith(
       mocks.promptModels[1],
-      expect.any(Function)
+      expect.any(Function),
+      { inUse: false }
     )
     expect(mocks.updatePreferences).toHaveBeenCalledWith({
       mainModel: "openrouter/model-beta",

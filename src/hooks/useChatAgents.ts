@@ -43,6 +43,7 @@ import {
   type UpdateChatAgentInput,
 } from "@/api/chatAgents"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import { confirmOwnThread } from "@/api/agentShares"
 import { type Session } from "@/api/sessions"
 import {
   type OAuthGrant,
@@ -321,6 +322,7 @@ export function useCreateChatAgent() {
     mutationFn: async (input: CreateChatAgentInput): Promise<ChatAgent> =>
       unwrap(await createChatAgent(input), "Failed to create agent"),
     onSuccess: (agent) => {
+      if (!agent.kgId) confirmOwnThread(agent.mainThreadId || agent.id)
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
       toast.success(t(msg("Agent {{name}} created"), { name: agent.name }))

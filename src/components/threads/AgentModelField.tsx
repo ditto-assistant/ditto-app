@@ -305,6 +305,8 @@ export const AgentModelField: Component<{
                       ? ""
                       : current().agentModel
                   }
+                  // Without a model of its own the agent runs on the account's.
+                  savedValue={current().model}
                   teeOnly={teeOnly()}
                   onSelect={choose}
                   hideSelectedSummary

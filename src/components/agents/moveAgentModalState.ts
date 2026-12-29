@@ -4,6 +4,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 
 export interface MoveAgentModalTarget {
   agent: ChatAgent
+  displayName?: string
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   onMoved?: (destination: AccessibleKnowledgeGraph) => void
@@ -17,11 +18,12 @@ export { moveAgentTarget }
 export function openMoveAgentModal(
   agent: ChatAgent,
   currentKgID: string,
-  options?: { onMoved?: (destination: AccessibleKnowledgeGraph) => void }
+  options?: Pick<MoveAgentModalTarget, "displayName" | "onMoved">
 ): void {
   setMoveAgentTarget({
     agent,
     currentKgID,
+    displayName: options?.displayName,
     onMoved: options?.onMoved,
   })
 }

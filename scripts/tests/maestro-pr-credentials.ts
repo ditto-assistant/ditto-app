@@ -17,6 +17,8 @@ import { spawnSync } from "node:child_process"
 import {
   backroomPreviewLoginsLink,
   COMMENT_MARKER,
+  isAppPreviewScope,
+  previewTestEmail,
 } from "../preview-test-accounts"
 
 export const DEFAULT_REPO = "ditto-assistant/ditto-app"
@@ -90,24 +92,43 @@ export function parseCredentials(
     )
   }
 
+  const stateJSON = body.match(
+    /<!-- preview-test-accounts-state (\{.*\}) -->/
+  )?.[1]
+  const parsedState = stateJSON
+    ? (JSON.parse(stateJSON) as {
+        pr?: unknown
+        scope?: unknown
+        outcomes?: StateOutcome[]
+      })
+    : {}
+  const scope =
+    typeof parsedState.scope === "string"
+      ? parsedState.scope
+      : typeof parsedState.pr === "number"
+        ? "pr" + parsedState.pr
+        : ""
+
   const loginURL = body.match(
     /^Sign in at (https:\/\/\S+) with any email/m
   )?.[1]
-  if (!loginURL) {
+  const appURL = loginURL
+    ? loginURL.replace(/\/login(?=$|[?#])/, "")
+    : isAppPreviewScope(scope)
+      ? `https://pr-${scope.slice(2)}-app.heyditto.ai`
+      : null
+  if (!appURL) {
     throw new Error(
       "Comment has no preview login URL (the frontend preview may not be deployed yet)"
     )
   }
-  const appURL = loginURL.replace(/\/login(?=$|[?#])/, "")
 
-  const stateJSON = body.match(
-    /<!-- preview-test-accounts-state (\{.*\}) -->/
-  )?.[1]
-  const outcomes: StateOutcome[] = stateJSON
-    ? ((JSON.parse(stateJSON) as { outcomes?: StateOutcome[] }).outcomes ?? [])
-    : []
+  const outcomes: StateOutcome[] = parsedState.outcomes ?? []
   const ready = outcomes.filter(
-    (o) => o.status === "ready" && typeof o.email === "string"
+    (o) =>
+      o.status === "ready" &&
+      typeof o.handle === "string" &&
+      (typeof o.email === "string" || scope !== "")
   )
   const account = ready.find((o) => o.handle === handle)
   if (!account) {
@@ -116,7 +137,11 @@ export function parseCredentials(
       `No ready account with handle "${handle}" (ready: ${available})`
     )
   }
-  return { appURL, email: account.email as string, password }
+  const email =
+    typeof account.email === "string"
+      ? account.email
+      : previewTestEmail(scope, account.handle as string)
+  return { appURL, email, password }
 }
 
 export function shellQuote(value: string): string {

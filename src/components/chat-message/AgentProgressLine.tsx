@@ -213,6 +213,9 @@ export default function AgentProgressLine(props: AgentProgressLineProps) {
                 data-testid="chat-progress-summary"
               >
                 {current.summary}
+                <span class="chat-progress-light" aria-hidden="true">
+                  <span data-text={current.summary} />
+                </span>
               </span>
             )}
           </Show>

@@ -91,7 +91,9 @@ vi.mock("@/components/automations/ToolAccessMatrix", () => ({
   ToolAccessMatrix: () => null,
 }))
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
-  ModelPicker: () => null,
+  ModelPicker: (props: { dittoKeyOnly?: boolean }) => (
+    <p>picker, only Ditto's key: {String(props.dittoKeyOnly)}</p>
+  ),
   priceLabel: () => "picked model price",
 }))
 
@@ -130,6 +132,12 @@ function renderStep(
 const AUTO_COST = "Cost depends on the model Auto picks"
 
 describe("RecipeForm step model", () => {
+  it("tells the picker that a step runs on Ditto's key", () => {
+    renderStep("openai/gpt-6-luna")
+    fireEvent.click(screen.getByRole("button", { name: "Change" }))
+    flush()
+    expect(screen.getByText("picker, only Ditto's key: true")).toBeVisible()
+  })
   it("uses the personal authoring payer consistently for the form and step inspector", () => {
     renderStep()
     expect(billing.hook).toHaveBeenCalled()

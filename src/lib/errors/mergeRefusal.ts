@@ -64,6 +64,12 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_too_many",
   "space_merge_team_encrypted",
   "space_merge_encryption_unsupported",
+  "space_merge_private_chats",
+  "account_merge_private_chats",
+  "account_merge_confirm_private_chats",
+  "graph_transfer_private_chats",
+  "company_merge_private_chats",
+  "agent_move_private_memories",
   "space_merge_encrypted",
   "space_merge_encryption_unavailable",
   "account_merge_encryption_unavailable",
@@ -132,6 +138,65 @@ export function mergeRefusal(
       return refused(
         t(msg("One of these Spaces can't be merged")),
         t(msg("It uses an older kind of encryption that can't be merged."))
+      )
+    // Private chats keep their memories beside the Space, and those don't move.
+    case "space_merge_private_chats":
+      return refused(
+        t(msg("Private chats keep this Space from being merged")),
+        t(
+          msg(
+            "The memories from its private chats can't move to another Space yet. Nothing was changed."
+          )
+        )
+      )
+    case "account_merge_private_chats":
+      return refused(
+        t(msg("Private chats keep a Space from moving")),
+        t(
+          msg(
+            "The memories from private chats in one of its Spaces can't move to another account yet. Nothing was changed."
+          )
+        )
+      )
+    // The backend found private chats the preview hadn't listed yet, or this
+    // app is too old to have asked.
+    case "account_merge_confirm_private_chats":
+      return refused(
+        t(msg("Confirm that your private chats are deleted")),
+        t(
+          msg(
+            "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed."
+          )
+        )
+      )
+    // Handing a Space to another person, not a merge, but the same reason.
+    case "graph_transfer_private_chats":
+      return refused(
+        t(msg("Private chats keep this Space from being handed over")),
+        t(
+          msg(
+            "The memories from its private chats can't move to a new owner yet. Nothing was changed."
+          )
+        )
+      )
+    // Moving or merging an agent into another Space.
+    case "agent_move_private_memories":
+      return refused(
+        t(msg("Private chats keep this agent from being moved")),
+        t(
+          msg(
+            "The memories from its private chats can't move to another Space yet. Nothing was changed."
+          )
+        )
+      )
+    case "company_merge_private_chats":
+      return refused(
+        t(msg("Private chats keep this organization from being merged")),
+        t(
+          msg(
+            "The memories from private chats in its main Space can't move yet. Nothing was changed."
+          )
+        )
       )
     case "space_merge_saving":
       return wait(

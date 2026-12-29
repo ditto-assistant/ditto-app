@@ -1,3 +1,4 @@
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { GitMerge } from "lucide-solid"
 import {
   type Component,
@@ -39,6 +40,8 @@ export const MergeAgentsDialog: Component<{
   agent: ChatAgent
   /** Other agents in the same graph (the Main Agent is a valid target). */
   candidates: readonly ChatAgent[]
+  directoryState?: "pending" | "error" | "ready"
+  onRetryDirectory?: () => void
   /** The graph both agents live in ("" = personal main). */
   currentKgID: string
   open: boolean
@@ -72,8 +75,20 @@ export const MergeAgentsDialog: Component<{
     untrack(() => props.candidates[0]?.id ?? "")
   )
 
-  const displayName = (agent: ChatAgent) =>
-    chatAgentDisplayName(agent, t(msg("Main Agent")), t(msg("Untitled agent")))
+  // Include the original list while searching so filtering out a namesake
+  // doesn't change the identity shown in the confirmation.
+  const labels = createMemo(() =>
+    agentDisplayLabels(
+      [props.agent, ...props.candidates, ...candidates()],
+      (agent) =>
+        chatAgentDisplayName(
+          agent,
+          t(msg("Main Agent")),
+          t(msg("Untitled agent"))
+        )
+    )
+  )
+  const displayName = (agent: ChatAgent) => labels().get(agent.id)!
   const sourceName = () => displayName(props.agent)
   const target = createMemo(() => candidates().find((c) => c.id === targetId()))
   const targetName = () => {
@@ -156,14 +171,49 @@ export const MergeAgentsDialog: Component<{
           </Show>
           <Show when={matches().length === 0 && (term() || !selectedTarget())}>
             <p role="status" class="text-sm text-muted-foreground">
-              {!searchable()
-                ? t(msg("There is no other agent in this Space to merge into."))
-                : searching()
+              {searchable()
+                ? searching()
                   ? t(msg("Searching…"))
                   : search.isError()
                     ? t(msg("Could not search this Space. Try again."))
-                    : t(msg("No matching agents"))}
+                    : t(msg("No matching agents"))
+                : props.directoryState === "pending"
+                  ? t(msg("Loading agents…"))
+                  : props.directoryState === "error"
+                    ? t(msg("Couldn’t load your agents."))
+                    : t(
+                        msg(
+                          "There is no other agent in this Space to merge into."
+                        )
+                      )}
             </p>
+            <Show when={searchable() && !searching() && search.isError()}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={search.isFetching()}
+                onClick={() => {
+                  if (!search.isFetching()) void search.refetch()
+                }}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
+            <Show
+              when={
+                !searchable() &&
+                props.directoryState === "error" &&
+                props.onRetryDirectory
+              }
+            >
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => props.onRetryDirectory?.()}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
           </Show>
           <Show when={candidates().length > 0}>
             <div class="space-y-2">

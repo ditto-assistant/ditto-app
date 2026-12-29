@@ -566,6 +566,7 @@ export function useSidebarContextMenus() {
     event: SidebarContextMenuTrigger,
     agent: ChatAgent,
     options?: {
+      displayName?: string
       onTogglePin?: () => void
       onShowHistory?: () => void
       onHide?: () => void
@@ -666,6 +667,7 @@ export function useSidebarContextMenus() {
     const name = isMain
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name || t(msg("Agent"))
+    const displayName = options?.displayName || name
     const isPixelAgent = !(
       typeof agent.metadata.logoKey === "string" &&
       agent.metadata.logoKey.length > 0
@@ -710,6 +712,7 @@ export function useSidebarContextMenus() {
     const openMoveSpace = () => {
       if (!confirmStillWritable()) return
       openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
+        displayName: options?.displayName,
         onMoved: options?.onMoved ?? options?.onNavigate,
       })
     }
@@ -850,7 +853,7 @@ export function useSidebarContextMenus() {
     const entries: ContextMenuEntry[] = [
       {
         kind: "header",
-        label: name,
+        label: displayName,
         subtitle,
       },
       ...(hasUnread
@@ -1028,8 +1031,8 @@ export function useSidebarContextMenus() {
 
     openEntries(event, entries, {
       ariaLabel: isMain
-        ? t(msg("Actions for {{name}}"), { name })
-        : t(msg("Agent actions for {{name}}"), { name }),
+        ? t(msg("Actions for {{name}}"), { name: displayName })
+        : t(msg("Agent actions for {{name}}"), { name: displayName }),
     })
   }
 

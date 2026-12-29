@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your task edits while filtering",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve unsaved task details and links",
+          "description": "Filtering your tasks now preserves unsaved changes to task details and links."
+        }
+      ]
+    }
+  ]
+}

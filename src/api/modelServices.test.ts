@@ -94,6 +94,7 @@ describe("getLLMModel", () => {
           attachableImageCount: 5,
           contextLength: 1_000_000,
           reasoningEfforts: ["low", "medium", "high"],
+          zeroDataRetentionSupported: true,
         })
       )
 
@@ -106,6 +107,8 @@ describe("getLLMModel", () => {
       expect(result.attachableImageCount).toBe(5)
       expect(result.contextLength).toBe(1_000_000)
       expect(result.reasoningEfforts).toEqual([])
+      // Auto can answer with models that keep prompts.
+      expect(result.zeroDataRetentionSupported).toBe(false)
     }
   )
 

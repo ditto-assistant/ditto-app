@@ -337,7 +337,9 @@ export async function readAuthSession(
   context: AuthRequestContext
 ): Promise<AuthSession | null> {
   const response = await authAPI<unknown>(context, "/api/v5/auth/session")
-  if (response.status === 401) return null
+  // A blocked account's browser is signed out; signing in again says why.
+  if (response.status === 401 || response.code === "account_blocked")
+    return null
   const parsed = sessionSchema.safeParse(response.data)
   if (!parsed.success) throw new Error("Could not read browser session")
   return {

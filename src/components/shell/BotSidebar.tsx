@@ -1,3 +1,4 @@
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { useAuth } from "@/hooks/useAuth"
 import { createMobileAgentPins } from "./mobileAgentPins"
 import {
@@ -31,6 +32,7 @@ import {
 import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import type { LocalService } from "@/desktop/local-chat-model"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
+import { sharedChatAgent } from "@/components/threads/sharedChatAgent"
 import { InfiniteListSentinel } from "@/components/ui/InfiniteListSentinel"
 import { useActiveGraphKgID, useActiveGraphState } from "@/hooks/useActiveGraph"
 import { notifyError } from "@/lib/errors"
@@ -873,10 +875,19 @@ export default function BotSidebar(props: {
       ? isMainAgentActiveThread(agent, active)
       : active === mainThreadOf(agent)
   }
-  const agentName = (agent: ChatAgent): string =>
+  const baseName = (agent: ChatAgent): string =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
       : agent.name
+
+  // Include pins and collapsed sections so hiding a namesake keeps the label.
+  const labels = createMemo(() => {
+    const main = primary()
+    const list = main ? [main, ...others()] : others()
+    return agentDisplayLabels(list, baseName)
+  })
+  const agentName = (agent: ChatAgent) =>
+    labels().get(agent.id) ?? baseName(agent)
 
   // Every agent, Ditto included, opens on its conversation's latest messages;
   // no thread is created. Threads are started only on purpose (New Thread in
@@ -1037,6 +1048,8 @@ export default function BotSidebar(props: {
     const agentId = agent.id
     const kg = agent.kgId || undefined
     if (archivingAgentIds.has(agentId)) return
+    // Removing the row can also remove its distinguishing suffix.
+    const name = agentName(agent)
     archivingAgentIds.add(agentId)
     // A held Enter must not go on to press the control that gets focus next.
     ignoreHeldKey()
@@ -1055,7 +1068,7 @@ export default function BotSidebar(props: {
     moveFocus?.()
     setArchivedFlag(agentId, true)
     if (isActive(agent)) surfaces.openMainAgent()
-    toast.success(t(msg("{{name}} archived"), { name: agent.name }), {
+    toast.success(t(msg("{{name}} archived"), { name }), {
       duration: 8_000,
       action: {
         label: t(msg("Undo")),
@@ -1176,6 +1189,9 @@ export default function BotSidebar(props: {
         aria-label={t(msg("Recent {{name}} chats"), {
           name: agentName(row.agent),
         })}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         onClick={() => toggleCollapsed(row.agent)}
       >
         <BrandIcon
@@ -1296,6 +1312,7 @@ export default function BotSidebar(props: {
       (trigger) => {
         if (isOptimisticAgentId(agent().id)) return
         contextMenus.openAgentContextMenu(trigger, agent(), {
+          displayName: agentName(agent()),
           onShowHistory: () =>
             setSidebarDrill({
               kind: "agent",
@@ -1454,6 +1471,7 @@ export default function BotSidebar(props: {
         <Match keyed when={historyKey()}>
           {(_key) => (
             <BotThreads
+              agentName={agentName}
               drill={sidebarDrill()!}
               agents={agents()}
               mobile={props.mobile}
@@ -1482,6 +1500,7 @@ export default function BotSidebar(props: {
                     agent().kind === "main"
                       ? longPress.rowHandlers((trigger) =>
                           contextMenus.openAgentContextMenu(trigger, agent(), {
+                            displayName: agentName(agent()),
                             onShowHistory: () =>
                               setSidebarDrill({
                                 kind: "agent",
@@ -1574,6 +1593,7 @@ export default function BotSidebar(props: {
               const mainPress = longPress.rowHandlers(
                 (trigger) =>
                   contextMenus.openAgentContextMenu(trigger, main(), {
+                    displayName: agentName(main()),
                     onShowHistory: () =>
                       setSidebarDrill({ kind: "agent", agent: main() }),
                     onNavigate: props.onNavigate,
@@ -1962,6 +1982,8 @@ export default function BotSidebar(props: {
                           agent,
                           () => group().id
                         )
+                        const suffix = () =>
+                          agentName(agent()).slice(baseName(agent()).length)
                         return (
                           <li class="bot-row">
                             <div class="bot-row__line">
@@ -2006,7 +2028,17 @@ export default function BotSidebar(props: {
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
-                                    {agent().name}
+                                    <Show
+                                      when={suffix()}
+                                      fallback={baseName(agent())}
+                                    >
+                                      <span class="bot-row__name-base">
+                                        {baseName(agent())}
+                                      </span>{" "}
+                                      <span class="bot-row__name-suffix">
+                                        {suffix().trimStart()}
+                                      </span>
+                                    </Show>
                                   </span>{" "}
                                   <Show when={subtitle(agent())}>
                                     <span class="bot-row__subtitle">
@@ -2046,7 +2078,7 @@ export default function BotSidebar(props: {
                                   <AgentRowMenu
                                     agent={agent()}
                                     agentId={agent().id}
-                                    agentName={agent().name}
+                                    agentName={agentName(agent())}
                                     mainThreadId={
                                       agent().mainThreadId || undefined
                                     }
@@ -2113,23 +2145,8 @@ export default function BotSidebar(props: {
                     keyed={(shared) => `${shared.ownerUid}:${shared.id}`}
                   >
                     {(shared) => {
-                      const sharedAvatarAgent = (): ChatAgent => ({
-                        id: shared().id,
-                        kind: "chat",
-                        name: shared().name,
-                        mainThreadId: shared().mainThreadId,
-                        kgId: "",
-                        status: "active",
-                        pinned: false,
-                        threadCount: 1,
-                        metadata: shared().metadata ?? {},
-                        connections: [],
-                        lastActivityAt: shared().lastActivityAt
-                          ? new Date(shared().lastActivityAt as string)
-                          : null,
-                        createdAt: new Date(shared().createdAt || Date.now()),
-                        updatedAt: new Date(shared().updatedAt || Date.now()),
-                      })
+                      const sharedAvatarAgent = (): ChatAgent =>
+                        sharedChatAgent(shared())
                       const ownerLabel = (): string => {
                         const handle = shared().ownerHandle.trim()
                         if (handle) {
@@ -2450,6 +2467,7 @@ function LocalChatPane(props: {
 }
 
 function BotThreads(props: {
+  agentName: (agent: ChatAgent) => string
   drill: SidebarDrill
   agents: readonly ChatAgent[]
   mobile?: boolean
@@ -2575,10 +2593,9 @@ function BotThreads(props: {
     if (current && isOtherAppsContainer(current)) return t(msg("Other apps"))
     if (current && isRouterEndpointAgent(current))
       return routerEndpointName(current) || t(msg("Router"))
-    if (current)
-      return current.kind === "main"
-        ? mainAgentVisibleName(current.name, t(msg("Ditto")))
-        : sidebarAppDisplayName(current) || current.name || t(msg("Ditto"))
+    if (current && current.kind !== "main" && sidebarAppMeta(current))
+      return sidebarAppDisplayName(current) || t(msg("Ditto"))
+    if (current) return props.agentName(current) || t(msg("Ditto"))
     return APP_LABELS[provider()] ?? provider()
   }
   // Under fold_threads (DITTO-2110) an agent's plain chats are pills in its
@@ -2595,6 +2612,8 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  const showSkeleton = () =>
+    lane.isSearchPending() || (pending() && !rows().length)
   const emptyHistory = () =>
     !lane.isSearchPending() &&
     !pending() &&
@@ -2804,14 +2823,14 @@ function BotThreads(props: {
       </Show>
       {/* Keep the status mounted while the query changes so its update is announced. */}
       <p role="status" class={noMatches() ? "bot-status" : "sr-only"}>
+        <Show when={showSkeleton()}>
+          {search().trim() ? t(msg("Searching…")) : t(msg("Loading chats…"))}
+        </Show>
         <Show when={noMatches()}>
           <T>No chats match.</T>
         </Show>
       </p>
-      <Show
-        when={!lane.isSearchPending() && (!pending() || rows().length)}
-        fallback={<BotSkeleton />}
-      >
+      <Show when={!showSkeleton()} fallback={<BotSkeleton />}>
         <Show when={!search().trim() && emptyHistory()}>
           <p class="bot-status">
             <T>No other chats yet.</T>
@@ -2820,6 +2839,7 @@ function BotThreads(props: {
         <ul class="bot-list" aria-label={t(msg("Chats"))}>
           <For each={rows()} keyed={(session) => session.id}>
             {(session) => {
+              const unread = () => threads.isThreadUnread(session())
               const mainLabel = () =>
                 isMainThread(session()) ? t(msg("Main chat")) : undefined
               const press = longPress.rowHandlers((trigger) =>
@@ -2868,8 +2888,17 @@ function BotThreads(props: {
                       title={mainLabel() ?? session().title}
                       streaming={props.isStreaming(session().id)}
                     />
-                    <Show when={session().pinned || when(session())}>
+                    <Show
+                      when={session().pinned || when(session()) || unread()}
+                    >
                       <span class="bot-thread__meta">
+                        <Show when={unread()}>
+                          <span
+                            class="bot-row__unread"
+                            role="img"
+                            aria-label={t(msg("Unread"))}
+                          />
+                        </Show>
                         <Show when={session().pinned}>
                           <BrandIcon name="pin" size={12} />
                         </Show>

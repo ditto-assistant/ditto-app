@@ -14,10 +14,11 @@ import {
   availableSkills,
 } from "@/api/agentSkills"
 import {
-  getSharedAgentForThread,
-  isSharedAgentsLoading,
-  waitForSharedAgentsRegistry,
+  confirmOwnThread,
+  isSharedOwnerPending,
+  waitForSharedOwner,
 } from "@/api/agentShares"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -393,6 +394,7 @@ import {
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
 import {
+  type ComposerSubmitOptions,
   createAsideQueue,
   restoreAsideList,
   restoreAsideText,
@@ -595,14 +597,8 @@ export async function awaitSharedRegistryForPersonalThread(
   threadId: string | null | undefined,
   stillCurrent: () => boolean
 ): Promise<boolean> {
-  if (
-    !kgID &&
-    threadId &&
-    threadId !== MAIN_SESSION_ID &&
-    !getSharedAgentForThread(threadId) &&
-    isSharedAgentsLoading()
-  ) {
-    await waitForSharedAgentsRegistry()
+  if (!kgID && threadId && isSharedOwnerPending(threadId)) {
+    await waitForSharedOwner(threadId)
     return stillCurrent()
   }
   return true
@@ -1070,6 +1066,8 @@ export default function SendMessage(props: SendMessageProps) {
   const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
+  // Undefined while the Space isn't known yet.
+  const knownKgID = () => (activeGraph().ready ? activeGraph().kgID : undefined)
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
@@ -6276,7 +6274,7 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (
     event?: Event,
-    options: { targetThreadID?: string; voiceAgent?: boolean } = {}
+    options: ComposerSubmitOptions = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
     if (isLiveDictating()) {
@@ -6355,7 +6353,7 @@ export default function SendMessage(props: SendMessageProps) {
   }
 
   const runHandleSubmit = async (
-    options: { targetThreadID?: string; voiceAgent?: boolean },
+    options: ComposerSubmitOptions,
     singleSendGuard: boolean
   ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
@@ -6691,6 +6689,32 @@ export default function SendMessage(props: SendMessageProps) {
     let submittedStructuredMentions: MessageMention[] = []
     let mentionPrepCompleted = false
     try {
+      // Before anything changes: no upload, no deleted original of an edit, no
+      // emptied field. What is sent is what was there when Send was pressed.
+      if (!graph.kgID && isSharedOwnerPending(effectiveTargetThreadID)) {
+        submitInFlight = true
+        const shown = await sharedAgentNoteWasShown(
+          effectiveTargetThreadID,
+          () => graph.kgID,
+          t
+        )
+        if (!shown)
+          return {
+            status: "blocked",
+            reason: "Read the note above the message field, then send again.",
+          }
+        if (
+          composerDisposed ||
+          !isCurrentPrincipal() ||
+          authUser()?.uid !== userID ||
+          editingMessage() !== messageEdit ||
+          // A card's answer goes to its own chat, whichever is open.
+          (pinnedTargetThreadID
+            ? activeGraph().alias !== graph.alias
+            : actionDraftScope() !== initialDraftScope)
+        )
+          return { status: "blocked", reason: "The chat changed meanwhile." }
+      }
       // If a restored draft containing an `@mention` is submitted before the
       // lazy agent catalog has finished loading on a cold cache, wait briefly
       // for it so rehydration resolves structured mention IDs instead of sending
@@ -7409,6 +7433,7 @@ export default function SendMessage(props: SendMessageProps) {
           thread: created.ok,
         })
         registerThreadMetadata(created.ok)
+        if (!target.kgID) confirmOwnThread(targetThreadId)
         // Name the thread from this first message, in parallel with sending it.
         // The post-turn title job only runs once the reply has streamed and
         // been recorded, so without this the new sidebar row shows its writer
@@ -7731,6 +7756,7 @@ export default function SendMessage(props: SendMessageProps) {
           matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
         submittedClientMessageID = interactiveClientMessageID
         let optimisticPairID = ""
+        options.onSending?.()
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
           // Submitting, keyed by the clientMessageID the server will echo. The
@@ -9121,18 +9147,29 @@ export default function SendMessage(props: SendMessageProps) {
       const [uid] = JSON.parse(identity) as [string]
       rememberActionDraftRecovery({ identity, uid, ...snapshot })
     },
-    submit: (options?: { targetThreadID?: string; voiceAgent?: boolean }) =>
+    submit: (options?: ComposerSubmitOptions) =>
       handleSubmit(undefined, options),
   }
-  const submitAside = (
+  const submitAside = async (
     text: string,
-    options?: { targetThreadID?: string; voiceAgent?: boolean },
+    options?: ComposerSubmitOptions,
     control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> => {
     const scope = actionDraftScope()
     // Before the queue: a held aside never swaps the person's draft out.
     const heldBefore = consentHold()
-    if (heldBefore) return Promise.resolve(heldBefore)
+    if (heldBefore) return heldBefore
+    if (
+      !(await sharedAgentNoteWasShown(
+        options?.targetThreadID ?? activeThreadId(),
+        knownKgID,
+        t
+      ))
+    )
+      return {
+        status: "blocked",
+        reason: "Read the note above the message field, then send again.",
+      }
     return enqueueAside(() => {
       if (
         composerDisposed ||
@@ -9155,8 +9192,8 @@ export default function SendMessage(props: SendMessageProps) {
     return stopListening
   })
   onSettled(() => {
-    const stopListening = onRetryReplyRequest(({ prompt }) =>
-      submitAside(prompt)
+    const stopListening = onRetryReplyRequest(({ prompt, onSending }) =>
+      submitAside(prompt, { onSending })
     )
     return stopListening
   })
@@ -9477,7 +9514,9 @@ export default function SendMessage(props: SendMessageProps) {
         setMentionIndex((i) => Math.max(i - 1, 0))
         return
       }
-      if (e.key === "Enter" || e.key === "Tab") {
+      const plainTab =
+        e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
+      if (e.key === "Enter" || plainTab) {
         e.preventDefault()
         const item = mentionFiltered()[mentionIndex()]
         if (item) handleMentionSelect(item)

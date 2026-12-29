@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know encryption is always on",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clarify that encryption can't be turned off",
+          "description": "Settings and onboarding now say plainly that memory encryption can't be turned off, so you know what to expect when setting it up."
+        }
+      ]
+    }
+  ]
+}

@@ -1199,10 +1199,11 @@ export function NewThreadModal() {
                 onInput={(e) => setTitle(e.currentTarget.value)}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" || event.isComposing) return
-                  // Modified Enter can still submit the form through the browser.
+                  // Modified or repeated Enter can still submit the form through the browser.
                   event.preventDefault()
                   if (
                     !isComposingKey(event) &&
+                    !event.repeat &&
                     !event.shiftKey &&
                     !event.altKey &&
                     !event.ctrlKey &&
@@ -1693,7 +1694,7 @@ export function NewThreadModal() {
                 {/* Search results */}
                 <div role="status">
                   <Show when={contextReady() && !search.error && !hasResults()}>
-                    <p class="text-xs text-muted-foreground py-2 text-center">
+                    <p class="text-xs text-muted-foreground py-2 text-center wrap-anywhere">
                       <T>
                         No results for "<Var>{contextQuery()}</Var>"
                       </T>

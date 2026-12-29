@@ -193,13 +193,13 @@ export const ModelList = (props: ModelListProps) => {
 
   const selectLLMModel = (model: LLMModel) => {
     if (!props.canWrite) return
-    track("model_preferences", {
-      action: "select",
-      context: model.name,
-    })
-    triggerHaptic(VibrationPatterns.Success)
     maybeWarnBeforeModelSelect(model, () => {
       if (!props.canWrite) return
+      track("model_preferences", {
+        action: "select",
+        context: model.name,
+      })
+      triggerHaptic(VibrationPatterns.Success)
       modelPrefs.updatePreferences({
         mainModel: model.name,
         reasoningEffort: normalizeReasoningEffortForModel(
@@ -540,6 +540,7 @@ export const ModelList = (props: ModelListProps) => {
           isOpen={!!selectedModelDetails()}
           onClose={() => setSelectedModelDetailsId(null)}
           returnFocusTo={detailReturnFocusTo()}
+          fusionEnabled={props.fusionEnabled}
         />
       </div>
     </Show>

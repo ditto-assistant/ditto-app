@@ -45,7 +45,10 @@ import {
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
-import { attentionFor } from "@/components/workflows/workflowAttention"
+import {
+  attentionFor,
+  waitsForCreator,
+} from "@/components/workflows/workflowAttention"
 import {
   completionSummaryText,
   isCompletedByLimit,
@@ -103,12 +106,13 @@ export const AutomationDetail: Component<{
     })
   }
 
-  createEffect(
-    () => props.writable,
-    (writable) => {
-      if (!writable) setEditing(false)
-    }
-  )
+  // The server lets only its creator change or start a workflow. While they
+  // aren't active, everybody else can just look at it.
+  const writable = () => props.writable && !waitsForCreator(a())
+
+  createEffect(writable, (canWrite) => {
+    if (!canWrite) setEditing(false)
+  })
 
   // The model a run uses: the picked one, else Auto, which is what a run with
   // no model chosen gets.
@@ -272,7 +276,7 @@ export const AutomationDetail: Component<{
               <p class="text-sm text-muted-foreground">{a().description}</p>
             </Show>
           </div>
-          <Show when={props.writable}>
+          <Show when={writable()}>
             <div class="flex shrink-0 gap-1">
               <Button
                 size="sm"
@@ -396,7 +400,7 @@ export const AutomationDetail: Component<{
         <WorkflowAttentionBanner
           automation={a()}
           onResume={
-            props.writable && !completedByLimit()
+            writable() && !completedByLimit()
               ? () => setEnabled.mutate({ id: a().id, enabled: true })
               : undefined
           }
@@ -451,7 +455,7 @@ export const AutomationDetail: Component<{
         <Show when={isEvent()}>
           <EventTriggersPanel
             automation={a()}
-            writable={props.writable}
+            writable={writable()}
             onSelectRun={props.onSelectRun}
           />
         </Show>

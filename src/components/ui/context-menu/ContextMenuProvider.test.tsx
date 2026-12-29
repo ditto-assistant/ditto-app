@@ -483,7 +483,7 @@ describe("ContextMenuProvider", () => {
   })
 
   it.each(["Enter", " "])(
-    "requires a fresh %j press to confirm deletion",
+    "requires a fresh, unmodified %j press to confirm deletion",
     (key) => {
       const onDelete = vi.fn()
       function Harness() {
@@ -520,6 +520,20 @@ describe("ContextMenuProvider", () => {
       const menu = screen.getByRole("menu")
       fireEvent.keyDown(menu, { key })
       flush()
+      for (const init of [
+        { isComposing: true },
+        { keyCode: 229 },
+        { ctrlKey: true },
+        { altKey: true },
+        { metaKey: true },
+        { shiftKey: true },
+      ]) {
+        expect(fireEvent.keyDown(menu, { key, ...init })).toBe(true)
+        const button = screen.getByRole("menuitem", { name: "Confirm delete?" })
+        expect(fireEvent.keyDown(button, { key, ...init })).toBe(false)
+        flush()
+        expect(onDelete).not.toHaveBeenCalled()
+      }
       expect(fireEvent.keyDown(menu, { key, repeat: true })).toBe(false)
       flush()
       expect(onDelete).not.toHaveBeenCalled()

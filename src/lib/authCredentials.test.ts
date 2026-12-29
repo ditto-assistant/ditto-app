@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { BLOCKED_ACCOUNT_MESSAGE } from "@/lib/blockedAccount"
 
 const ACTION_CODE_SETTINGS = { url: "https://app.heyditto.ai/login" }
 
@@ -1155,6 +1156,7 @@ describe("mapCredentialError", () => {
       "Too many attempts. Please try again in a few minutes.",
     ],
     ["auth/user-token-expired", "Your session expired. Please sign in again."],
+    ["account_blocked", BLOCKED_ACCOUNT_MESSAGE],
     [
       "auth/network-request-failed",
       "Network error. Check your connection and try again.",

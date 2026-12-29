@@ -1,3 +1,7 @@
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountError,
+} from "@/lib/blockedAccount"
 import { signupCrew } from "@/lib/crewPlan"
 import { FirebaseAuthentication } from "@capacitor-firebase/authentication"
 import { Capacitor } from "@capacitor/core"
@@ -408,9 +412,11 @@ const LoginForm = (props: LoginFormProps) => {
         })
       } else if (outcome.code !== "cancelled") {
         toast.error(
-          outcome.code === "timeout"
-            ? t(msg("Sign-in timed out. Try again."))
-            : t(msg("Could not complete sign-in in your browser. Try again."))
+          outcome.code === "blocked"
+            ? t(BLOCKED_ACCOUNT_MESSAGE)
+            : outcome.code === "timeout"
+              ? t(msg("Sign-in timed out. Try again."))
+              : t(msg("Could not complete sign-in in your browser. Try again."))
         )
       }
     } catch {
@@ -818,7 +824,13 @@ const LoginForm = (props: LoginFormProps) => {
       // The navigation will be handled by the createEffect hook
     } catch (error) {
       console.error("Error signing in:", error)
-      toast.error(t(msg("Invalid email or password. Please try again.")))
+      toast.error(
+        t(
+          isBlockedAccountError(error)
+            ? BLOCKED_ACCOUNT_MESSAGE
+            : msg("Invalid email or password. Please try again.")
+        )
+      )
     } finally {
       setIsSubmitting(false)
     }
@@ -1494,6 +1506,10 @@ const LoginForm = (props: LoginFormProps) => {
     }
 
     console.error(`Error signing in with ${method}:`, error)
+    if (isBlockedAccountError(error)) {
+      toast.error(t(BLOCKED_ACCOUNT_MESSAGE))
+      return
+    }
     const details = getAuthErrorDetails(error, method)
     track("login_failed", {
       method,
@@ -2340,6 +2356,7 @@ const LoginForm = (props: LoginFormProps) => {
         "auth/user-token-expired": msg(
           "Session expired. Please sign in again."
         ),
+        "auth/user-disabled": BLOCKED_ACCOUNT_MESSAGE,
       }
 
       if (error.code === "auth/too-many-requests") {
@@ -2397,6 +2414,7 @@ const LoginForm = (props: LoginFormProps) => {
         "auth/too-many-requests": msg(
           "Too many attempts. Please try again later."
         ),
+        "auth/user-disabled": BLOCKED_ACCOUNT_MESSAGE,
       }
 
       toast.error(

@@ -214,11 +214,14 @@ async function saveSession(
   })
   if (!response.ok) {
     const failure = (await response.json().catch(() => ({}))) as {
+      error?: unknown
       referenceId?: unknown
     }
     const error = new Error("Session could not be established") as Error & {
+      code?: string
       referenceId?: string
     }
+    if (failure.error === "account_blocked") error.code = "account_blocked"
     if (typeof failure.referenceId === "string")
       error.referenceId = failure.referenceId
     throw error

@@ -3294,6 +3294,7 @@ const StepModelField: Component<{
             }
           >
             <ModelPicker
+              dittoKeyOnly
               value={autoLevel() ? "" : value()}
               teeOnly={teeOnly()}
               onSelect={(m) => {

@@ -234,7 +234,8 @@ vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({
     activeThreadId: () => mocks.activeThreadId,
     sessions: () => mocks.recentSessions?.() ?? mocks.sessions,
-    isThreadUnread: () => false,
+    isThreadUnread: (session: Session) =>
+      !!session.unread || (session.unreadMessages ?? 0) > 0,
     sidebarCounts: () => mocks.counts,
     registerThreadMetadata: mocks.register,
     unregisterThreadMetadata: mocks.unregister,
@@ -1226,6 +1227,26 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("finds namesakes by their full sidebar labels in mobile search", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Research" }),
+      agent("plan", { name: "Research", mainThreadId: "planning-chat" }),
+    ]
+    render(() => <MobileHomeSearch onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+    flush()
+    const result = (name: string) => screen.queryByRole("button", { name })
+    expect(result("Research · ops")).toBeVisible()
+    expect(result("Research · plan")).toBeVisible()
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "Research · plan" },
+    })
+    flush()
+    expect(result("Research · ops")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Research · plan" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("planning-chat")
+  })
+
   const searchScenarios = [
     "failed",
     "created",
@@ -2105,30 +2126,35 @@ describe("BotSidebar", () => {
     }
   )
 
-  it("announces a settled empty chat search without moving focus", () => {
-    const [phase, setPhase] = createSignal("debounce")
+  it("announces chat loading and search progress without moving focus", () => {
+    const [phase, setPhase] = createSignal("pending")
     mocks.lanePhase = phase
     mocks.laneError = () => phase() === "error"
     mocks.laneSessions = () => (phase() === "match" ? [thread("found")] : [])
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
-    expect(screen.getByText("No other chats yet.")).toBeVisible()
-    setPhase("fetching")
-    flush()
-    expect(screen.getByText("No other chats yet.")).toBeVisible()
     const field = screen.getByRole("searchbox")
     const status = field
       .closest(".bot-threads")!
       .querySelector('[role="status"]')
     expect(status).toBeInTheDocument()
+    expect(status).toHaveTextContent("Loading chats…")
+    setPhase("settled")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    setPhase("fetching")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
     expect(status).toHaveTextContent(/^$/)
     field.focus()
     fireEvent.input(field, { target: { value: "found" } })
     for (const state of ["debounce", "pending", "fetching", "more", "error"]) {
       setPhase(state)
       flush()
-      expect(status).toHaveTextContent(/^$/)
+      expect(status).toHaveTextContent(
+        state === "debounce" || state === "pending" ? "Searching…" : /^$/
+      )
       expect(screen.queryByText("No chats match.")).toBeNull()
     }
     expect(
@@ -2277,6 +2303,69 @@ describe("BotSidebar", () => {
       else if (scenario === "empty" || scenario === "moved")
         expect(back).toHaveFocus()
       else expect(document.body).toHaveFocus()
+    }
+  )
+
+  it.each([false, true])(
+    "keeps the generated suffix outside the truncated agent name (mobile %s)",
+    (mobile) => {
+      const name = "Research · Development and project operations"
+      mocks.agents = () => [agent("ops", { name }), agent("plan", { name })]
+      render(() => <BotSidebar mobile={mobile} />)
+      for (const id of ["ops", "plan"]) {
+        const row = screen.getByRole("button", { name: name + " · " + id })
+        expect(row.querySelector(".bot-row__name-base")?.textContent).toBe(name)
+        expect(row.querySelector(".bot-row__name-suffix")?.textContent).toBe(
+          "· " + id
+        )
+      }
+    }
+  )
+
+  it.each([false, true])(
+    "distinguishes namesake agent actions (mobile %s)",
+    (mobile) => {
+      const ops = agent("ops", { name: "Research", pinned: true })
+      const plan = agent("plan", { name: "Research" })
+      mocks.agents = () => [ops, plan]
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile={mobile} />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+      const row = screen.getByRole("button", { name: "Research · ops" })
+      expect(
+        screen.getByRole("button", { name: "Research · plan" })
+      ).toBeVisible()
+      if (!mobile) {
+        expect(
+          screen.getByRole("button", {
+            name: "Agent actions for Research · ops",
+          })
+        ).toBeVisible()
+      }
+      fireEvent.contextMenu(row)
+      flush()
+      const menu = screen.getByRole("menu", {
+        name: "Agent actions for Research · ops",
+      })
+      expect(menu).toHaveTextContent("Research · ops")
+      selectAllChats("Enter")
+      expect(
+        screen.getByRole("region", { name: "Research · ops" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("heading", { name: "Research · ops" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("searchbox", { name: "Search Research · ops chats" })
+      ).toBeVisible()
+      expect(
+        screen.getByRole("button", { name: "Agent actions for Research · ops" })
+      ).toBeVisible()
+      expect(ops.name).toBe("Research")
     }
   )
 
@@ -2825,6 +2914,26 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("updates the unread marker in All chats even without a pin or timestamp", () => {
+    const [unread, setUnread] = createSignal(true)
+    mocks.laneSessions = () => [
+      thread("Incident 7", { unread: unread(), updatedAt: "" }),
+      thread("Incident 8", { unreadMessages: unread() ? 0 : 2 }),
+    ]
+    render(() => <BotSidebar />)
+    fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+    flush()
+    const marker = () => screen.getByRole("img", { name: "Unread" })
+    expect(
+      screen.getByRole("button", { name: /^Incident 7/ })
+    ).toContainElement(marker())
+    setUnread(false)
+    flush()
+    expect(
+      screen.getByRole("button", { name: /^Incident 8/ })
+    ).toContainElement(marker())
+  })
+
   it("refreshes the open history from the agent directory without losing the search", () => {
     const ops = agent("ops", { name: "Ops agent" })
     const [directory, setDirectory] = createSignal([ops])
@@ -3213,6 +3322,24 @@ describe("BotSidebar", () => {
     ).toHaveTextContent("Recent · 1")
   })
 
+  it("suppresses only repeated Enter on the recent chats toggle", () => {
+    mocks.sessions = [
+      thread("ops-today", {
+        agentId: "ops",
+        lastActivityAt: new Date().toISOString(),
+      }),
+    ]
+    render(() => <BotSidebar />)
+    const toggle = screen.getByRole("button", {
+      name: "Recent Ops agent chats",
+    })
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    expect(fireEvent.keyDown(toggle, { key: " ", repeat: true })).toBe(true)
+  })
+
   it("folds an agent's recent threads and remembers it", () => {
     mocks.sessions = [
       thread("ops-today", {
@@ -3338,6 +3465,19 @@ describe("BotSidebar", () => {
       row(archived).focus()
       await archive(archived)
       await waitFor(() => expect(row(focused)).toHaveFocus())
+    })
+
+    it("keeps the archived agent's distinguishing label in the undo toast", async () => {
+      mocks.agents = () => [
+        agent("ops", { name: "Research" }),
+        agent("plan", { name: "Research" }),
+      ]
+      render(() => <BotSidebar />)
+      await archive("Research · ops")
+      expect(button("Archive Research")).toBeVisible()
+      expect(mocks.toastSuccess.mock.calls[0]?.[0]).toBe(
+        "Research · ops archived"
+      )
     })
 
     it("moves on when the write's response already removed the row", async () => {
@@ -4597,6 +4737,7 @@ describe("BotSidebar", () => {
         ownerName: "Owner One",
         ownerHandle: "ownerone",
         role: "editor",
+        ownerAccountAnswers: false,
         lastActivityAt: null,
         sharedAt: "2026-10-01T00:00:00Z",
         createdAt: "2026-10-01T00:00:00Z",
@@ -4636,6 +4777,7 @@ describe("BotSidebar", () => {
         ownerName: "Owner One",
         ownerHandle: "ownerone",
         role: "editor",
+        ownerAccountAnswers: false,
         lastActivityAt: null,
         sharedAt: "2026-10-01T00:00:00Z",
         createdAt: "2026-10-01T00:00:00Z",

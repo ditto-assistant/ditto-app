@@ -21976,6 +21976,15 @@ html[data-ditto-theme="vermilion"][data-ditto-mode="dark"]
 .top-drawer-history .notification-actions {
   justify-content: center;
 }
+/* A sentence above the buttons lines up with them. */
+#v2-top-drawer-root .notification-actions-note {
+  text-align: center;
+}
+#v2-top-drawer-root[data-layout="wide"]
+  .top-drawer-feedback-actions
+  .notification-actions-note {
+  text-align: end;
+}
 .notification-question .gen-ui-field > label,
 .notification-question .gen-ui-field-label {
   font-size: 13px;

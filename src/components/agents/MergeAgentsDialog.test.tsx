@@ -7,6 +7,8 @@ import type { ChatAgent } from "@/api/chatAgents"
 const mocks = vi.hoisted(() => ({
   searchAgents: vi.fn(() => [] as ChatAgent[]),
   searchQuery: vi.fn(),
+  refetch: vi.fn(),
+  fetching: false,
   settled: undefined as string | undefined,
   pending: false,
   enabled: true,
@@ -76,7 +78,8 @@ vi.mock("@/hooks/useThreads", () => ({
       mocks.searchQuery(query())
       return mocks.searchAgents()
     },
-    isFetching: () => false,
+    isFetching: () => mocks.fetching,
+    refetch: () => mocks.refetch(query()),
     settledQuery: () => mocks.settled ?? query().trim().slice(0, 128),
     isPending: () => mocks.pending,
     isEnabled: () => mocks.enabled,
@@ -149,6 +152,8 @@ describe("MergeAgentsDialog", () => {
   beforeEach(() => {
     mocks.searchAgents.mockReturnValue([])
     mocks.searchQuery.mockClear()
+    mocks.refetch.mockClear()
+    mocks.fetching = false
     mocks.settled = undefined
     mocks.enabled = true
     mocks.pending = false
@@ -158,6 +163,40 @@ describe("MergeAgentsDialog", () => {
     mocks.onOpenChange.mockReset()
     mocks.onMerged.mockReset()
   })
+
+  it.each(["pending", "error"] as const)(
+    "distinguishes a %s directory from an empty Space",
+    async (state) => {
+      const retry = vi.fn()
+      render(() => (
+        <MergeAgentsDialog
+          agent={source}
+          candidates={[]}
+          currentKgID=""
+          open
+          onOpenChange={mocks.onOpenChange}
+          directoryState={state}
+          onRetryDirectory={retry}
+        />
+      ))
+      expect(screen.queryByText(/no other agent/)).toBeNull()
+      expect(
+        screen.getByRole("button", { name: "Merge agents" })
+      ).toBeDisabled()
+      if (state === "error") {
+        expect(screen.getByText("Couldn’t load your agents.")).toBeVisible()
+        await fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+        expect(retry).toHaveBeenCalledOnce()
+      } else {
+        expect(screen.getByText("Loading agents…")).toBeVisible()
+      }
+      await fireEvent.input(screen.getByLabelText("Search agents"), {
+        target: { value: "missing" },
+      })
+      expect(screen.getByText("No matching agents")).toBeVisible()
+      expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    }
+  )
 
   it("explains when this Space has no other agent to merge into", async () => {
     render(() => (
@@ -218,6 +257,25 @@ describe("MergeAgentsDialog", () => {
     }
   )
 
+  it("retries a failed search once without changing the query or selected agent", async () => {
+    mocks.failed = true
+    renderDialog()
+    await fireEvent.change(screen.getByLabelText("Merge into"), {
+      target: { value: work.id },
+    })
+    const field = screen.getByLabelText("Search agents")
+    await fireEvent.input(field, { target: { value: "Research" } })
+    const retry = screen.getByRole("button", { name: "Try again" })
+    await fireEvent.click(retry)
+    mocks.fetching = true
+    await fireEvent.click(retry)
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    expect(mocks.refetch).toHaveBeenCalledWith("Research")
+    expect(field).toHaveValue("Research")
+    expect(screen.getByLabelText("Merge into")).toHaveValue(work.id)
+    expect(mocks.merge).not.toHaveBeenCalled()
+  })
+
   it("keeps the supplied agents selectable while search is unavailable", async () => {
     mocks.enabled = false
     mocks.pending = true
@@ -243,6 +301,37 @@ describe("MergeAgentsDialog", () => {
     expect(select.value).toBe("main")
     expect(screen.getByText(/join Main Agent/)).toBeInTheDocument()
     expect(screen.queryByText(/Both agents are inference endpoints/)).toBeNull()
+  })
+
+  it("distinguishes matching names and suffixes even when search hides a candidate", async () => {
+    const first = agent("agent-a123456", { name: "Research" })
+    const second = agent("agent-b123456", { name: "Research" })
+    mocks.searchAgents.mockReturnValue([second])
+    render(() => (
+      <MergeAgentsDialog
+        agent={source}
+        candidates={[first, second, work]}
+        currentKgID=""
+        open
+        onOpenChange={mocks.onOpenChange}
+      />
+    ))
+    expect(screen.getByRole("heading")).toHaveTextContent(
+      /Research.*search.*into another agent/
+    )
+    const select = screen.getByLabelText("Merge into") as HTMLSelectElement
+    const labels = Array.from(select.options, (option) => option.textContent)
+    expect(labels[0]).toContain("a123456")
+    expect(labels[1]).toContain("b123456")
+    expect(labels[2]).toBe("Work")
+    await fireEvent.change(select, { target: { value: second.id } })
+    await fireEvent.input(screen.getByLabelText("Search agents"), {
+      target: { value: "second" },
+    })
+    expect(select.options[0].textContent).toBe(labels[1])
+    expect(screen.getByText(/jobs join/)).toHaveTextContent(labels[1]!)
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe(second.id)
   })
 
   it("explains the endpoint merge when both agents front an endpoint", async () => {
