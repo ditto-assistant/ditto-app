@@ -2,7 +2,12 @@
  * Launcher search. Pure and synchronous: it runs in the panel on every
  * keystroke, over a few hundred names already in memory.
  */
-import type { LauncherAgent, LauncherApp, LauncherUsage } from "./model"
+import type {
+  LauncherAgent,
+  LauncherApp,
+  LauncherUsage,
+  UsageEntry,
+} from "./model"
 
 const HALF_LIFE_MS = 14 * 24 * 60 * 60 * 1000
 /** Queries this short are remembered with what was opened; prompts never are. */
@@ -87,15 +92,18 @@ function subsequenceSpread(query: string, target: string): number | null {
   return null
 }
 
+export function decayed(entry: UsageEntry | undefined, now: number): number {
+  if (!entry) return 0
+  const age = Math.max(0, now - entry.at)
+  return entry.score * Math.pow(0.5, age / HALF_LIFE_MS)
+}
+
 export function usageScore(
   usage: LauncherUsage,
   id: string,
   now: number
 ): number {
-  const entry = usage.items[id]
-  if (!entry) return 0
-  const age = Math.max(0, now - entry.at)
-  return entry.score * Math.pow(0.5, age / HALF_LIFE_MS)
+  return decayed(usage.items[id], now)
 }
 
 /** Records that `id` was opened, after typing `query` when there was one. */
@@ -142,26 +150,32 @@ export function habit(
   usage: LauncherUsage,
   key: string,
   query: string,
-  now: number
+  now: number,
+  elsewhere?: UsageEntry
 ): number {
-  const used = 150 * (1 - Math.exp(-usageScore(usage, key, now) / 4))
+  const score = usageScore(usage, key, now) + decayed(elsewhere, now)
+  const used = 150 * (1 - Math.exp(-score / 4))
   return used + (query && usage.learned[query]?.id === key ? 400 : 0)
 }
 
 function rank<T>(
   items: readonly T[],
   query: string,
-  read: (item: T) => { key: string; name: string },
+  read: (item: T) => { key: string; name: string; used?: UsageEntry },
   usage: LauncherUsage,
   now: number,
   limit: number
 ): Ranked<T>[] {
   const ranked: Ranked<T>[] = []
   for (const item of items) {
-    const { key, name } = read(item)
+    const { key, name, used } = read(item)
     const match = matchScore(query, name)
     if (match === 0) continue
-    ranked.push({ item, match, score: match + habit(usage, key, query, now) })
+    ranked.push({
+      item,
+      match,
+      score: match + habit(usage, key, query, now, used),
+    })
   }
   ranked.sort(
     (a, b) =>
@@ -182,7 +196,7 @@ export const rankApps = (
   rank(
     apps,
     query,
-    (app) => ({ key: appKey(app.id), name: app.name }),
+    (app) => ({ key: appKey(app.id), name: app.name, used: app.used }),
     usage,
     now,
     limit
@@ -204,7 +218,7 @@ export const rankAgents = (
     limit
   )
 
-/** With nothing typed: the apps opened most, then the rest by name. */
+/** With nothing typed: the apps opened most. Ones never opened are left out. */
 export function frequentApps(
   apps: readonly LauncherApp[],
   usage: LauncherUsage,
@@ -212,9 +226,13 @@ export function frequentApps(
   limit: number
 ): LauncherApp[] {
   const score = new Map(
-    apps.map((app) => [app.id, usageScore(usage, appKey(app.id), now)])
+    apps.map((app) => [
+      app.id,
+      usageScore(usage, appKey(app.id), now) + decayed(app.used, now),
+    ])
   )
-  return [...apps]
+  return apps
+    .filter((app) => (score.get(app.id) ?? 0) > 0)
     .sort(
       (a, b) =>
         (score.get(b.id) ?? 0) - (score.get(a.id) ?? 0) ||

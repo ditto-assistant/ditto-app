@@ -38,7 +38,6 @@ const GLYPHS = {
     "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h.01M11 10h.01M15 10h.01M8 14h8",
   check: "m5 12.5 4.5 4.5L19 7.5",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
-  pin: "M9 3h6l-1 6 3 3v2H7v-2l3-3-1-6Zm3 11v7",
 } as const
 
 const NO_CHATS: LauncherChats = { apps: [], chats: [], loading: false }
@@ -54,7 +53,6 @@ const state = {
   resultsQuery: "",
   asking: false,
   settingsOpen: false,
-  pinned: false,
   dictation: "off" as "off" | "starting" | "on" | "finishing",
   /** Send as soon as the last words of a voice prompt arrive. */
   sendAfterDictation: false,
@@ -159,10 +157,9 @@ function build() {
   }
   const mic = button("Speak a prompt", "mic")
   const live = button("Start Live Mode", "live")
-  const pin = button("Keep open while I use other apps", "pin")
   const quote = element("div", "quote")
   const bar = element("header", "bar")
-  bar.append(mark, input, mic, live, pin)
+  bar.append(mark, input, mic, live)
   const attachments = element("div", "files")
   const list = element("div", "list")
   list.id = "list"
@@ -179,7 +176,6 @@ function build() {
     mark,
     mic,
     live,
-    pin,
     quote,
     attachments,
     list,
@@ -647,12 +643,6 @@ function run(ui: Elements) {
     fit()
   }
 
-  const setPinned = (pinned: boolean) => {
-    state.pinned = pinned
-    ui.pin.setAttribute("aria-pressed", String(pinned))
-    void invoke("pin", pinned)
-  }
-
   const escape = () => {
     if (state.dictation !== "off") {
       setDictation("off")
@@ -670,7 +660,6 @@ function run(ui: Elements) {
     else if (input.value || files.length || state.asking) {
       clear()
     } else {
-      setPinned(false)
       void invoke("hide")
     }
   }
@@ -749,7 +738,6 @@ function run(ui: Elements) {
   ui.live.addEventListener("click", () => {
     void act({ type: "command", command: "live" })
   })
-  ui.pin.addEventListener("click", () => setPinned(!state.pinned))
 
   const rowAt = (event: Event) => {
     const node = (event.target as HTMLElement).closest<HTMLElement>(".row")
@@ -869,7 +857,7 @@ function run(ui: Elements) {
           say(`Sent to ${to}`)
           clearTimeout(sentTimer)
           sentTimer = setTimeout(() => {
-            if (input.value || files.length || state.to || state.pinned) return
+            if (input.value || files.length || state.to) return
             void invoke("hide")
           }, SENT_MS)
           break
