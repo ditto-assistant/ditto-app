@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See what encryption doesn't cover",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find the list of uncovered content",
+          "description": "In Settings, the encryption note now links to the list of content that isn't covered when there are items in the list."
+        }
+      ]
+    }
+  ]
+}
