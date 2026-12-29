@@ -90401,6 +90401,50 @@
     "The company that runs this model may keep your prompts under its own terms.": {
       "hash": "5b8ae2879bedc94d",
       "source": "The company that runs this model may keep your prompts under its own terms."
+    },
+    "Get edits in the right format": {
+      "source": "Get edits in the right format",
+      "hash": "a14971f9514484f0"
+    },
+    "Get more reliable help editing files": {
+      "source": "Get more reliable help editing files",
+      "hash": "9c2fe53f903e1429"
+    },
+    "If an agent search fails while merging, you can retry without retyping your query.": {
+      "source": "If an agent search fails while merging, you can retry without retyping your query.",
+      "hash": "ded8d30667fbb658"
+    },
+    "Keep your search when a merge lookup fails": {
+      "source": "Keep your search when a merge lookup fails",
+      "hash": "54325b95a5d271c8"
+    },
+    "Retry agent searches without starting over": {
+      "source": "Retry agent searches without starting over",
+      "hash": "6e67fe1fd5f4948e"
+    },
+    "When an edit needs structured data, Ditto now asks for JSON and reads the answer from the JSON object. It joins lists only with items of the same type, keeping document and workbook edits accurate.": {
+      "source": "When an edit needs structured data, Ditto now asks for JSON and reads the answer from the JSON object. It joins lists only with items of the same type, keeping document and workbook edits accurate.",
+      "hash": "dd6e309340ec146e"
+    },
+    "Approval cards and notifications now distinguish an unknown result from a request that ran or did not run, and explain when there was no time left or a shared connection needs its owner to reconnect. The approval list takes you to the chat named by the server and keeps a closed request closed until there is a confirmed final result.": {
+      "hash": "b48cdbb23260d6f0",
+      "source": "Approval cards and notifications now distinguish an unknown result from a request that ran or did not run, and explain when there was no time left or a shared connection needs its owner to reconnect. The approval list takes you to the chat named by the server and keeps a closed request closed until there is a confirmed final result."
+    },
+    "Choose models with clearer data-use information": {
+      "hash": "5ed42b1a1bff495d",
+      "source": "Choose models with clearer data-use information"
+    },
+    "Review models that may retain prompts": {
+      "hash": "ff4b492c52fb2a91",
+      "source": "Review models that may retain prompts"
+    },
+    "See when an approved action has an unknown outcome": {
+      "hash": "163f068ee875a8bd",
+      "source": "See when an approved action has an unknown outcome"
+    },
+    "When you choose a model using a key from Ditto that may retain prompts, Ditto asks once whether you want to allow it. You can allow or cancel, and Ditto saves your answer; models used with your own key do not show this prompt.": {
+      "hash": "8f7406e7bd7bce6d",
+      "source": "When you choose a model using a key from Ditto that may retain prompts, Ditto asks once whether you want to allow it. You can allow or cancel, and Ditto saves your answer; models used with your own key do not show this prompt."
     }
   }
 }
