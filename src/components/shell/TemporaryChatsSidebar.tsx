@@ -74,8 +74,9 @@ export default function TemporaryChatsSidebar(props: {
         <Match when={chats().length === 0}>
           <p class="sidebar-state">
             Chat history is kept only on this device. Ditto deletes it after 24
-            hours, or the next time you open temporary chats after that. Files
-            Ditto creates and screenshots it takes are saved on our servers.
+            hours, or the next time you open the app after that. Files Ditto
+            creates, screenshots it takes, requests you're asked to approve and
+            what you confirm, connect or save are kept on our servers.
           </p>
         </Match>
         <Match when={true}>

@@ -33,6 +33,7 @@ import { installIOSViewportModel } from "@/lib/viewport/iosViewportModel"
 import { DEFAULT_APPEARANCE, writeStoredAppearance } from "@/lib/appearance"
 import { clearLegacyHomeSessions } from "@/lib/mainFeedSnapshot"
 import { ONBOARDING_ENTRY } from "@/lib/onboardingEntry"
+import { startTemporaryChatCleanup } from "@/lib/temporaryChatExpiry"
 import { keepInvalidationsThroughRestore } from "./lib/invalidationsDuringRestore"
 import { persistOptions, queryClient } from "./lib/queryClient"
 import type { JSX } from "@solidjs/web"
@@ -41,6 +42,7 @@ bootstrapUpdateService()
 // A hosted app sign-in that returned to this page finishes before anything
 // renders: the window it ran in should close, not load the whole app.
 finishComposioCallbackEarly()
+startTemporaryChatCleanup()
 const savedCacheRestored = keepInvalidationsThroughRestore(queryClient)
 
 // The update prompt is mounted once, by UpdateNotificationWrapper below. This

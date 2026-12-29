@@ -15,7 +15,7 @@ describe("TemporaryChatEmptyState", () => {
     ).toBeInTheDocument()
     expect(
       screen.getByText(
-        "Ditto can use your memories to help. The chat history is kept only on this device. Ditto deletes it after 24 hours, or the next time you open temporary chats after that. Files Ditto creates, screenshots it takes and requests you're asked to approve are saved on our servers. In a shared Space, its members can open those files."
+        "Ditto can use your memories to help. The chat history is kept only on this device. Ditto deletes it after 24 hours, or the next time you open the app after that. Ditto and its AI providers still process your messages and files. Files Ditto creates, screenshots it takes and requests you're asked to approve are saved on our servers. So is anything you confirm, connect or save from this chat."
       )
     ).toBeInTheDocument()
     expect(screen.queryByText("Reads memory, never writes it")).toBeNull()

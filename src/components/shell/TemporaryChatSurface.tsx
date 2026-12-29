@@ -63,9 +63,10 @@ export function TemporaryChatEmptyState(props: {
         <p>
           Ditto can use your memories to help. The chat history is kept only on
           this device. Ditto deletes it after 24 hours, or the next time you
-          open temporary chats after that. Files Ditto creates, screenshots it
-          takes and requests you're asked to approve are saved on our servers.
-          In a shared Space, its members can open those files.
+          open the app after that. Ditto and its AI providers still process your
+          messages and files. Files Ditto creates, screenshots it takes and
+          requests you're asked to approve are saved on our servers. So is
+          anything you confirm, connect or save from this chat.
         </p>
       </div>
       <div
@@ -290,11 +291,14 @@ export default function TemporaryChatSurface() {
                   {(current) => (
                     <>
                       Deletes itself in{" "}
-                      {formatTemporaryChatTimeLeft(current().expiresAt, now())}.
+                      {formatTemporaryChatTimeLeft(current().expiresAt, now())},
+                      or the next time you open the app after that.
                     </>
                   )}
                 </Show>{" "}
-                Ditto can still read your memories to help.
+                Ditto can still read your memories to help. Files it creates,
+                screenshots it takes, requests you're asked to approve and what
+                you confirm, connect or save here are kept on our servers.
               </p>
             </span>
             <span class="temporary-actions">
@@ -330,8 +334,9 @@ export default function TemporaryChatSurface() {
                     <p>
                       Your Ditto can use your memories alongside the published
                       notes. The chat history is kept only on this device. Ditto
-                      deletes it after 24 hours, or the next time you open
-                      temporary chats after that.
+                      deletes it after 24 hours, or the next time you open the
+                      app after that. Ditto and its AI providers still process
+                      your messages and files.
                     </p>
                     <button
                       type="button"
