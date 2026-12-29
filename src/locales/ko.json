@@ -15931,6 +15931,7 @@
   "Runs a sub-goal over each item": "각 항목에 대해 하위 목표 실행",
   "Runs another workflow": "다른 워크플로를 실행합니다",
   "Runs are being skipped because your balance is empty. It stays on schedule and runs again by itself once you top up.": "잔액이 없어 실행을 건너뜁니다. 일정은 유지되며, 충전하면 자동으로 다시 실행됩니다.",
+  "Paused, because it runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name.": "일시 중지되었습니다. 이 항목은 만든 사람의 이름으로 실행되는데, 그 사람은 현재 활동 중이 아닙니다. 계속 사용하려면 본인 이름으로 다시 만드세요.",
   "Runs are being skipped because your credits don't cover this workflow. It stays on schedule and runs again by itself once you add credits.": "크레딧이 이 워크플로의 비용에 부족하여 실행을 건너뜁니다. 일정은 유지되며, 크레딧을 추가하면 자동으로 다시 실행됩니다.",
   "Runs at most once every {{minutes}} minutes.": "최대 {{minutes}}분마다 한 번 실행됩니다.",
   "Runs at most once per minute.": "분당 최대 한 번 실행됩니다.",
