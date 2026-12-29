@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest"
 import {
   buildDocumentAssistantPrompt,
   canAutoApplyDocumentProposal,
+  DOCUMENT_ASSISTANT_SYSTEM_PROMPT,
   type DocumentAssistantContext,
   type DocumentAssistantSubmission,
   documentInstructionAllowsFormatting,
+  MAX_EDIT_OPERATIONS,
   parseDocumentAssistantResponse,
 } from "./documentAssistant"
 
@@ -152,6 +154,46 @@ describe("assistant bounded document validation", () => {
       type: "answer",
       message: "Ready",
     })
+  })
+  it.each([
+    [MAX_EDIT_OPERATIONS, undefined],
+    [MAX_EDIT_OPERATIONS + 1, /too_many_changes/],
+  ])("takes %i changes at once or none", (count, refusal) => {
+    const edit = () =>
+      parseDocumentAssistantResponse(
+        JSON.stringify({
+          type: "proposals",
+          message: "The first part",
+          requiresReview: true,
+          variants: [
+            {
+              id: "one",
+              title: "Edit",
+              summary: "Edit",
+              operations: Array.from({ length: count }, () => ({
+                type: "replace_text",
+                blockId: "one",
+                before: "A",
+                after: "B",
+              })),
+            },
+          ],
+        }),
+        {
+          blocks: [{ id: "one" }],
+        } as unknown as DocumentAssistantContext["snapshot"]
+      )
+    if (refusal) expect(edit).toThrow(refusal)
+    else
+      expect(edit()).toMatchObject({
+        variants: [{ operations: { length: count } }],
+      })
+  })
+  it("tells the model the same limit", () => {
+    expect(DOCUMENT_ASSISTANT_SYSTEM_PROMPT).toContain(
+      `at most ${MAX_EDIT_OPERATIONS} operations`
+    )
+    expect(DOCUMENT_ASSISTANT_SYSTEM_PROMPT.match(/64/g)).toHaveLength(1)
   })
   it("reads long runs of spaces quickly", () => {
     const start = performance.now()

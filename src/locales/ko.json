@@ -18807,6 +18807,7 @@
   "That wallet approval expired. Start again and sign the fresh request.": "해당 지갑 승인 요청이 만료되었습니다. 처음부터 다시 시작하고 새 요청에 서명하세요.",
   "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again.": "해당 지갑 서명이 일치하지 않습니다. 연결된 콜드키로 정확히 같은 요청을 승인한 후 다시 시도하세요.",
   "That workflow isn't in your list anymore.": "해당 워크플로는 더 이상 목록에 없습니다.",
+  "That was too many changes at once. Select a smaller part of the document and try again.": "한 번에 변경할 내용이 너무 많았습니다. 문서에서 더 작은 부분을 선택한 후 다시 시도해 주세요.",
   "That workspace isn't available right now. Switch workspaces and try again.": "해당 작업 공간은 현재 사용할 수 없습니다. 작업 공간을 전환하고 다시 시도하세요.",
   "That's a different account. Reload the page and try again.": "다른 계정입니다. 페이지를 새로고침한 후 다시 시도하세요.",
   "That's a different account. Try again and choose the right one.": "다른 계정입니다. 다시 시도하여 올바른 계정을 선택하세요.",

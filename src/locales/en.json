@@ -18807,6 +18807,7 @@
   "That wallet approval expired. Start again and sign the fresh request.": "That wallet approval expired. Start again and sign the fresh request.",
   "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again.": "That wallet signature didn't match. Approve the exact request with your linked coldkey and try again.",
   "That workflow isn't in your list anymore.": "That workflow isn't in your list anymore.",
+  "That was too many changes at once. Select a smaller part of the document and try again.": "That was too many changes at once. Select a smaller part of the document and try again.",
   "That workspace isn't available right now. Switch workspaces and try again.": "That workspace isn't available right now. Switch workspaces and try again.",
   "That's a different account. Reload the page and try again.": "That's a different account. Reload the page and try again.",
   "That's a different account. Try again and choose the right one.": "That's a different account. Try again and choose the right one.",
