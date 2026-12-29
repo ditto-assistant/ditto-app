@@ -190,6 +190,21 @@ describe("AgentSkillsDialog", () => {
       expect(field).toBeValid()
     }
   )
+  it("adds only one skill per Enter press", async () => {
+    show()
+    const add = await screen.findByRole("button", { name: "New skill" })
+    add.focus()
+    const enter = async (repeat: boolean) => {
+      if (fireEvent.keyDown(add, { key: "Enter", repeat }))
+        await fireEvent.click(add, { detail: 0 })
+    }
+    await enter(false)
+    await enter(true)
+    expect(screen.getByLabelText("Name")).toHaveValue("new-skill")
+    await fireEvent.keyUp(add, { key: "Enter" })
+    await enter(false)
+    expect(screen.getByLabelText("Name")).toHaveValue("new-skill-2")
+  })
   it("asks for instructions when a new skill has none", async () => {
     show()
     await fireEvent.click(

@@ -405,6 +405,10 @@ export function AgentSkillsDialog(props: {
               <Button
                 variant="outline"
                 disabled={(draft.view?.skills.length ?? 0) >= 32}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.repeat)
+                    event.preventDefault()
+                }}
                 onClick={newSkill}
               >
                 <T>New skill</T>
