@@ -554,7 +554,7 @@ export function blockerCopy(
         title: t(msg("It's being deleted")),
         fix: t(
           msg(
-            "An account that's being deleted can't be part of a merge. Choose another account."
+            "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
           )
         ),
       }
