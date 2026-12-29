@@ -116,6 +116,18 @@ describe("ModelPicker", () => {
     expect(select).toHaveBeenLastCalledWith("")
   })
 
+  it("knows the saved model behind a draft", () => {
+    render(() => (
+      <ModelPicker
+        value="other/model"
+        savedValue={nonTeeModel.name}
+        onSelect={vi.fn()}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /GPT-6 Luna/ }))
+    expect(mocks.ask.mock.calls[0]![2]).toEqual({ inUse: true })
+  })
+
   it("says when the model is already in use", () => {
     render(() => <ModelPicker value={nonTeeModel.name} onSelect={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { pressed: true }))

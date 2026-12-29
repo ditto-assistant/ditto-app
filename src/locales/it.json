@@ -1765,7 +1765,7 @@
   "All-day event": "Evento di un'intera giornata",
   "Allow": "Consenti",
   "Allow {{app}} 15m": "Consenti {{app}} per 15 min",
-  "Allow {{name}}?": "Consentire a {{name}}?",
+  "Allow {{name}}?": "Consentire {{name}}?",
   "Allow {{tool}}": "Consenti {{tool}}",
   "Allow {{tool}} (approve on heyditto.ai in your browser)": "Consenti {{tool}} (approva su heyditto.ai nel browser)",
   "Allow {{tool}} (approve on heyditto.ai or in Ditto Desktop)": "Consenti {{tool}} (approva su heyditto.ai o in Ditto Desktop)",

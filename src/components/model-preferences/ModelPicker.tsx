@@ -82,6 +82,8 @@ const ModelPickRow: Component<{
  */
 export const ModelPicker: Component<{
   value: string
+  /** The model in use, when `value` is only a draft. */
+  savedValue?: string
   onSelect: (name: string) => void
   toolsOnly?: boolean
   teeOnly?: boolean
@@ -162,7 +164,7 @@ export const ModelPicker: Component<{
       return
     }
     maybeWarnBeforeModelSelect(matched, () => props.onSelect(name), {
-      inUse: name === props.value,
+      inUse: name === props.value || name === props.savedValue,
     })
   }
 

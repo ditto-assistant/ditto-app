@@ -1203,6 +1203,13 @@ describe("Models settings controls", () => {
     expect(
       screen.queryByRole("button", { name: "Zero data retention" })
     ).toBeNull()
+
+    // Off again: the filter is back, and not switched on by itself.
+    fireEvent.click(screen.getByRole("switch", { name: "Toggle Fusion mode" }))
+    flush()
+    expect(
+      screen.getByRole("button", { name: "Zero data retention" })
+    ).toHaveAttribute("aria-pressed", "false")
   })
 
   it("keeps Fusion in list view and disables incompatible catalog choices", async () => {

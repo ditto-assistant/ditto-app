@@ -1,4 +1,6 @@
+import type { KeyStorageStatus } from "@/api/keyStorage"
 import type { LLMModel } from "@/api/services"
+import { providerCatalogHasOwnKey } from "@/lib/provider-catalogs"
 import { isTEEModel } from "@/lib/tee"
 
 /**
@@ -47,21 +49,83 @@ type PolicyFields = Pick<
 >
 
 /** Providers a person picks by prefix; they serve under their own terms. */
-const PREFIX_PROVIDERS = ["gm", "chutes", "engy", "instant", "google-ai"]
+const PREFIX_PROVIDERS = [
+  "gm",
+  "chutes",
+  "engy",
+  "instant",
+  "google-ai",
+] as const
 
 /**
  * Whether Ditto applies its own no-training routing to this model. A user's
  * own provider key is sent as is, under that account's settings.
  */
 export function routedWithDittoPrivacy(model: PolicyFields): boolean {
+  return !prefixProvider(model)
+}
+
+function prefixProvider(model: PolicyFields) {
+  const ids = modelIds(model)
+  return PREFIX_PROVIDERS.find(
+    (prefix) =>
+      model.catalogProvider === prefix ||
+      ids.some((id) => id.startsWith(`${prefix}/`))
+  )
+}
+
+const modelIds = (model: PolicyFields) =>
+  [model.name, model.openrouterName].map((id) =>
+    String(id ?? "")
+      .trim()
+      .toLowerCase()
+  )
+
+/** The vendor whose own API may answer a model, told by its name as the server does. */
+function vendorFamily(model: PolicyFields) {
+  const ids = modelIds(model)
+  const named = (word: string, prefix: string) =>
+    ids.some((id) => id.includes(word) || id.startsWith(prefix))
+  if (named("claude", "anthropic/")) return "anthropic"
   if (
-    model.catalogProvider &&
-    PREFIX_PROVIDERS.includes(model.catalogProvider)
-  ) {
-    return false
-  }
-  const id = String(model.openrouterName || model.name || "").toLowerCase()
-  return !PREFIX_PROVIDERS.some((prefix) => id.startsWith(`${prefix}/`))
+    named("gpt", "openai/") ||
+    ids.some((id) => ["o3", "o3-mini", "o4-mini"].includes(id))
+  )
+    return "openai"
+  if (named("gemini", "google/")) return "google"
+  return undefined
+}
+
+/**
+ * Whether one of the person's own keys answers the model, in the order the server
+ * chooses: the picked provider's key, the vendor's key, then the OpenRouter key.
+ * Their agreement with that company applies then.
+ */
+export function ownKeyServes(
+  model: PolicyFields,
+  keys: KeyStorageStatus[]
+): boolean {
+  const picked = prefixProvider(model)
+  if (picked) return providerCatalogHasOwnKey(keys, picked)
+  const vendor = vendorFamily(model)
+  if (
+    (vendor === "openai" || vendor === "anthropic") &&
+    providerCatalogHasOwnKey(keys, vendor)
+  )
+    return true
+  return providerCatalogHasOwnKey(keys, "openrouter")
+}
+
+/**
+ * Whether it is certain that a request on Ditto's key goes through OpenRouter, where
+ * Ditto rules out training. OpenAI, Anthropic and Google models may go to the vendor
+ * directly, also when they are picked in OpenRouter's catalog.
+ */
+export function noTrainingOnDittoKey(model: PolicyFields): boolean {
+  const catalog = model.catalogProvider ?? "openrouter"
+  return (
+    catalog === "openrouter" && !prefixProvider(model) && !vendorFamily(model)
+  )
 }
 
 /**

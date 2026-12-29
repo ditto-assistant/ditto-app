@@ -1,20 +1,25 @@
 import { createRoot } from "solid-js"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { LLMModel } from "@/api/services"
-import {
-  promptKeepingNote,
-  useModelDataPolicyWarning,
-} from "./useModelDataPolicyWarning"
+import { useModelDataPolicyWarning } from "./useModelDataPolicyWarning"
 
-const confirm = vi.hoisted(() => vi.fn())
+const confirm = vi.hoisted(() =>
+  vi.fn((_config: { content: unknown }) => Promise.resolve(false))
+)
 vi.mock("@/hooks/useConfirmationDialog", () => ({
-  useConfirmationDialog: () => ({ showConfirmationDialog: confirm }),
+  useConfirmationDialog: () => ({ requestConfirmation: confirm }),
 }))
+vi.mock("@tanstack/solid-query", async (original) => {
+  const query = await original<typeof import("@tanstack/solid-query")>()
+  const client = new query.QueryClient()
+  return { ...query, useQueryClient: () => client }
+})
+vi.mock("@/hooks/useKeyStorage", () => ({ useUserKeyStorage: vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
 vi.mock("@/hooks/useModelCuration", () => ({
-  useAcknowledgements: () => ({ answered: () => false, save: vi.fn() }),
+  useAcknowledgements: () => ({ answered: () => false, save: async () => {} }),
 }))
 
 const baseModel: LLMModel = {
@@ -45,6 +50,11 @@ const baseModel: LLMModel = {
   costPerMillionInputTokens: 0.039,
   costPerMillionOutputTokens: 0.18,
 }
+
+// Lets a question that was cancelled at once finish.
+afterEach(async () => {
+  for (let i = 0; i < 5; i++) await Promise.resolve()
+})
 
 describe("useModelDataPolicyWarning", () => {
   // Model selection is a click handler, which has no reactive owner. The
@@ -104,15 +114,37 @@ describe("useModelDataPolicyWarning", () => {
   })
 })
 
-describe("promptKeepingNote", () => {
-  it("rules out training only for models Ditto routes itself", () => {
-    expect(promptKeepingNote(baseModel)).toContain("not to train on them")
-    const prefixed = {
-      ...baseModel,
-      name: "chutes/foo" as LLMModel["name"],
-      openrouterName: "chutes/foo",
-    }
-    expect(promptKeepingNote(prefixed)).toContain("under its own terms")
-    expect(promptKeepingNote(prefixed)).not.toContain("train")
+describe("several taps", () => {
+  it("has one question open or waiting at a time", async () => {
+    confirm.mockClear()
+    const answers: ((allowed: boolean) => void)[] = []
+    confirm.mockImplementation(
+      () => new Promise((resolve) => answers.push(resolve))
+    )
+    const first = Promise.withResolvers<string>()
+    const { dispose, tap } = createRoot((cleanup) => {
+      const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
+      const tapModel = (name: string) =>
+        maybeWarnBeforeModelSelect(
+          {
+            ...baseModel,
+            name: name as LLMModel["name"],
+            openrouterName: name,
+            zeroDataRetentionSupported: false,
+          },
+          () => first.resolve(name)
+        )
+      return { dispose: cleanup, tap: tapModel }
+    })
+    tap("vendor/a")
+    tap("vendor/a")
+    tap("vendor/b")
+    expect(confirm).toHaveBeenCalledOnce()
+    answers[0]!(true)
+    expect(await first.promise).toBe("vendor/a")
+    // Answered, so the next model can ask.
+    tap("vendor/b")
+    expect(confirm).toHaveBeenCalledTimes(2)
+    dispose()
   })
 })

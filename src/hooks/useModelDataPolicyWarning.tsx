@@ -1,10 +1,14 @@
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
+import type { KeyStorageListResponse } from "@/api/keyStorage"
 import type { LLMModel } from "@/api/services"
 import {
   mayKeepPrompts,
-  routedWithDittoPrivacy,
+  noTrainingOnDittoKey,
+  ownKeyServes,
 } from "@/components/model-preferences/modelDataPolicy"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useAcknowledgements } from "@/hooks/useModelCuration"
 import { msg, useT } from "@/i18n"
 
@@ -14,12 +18,12 @@ export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
 }
 
 /**
- * Who may keep prompts and what for, for `t()`. Ditto rules out training only for
- * models it routes itself. A provider picked by prefix has its own terms, which may
- * allow more.
+ * Who may keep prompts and what for, for `t()`. "Not to train" is said only when it is
+ * certain that Ditto's key answers through OpenRouter. Everything else is under the
+ * company's own terms.
  */
-export function promptKeepingNote(model: LLMModel) {
-  return routedWithDittoPrivacy(model)
+export function promptKeepingNote(model: LLMModel, dittoKeyAnswers: boolean) {
+  return dittoKeyAnswers && noTrainingOnDittoKey(model)
     ? msg(
         "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
       )
@@ -27,6 +31,9 @@ export function promptKeepingNote(model: LLMModel) {
         "The company that runs this model may keep and use your prompts under its own terms."
       )
 }
+
+/** Clients with a question open or waiting. A second tap doesn't add another one. */
+const asking = new WeakSet<QueryClient>()
 
 /**
  * Asks once per model whether its provider may keep prompts, before the model is
@@ -36,7 +43,21 @@ export function useModelDataPolicyWarning() {
   const t = useT()
   const { user } = useAuth()
   const { answered, save } = useAcknowledgements()
-  const { showConfirmationDialog } = useConfirmationDialog()
+  const { requestConfirmation } = useConfirmationDialog()
+  const queryClient = useQueryClient()
+  useUserKeyStorage()
+
+  /**
+   * The account's keys, or `undefined` while they aren't known: not loaded, or changed
+   * and not loaded again yet. Read from the cache, as in `useAcknowledgements`.
+   */
+  const savedKeys = (uid: string) => {
+    const state = queryClient.getQueryState<KeyStorageListResponse>([
+      "keyStorage",
+      uid,
+    ])
+    return state?.isInvalidated ? undefined : state?.data?.keys
+  }
 
   /** `inUse`: the model is the one already chosen here, so there is nothing to ask. */
   const maybeWarnBeforeModelSelect = (
@@ -46,7 +67,14 @@ export function useModelDataPolicyWarning() {
   ) => {
     // The account at the moment of the click, also if another one signs in meanwhile.
     const actor = user()
-    if (!actor || inUse || !mayKeepPrompts(model)) {
+    const keys = actor && savedKeys(actor.uid)
+    if (
+      !actor ||
+      inUse ||
+      !mayKeepPrompts(model) ||
+      // On their own key the person's agreement with that company applies.
+      (keys && ownKeyServes(model, keys))
+    ) {
       onConfirm()
       return
     }
@@ -72,19 +100,24 @@ export function useModelDataPolicyWarning() {
       return
     }
 
-    showConfirmationDialog({
+    if (asking.has(queryClient)) return
+    asking.add(queryClient)
+    void requestConfirmation({
       drawerPriority: true,
       title: t(msg("Allow {{name}}?"), { name: model.displayName }),
-      content: t(promptKeepingNote(model)),
+      content: t(promptKeepingNote(model, !!keys)),
       confirmLabel: t(msg("Allow")),
       cancelLabel: t(msg("Cancel")),
-      onConfirm: () => {
-        // The question was for the account that clicked.
-        if (user()?.uid !== actor.uid) return
-        remember()
-        onConfirm()
-      },
+      // It may have waited behind another dialog.
+      alreadyConfirmed: () => !!answered(actor, acknowledgementKey),
     })
+      .finally(() => asking.delete(queryClient))
+      .then((allowed) => {
+        // The question was for the account that clicked.
+        if (!allowed || user()?.uid !== actor.uid) return
+        if (answered(actor, acknowledgementKey) !== true) remember()
+        onConfirm()
+      })
   }
 
   return {

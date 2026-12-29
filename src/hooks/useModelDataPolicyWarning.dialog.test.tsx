@@ -38,6 +38,7 @@ const answer = (id: string) => ({
 
 type Answers = { acknowledgements: { acknowledgementKey: string }[] }
 let load: () => Promise<Answers>
+let loadKeys: () => Promise<{ keys: object[] }>
 let save: (input: { acknowledgementKey: string }) => Promise<unknown>
 let client: QueryClient
 const picked = vi.fn()
@@ -48,11 +49,16 @@ beforeEach(() => {
   picked.mockReset()
   unhandled.mockReset()
   load = async () => ({ acknowledgements: [] })
+  loadKeys = async () => ({ keys: [] })
   save = async (input) => input
   mocks.fetch.mockReset()
   mocks.fetch.mockImplementation(
-    (_url: string, _schema: unknown, options: any) =>
-      options?.method === "PUT" ? save(options.body) : load()
+    (url: string, _schema: unknown, options: any) =>
+      url.includes("key-storage")
+        ? loadKeys()
+        : options?.method === "PUT"
+          ? save(options.body)
+          : load()
   )
   client = new QueryClient()
   process.on("unhandledRejection", unhandled)
@@ -63,19 +69,19 @@ afterEach(() => {
   process.off("unhandledRejection", unhandled)
 })
 
-function Picker(props: { inUse?: string }) {
+function Picker(props: { inUse?: string; models?: LLMModel[] }) {
   const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   return (
     <>
-      {["vendor/a", "vendor/b"].map((id) => (
+      {(props.models ?? [model("vendor/a"), model("vendor/b")]).map((row) => (
         <button
           onClick={() =>
-            maybeWarnBeforeModelSelect(model(id), () => picked(id), {
-              inUse: id === props.inUse,
+            maybeWarnBeforeModelSelect(row, () => picked(row.displayName), {
+              inUse: row.name === props.inUse,
             })
           }
         >
-          {id}
+          {row.displayName}
         </button>
       ))}
     </>
@@ -90,11 +96,11 @@ const saves = () =>
     .map((call) => call[2].body.acknowledgementKey)
 const settled = () => new Promise((resolve) => setTimeout(resolve, 20))
 
-async function open(inUse?: string) {
+async function open(inUse?: string, models?: LLMModel[]) {
   render(() => (
     <QueryClientProvider client={client}>
       <ConfirmationDialogProvider>
-        <Picker inUse={inUse} />
+        <Picker inUse={inUse} models={models} />
       </ConfirmationDialogProvider>
     </QueryClientProvider>
   ))
@@ -120,7 +126,7 @@ describe("the question about a model's data policy", () => {
     await question("vendor/a")
     fireEvent.click(button(/^Allow/))
     await closed()
-    expect(picked.mock.calls).toEqual([["vendor/a"]])
+    await waitFor(() => expect(picked.mock.calls).toEqual([["vendor/a"]]))
     await waitFor(() => expect(saves()).toEqual(["model-data-policy:vendor/a"]))
 
     // A load that doesn't end: reading the query's data in a click would throw.
@@ -173,7 +179,7 @@ describe("the question about a model's data policy", () => {
     await question("vendor/a")
     fireEvent.click(button(/^Allow/))
     await closed()
-    expect(picked).toHaveBeenCalledOnce()
+    await waitFor(() => expect(picked).toHaveBeenCalledOnce())
     await waitFor(() => expect(saves()).toHaveLength(1))
     await settled()
     expect(unhandled).not.toHaveBeenCalled()
@@ -240,8 +246,8 @@ describe("the question about a model's data policy", () => {
     pick("vendor/a")
     await question("vendor/a")
     fireEvent.click(button(/^Allow/))
-    mocks.user = { uid: "u2" }
     await waitFor(() => expect(saves()).toHaveLength(1))
+    mocks.user = { uid: "u2" }
     const put = mocks.fetch.mock.calls.find((call) => call[2]?.method === "PUT")
     expect(put![2].user).toBe(clicked)
     finishSave()
@@ -312,5 +318,135 @@ describe("the question about a model's data policy", () => {
     pick("vendor/a")
     expect(picked).toHaveBeenCalledOnce()
     await notAsked()
+  })
+})
+
+const NO_TRAINING =
+  "The company that runs this model may keep your prompts to check for abuse, but not to train on them."
+const OWN_TERMS =
+  "The company that runs this model may keep and use your prompts under its own terms."
+const key = (provider: string, fields: object = {}) => ({
+  provider,
+  label: "",
+  configured: true,
+  enabled: true,
+  ...fields,
+})
+const row = (catalogProvider: string, id: string) =>
+  ({
+    ...model(id),
+    catalogProvider,
+    displayName: `${catalogProvider}: ${id}`,
+  }) as LLMModel
+
+describe("whose key answers", () => {
+  // The server sends "no zero retention" for the OpenAI and Anthropic catalogs also when
+  // the person's own key answers.
+  it.each([
+    ["openrouter", "deepseek/x", "openrouter"],
+    ["openrouter", "openai/gpt-x", "openai"],
+    ["openrouter", "anthropic/claude-x", "claude"],
+    ["openai", "openai/gpt-x", "openai"],
+    ["openai", "openai/gpt-x", "openrouter"],
+    ["anthropic", "anthropic/claude-x", "claude"],
+    ["anthropic", "anthropic/claude-x", "openrouter"],
+    ["gm", "gm/x", "gm"],
+  ])(
+    "doesn't ask in %s for %s on the person's own %s key",
+    async (catalog, id, provider) => {
+      loadKeys = async () => ({ keys: [key(provider)] })
+      const picks = row(catalog, id)
+      await open(undefined, [picks])
+      pick(picks.displayName)
+      expect(picked).toHaveBeenCalledOnce()
+      await notAsked()
+      expect(saves()).toEqual([])
+    }
+  )
+
+  it.each([
+    ["openrouter", "deepseek/x", NO_TRAINING],
+    // These may go to the vendor directly, on Ditto's account there.
+    ["openrouter", "openai/gpt-x", OWN_TERMS],
+    ["openrouter", "anthropic/claude-x", OWN_TERMS],
+    ["openrouter", "google/gemini-x", OWN_TERMS],
+    ["openai", "openai/gpt-x", OWN_TERMS],
+    ["anthropic", "anthropic/claude-x", OWN_TERMS],
+    ["gm", "gm/x", OWN_TERMS],
+  ])("on Ditto's key, %s with %s says: %s", async (catalog, id, note) => {
+    // None of these keys answers: another provider's, a labelled and a disabled one.
+    loadKeys = async () => ({
+      keys: [
+        key("groq"),
+        key("openrouter", { label: "work" }),
+        key("openai", { enabled: false }),
+      ],
+    })
+    const picks = row(catalog, id)
+    await open(undefined, [picks])
+    pick(picks.displayName)
+    expect(await question(picks.displayName)).toHaveAccessibleDescription(note)
+  })
+
+  it.each([
+    ["load", () => new Promise<never>(() => {})],
+    ["failed", () => Promise.reject(new DittoHTTPError(403, "no"))],
+  ])(
+    "promises nothing about training when the keys aren't known (%s)",
+    async (_name, keys) => {
+      loadKeys = keys
+      render(() => (
+        <QueryClientProvider client={client}>
+          <ConfirmationDialogProvider>
+            <Picker />
+          </ConfirmationDialogProvider>
+        </QueryClientProvider>
+      ))
+      await waitFor(() =>
+        expect(
+          client.getQueryData(["userAcknowledgements", "u1"])
+        ).toBeDefined()
+      )
+      await settled()
+      pick("vendor/a")
+      expect(await question("vendor/a")).toHaveAccessibleDescription(OWN_TERMS)
+    }
+  )
+
+  it("follows a key that was just added", async () => {
+    await open()
+    let finish!: (value: { keys: object[] }) => void
+    loadKeys = () => new Promise((resolve) => (finish = resolve))
+    void client.invalidateQueries({ queryKey: ["keyStorage"] })
+    await waitFor(() => expect(client.isFetching()).toBe(1))
+    // The old list says "no key", which may be wrong by now.
+    pick("vendor/a")
+    expect(await question("vendor/a")).toHaveAccessibleDescription(OWN_TERMS)
+    fireEvent.click(button(/^Cancel/))
+    await closed()
+    finish({ keys: [key("openrouter")] })
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    await settled()
+    pick("vendor/a")
+    expect(picked).toHaveBeenCalledOnce()
+    await notAsked()
+  })
+})
+
+describe("a waiting question", () => {
+  it("doesn't open when the answer came while it waited", async () => {
+    await open()
+    // The closed dialog keeps its place for a moment, so the next one waits.
+    pick("vendor/a")
+    await question("vendor/a")
+    fireEvent.click(button(/^Cancel/))
+    await closed()
+    pick("vendor/a")
+    client.setQueryData(["userAcknowledgements", "u1"], {
+      acknowledgements: [answer("vendor/a")],
+    })
+    await waitFor(() => expect(picked).toHaveBeenCalledOnce())
+    await notAsked()
+    expect(saves()).toEqual([])
   })
 })

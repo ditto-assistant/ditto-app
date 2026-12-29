@@ -13,8 +13,9 @@ import { useAppearance } from "@/components/appearance-provider"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import { Button } from "@/components/ui/button"
 import { useEnterKeyBehavior } from "@/hooks/useEnterKeyBehavior"
-import { useUserPreferences } from "@/hooks/useUser"
+import { useUser, useUserPreferences } from "@/hooks/useUser"
 import { useVoices } from "@/hooks/useVoices"
+import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import type { GenUISettingControl as GenUISettingControlValue } from "./genUIProtocol"
 
@@ -124,13 +125,14 @@ export const GenUISettingControl: Component<{
   control: GenUISettingControlValue
 }> = (props) => {
   const preferences = useUserPreferences()
+  const userQuery = useUser()
   const appearance = useAppearance()
   const enterKey = useEnterKeyBehavior()
   const voices = useVoices()
   // A backend-authored card bakes in the real current value. A client-built
   // one (a2ui/providers/settings.ts) deliberately leaves it blank — that used
   // to be resolved by a component this replaced, so appearance/behaviour keys
-  // are read live here instead. `main_model` / `read_aloud_voice` /
+  // are read live here instead, and so is `main_model`. `read_aloud_voice` /
   // `reasoning_effort` have no local reader in this component, so those still
   // trust whatever the card supplied.
   const liveCurrent = createMemo((): string => {
@@ -150,6 +152,13 @@ export const GenUISettingControl: Component<{
         return a.radius
       case "enter_key_behavior":
         return enterKey.enterKeyBehavior()
+      case "main_model":
+        return (
+          (userQuery.isPending
+            ? undefined
+            : queryData(userQuery)?.preferences?.preferredModels?.mainModel) ||
+          props.control.current
+        )
       default:
         return props.control.current
     }
@@ -250,6 +259,7 @@ export const GenUISettingControl: Component<{
             fallback={
               <ModelPicker
                 value={selected()}
+                savedValue={liveCurrent()}
                 onSelect={setSelected}
                 defaultLabel="Ditto default"
                 hideSelectedSummary
@@ -320,7 +330,11 @@ export const GenUISettingControl: Component<{
             <Button
               type="button"
               onClick={apply}
-              disabled={status() === "applying" || selected() === liveCurrent()}
+              disabled={
+                status() === "applying" ||
+                !selected() ||
+                selected() === liveCurrent()
+              }
             >
               <Show when={status() === "applying"} fallback="Apply">
                 <Loader2 aria-hidden="true" /> Applying…
