@@ -91065,6 +91065,26 @@
     "Protect unsaved skill changes": {
       "hash": "48c163699110af13",
       "source": "Protect unsaved skill changes"
+    },
+    "Clear expired chats automatically": {
+      "source": "Clear expired chats automatically",
+      "hash": "e4611af1359e3e92"
+    },
+    "Expired temporary chats are now removed from your device when Ditto starts and while it’s open, instead of waiting until you open Temporary Chats again. Updated notices also explain that Ditto and its AI providers process messages and what Ditto saves on its servers.": {
+      "source": "Expired temporary chats are now removed from your device when Ditto starts and while it’s open, instead of waiting until you open Temporary Chats again. Updated notices also explain that Ditto and its AI providers process messages and what Ditto saves on its servers.",
+      "hash": "9d4371885d780cde"
+    },
+    "Temporary chats": {
+      "source": "Temporary chats",
+      "hash": "04599871e31feb46"
+    },
+    "Closing Skills now asks before discarding files you've added to a new folder. The Markdown file picker also fits within the dialog on phones.": {
+      "hash": "1fbbc20d5c1373f0",
+      "source": "Closing Skills now asks before discarding files you've added to a new folder. The Markdown file picker also fits within the dialog on phones."
+    },
+    "Keep new skill folder drafts safe": {
+      "hash": "1b8844bb43fddf7b",
+      "source": "Keep new skill folder drafts safe"
     }
   }
 }
