@@ -22227,6 +22227,7 @@
   "You've used today's tries. You can still create it.": "Vous avez utilisé vos essais du jour. Vous pouvez quand même le créer.",
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "Vous avez atteint la limite de dépenses mensuelles de cette organisation. Seul le propriétaire qui finance l’organisation peut l’augmenter, dans la console d’administration sur le Web. Elle est aussi réinitialisée à la prochaine période de facturation.",
   "you@example.com": "you@example.com",
+  "Read the note above the message field, then send again.": "Lisez la note au-dessus du champ de message, puis envoyez à nouveau.",
   "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply.": "Vos messages à cet agent peuvent être traités avec le compte IA du propriétaire. Les paramètres de confidentialité de ce compte s'appliquent alors.",
   "Your {{vendor}} export is ready to review.": "Votre export {{vendor}} est prêt à être vérifié.",
   "Your {0} plan is ready": "Votre forfait {0} est prêt",

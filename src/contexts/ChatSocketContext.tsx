@@ -38,6 +38,7 @@ import {
   onCleanup,
   useContext,
 } from "solid-js"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { toast } from "@/lib/toast"
 import { applyChatCardRealtimeEvent } from "@/lib/chatCardState"
 import {
@@ -754,6 +755,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       return
     }
     try {
+      if (!(await sharedAgentNoteWasShown(agentID, graphID, t))) return false
       await retryFailedTurn({
         event,
         client: currentClient,

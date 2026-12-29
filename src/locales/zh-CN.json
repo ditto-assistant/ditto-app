@@ -22227,6 +22227,7 @@
   "You've used today's tries. You can still create it.": "你已用完今天的尝试次数，但仍可以创建。",
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "你已用完此组织的月度支出限额。只有为组织付费的所有者才能在网页版管理控制台中提高限额。限额也会在下一个计费周期重置。",
   "you@example.com": "you@example.com",
+  "Read the note above the message field, then send again.": "请先阅读消息输入框上方的说明，然后再次发送。",
   "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply.": "你发给此智能体的消息可能会使用所有者的 AI 账户处理。此时适用该账户的隐私设置。",
   "Your {{vendor}} export is ready to review.": "你的 {{vendor}} 导出已准备好，可供审核。",
   "Your {0} plan is ready": "你的 {0} 套餐已准备就绪",

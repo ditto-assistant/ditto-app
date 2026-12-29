@@ -16,9 +16,9 @@ import {
 import {
   confirmOwnThread,
   isSharedOwnerPending,
-  sharedAgentNeedsNotice,
   waitForSharedOwner,
 } from "@/api/agentShares"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -394,6 +394,7 @@ import {
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
 import {
+  type ComposerSubmitOptions,
   createAsideQueue,
   restoreAsideList,
   restoreAsideText,
@@ -744,15 +745,6 @@ class MessageEditDeletionError extends Error {
     super(message)
     this.name = "MessageEditDeletionError"
   }
-}
-
-/**
- * The chat turned out to be shared by somebody whose AI account can process the
- * message, after the person tapped Send. The note about it shows now; the text
- * goes back to the field and the person decides again.
- */
-class SharedAgentNoticeFirstError extends Error {
-  override name = "SharedAgentNoticeFirstError"
 }
 
 class WorkspaceChangedDuringSubmitError extends Error {
@@ -6280,12 +6272,9 @@ export default function SendMessage(props: SendMessageProps) {
 
   const handleSubmit = async (
     event?: Event,
-    options: { targetThreadID?: string; voiceAgent?: boolean } = {}
+    options: ComposerSubmitOptions = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
-    const ownerUnknownAtSend = isSharedOwnerPending(
-      options.targetThreadID ?? activeThreadId()
-    )
     if (isLiveDictating()) {
       return {
         status: "blocked",
@@ -6323,7 +6312,7 @@ export default function SendMessage(props: SendMessageProps) {
       setSubmitLocked(true)
     }
     try {
-      return await runHandleSubmit(options, singleSendGuard, ownerUnknownAtSend)
+      return await runHandleSubmit(options, singleSendGuard)
     } finally {
       activeSubmitEntryCount = Math.max(0, activeSubmitEntryCount - 1)
       if (activeSubmitEntryCount === 0) setSubmitActive(false)
@@ -6361,10 +6350,10 @@ export default function SendMessage(props: SendMessageProps) {
     return { status: "blocked", reason }
   }
 
+  let waitingForSharedOwner = false
   const runHandleSubmit = async (
-    options: { targetThreadID?: string; voiceAgent?: boolean },
-    singleSendGuard: boolean,
-    ownerUnknownAtSend: boolean
+    options: ComposerSubmitOptions,
+    singleSendGuard: boolean
   ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
@@ -6457,6 +6446,34 @@ export default function SendMessage(props: SendMessageProps) {
       setComposerText("")
       if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
+    }
+    // Before anything changes: no upload, no deleted original of an edit, no
+    // emptied field. A second tap meanwhile sends nothing.
+    if (waitingForSharedOwner)
+      return { status: "blocked", reason: "A message is already being sent." }
+    const sendThreadID = options.targetThreadID ?? activeThreadId()
+    const sendKgID = activeKgID()
+    if (sendKgID === "" && isSharedOwnerPending(sendThreadID)) {
+      const account = accountScopedStateVersion()
+      waitingForSharedOwner = true
+      const shown = await sharedAgentNoteWasShown(
+        sendThreadID,
+        sendKgID,
+        t
+      ).finally(() => (waitingForSharedOwner = false))
+      if (!shown)
+        return {
+          status: "blocked",
+          reason: "Read the note above the message field, then send again.",
+        }
+      if (
+        composerDisposed ||
+        !isCurrentPrincipal() ||
+        accountScopedStateVersion() !== account ||
+        activeKgID() !== sendKgID ||
+        (!options.targetThreadID && activeThreadId() !== sendThreadID)
+      )
+        return { status: "blocked", reason: "The chat changed meanwhile." }
     }
     const submittedMessageText = currentComposerMessage()
     const submittedCodeThreadID = codeThreadComposerActive()
@@ -7740,6 +7757,7 @@ export default function SendMessage(props: SendMessageProps) {
           matchingUnconfirmedResend?.clientMessageID ?? newClientMessageID()
         submittedClientMessageID = interactiveClientMessageID
         let optimisticPairID = ""
+        options.onSending?.()
         if (commandDrivenSubmit) {
           // Draw the turn now, in the frame the composer clears and turns
           // Submitting, keyed by the clientMessageID the server will echo. The
@@ -7950,26 +7968,19 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "completed" as const }
         }
 
-        // Before either way of sending: without a chat socket yet, a cold start
-        // takes the direct one.
-        if (
-          !(await awaitSharedRegistryForPersonalThread(
-            activeGraph().kgID,
-            targetThreadId,
-            () =>
-              sameSubmissionScope() &&
-              chatableActiveGraphTargetMatches(target, activeGraph())
-          ))
-        ) {
-          throw new WorkspaceChangedDuringSubmitError()
-        }
-        if (
-          ownerUnknownAtSend &&
-          !target.kgID &&
-          sharedAgentNeedsNotice(targetThreadId)
-        )
-          throw new SharedAgentNoticeFirstError()
         if (commandDrivenSubmit) {
+          const graphForSubmit = activeGraph()
+          if (
+            !(await awaitSharedRegistryForPersonalThread(
+              graphForSubmit.kgID,
+              targetThreadId,
+              () =>
+                sameSubmissionScope() &&
+                chatableActiveGraphTargetMatches(target, activeGraph())
+            ))
+          ) {
+            throw new WorkspaceChangedDuringSubmitError()
+          }
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
             userID,
@@ -8315,14 +8326,7 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
-        if (error instanceof SharedAgentNoticeFirstError) {
-          restoreInputAfterError()
-          finishSubmissionWaiting()
-          receipt = {
-            status: "blocked",
-            reason: "Read the note above the message field, then send again.",
-          }
-        } else if (error instanceof WorkspaceChangedDuringSubmitError) {
+        if (error instanceof WorkspaceChangedDuringSubmitError) {
           toast.error(error.message)
           restoreInputAfterError()
           finishSubmissionWaiting()
@@ -9144,18 +9148,29 @@ export default function SendMessage(props: SendMessageProps) {
       const [uid] = JSON.parse(identity) as [string]
       rememberActionDraftRecovery({ identity, uid, ...snapshot })
     },
-    submit: (options?: { targetThreadID?: string; voiceAgent?: boolean }) =>
+    submit: (options?: ComposerSubmitOptions) =>
       handleSubmit(undefined, options),
   }
-  const submitAside = (
+  const submitAside = async (
     text: string,
-    options?: { targetThreadID?: string; voiceAgent?: boolean },
+    options?: ComposerSubmitOptions,
     control?: LivePromptControl
   ): Promise<ComposeSubmitReceipt> => {
     const scope = actionDraftScope()
     // Before the queue: a held aside never swaps the person's draft out.
     const heldBefore = consentHold()
-    if (heldBefore) return Promise.resolve(heldBefore)
+    if (heldBefore) return heldBefore
+    if (
+      !(await sharedAgentNoteWasShown(
+        options?.targetThreadID ?? activeThreadId(),
+        activeKgID(),
+        t
+      ))
+    )
+      return {
+        status: "blocked",
+        reason: "Read the note above the message field, then send again.",
+      }
     return enqueueAside(() => {
       if (
         composerDisposed ||
@@ -9178,8 +9193,8 @@ export default function SendMessage(props: SendMessageProps) {
     return stopListening
   })
   onSettled(() => {
-    const stopListening = onRetryReplyRequest(({ prompt }) =>
-      submitAside(prompt)
+    const stopListening = onRetryReplyRequest(({ prompt, onSending }) =>
+      submitAside(prompt, { onSending })
     )
     return stopListening
   })

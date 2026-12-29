@@ -22227,6 +22227,7 @@
   "You've used today's tries. You can still create it.": "今日の試行回数を使い切りました。引き続き作成できます。",
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "この組織の月間支出上限に達しました。上限を引き上げられるのは、組織の費用を負担しているオーナーのみで、ウェブの管理者コンソールで行います。次の請求期間にもリセットされます。",
   "you@example.com": "you@example.com",
+  "Read the note above the message field, then send again.": "入力欄の上にある説明を読んでから、もう一度送信してください。",
   "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply.": "このエージェントへのメッセージは、所有者のAIアカウントで処理されることがあります。その場合、そのアカウントのプライバシー設定が適用されます。",
   "Your {{vendor}} export is ready to review.": "{{vendor}}のエクスポートを確認できるようになりました。",
   "Your {0} plan is ready": "{0}プランの準備ができました",

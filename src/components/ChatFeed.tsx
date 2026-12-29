@@ -24,6 +24,7 @@ import {
   registerGenUIAnswer,
 } from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
 import {
@@ -1183,7 +1184,14 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     )
   }
 
-  const retryFailedPrompt = async (row: ChatSocketEvent) => {
+  const retryFailedPrompt = async (
+    row: ChatSocketEvent
+  ): Promise<void | false> => {
+    const thread = activeThreadId()
+    if (!(await sharedAgentNoteWasShown(thread, activeGraph().kgID, t)))
+      return false
+    // Another chat is open now; the failed message keeps its Retry.
+    if (activeThreadId() !== thread) return false
     const graph = activeGraph()
     const agentID = activeAgentID()
     const uid = authUser()?.uid ?? ""
@@ -3558,7 +3566,7 @@ interface MessagesListProps {
   /** Return everything in this chat to the chat it was moved from. */
   onMoveConversationBack: () => void
   retryAvailable: boolean
-  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void | false>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
   onJumpToReplyTarget?: (target: {
     pairID: string
@@ -3762,7 +3770,7 @@ interface ServerMessagesProps {
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
   retryAvailable: boolean
-  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void | false>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
   onJumpToReplyTarget?: (target: {
     pairID: string

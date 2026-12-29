@@ -18,6 +18,7 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import { requestRetryReply } from "@/lib/retryReply"
 import {
   beginSharedAgentsLoading,
   confirmOwnThread,
@@ -11821,48 +11822,139 @@ describe("SendMessage", () => {
         finishSharedAgentsLoading()
         forgetOwnThreads()
       })
-      const sendWhilePending = async (socket = true) => {
+      const NOTE = "Read the note above the message field, then send again."
+      const settle = async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        flush()
+      }
+      const sendWhilePending = async (
+        socket = true,
+        button = "Send message"
+      ) => {
         mockCommandProtocolEnabled[1](socket)
         mockActiveThreadId[1]("thread-followup")
         mockMessage[1]("hello there")
         const release = beginSharedAgentsLoading()
         renderSendMessage()
-        fireEvent.click(screen.getByLabelText("Send message"))
-        await new Promise((resolve) => setTimeout(resolve, 50))
-        flush()
-        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
-        expect(mockPrompt).not.toHaveBeenCalled()
+        fireEvent.click(screen.getByLabelText(button))
+        await settle()
+        nothingChanged()
         return release
       }
-
-      it("keeps the text when the note about the owner's account comes up, and sends on the next tap", async () => {
-        const release = await sendWhilePending()
-        setSharedAgentsRegistry([shared(true)])
-        release()
-        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
-        await waitFor(() =>
-          expect(screen.getByLabelText("Send message")).toBeEnabled()
-        )
+      const nothingChanged = () => {
+        expect(mockMessage[0]()).toBe("hello there")
         expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
         expect(mockPrompt).not.toHaveBeenCalled()
+        expect(mockDeleteConversation).not.toHaveBeenCalled()
+        expect(mockAddSendingCommandMessage).not.toHaveBeenCalled()
+        expect(mockAddOptimisticMessage).not.toHaveBeenCalled()
+      }
+      const noteComesUp = async (release: () => void) => {
+        setSharedAgentsRegistry([shared(true)])
+        release()
+        await waitFor(() =>
+          expect(toast.info).toHaveBeenCalledWith(NOTE, expect.anything())
+        )
+        await settle()
+        nothingChanged()
+      }
+
+      it.each([
+        ["with", true],
+        ["without", false],
+      ])(
+        "changes nothing %s a chat socket when the note comes up, says why, and sends on the next tap",
+        async (_, socket) => {
+          const release = await sendWhilePending(socket)
+          await noteComesUp(release)
+          if (socket) mockSteerTurnSubmitAck("thread-followup", "starting")
+          fireEvent.click(screen.getByLabelText("Send message"))
+          await waitFor(() =>
+            expect(
+              socket ? mockSocketExecuteCommand : mockPrompt
+            ).toHaveBeenCalledOnce()
+          )
+        }
+      )
+
+      it("keeps the original of an edited message when the send is held back", async () => {
+        mockEditingMessage[1]({
+          pairID: "pair-edit",
+          originalText: "hello",
+          agentID: "thread-followup",
+        })
+        const release = await sendWhilePending(true, "Save message edit")
+        await noteComesUp(release)
+        expect(mockFinishMessageEdit).not.toHaveBeenCalled()
+        expect(mockEditingMessage[0]()).toMatchObject({ pairID: "pair-edit" })
+      })
+
+      it("keeps files and the reply target for the second tap", async () => {
+        const file = createTestFile("plan.pdf", "application/pdf")
+        mockDocuments[1]([file])
+        const reply = {
+          pairID: "pair-reply-1",
+          role: "assistant" as const,
+          author: "Trip planner",
+          preview: "Pack light.",
+          available: true,
+        }
+        mockReplyingTo[1](reply)
+        const release = await sendWhilePending()
+        await noteComesUp(release)
+        expect(mockDocuments[0]()).toEqual([file])
+        expect(mockReplyingTo[0]()).toEqual(reply)
 
         mockSteerTurnSubmitAck("thread-followup", "starting")
         fireEvent.click(screen.getByLabelText("Send message"))
         await waitFor(() =>
           expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
         )
+        // Uploaded once, when it was attached or sent.
+        expect(mockUploadFile).toHaveBeenCalledOnce()
+        const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+          { payload: { metadata: Record<string, unknown> } },
+        ]
+        expect(JSON.stringify(command.payload.metadata)).toContain(
+          "pair-reply-1"
+        )
       })
 
-      it("also holds a send without a chat socket until the chat is known", async () => {
-        const release = await sendWhilePending(false)
-        setSharedAgentsRegistry([shared(true)])
-        release()
-        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
+      it("sends once for two taps while it waits", async () => {
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        await sendWhilePending()
+        const button = screen.queryByLabelText("Send message")
+        if (button) fireEvent.click(button)
+        fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+          key: "Enter",
+        })
+        await settle()
+        confirmOwnThread("thread-followup")
         await waitFor(() =>
-          expect(screen.getByLabelText("Send message")).toBeEnabled()
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
         )
-        expect(mockPrompt).not.toHaveBeenCalled()
-        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        await settle()
+        expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+      })
+
+      it("keeps a cut-off reply and the draft when its retry is held back", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockActiveThreadId[1]("thread-followup")
+        mockMessage[1]("hello there")
+        const release = beginSharedAgentsLoading()
+        renderSendMessage()
+        const onSending = vi.fn()
+        const first = requestRetryReply({ prompt: "Plan my week", onSending })
+        await settle()
+        nothingChanged()
+        await noteComesUp(release)
+        expect((await first).status).toBe("blocked")
+        expect(onSending).not.toHaveBeenCalled()
+
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        await requestRetryReply({ prompt: "Plan my week", onSending })
+        expect(onSending).toHaveBeenCalledOnce()
+        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
       })
 
       it("sends an own chat without a chat socket as soon as it is known", async () => {
