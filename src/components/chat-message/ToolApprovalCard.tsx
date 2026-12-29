@@ -115,7 +115,11 @@ import {
   decidableApprovalsKey,
   outcomeIsUnknown,
 } from "@/hooks/useNotificationInbox"
-import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  holdFocusWhileDropped,
+  restoreFocusIfDropped,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { agentHandoffFromApproval } from "@/lib/agentHandoff"
@@ -1105,6 +1109,8 @@ export const ToolApprovalCard: Component<{
       )?.querySelector<HTMLElement>("[data-tool-approval-reason]")
       notice?.scrollIntoView?.({ block: "nearest" })
       notice?.focus({ preventScroll: true })
+      // Never a click that does nothing: without a notice it says so here.
+      if (!notice) setDecisionError(openAgainText(t))
       return
     }
     const id = approvalId()
@@ -1118,6 +1124,23 @@ export const ToolApprovalCard: Component<{
     const generation = decisionGeneration
     // A disabled button loses the focus; it returns if the card stays open.
     const focusedCard = document.activeElement?.closest("[data-tool-approval]")
+    // The card may be another element by the time the answer is here: its
+    // message is drawn again when the server says that the card changed.
+    const answerOnCard = () =>
+      Array.from(
+        (focusedCard?.isConnected
+          ? focusedCard
+          : document.querySelector(`[data-tool-approval="${CSS.escape(id)}"]`)
+        )?.querySelectorAll<HTMLElement>("[data-tool-approval-feedback]") ?? []
+      ).at(-1)
+    /** This card is off the page: the new one gets the focus once it says why. */
+    const focusRedrawn = () => {
+      if (focusedCard && !focusedCard.isConnected && auth.user()?.uid === uid)
+        holdFocusWhileDropped(answerOnCard, {
+          preventScroll: true,
+          windowMs: 3000,
+        })
+    }
     setDecisionError("")
     setDeciding(decision)
     let passkeyProof: string | undefined
@@ -1246,8 +1269,10 @@ export const ToolApprovalCard: Component<{
       generation !== decisionGeneration ||
       approvalId() !== id ||
       auth.user()?.uid !== uid
-    )
+    ) {
+      if (response.err) focusRedrawn()
       return
+    }
     decisionInFlight = false
     if (!response.err) {
       // The server answered with the decision it recorded: it has landed.
@@ -1348,8 +1373,10 @@ export const ToolApprovalCard: Component<{
       generation !== decisionGeneration ||
       approvalId() !== id ||
       auth.user()?.uid !== uid
-    )
+    ) {
+      focusRedrawn()
       return
+    }
     const refreshed = refetchResult?.data
     if (refreshed && refreshed.status !== "pending") {
       syncToolApprovalCardState(queryClient, uid, refreshed)
@@ -1372,14 +1399,11 @@ export const ToolApprovalCard: Component<{
     setDecidedHere(false)
     if (refusal()?.toolChanged) markGuard.present()
     // The error, the answer or the note, whichever is on the card now.
-    restoreFocusIfDropped(
-      Array.from(
-        focusedCard?.querySelectorAll<HTMLElement>(
-          "[data-tool-approval-feedback]"
-        ) ?? []
-      ).at(-1),
-      { preventScroll: true }
+    if (
+      focusedCard &&
+      !restoreFocusIfDropped(answerOnCard(), { preventScroll: true })
     )
+      scheduleRestoreFocusIfDropped(answerOnCard, { preventScroll: true })
   }
 
   // Refresh Space switcher/settings caches when an approval reaches confirmed
