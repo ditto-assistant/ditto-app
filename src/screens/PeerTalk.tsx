@@ -40,7 +40,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { msg, T, useT, Var } from "@/i18n"
 import { notifyError, toUserFacingError } from "@/lib/errors"
 import type { ChatScrollController } from "@/lib/chat/scrollController"
-import { queryData } from "@/lib/queryData"
+import { latestQueryData, queryData } from "@/lib/queryData"
 
 // Only mount for the owner. Talk quotes their own rate (zero), while
 // publish settings hold the separate rate displayed on the share page.
@@ -97,7 +97,9 @@ export default function PeerTalk() {
   const address = () => params.address || DEFAULT_PEER_ADDRESS
 
   const agentQuery = usePeerTalkAgent(handle, address)
-  const agent = createMemo(() => queryData(agentQuery)?.agent)
+  // It refreshes while the page is open; the last answer stands meanwhile, so
+  // typing never waits for it.
+  const agent = createMemo(() => latestQueryData(agentQuery)?.agent)
   const conversation = usePeerTalkMessages(handle, address, () => !!agent())
   const messages = createMemo(
     () => queryData(conversation.query)?.messages ?? ([] as PeerTalkMessage[])

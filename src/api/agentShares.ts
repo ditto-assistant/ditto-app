@@ -186,25 +186,64 @@ export function finishSharedAgentsLoading(): void {
   resolve?.()
 }
 
-// Whether this account has shared agents is still unknown: its flags or the list
-// are on their way. Plain state plus the version signal, like the map, so the
-// thread lookup below the mount sees it in the same pass.
-let sharedAgentsSettling = false
+/** The longest anything waits to learn who a chat belongs to. */
+export const SHARED_AGENTS_WAIT_MS = 10_000
 
-export function isSharedAgentsSettling(): boolean {
-  sharedAgentsVersion()
-  return sharedAgentsSettling
+// Chats found in this account's own directory. Nobody else's list decides about
+// them, so they never wait for it.
+let ownThreads = new Set<string>()
+let wakeWaiting = Promise.withResolvers<void>()
+
+export function confirmOwnThread(threadId: string): void {
+  if (ownThreads.has(threadId)) return
+  ownThreads.add(threadId)
+  if (!sharedAgentsPending) return
+  setSharedAgentsVersion((v) => v + 1)
+  const wake = wakeWaiting
+  wakeWaiting = Promise.withResolvers<void>()
+  wake.resolve()
 }
 
-export function setSharedAgentsSettling(settling: boolean): void {
-  if (sharedAgentsSettling === settling) return
-  sharedAgentsSettling = settling
-  setSharedAgentsVersion((v) => v + 1)
+/** Another account's directory follows: nothing known about chats carries over. */
+export function forgetOwnThreads(): void {
+  ownThreads = new Set()
+}
+
+/**
+ * Whether it is still open if a personal chat is this account's own or shared
+ * with it. A request for it needs the owner, so it waits.
+ */
+export function isSharedOwnerPending(
+  threadId: string | null | undefined
+): boolean {
+  sharedAgentsVersion()
+  return (
+    !!threadId &&
+    threadId !== "main" &&
+    sharedAgentsPending !== null &&
+    !ownThreads.has(threadId) &&
+    !sharedAgentsMap.has(threadId)
+  )
+}
+
+/** Resolves once `isSharedOwnerPending(threadId)` is over. */
+export async function waitForSharedOwner(
+  threadId: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const end = Date.now() + SHARED_AGENTS_WAIT_MS
+  while (isSharedOwnerPending(threadId) && Date.now() < end)
+    await waitForSharedAgentsRegistry(
+      end - Date.now(),
+      signal,
+      wakeWaiting.promise
+    )
 }
 
 export async function waitForSharedAgentsRegistry(
   timeoutMs = 5_000,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  wake?: Promise<void>
 ): Promise<void> {
   if (signal?.aborted) {
     throw signal.reason ?? new DOMException("Aborted", "AbortError")
@@ -215,6 +254,7 @@ export async function waitForSharedAgentsRegistry(
   let onAbort: (() => void) | undefined
   try {
     const racers: Promise<void>[] = [pending]
+    if (wake) racers.push(wake)
     if (timeoutMs > 0) {
       racers.push(
         new Promise<void>((resolve) => {

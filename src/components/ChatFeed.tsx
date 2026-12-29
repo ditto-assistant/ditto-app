@@ -343,7 +343,7 @@ import { UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
+  isSharedOwnerPending,
 } from "@/api/agentShares"
 import { useChatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import HistoryImportTurn from "./chat-message/HistoryImportTurn"
@@ -1897,7 +1897,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       return null
     const id = activeThreadId()
     if (id && id !== MAIN_SESSION_ID) {
-      if (getSharedAgentForThread(id) || isSharedAgentsLoading()) return null
+      if (getSharedAgentForThread(id) || isSharedOwnerPending(id)) return null
       const session = sessions().find((row) => row.id === id)
       if (
         !session ||

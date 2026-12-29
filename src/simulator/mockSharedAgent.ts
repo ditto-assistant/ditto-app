@@ -22,6 +22,9 @@ export const simulatorSharedAgents = () =>
       ]
     : []
 
+/** The talk page of the shared agent. Its messages come from the usual mock. */
+export const SHARED_AGENT_PEER_PATH = "/api/v5/peer/agents/avery/agent_main"
+
 export const simulatorPeerAgent = () => ({
   handle: "@avery",
   username: "avery",

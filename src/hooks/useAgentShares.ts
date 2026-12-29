@@ -5,6 +5,7 @@ import {
   createMemo,
   onCleanup,
   snapshot,
+  untrack,
 } from "solid-js"
 import {
   type AgentParticipant,
@@ -15,8 +16,9 @@ import {
   beginSharedAgentsLoading,
   createAgentShare,
   deleteAgentShare,
+  forgetOwnThreads,
   setSharedAgentsRegistry,
-  setSharedAgentsSettling,
+  SHARED_AGENTS_WAIT_MS,
   SharedAgentsListResponseSchema,
   type SharedAgentSummary,
   sharedAgentsWithMeUrl,
@@ -33,13 +35,8 @@ export const SHARED_AGENTS_QUERY_KEY = "sharedAgentsWithMe"
 export const AGENT_SHARES_QUERY_KEY = "agentShares"
 export const AGENT_PARTICIPANTS_QUERY_KEY = "agentParticipants"
 
-/** How long other chats wait for a slow list before they load without it. */
-export const SHARED_AGENTS_WAIT_MS = 3_000
 const SHARED_AGENTS_POLL_MS = 60_000
 const SHARED_AGENTS_RETRY_MS = 15_000
-
-const accessRefused = (error: unknown): boolean =>
-  hasErrorStatus(error, 401) || hasErrorStatus(error, 403)
 
 /** The agents shared with this account. `SharedAgentsSync` keeps them fresh. */
 export function useSharedAgentsWithMe(options: { poll?: boolean } = {}) {
@@ -55,11 +52,12 @@ export function useSharedAgentsWithMe(options: { poll?: boolean } = {}) {
     enabled,
     staleTime: 15_000,
     // An open chat learns of a change its owner makes, such as an AI account
-    // added later. Only while there is something to ask about.
+    // added later. Only while there is something to ask about. After an error
+    // that can pass, a 401 included, it asks again sooner (useDittoQuery stops
+    // at a permanent one).
     refetchInterval: options.poll
       ? (q) => {
-          if (q.state.status === "error")
-            return accessRefused(q.state.error) ? false : SHARED_AGENTS_RETRY_MS
+          if (q.state.status === "error") return SHARED_AGENTS_RETRY_MS
           return q.state.data?.agents.length ? SHARED_AGENTS_POLL_MS : false
         }
       : false,
@@ -68,8 +66,8 @@ export function useSharedAgentsWithMe(options: { poll?: boolean } = {}) {
 
   const agents = createMemo<SharedAgentSummary[]>(() => {
     if (!enabled()) return []
-    // A failed refetch keeps the agents already loaded; a refused one doesn't.
-    if (query.isError && accessRefused(query.error)) return []
+    // A failed refetch keeps the agents already loaded; a 403 doesn't.
+    if (query.isError && hasErrorStatus(query.error, 403)) return []
     // Deep: a refetch can change one field of an agent and keep the rest. The
     // last answer stands while it runs, so a poll holds nothing else.
     const list = deepData(latestQueryData(query)?.agents)
@@ -87,65 +85,49 @@ export function useSharedAgentsWithMe(options: { poll?: boolean } = {}) {
 
 /**
  * Loads the shared agents into the registry chats read. Mounted once, above the
- * thread provider: a phone has no sidebar while its drawer is closed, and a
- * reloaded chat needs the answer before its thread is looked up.
+ * thread provider: a phone has no sidebar while its drawer is closed.
  */
 export function SharedAgentsSync(): null {
   const { user } = useAuth()
   const features = useFeatures()
   const shared = useSharedAgentsWithMe({ poll: true })
 
-  let releaseLoading: (() => void) | null = null
+  // One wait per account, from its start until the list (or its flag) is there,
+  // has failed, or took too long.
+  let waitedFor: string | undefined
+  let release: (() => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
-  let waited = false
-  const release = () => {
+  const settle = () => {
     clearTimeout(timer)
-    timer = undefined
-    const held = releaseLoading
-    releaseLoading = null
+    const held = release
+    release = undefined
     held?.()
-    setSharedAgentsSettling(false)
   }
-  const wait = () => {
-    if (waited || timer !== undefined) return
-    setSharedAgentsSettling(true)
-    timer = setTimeout(() => {
-      waited = true
-      release()
-    }, SHARED_AGENTS_WAIT_MS)
+  const wait = (uid: string) => {
+    if (waitedFor === uid) return
+    settle()
+    waitedFor = uid
+    release = beginSharedAgentsLoading()
+    timer = setTimeout(settle, SHARED_AGENTS_WAIT_MS)
   }
-  wait()
-  onCleanup(release)
+  const first = untrack(() => user()?.uid)
+  if (first) wait(first)
+  onCleanup(settle)
 
   createEffect(
     () => ({
       uid: user()?.uid,
-      active: shared.enabled(),
-      flagsPending: features.isPending,
-      pending: shared.query.isPending,
+      waiting: shared.enabled()
+        ? shared.query.isPending
+        : !!user()?.uid && features.isPending,
       list: shared.agents(),
     }),
-    ({ uid, active, flagsPending, pending, list }, previous) => {
-      if (previous && previous.uid !== uid) waited = false
-      if (!uid) {
-        setSharedAgentsRegistry([])
-        return
-      }
-      if (!active) {
-        setSharedAgentsRegistry([])
-        if (flagsPending) wait()
-        else release()
-        return
-      }
-      if (pending) {
-        setSharedAgentsRegistry([])
-        wait()
-        if (!waited && !releaseLoading)
-          releaseLoading = beginSharedAgentsLoading()
-        return
-      }
-      setSharedAgentsRegistry(list)
-      release()
+    ({ uid, waiting, list }, previous) => {
+      if (previous && previous.uid !== uid) forgetOwnThreads()
+      setSharedAgentsRegistry(waiting ? [] : list)
+      if (uid && waiting) return wait(uid)
+      settle()
+      waitedFor = uid
     }
   )
   return null

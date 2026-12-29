@@ -10,10 +10,7 @@ import {
   snapshot,
   untrack,
 } from "solid-js"
-import {
-  getSharedAgentForThread,
-  isSharedAgentsLoading,
-} from "@/api/agentShares"
+import { isSharedOwnerPending } from "@/api/agentShares"
 import {
   type AgentDraft,
   agentDraftPath,
@@ -285,15 +282,7 @@ export function useComposerDraft(
     enabled: () => {
       const current = scope()
       if (!enabled() || current === null || localOnly()) return false
-      if (
-        current.kgID === "" &&
-        current.agentID !== "main" &&
-        !getSharedAgentForThread(current.agentID) &&
-        isSharedAgentsLoading()
-      ) {
-        return false
-      }
-      return true
+      return !(current.kgID === "" && isSharedOwnerPending(current.agentID))
     },
     staleTime: 60 * 1000, // 60s — prevent a refetch while the user is typing
     refetchOnMount: false, // only fetch on initial load per composer

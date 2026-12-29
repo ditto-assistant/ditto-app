@@ -13,11 +13,7 @@ import {
   agentSkillsUrl,
   availableSkills,
 } from "@/api/agentSkills"
-import {
-  getSharedAgentForThread,
-  isSharedAgentsLoading,
-  waitForSharedAgentsRegistry,
-} from "@/api/agentShares"
+import { isSharedOwnerPending, waitForSharedOwner } from "@/api/agentShares"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -595,14 +591,8 @@ export async function awaitSharedRegistryForPersonalThread(
   threadId: string | null | undefined,
   stillCurrent: () => boolean
 ): Promise<boolean> {
-  if (
-    !kgID &&
-    threadId &&
-    threadId !== MAIN_SESSION_ID &&
-    !getSharedAgentForThread(threadId) &&
-    isSharedAgentsLoading()
-  ) {
-    await waitForSharedAgentsRegistry()
+  if (!kgID && threadId && isSharedOwnerPending(threadId)) {
+    await waitForSharedOwner(threadId)
     return stillCurrent()
   }
   return true

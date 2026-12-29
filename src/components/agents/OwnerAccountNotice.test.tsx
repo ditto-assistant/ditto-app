@@ -17,6 +17,15 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => ({ ready: true, kgID: graph.kgID }),
 }))
 
+const home = vi.hoisted(() => ({
+  surface: "chat",
+  pending: null as object | null,
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({ mainSurface: () => home.surface }))
+vi.mock("@/hooks/usePendingAgentThread", () => ({
+  pendingAgentThread: () => home.pending,
+}))
+
 const share = (ownerAccountAnswers: boolean) =>
   setSharedAgentsRegistry([
     SharedAgentSummarySchema.parse({
@@ -32,6 +41,8 @@ const share = (ownerAccountAnswers: boolean) =>
 afterEach(() => {
   cleanup()
   graph.kgID = ""
+  home.surface = "chat"
+  home.pending = null
   setSharedAgentsRegistry([])
 })
 
@@ -53,6 +64,23 @@ describe("SharedAgentAccountNotice", () => {
   it("shows nothing in a shared Space", () => {
     graph.kgID = "space-1"
     share(true)
+    render(() => <SharedAgentAccountNotice />)
+    expect(screen.queryByRole("note")).toBeNull()
+  })
+
+  it.each(["temporary", "agent-tasks", "new-chat"] as const)(
+    "shows nothing on the %s surface",
+    (surface) => {
+      share(true)
+      home.surface = surface
+      render(() => <SharedAgentAccountNotice />)
+      expect(screen.queryByRole("note")).toBeNull()
+    }
+  )
+
+  it("shows nothing while a new chat is being started", () => {
+    share(true)
+    home.pending = { agentId: "other" }
     render(() => <SharedAgentAccountNotice />)
     expect(screen.queryByRole("note")).toBeNull()
   })

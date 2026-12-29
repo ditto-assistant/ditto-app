@@ -2,6 +2,8 @@ import { type Component, createMemo, Show } from "solid-js"
 import { getSharedAgentForThread } from "@/api/agentShares"
 import { Info } from "@/components/shell/AppIcons"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { mainSurface } from "@/hooks/useHomeScreen"
+import { pendingAgentThread } from "@/hooks/usePendingAgentThread"
 import { useThreads } from "@/hooks/useThreads"
 import { T } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -16,7 +18,7 @@ export const OwnerAccountNotice: Component<{ class?: string }> = (props) => (
     )}
     data-testid="owner-account-notice"
   >
-    <Info class="shrink-0" aria-hidden="true" />
+    <Info class="mt-px size-3.5! shrink-0" aria-hidden="true" />
     <span class="min-w-0">
       <T>
         Your messages to this agent can be processed with the owner's AI
@@ -37,6 +39,8 @@ export const SharedAgentAccountNotice: Component<{ class?: string }> = (
   const graph = useActiveGraphState()
   const applies = createMemo(
     () =>
+      mainSurface() === "chat" &&
+      !pendingAgentThread() &&
       graph().ready &&
       graph().kgID === "" &&
       getSharedAgentForThread(threads.activeThreadId())?.ownerAccountAnswers ===

@@ -38,6 +38,7 @@ import {
   simulatorSessionsForGraph,
 } from "./mockChatSidebar"
 import {
+  SHARED_AGENT_PEER_PATH,
   sharedAgentScenario,
   simulatorPeerAgent,
   simulatorSharedAgents,
@@ -303,16 +304,14 @@ export function handleMockChatAgents(
     }
   }
   if (
-    url.pathname.startsWith("/api/v5/peer/agents/") &&
+    url.pathname === SHARED_AGENT_PEER_PATH &&
     method === "GET" &&
     sharedAgentScenario()
   ) {
     return {
       handled: true,
       status: 200,
-      body: url.pathname.endsWith("/messages")
-        ? { messages: [] }
-        : { agent: simulatorPeerAgent() },
+      body: { agent: simulatorPeerAgent() },
     }
   }
   const shareMatch = url.pathname.match(
