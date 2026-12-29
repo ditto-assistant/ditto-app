@@ -18894,6 +18894,7 @@
   "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs.": "이제 브라우저 탭 제목에 현재 보고 있는 채팅, 라이브러리 탭 또는 설정 페이지가 표시되어 탭 간에 이동할 때 현재 위치를 더 쉽게 확인할 수 있습니다.",
   "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop.": "번들로 제공되는 heyditto 명령줄 도구에 이제 Ditto Desktop에서 실행하는 데 필요한 패키지가 포함됩니다.",
   "The Cards/Graph toggle has been removed in favor of a streamlined graph-only experience. Subject graphs no longer show a duplicate node for the subject you're already viewing.": "Cards/Graph 전환 기능이 제거되어 더욱 간소화된 그래프 전용 환경을 제공합니다. 이제 주제 그래프에 현재 보고 있는 주제의 중복 노드가 표시되지 않습니다.",
+  "The central Space isn't available anymore, so Ditto can't use it in channels. Choose another Space.": "중앙 스페이스를 더 이상 사용할 수 없어 Ditto가 채널에서 사용할 수 없습니다. 다른 스페이스를 선택하세요.",
   "The charge includes a {0} processing fee, which adds no credits.": "결제에는 {0}의 처리 수수료가 포함되며, 크레딧은 추가되지 않습니다.",
   "The chat and usage panel remain easier to reach at high zoom, and the settings layout leaves more room for fields on smaller screens.": "확대 수준이 높을 때에도 채팅 및 사용량 패널에 더 쉽게 접근할 수 있으며, 설정 레이아웃에서는 작은 화면에서 필드에 더 넉넉한 공간을 제공합니다.",
   "The chat app didn't accept it. Try again.": "채팅 앱에서 이를 수락하지 않았습니다. 다시 시도해 주세요.",

@@ -45,6 +45,29 @@ export function toggleReadSpace(
     : next
 }
 
+/**
+ * Asks before channels read every shared Space, then runs onConfirm. The
+ * question lives outside the settings drawer and would open behind it.
+ */
+export function useConfirmWideReads(): (onConfirm: () => void) => void {
+  const t = useT()
+  const { showConfirmationDialog } = useConfirmationDialog()
+  const drawer = useContext(DrawerDialogContext)
+  return (onConfirm) =>
+    showConfirmationDialog({
+      title: t(msg("Answer from other shared Spaces too?")),
+      content: t(
+        msg(
+          "In channels, Ditto also answers from other shared Spaces the asking person has access to. Everyone in the channel can read what it quotes."
+        )
+      ),
+      confirmLabel: t(msg("Use other Spaces too")),
+      cancelLabel: t(msg("Cancel")),
+      onConfirm,
+      drawerPriority: drawer?.active() ?? false,
+    })
+}
+
 export type SpaceOption = { kgID: string; label: string }
 
 /** Chooses the install's central Space. */
@@ -52,6 +75,8 @@ export const CentralSpacePicker: Component<{
   installId: string
   value: string
   spaces: SpaceOption[]
+  /** Names a chosen Space that is not among the ones to choose from. */
+  valueLabel?: string
   disabled: boolean
   onChange: (kgId: string) => void
 }> = (props) => {
@@ -68,7 +93,10 @@ export const CentralSpacePicker: Component<{
         disabled={props.disabled}
         class="min-h-11 w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-xs text-foreground disabled:opacity-50"
       >
-        <option value="">{t(msg("Select a workspace…"))}</option>
+        {/* A chosen Space can be replaced, not taken away. */}
+        <option value="" selected={!props.value} disabled={!!props.value}>
+          {t(msg("Select a workspace…"))}
+        </option>
         {/* Keep the current value visible even if it isn't in the writable
             list (e.g. a company graph not returned here) so opening settings
             never silently drops the target. */}
@@ -77,10 +105,21 @@ export const CentralSpacePicker: Component<{
             props.value && !props.spaces.some((s) => s.kgID === props.value)
           }
         >
-          <option value={props.value}>{props.value}</option>
+          <option value={props.value} selected>
+            {props.valueLabel || props.value}
+          </option>
         </Show>
-        <For each={props.spaces}>
-          {(space) => <option value={space.kgID}>{space.label}</option>}
+        {/* Selected on the option: the select's own value is not applied again
+            when the list loads after it. */}
+        <For each={props.spaces} keyed={(space) => space.kgID}>
+          {(space) => (
+            <option
+              value={space().kgID}
+              selected={space().kgID === props.value}
+            >
+              {space().label}
+            </option>
+          )}
         </For>
       </select>
     </div>
@@ -96,6 +135,9 @@ export const SlackReadScope: Component<{
   readGraphIds: string[]
   centralKgId: string
   spaces: SpaceOption[]
+  centralLabel?: string
+  /** The chosen central Space is archived, deleted or no longer shared. */
+  centralUnavailable: boolean
   /** False until the Spaces are known, so an empty list is not taken as none. */
   spacesLoaded: boolean
   disabled: boolean
@@ -105,32 +147,22 @@ export const SlackReadScope: Component<{
   children?: JSX.Element
 }> = (props) => {
   const t = useT()
-  const { showConfirmationDialog } = useConfirmationDialog()
-  // The confirmation lives outside this drawer and would open behind it.
-  const drawer = useContext(DrawerDialogContext)
+  const confirmWideReads = useConfirmWideReads()
   const centralOnly = () => readsOnlyCentral(props.readGraphIds)
   const name = () => `slack-reads-${props.installId}`
+  let centralRadio: HTMLInputElement | undefined
 
-  const widen = (event: MouseEvent) => {
+  // Pointer, arrow keys and assistive tools all arrive as a change. The choice
+  // shown stays the saved one until the person confirms.
+  const widen = (event: Event & { currentTarget: HTMLInputElement }) => {
     if (!centralOnly()) return
-    // The choice changes once it is confirmed, not on the click.
-    event.preventDefault()
-    showConfirmationDialog({
-      title: t(msg("Answer from other shared Spaces too?")),
-      content: t(
-        msg(
-          "In channels, Ditto also answers from other shared Spaces the asking person has access to. Everyone in the channel can read what it quotes."
-        )
-      ),
-      confirmLabel: t(msg("Use other Spaces too")),
-      cancelLabel: t(msg("Cancel")),
-      onConfirm: () => props.onReadChange([]),
-      drawerPriority: drawer?.active() ?? false,
-    })
+    event.currentTarget.checked = false
+    if (centralRadio) centralRadio.checked = true
+    confirmWideReads(() => props.onReadChange([]))
   }
 
   return (
-    <fieldset class="space-y-2" disabled={props.disabled}>
+    <fieldset class="min-w-0 space-y-2" disabled={props.disabled}>
       <legend class="text-sm font-medium">
         <T>What Ditto reads in channels</T>
       </legend>
@@ -140,6 +172,7 @@ export const SlackReadScope: Component<{
           name={name()}
           class="mt-0.5 h-4 w-4 shrink-0"
           checked={centralOnly()}
+          ref={(el) => (centralRadio = el)}
           onChange={() => props.onReadChange([CENTRAL_SPACE])}
         />
         <span class="space-y-0.5">
@@ -159,9 +192,26 @@ export const SlackReadScope: Component<{
             installId={props.installId}
             value={props.centralKgId}
             spaces={props.spaces}
+            valueLabel={
+              props.centralUnavailable
+                ? t(msg("Unavailable Space"))
+                : props.centralLabel
+            }
             disabled={props.disabled}
             onChange={props.onCentralChange}
           />
+          <Show when={props.centralUnavailable}>
+            <p
+              class="flex items-start gap-1.5 text-xs text-destructive"
+              role="alert"
+            >
+              <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <T>
+                The central Space isn't available anymore, so Ditto can't use it
+                in channels. Choose another Space.
+              </T>
+            </p>
+          </Show>
           <Show when={!props.centralKgId}>
             <p class="flex items-start gap-1.5 text-xs text-muted-foreground">
               <AlertTriangle class="mt-0.5 h-3.5 w-3.5 shrink-0" />
@@ -189,7 +239,7 @@ export const SlackReadScope: Component<{
           name={name()}
           class="mt-0.5 h-4 w-4 shrink-0"
           checked={!centralOnly()}
-          onClick={widen}
+          onChange={widen}
         />
         <span class="space-y-0.5">
           <span class="block font-medium">

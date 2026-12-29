@@ -57,6 +57,7 @@ import {
   readsOnlyCentral,
   SlackReadScope,
   toggleReadSpace,
+  useConfirmWideReads,
 } from "./SlackReadScope"
 import { BASE_URL } from "@/firebaseConfig"
 import { copyTextToClipboard } from "@/lib/clipboard"
@@ -2188,6 +2189,11 @@ const SlackInstallRow: Component<{
         )
   )
 
+  const centralLabel = createMemo(() => {
+    const g = readableGraphs().find((k) => k.kgID === defaultKgId())
+    return g ? knowledgeGraphLabel(g) : ""
+  })
+
   const csv = (a: string[]) => a.join(",")
   const fromCsv = (v: string) =>
     v
@@ -2219,15 +2225,19 @@ const SlackInstallRow: Component<{
   const readSpaces = createMemo(() =>
     namedReadSpaces(readGraphIds(), defaultKgId())
   )
-  const toggleReadGraph = (kgID: string, checked: boolean) => {
-    commitSettings({
-      readGraphIds: toggleReadSpace(
-        readGraphIds(),
-        defaultKgId(),
-        kgID,
-        checked
-      ),
-    })
+  const confirmWideReads = useConfirmWideReads()
+  const toggleReadGraph = (kgID: string, input: HTMLInputElement) => {
+    const next = toggleReadSpace(
+      readGraphIds(),
+      defaultKgId(),
+      kgID,
+      input.checked
+    )
+    const save = () => commitSettings({ readGraphIds: next })
+    if (next.length > 0) return save()
+    // Without its last Space, the list would read every shared Space.
+    input.checked = true
+    confirmWideReads(save)
   }
 
   const handleCodeModeChange = (mode: "off" | "auto" | "always") => {
@@ -2293,6 +2303,13 @@ const SlackInstallRow: Component<{
           installId={props.install.id}
           readGraphIds={readGraphIds()}
           centralKgId={defaultKgId()}
+          centralLabel={centralLabel()}
+          centralUnavailable={
+            !graphs.isPending &&
+            !graphs.isError &&
+            !!defaultKgId() &&
+            !centralLabel()
+          }
           spaces={writableSpaces()}
           spacesLoaded={!graphs.isPending && !graphs.isError}
           disabled={updateInstall.isPending}
@@ -2313,9 +2330,7 @@ const SlackInstallRow: Component<{
                     <input
                       type="checkbox"
                       checked={readSpaces().includes(g.kgID)}
-                      onChange={(e) =>
-                        toggleReadGraph(g.kgID, e.currentTarget.checked)
-                      }
+                      onChange={(e) => toggleReadGraph(g.kgID, e.currentTarget)}
                       disabled={updateInstall.isPending}
                       class="h-3.5 w-3.5"
                     />
@@ -2369,6 +2384,7 @@ const SlackInstallRow: Component<{
               <CentralSpacePicker
                 installId={props.install.id}
                 value={defaultKgId()}
+                valueLabel={centralLabel()}
                 spaces={writableSpaces()}
                 disabled={updateInstall.isPending}
                 onChange={handleGraphChange}

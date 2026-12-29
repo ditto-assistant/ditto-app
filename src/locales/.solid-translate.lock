@@ -90517,6 +90517,10 @@
     "Use Shift+Tab without inserting a mention": {
       "hash": "31936d22ca85776c",
       "source": "Use Shift+Tab without inserting a mention"
+    },
+    "The central Space isn't available anymore, so Ditto can't use it in channels. Choose another Space.": {
+      "hash": "cb2469579f3dcb49",
+      "source": "The central Space isn't available anymore, so Ditto can't use it in channels. Choose another Space."
     }
   }
 }

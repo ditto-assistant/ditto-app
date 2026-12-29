@@ -18894,6 +18894,7 @@
   "The browser tab title now reflects the chat, Library tab, or Settings page you’re viewing, making it easier to identify where you are when navigating between tabs.": "浏览器标签页标题现在会显示您正在查看的聊天、资源库标签页或设置页面，让您在不同标签页之间切换时更容易确认所在位置。",
   "The bundled heyditto command-line tool now includes the packages it needs to run in Ditto Desktop.": "捆绑的 heyditto 命令行工具现在包含了在 Ditto Desktop 中运行所需的软件包。",
   "The Cards/Graph toggle has been removed in favor of a streamlined graph-only experience. Subject graphs no longer show a duplicate node for the subject you're already viewing.": "已移除“卡片/图谱”切换，改为更简洁的纯图谱体验。主题图谱不再为当前正在查看的主题显示重复节点。",
+  "The central Space isn't available anymore, so Ditto can't use it in channels. Choose another Space.": "中心空间已不可用，因此 Ditto 无法在频道中使用它。请选择其他空间。",
   "The charge includes a {0} processing fee, which adds no credits.": "该笔扣款包含 {0} 的处理费，该费用不会增加积分。",
   "The chat and usage panel remain easier to reach at high zoom, and the settings layout leaves more room for fields on smaller screens.": "在高缩放比例下，聊天和使用情况面板仍更易访问；在较小屏幕上，设置布局也为字段留出了更多空间。",
   "The chat app didn't accept it. Try again.": "聊天应用未接受该消息。请重试。",

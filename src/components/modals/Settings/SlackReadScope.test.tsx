@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { SlackBotPanel } from "./AppsTabContent"
@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   mutate: vi.fn(() => Promise.resolve()),
   install: {} as Record<string, unknown>,
   graphs: [] as Record<string, unknown>[],
+  setGraphs: (_: Record<string, unknown>[] | undefined) => {},
 }))
 vi.mock("@/hooks/useSlack", () => ({
   useSlackStatus: () => ({
@@ -25,12 +26,25 @@ vi.mock("@/hooks/useSlack", () => ({
   useUpdateSlackInstall: () => ({ mutate: mocks.mutate, isPending: false }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
-  useAccessibleKnowledgeGraphs: () => ({
-    data: { knowledgeGraphs: mocks.graphs },
-    isPending: false,
-    isSuccess: true,
-    isError: false,
-  }),
+  useAccessibleKnowledgeGraphs: () => {
+    const [graphs, setGraphs] = createSignal<
+      Record<string, unknown>[] | undefined
+    >(mocks.graphs)
+    mocks.setGraphs = setGraphs
+    return {
+      get data() {
+        const knowledgeGraphs = graphs()
+        return knowledgeGraphs && { knowledgeGraphs }
+      },
+      get isPending() {
+        return !graphs()
+      },
+      get isSuccess() {
+        return !!graphs()
+      },
+      isError: false,
+    }
+  },
 }))
 vi.mock("@/hooks/useAutomations", () => ({
   useAutomationTools: () => ({ data: { tools: [] }, isPending: false }),
@@ -130,6 +144,8 @@ it("widens only after the person confirms what changes", () => {
   fireEvent.click(others())
   flush()
   expect(mocks.mutate).not.toHaveBeenCalled()
+  expect(onlyCentral().checked).toBe(true)
+  expect(others().checked).toBe(false)
   const dialog = mocks.confirm.mock.calls[0][0]
   expect(dialog.content).toBe(
     "In channels, Ditto also answers from other shared Spaces the asking person has access to. Everyone in the channel can read what it quotes."
@@ -166,4 +182,70 @@ it("never empties a list that follows the central Space", () => {
     toggleReadSpace(["central"], "app_launch", "app_launch", false)
   ).toEqual(["central"])
   expect(toggleReadSpace(["app_sales"], "", "app_sales", false)).toEqual([])
+})
+
+it("asks for a choice that arrives without a click, as from the arrow keys", () => {
+  show({ readGraphIds: ["central"] }, "app_launch")
+  others().checked = true
+  fireEvent.change(others())
+  flush()
+  expect(mocks.confirm).toHaveBeenCalledOnce()
+  expect(mocks.mutate).not.toHaveBeenCalled()
+  expect(onlyCentral().checked).toBe(true)
+  expect(others().checked).toBe(false)
+})
+
+it.each([
+  ["the central Space by its id", "app_launch", "Launch"],
+  ["another Space", "app_sales", "Sales"],
+])("asks before the last Space of a list, %s, is unchecked", (_, id, label) => {
+  show({ readGraphIds: [id] }, "app_launch")
+  const box = screen.getByRole<HTMLInputElement>("checkbox", { name: label })
+  fireEvent.click(box)
+  flush()
+  expect(mocks.mutate).not.toHaveBeenCalled()
+  expect(box.checked).toBe(true)
+  mocks.confirm.mock.calls[0][0].onConfirm()
+  flush()
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    installId: "i1",
+    patch: { settings: { readGraphIds: [] } },
+  })
+})
+
+it("unchecks one of several Spaces without a question", () => {
+  show({ readGraphIds: ["app_launch", "app_sales"] })
+  fireEvent.click(screen.getByRole("checkbox", { name: "Sales" }))
+  flush()
+  expect(mocks.confirm).not.toHaveBeenCalled()
+  expect(mocks.mutate).toHaveBeenCalledExactlyOnceWith({
+    installId: "i1",
+    patch: { settings: { readGraphIds: ["app_launch"] } },
+  })
+})
+
+it("keeps the chosen central Space selected when the list loads and refreshes", () => {
+  const graphs = mocks.graphs
+  show({ readGraphIds: ["central"] }, "app_sales")
+  const value = () => (picker() as HTMLSelectElement).value
+  mocks.setGraphs(undefined)
+  flush()
+  expect(value()).toBe("app_sales")
+  mocks.setGraphs(graphs)
+  flush()
+  expect(value()).toBe("app_sales")
+  mocks.setGraphs(graphs.map((graph) => ({ ...graph })))
+  flush()
+  expect(value()).toBe("app_sales")
+})
+
+it("says when the central Space is gone, but not while the list loads", () => {
+  show({ readGraphIds: ["central"] }, "app_old")
+  expect(screen.getByRole("alert")).toHaveTextContent(
+    "The central Space isn't available anymore"
+  )
+  expect(picker()).toHaveDisplayValue("Unavailable Space")
+  mocks.setGraphs(undefined)
+  flush()
+  expect(screen.queryByRole("alert")).toBeNull()
 })
