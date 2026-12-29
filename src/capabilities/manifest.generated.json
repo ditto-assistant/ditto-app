@@ -2759,6 +2759,7 @@
       "constraints": [
         "Both accounts approve an account merge, each with its own sign-in; the merged account is then deleted and can't be restored.",
         "Connected apps, API and MCP keys, vault secrets, team memberships and the plan don't move with an account merge.",
+        "Deleting an account, or merging it away, doesn't cancel an App Store or Google Play subscription. Cancel it in the store too, or the store keeps charging for it.",
         "Team Spaces can't be merged. Encrypted Spaces merge and stay encrypted: a Space an encrypted Space merges into becomes encrypted too."
       ],
       "category": "account",

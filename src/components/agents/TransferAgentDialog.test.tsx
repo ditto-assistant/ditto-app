@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
+import { DittoBackendError } from "@/types/errors"
 import { TransferAgentDialog } from "./TransferAgentDialog"
 
 const mocks = vi.hoisted(() => ({
@@ -37,17 +38,28 @@ beforeEach(() => {
   vi.useFakeTimers()
   mocks.search.mockReset()
   mocks.send.mockClear()
+})
+
+function renderDialog(displayName?: string) {
   render(() => (
     <TransferAgentDialog
       agent={customAgent}
+      displayName={displayName}
       currentKgID=""
       open
       onOpenChange={vi.fn()}
     />
   ))
-})
+}
 afterEach(() => {
   vi.useRealTimers()
+})
+
+it("identifies the selected namesake in the transfer title", () => {
+  renderDialog("Researcher · gent-1")
+  expect(screen.getByRole("dialog")).toHaveAccessibleName(
+    "Transfer Researcher · gent-1 to another account"
+  )
 })
 
 function typeRecipient(value: string) {
@@ -58,6 +70,7 @@ function typeRecipient(value: string) {
 }
 
 it("drops the previous recipient while the next search is pending", async () => {
+  renderDialog()
   mocks.search
     .mockResolvedValueOnce([{ username: "jordanlee" }])
     .mockResolvedValueOnce([{ username: "sampatel" }])
@@ -83,13 +96,37 @@ it("drops the previous recipient while the next search is pending", async () => 
   expect(mocks.send).not.toHaveBeenCalled()
 })
 
+it("requires a fresh Enter to send after picking a recipient", async () => {
+  renderDialog()
+  mocks.search.mockResolvedValueOnce([{ username: "sampatel" }])
+  const field = typeRecipient("sa")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  fireEvent.keyDown(field, { key: "Enter" })
+  flush()
+  expect(field).toHaveValue("@sampatel")
+  expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(false)
+  expect(mocks.send).not.toHaveBeenCalled()
+  fireEvent.keyUp(field, { key: "Enter" })
+  fireEvent.keyDown(field, { key: "Enter" })
+  expect(mocks.send).toHaveBeenCalledExactlyOnceWith({
+    agentId: customAgent.id,
+    input: { target: "@sampatel" },
+    kg: undefined,
+  })
+})
+
 it("waits for lookup and composition to finish before sending a typed handle", async () => {
+  renderDialog()
   mocks.search.mockResolvedValueOnce([])
   const field = typeRecipient("@example")
   fireEvent.keyDown(field, { key: "Enter" })
   expect(mocks.send).not.toHaveBeenCalled()
   await vi.advanceTimersByTimeAsync(300)
   flush()
+  fireEvent.keyDown(field, { key: "Enter", repeat: true })
+  expect(mocks.send).not.toHaveBeenCalled()
+  fireEvent.keyUp(field, { key: "Enter" })
   fireEvent.keyDown(field, { key: "Enter", keyCode: 229 })
   expect(mocks.send).not.toHaveBeenCalled()
   fireEvent.keyDown(field, { key: "Enter" })
@@ -98,4 +135,23 @@ it("waits for lookup and composition to finish before sending a typed handle", a
     input: { target: "@example" },
     kg: undefined,
   })
+})
+
+it("says when the search limit is reached, until the text changes", async () => {
+  renderDialog()
+  mocks.search.mockRejectedValueOnce(
+    new DittoBackendError({
+      status: 429,
+      code: "people_search_daily_limit",
+      message: "internal text",
+    })
+  )
+  typeRecipient("jo")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "You've reached today's limit for finding people."
+  )
+  typeRecipient("j")
+  expect(screen.queryByRole("status")).toBeNull()
 })

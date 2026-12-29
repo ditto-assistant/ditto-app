@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { describe, expect, it, vi } from "vitest"
 import { GenUISettingControl, settingPatchFor } from "./GenUISettingControl"
@@ -6,10 +6,19 @@ import { GenUISettingControl, settingPatchFor } from "./GenUISettingControl"
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
   setAppearance: vi.fn(),
+  readUser: (): unknown => undefined,
 }))
 
 vi.mock("@/hooks/useUser", () => ({
-  useUser: () => ({ isPending: false, isLoading: false, data: undefined }),
+  useUser: () => ({
+    isPending: false,
+    isLoading: false,
+    isSuccess: true,
+    isRefetchError: false,
+    get data() {
+      return mocks.readUser()
+    },
+  }),
   useUserPreferences: () => ({ mutate: mocks.mutate }),
 }))
 
@@ -35,10 +44,83 @@ vi.mock("@/hooks/useVoices", () => ({
 }))
 
 vi.mock("@/components/model-preferences/ModelPicker", () => ({
-  ModelPicker: () => null,
+  ModelPicker: (props: {
+    value: string
+    savedValue?: string
+    onSelect: (name: string) => void
+  }) => (
+    <>
+      <button
+        data-testid="picker"
+        onClick={() => props.onSelect("vendor/mine")}
+      >
+        {props.value} in use: {props.savedValue}
+      </button>
+      <button onClick={() => props.onSelect("")}>Reset to default</button>
+    </>
+  ),
 }))
 
 describe("GenUISettingControl", () => {
+  it("follows a profile that loads late until the person changes something", async () => {
+    const [profile, setProfile] = createSignal<unknown>()
+    mocks.readUser = profile
+    mocks.mutate.mockReset().mockResolvedValue(undefined)
+    const loaded = (mainModel: string) => ({
+      preferences: { preferredModels: { mainModel } },
+    })
+    const view = render(() => (
+      <GenUISettingControl
+        control={{
+          key: "main_model",
+          label: "Model",
+          current: "vendor/old",
+          options: [],
+        }}
+      />
+    ))
+    const picker = view.getByTestId("picker")
+    const apply = view.getByRole("button", { name: "Apply" })
+    expect(picker).toHaveTextContent("vendor/old in use: vendor/old")
+
+    setProfile(loaded("vendor/current"))
+    flush()
+    expect(picker).toHaveTextContent("vendor/current in use: vendor/current")
+    // Nothing was changed, so the old model can't be written back.
+    expect(apply).toBeDisabled()
+
+    fireEvent.click(picker)
+    flush()
+    setProfile(loaded("vendor/elsewhere"))
+    flush()
+    expect(picker).toHaveTextContent("vendor/mine in use: vendor/elsewhere")
+    fireEvent.click(apply)
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      preferredModels: { mainModel: "vendor/mine" },
+    })
+    mocks.readUser = () => undefined
+  })
+
+  it("applies a reset to the default model", () => {
+    const view = render(() => (
+      <GenUISettingControl
+        control={{
+          key: "main_model",
+          label: "Model",
+          current: "vendor/old",
+          options: [],
+        }}
+      />
+    ))
+    fireEvent.click(view.getByRole("button", { name: "Reset to default" }))
+    flush()
+    expect(view.getByTestId("picker")).toHaveTextContent("ditto/auto-balanced")
+    fireEvent.click(view.getByRole("button", { name: "Apply" }))
+    expect(mocks.mutate).toHaveBeenCalledWith({
+      preferredModels: { mainModel: "ditto/auto-balanced" },
+    })
+  })
+
   it("maps only registered values to typed preference patches", () => {
     expect(settingPatchFor("reasoning_effort", "auto")).toEqual({
       reasoningEffort: "",

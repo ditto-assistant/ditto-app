@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clarify GitHub chat access",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know which actions the setting controls",
+          "description": "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes."
+        }
+      ]
+    }
+  ]
+}

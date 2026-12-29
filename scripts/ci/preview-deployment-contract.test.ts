@@ -81,6 +81,22 @@ test("GitHub preview deploys candidate assets with trusted configurations and cr
     ".preview-control"
   )
   assert.equal(
+    steps.find((step) => step.id === "firebase_deploy")?.with?.disableComment,
+    "true"
+  )
+  assert.equal(
+    steps.find((step) => step.id === "firebase_deploy")?.with?.repoToken,
+    undefined
+  )
+  const statusCheck = steps.find(
+    (step) => step.name === "Publish Deploy Preview status check"
+  )
+  assert.ok(statusCheck, "Publish Deploy Preview status check step")
+  assert.equal(statusCheck.if, undefined)
+  assert.match(statusCheck.with?.script ?? "", /name:\s*'Deploy Preview'/)
+  assert.doesNotMatch(statusCheck.with?.script ?? "", /details_url/)
+  assert.doesNotMatch(statusCheck.with?.script ?? "", /web\.app|heyditto\.ai/)
+  assert.equal(
     steps.find(
       (step) => step.name === "QA shared session across app and consoles"
     )?.["working-directory"],

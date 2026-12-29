@@ -53,6 +53,18 @@ export const ToolApprovalSchema = z.object({
   errorRef: z.string().nullish(),
   expiresAt: z.string().nullish(),
   /**
+   * Set on a pending card that opened again because its tool changed: what
+   * happened, written for the person, its machine code, the host the tool is
+   * reached at now and what it says about itself now. A card closed for such a
+   * reason has only the code.
+   */
+  note: z.string().nullish().catch(undefined),
+  noteCode: z.string().nullish().catch(undefined),
+  /** Stands for the tool this row describes. Approving sends it back. */
+  shownMark: z.string().nullish().catch(undefined),
+  toolHost: z.string().nullish().catch(undefined),
+  toolDescription: z.string().nullish().catch(undefined),
+  /**
    * Provider-side outcome of an approved connected-chat send (GroupMe),
    * resolved by the server from the durable send receipt on every read.
    * `pending` means the provider's answer was uncertain: the message may be in
@@ -97,6 +109,14 @@ export const ToolApprovalSchema = z.object({
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>
 export type ToolApprovalDelivery = NonNullable<ToolApproval["delivery"]>
 
+/**
+ * The `shownMark` of the row the person decided on. Every approval has to say
+ * which one that was: the server refuses a call whose tool is not the one that
+ * was shown. NOT_SHOWN is for a screen that has no such row.
+ */
+export type ShownMark = string | undefined
+export const NOT_SHOWN: ShownMark = undefined
+
 export const toolApprovalPath = (approvalId: string) =>
   `/api/v5/tool-approvals/${encodeURIComponent(approvalId)}`
 
@@ -114,18 +134,20 @@ export const toolApprovalPath = (approvalId: string) =>
 export function approveToolApproval(
   approvalId: string,
   options: {
+    shownMark: ShownMark
     always?: boolean
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
     grantDurationMinutes?: number
-  } = {}
+  }
 ): Promise<Result<ToolApproval>> {
   const body: {
     always?: true
     edits?: SendEdits
     expectedSender?: string
     passkeyProof?: string
+    shownMark?: string
     grantDurationMinutes?: number
   } = {}
   if (options.always && !options.passkeyProof) body.always = true
@@ -133,6 +155,7 @@ export function approveToolApproval(
     body.edits = options.edits
   if (options.expectedSender) body.expectedSender = options.expectedSender
   if (options.passkeyProof) body.passkeyProof = options.passkeyProof
+  if (options.shownMark) body.shownMark = options.shownMark
   if (
     typeof options.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0

@@ -18,6 +18,14 @@ import {
 } from "./ChatAppDialog"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock("@/i18n", () => ({
   T: (props: { children: JSX.Element }) => <>{props.children}</>,
   msg: (key: string) => key,
@@ -49,10 +57,12 @@ vi.mock("./SettingsAppShell", () => ({
   SettingsAppStatusPill: () => <span>History connection status</span>,
   SettingsAppSection: (props: {
     children: JSX.Element
+    description?: JSX.Element
     title: JSX.Element
   }) => (
     <section>
       <h2>{props.title}</h2>
+      <p>{props.description}</p>
       {props.children}
     </section>
   ),
@@ -496,6 +506,8 @@ describe("ChatAppDialog connection diagnostics", () => {
       makeConnection({ status: "error", needsReconnect: false })
     )
     renderDialog(() => app)
+    expect(screen.getByTestId("account-reach")).toBeInTheDocument()
+    expect(screen.getByTestId("history-reach")).toHaveTextContent("Telegram")
     expect(screen.getByText("Needs attention")).toBeVisible()
     expect(
       screen.queryByRole("button", { name: "Reconnect Telegram" })
@@ -522,6 +534,30 @@ describe("ChatAppDialog connection diagnostics", () => {
       screen.queryByText(/Using the Ditto bot in this app requires a paid plan/)
     ).toBeNull()
   })
+  it.each([
+    [
+      "slack",
+      "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels the shared Spaces set for the workspace that you have access to. It answers only when you address it.",
+    ],
+    [
+      "discord",
+      "Talk to Ditto from inside the app. It answers from shared Spaces you have access to, and only when you address it.",
+    ],
+    [null, ""],
+  ] as const)("describes the %s bot, and none without a bot", (bot, text) => {
+    render(() => (
+      <ChatAppDialog
+        app={{ ...makeApp(makeConnection()), id: "app", name: "App", bot }}
+        onOpenChange={vi.fn()}
+        onRefresh={vi.fn()}
+        onConnect={vi.fn()}
+        onDisconnect={vi.fn()}
+      />
+    ))
+    const heading = screen.getByRole("heading", { name: "/ditto in App" })
+    expect(heading.nextElementSibling?.textContent).toBe(text)
+  })
+
   it("offers Telegram bot setup separately from personal account diagnostics", () => {
     render(() => (
       <ChatAppDialog

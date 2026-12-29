@@ -73,6 +73,7 @@ export default function AgentRowMenu(props: {
     if (!menus) return
     const target = props.agent ?? fallbackAgent(props)
     menus.openAgentContextMenu({ anchor, returnFocusTo: anchor }, target, {
+      displayName: props.agentName,
       newThread: props.newThread,
       canCustomize: !!props.agent,
       onShowHistory: props.onShowHistory,
@@ -99,6 +100,10 @@ export default function AgentRowMenu(props: {
           ? t(msg("Actions for {{name}}"), { name: props.agentName })
           : t(msg("Agent actions for {{name}}"), { name: props.agentName })
       }
+      onKeyDown={(event) => {
+        // Moving a row can return focus here before Enter is released.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
       onClick={(event) => {
         event.stopPropagation()
         openMenu(event.currentTarget)

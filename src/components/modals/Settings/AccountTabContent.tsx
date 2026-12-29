@@ -32,6 +32,7 @@ import {
   snapshot,
 } from "solid-js"
 import { createStore } from "solid-js"
+import { normalizeHandleInput } from "@/lib/normalizeHandleInput"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import {
@@ -39,11 +40,7 @@ import {
   AI_DATA_CONSENT_VERSION,
 } from "@/api/aiDataConsent"
 import { normalizeUserHandle, type ProfileLink, User } from "@/api/getUser"
-import {
-  handleFromInput,
-  setDittoHandle,
-  validateDittoHandle,
-} from "@/api/handle"
+import { setDittoHandle, validateDittoHandle } from "@/api/handle"
 import {
   deleteProfileAvatar,
   updateProfileDetails,
@@ -276,7 +273,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let lastNameInput: HTMLInputElement | undefined
   onSettled(() => {
     if (props.autoFocus === false) return
-    firstNameInput?.focus({ preventScroll: true })
+    firstNameInput?.focus({ preventScroll: !props.embedded })
     props.onAutoFocused?.()
   })
   const [pending, setPending] = createSignal(false)
@@ -665,9 +662,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               value={profileForm.handle}
               onInput={(event) => {
                 // Drop a typed "@" here so it never counts against the cap.
-                const value = handleFromInput(event.currentTarget.value)
-                if (value !== event.currentTarget.value)
-                  event.currentTarget.value = value
+                const value = normalizeHandleInput(event.currentTarget)
                 setProfileForm((form) => {
                   form.handle = value
                 })

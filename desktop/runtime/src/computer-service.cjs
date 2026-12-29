@@ -5,7 +5,7 @@ const os = require("node:os");
 const net = require("node:net");
 const http = require("node:http");
 const { randomBytes, randomUUID } = require("node:crypto");
-const { spawn } = require("node:child_process");
+const { execFile, spawn } = require("node:child_process");
 const { installComputerHelper } = require("./computer-helper.cjs");
 const { ComputerLocalPolicy } = require("./computer-local-policy.cjs");
 const { buildCatalog, callEngine, retiredTool } = require("./computer-engine.cjs");
@@ -15,6 +15,7 @@ const guardedInputs = new Set([
   "computer_type_text", "computer_type_text_chars", "computer_hotkey",
   "computer_press_key", "computer_set_value", "computer_drag", "computer_drag_cursor",
 ]);
+const windowReads = new Set(["computer_get_window_state"]);
 const highlightTool = {
   name: "computer_highlight",
   description: "After computer_get_desktop_state, show a temporary ring at global Mac logical coordinates. Use for pointing only. This session becomes observation-only.",
@@ -50,6 +51,79 @@ function showRing(launcher, x, y) {
     });
     child.stdout.once("data", () => resolve(child));
   });
+}
+
+// The engine's app list covers only apps in the Dock. macOS names the rest.
+function readBundleId(pid) {
+  if (process.platform !== "darwin") return Promise.resolve("");
+  return new Promise((resolve) => {
+    execFile(
+      "/usr/bin/lsappinfo",
+      ["info", "-only", "bundleid", String(pid)],
+      { timeout: 2000 },
+      (error, stdout) => resolve(error ? "" : (/bundleID"?="([^"]+)"/i.exec(stdout)?.[1] ?? "")),
+    );
+  });
+}
+
+// Paths and names of the installed apps with this bundle ID, for apps that the
+// engine's app list leaves out.
+const NAMES_SCRIPT = `
+function run([id]) {
+  ObjC.import("AppKit");
+  const text = (value) => ObjC.unwrap(value) || "";
+  const urls = $.NSWorkspace.sharedWorkspace.URLsForApplicationsWithBundleIdentifier($(id)).js;
+  return JSON.stringify(urls.flatMap((url) => {
+    const info = $.NSBundle.bundleWithURL(url);
+    return [
+      text(url.path),
+      text($.NSFileManager.defaultManager.displayNameAtPath(url.path)),
+      ...["CFBundleDisplayName", "CFBundleName"].map((key) => text(info.objectForInfoDictionaryKey(key))),
+    ];
+  }).filter(Boolean));
+}
+`;
+function readNamesForBundleId(id) {
+  if (process.platform !== "darwin") return Promise.resolve([]);
+  return new Promise((resolve) => {
+    execFile(
+      "/usr/bin/osascript",
+      ["-l", "JavaScript", "-e", NAMES_SCRIPT, "--", id],
+      { timeout: 2000 },
+      (error, stdout) => {
+        try {
+          resolve(error ? [] : JSON.parse(stdout));
+        } catch {
+          resolve([]);
+        }
+      },
+    );
+  });
+}
+
+// The engine opens an app by bundle ID, or else by its name or path. Every app
+// the call could mean counts, so each name of each one is checked.
+async function launchTarget(args, apps, namesForBundleId) {
+  const text = (value) => (typeof value === "string" ? value.trim() : "");
+  const key = (value) => text(value).normalize("NFC").replace(/\.app$/i, "").toLowerCase();
+  const id = text(args.bundle_id);
+  const wanted = key(args.name);
+  const matches = apps.filter((app) => {
+    if (text(app?.bundle_id).toLowerCase() === (id || text(args.name)).toLowerCase()) return true;
+    return !id && [app?.name, app?.launch_path, path.basename(text(app?.launch_path))].some((name) => key(name) === wanted);
+  });
+  const appBundleId = id || text(matches[0]?.bundle_id);
+  if (!appBundleId || matches.some((app) => !text(app.bundle_id))) return { verified: false };
+  const aliases = matches.length
+    ? matches.flatMap((app) => [app.bundle_id, app.name, app.launch_path])
+    : await namesForBundleId(appBundleId);
+  if (!aliases.length) return { verified: false };
+  return {
+    appName: text(matches[0]?.name) || text(args.name),
+    appBundleId,
+    aliases,
+    verified: true,
+  };
 }
 
 const MAX_RESULT = 24 * 1024 * 1024;
@@ -157,6 +231,8 @@ class ComputerService {
     onChange = () => {},
     localPolicy = null,
     resolveTarget = null,
+    bundleIdForPid = readBundleId,
+    namesForBundleId = readNamesForBundleId,
     monitor = watchInput,
     highlight = showRing,
   } = {}) {
@@ -172,6 +248,8 @@ class ComputerService {
     this.localPolicy =
       localPolicy || new ComputerLocalPolicy({ userDataDir: dataDir });
     this.resolveTarget = typeof resolveTarget === "function" ? resolveTarget : null;
+    this.bundleIdForPid = bundleIdForPid;
+    this.namesForBundleId = namesForBundleId;
     this.enabled = false;
     this.generation = 0;
     this.sessions = new Map();
@@ -420,7 +498,7 @@ class ComputerService {
     return this.status();
   }
 
-  recordObservedTargets(structured) {
+  recordObservedTargets(structured, limit = MAX_OBSERVED_ENTRIES) {
     if (!structured || typeof structured !== "object") return;
     const pickString = (...vals) => {
       for (const v of vals) {
@@ -468,8 +546,11 @@ class ComputerService {
           pid,
           appName: appName || prev.appName || "",
           appBundleId: appBundleId || prev.appBundleId || "",
+          aliases: [
+            ...new Set([...(prev.aliases ?? []), appName, pickString(entry.launch_path)]),
+          ].filter(Boolean),
         });
-        while (this.knownAppsByPid.size > MAX_OBSERVED_ENTRIES) {
+        while (this.knownAppsByPid.size > limit) {
           this.knownAppsByPid.delete(this.knownAppsByPid.keys().next().value);
         }
       }
@@ -521,14 +602,14 @@ class ComputerService {
           const key = `${record.pid}:${windowId}`;
           this.knownWindows.delete(key);
           this.knownWindows.set(key, record);
-          while (this.knownWindows.size > MAX_OBSERVED_ENTRIES) {
+          while (this.knownWindows.size > limit) {
             this.knownWindows.delete(this.knownWindows.keys().next().value);
           }
         }
         const idKey = String(windowId);
         this.knownWindowsById.delete(idKey);
         this.knownWindowsById.set(idKey, record);
-        while (this.knownWindowsById.size > MAX_OBSERVED_ENTRIES) {
+        while (this.knownWindowsById.size > limit) {
           this.knownWindowsById.delete(this.knownWindowsById.keys().next().value);
         }
       }
@@ -556,72 +637,68 @@ class ComputerService {
     rememberWindow(structured);
   }
 
+  // A window record has only a localized name, so the app list for the same
+  // process supplies the bundle ID and the app's other names.
   lookupCachedTarget(args) {
-    const pid = args.pid != null ? Number(args.pid) : null;
-    const windowId = args.window_id ?? args.windowId ?? null;
-    if (pid != null && Number.isInteger(pid) && windowId != null) {
-      const win = this.knownWindows.get(`${pid}:${windowId}`);
-      if (win && (win.appName || win.appBundleId)) {
-        return {
-          appName: win.appName,
-          appBundleId: win.appBundleId,
-          pid,
-          windowId,
-          verified: true,
-        };
-      }
-    }
-    if (pid != null && Number.isInteger(pid)) {
-      const app = this.knownAppsByPid.get(pid);
-      if (app && (app.appName || app.appBundleId)) {
-        return {
-          appName: app.appName,
-          appBundleId: app.appBundleId,
-          pid,
-          verified: true,
-        };
-      }
-    }
-    if (windowId != null) {
-      const win = this.knownWindowsById.get(String(windowId));
-      if (win && (win.appName || win.appBundleId)) {
-        return {
-          appName: win.appName,
-          appBundleId: win.appBundleId,
-          pid: win.pid,
-          windowId,
-          verified: true,
-        };
-      }
-    }
-    if (typeof args.x === "number" && typeof args.y === "number") {
-      for (const win of this.knownWindows.values()) {
-        const b = win.bounds;
-        if (
-          b &&
-          args.x >= b.x &&
-          args.x <= b.x + b.width &&
-          args.y >= b.y &&
-          args.y <= b.y + b.height &&
-          (win.appName || win.appBundleId)
-        ) {
-          return {
-            appName: win.appName,
-            appBundleId: win.appBundleId,
-            pid: win.pid,
-            windowId: win.windowId,
-            verified: true,
-          };
-        }
-      }
-      // Never assume an unbounded frontmost app owns coordinates outside every
-      // observed window: return unverified so state-changing calls fail closed.
-      return { verified: false };
-    }
-    return { verified: false };
+    const target = this.findCachedTarget(args);
+    if (!target) return { verified: false };
+    const app = this.knownAppsByPid.get(target.pid);
+    const appName = target.appName || app?.appName || "";
+    const appBundleId = target.appBundleId || app?.appBundleId || "";
+    if (!appName && !appBundleId) return { verified: false };
+    return {
+      appName,
+      appBundleId,
+      aliases: app?.aliases ?? [],
+      pid: target.pid,
+      windowId: target.windowId,
+      verified: true,
+    };
   }
 
-  async resolveTrustedTarget(args, sessionId) {
+  findCachedTarget(args) {
+    const pid = args.pid != null ? Number(args.pid) : null;
+    const windowId = args.window_id ?? args.windowId ?? null;
+    if (windowId != null) {
+      // The window decides the app, so a process ID must agree with it.
+      const win = this.knownWindowsById.get(String(windowId));
+      return win && (pid == null || win.pid === pid) ? win : null;
+    }
+    if (pid != null) return this.knownAppsByPid.get(pid) ?? null;
+    if (typeof args.x !== "number" || typeof args.y !== "number") return null;
+    // Never assume an unbounded frontmost app owns coordinates outside every
+    // observed window: return nothing so state-changing calls fail closed.
+    for (const win of this.knownWindowsById.values()) {
+      const b = win.bounds;
+      if (
+        b &&
+        args.x >= b.x &&
+        args.x <= b.x + b.width &&
+        args.y >= b.y &&
+        args.y <= b.y + b.height
+      )
+        return win;
+    }
+    return null;
+  }
+
+  async probe(name, sessionId, args = {}) {
+    if (!(this.catalog || []).some((tool) => tool.name === `computer_${name}`)) return null;
+    try {
+      const res = await this.callTool(name, { ...args, session: sessionId });
+      return res && !res.isError ? (res.structuredContent ?? null) : null;
+    } catch {
+      // The caller fails closed while target identity remains unverified.
+      return null;
+    }
+  }
+
+  async resolveTrustedTarget(args, sessionId, toolName) {
+    if (toolName === "computer_launch_app") {
+      const apps = (await this.probe("list_apps", sessionId))?.apps;
+      if (!Array.isArray(apps)) return { verified: false };
+      return launchTarget(args, apps, this.namesForBundleId);
+    }
     const hasPid = args.pid != null;
     const hasWindow = args.window_id != null || args.windowId != null;
     const hasCoords = typeof args.x === "number" && typeof args.y === "number";
@@ -659,26 +736,27 @@ class ComputerService {
     }
 
     // Refresh trusted OS app/window metadata directly from the local helper
-    // whenever a call targets a PID, window, or screen coordinates not yet seen.
-    const catalogNames = new Set((this.catalog || []).map((t) => t.name));
-    const probes = [];
-    if (catalogNames.has("computer_list_windows")) probes.push("list_windows");
-    if (catalogNames.has("computer_list_apps")) probes.push("list_apps");
-    for (const probe of probes) {
-      try {
-        const res = await this.callTool(probe, { session: sessionId });
-        if (res && !res.isError && res.structuredContent) {
-          this.recordObservedTargets(res.structuredContent);
-        }
-      } catch {
-        // Fail closed below if target identity remains unverified.
-      }
-      // Window lists carry only a localized name. Read the bundle ID as well,
-      // so the protected-app list works in every system language.
-      const afterProbe = this.lookupCachedTarget(args);
-      if (afterProbe.verified && afterProbe.appBundleId) return afterProbe;
+    // before every targeted call. This list is dropped on the next call, so
+    // keep all of it: a missing window would be mistaken for another one.
+    // The engine lists menus and floating panels only for a named process, and
+    // a point needs the windows on screen from front to back.
+    const point = !hasPid && !hasWindow;
+    const windows = await this.probe(
+      "list_windows",
+      sessionId,
+      point ? { on_screen_only: true } : hasPid ? { pid: Number(args.pid) } : {},
+    );
+    if (point && Array.isArray(windows?.windows))
+      windows.windows.sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0));
+    this.recordObservedTargets(windows, Infinity);
+    this.recordObservedTargets(await this.probe("list_apps", sessionId), Infinity);
+    const target = this.lookupCachedTarget(args);
+    if (target.verified && !target.appBundleId && target.pid) {
+      target.appBundleId = await this.bundleIdForPid(target.pid);
+      if (target.appBundleId)
+        target.aliases = [...target.aliases, ...(await this.namesForBundleId(target.appBundleId))];
     }
-    return this.lookupCachedTarget(args);
+    return target;
   }
 
   // Every tool call reaches the engine here, after its real-pointer guard.
@@ -793,20 +871,21 @@ class ComputerService {
               return refused("Inspect the desktop first and supply only global x and y.");
           }
           const isTargeted =
+            (name === "computer_launch_app" && Boolean(args.bundle_id || args.name)) ||
             args.pid != null ||
             args.window_id != null ||
             args.windowId != null ||
             (typeof args.x === "number" && typeof args.y === "number");
           if (this.localPolicy) {
             const trustedTarget = isTargeted
-              ? await this.resolveTrustedTarget(args, id)
+              ? await this.resolveTrustedTarget(args, id, name)
               : {};
             check();
             const localDecision = this.localPolicy.evaluate(
               name,
               args,
               trustedTarget,
-              { requireVerifiedTarget: isTargeted && (action || marker) },
+              { requireVerifiedTarget: isTargeted && (action || marker || windowReads.has(name)) },
             );
             if (!localDecision.allowed) {
               this.localPolicy.appendLog({

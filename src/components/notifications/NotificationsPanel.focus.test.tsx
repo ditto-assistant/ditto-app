@@ -126,6 +126,13 @@ describe("Notifications full view focus (DITTO-4020)", () => {
         expect(mark).not.toBeInTheDocument()
         const view = screen.getByRole("button", { name: "View all" })
         expect(mode === "drawer" ? view : bell).toHaveFocus()
+        if (mode === "drawer") {
+          expect(fireEvent.keyDown(view, { key: "Enter", repeat: true })).toBe(
+            false
+          )
+          expect(fireEvent.keyDown(view, { key: "Enter" })).toBe(true)
+          expect(fireEvent.keyDown(view, { key: " " })).toBe(true)
+        }
       } else {
         expect(mark).toBeDisabled()
         expect(screen.getByRole("tab", { selected: true })).toHaveFocus()

@@ -10,10 +10,11 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import type {
-  AccountMergePreview,
-  AccountMergeRequest,
-  MergeSourceSpace,
+import {
+  type AccountMergePreview,
+  type AccountMergeRequest,
+  type MergeSourceSpace,
+  OWN_PRIVATE_CHATS,
 } from "@/api/accountMerge"
 import { MERGE_INTO_MAIN } from "@/api/spaceMerge"
 import { endedSessionMessage } from "@/components/AccountIdentity"
@@ -74,6 +75,7 @@ import {
   type MergeIdentity,
   MergePath,
   MergeReview,
+  MergeStoreSubscriptionNotice,
   moveItems,
   notMovedItems,
   RadioList,
@@ -142,6 +144,7 @@ export function AccountMergeWizard(props: {
   const [choices, setChoices] = createSignal<SpaceChoices>({})
   const [choicesFor, setChoicesFor] = createSignal("")
   const [confirmText, setConfirmText] = createSignal("")
+  const [agreedToLoseChats, setAgreedToLoseChats] = createSignal(false)
   const [pendingRequestId, setPendingRequestId] = createSignal<string>()
   const [finished, setFinished] = createSignal<AccountMergeRequest | null>(null)
   const [switching, setSwitching] = createSignal(false)
@@ -177,6 +180,7 @@ export function AccountMergeWizard(props: {
       setChoices({})
       setChoicesFor("")
       setConfirmText("")
+      setAgreedToLoseChats(false)
       setPendingRequestId(undefined)
       setFinished(null)
       setSwitching(false)
@@ -301,6 +305,7 @@ export function AccountMergeWizard(props: {
     () => [direction(), otherChoice()] as const,
     () => {
       setConfirmText("")
+      setAgreedToLoseChats(false)
       setPendingRequestId(undefined)
     }
   )
@@ -315,6 +320,8 @@ export function AccountMergeWizard(props: {
     const data = previewData()
     return data ? planIssues(data.spaces, choices()) : {}
   })
+  const losesPrivateChats = () =>
+    !!previewData()?.notMoved.some((n) => n.code === OWN_PRIVATE_CHATS)
   const gate = () => ({
     hasOtherAccount: hasOtherAccount(),
     previewReady:
@@ -324,6 +331,7 @@ export function AccountMergeWizard(props: {
     blocked: (previewData()?.blockers.length ?? 0) > 0,
     planValid: Object.keys(issues()).length === 0,
     confirmed: emailsMatch(confirmText(), sourceConfirmTarget()),
+    privateChatsUnconfirmed: losesPrivateChats() && !agreedToLoseChats(),
     running: run.isPending || switching(),
   })
   const mode = () => mergeRunMode(!!targetSide())
@@ -464,6 +472,7 @@ export function AccountMergeWizard(props: {
     setChoices(draft.choices)
     setChoicesFor(draft.choicesFor)
     setConfirmText("")
+    setAgreedToLoseChats(false)
     setPendingRequestId(undefined)
     setFinished(null)
     setRestoreError("")
@@ -534,6 +543,7 @@ export function AccountMergeWizard(props: {
       target,
       targetRef,
       confirmEmail: confirmText().trim(),
+      confirmDeletesPrivateChats: losesPrivateChats() && agreedToLoseChats(),
       plan: buildMergePlan(data.spaces, choices(), targetSpaceIDs()),
       existingRequestId: pendingRequestId(),
     })
@@ -546,6 +556,8 @@ export function AccountMergeWizard(props: {
         code === "account_merge_not_found" ||
         code === "account_merge_status_unavailable"
       setPendingRequestId(clearId ? undefined : outcome.requestId)
+      // Such chats came after the preview: load it again, so the box shows.
+      if (code === "account_merge_confirm_private_chats") void preview.refetch()
       if (outcome.error instanceof ConfirmCancelledError) {
         setRunNotice(undefined)
         return
@@ -632,6 +644,13 @@ export function AccountMergeWizard(props: {
         return {
           title,
           message: t(msg("Go back and choose where each Space goes.")),
+        }
+      case "private_chats":
+        return {
+          title,
+          message: t(
+            msg("Tick the box that says your private chats are deleted.")
+          ),
         }
       case "confirm":
         return {
@@ -872,6 +891,9 @@ export function AccountMergeWizard(props: {
                         targetSpaces={targetSpaces()}
                         confirmText={confirmText()}
                         onConfirmText={setConfirmText}
+                        losesPrivateChats={losesPrivateChats()}
+                        agreedToLoseChats={agreedToLoseChats()}
+                        onAgreeToLoseChats={setAgreedToLoseChats}
                         mode={mode()}
                         approvalFailed={!!pendingRequestId()}
                         sourceIsActive={direction() === "out"}
@@ -1570,6 +1592,10 @@ function ReviewStep(props: {
   targetSpaces: { appID: string; name: string }[]
   confirmText: string
   onConfirmText: (text: string) => void
+  /** Private chats in other people's Spaces go with the account. */
+  losesPrivateChats: boolean
+  agreedToLoseChats: boolean
+  onAgreeToLoseChats: (agreed: boolean) => void
   mode: "both_on_device" | "source_only"
   approvalFailed: boolean
   /** The account merged away is the one signed in: it can export itself. */
@@ -1653,6 +1679,10 @@ function ReviewStep(props: {
           </button>
         </Show>
       </DeletionWarning>
+      <MergeStoreSubscriptionNotice
+        notMoved={props.preview.notMoved}
+        sourceIsActive={props.sourceIsActive}
+      />
       <Show when={props.notice}>
         {(notice) => (
           <div
@@ -1672,6 +1702,23 @@ function ReviewStep(props: {
             cancel it from Settings › Account.
           </T>
         </p>
+      </Show>
+      <Show when={props.losesPrivateChats}>
+        <label class="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-foreground">
+          <input
+            type="checkbox"
+            class="mt-0.5 size-4 shrink-0 accent-destructive"
+            checked={props.agreedToLoseChats}
+            onChange={(e) => props.onAgreeToLoseChats(e.currentTarget.checked)}
+            data-testid="merge-confirm-private-chats"
+          />
+          <span>
+            <T>
+              Delete my private chats in other people's Spaces and what Ditto
+              remembers from them. This can't be undone.
+            </T>
+          </span>
+        </label>
       </Show>
       <label class="block space-y-1.5" for={emailId}>
         <span class="block text-sm text-foreground">

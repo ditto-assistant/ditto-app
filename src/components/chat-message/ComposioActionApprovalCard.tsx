@@ -8,6 +8,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   Show,
 } from "solid-js"
 import { searchApprovalContacts } from "@/api/approvalContacts"
@@ -21,6 +22,7 @@ import {
 import { FLAG_GMAIL_SEND_DRAFT_REVIEW } from "@/api/features"
 import { grantComposioStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
+import { NOT_SHOWN, type ShownMark } from "@/api/chatToolApprovals"
 import type { SendEdits } from "@/api/sendPresentation"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -38,6 +40,7 @@ import {
   emailDraftToFields,
   emailEdits,
 } from "@/lib/sendEdit"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { getErrorCode } from "@/types/errors"
 import { useCardOutcome } from "./cardOutcome"
 import {
@@ -62,6 +65,16 @@ import {
 } from "./TelegramSendApproval"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
+import { createShownMarkGuard } from "./shownMarkGuard"
+import {
+  closedToolApprovalText,
+  openAgainText,
+  OUTCOME_UNKNOWN,
+  reopenedToolApprovalText,
+  toolApprovalRefusal,
+  visibleToolText,
+  wasReopened,
+} from "./toolApprovalNotices"
 import {
   type ComposioActionProposal,
   ComposioActionProposalSchema,
@@ -75,6 +88,10 @@ export function parseComposioActionProposal(
 }
 
 type CardState =
+  // The server's row is not there yet, or could not be read. What the chat keeps
+  // can be out of date, so nothing can be decided on it.
+  | "loading"
+  | "load-error"
   | "pending"
   | "approving"
   | "denying"
@@ -92,6 +109,16 @@ const TERMINAL_STATUSES: ReadonlySet<string> = new Set([
   "denied",
   "failed",
   "expired",
+])
+
+/** The card can still be answered, or is being answered. */
+const OPEN_STATES: ReadonlySet<CardState> = new Set<CardState>([
+  "loading",
+  "load-error",
+  "pending",
+  "approving",
+  "denying",
+  "error",
 ])
 
 const isTerminalStatus = (status: string | undefined) =>
@@ -131,6 +158,14 @@ export const composioActionProposalQueryKey = (
 const [inFlightDecisions, setInFlightDecisions] = createSignal<
   Readonly<Record<string, "approve" | "deny" | "save_draft">>
 >({})
+
+/** Every form of the card. */
+const CARD = "[data-composio-action-proposal]"
+const NOTICE = "[data-composio-action-notice]"
+const cardOf = (proposalId: string) =>
+  Array.from(document.querySelectorAll(CARD)).find(
+    (card) => card.getAttribute("data-composio-action-proposal") === proposalId
+  )
 
 const inFlightKey = (userId: string, proposalId: string) =>
   `${userId}\u0000${proposalId}`
@@ -214,6 +249,12 @@ export const ComposioActionApprovalCard: Component<{
   const [awaitingRun, setAwaitingRun] = createSignal(false)
   // Why an edited send was refused; the proposal stays waiting.
   const [editError, setEditError] = createSignal("")
+  // What the approval here was just answered with, and the mark it was given for.
+  const [answer, setAnswer] = createSignal<{
+    code?: string
+    readAt: number
+    shownMark: ShownMark
+  }>()
   // Saving an in-place Gmail draft edit before separate send approval.
   const [savingDraft, setSavingDraft] = createSignal(false)
   const [draftSavedMessage, setDraftSavedMessage] = createSignal("")
@@ -238,6 +279,7 @@ export const ComposioActionApprovalCard: Component<{
       setOverride(null)
       setErrorMessage("")
       setEditError("")
+      setAnswer(undefined)
       setSavingDraft(false)
       setDraftSavedMessage("")
       setAwaitingRun(false)
@@ -287,7 +329,11 @@ export const ComposioActionApprovalCard: Component<{
       // presentation omitted from history hydration.
       enabled:
         !!uid &&
-        (!hydrated || needsExecutingRecovery || needsGmailDraftPresentation),
+        (!hydrated ||
+          needsExecutingRecovery ||
+          needsGmailDraftPresentation ||
+          // A live update without the row says only that the card waits.
+          (hState.composioAction === undefined && hState.status === "pending")),
       staleTime:
         hydrated && !needsExecutingRecovery && !needsGmailDraftPresentation
           ? Number.POSITIVE_INFINITY
@@ -375,9 +421,49 @@ export const ComposioActionApprovalCard: Component<{
       case "expired":
         return "expired"
       default:
+        if (!serverState())
+          return serverQuery.isError ? "load-error" : "loading"
         return "pending"
     }
   })
+
+  // Right before the action runs, the server compares it with its card
+  // (DITTO-4686). If it differs, nothing runs and the card opens again with what
+  // would run now. It can be approved once that is on the screen: the row then
+  // has a mark, and not the one that was just refused.
+  const refusal = () => toolApprovalRefusal(t, answer()?.code)
+  const actionNotShown = () => {
+    // Closed by its answer, and not read since.
+    if (refusal()?.closed && answer()?.readAt === serverQuery.dataUpdatedAt)
+      return true
+    const mark = serverState()?.shownMark
+    if (!mark) return !!refusal()?.toolChanged || wasReopened(serverState())
+    return !!refusal()?.toolChanged && mark === answer()?.shownMark
+  }
+  const actionNotice = () => {
+    const row = serverState()
+    if (state() === "failed") return closedToolApprovalText(t, row?.noteCode)
+    if (state() !== "pending" && state() !== "error") return undefined
+    const reopened = reopenedToolApprovalText(t, row)
+    if (reopened && (!refusal() || refusal()?.toolChanged)) return reopened
+    if (refusal()?.closed)
+      return actionNotShown() ? refusal()?.notRun : openAgainText(t)
+    return refusal()?.notRun ?? reopened
+  }
+  /** Closed by the server before anything ran. */
+  const closedNotRun = () =>
+    state() === "failed" &&
+    !!closedToolApprovalText(t, serverState()?.noteCode) &&
+    serverState()?.noteCode !== OUTCOME_UNKNOWN
+  const guard = createShownMarkGuard(
+    () => `${auth.user()?.uid ?? ""}:${spec().proposalId}`,
+    () => serverState()?.shownMark
+  )
+  const showNotice = (card: Element | null | undefined) => {
+    const notice = card?.querySelector<HTMLElement>(NOTICE)
+    notice?.scrollIntoView?.({ block: "nearest" })
+    notice?.focus({ preventScroll: true })
+  }
 
   // A decision that reached a terminal status resumes the agent, whichever
   // response told us so: the decision's own, or the refetch after an error
@@ -425,24 +511,40 @@ export const ComposioActionApprovalCard: Component<{
       }
       return
     }
+    // A disabled button loses the focus; the notice takes it if the card stays.
+    const focused = document.activeElement?.closest(CARD)
+    if (decision === "approve") {
+      if (!serverState() || actionNotShown()) {
+        void serverQuery.refetch()
+        return
+      }
+      if (!guard.ready()) {
+        showNotice(focused ?? cardOf(proposalId))
+        return
+      }
+    }
+    // What the person sees now. The row may change before the request goes out.
+    const shownMark = serverState()?.shownMark ?? NOT_SHOWN
     setOverride(null)
     setEditError("")
+    setAnswer(undefined)
     setDraftSavedMessage("")
     // A dismiss leaves an earlier send refusal standing.
     if (decision === "approve") setRefused(false)
     setInFlightDecisions((current) => ({ ...current, [flightKey]: decision }))
     let response: Awaited<ReturnType<typeof approveComposioActionProposal>>
+    let refreshed: Awaited<ReturnType<typeof serverQuery.refetch>> | undefined
+    const sameCard = () =>
+      spec().proposalId === proposalId && auth.user()?.uid === userId
+    // Every copy of the card stays locked until what it shows next is known: a
+    // second click must not approve something that was not on the screen.
     try {
       response = await (decision === "approve"
-        ? draftVersion
-          ? approveComposioActionProposal(
-              userId,
-              proposalId,
-              edits,
-              draftVersion
-            )
-          : // Other sends keep their exact call, unchanged by draft review.
-            approveComposioActionProposal(userId, proposalId, edits)
+        ? approveComposioActionProposal(userId, proposalId, {
+            shownMark,
+            edits,
+            draftVersion,
+          })
         : denyComposioActionProposal(userId, proposalId))
       if (!response.err) {
         // Before the in-flight marker is released, so no copy of the card
@@ -452,6 +554,17 @@ export const ComposioActionApprovalCard: Component<{
           key,
           response.ok
         )
+      } else {
+        const code = getErrorCode(response.err)
+        if (
+          decision === "approve" &&
+          sameCard() &&
+          toolApprovalRefusal(t, code)
+        ) {
+          setAnswer({ code, shownMark, readAt: serverQuery.dataUpdatedAt })
+          flush()
+        }
+        refreshed = await serverQuery.refetch()
       }
     } finally {
       setInFlightDecisions((current) => {
@@ -461,9 +574,24 @@ export const ComposioActionApprovalCard: Component<{
       })
     }
     if (response.err) {
+      if (!refreshed) return
       setOverride(null)
-      const refreshed = await serverQuery.refetch()
-      if (refreshed.isError) {
+      const refused =
+        decision === "approve" &&
+        !!toolApprovalRefusal(t, getErrorCode(response.err))
+      if (
+        refused &&
+        (refreshed.isError || refreshed.data?.status === "pending")
+      ) {
+        // Nothing ran. The notice says why, also when the row can't be read again.
+        if (!sameCard()) return
+        flush()
+        guard.present()
+        scheduleRestoreFocusIfDropped(
+          () => focused?.querySelector<HTMLElement>(NOTICE),
+          { preventScroll: true }
+        )
+      } else if (refreshed.isError) {
         setOverride("error")
         setErrorMessage(response.err.message)
       } else if (refreshed.data?.status === "executing") {
@@ -711,6 +839,10 @@ export const ComposioActionApprovalCard: Component<{
       auth.user()?.uid === userId && spec().proposalId === proposalId
     const flightKey = inFlightKey(userId, proposalId)
     const active = inFlightDecisions()[flightKey]
+    if (actionNotShown()) {
+      void serverQuery.refetch()
+      return
+    }
     if (savingDraft() || active) {
       if (active && active !== "save_draft") {
         setEditError(
@@ -860,7 +992,8 @@ export const ComposioActionApprovalCard: Component<{
   })
 
   const argumentsJSON = createMemo(() =>
-    JSON.stringify(spec().arguments, null, 2)
+    // The server's row is what runs; the chat keeps what was asked for first.
+    JSON.stringify(serverState()?.arguments ?? spec().arguments, null, 2)
   )
 
   useWaiting(() => state() === "pending")
@@ -904,13 +1037,64 @@ export const ComposioActionApprovalCard: Component<{
       toolName: spec().toolSlug,
       openTarget: pres?.openTarget,
       destinationKind: pres?.destinationKind,
-      arguments: spec().arguments,
+      arguments: serverState()?.arguments ?? spec().arguments,
       result: serverState()?.result,
     })
   })
 
+  const isOpen = () => OPEN_STATES.has(state())
+  const noticeBox = () => (
+    <Show when={actionNotice()}>
+      {(notice) => (
+        <div
+          data-composio-action-notice
+          tabindex="-1"
+          class="my-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
+        >
+          <div role="alert">{notice()}</div>
+          <Show
+            when={
+              wasReopened(serverState())
+                ? visibleToolText(serverState()?.toolDescription)
+                : ""
+            }
+          >
+            {(description) => (
+              <details class="mt-1 text-xs text-muted-foreground">
+                <summary class="cursor-pointer rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-ring sm:py-2">
+                  <T>What the tool says about itself now</T>
+                </summary>
+                <div
+                  role="group"
+                  aria-label={t(msg("What the tool says about itself now"))}
+                  tabindex="0"
+                  dir="auto"
+                  class="max-h-60 overflow-y-auto overscroll-contain rounded-sm whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
+                >
+                  {description()}
+                </div>
+              </details>
+            )}
+          </Show>
+          <Show when={isOpen() && actionNotShown()}>
+            <Button
+              size="sm"
+              variant="outline"
+              class="mt-2 min-h-11 sm:min-h-9"
+              disabled={serverQuery.isFetching}
+              onClick={() => void serverQuery.refetch()}
+            >
+              <T>Reload</T>
+            </Button>
+          </Show>
+        </div>
+      )}
+    </Show>
+  )
+
   const describedCard = () => (
     <div data-composio-action-proposal={spec().proposalId}>
+      {noticeBox()}
       <Show
         when={isEmail()}
         fallback={
@@ -929,6 +1113,8 @@ export const ComposioActionApprovalCard: Component<{
             setDraft={setChatDraft}
             decisionError={sendError}
             refused={refused}
+            blocked={actionNotShown}
+            closedNotRun={closedNotRun}
             onSend={sendChat}
             onDiscard={() => void runDecision("deny")}
             onReload={() => void serverQuery.refetch()}
@@ -948,6 +1134,8 @@ export const ComposioActionApprovalCard: Component<{
           setDraft={setEmailDraft}
           decisionError={sendError}
           refused={refused}
+          blocked={actionNotShown}
+          closedNotRun={closedNotRun}
           outcome={emailOutcome}
           search={(query, signal) =>
             searchApprovalContacts(
@@ -1083,15 +1271,31 @@ export const ComposioActionApprovalCard: Component<{
             <ShieldAlert size={18} class="mt-0.5 shrink-0 text-destructive" />
             <div class="min-w-0 flex-1">
               <p class="text-xs font-medium text-destructive">
-                <T>Confirmation required</T>
+                <Show
+                  when={isOpen()}
+                  fallback={
+                    state() === "failed" ? (
+                      <T>Closed</T>
+                    ) : state() === "expired" ? (
+                      <T>Expired</T>
+                    ) : (
+                      <T>Approved</T>
+                    )
+                  }
+                >
+                  <T>Confirmation required</T>
+                </Show>
               </p>
               <h3 class="mt-0.5 min-w-0 font-medium [overflow-wrap:anywhere]">
                 {spec().actionName}
               </h3>
               <p class="mt-1 min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">
-                <T>Review this action before Ditto runs it in</T>{" "}
+                <Show when={isOpen()}>
+                  <T>Review this action before Ditto runs it in</T>{" "}
+                </Show>
                 {spec().appName}
-                <Show when={spec().account}> · {spec().account}</Show>.
+                <Show when={spec().account}> · {spec().account}</Show>
+                {isOpen() ? "." : ""}
               </p>
 
               <Show when={spec().target}>
@@ -1129,7 +1333,13 @@ export const ComposioActionApprovalCard: Component<{
                 )}
               </Show>
 
-              <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
+              <details
+                open={
+                  state() !== "failed" &&
+                  serverState()?.noteCode === "tool_approval_arguments_changed"
+                }
+                class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
+              >
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
                   <T>Review exact arguments</T>
                 </summary>
@@ -1140,11 +1350,19 @@ export const ComposioActionApprovalCard: Component<{
                   {argumentsJSON()}
                 </pre>
               </details>
-              <p class="mt-2 text-xs text-muted-foreground">
-                <T>The action will run only if you tap Approve.</T>
-              </p>
+              <Show when={isOpen() && state() !== "load-error"}>
+                <p class="mt-2 text-xs text-muted-foreground">
+                  <T>The action will run only if you tap Approve.</T>
+                </p>
+              </Show>
 
-              <Show when={state() === "failed" || state() === "error"}>
+              {noticeBox()}
+              <Show
+                when={
+                  (state() === "failed" && !actionNotice()) ||
+                  state() === "error"
+                }
+              >
                 <p
                   class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
                   role="alert"
@@ -1155,54 +1373,79 @@ export const ComposioActionApprovalCard: Component<{
 
               <div class="mt-3 flex flex-wrap gap-2" aria-live="polite">
                 <Show
-                  when={
-                    state() === "pending" ||
-                    state() === "approving" ||
-                    state() === "denying" ||
-                    state() === "error"
-                  }
+                  when={isOpen() && state() !== "load-error"}
                   fallback={
                     <Show
-                      when={state() !== "unconfirmed"}
+                      when={state() !== "load-error"}
                       fallback={
-                        <div class="flex flex-col items-start gap-2">
-                          <p
+                        <div class="flex flex-wrap items-center gap-2">
+                          <span
                             class="text-sm text-muted-foreground"
                             role="status"
                           >
-                            {t(
-                              msg(
-                                "Approved, but Ditto couldn't check whether it finished. It will not run again."
-                              )
-                            )}
-                          </p>
+                            <T>Couldn't load this request.</T>
+                          </span>
                           <Button
                             size="sm"
                             variant="outline"
+                            class="min-h-11 sm:min-h-9"
+                            disabled={serverQuery.isFetching}
                             onClick={() => void serverQuery.refetch()}
                           >
-                            <T>Check again</T>
+                            <T>Try again</T>
                           </Button>
                         </div>
                       }
                     >
-                      <span class="flex items-center gap-1 text-sm text-muted-foreground">
-                        <Check size={14} />
-                        <Show
-                          when={state() === "approved"}
-                          fallback={
-                            state() === "denied" ? (
-                              <T>Rejected — nothing was changed</T>
-                            ) : state() === "expired" ? (
-                              <T>Expired — nothing was changed</T>
-                            ) : (
-                              <T>Action failed and was not retried</T>
-                            )
-                          }
-                        >
-                          <T>Approved and completed</T>
-                        </Show>
-                      </span>
+                      <Show
+                        when={state() !== "unconfirmed"}
+                        fallback={
+                          <div class="flex flex-col items-start gap-2">
+                            <p
+                              class="text-sm text-muted-foreground"
+                              role="status"
+                            >
+                              {t(
+                                msg(
+                                  "Approved, but Ditto couldn't check whether it finished. It will not run again."
+                                )
+                              )}
+                            </p>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() => void serverQuery.refetch()}
+                            >
+                              <T>Check again</T>
+                            </Button>
+                          </div>
+                        }
+                      >
+                        <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                          <Show
+                            when={state() === "approved"}
+                            fallback={<X size={14} aria-hidden="true" />}
+                          >
+                            <Check size={14} aria-hidden="true" />
+                          </Show>
+                          <Show
+                            when={state() === "approved"}
+                            fallback={
+                              state() === "denied" ? (
+                                <T>Rejected — nothing was changed</T>
+                              ) : state() === "expired" ? (
+                                <T>Expired — nothing was changed</T>
+                              ) : closedNotRun() ? (
+                                <T>Closed. Nothing was run.</T>
+                              ) : (
+                                <T>Action failed and was not retried</T>
+                              )
+                            }
+                          >
+                            <T>Approved and completed</T>
+                          </Show>
+                        </span>
+                      </Show>
                     </Show>
                   }
                 >
@@ -1210,7 +1453,12 @@ export const ComposioActionApprovalCard: Component<{
                     size="sm"
                     variant="destructive"
                     onClick={() => void runDecision("approve")}
-                    disabled={state() === "approving" || state() === "denying"}
+                    disabled={
+                      state() === "approving" ||
+                      state() === "denying" ||
+                      state() === "loading" ||
+                      actionNotShown()
+                    }
                   >
                     <Show
                       when={state() === "approving"}
@@ -1223,7 +1471,11 @@ export const ComposioActionApprovalCard: Component<{
                     size="sm"
                     variant="outline"
                     onClick={() => void runDecision("deny")}
-                    disabled={state() === "approving" || state() === "denying"}
+                    disabled={
+                      state() === "approving" ||
+                      state() === "denying" ||
+                      state() === "loading"
+                    }
                   >
                     <Show
                       when={state() === "denying"}

@@ -1,5 +1,5 @@
 import { strict as assert } from "node:assert"
-import { readFileSync } from "node:fs"
+import { readdirSync, readFileSync } from "node:fs"
 import test from "node:test"
 import {
   type API,
@@ -7,7 +7,9 @@ import {
   discoverCleanupPRs,
   eligibleCleanupPR,
   githubAPI,
+  isReconcileRun,
   removeDomains,
+  selectReconcileBatch,
 } from "./preview-cleanup"
 
 const repo = "ditto-assistant/ditto-app"
@@ -89,17 +91,18 @@ test("close and manual events validate repository and positive PR IDs", async ()
   const api: API = async () => {
     throw new Error("No API expected")
   }
-  assert.deepEqual(
-    await discoverCleanupPRs("pull_request_target", event, api),
-    [123]
-  )
+  assert.deepEqual(await discoverCleanupPRs("pull_request", event, api), [123])
   assert.deepEqual(
     await discoverCleanupPRs(
-      "pull_request_target",
+      "pull_request",
       { ...event, pull_request: { ...pr, head: { ...pr.head, repo: null } } },
       api
     ),
     []
+  )
+  await assert.rejects(
+    discoverCleanupPRs("pull_request_target", event, api),
+    /Unsupported cleanup event/
   )
   assert.deepEqual(
     await discoverCleanupPRs(
@@ -109,7 +112,14 @@ test("close and manual events validate repository and positive PR IDs", async ()
     ),
     [123]
   )
-  for (const value of ["", "-1", "12; echo bad", "0", "9007199254740993"])
+  for (const value of [
+    "",
+    "   ",
+    "-1",
+    "12; echo bad",
+    "0",
+    "9007199254740993",
+  ])
     await assert.rejects(
       discoverCleanupPRs(
         "workflow_dispatch",
@@ -117,6 +127,59 @@ test("close and manual events validate repository and positive PR IDs", async ()
         api
       )
     )
+})
+
+test("reconcile mode handles schedule and blank manual dispatch with bounded batching", () => {
+  const baseEvent = { repository: { full_name: repo, default_branch: "main" } }
+  assert.equal(isReconcileRun("schedule", baseEvent), true)
+  assert.equal(isReconcileRun("workflow_dispatch", baseEvent), true)
+  assert.equal(
+    isReconcileRun("workflow_dispatch", {
+      ...baseEvent,
+      inputs: { pr_number: "" },
+    }),
+    true
+  )
+  assert.equal(
+    isReconcileRun("workflow_dispatch", {
+      ...baseEvent,
+      inputs: { pr_number: "  " },
+    }),
+    true
+  )
+  assert.equal(
+    isReconcileRun("workflow_dispatch", {
+      ...baseEvent,
+      inputs: { pr_number: "123" },
+    }),
+    false
+  )
+  assert.equal(isReconcileRun("pull_request", baseEvent), false)
+  assert.equal(isReconcileRun("push", baseEvent), false)
+
+  assert.deepEqual(selectReconcileBatch([1, 2, 3], 50), {
+    batch: [1, 2, 3],
+    deferred: 0,
+  })
+  const many = Array.from({ length: 65 }, (_, i) => i + 1)
+  const bounded = selectReconcileBatch(many, 50, 0)
+  assert.equal(bounded.batch.length, 50)
+  assert.equal(bounded.batch[0], 1)
+  assert.equal(bounded.batch[49], 50)
+  assert.equal(bounded.deferred, 15)
+
+  // Successive reconcile runs rotate past the previous window so persistent
+  // failures at the front cannot starve later PRs.
+  const nextRun = selectReconcileBatch(many, 50, 1)
+  assert.equal(nextRun.batch.length, 50)
+  assert.equal(nextRun.batch[0], 51)
+  assert.equal(nextRun.batch[14], 65)
+  assert.equal(nextRun.batch[15], 1)
+  assert.equal(nextRun.deferred, 15)
+
+  // Non-finite or negative run numbers fall back to offset 0.
+  assert.deepEqual(selectReconcileBatch(many, 50, Number.NaN), bounded)
+  assert.deepEqual(selectReconcileBatch(many, 50, -3), bounded)
 })
 
 test("reopened, foreign and paused PRs cannot execute cleanup", async () => {
@@ -213,8 +276,10 @@ test("cleanup uses trusted default-branch code and shares the deployment lock", 
       "utf8"
     )
   ) as any
+  assert.equal(Object.hasOwn(workflow.on, "pull_request_target"), false)
   assert.deepEqual(workflow.on.push.branches, ["main"])
-  assert.deepEqual(workflow.on.pull_request_target.types, ["closed"])
+  assert.deepEqual(workflow.on.pull_request.types, ["closed"])
+  assert.equal(workflow.on.workflow_dispatch.inputs.pr_number.required, false)
   assert.equal(
     workflow.jobs.cleanup.concurrency.group,
     "frontend-preview-${{ matrix.pr }}"
@@ -228,6 +293,35 @@ test("cleanup uses trusted default-branch code and shares the deployment lock", 
       "${{ github.event.repository.default_branch }}"
     )
     assert.equal(job.steps[0].with["persist-credentials"], false)
+  }
+  const tailscaleSteps = workflow.jobs.cleanup.steps.filter((s: any) =>
+    String(s.name ?? "").includes("preview")
+  )
+  assert.equal(tailscaleSteps.length, 2)
+  for (const step of tailscaleSteps)
+    assert.equal(step.if, "needs.discover.outputs.mode != 'reconcile'")
+})
+
+test("no repository workflow uses pull_request_target (blocked by public-repo policy)", () => {
+  const dir = new URL("../../.github/workflows/", import.meta.url)
+  const files = readdirSync(dir).filter((f) => /\.ya?ml$/.test(f))
+  assert.ok(files.length > 0)
+  for (const file of files) {
+    const parsed = Bun.YAML.parse(
+      readFileSync(new URL(file, dir), "utf8")
+    ) as any
+    const on = parsed?.on
+    const usesPullRequestTarget =
+      on === "pull_request_target" ||
+      (Array.isArray(on) && on.includes("pull_request_target")) ||
+      (typeof on === "object" &&
+        on !== null &&
+        Object.hasOwn(on, "pull_request_target"))
+    assert.equal(
+      usesPullRequestTarget,
+      false,
+      `${file} must not use pull_request_target (blocked with startup_failure on public repo)`
+    )
   }
 })
 

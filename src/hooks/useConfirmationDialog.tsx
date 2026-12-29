@@ -33,12 +33,22 @@ export interface ConfirmationDialogConfig {
    * later, under this provider. Bare JSX is a type error for that reason.
    */
   content: string | (() => JSX.Element)
+  /**
+   * Shown below the text and not part of the dialog's description, so it may
+   * hold buttons. A function for the same reason as `content`.
+   */
+  notice?: () => JSX.Element
   confirmLabel?: string
   pendingLabel?: string
   cancelLabel?: string
   onConfirm?: () => unknown
   onCancel?: () => unknown
   variant?: "default" | "destructive"
+  /**
+   * Asked when it is this dialog's turn. True confirms it without showing it, because
+   * the answer was given while it waited.
+   */
+  alreadyConfirmed?: () => boolean
   /** A decision launched by the active drawer may temporarily replace it. */
   drawerPriority?: boolean
 }
@@ -86,6 +96,11 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
     if (disposed || activeRequest || closeTimer !== undefined) return
     const next = requests.shift()
     if (!next) return
+    if (next.resolve && next.config.alreadyConfirmed?.()) {
+      next.resolve(true)
+      openNext()
+      return
+    }
     activeRequest = next
     setConfig(next.config)
     setError("")
@@ -272,6 +287,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               >
                 {config()!.content}
               </DialogDescription>
+              {config()!.notice?.()}
             </DialogHeader>
             <Show when={error()}>
               <div role="alert" class="feedback-dialog-error">

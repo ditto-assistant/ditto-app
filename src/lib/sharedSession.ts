@@ -1,6 +1,7 @@
 import { Capacitor } from "@capacitor/core"
 import type { User } from "firebase/auth"
 import { getAPIBaseURL } from "@/lib/apiBase"
+import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { getActiveAuth } from "@/lib/firebase"
 
 /**
@@ -78,9 +79,17 @@ export async function readSharedSession(): Promise<SharedSession | null> {
   if (!sharedSessionSupported()) return null
   try {
     const response = await sessionFetch("/api/v5/auth/session")
-    if (response.status === 401)
-      return { userID: "", email: "", emailVerified: false, accounts: [] }
-    if (!response.ok) return null
+    const signedOut = {
+      userID: "",
+      email: "",
+      emailVerified: false,
+      accounts: [],
+    }
+    if (response.status === 401) return signedOut
+    if (!response.ok)
+      return isBlockedAccountError(await response.json().catch(() => null))
+        ? signedOut
+        : null
     const body = (await response.json()) as Partial<SharedSession>
     return {
       userID: body.userID ?? "",

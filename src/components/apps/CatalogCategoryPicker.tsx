@@ -108,6 +108,9 @@ export default function CatalogCategoryPicker(props: {
           category: selected(),
         })}
         title={selected()}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         class="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border border-input bg-background px-3 py-2 text-left text-sm sm:w-56 hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <span class="min-w-0 flex-1 truncate">{selected()}</span>

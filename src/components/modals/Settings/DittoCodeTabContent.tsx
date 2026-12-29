@@ -37,6 +37,7 @@ import { useAllServices } from "@/hooks/useAllServices"
 import { useDittoCodeSettings } from "@/hooks/useDittoCodeSettings"
 import { setSettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useModelDataPolicyWarning } from "@/hooks/useModelDataPolicyWarning"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { readableModelName } from "@/lib/model-display-names"
 import type { ProviderCatalogID } from "@/lib/provider-catalogs"
@@ -47,13 +48,14 @@ import {
   userEnabledProviderCatalogs,
 } from "@/lib/provider-catalogs"
 import { cn } from "@/lib/utils"
-import { HARNESS_DITTO_CODE, HARNESSES } from "@/lib/harness"
+import {
+  DEFAULT_DITTO_CODE_MODEL,
+  HARNESS_DITTO_CODE,
+  HARNESSES,
+} from "@/lib/harness"
 import { ProviderCatalogTabs } from "../../model-preferences/ProviderCatalogTabs"
 import type { JSX } from "@solidjs/web"
 
-// The model the backend runs when the user has not selected one. Keep it equal
-// to AgentModel in the backend's pkg/services/agentjobs/config.go.
-const DEFAULT_DITTO_CODE_MODEL = "openai/gpt-6.1-sol"
 const DIRECT_CODE_CATALOGS = new Set([
   "gm",
   "openai",
@@ -226,6 +228,7 @@ const DittoCodeTabContent: Component = () => {
   const t = useT()
   const dittoCode = useDittoCodeSettings()
   const services = useAllServices()
+  const { maybeWarnBeforeModelSelect } = useModelDataPolicyWarning()
   const keyStorageQuery = useUserKeyStorage()
   const { user } = useAuth()
   const client = useQueryClient()
@@ -649,9 +652,20 @@ const DittoCodeTabContent: Component = () => {
                             model={model}
                             selected={isSelectedModel(model, selectedModel())}
                             onSelect={() =>
-                              dittoCode.save({
-                                model: dittoCodeModelRef(model),
-                              })
+                              maybeWarnBeforeModelSelect(
+                                model,
+                                () =>
+                                  dittoCode.save({
+                                    model: dittoCodeModelRef(model),
+                                  }),
+                                {
+                                  inUse: isSelectedModel(
+                                    model,
+                                    selectedModel() || DEFAULT_DITTO_CODE_MODEL
+                                  ),
+                                  dittoKeyOnly: true,
+                                }
+                              )
                             }
                           />
                         )}

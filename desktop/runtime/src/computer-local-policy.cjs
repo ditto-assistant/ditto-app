@@ -261,6 +261,7 @@ function extractTargetCandidates(args, target) {
   if (target && typeof target === "object") {
     push(target.appBundleId);
     push(target.appName);
+    for (const alias of Array.isArray(target.aliases) ? target.aliases : []) push(alias);
   }
   if (args && typeof args === "object" && !Array.isArray(args)) {
     push(args.appBundleId);
@@ -613,10 +614,8 @@ class ComputerLocalPolicy {
     if (options && options.requireVerifiedTarget === true) {
       const hasTrustedIdentity =
         Boolean(target && target.verified === true) &&
-        Boolean(
-          (typeof target.appBundleId === "string" && target.appBundleId.trim()) ||
-            (typeof target.appName === "string" && target.appName.trim()),
-        );
+        typeof target.appBundleId === "string" &&
+        Boolean(target.appBundleId.trim());
       if (!hasTrustedIdentity) {
         return {
           allowed: false,

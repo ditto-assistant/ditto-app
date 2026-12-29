@@ -2,6 +2,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onSettled,
   Show,
@@ -76,6 +77,11 @@ export default function DocumentAssistantSheet(props: {
   failedInstructions?: string[]
   failedRequestLimitReached?: boolean
   onDiscardFailedInstruction?: (instruction: string) => void
+  /**
+   * Takes back a request that got no answer. The owner knows which file it was for, and
+   * whether that file's box holds other words by now.
+   */
+  onReturnInstruction: (instruction: string) => void
   messages: Array<{ role: "user" | "assistant"; content: string }>
   clarification?: { message: string; choices: string[] }
   variants: DocumentAssistantReviewVariant[]
@@ -106,6 +112,12 @@ export default function DocumentAssistantSheet(props: {
   let conversation: HTMLDivElement | undefined
   let conversationPinned = true
   let submitting = false
+  const [running, setRunning] = createSignal("")
+  // A failed request that is repeated is on screen already.
+  const shownRunning = () =>
+    props.busy && !props.failedInstructions?.includes(running())
+      ? running()
+      : ""
   const returnFocus =
     document.activeElement instanceof HTMLElement
       ? document.activeElement
@@ -169,16 +181,16 @@ export default function DocumentAssistantSheet(props: {
       return
     submitting = true
     conversationPinned = true
+    setRunning(value.trim())
     if (fromComposer) setInstruction("")
+    // A request is one transaction: what is written along with its start shows at its end.
+    flush()
     try {
-      if (
-        !(await props.onSubmit(value.trim())) &&
-        fromComposer &&
-        !instruction().trim()
-      )
-        setInstruction(value)
+      if (!(await props.onSubmit(value.trim())) && fromComposer)
+        props.onReturnInstruction(value)
     } finally {
       submitting = false
+      setRunning("")
     }
   }
   onSettled(() => {
@@ -269,7 +281,7 @@ export default function DocumentAssistantSheet(props: {
                 {props.selectionText}
               </blockquote>
             </Show>
-            <Show when={props.messages.length > 0}>
+            <Show when={props.messages.length > 0 || shownRunning()}>
               <div
                 class="document-assistant-messages"
                 ref={(element) => {
@@ -302,6 +314,9 @@ export default function DocumentAssistantSheet(props: {
                     </p>
                   )}
                 </For>
+                <Show when={shownRunning()}>
+                  <p class="is-user">{shownRunning()}</p>
+                </Show>
               </div>
             </Show>
             <Show when={props.busy}>

@@ -212,7 +212,9 @@ export function wireAuthLoginForm(form: HTMLFormElement): () => void {
       (code === "auth/conflict-email-mismatch"
         ? form.dataset.authConflictMismatch ||
           "Sign in with the same email address to finish linking your account."
-        : undefined)
+        : code === "auth/user-disabled" || code === "account_blocked"
+          ? form.dataset.authBlocked
+          : undefined)
     status.textContent = errorMessageFor(form, error, resolved)
     status.hidden = false
   }

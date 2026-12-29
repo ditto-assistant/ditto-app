@@ -1359,6 +1359,51 @@ describe("FilesDirectory", () => {
       flush()
     }
 
+    it("prevents held Enter from reversing folder navigation", () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const card = screen.getByRole("button", { name: "Open Docs folder" })
+      pressKey(card)
+      const back = screen.getByRole("button", { name: "Folders" })
+      const check = (button: HTMLElement) => {
+        expect
+          .soft(fireEvent.keyDown(button, { key: "Enter", repeat: true }))
+          .toBe(false)
+        expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+        expect(fireEvent.keyDown(button, { key: " ", repeat: true })).toBe(true)
+      }
+      check(back)
+      pressKey(back)
+      check(screen.getByRole("button", { name: "Open Docs folder" }))
+    })
+
+    it("leaves modified and composing keys alone on Library tabs", async () => {
+      const directory = setup()
+      directory.selectCategory("folders")
+      flush()
+      const folders = screen.getByRole("tab", { name: "Folders" })
+      folders.focus()
+      for (const init of [
+        { key: "Home", ctrlKey: true },
+        { key: "ArrowLeft", shiftKey: true },
+        { key: "ArrowRight", altKey: true },
+        { key: "End", metaKey: true },
+        { key: "ArrowLeft", isComposing: true },
+        { key: "ArrowRight", keyCode: 229 },
+      ]) {
+        expect(fireEvent.keyDown(folders, init)).toBe(true)
+        flush()
+        expect(folders).toHaveFocus()
+        expect(folders).toHaveAttribute("aria-selected", "true")
+      }
+      expect(fireEvent.keyDown(folders, { key: "ArrowLeft" })).toBe(false)
+      flush()
+      await waitFor(() =>
+        expect(screen.getByRole("tab", { name: "Favorites" })).toHaveFocus()
+      )
+    })
+
     it("announces the settled match count and stays silent unfiltered", () => {
       vi.useFakeTimers()
       try {
@@ -1686,6 +1731,13 @@ describe("FilesDirectory", () => {
 
         await remove(second)
         await waitFor(() => expect(star(third)).toHaveFocus())
+        if (control === "star" && detail === 0) {
+          const next = star(third)
+          const repeat = { key: "Enter", repeat: true }
+          expect(fireEvent.keyDown(next, repeat)).toBe(false)
+          fireEvent.keyUp(next, { key: "Enter" })
+          expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+        }
         await remove(third)
         await waitFor(() => expect(star(first)).toHaveFocus())
         await remove(first)

@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Clearer app approvals",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what an app action will do before approving",
+          "description": "Approval cards now show the action and arguments that are currently ready to run, along with an explanation when an action fails. If the card cannot load the latest action, it asks you to reload instead of offering approval for outdated details."
+        },
+        {
+          "type": "fixed",
+          "title": "Trust the outcome shown on approval cards",
+          "description": "Cards now reflect the latest result after a decision, including when an action was closed without running. They also prevent further decisions until the updated status appears, helping avoid outdated or repeated approvals."
+        }
+      ]
+    }
+  ]
+}

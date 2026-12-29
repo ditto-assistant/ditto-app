@@ -46,6 +46,23 @@ describe("agentShares registry and topic routing", () => {
     )
   })
 
+  it("carries whose AI account answers, and reads a missing answer as the owner's", () => {
+    const base = {
+      id: "agent-1",
+      ownerUid: "owner",
+      name: "Agent",
+      mainThreadId: "thread-1",
+      shareId: "share-1",
+    }
+    const answers = (row: object) => {
+      setSharedAgentsRegistry([SharedAgentSummarySchema.parse(row)])
+      return getSharedAgentForThread("thread-1")?.ownerAccountAnswers
+    }
+    expect(answers({ ...base, ownerAccountAnswers: false })).toBe(false)
+    expect(answers({ ...base, ownerAccountAnswers: true })).toBe(true)
+    expect(answers(base)).toBe(true)
+  })
+
   it("releases loading gate on owner cleanup and bounds waitForSharedAgentsRegistry", async () => {
     const release = beginSharedAgentsLoading()
     expect(isSharedAgentsLoading()).toBe(true)

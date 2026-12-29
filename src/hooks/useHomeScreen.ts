@@ -528,7 +528,11 @@ const requestThreadView = (): void => {
  * window.location.assign() would reload the app and still not open the thread.
  */
 export interface RequestedThread {
-  question?: { uid: string; runId: string; stepRunId: string; pairId: string }
+  /** The card to show: a workflow's question or an approval. */
+  question?: { uid: string; pairId: string } & (
+    | { runId: string; stepRunId: string; approvalId?: undefined }
+    | { approvalId: string; runId?: undefined; stepRunId?: undefined }
+  )
   graphId: string
   sessionId: string
 }

@@ -458,7 +458,9 @@ describe("approval card collapse behavior", () => {
       <ComposioActionApprovalCard proposal={proposal} />
     ))
 
-    await screen.findByRole("button", { name: /reject/i })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /reject/i })).toBeEnabled()
+    )
     expect(screen.getByText(/pg-999/)).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /reject/i }))
@@ -524,7 +526,9 @@ describe("approval card collapse behavior", () => {
       <ComposioActionApprovalCard proposal={proposal} />
     ))
 
-    await screen.findByRole("button", { name: /^approve$/i })
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^approve$/i })).toBeEnabled()
+    )
     fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
     flush()
 
@@ -768,6 +772,7 @@ describe("approval card collapse behavior", () => {
         expanded={expanded}
         onToggle={() => setExpanded((open) => !open)}
         icon={<span>check</span>}
+        dataToolApproval="approval-1"
         title="Let users skip ask_user questions"
         outcome="Sent to the Ditto team FB-162"
         footer={
@@ -784,6 +789,8 @@ describe("approval card collapse behavior", () => {
 
     const card = container.querySelector('[data-approval-collapsed="true"]')
     expect(card).not.toBeNull()
+    // A jump to this approval has nothing more to wait for.
+    expect(card).toHaveAttribute("data-tool-approval-settled")
 
     expect(
       screen.getByText("Let users skip ask_user questions")

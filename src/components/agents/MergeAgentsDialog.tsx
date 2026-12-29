@@ -1,3 +1,4 @@
+import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { GitMerge } from "lucide-solid"
 import {
   type Component,
@@ -76,40 +77,17 @@ export const MergeAgentsDialog: Component<{
 
   // Include the original list while searching so filtering out a namesake
   // doesn't change the identity shown in the confirmation.
-  const labels = createMemo(() => {
-    const names = new Map<string, string>()
-    for (const agent of [props.agent, ...props.candidates, ...candidates()]) {
-      names.set(
-        agent.id,
+  const labels = createMemo(() =>
+    agentDisplayLabels(
+      [props.agent, ...props.candidates, ...candidates()],
+      (agent) =>
         chatAgentDisplayName(
           agent,
           t(msg("Main Agent")),
           t(msg("Untitled agent"))
         )
-      )
-    }
-    const groups = new Map<string, string[]>()
-    for (const [id, name] of names) {
-      const group = groups.get(name)
-      if (group) group.push(id)
-      else groups.set(name, [id])
-    }
-    const used = new Set(groups.keys())
-    for (const [name, ids] of groups) {
-      if (ids.length < 2) continue
-      let length = 6
-      while (new Set(ids.map((id) => id.slice(-length))).size < ids.length)
-        length++
-      for (const id of ids) {
-        let label = `${name} · ${id.slice(-length)}`
-        // A literal name can already include the generated suffix.
-        while (used.has(label)) label += ` · ${id.slice(-length)}`
-        used.add(label)
-        names.set(id, label)
-      }
-    }
-    return names
-  })
+    )
+  )
   const displayName = (agent: ChatAgent) => labels().get(agent.id)!
   const sourceName = () => displayName(props.agent)
   const target = createMemo(() => candidates().find((c) => c.id === targetId()))
@@ -209,6 +187,18 @@ export const MergeAgentsDialog: Component<{
                         )
                       )}
             </p>
+            <Show when={searchable() && !searching() && search.isError()}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={search.isFetching()}
+                onClick={() => {
+                  if (!search.isFetching()) void search.refetch()
+                }}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
             <Show
               when={
                 !searchable() &&

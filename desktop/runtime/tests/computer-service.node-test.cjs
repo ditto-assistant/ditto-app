@@ -1,6 +1,9 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs");
 const net = require("node:net");
+const os = require("node:os");
+const path = require("node:path");
 const { once } = require("node:events");
 const { ComputerService } = require("../src/computer-service.cjs");
 
@@ -14,7 +17,11 @@ async function fixture(
   let config;
   let server;
   const terminated = [];
+  // Never the person's own Ditto data, which is the default.
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "computer-service-"));
+  t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const service = new ComputerService({
+    dataDir,
     // Fixture sessions must never launch the Mac input watcher.
     monitor: () => () => {},
     install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
@@ -676,7 +683,7 @@ test("pointing permits only validated markers and never dispatches input", async
   await f.service.enable();
   f.service.catalog.push({ name: "computer_get_desktop_state", annotations: { readOnlyHint: true } });
   f.service.catalog.push({ name: "computer_highlight", annotations: { readOnlyHint: true } });
-  f.service.resolveTarget = () => ({ appName: "Calculator" });
+  f.service.resolveTarget = () => ({ appName: "Calculator", appBundleId: "com.apple.calculator" });
   const points = [];
   f.service.highlight = async (_, x, y) => { points.push([x, y]); return { kill() {} }; };
   const session = await f.service.createSession();

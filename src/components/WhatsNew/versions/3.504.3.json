@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover a waiting account deletion",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Take back an account before merging",
+          "description": "If an account is waiting to be deleted, Ditto now explains that you can sign in to that account and cancel the pending deletion in Settings before including it in a merge."
+        }
+      ]
+    }
+  ]
+}

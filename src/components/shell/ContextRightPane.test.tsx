@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   previewTarget: (() => null) as () => PreviewTarget,
   setPreviewTarget: (() => {}) as (value: PreviewTarget) => void,
   activeThreadId: null as string | null,
+  desktop: false,
 }))
 
 vi.mock("@/components/files/FilesDirectory", () => ({
@@ -64,6 +65,13 @@ vi.mock("@/components/files/FilePreview", () => ({
 }))
 vi.mock("@/hooks/useThreads", () => ({
   useThreads: () => ({ activeThreadId: () => mocks.activeThreadId }),
+}))
+vi.mock("@/hooks/useMediaQuery", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useMediaQuery")>()),
+  useMediaQuery: () => () => mocks.desktop,
+}))
+vi.mock("@/components/agents/OwnerAccountNotice", () => ({
+  SharedAgentAccountNotice: () => <p role="note" />,
 }))
 vi.mock("./ChatMemorySavingToggle", () => ({ default: () => null }))
 vi.mock("./CloudComputerRow", () => ({ default: () => null }))
@@ -157,6 +165,7 @@ describe("ContextRightPane", () => {
     mocks.setPreviewTarget = (target) =>
       setPreview(target && { ...target, inChatDetails: true })
     mocks.contact = () => undefined
+    mocks.desktop = false
     mocks.showList.mockImplementation(() => {
       setPreview(null)
       setRightSidebarOpen(false)
@@ -195,6 +204,23 @@ describe("ContextRightPane", () => {
     expect(
       screen.queryByRole("button", { name: /^About |Back to chat details/ })
     ).not.toBeInTheDocument()
+  })
+
+  it("carries the owner's account note only where the message field is covered", () => {
+    mocks.desktop = true
+    render(() => <ContextRightPane />)
+    expect(screen.queryByRole("note")).toBeNull()
+    setRightSidebarFullscreen(true)
+    flush()
+    expect(screen.getByRole("note")).toBeInTheDocument()
+    setRightSidebarFullscreen(false)
+    flush()
+    expect(screen.queryByRole("note")).toBeNull()
+  })
+
+  it("carries the owner's account note on a phone", () => {
+    render(() => <ContextRightPane />)
+    expect(screen.getByRole("note")).toBeInTheDocument()
   })
 
   it("expands and restores the library in place", async () => {

@@ -7,6 +7,7 @@ import {
   Switch,
 } from "solid-js"
 import AppIcon from "@/components/apps/AppIcon"
+import { AccountReach, HistoryReach } from "@/components/apps/ConnectionReach"
 import { TEAMSNAP_ICON_URL } from "@/components/apps/nativeAppBranding"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -138,6 +139,10 @@ export function ChatAccountConnectionCard(props: {
                 {url()}
               </p>
             )}
+          </Show>
+          <AccountReach mcp={!!props.action.mcp} class="mt-1" />
+          <Show when={props.action.app.slug === "groupme"}>
+            <HistoryReach app={props.action.app.name} class="mt-1" />
           </Show>
         </div>
       </div>

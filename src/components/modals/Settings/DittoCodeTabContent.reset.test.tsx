@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   billingError: false,
   models: [] as object[],
   modelsError: false,
+  ask: vi.fn(),
+  savePreferences: vi.fn(),
 }))
 vi.mock("@/hooks/useResourceBilling", () => ({
   useResourceBilling: () => ({
@@ -44,6 +46,11 @@ vi.mock("@/hooks/useHomeScreen", async (original) => ({
 }))
 vi.mock("@/lib/providerKeys", () => ({
   openProviderKeys: state.openProviderKeys,
+}))
+vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
+  useModelDataPolicyWarning: () => ({
+    maybeWarnBeforeModelSelect: state.ask,
+  }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({
@@ -91,7 +98,9 @@ vi.mock("@/hooks/useAllServices", () => ({
     }
   },
 }))
-vi.mock("@/api/userPreferences", () => ({ updateUserPreferences: vi.fn() }))
+vi.mock("@/api/userPreferences", () => ({
+  updateUserPreferences: state.savePreferences,
+}))
 vi.mock("@/lib/toast", () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock("@/lib/settingsDeepLinks", async (original) => ({
   ...(await original<object>()),
@@ -125,6 +134,8 @@ beforeEach(() => {
   state.revision = revision
   setRevision = update
   state.fetch.mockReset()
+  state.ask.mockReset()
+  state.savePreferences.mockReset()
   state.openInstructionScope.mockReset()
   state.setSettingsSurfaceTab.mockReset()
   state.openProviderKeys.mockReset()
@@ -162,6 +173,32 @@ function mountWithSearchDraft() {
   return input as HTMLInputElement
 }
 describe("Ditto Code settings query resets", () => {
+  it("saves a model only after the question, and knows the one in use", async () => {
+    state.models = [
+      testModel,
+      { ...testModel, name: "other-model", displayName: "Other model" },
+    ]
+    mount()
+    fireEvent.click(screen.getByRole("button", { name: /Test model/ }))
+    expect(state.ask.mock.calls[0]![2]).toEqual({
+      inUse: true,
+      dittoKeyOnly: true,
+    })
+    state.ask.mockClear()
+    fireEvent.click(screen.getByRole("button", { name: /Other model/ }))
+    flush()
+    expect(state.ask.mock.calls[0]![0].name).toBe("other-model")
+    expect(state.ask.mock.calls[0]![2]).toEqual({
+      inUse: false,
+      dittoKeyOnly: true,
+    })
+    // Cancel is never calling back.
+    await Promise.resolve()
+    expect(state.savePreferences).not.toHaveBeenCalled()
+    state.ask.mock.calls[0]![1]()
+    await waitFor(() => expect(state.savePreferences).toHaveBeenCalledOnce())
+  })
+
   it("keeps model rows from shrinking inside the scrollable catalog", () => {
     mount()
     const model = screen.getByRole("button", { name: /Test model/ })

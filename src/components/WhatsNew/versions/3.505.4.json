@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Library",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Favorite removal",
+          "description": "Keeping Enter pressed while removing a favorite no longer removes the next item in the list."
+        }
+      ]
+    }
+  ]
+}

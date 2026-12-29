@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More context for shared agents",
+      "features": [
+        {
+          "type": "new",
+          "title": "Know when a shared agent may use its owner's AI account",
+          "description": "When you open or message a shared agent that can answer using its owner's AI account, Ditto explains this before sending. Ditto keeps your message in the composer until you review the notice and tap Send again."
+        }
+      ]
+    }
+  ]
+}

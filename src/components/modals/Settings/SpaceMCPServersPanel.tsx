@@ -3,10 +3,12 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   snapshot,
 } from "solid-js"
 import type { SpaceSharedMCPServer } from "@/api/appStore"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import {
   ChevronDown,
   ChevronRight,
@@ -223,13 +225,54 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
         listQuery.isError)
   )
 
+  // The dialog opens a frame later, so a double click would ask twice.
+  let asking = false
+  // A reset drops open questions without an answer.
+  onCleanup(
+    onNotificationScopeReset(() => {
+      asking = false
+    })
+  )
   const handleShare = () => {
     const id = selectedServerId().trim()
-    if (!id || shareMutation.isPending) return
-    void shareMutation
-      .mutate(id)
-      .then(() => setSelectedServerId(""))
-      .catch(() => {})
+    if (!id || asking || shareMutation.isPending) return
+    const server = shareableServers().find((srv) => srv.id === id)
+    if (!server) {
+      setSelectedServerId("")
+      return
+    }
+    const space = listData()?.spaceName || t(msg("this Space"))
+    const appId = props.appId()
+    asking = true
+    showConfirmationDialog({
+      title: t(msg("Share {{connection}} with {{space}}?"), {
+        connection: server.name,
+        space,
+      }),
+      content: t(
+        msg(
+          "Members of {{space}} can use {{connection}} through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+        ),
+        { connection: server.name, space }
+      ),
+      confirmLabel: t(msg("Share with Space")),
+      cancelLabel: t(msg("Cancel")),
+      onCancel: () => {
+        asking = false
+      },
+      onConfirm: async () => {
+        try {
+          // The mutation shares with the open Space, which may have changed.
+          if (props.appId() === appId && !shareMutation.isPending) {
+            // A refusal stays in the dialog, where it can be tried again.
+            await shareMutation.mutate(id)
+            setSelectedServerId("")
+          }
+        } finally {
+          asking = false
+        }
+      },
+    })
   }
 
   const confirmRevoke = (server: SpaceSharedMCPServer) => {

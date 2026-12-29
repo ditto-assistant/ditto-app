@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get more reliable help editing files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get edits in the right format",
+          "description": "When an edit needs structured data, Ditto now asks for JSON and reads the answer from the JSON object. It joins lists only with items of the same type, keeping document and workbook edits accurate."
+        }
+      ]
+    }
+  ]
+}

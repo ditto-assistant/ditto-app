@@ -88,6 +88,7 @@ export default function TermsSendHoldSync() {
       writeTermsConsentSnapshot(uid, "owed")
     }
     if (terms !== "error") return
+    if (untrack(() => tos.blocked)) return
     // Re-read with backoff while the read keeps failing; an answer stops it.
     let attempt = 0
     let timer: ReturnType<typeof setTimeout>

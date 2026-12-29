@@ -1,21 +1,32 @@
 import { toast } from "@/lib/toast"
+import {
+  type ToolApprovalRefusal,
+  toolApprovalRefusal,
+} from "@/components/chat-message/toolApprovalNotices"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
+import { msg, type TranslateFn } from "@/i18n"
 import {
   approveToolApproval,
   rejectToolApproval,
   type ToolApproval,
 } from "@/api/toolApprovals"
 import {
-  DESKTOP_PASSKEY_APPROVAL_GUIDANCE,
+  formatPasskeyError,
   isBundledDesktopPasskeyUnsupported,
   requestPasskeyApprovalProof,
 } from "@/api/passkeys"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { isNativePlatform } from "@/lib/platform"
-import { refreshNotificationInbox } from "@/hooks/useNotificationInbox"
+import {
+  closeListedApproval,
+  refreshNotificationInbox,
+} from "@/hooks/useNotificationInbox"
 
-const NATIVE_PASSKEY_APPROVAL_GUIDANCE =
-  "Approve this purchase on heyditto.ai or in Ditto Desktop."
+/** Where a purchase can be approved when a passkey can't be used here. */
+const passkeyElsewhere = (t: TranslateFn): string =>
+  isBundledDesktopPasskeyUnsupported()
+    ? t(msg("Approve this purchase on heyditto.ai in your browser."))
+    : t(msg("Approve this purchase on heyditto.ai or in Ditto Desktop."))
 
 function isPasskeyRequiredError(error: unknown): boolean {
   return (
@@ -23,20 +34,21 @@ function isPasskeyRequiredError(error: unknown): boolean {
   )
 }
 
-function passkeyErrorText(error: unknown): string {
+// The server checks the passkey first, so nothing ran.
+const PASSKEY_REFUSALS = new Set([
+  "passkey_origin_rejected",
+  "passkey_verification_failed",
+  "passkey_unavailable",
+])
+
+function passkeyErrorText(error: unknown, t: TranslateFn): string {
   const code = getErrorCode(error)
   if (code === "passkey_origin_rejected") {
-    return isBundledDesktopPasskeyUnsupported()
-      ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
-      : NATIVE_PASSKEY_APPROVAL_GUIDANCE
+    return passkeyElsewhere(t)
   }
-  if (
-    error instanceof Error &&
-    (error.name === "AbortError" || error.name === "NotAllowedError")
-  ) {
-    return "Passkey verification was cancelled."
-  }
-  return errorText(error, "Passkey verification failed.")
+  return isPasskeyRequiredError(error)
+    ? t(msg("Passkey verification is required to approve this purchase."))
+    : formatPasskeyError(error, t).message
 }
 
 /**
@@ -51,7 +63,9 @@ function passkeyErrorText(error: unknown): string {
  * invalidate, and `refreshNotificationInbox` does the invalidate through the
  * module-level client.
  *
- * Both return whether the server accepted the decision and never throw.
+ * Both return whether the server accepted the decision and never throw. An
+ * approval that ran nothing for a known reason returns the reason, and one
+ * that is still missing its passkey returns "unproven": it ran nothing either.
  * A decision that failed has already been reported to
  * the user and re-read from the server, and there is nothing a caller could
  * usefully do with the error that this has not already done.
@@ -70,84 +84,68 @@ function passkeyErrorText(error: unknown): string {
  */
 export async function allowToolApproval(
   id: string,
-  options?: {
+  options: Omit<Parameters<typeof approveToolApproval>[1], "passkeyProof"> & {
     requiresPasskey?: boolean
-    grantDurationMinutes?: number
-    fromNotification?: boolean
-  }
-): Promise<boolean> {
+  },
+  t: TranslateFn = (text) => text
+): Promise<boolean | "unproven" | ToolApprovalRefusal> {
   const revision = getNotificationScopeRevision()
+  const { requiresPasskey, ...sent } = options
+  let refusal: ToolApprovalRefusal | undefined
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
-        toast.error(
-          isBundledDesktopPasskeyUnsupported()
-            ? DESKTOP_PASSKEY_APPROVAL_GUIDANCE
-            : NATIVE_PASSKEY_APPROVAL_GUIDANCE
-        )
+        toast.error(passkeyElsewhere(t))
       }
       return null
     }
     const proof = await requestPasskeyApprovalProof(id)
     if (revision !== getNotificationScopeRevision()) return null
     if (proof.err || !proof.ok) {
-      toast.error(passkeyErrorText(proof.err))
+      toast.error(passkeyErrorText(proof.err, t))
       return null
     }
-    const approveOpts: {
-      passkeyProof?: string
-      grantDurationMinutes?: number
-      fromNotification?: boolean
-    } = { passkeyProof: proof.ok }
-    if (options?.grantDurationMinutes !== undefined) {
-      approveOpts.grantDurationMinutes = options.grantDurationMinutes
-    }
-    if (options?.fromNotification !== undefined) {
-      approveOpts.fromNotification = options.fromNotification
-    }
-    return approveToolApproval(id, approveOpts)
+    return approveToolApproval(id, { ...sent, passkeyProof: proof.ok })
   }
   try {
     let approval: ToolApproval | null
-    if (options?.requiresPasskey) {
+    if (requiresPasskey) {
       approval = await approveWithPasskey()
-      if (!approval) return false
+      if (!approval) return "unproven"
     } else {
-      const approveOpts: {
-        grantDurationMinutes?: number
-        fromNotification?: boolean
-      } = {}
-      if (options?.grantDurationMinutes !== undefined) {
-        approveOpts.grantDurationMinutes = options.grantDurationMinutes
-      }
-      if (options?.fromNotification !== undefined) {
-        approveOpts.fromNotification = options.fromNotification
-      }
       try {
-        approval =
-          Object.keys(approveOpts).length > 0
-            ? await approveToolApproval(id, approveOpts)
-            : await approveToolApproval(id)
+        approval = await approveToolApproval(id, sent)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()
-        if (!approval) return false
+        if (!approval) return "unproven"
       }
     }
     if (revision !== getNotificationScopeRevision()) return false
     reportDecision(approval)
     return true
   } catch (error) {
-    if (revision === getNotificationScopeRevision())
-      toast.error(
-        isPasskeyRequiredError(error) ||
-          getErrorCode(error) === "passkey_origin_rejected"
-          ? passkeyErrorText(error)
-          : errorText(error, "Could not run that tool")
-      )
-    return false
+    if (revision !== getNotificationScopeRevision()) return false
+    const code = getErrorCode(error)
+    refusal = toolApprovalRefusal(t, code)
+    if (code && refusal?.closed) closeListedApproval(id, code)
+    const unproven =
+      isPasskeyRequiredError(error) || PASSKEY_REFUSALS.has(code ?? "")
+    toast.error(
+      refusal?.notRun ??
+        (unproven
+          ? passkeyErrorText(error, t)
+          : errorText(error, "Could not run that tool"))
+    )
+    return refusal ?? (unproven ? "unproven" : false)
   } finally {
-    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
+    // The list has nothing new about a call that can simply be tried again, and
+    // reading it would take the reason away.
+    if (
+      revision === getNotificationScopeRevision() &&
+      (!refusal || refusal.toolChanged || refusal.closed)
+    )
+      refreshNotificationInbox()
   }
 }
 

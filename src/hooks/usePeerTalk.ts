@@ -25,6 +25,9 @@ export function usePeerTalkAgent(
     schema: PeerTalkAgentResponseSchema,
     enabled: () => !!peerUsername(handle()),
     staleTime: 60_000,
+    // A visitor's open page learns of a change the owner makes.
+    refetchInterval: (q) =>
+      q.state.data && !q.state.data.agent.own ? 60_000 : false,
     retry: false,
   })
 }

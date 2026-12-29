@@ -1,7 +1,7 @@
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
-  waitForSharedAgentsRegistry,
+  isSharedOwnerPending,
+  waitForSharedOwner,
 } from "@/api/agentShares"
 import { MessageContextSchema } from "@/types/messageContext"
 import type { MessageMention } from "@/api/LLM"
@@ -41,6 +41,7 @@ import { z } from "zod"
 import { getToken } from "@/api/auth"
 import { getErrorStatus } from "@/types/errors"
 import { getAPIBaseURL } from "@/firebaseConfig"
+import { isBlockedAccountError } from "@/lib/blockedAccount"
 import { APP_VERSION, getDeviceID } from "@/lib/deviceId"
 import { fetchEventSource } from "@/lib/fetch-event-source"
 import { fetchDittoAPI, fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
@@ -453,6 +454,8 @@ function handleChatReadError(
     }
     return "disabled"
   }
+  // Asking again won't unblock the account; a wakeup or reload may try once.
+  if (isBlockedAccountError(error)) return "disabled"
   if (import.meta.env.DEV) {
     console.warn(`[chatSocket] Chat read failed for ${scope}:`, error)
   }
@@ -1970,9 +1973,7 @@ function needsSharedOwnerWait(
   kgID: string,
   ownerUid?: string
 ): boolean {
-  if (kgID || !agentID || agentID === "main" || ownerUid) return false
-  if (getSharedAgentForThread(agentID)?.ownerUid) return false
-  return isSharedAgentsLoading()
+  return !kgID && !ownerUid && isSharedOwnerPending(agentID)
 }
 
 export function enqueueChatMessageREST(
@@ -2007,7 +2008,7 @@ export function enqueueChatMessageREST(
   if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
     return send(ownerUid)
   }
-  return waitForSharedAgentsRegistry().then(() =>
+  return waitForSharedOwner(agentID).then(() =>
     send(getSharedAgentForThread(agentID)?.ownerUid)
   )
 }
@@ -2019,7 +2020,7 @@ export async function listChatMessagesREST(
 ): Promise<ChatHistory> {
   let resolvedOwner = ownerUid
   if (needsSharedOwnerWait(agentID, kgID, ownerUid)) {
-    await waitForSharedAgentsRegistry()
+    await waitForSharedOwner(agentID)
     resolvedOwner = getSharedAgentForThread(agentID)?.ownerUid
   }
   const result = await fetchDittoAPI(
@@ -2049,7 +2050,7 @@ export function updateChatMessageStatusREST(
   if (!needsSharedOwnerWait(agentID, kgID, ownerUid)) {
     return send(ownerUid)
   }
-  return waitForSharedAgentsRegistry().then(() =>
+  return waitForSharedOwner(agentID).then(() =>
     send(getSharedAgentForThread(agentID)?.ownerUid)
   )
 }

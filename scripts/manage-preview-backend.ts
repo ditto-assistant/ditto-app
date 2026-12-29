@@ -304,20 +304,13 @@ function runBackendPreview() {
     summarize(
       "Backend preview " +
         name +
-        ": " +
-        expected +
+        " ready." +
         "\n\nBackend branch: " +
         outputs.backend_branch +
         "\n\nBackend commit: " +
         outputs.backend_sha +
-        "\n\nShare: " +
-        outputs.share_url +
-        "\n\nOpen: " +
-        outputs.login_url +
         "\n\nDatabase: " +
-        describeDatabaseMode(outputs.database_mode) +
-        "\n\nSnapshot: " +
-        JSON.stringify(manifest.snapshot)
+        describeDatabaseMode(outputs.database_mode)
     )
   } else {
     summarize("Backend preview " + name + " " + action + ": " + outputs.status)
@@ -408,27 +401,19 @@ function runBackroomPreview() {
     summarize(
       "Backroom preview " +
         name +
-        ": " +
-        expected +
+        " ready." +
         "\n\nBackend branch: " +
         outputs.backend_branch +
         "\n\nBackend commit: " +
-        outputs.backend_sha +
-        "\n\nShare: " +
-        outputs.share_url +
-        "\n\nSnapshot: " +
-        JSON.stringify(manifest.snapshot)
+        outputs.backend_sha
     )
   } else if (action === "link") {
     summarize(
       "Backroom preview " +
         name +
-        " linked: " +
-        outputs.backroom_url +
+        " linked." +
         "\n\nBackroom commit: " +
-        (artifact?.sha ?? "") +
-        "\n\nSign in: " +
-        outputs.login_url
+        (artifact?.sha ?? "")
     )
   } else {
     summarize("Backroom preview " + name + " " + action + ": " + outputs.status)
@@ -489,9 +474,9 @@ if (selection.kind === "preview") {
       database_mode: reportedDatabaseMode(manifest, databaseMode),
     })
     summarize(
-      "Sharing " +
-        api +
-        " without deploying or resetting it. Reuse PR #" +
+      "Sharing PR #" +
+        ownerPR +
+        "'s preview backend without deploying or resetting it. Reuse PR #" +
         ownerPR +
         "'s test accounts."
     )
@@ -524,12 +509,11 @@ if (selection.kind === "preview") {
       )
     }
     summarize(
-      "Both frontends use " +
-        api +
-        ": primary https://pr-" +
+      "Linked companion frontend for PR #" +
+        pr +
+        " to shared PR #" +
         ownerPR +
-        "-app.heyditto.ai and companion " +
-        url
+        " backend."
     )
     summarize(
       "Verified shared backend " +
@@ -612,14 +596,10 @@ if (action === "deploy") {
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(
       process.env.GITHUB_STEP_SUMMARY,
-      "Backend preview: " +
-        expected +
-        "\n\nBackend commit: " +
+      "Backend preview ready.\n\nBackend commit: " +
         manifest.sha +
         "\n\nDatabase: " +
         describeDatabaseMode(reportedMode) +
-        "\n\nSnapshot: " +
-        JSON.stringify(manifest.snapshot) +
         "\n"
     )
   }

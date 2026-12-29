@@ -655,6 +655,12 @@ describe("GraphSharingPanel", () => {
     })
     state.friendShares = successQuery<FriendShare[]>([])
     renderPanel()
+    // Said before any choice, because going public asks nothing.
+    const history =
+      "This includes chat history saved from apps you've connected."
+    expect(
+      screen.getByText(history, { exact: false, selector: "p" })
+    ).toBeInTheDocument()
     fireEvent.click(screen.getByRole("radio", { name: "Specific friends" }))
     flush()
     const input = screen.getByRole("textbox")
@@ -666,6 +672,7 @@ describe("GraphSharingPanel", () => {
     expect(dialog.title).toContain("entire Personal Space")
     expect(dialog.content).toContain("@maya")
     expect(dialog.content).toContain("future")
+    expect(dialog.content).toContain(history)
     expect(dialog.content).toContain("Revoke")
     fireEvent.input(input, { target: { value: "@other" } })
     flush()

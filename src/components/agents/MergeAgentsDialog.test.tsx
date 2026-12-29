@@ -7,6 +7,8 @@ import type { ChatAgent } from "@/api/chatAgents"
 const mocks = vi.hoisted(() => ({
   searchAgents: vi.fn(() => [] as ChatAgent[]),
   searchQuery: vi.fn(),
+  refetch: vi.fn(),
+  fetching: false,
   settled: undefined as string | undefined,
   pending: false,
   enabled: true,
@@ -76,7 +78,8 @@ vi.mock("@/hooks/useThreads", () => ({
       mocks.searchQuery(query())
       return mocks.searchAgents()
     },
-    isFetching: () => false,
+    isFetching: () => mocks.fetching,
+    refetch: () => mocks.refetch(query()),
     settledQuery: () => mocks.settled ?? query().trim().slice(0, 128),
     isPending: () => mocks.pending,
     isEnabled: () => mocks.enabled,
@@ -149,6 +152,8 @@ describe("MergeAgentsDialog", () => {
   beforeEach(() => {
     mocks.searchAgents.mockReturnValue([])
     mocks.searchQuery.mockClear()
+    mocks.refetch.mockClear()
+    mocks.fetching = false
     mocks.settled = undefined
     mocks.enabled = true
     mocks.pending = false
@@ -251,6 +256,25 @@ describe("MergeAgentsDialog", () => {
       expect(screen.queryByText(/no other agent/)).toBeNull()
     }
   )
+
+  it("retries a failed search once without changing the query or selected agent", async () => {
+    mocks.failed = true
+    renderDialog()
+    await fireEvent.change(screen.getByLabelText("Merge into"), {
+      target: { value: work.id },
+    })
+    const field = screen.getByLabelText("Search agents")
+    await fireEvent.input(field, { target: { value: "Research" } })
+    const retry = screen.getByRole("button", { name: "Try again" })
+    await fireEvent.click(retry)
+    mocks.fetching = true
+    await fireEvent.click(retry)
+    expect(mocks.refetch).toHaveBeenCalledOnce()
+    expect(mocks.refetch).toHaveBeenCalledWith("Research")
+    expect(field).toHaveValue("Research")
+    expect(screen.getByLabelText("Merge into")).toHaveValue(work.id)
+    expect(mocks.merge).not.toHaveBeenCalled()
+  })
 
   it("keeps the supplied agents selectable while search is unavailable", async () => {
     mocks.enabled = false

@@ -151,6 +151,7 @@ export const SelectedModel: Component<{
           isOpen={detailsOpen()}
           onClose={() => setDetailsOpen(false)}
           returnFocusTo={detailsTrigger}
+          fusionEnabled={fusion.enabled()}
         />
       </Show>
     </section>

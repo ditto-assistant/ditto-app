@@ -127,6 +127,7 @@ export const DecidedApprovalShell: Component<DecidedApprovalShellProps> = (
       )}
       data-approval-collapsed={props.expanded() ? "false" : "true"}
       data-tool-approval={props.dataToolApproval}
+      data-tool-approval-settled={props.dataToolApproval ? "" : undefined}
       data-tool-approval-kind={props.dataToolApprovalKind}
       data-email-provider={props.dataEmailProvider}
       data-composio-action-proposal={props.dataComposioActionProposal}

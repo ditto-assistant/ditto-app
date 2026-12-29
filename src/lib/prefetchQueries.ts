@@ -223,7 +223,10 @@ export function prefetchQueries(_uidAtAuthEvent: string) {
         if (getActiveAuth().currentUser?.uid !== uid) {
           throw new Error("Active account changed during feed prefetch")
         }
-        hydrateChatCardStates(queryClient, uid, page.cardStates)
+        hydrateChatCardStates(queryClient, uid, page.cardStates, {
+          graphId: "",
+          sessionId: "main",
+        })
         if (!cursor) writeMainFeedSnapshot(uid, page)
         return page
       },

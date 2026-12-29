@@ -19,7 +19,7 @@ import type { MessageContext } from "@/types/messageContext"
 import type { QueryClient, QueryKey } from "@tanstack/solid-query"
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
+  isSharedOwnerPending,
 } from "@/api/agentShares"
 import type {
   MentionChain,
@@ -122,10 +122,7 @@ export function activeThreadChatTopicForGraph(
   if (
     !graph.kgID &&
     !graph.threadOwnerUID &&
-    activeThreadId &&
-    activeThreadId !== MAIN_SESSION_ID &&
-    !getSharedAgentForThread(activeThreadId) &&
-    isSharedAgentsLoading()
+    isSharedOwnerPending(activeThreadId)
   ) {
     return null
   }

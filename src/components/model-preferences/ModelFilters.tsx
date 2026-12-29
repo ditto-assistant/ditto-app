@@ -37,6 +37,8 @@ interface ModelFiltersProps {
   groupedModels: Record<string, unknown>
   filterOptions: ModelFilterOptions
   orientation?: "vertical" | "horizontal" | "panel" | "quick"
+  /** Fusion can't promise what the retention filter says. */
+  hideRetention?: boolean
 }
 
 export const ModelFilters: Component<ModelFiltersProps> = (props) => {
@@ -251,38 +253,40 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
                   </CompactSegment>
                 </CompactFilterGroup>
 
-                <CompactFilterGroup label={t(msg("Privacy"))}>
-                  <Show when={orientation() !== "quick"}>
+                <Show when={!props.hideRetention}>
+                  <CompactFilterGroup label={t(msg("Privacy"))}>
+                    <Show when={orientation() !== "quick"}>
+                      <CompactSegment
+                        selected={!props.activeFilters.zdrOnly}
+                        onClick={() =>
+                          props.setActiveFilters({
+                            ...props.activeFilters,
+                            zdrOnly: false,
+                          })
+                        }
+                        ariaLabel={t(msg("Show all data retention policies"))}
+                      >
+                        <T>All</T>
+                      </CompactSegment>
+                    </Show>
                     <CompactSegment
-                      selected={!props.activeFilters.zdrOnly}
+                      selected={props.activeFilters.zdrOnly}
                       onClick={() =>
                         props.setActiveFilters({
                           ...props.activeFilters,
-                          zdrOnly: false,
+                          zdrOnly:
+                            orientation() === "quick"
+                              ? !props.activeFilters.zdrOnly
+                              : true,
                         })
                       }
-                      ariaLabel={t(msg("Show all data retention policies"))}
+                      ariaLabel={t(msg("Show zero data retention models"))}
                     >
-                      <T>All</T>
+                      <ShieldCheck class="h-3.5 w-3.5" />
+                      ZDR
                     </CompactSegment>
-                  </Show>
-                  <CompactSegment
-                    selected={props.activeFilters.zdrOnly}
-                    onClick={() =>
-                      props.setActiveFilters({
-                        ...props.activeFilters,
-                        zdrOnly:
-                          orientation() === "quick"
-                            ? !props.activeFilters.zdrOnly
-                            : true,
-                      })
-                    }
-                    ariaLabel={t(msg("Show zero data retention models"))}
-                  >
-                    <ShieldCheck class="h-3.5 w-3.5" />
-                    ZDR
-                  </CompactSegment>
-                </CompactFilterGroup>
+                  </CompactFilterGroup>
+                </Show>
 
                 <Show
                   when={
@@ -555,27 +559,29 @@ export const ModelFilters: Component<ModelFiltersProps> = (props) => {
           </For>
         </div>
 
-        <div class="space-y-1">
-          <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
-            <T>Privacy</T>
-          </h3>
-          <button
-            type="button"
-            onClick={() => toggleFilter("zdrOnly", true)}
-            aria-pressed={props.activeFilters.zdrOnly ? "true" : "false"}
-            data-selected={props.activeFilters.zdrOnly ? "" : undefined}
-            class={cn(
-              "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
-              "text-muted-foreground hover:text-foreground hover:bg-muted/50",
-              "data-[selected]:bg-muted data-[selected]:text-foreground"
-            )}
-          >
-            <ShieldCheck class="h-4 w-4" />
-            <span class="min-w-0 flex-1 text-left">
-              <T>Zero data retention</T>
-            </span>
-          </button>
-        </div>
+        <Show when={!props.hideRetention}>
+          <div class="space-y-1">
+            <h3 class="px-4 text-sm font-semibold text-foreground mb-2">
+              <T>Privacy</T>
+            </h3>
+            <button
+              type="button"
+              onClick={() => toggleFilter("zdrOnly", true)}
+              aria-pressed={props.activeFilters.zdrOnly ? "true" : "false"}
+              data-selected={props.activeFilters.zdrOnly ? "" : undefined}
+              class={cn(
+                "w-full flex min-h-11 items-center gap-3 px-4 py-2 text-sm font-medium transition-colors rounded-xl",
+                "text-muted-foreground hover:text-foreground hover:bg-muted/50",
+                "data-[selected]:bg-muted data-[selected]:text-foreground"
+              )}
+            >
+              <ShieldCheck class="h-4 w-4" />
+              <span class="min-w-0 flex-1 text-left">
+                <T>Zero data retention</T>
+              </span>
+            </button>
+          </div>
+        </Show>
 
         {/* Providers */}
         <div class="space-y-1">

@@ -2477,8 +2477,27 @@ describe("the editor opened on a draft from a chat", () => {
       flush()
       const name = keys.key === "Enter" ? "週報" : "Weekly PR digest"
       expect(screen.getByRole("heading", { name })).toBeVisible()
+      await Promise.resolve()
+      expect(screen.getByRole("button", { name })).toHaveFocus()
     }
   )
+
+  it("keeps focus on the next control when leaving the workflow title", async () => {
+    renderFromChat()
+    fireEvent.click(screen.getByRole("button", { name: "Weekly PR digest" }))
+    flush()
+    await Promise.resolve()
+    const field = screen.getByLabelText("Workflow name")
+    expect(field).toHaveFocus()
+    fireEvent.input(field, { target: { value: "Monday digest" } })
+    flush()
+    const next = screen.getByRole("button", { name: "Show technical details" })
+    next.focus()
+    flush()
+    await Promise.resolve()
+    expect(screen.getByRole("heading", { name: "Monday digest" })).toBeVisible()
+    expect(next).toHaveFocus()
+  })
 
   it("renames the workflow from its title", async () => {
     renderFromChat()

@@ -38,6 +38,7 @@ export const AutomationSchema = z.object({
   // needs its owner: the system paused it ("paused_failures", "paused_budget",
   // or "paused_funds" / "paused_spend_limit" until the account can pay again)
   // or it is still scheduled but every fire is refused ("insufficient_balance").
+  // "paused_creator_inactive": a colleague's, whose creator isn't active.
   // A plain string, not an enum: an older client must not reject a reason a
   // newer backend adds.
   attention: z.string().default(""),

@@ -1,3 +1,7 @@
+import {
+  BLOCKED_ACCOUNT_MESSAGE,
+  isBlockedAccountCode,
+} from "@/lib/blockedAccount"
 import { isCancelledError } from "@tanstack/solid-query"
 import { msg, type TranslateFn } from "@/i18n"
 import {
@@ -11,6 +15,7 @@ import {
 } from "@/types/errors"
 import { accountExistsRefusal } from "./accountExistsRefusal"
 import { bittensorRefusal } from "./bittensorRefusal"
+import { limitRefusal } from "./limitRefusal"
 import { mergeRefusal, PINNED_MERGE_VERDICTS } from "./mergeRefusal"
 import { pluginRefusal } from "./pluginRefusal"
 import { spaceTemplateRefusal } from "./spaceTemplateRefusal"
@@ -66,6 +71,8 @@ export type UserFacingError = {
 export type UserFacingErrorOptions = {
   /** What failed, in the user's words: "Couldn't rename the chat". Becomes the title. */
   operation?: string
+  /** The person only asked something, so nothing of theirs could have changed. */
+  readOnly?: boolean
 }
 
 const identity: TranslateFn = (key, params) =>
@@ -149,10 +156,17 @@ function technicalOf(error: unknown): string {
   }
 }
 
-function isOffline(error: unknown): boolean {
+function isOffline(
+  error: unknown,
+  status: number | undefined,
+  code: string | undefined
+): boolean {
+  // Someone answered, so the connection is not what failed.
+  if (status !== undefined) return false
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     return true
   }
+  if (code === "auth/network-request-failed") return true
   // fetch rejects with a TypeError, but several layers (LLM.ts, the queue
   // transport) rethrow it as a plain Error with the same text.
   return (
@@ -161,6 +175,11 @@ function isOffline(error: unknown): boolean {
       error.message
     )
   )
+}
+
+/** The request never reached a server, so it is worth repeating once there is a connection. */
+export function isConnectionError(error: unknown): boolean {
+  return isOffline(error, getErrorStatus(error), getErrorCode(error))
 }
 
 function isTimeout(error: unknown): boolean {
@@ -282,14 +301,23 @@ export function toUserFacingError(
     (typeof payload?.status === "number" ? payload.status : undefined)
   const code = getErrorCode(error)
   const verdict = classify(error, status, code, t)
+  if (code === "prompt_unavailable" && options.readOnly) {
+    verdict.message = t(
+      msg(
+        "The AI help isn't available right now. Please try again in a few minutes."
+      )
+    )
+  }
   // Held funds are never a reason to buy credits, and always worth retrying,
   // whatever action or retryable flag rode along. Some merge refusals keep
   // their verdict the same way (PINNED_MERGE_VERDICTS).
   const pinned =
     code === "wallet_funds_reserved" ||
     // "Sign in again" only reloads, which keeps the old sign-in.
+    code === "email_confirmation_required" ||
     code === "recent_sign_in_required" ||
     code === "conversation_feed_invalid" ||
+    isBlockedAccountCode(code) ||
     (code !== undefined && PINNED_MERGE_VERDICTS.has(code))
   const action = pinned
     ? verdict.action
@@ -331,7 +359,15 @@ function classify(
   code: string | undefined,
   t: TranslateFn
 ): Verdict {
-  if (error instanceof AuthRequiredError || status === 401) {
+  if (
+    error instanceof AuthRequiredError ||
+    status === 401 ||
+    // Firebase could not renew the session's token.
+    code === "auth/user-token-expired" ||
+    code === "auth/user-not-found" ||
+    code === "auth/invalid-user-token" ||
+    code === "auth/invalid-refresh-token"
+  ) {
     return {
       title: t(msg("You're signed out")),
       message: t(msg("Sign in again to continue.")),
@@ -355,6 +391,16 @@ function classify(
           "Due to regulatory restrictions, Ditto can't be used from your current location."
         )
       ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+
+  if (isBlockedAccountCode(code)) {
+    return {
+      title: t(msg("This account is blocked")),
+      // Whole, because a caller's own title can replace the one above.
+      message: t(BLOCKED_ACCOUNT_MESSAGE),
       retryable: false,
       reportable: false,
     }
@@ -457,6 +503,8 @@ function classify(
   // fallbacks below, which would call a Space limit "out of credits".
   const template = spaceTemplateRefusal(error, code, t)
   if (template) return template
+  const limit = limitRefusal(error, code, t)
+  if (limit) return limit
   const accountExists = accountExistsRefusal(code, t)
   if (accountExists) return accountExists
   // Archived Spaces are read-only on purpose; nothing is broken or lost.
@@ -712,6 +760,21 @@ function classify(
       action: "update_settings",
       retryable: false,
       reportable: false,
+    }
+  }
+  // The help inside a document or workbook: no model answered. Nobody picks a model
+  // there, so there is none to change.
+  if (code === "prompt_unavailable") {
+    return {
+      title: t(msg("A service Ditto depends on is having trouble")),
+      message: t(
+        msg(
+          "The AI help isn't available right now. Your document wasn't changed. Please try again in a few minutes."
+        )
+      ),
+      action: "retry",
+      retryable: true,
+      reportable: true,
     }
   }
   // DITTO-4667: the chosen model's provider doesn't offer it in the person's country.
@@ -1253,7 +1316,7 @@ function classify(
       reportable: true,
     }
   }
-  if (isOffline(error)) {
+  if (isOffline(error, status, code)) {
     return {
       title: t(msg("You're offline")),
       message: t(msg("Check your connection and try again.")),
@@ -1337,6 +1400,35 @@ function classify(
                 "Without you, nobody could manage access in one of your organizations. Give another owner full access or delete the organization first, then delete your account."
               )
             ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  // A deletion that waits before its first step (WaitingDeletion).
+  if (code === "account_deletion_waits") {
+    return {
+      title: t(msg("The account with this address will be deleted")),
+      message: t(
+        msg(
+          "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "account_being_deleted") {
+    return {
+      title: t(msg("The account with this address is being deleted")),
+      message: t(msg("You can sign up again once that is done.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "privacy_request_not_waiting") {
+    return {
+      title: t(msg("The deletion can't be taken back any more")),
+      message: t(msg("It has already started, or was taken back before.")),
       retryable: false,
       reportable: false,
     }

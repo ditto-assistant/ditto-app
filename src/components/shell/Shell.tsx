@@ -14,7 +14,7 @@ import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { afterNextPaint, createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
-import { activeBotFor, isBotMainThread } from "./activeBot"
+import { activeBotFor, distinctBotLabel, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
@@ -86,6 +86,7 @@ import { DEFAULT_DOCUMENT_TITLE, shellDocumentTitle } from "@/lib/documentTitle"
 import { settingsReturnLabel } from "@/lib/settingsReturnLabel"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { installDesktopCommandHandler } from "@/lib/desktopCommands"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { createHotkey } from "@/lib/hotkeys"
 import { ModalId, useModal } from "@/hooks/useModal"
 import { registerableKeyboardShortcut } from "@/lib/keyboardShortcuts"
@@ -777,6 +778,17 @@ export default function Shell(props: ShellProps) {
   // step), Home/End jump to the extremes, Enter restores the default — the
   // keyboard equivalent of double-clicking the handle.
   const nudgeDesktopSidebarWidth = (event: KeyboardEvent): void => {
+    if (
+      isComposingKey(event) ||
+      event.ctrlKey ||
+      event.altKey ||
+      event.metaKey ||
+      (event.shiftKey &&
+        event.key !== "ArrowLeft" &&
+        event.key !== "ArrowRight")
+    )
+      return
+
     if (event.key === "Enter") {
       event.preventDefault()
       resetDesktopSidebarWidth()
@@ -2205,9 +2217,11 @@ function ShellHeader(props: {
     const id = activeThreadId()
     // A knowledge graph's own title wins while one is active.
     if (!bot || !id || activeKgID()) return threadTitle
+    const label =
+      distinctBotLabel(bot.id, sidebarAgents(), "", t(msg("Ditto"))) ?? bot.name
     return isBotMainThread(bot, id) || threadTitle === bot.name
-      ? bot.name
-      : `${bot.name} · ${threadTitle}`
+      ? label
+      : `${label} · ${threadTitle}`
   })
 
   // Every view names the browser tab too (WCAG 2.4.2), so tabs, history,
@@ -2570,6 +2584,10 @@ function ShellHeader(props: {
                 title={t(msg("Chat details"))}
                 aria-expanded={rightSidebarOpen() ? "true" : "false"}
                 aria-controls="v2-context-right-pane"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && event.repeat)
+                    event.preventDefault()
+                }}
                 onClick={toggleDetails}
               >
                 {titleLogo()}

@@ -1234,7 +1234,11 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
                 <button
                   type="button"
                   class={cn(ROW_BASE, "border-dashed", ACCENTS.red.rowHover)}
-                  onClick={enableMemoryContentSearch}
+                  onClick={(event) => {
+                    if (document.activeElement === event.currentTarget)
+                      moveFocusFromPressed(event, { field: inputRef() })
+                    enableMemoryContentSearch()
+                  }}
                   aria-label={t(msg("Search memories"))}
                 >
                   <span

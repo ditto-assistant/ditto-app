@@ -24,6 +24,14 @@ const mocks = vi.hoisted(() => ({
   releaseAuthorizations: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock("@/hooks/useComposioApps", () => ({
   useComposioApps: vi.fn(),
   useConnectComposioApp: () => ({
@@ -125,6 +133,7 @@ describe("GoogleWorkspaceBundleDialog on bundled ditto-desktop://app", () => {
     expect(
       screen.getByRole("heading", { name: "Review Google Workspace" })
     ).toBeTruthy()
+    expect(screen.getByTestId("account-reach")).toBeTruthy()
     expect(screen.getByText("Gmail account 2: Sign-in expired.")).toBeTruthy()
     expect(screen.queryByText(/example.com/)).toBeNull()
     expect(screen.queryByRole("checkbox", { name: /Gmail/ })).toBeNull()

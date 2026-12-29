@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { DittoBackendError } from "@/types/errors"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   retryRequests: vi.fn(),
   friendSearchOpen: false,
   friendsSearchQuery: "",
+  userSearchError: undefined as unknown,
   openFriend: vi.fn(),
   openFriendSearch: vi.fn(),
   closeFriendSearch: vi.fn(),
@@ -142,8 +144,9 @@ vi.mock("@/hooks/useFriends", () => ({
     isSuccess: true,
   }),
   useUserSearch: () => ({
-    data: mocks.userSearchResults,
-    isError: false,
+    data: mocks.userSearchError ? undefined : mocks.userSearchResults,
+    error: mocks.userSearchError,
+    isError: mocks.userSearchError !== undefined,
     isLoading: false,
     isPending: false,
     isSuccess: true,
@@ -161,6 +164,7 @@ describe("FriendsSurface", () => {
     mocks.requestsError = false
     mocks.friendSearchOpen = false
     mocks.friendsSearchQuery = ""
+    mocks.userSearchError = undefined
     mocks.friendRequests = []
     mocks.userSearchResults = []
     mocks.myProfileAvatarURL = "https://cdn.example.com/profiles/alan.png"
@@ -467,6 +471,21 @@ describe("FriendsSurface", () => {
     expect(screen.getByText(/Enter at least two characters/)).toBeVisible()
   })
 
+  it("says when the search limit is reached instead of offering a retry", () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchError = new DittoBackendError({
+      status: 429,
+      code: "people_search_daily_limit",
+      message: "internal text",
+    })
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByText(/^You've reached today's limit for finding people\./)
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+  })
+
   it("identifies each profile in the Add friend dialog", async () => {
     mocks.friendSearchOpen = true
     mocks.friendsSearchQuery = "sam"
@@ -521,6 +540,89 @@ describe("FriendsSurface", () => {
     expect(sent).toBeDisabled()
     expect(sent.querySelector('[data-v2-icon="check"]')).not.toBeNull()
     expect(samConnect).toHaveTextContent("Connect")
+  })
+
+  it("tells two people without a uid apart", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchResults = [
+      { uid: "", username: "sampatel" },
+      { uid: "", username: "SamRivera" },
+      { uid: "", username: "samlee" },
+    ]
+    mocks.friendRequests = [
+      {
+        id: 12,
+        status: "pending",
+        direction: "outgoing",
+        recipient: { uid: "known-now", username: "samrivera" },
+      },
+    ]
+    render(() => <FriendsSurface />)
+
+    // An earlier request is recognized by its handle.
+    expect(
+      screen.getByRole("button", { name: /Friend request sent to .*SamRivera/ })
+    ).toBeDisabled()
+    await fireEvent.click(
+      screen.getByRole("button", { name: /Connect with .*sampatel/ })
+    )
+    expect(
+      await screen.findByRole("button", {
+        name: /Friend request sent to .*sampatel/,
+      })
+    ).toBeDisabled()
+    expect(
+      screen.getByRole("button", { name: /Connect with .*samlee/ })
+    ).toBeEnabled()
+  })
+
+  it("keeps Sent when a stranger's temporary id changes", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "pat@example.com"
+    mocks.userSearchResults = [{ uid: "ref:1", username: "" }]
+    render(() => <FriendsSurface />)
+    await fireEvent.click(screen.getByRole("button", { name: /Connect with/ }))
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
+      email: "pat@example.com",
+    })
+    await screen.findByRole("button", { name: /Friend request sent/ })
+    cleanup()
+
+    // Opened again: another temporary id, and the request is in the list.
+    mocks.userSearchResults = [{ uid: "ref:2", username: "" }]
+    mocks.friendRequests = [
+      {
+        id: 13,
+        status: "pending",
+        direction: "outgoing",
+        recipient: null,
+        friendEmail: "Pat@Example.com",
+      },
+    ]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: /Friend request sent/ })
+    ).toBeDisabled()
+    cleanup()
+
+    // The invited person has signed up since and has a handle.
+    mocks.userSearchResults = [{ uid: "ref:3", username: "pat" }]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: /Friend request sent/ })
+    ).toBeDisabled()
+    cleanup()
+
+    // Two people: the address doesn't say which one was invited.
+    mocks.userSearchResults = [
+      { uid: "ref:4", username: "pat" },
+      { uid: "ref:5", username: "sam", firstName: "pat@example.com" },
+    ]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getAllByRole("button", { name: /Connect with/ })
+    ).toHaveLength(2)
   })
 
   it("closes Add friend without switching to another Friends page", async () => {

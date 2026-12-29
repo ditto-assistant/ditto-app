@@ -304,6 +304,7 @@ describe("AccountMergeWizard", () => {
     "encryption_changing",
     "encryption_key_unavailable",
     "encryption_unavailable",
+    "private_chats",
   ])(
     "explains the %s blocker without asking to turn encryption off",
     (code) => {
@@ -425,6 +426,56 @@ describe("AccountMergeWizard", () => {
     await waitFor(() =>
       expect(state.removeAccount).toHaveBeenCalledWith(GMAIL.id)
     )
+  })
+
+  it("merges only after the person agrees to lose private chats elsewhere", async () => {
+    state.preview = gmailPreview({
+      notMoved: [{ code: "own_private_chats", count: 2 }],
+    })
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.getByTestId("merge-step-review")).toHaveTextContent(
+      "Your private chats in 2 Spaces you don't own"
+    )
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    const submit = screen.getByTestId("merge-accounts-submit")
+    expect(submit).toBeDisabled()
+    const agree = screen.getByTestId("merge-confirm-private-chats")
+    expect(agree).not.toBeChecked()
+    await fireEvent.click(agree)
+    flush()
+    expect(submit).toBeEnabled()
+    await submitAndConfirm(GMAIL.displayName)
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      confirmDeletesPrivateChats: true,
+    })
+  })
+
+  it("doesn't ask about private chats when none are lost", async () => {
+    state.create.mockResolvedValue({ ok: requestFor("pending") })
+    state.approve.mockResolvedValue({ ok: requestFor("running") })
+    renderWizard()
+    await toSpacesStep()
+    await fireEvent.click(screen.getByTestId("merge-spaces-continue"))
+    flush()
+    expect(screen.queryByTestId("merge-confirm-private-chats")).toBeNull()
+    await fireEvent.input(screen.getByTestId("merge-confirm-email"), {
+      target: { value: GMAIL.email },
+    })
+    flush()
+    await submitAndConfirm(GMAIL.displayName)
+    await waitFor(() => expect(state.create).toHaveBeenCalled())
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      confirmDeletesPrivateChats: false,
+    })
   })
 
   it("with only this account here, requests the merge and waits for approval", async () => {

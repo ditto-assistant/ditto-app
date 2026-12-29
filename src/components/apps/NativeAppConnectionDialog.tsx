@@ -25,6 +25,7 @@ import {
 } from "@/components/ui/dialog"
 import { SettingsAppStatusPill } from "@/components/modals/Settings/SettingsAppShell"
 import AppIcon from "./AppIcon"
+import { AccountReach, HistoryReach } from "./ConnectionReach"
 import { nativeAppIconURL } from "./nativeAppBranding"
 import type { JSX } from "@solidjs/web"
 
@@ -239,6 +240,10 @@ export default function NativeAppConnectionDialog(props: {
                     <T>Try again</T>
                   </Button>
                 </div>
+              </Show>
+              <AccountReach />
+              <Show when={app().id === "groupme"}>
+                <HistoryReach app={app().name} />
               </Show>
               <div class="divide-y divide-border">
                 <For each={app().connections}>

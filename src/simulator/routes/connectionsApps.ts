@@ -642,7 +642,7 @@ export const appConnectionRoutes: SimulatorRoute[] = [
       teamName: "Northstar Labs",
       status: "active",
       defaultKgId: "",
-      settings: { responseMode: "mention", memorySavesEnabled: true },
+      settings: { readGraphIds: ["central"] },
       createdAt: CONNECTED_AT,
     })
   }),

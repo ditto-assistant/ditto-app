@@ -27,6 +27,7 @@ const agent = () => ({
   price: { ...price(1_000_000, "1,000,000 credits (≈ $0.001)"), via: "public" },
   turn_deposit: price(50_000_000, "50,000,000 credits (≈ $0.05)"),
   shared_note: "",
+  owner_account_answers: false,
 })
 
 const mocks = vi.hoisted(() => ({
@@ -180,6 +181,32 @@ describe("PeerTalk", () => {
     expect(priceText).toContain("50,000,000 credits (≈ $0.05)")
     expect(priceText).toContain("held while it answers")
     expect(screen.queryByTestId("peer-talk-shared-note")).toBeNull()
+  })
+
+  it("says before the first message when the owner's AI account answers", () => {
+    loaded({ owner_account_answers: true })
+    render(() => <PeerTalk />)
+    flush()
+    expect(screen.getByRole("note").textContent).toBe(
+      "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply."
+    )
+  })
+
+  it("leaves the notice out for Ditto's access and for the owner", () => {
+    loaded()
+    const first = render(() => <PeerTalk />)
+    flush()
+    expect(screen.queryByTestId("owner-account-notice")).toBeNull()
+    first.unmount()
+    publication.mockReturnValue({ isSuccess: true, data: undefined })
+    loaded({
+      own: true,
+      owner_account_answers: true,
+      price: { ...price(0, "0 credits"), via: "own" },
+    })
+    render(() => <PeerTalk />)
+    flush()
+    expect(screen.queryByTestId("owner-account-notice")).toBeNull()
   })
 
   it("separates the owner's exemption from the public five-credit fee", () => {

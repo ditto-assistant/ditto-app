@@ -111,6 +111,7 @@ describe("ComposioActionApprovalCard outcome", () => {
     mocks.get.mockResolvedValue({ ok: row("pending") })
     mocks.approve.mockResolvedValue({ ok: row("approved") })
     renderCard()
+    await settled()
     fireEvent.click(await screen.findByRole("button", { name: /approve/i }))
     await waitFor(() =>
       expect(mocks.report).toHaveBeenCalledWith("approved", "Delete page")

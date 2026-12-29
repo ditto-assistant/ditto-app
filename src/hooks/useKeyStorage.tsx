@@ -19,6 +19,7 @@ import {
   upsertUserKeys,
 } from "@/api/keyStorage"
 import { useAuth } from "@/hooks/useAuth"
+import { OPENROUTER_MODELS_SYNC_QUERY_KEY } from "@/hooks/useModelsSync"
 import { queryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -77,8 +78,8 @@ function useInvalidateKeyStorage() {
   return () => {
     const userId = user()?.uid
     queryClient.invalidateQueries({ queryKey: ["keyStorage"] })
-    // Plans without manual models list only what their own keys run, so the
-    // catalogs change with the keys.
+    // Plans without manual models list only what their own keys run, and a model that
+    // an own key answers has no retention label, so the catalogs change with the keys.
     for (const catalog of [
       "openRouterModels",
       "gmModels",
@@ -87,6 +88,9 @@ function useInvalidateKeyStorage() {
     ]) {
       queryClient.invalidateQueries({ queryKey: [catalog] })
     }
+    queryClient.invalidateQueries({
+      queryKey: OPENROUTER_MODELS_SYNC_QUERY_KEY,
+    })
     if (userId) {
       queryClient.invalidateQueries({ queryKey: ["user", userId] })
     }

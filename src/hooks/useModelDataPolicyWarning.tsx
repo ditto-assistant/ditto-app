@@ -1,103 +1,114 @@
-import { CircleAlert } from "lucide-solid"
-import { LLMModel } from "@/api/services"
-import { routedWithDittoPrivacy } from "@/components/model-preferences/modelDataPolicy"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { type QueryClient, useQueryClient } from "@tanstack/solid-query"
+import type { KeyStorageListResponse } from "@/api/keyStorage"
+import type { LLMModel } from "@/api/services"
 import {
-  useSaveUserAcknowledgement,
-  useUserAcknowledgements,
-} from "@/hooks/useModelCuration"
+  MAY_KEEP_PROMPTS_NOTE,
+  mayKeepPrompts,
+  ownKeyServes,
+} from "@/components/model-preferences/modelDataPolicy"
+import { useAuth } from "@/hooks/useAuth"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
+import { useUserKeyStorage } from "@/hooks/useKeyStorage"
+import { useAcknowledgements } from "@/hooks/useModelCuration"
+import { msg, useT } from "@/i18n"
 
+/** Earlier answers are stored under this key, so it must not change. */
 export function modelDataPolicyAcknowledgementKey(model: LLMModel) {
   return `model-data-policy:${model.openrouterName || model.name}`
 }
 
+/** Clients with a question open or waiting. A second tap doesn't add another one. */
+const asking = new WeakSet<QueryClient>()
+
 /**
- * The warning's explanation. Ditto's no-training routing (DITTO-2772) covers
- * only models it sends itself; a provider picked by prefix keeps its own
- * terms, so it keeps the original caution.
+ * Asks once per model whether its provider may keep prompts, before the model is
+ * chosen. Every place where a person picks a model goes through this.
  */
-export function dataPolicyWarningDetail(model: LLMModel) {
-  return routedWithDittoPrivacy(model)
-    ? "Ditto sends it only to providers that don't train on your prompts, but they may keep prompts for a limited time, for example to monitor abuse. With your own or your organization's OpenRouter key, that account's privacy settings apply to the answer. Other features may still use Ditto's providers."
-    : "Its provider may retain prompts, review them, or use them for model training according to its own data policy. Use it only for content you are comfortable sharing with that provider."
-}
-
-export function shouldWarnForModelDataPolicy(model: LLMModel) {
-  const isOpenRouterCatalog = model.catalogProvider
-    ? model.catalogProvider === "openrouter"
-    : model.characterClass === "openrouter" || !!model.openrouterName
-  return isOpenRouterCatalog && model.zeroDataRetentionSupported === false
-}
-
 export function useModelDataPolicyWarning() {
-  const acknowledgements = useUserAcknowledgements()
-  const saveAcknowledgement = useSaveUserAcknowledgement()
-  const { showConfirmationDialog } = useConfirmationDialog()
+  const t = useT()
+  const { user } = useAuth()
+  const { answered, save } = useAcknowledgements()
+  const { requestConfirmation } = useConfirmationDialog()
+  const queryClient = useQueryClient()
+  useUserKeyStorage()
 
-  const hasAcknowledgement = (model: LLMModel) => {
-    const key = modelDataPolicyAcknowledgementKey(model)
-    if (acknowledgements.isLoading || acknowledgements.isPending) return false
-    return (acknowledgements.data?.acknowledgements ?? []).some(
-      (item) => item.acknowledgementKey === key
-    )
+  /**
+   * The account's keys, or `undefined` while they aren't known: not loaded, or changed
+   * and not loaded again. Read from the cache, as in `useAcknowledgements`.
+   */
+  const savedKeys = (uid: string) => {
+    const state = queryClient.getQueryState<KeyStorageListResponse>([
+      "keyStorage",
+      uid,
+    ])
+    return state?.isInvalidated || state?.error ? undefined : state?.data?.keys
   }
 
+  /**
+   * `inUse`: the model is the one already chosen here, so there is nothing to ask.
+   * `dittoKeyOnly`: what is chosen here runs on Ditto's key, whatever keys the person has.
+   */
   const maybeWarnBeforeModelSelect = (
     model: LLMModel,
-    onConfirm: () => void
+    onConfirm: () => void,
+    {
+      inUse = false,
+      dittoKeyOnly = false,
+    }: { inUse?: boolean; dittoKeyOnly?: boolean } = {}
   ) => {
-    if (!shouldWarnForModelDataPolicy(model) || hasAcknowledgement(model)) {
+    // The account at the moment of the click, also if another one signs in meanwhile.
+    const actor = user()
+    const keys = actor && savedKeys(actor.uid)
+    if (
+      !actor ||
+      inUse ||
+      !mayKeepPrompts(model) ||
+      // On their own key the person's agreement with that company applies.
+      (!dittoKeyOnly && keys && ownKeyServes(model, keys))
+    ) {
       onConfirm()
       return
     }
 
-    let dontShowAgain = false
+    // Copied now: the row can be gone when the question is answered.
     const acknowledgementKey = modelDataPolicyAcknowledgementKey(model)
+    const metadata = {
+      modelId: model.name,
+      openrouterName: model.openrouterName,
+      provider: model.provider,
+    }
+    // Nothing waits for the save, and a failed one is tried again with the next pick.
+    const remember = () =>
+      void save(actor, { acknowledgementKey, metadata }).catch(() => {})
 
-    showConfirmationDialog({
+    // Asked only when it's known that there is no answer. While the answers load, or
+    // when that failed, someone may have answered already. Nothing is saved then, so
+    // the question still comes the next time.
+    const answer = answered(actor, acknowledgementKey)
+    if (answer !== false) {
+      if (answer === "unsaved") remember()
+      onConfirm()
+      return
+    }
+
+    if (asking.has(queryClient)) return
+    asking.add(queryClient)
+    void requestConfirmation({
       drawerPriority: true,
-      title: "Model Data Policy",
-      content: () => (
-        <div class="space-y-3">
-          <div class="flex items-start gap-2 text-[var(--app-ink)]">
-            <CircleAlert class="mt-0.5 h-5 w-5 shrink-0 text-[var(--app-muted)]" />
-            <div class="space-y-1">
-              <p class="text-sm font-medium text-[var(--app-ink)]">
-                {model.displayName} is not marked Zero Data Retention.
-              </p>
-              <p class="text-sm text-[var(--app-muted)]">
-                {dataPolicyWarningDetail(model)}
-              </p>
-            </div>
-          </div>
-          <label class="flex items-center gap-2 text-sm text-[var(--app-muted)]">
-            <input
-              type="checkbox"
-              class="h-4 w-4 rounded border-[var(--app-line)]"
-              onChange={(event) => {
-                dontShowAgain = event.currentTarget.checked
-              }}
-            />
-            Do not show this again for this model
-          </label>
-        </div>
-      ),
-      confirmLabel: "Use Model",
-      cancelLabel: "Cancel",
-      onConfirm: () => {
-        if (dontShowAgain) {
-          saveAcknowledgement.mutate({
-            acknowledgementKey,
-            metadata: {
-              modelId: model.name,
-              openrouterName: model.openrouterName,
-              provider: model.provider,
-            },
-          })
-        }
-        onConfirm()
-      },
+      title: t(msg("Allow {{name}}?"), { name: model.displayName }),
+      content: t(MAY_KEEP_PROMPTS_NOTE),
+      confirmLabel: t(msg("Allow")),
+      cancelLabel: t(msg("Cancel")),
+      // It may have waited behind another dialog.
+      alreadyConfirmed: () => !!answered(actor, acknowledgementKey),
     })
+      .finally(() => asking.delete(queryClient))
+      .then((allowed) => {
+        // The question was for the account that clicked.
+        if (!allowed || user()?.uid !== actor.uid) return
+        if (answered(actor, acknowledgementKey) !== true) remember()
+        onConfirm()
+      })
   }
 
   return {

@@ -5679,16 +5679,17 @@ describe("compact assistant transcript", () => {
         isMessageStreaming
       />
     ))
-    const approve = screen.getByRole("button", { name: /^approve$/i })
-    approve.focus()
+    // Approve waits for the server's row, so another part of the card has it.
+    const shown = screen.getByText(/"fileId": "file-1"/)
+    shown.focus()
     setParts((current) => [
       ...current,
       { type: "text", content: "Please review the proposed action." },
     ])
     flush()
-    expect(screen.getByRole("button", { name: /^approve$/i })).toBe(approve)
-    expect(document.activeElement).toBe(approve)
-    expect(approve.closest(".chat-response-details")).toBeNull()
+    expect(screen.getByText(/"fileId": "file-1"/)).toBe(shown)
+    expect(document.activeElement).toBe(shown)
+    expect(shown.closest(".chat-response-details")).toBeNull()
   })
 })
 
