@@ -628,10 +628,14 @@ function ContactsView(props: {
   )
 }
 
-/** The names that identify a person: the handle, and the uid when known. */
+/**
+ * The names that identify a person: the handle, and the account id when the
+ * server gives it (for strangers it sends none, or a temporary "ref:" value).
+ */
 function namesFor(person: FriendUser): string[] {
   const handle = person.username ? `@${person.username.toLowerCase()}` : ""
-  return [handle, person.uid].filter(Boolean)
+  const uid = person.uid.startsWith("ref:") ? "" : person.uid
+  return [handle, uid].filter(Boolean)
 }
 
 function FriendSearch(props: {
@@ -647,7 +651,7 @@ function FriendSearch(props: {
 
   const search = useUserSearch(term)
   const sendRequest = useSendFriendRequest()
-  const [sendingTo, setSendingTo] = createSignal<string | null>(null)
+  const [sendingTo, setSendingTo] = createSignal<string[]>([])
   const [sentTo, setSentTo] = createSignal<string[]>([])
   const results = createMemo<FriendUser[]>(() =>
     search.isPending ? [] : (queryData(search) ?? [])
@@ -659,7 +663,10 @@ function FriendSearch(props: {
         return []
       }
       const person = friendshipCounterpart(request)
-      return person ? namesFor(person) : []
+      return [
+        ...(person ? namesFor(person) : []),
+        request.friendEmail?.toLowerCase() ?? "",
+      ].filter(Boolean)
     })
   })
 
@@ -685,13 +692,16 @@ function FriendSearch(props: {
     const email = searchedEmail()
     return email ? { email } : null
   }
-  // What a request to this row is remembered by. For somebody the person
-  // doesn't know, the server sends no real uid, so the handle comes first.
-  const keyFor = (profile: FriendUser): string =>
-    namesFor(profile)[0] ?? searchedEmail().toLowerCase()
+  // A row without a handle was found by the email that was typed.
+  const rowNames = (profile: FriendUser): string[] =>
+    [
+      ...namesFor(profile),
+      profile.username ? "" : searchedEmail().toLowerCase(),
+    ].filter(Boolean)
+  const isOneOf = (profile: FriendUser, names: string[]): boolean =>
+    rowNames(profile).some((name) => names.includes(name))
   const requestSentFor = (profile: FriendUser): boolean =>
-    sentTo().includes(keyFor(profile)) ||
-    namesFor(profile).some((name) => outgoingPending().includes(name))
+    isOneOf(profile, sentTo()) || isOneOf(profile, outgoingPending())
 
   return (
     <div class="contact-directory">
@@ -739,7 +749,7 @@ function FriendSearch(props: {
             {(profile) => {
               const isSent = (): boolean => requestSentFor(profile)
               const isSending = (): boolean =>
-                sendingTo() === keyFor(profile) && sendRequest.isPending
+                isOneOf(profile, sendingTo()) && sendRequest.isPending
               const actionLabel = (): string => {
                 const identity = profileIdentity(profile)
                 if (isSent()) return `Friend request sent to ${identity}`
@@ -786,16 +796,16 @@ function FriendSearch(props: {
                     onClick={async () => {
                       const target = requestTargetFor(profile)
                       if (!target || isSent()) return
-                      const key = keyFor(profile)
-                      setSendingTo(key)
+                      const names = rowNames(profile)
+                      setSendingTo(names)
                       flush()
                       try {
                         await sendRequest.mutate(target)
-                        setSentTo((keys) => [...new Set([...keys, key])])
+                        setSentTo((sent) => [...sent, ...names])
                       } catch {
                         // The mutation hook reports the request failure.
                       } finally {
-                        setSendingTo(null)
+                        setSendingTo([])
                       }
                     }}
                   >

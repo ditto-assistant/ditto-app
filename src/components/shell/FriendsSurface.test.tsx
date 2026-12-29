@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -556,6 +556,35 @@ describe("FriendsSurface", () => {
     expect(
       screen.getByRole("button", { name: /Connect with .*samlee/ })
     ).toBeEnabled()
+  })
+
+  it("keeps Sent when a stranger's temporary id changes", async () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "pat@example.com"
+    mocks.userSearchResults = [{ uid: "ref:1", username: "" }]
+    render(() => <FriendsSurface />)
+    await fireEvent.click(screen.getByRole("button", { name: /Connect with/ }))
+    expect(mocks.sendRequestMutate).toHaveBeenCalledWith({
+      email: "pat@example.com",
+    })
+    await screen.findByRole("button", { name: /Friend request sent/ })
+    cleanup()
+
+    // Opened again: another temporary id, and the request is in the list.
+    mocks.userSearchResults = [{ uid: "ref:2", username: "" }]
+    mocks.friendRequests = [
+      {
+        id: 13,
+        status: "pending",
+        direction: "outgoing",
+        recipient: null,
+        friendEmail: "Pat@Example.com",
+      },
+    ]
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByRole("button", { name: /Friend request sent/ })
+    ).toBeDisabled()
   })
 
   it("closes Add friend without switching to another Friends page", async () => {
