@@ -12658,10 +12658,6 @@
       "hash": "2d8d905f3e5137b2",
       "source": ". Check your inbox and follow the instructions to reset your password."
     },
-    ". It answers from your memories.": {
-      "hash": "02a600a5a2730fbc",
-      "source": ". It answers from your memories."
-    },
     ". Tools are the only I/O.": {
       "hash": "84b47ad80412be28",
       "source": ". Tools are the only I/O."
@@ -17489,6 +17485,22 @@
     "Shared memory workspace": {
       "hash": "f360568e258d7b83",
       "source": "Shared memory workspace"
+    },
+    "Tasks started through the bot in channels, and their results, can be seen by everyone with access to that Space.": {
+      "hash": "1005c23f99e7ffbf",
+      "source": "Tasks started through the bot in channels, and their results, can be seen by everyone with access to that Space."
+    },
+    "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it.": {
+      "hash": "ebc0fbcc7bba088f",
+      "source": "Talk to Ditto from inside the app. In direct messages it uses your memories, in channels shared Spaces you have access to. It answers only when you address it."
+    },
+    "Talk to Ditto from inside the app. It answers from shared Spaces you have access to, and only when you address it.": {
+      "hash": "89c10ef35eb30813",
+      "source": "Talk to Ditto from inside the app. It answers from shared Spaces you have access to, and only when you address it."
+    },
+    ". It answers from shared Spaces you have access to.": {
+      "hash": "b17c0a17020c0a9c",
+      "source": ". It answers from shared Spaces you have access to."
     },
     "Shared with you": {
       "hash": "b447129c6d6bb855",
@@ -28741,10 +28753,6 @@
     "Take ownership of \"{{name}}\" for {{company}}? The company will co-own this Space (no data moves; the sender's keys keep working).": {
       "hash": "282ffae4b2b5b473",
       "source": "Take ownership of \"{{name}}\" for {{company}}? The company will co-own this Space (no data moves; the sender's keys keep working)."
-    },
-    "Talk to Ditto from inside the app. It answers from your memories, and only when you address it.": {
-      "hash": "908bb5dcfcb55642",
-      "source": "Talk to Ditto from inside the app. It answers from your memories, and only when you address it."
     },
     "Tap to restart Ditto on the new version. Drafts are kept.": {
       "hash": "e3ee6db9164879a9",
