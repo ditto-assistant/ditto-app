@@ -1676,6 +1676,21 @@ describe("prompt in a chat another person shares", () => {
     expect(onOpen).not.toHaveBeenCalled()
   })
 
+  it("follows an agent that changes hands", async () => {
+    const owner = async () => {
+      await promptFn({ input: [makeInput()], sessionId: "shared-thread" })
+      return sent().threadOwnerUID
+    }
+    // A list asked for before the agent became this account's own.
+    shares.confirmOwnThread("shared-thread")
+    share()
+    shares.setSharedAgentsRegistry([])
+    expect(await owner()).toBeUndefined()
+    // Given away and shared back: the list says so.
+    share()
+    expect(await owner()).toBe("owner")
+  })
+
   it("forgets the owner when the account changes", async () => {
     shares.setSharedAgentsRegistry([])
     shares.forgetOwnThreads()

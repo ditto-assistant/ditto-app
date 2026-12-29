@@ -22278,6 +22278,7 @@
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "Hai utilizzato il limite di spesa mensile per questa organizzazione. Solo il proprietario che finanzia l’organizzazione può aumentarlo, nella console di amministrazione sul Web. Si reimposta anche con il prossimo periodo di fatturazione.",
   "you@example.com": "you@example.com",
   "You can't write to this agent anymore. Your message is still in the field.": "Non puoi più scrivere a questo agente. Il tuo messaggio è ancora nel campo.",
+  "You can't write to this agent anymore. Your message wasn't sent.": "Non puoi più scrivere a questo agente. Il tuo messaggio non è stato inviato.",
   "Your {{vendor}} export is ready to review.": "La tua esportazione di {{vendor}} è pronta per essere esaminata.",
   "Your {0} plan is ready": "Il tuo piano {0} è pronto",
   "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later.": "Al momento il tuo accesso 24/7 all’enclave non può passare a nuove chiavi, quindi non è stato modificato nulla. Riprova più tardi.",

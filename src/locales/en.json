@@ -22278,6 +22278,7 @@
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.",
   "you@example.com": "you@example.com",
   "You can't write to this agent anymore. Your message is still in the field.": "You can't write to this agent anymore. Your message is still in the field.",
+  "You can't write to this agent anymore. Your message wasn't sent.": "You can't write to this agent anymore. Your message wasn't sent.",
   "Your {{vendor}} export is ready to review.": "Your {{vendor}} export is ready to review.",
   "Your {0} plan is ready": "Your {0} plan is ready",
   "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later.": "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later.",

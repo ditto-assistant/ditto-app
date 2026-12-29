@@ -197,11 +197,18 @@ let ownThreads = new Set<string>()
 // is for that agent or for nobody, never for this account's own Ditto.
 let sharedOwners = new Map<string, string>()
 
-/** The account a personal chat belongs to when it is or was a shared one. */
+/**
+ * The account a personal chat belongs to when it is or was a shared one. An
+ * agent can change hands: the current list says who has it now. Once it isn't
+ * on the list, a chat found in this account's directory is its own.
+ */
 export function sharedThreadOwner(
   threadId: string | null | undefined
 ): string | undefined {
-  return threadId ? sharedOwners.get(threadId) : undefined
+  if (!threadId) return undefined
+  const listed = sharedAgentsMap.get(threadId)?.ownerUid
+  if (listed || ownThreads.has(threadId)) return listed
+  return sharedOwners.get(threadId)
 }
 let wakeWaiting = Promise.withResolvers<void>()
 

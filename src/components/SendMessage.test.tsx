@@ -12096,6 +12096,50 @@ describe("SendMessage", () => {
         expect(mockPrompt).toHaveBeenCalledOnce()
       })
 
+      it("doesn't promise the text is in the field when something new is", async () => {
+        mockActiveThreadId[1]("thread-followup")
+        mockMessage[1]("hello there")
+        setSharedAgentsRegistry([shared(false)])
+        const refusal = Promise.withResolvers<never>()
+        mockPrompt.mockReturnValueOnce(refusal.promise)
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        fireEvent.input(screen.getByRole("textbox"), {
+          target: { value: "something new" },
+        })
+        await settle()
+        refusal.reject(new DittoHTTPError(403, "no access"))
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "You can't write to this agent anymore. Your message wasn't sent."
+          )
+        )
+        expect(mockMessage[0]()).toBe("something new")
+      })
+
+      it("leaves a refusal with its own code to its own message", async () => {
+        mockActiveThreadId[1]("thread-followup")
+        mockMessage[1]("hello there")
+        setSharedAgentsRegistry([shared(false)])
+        mockPrompt.mockRejectedValueOnce(
+          new DittoBackendError({
+            status: 403,
+            code: "mention_unauthorized",
+            message:
+              "You can't mention an agent or person outside this workspace.",
+          })
+        )
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
+        await settle()
+        expect(toast.error).not.toHaveBeenCalledWith(
+          expect.stringContaining("write to this agent anymore")
+        )
+      })
+
       it("sends an own chat without a chat socket as soon as it is known", async () => {
         await sendWhilePending(false)
         confirmOwnThread("thread-followup")
