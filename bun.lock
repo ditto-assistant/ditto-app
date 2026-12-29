@@ -28,7 +28,7 @@
         "@earendil-works/pi-coding-agent": "1.0.0",
         "@effect/platform-node": "4.0.5",
         "@heyditto/cli": "3.74.0",
-        "@hugeicons/core-free-icons": "4.5.0",
+        "@hugeicons/core-free-icons": "4.5.1",
         "@kobalte/core": "2.0.0-alpha.4",
         "@levischuck/tiny-cbor": "0.4.2",
         "@lezer/highlight": "^1.2.5",
@@ -817,7 +817,7 @@
 
     "@hono/node-server": ["@hono/node-server@2.1.5", "", { "peerDependencies": { "hono": "^4 || ^5.0.0-0" } }, "sha512-MgP/I06GdvsilDspMk/qmRzpk8LOUStP6jFAbSRi40W09DhoyUn+Mj7eyKICPqeYKybOjVFLVIAQzvu1bfIa7Q=="],
 
-    "@hugeicons/core-free-icons": ["@hugeicons/core-free-icons@4.5.0", "", {}, "sha512-rtYzoqplxsB+pY9FRMkSb3CC8wCQkI8yNcBv4b1323SyYbQHpghK4hn4Mg7RxvA8hPtDka0aPXnyz/iZRzCn9w=="],
+    "@hugeicons/core-free-icons": ["@hugeicons/core-free-icons@4.5.1", "", {}, "sha512-tufgZAhqSRbGedE6mFWB1lCWwsYa+qnKty6k78H8wJ/fNaAlY64YqP5i8eT9Mnm1I/JJGNRg93ILRmgsgKEMYA=="],
 
     "@interfere/landmines": ["@interfere/landmines@0.0.0", "", { "dependencies": { "@babel/parser": "8.0.4", "@babel/types": "8.0.4", "@oxlint/plugins": "1.81.0", "oxc-resolver": "11.24.2", "zod": "4.6.6" }, "peerDependencies": { "oxlint": ">=1.81.0" } }, "sha512-Mgx9QPWP4QrBZ2wj+sUvYxLi8mA4/hkEUR0r7cwgmvdXI6ktF4k1ADi+uzQAptGnB0MVIn5XlOSSV9hsZXqmnA=="],
 
