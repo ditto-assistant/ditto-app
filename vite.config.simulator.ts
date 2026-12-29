@@ -10,8 +10,8 @@ import { solidTranslate } from "solid-translate/vite"
 import solidPlugin from "@solidjs/vite-plugin"
 import { defineConfig } from "vite"
 
-import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset"
-import i18nConfig from "./solid-translate.config.json"
+import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset.ts"
+import i18nConfig from "./solid-translate.config.json" with { type: "json" }
 
 export default defineConfig({
   plugins: [
@@ -28,20 +28,29 @@ export default defineConfig({
   ],
   resolve: {
     alias: [
-      { find: "@assets", replacement: resolve(__dirname, "src/assets") },
+      {
+        find: "@assets",
+        replacement: resolve(import.meta.dirname, "src/assets"),
+      },
       // Simulator mock aliases — MUST come before the @ catch-all
       {
         find: "@/lib/firebase",
-        replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockFirebase.ts"
+        ),
       },
       {
         find: "@/lib/fetchDittoAPI",
-        replacement: resolve(__dirname, "src/simulator/mockFetchDittoAPI.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockFetchDittoAPI.ts"
+        ),
       },
       {
         find: "@/hooks/useAuth",
         replacement: resolve(
-          __dirname,
+          import.meta.dirname,
           "src/simulator/SimulatorAuthProvider.tsx"
         ),
       },
@@ -50,44 +59,62 @@ export default defineConfig({
       // dictionaries (~2 MB of JSON) into the landing-page bundle.
       {
         find: "virtual:solid-translate/lazy",
-        replacement: resolve(__dirname, "src/simulator/mockTranslations.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockTranslations.ts"
+        ),
       },
       // General @ alias
-      { find: "@", replacement: resolve(__dirname, "src") },
+      { find: "@", replacement: resolve(import.meta.dirname, "src") },
       // Relative import aliases for the same modules
       {
         find: /^\.\/firebase$/,
-        replacement: resolve(__dirname, "src/simulator/mockFirebase.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockFirebase.ts"
+        ),
       },
       {
         find: /^\.\/fetchDittoAPI$/,
-        replacement: resolve(__dirname, "src/simulator/mockFetchDittoAPI.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockFetchDittoAPI.ts"
+        ),
       },
       {
         find: /^\.\/useAuth$/,
         replacement: resolve(
-          __dirname,
+          import.meta.dirname,
           "src/simulator/SimulatorAuthProvider.tsx"
         ),
       },
       {
         find: "virtual:pwa-register",
-        replacement: resolve(__dirname, "src/simulator/mockPwaRegister.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockPwaRegister.ts"
+        ),
       },
       {
         find: "firebase/auth",
-        replacement: resolve(__dirname, "src/simulator/mockFirebaseAuth.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockFirebaseAuth.ts"
+        ),
       },
       {
         find: "firebase/app",
-        replacement: resolve(__dirname, "src/simulator/mockFirebaseApp.ts"),
+        replacement: resolve(
+          import.meta.dirname,
+          "src/simulator/mockFirebaseApp.ts"
+        ),
       },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],
   },
   build: {
     lib: {
-      entry: resolve(__dirname, "src/simulator/SimulatorEntry.tsx"),
+      entry: resolve(import.meta.dirname, "src/simulator/SimulatorEntry.tsx"),
       name: "DittoSimulator",
       fileName: "ditto-simulator",
       formats: ["es"],
@@ -96,7 +123,7 @@ export default defineConfig({
     outDir: process.env.SIMULATOR_OUT_DIR
       ? resolve(process.env.SIMULATOR_OUT_DIR)
       : resolve(
-          __dirname,
+          import.meta.dirname,
           "../landing-astro/src/components/DittoSimulator/dist"
         ),
     emptyOutDir: true,

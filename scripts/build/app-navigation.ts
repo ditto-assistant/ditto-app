@@ -36,7 +36,9 @@ export const navigationRoute = {
 // StaleWhileRevalidate cache of UNHASHED modules could mix two builds.)
 //
 // The plugin functions are serialized into sw.js, so each must stay
-// self-contained.
+// self-contained. Workbox also joins each one onto a single line, and Vite's
+// native config loader passes it this source as written, so keep each a single
+// expression with no comments inside: a line break cannot end a statement.
 export const lazyAssetRoute = {
   urlPattern: ({ sameOrigin, url }: { sameOrigin: boolean; url: URL }) =>
     sameOrigin && /^\/assets\/[^/]+-[\w-]{8,}\.(js|css)$/.test(url.pathname),
@@ -61,14 +63,15 @@ export const lazyAssetRoute = {
         }: {
           request: Request
           cachedResponse?: Response
-        }) => {
-          if (cachedResponse) return cachedResponse
-          const worker = self as unknown as {
-            registration: ServiceWorkerRegistration
-          }
-          const cacheName = "workbox-precache-v2-" + worker.registration.scope
-          return caches.match(request, { cacheName, ignoreSearch: true })
-        },
+        }) =>
+          cachedResponse ??
+          caches.match(request, {
+            cacheName:
+              "workbox-precache-v2-" +
+              (self as unknown as { registration: ServiceWorkerRegistration })
+                .registration.scope,
+            ignoreSearch: true,
+          }),
         // A host that answers a missing chunk with the HTML shell must not
         // have that page cached under the chunk's name.
         cacheWillUpdate: async ({ response }: { response: Response }) =>
@@ -80,10 +83,10 @@ export const lazyAssetRoute = {
         // chunk as "this build is outdated", which a network blip is not.
         // A chunk the host no longer has is a 404, not an error, and is
         // reported at once.
-        handlerDidError: async ({ request }: { request: Request }) => {
-          await new Promise((resolve) => setTimeout(resolve, 1000))
-          return fetch(request).catch(() => undefined)
-        },
+        handlerDidError: ({ request }: { request: Request }) =>
+          new Promise((resolve) => setTimeout(resolve, 1000))
+            .then(() => fetch(request))
+            .catch(() => undefined),
       },
     ],
   },

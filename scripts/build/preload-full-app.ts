@@ -1,6 +1,6 @@
 import type { Plugin } from "vite"
-import { ONBOARDING_ENTRY } from "../../src/lib/onboardingEntry"
-import { appShellFiles, type BundleItem } from "./app-shell-chunks"
+import { ONBOARDING_ENTRY } from "../../src/lib/onboardingEntry.ts"
+import { appShellFiles, type BundleItem } from "./app-shell-chunks.ts"
 
 /**
  * Starts downloading the main app while the boot bundle is still arriving.
