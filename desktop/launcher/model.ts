@@ -14,6 +14,8 @@ export const LAUNCHER_APP_EVENT = "desktop:launcher-event"
 export interface LauncherApp {
   id: string
   name: string
+  /** How much it is opened anywhere on this Mac, when macOS says. */
+  used?: UsageEntry
 }
 
 export interface LauncherAgent {

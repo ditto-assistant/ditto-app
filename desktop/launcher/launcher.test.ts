@@ -21,6 +21,7 @@ import {
 } from "../preloadLauncher"
 import { AppIcons, scanApps, watchApps } from "./apps"
 import { chatProblem } from "./chats"
+import { parseAppHistory, readAppHistory } from "./history"
 import {
   LAUNCHER_APP_CHANNEL,
   LAUNCHER_APP_EVENT,
@@ -32,7 +33,7 @@ import {
   parsePrompt,
   parseSnapshot,
 } from "./model"
-import { appKey, matchScore, rankApps, recordUsage } from "./rank"
+import { appKey, frequentApps, matchScore, rankApps, recordUsage } from "./rank"
 import { spotlightConflict } from "./spotlight"
 import { parseStore } from "./store"
 import { buildView, type ViewInput } from "./view"
@@ -115,6 +116,12 @@ describe("launcher ranking", () => {
     expect(first("cal", recordUsage(none, key, "cal", NOW))).toBe("Calculator")
   })
 
+  it("gives up quickly on a name made of repeated words", () => {
+    const started = performance.now()
+    matchScore(`${"a".repeat(63)}b`, "aa ".repeat(100))
+    expect(performance.now() - started).toBeLessThan(500)
+  })
+
   it("keeps the latest searches, numbers included", () => {
     let usage = none
     for (let i = 0; i < 300; i++)
@@ -138,6 +145,7 @@ describe("launcher view", () => {
   it("opens on agents, the ones that need the person first", () => {
     const rows = titles({
       agents: [...agents, agent("Reviewer", { needsYou: 1 })],
+      usage: recordUsage(none, appKey("/Applications/Slack.app"), "", NOW),
     })
     expect(rows[0]).toBe("Reviewer")
     expect(rows).toContain("Slack")
@@ -412,5 +420,61 @@ describe("watchApps", () => {
       stop()
       await rm(dir, { recursive: true, force: true })
     }
+  })
+})
+
+describe("app history from macOS", () => {
+  const mdls = (count: number, ...daysAgo: number[]) => {
+    const dates = daysAgo.map((days) =>
+      new Date(NOW - days * DAY).toISOString().replace("T", " ").slice(0, 19)
+    )
+    return `kMDItemLastUsedDate = ${dates[0]} +0000
+kMDItemUseCount     = ${count}
+kMDItemUsedDates    = (
+${dates.map((date) => `    "${date} +0000"`).join(",\n")}
+)
+`
+  }
+  const nothing = `kMDItemLastUsedDate = (null)
+kMDItemUseCount     = (null)
+kMDItemUsedDates    = (null)
+`
+
+  it("lists apps by how much they are opened, never by name", () => {
+    const record: Record<string, string> = {
+      Slack: mdls(40, 0, 1, 2, 3),
+      "Google Chrome": mdls(900, 0, 1, 2, 3),
+      Calculator: mdls(300, 90, 91, 92, 93, 94, 95),
+      Safari: mdls(2, 1),
+    }
+    const used = apps.map((app) => ({
+      ...app,
+      used: parseAppHistory(record[app.name] ?? nothing, NOW),
+    }))
+    const names = (list: { name: string }[]) => list.map((app) => app.name)
+    expect(names(frequentApps(used, none, NOW, 8))).toEqual([
+      "Google Chrome",
+      "Slack",
+      "Safari",
+      "Calculator",
+    ])
+    expect(frequentApps(apps, none, NOW, 8)).toEqual([])
+    expect(names(rankApps(used, "s", none, NOW, 2).map((r) => r.item))).toEqual(
+      ["Slack", "Safari"]
+    )
+  })
+
+  it("falls back to the last time it was opened", () => {
+    const last = "kMDItemLastUsedDate = 2026-11-30 00:00:00 +0000\n"
+    expect(parseAppHistory(last, NOW)?.score).toBeCloseTo(0.95, 2)
+    expect(parseAppHistory("", NOW)).toBeUndefined()
+  })
+
+  it("finds Safari's history where macOS keeps it", async () => {
+    const id = "/System/Cryptexes/App/System/Applications/Safari.app"
+    const history = await readAppHistory([{ id, name: "Safari" }], async (at) =>
+      at === "/Applications/Safari.app" ? mdls(5, 1) : nothing
+    )
+    expect(history.get(id)?.score).toBeGreaterThan(0)
   })
 })

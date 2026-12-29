@@ -11,6 +11,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
+import { readAppHistory } from "./history"
 import {
   EMAIL_APP,
   LAUNCHER_APP_CHANNEL,
@@ -40,6 +41,8 @@ const KEEP_DRAFT_MS = 90_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
 const PENDING_MS = 120_000
 const ICON_SIZE = 64
+/** How old the record of opened apps may get before it is read again. */
+const HISTORY_MS = 10 * 60_000
 
 export interface LauncherOptions {
   /** The bundled panel page. */
@@ -54,6 +57,7 @@ export interface LauncherOptions {
   appRoots?: string[]
   renderIcon?: (path: string) => Promise<Buffer | null>
   readSpotlight?: () => Promise<SpotlightConflict>
+  readHistory?: typeof readAppHistory
 }
 
 export interface LauncherHandle {
@@ -80,6 +84,7 @@ async function renderMacIcon(path: string): Promise<Buffer | null> {
  */
 export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const roots = options.appRoots ?? macAppRoots()
+  const readHistory = options.readHistory ?? readAppHistory
   const readSpotlight = options.readSpotlight ?? readSpotlightConflict
   const store = new LauncherStore(
     () => join(app.getPath("userData"), "launcher.json"),
@@ -98,7 +103,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let shortcutActive = false
   let registered: string | null = null
   let spotlight: SpotlightConflict = "none"
-  let pinned = false
   /** macOS takes focus to ask for the microphone; that must not hide us. */
   let dictating = false
   let shownAt = 0
@@ -126,15 +130,25 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       spotlight,
     })
 
+  let historyAt = -Infinity
+  const refreshHistory = async () => {
+    historyAt = performance.now()
+    const history = await readHistory(apps)
+    apps = apps.map((row) => ({ ...row, used: history.get(row.id) }))
+    sendState()
+  }
+
   let scanning: Promise<void> | null = null
   const refreshApps = () => {
     scanning ??= scanApps(roots)
-      .then((found) => {
-        apps = found
+      .then(async (found) => {
+        const before = new Map(apps.map((row) => [row.id, row.used]))
+        apps = found.map((row) => ({ ...row, used: before.get(row.id) }))
         sendState()
-        return icons.load(found, (loaded) =>
-          send({ type: "icons", icons: loaded })
-        )
+        await Promise.all([
+          refreshHistory(),
+          icons.load(found, (loaded) => send({ type: "icons", icons: loaded })),
+        ])
       })
       .catch((error: unknown) =>
         options.logError("Could not list apps for the launcher", error)
@@ -149,6 +163,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (!panel || panel.isDestroyed() || !panel.isVisible()) return
     panel.hide()
     send({ type: "hidden" })
+    // While hidden, so the list never reorders under the person's hand.
+    if (!scanning && performance.now() - historyAt > HISTORY_MS)
+      void refreshHistory()
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
     resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
@@ -250,7 +267,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     window.on("focus", () => (hadFocus = true))
     window.on("hide", () => (hadFocus = false))
     window.on("blur", () => {
-      if (!hadFocus || pinned || dictating) return
+      if (!hadFocus || dictating) return
       setTimeout(() => {
         if (!window.isDestroyed() && !window.isFocused()) hide()
       }, 30)
@@ -260,7 +277,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       clearTimeout(resetTimer)
       panel = null
       panelReady = false
-      pinned = false
       dictating = false
     })
     window.loadFile(options.page).catch((error: unknown) => {
@@ -352,9 +368,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         return true
       case "hide":
         hide()
-        return true
-      case "pin":
-        pinned = args[0] === true
         return true
       case "open-app": {
         // Only something the scan found: the panel never names a path to open.

@@ -9300,6 +9300,7 @@ export default function SendMessage(props: SendMessageProps) {
   const asideAttachments = async (
     files: File[]
   ): Promise<AsideAttachments<string | File, File, File> | null> => {
+    const scope = actionDraftScope()
     const routing = routeAttachmentFiles(
       files,
       attachmentCapabilities(),
@@ -9308,7 +9309,9 @@ export default function SendMessage(props: SendMessageProps) {
     reportAttachmentRoutingRejections(routing)
     const documents = needsDocxValidation(routing.documents)
       ? await validateDocxDocuments(routing.documents, (message) =>
-          toast.error(message)
+          actionDraftScope() === scope && isCurrentPrincipal()
+            ? toast.error(message)
+            : undefined
         )
       : routing.documents
     const { images, audios } = routing
