@@ -34,8 +34,8 @@ export const puff: SceneMaker = (m) => {
         const size = smoothstep(age, 0, 0.1) * (1 - smoothstep(age, 0.2, 0.75))
         bit.visible = size > 0.03
         bit.scale.setScalar(Math.max(0.03, size))
-        const front = m.beside(1, 28, 0, 0, 1)
-        put(bit, x * out, 26 + y * out, front + 8 + 12 * out)
+        const front = m.beside(1, 24, 0, 0, 1)
+        put(bit, x * out, 21 + y * out, front + 8 + 12 * out)
       }
       return {}
     },
