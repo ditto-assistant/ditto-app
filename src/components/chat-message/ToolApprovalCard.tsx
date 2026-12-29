@@ -162,6 +162,18 @@ type CardState =
   | "unavailable"
   | "load-error"
 
+/** The server's words for a card that is over. */
+const ENDED = new Set([
+  "applied",
+  "approved",
+  "rejected",
+  "denied",
+  "dismissed",
+  "cancelled",
+  "failed",
+  "expired",
+])
+
 const TERMINAL_STATES = new Set<CardState>([
   "applied",
   "rejected",
@@ -511,8 +523,18 @@ export const ToolApprovalCard: Component<{
     shownMark: ShownMark
   }>()
   const refusal = () => toolApprovalRefusal(t, answer()?.code)
-  const unknownToPerson = () => outcomeIsUnknown(auth.user()?.uid, approvalId())
+  // What this session was told counts only until the server has an end state. A
+  // read that was under way can still say "pending" after a live update did.
+  const rowIsOpen = () =>
+    (row()?.status ?? "pending") === "pending" &&
+    !ENDED.has(
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status ?? ""
+    )
+  const unknownToPerson = () =>
+    rowIsOpen() && outcomeIsUnknown(auth.user()?.uid, approvalId())
   const closedByAnswer = () => {
+    if (!rowIsOpen()) return undefined
     // It may have run, so an old "pending" must not offer it again.
     if (unknownToPerson()) return closedToolApprovalText(t, OUTCOME_UNKNOWN)
     return refusal()?.closed && answer()?.readAt === query.dataUpdatedAt
@@ -1014,6 +1036,9 @@ export const ToolApprovalCard: Component<{
     state() === "failed"
       ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
       : undefined
+
+  // A failed card asks for nothing any more, whether or not it says why.
+  const isClosed = () => state() === "failed" || !!closedNotice()
 
   const outcomeUnknown = () =>
     row()?.noteCode === OUTCOME_UNKNOWN || unknownToPerson()
@@ -1929,7 +1954,11 @@ export const ToolApprovalCard: Component<{
                       fallback={
                         <Show
                           when={isGitHubReview()}
-                          fallback={<T>Approval required</T>}
+                          fallback={
+                            <Show when={!isClosed()} fallback={<T>Closed</T>}>
+                              <T>Approval required</T>
+                            </Show>
+                          }
                         >
                           <T>GitHub review draft</T>
                         </Show>
@@ -1958,16 +1987,16 @@ export const ToolApprovalCard: Component<{
                         <>
                           <Show when={appName()}>
                             {(app) => (
-                              <span class="font-medium">{app()} · </span>
+                              <span class="font-medium">
+                                {app()}
+                                {isClosed() ? "" : " · "}
+                              </span>
                             )}
                           </Show>
                           <Show
                             when={state() === "expired"}
                             fallback={
-                              <Show
-                                when={!closedNotice()}
-                                fallback={<T>Closed</T>}
-                              >
+                              <Show when={!isClosed()}>
                                 <Show
                                   when={isSend()}
                                   fallback={
