@@ -9,6 +9,8 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
+import { setNotificationScope } from "@/components/notifications/notificationList"
+import { resetClosedApprovalsForTest } from "@/hooks/useNotificationInbox"
 import { WorkflowRunReportCard } from "./WorkflowRunReportCard"
 import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 
@@ -246,8 +248,14 @@ describe("WorkflowRunReportCard", () => {
           <WorkflowRunReportCard report={report!} />
         </QueryClientProvider>
       ))
-      fireEvent.click(screen.getByTestId("workflow-approval-approve-btn"))
+      const approve = screen.getByTestId("workflow-approval-approve-btn")
+      approve.focus()
+      fireEvent.click(approve)
+      // What a browser does when the button is disabled.
+      approve.blur()
       await waitFor(() => expect(screen.getByText(why)).toBeTruthy())
+      // The focus is never left on a button that is gone or was disabled.
+      expect(document.activeElement).toHaveTextContent(why)
       // A closed request has nothing left to decide.
       expect(
         screen.queryAllByTestId(/^workflow-approval-.*-btn$/)
@@ -255,4 +263,66 @@ describe("WorkflowRunReportCard", () => {
       expect(screen.queryByText(/server sentence/)).toBeNull()
     }
   )
+
+  const toolReport = () =>
+    parseWorkflowRunReport({
+      kind: "workflow_run_report",
+      provenance: { runId: "run-42", status: "awaiting_approval" },
+      pendingApprovals: [
+        {
+          source: "tool_approval",
+          approvalId: "ta-9",
+          runId: "run-42",
+          toolName: "notes__create_note",
+          summary: "Create a note",
+        },
+      ],
+    })!
+  const showReport = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowRunReportCard report={toolReport()} />
+      </QueryClientProvider>
+    ))
+
+  it("leaves the focus where the person has put it meanwhile", async () => {
+    mocks.approveTool.mockRejectedValue(
+      new DittoHTTPError(409, "server sentence", {
+        payload: { code: "tool_approval_tool_keeps_changing" },
+      })
+    )
+    showReport()
+    const field = document.body.appendChild(document.createElement("textarea"))
+    const approve = screen.getByTestId("workflow-approval-approve-btn")
+    approve.focus()
+    fireEvent.click(approve)
+    field.focus()
+    await waitFor(() =>
+      expect(screen.getByText(/This tool keeps changing/)).toBeTruthy()
+    )
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  it("doesn't offer a call again that may have run", async () => {
+    setNotificationScope("reader")
+    mocks.approveTool.mockRejectedValue(
+      new DittoHTTPError(504, "server sentence", {
+        payload: { code: "tool_approval_outcome_unknown" },
+      })
+    )
+    const first = showReport()
+    fireEvent.click(screen.getByTestId("workflow-approval-approve-btn"))
+    const closed = () => {
+      expect(screen.getByText(/We don't know whether this ran/)).toBeTruthy()
+      expect(screen.queryAllByTestId(/^workflow-approval-.*-btn$/)).toEqual([])
+    }
+    await waitFor(closed)
+    first.unmount()
+    // The same report, loaded again from the history.
+    showReport()
+    closed()
+    resetClosedApprovalsForTest()
+    setNotificationScope("")
+  })
 })

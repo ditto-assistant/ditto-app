@@ -469,14 +469,19 @@ export async function runNotificationApproval(
     if (revision !== getNotificationScopeRevision()) return false
     const current = getNotification(entry.id)
     if (typeof answer === "object" && "notRun" in answer) {
-      // The server says that nothing was run, and whether it can still be
+      // The server says why there is no result, and whether it can still be
       // approved.
       if (current)
         upsertNotification({
           ...current,
           body: answer.notRun,
           ...(answer.closed
-            ? { approvalId: undefined, actionable: false, done: true }
+            ? {
+                approvalId: undefined,
+                actionable: false,
+                done: true,
+                outcomeUnknown: answer.outcomeUnknown || undefined,
+              }
             : answer.toolChanged && { approvedOnCardOnly: true }),
         })
       return false
@@ -1265,9 +1270,10 @@ export const NotificationList: Component<{
                     </Show>
                     <Show
                       when={
-                        entry().done ||
-                        (entry().actionable === false &&
-                          !entry().workflowFailed)
+                        !entry().outcomeUnknown &&
+                        (entry().done ||
+                          (entry().actionable === false &&
+                            !entry().workflowFailed))
                       }
                     >
                       <span>{t(msg("No action needed"))}</span>
