@@ -90529,6 +90529,26 @@
     "See what happened to a file request": {
       "hash": "c21334cedca403c9",
       "source": "See what happened to a file request"
+    },
+    "Clarify GitHub chat access": {
+      "source": "Clarify GitHub chat access",
+      "hash": "1094efac6f4ea2df"
+    },
+    "Know which actions the setting controls": {
+      "source": "Know which actions the setting controls",
+      "hash": "00999e06c6837439"
+    },
+    "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes.": {
+      "source": "The GitHub setting restricts tools in chat to reading. Coding tasks and workflows remain able to make changes.",
+      "hash": "1960f67798c8f0e1"
+    },
+    "Choose the right agent to transfer": {
+      "hash": "c3179b3d81b80580",
+      "source": "Choose the right agent to transfer"
+    },
+    "The transfer dialog now includes enough context to distinguish agents that share a name, helping you confirm the right agent before transferring it.": {
+      "hash": "4991d07ccb3f1d2d",
+      "source": "The transfer dialog now includes enough context to distinguish agents that share a name, helping you confirm the right agent before transferring it."
     }
   }
 }
