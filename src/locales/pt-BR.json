@@ -22112,6 +22112,7 @@
   "You've used today's tries. You can still create it.": "Você usou as tentativas de hoje. Ainda é possível criar isso.",
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "Você atingiu o limite mensal de gastos desta organização. Somente o proprietário que financia a organização pode aumentá-lo, no console de administração na web. Ele também é redefinido no próximo período de cobrança.",
   "you@example.com": "you@example.com",
+  "Your messages to this agent are answered with the owner's AI account; its privacy settings apply.": "Suas mensagens para este agente são respondidas com a conta de IA do proprietário; valem as configurações de privacidade dessa conta.",
   "Your {{vendor}} export is ready to review.": "Sua exportação do {{vendor}} está pronta para análise.",
   "Your {0} plan is ready": "Seu plano {0} está pronto",
   "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later.": "Seu acesso 24/7 ao enclave não pode passar para novas chaves agora, então nada foi alterado. Tente de novo mais tarde.",

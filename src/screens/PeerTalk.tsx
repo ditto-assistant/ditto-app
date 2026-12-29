@@ -20,6 +20,7 @@ import {
   type PeerTalkMessage,
   peerUsername,
 } from "@/api/peerTalk"
+import { OwnerAccountNotice } from "@/components/agents/OwnerAccountNotice"
 import ChatScroller from "@/components/chat/ChatScroller"
 import ChatMessage from "@/components/chat-message/ChatMessage"
 import { BrandIcon } from "@/components/shell/Brand"
@@ -465,6 +466,9 @@ export default function PeerTalk() {
                     void submit()
                   }}
                 >
+                  <Show when={!a().own && a().owner_account_answers}>
+                    <OwnerAccountNotice class="px-2 pb-2" />
+                  </Show>
                   <Show when={problem()}>
                     {(p) => (
                       <div

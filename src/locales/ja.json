@@ -22112,6 +22112,7 @@
   "You've used today's tries. You can still create it.": "今日の試行回数を使い切りました。引き続き作成できます。",
   "You've used your monthly spending limit for this organization. Only the owner who funds the organization can raise it, in the Admin console on the web. It also resets with the next billing period.": "この組織の月間支出上限に達しました。上限を引き上げられるのは、組織の費用を負担しているオーナーのみで、ウェブの管理者コンソールで行います。次の請求期間にもリセットされます。",
   "you@example.com": "you@example.com",
+  "Your messages to this agent are answered with the owner's AI account; its privacy settings apply.": "このエージェントへのメッセージには、所有者のAIアカウントを使って回答します。そのアカウントのプライバシー設定が適用されます。",
   "Your {{vendor}} export is ready to review.": "{{vendor}}のエクスポートを確認できるようになりました。",
   "Your {0} plan is ready": "{0}プランの準備ができました",
   "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later.": "現在、24時間エンクレーブアクセスを新しい鍵に移行できないため、何も変更されていません。後でもう一度お試しください。",

@@ -72,6 +72,10 @@ import {
   refreshAgentDirectoryHeads,
 } from "@/hooks/useChatAgentDirectory"
 import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
+import {
+  getSharedAgentForThread,
+  isSharedAgentsLoading,
+} from "@/api/agentShares"
 import { requestDeadline } from "@/lib/requestDeadline"
 import { registerGraphScopedStateReset } from "@/hooks/activeGraphParam"
 import { sessionAgentId } from "@/components/threads/agentFolders"
@@ -658,6 +662,10 @@ export function ThreadProvider(props: {
         !!principal?.uid &&
         activeKgID() !== undefined &&
         !isOptimisticAgentId(selectedSessionId()) &&
+        // A chat shared with this account is in its owner's directory, so this
+        // one has no item for it. The shared list decides who may open it.
+        !getSharedAgentForThread(selectedSessionId()) &&
+        !isSharedAgentsLoading() &&
         (props.directoryOnly || !loadedLaneSessionById(selectedSessionId())),
       staleTime: 5 * 60 * 1000,
       gcTime: 30 * 60 * 1000,

@@ -13,6 +13,10 @@ import {
 import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { toast } from "@/lib/toast"
+import {
+  setSharedAgentsRegistry,
+  SharedAgentSummarySchema,
+} from "@/api/agentShares"
 import { DittoBackendError, DittoHTTPError } from "@/types/errors"
 import RemoteSessions from "@/components/shell/RemoteSessions"
 import { chatHeaderTitle } from "@/components/shell/chatHeaderTitle"
@@ -312,6 +316,42 @@ function selectedItemFailed(sessionId: string) {
 }
 
 describe("ThreadProvider unreadable selection (DITTO-2150)", () => {
+  it("keeps a chat shared with this account open without asking its own directory", async () => {
+    setSharedAgentsRegistry([
+      SharedAgentSummarySchema.parse({
+        id: "shared-agent",
+        ownerUid: "owner",
+        name: "Trip planner",
+        mainThreadId: "shared-thread",
+        shareId: "share",
+      }),
+    ])
+    try {
+      rejectSelectedItem(
+        "shared-thread",
+        new DittoBackendError({
+          status: 404,
+          message: "chat sidebar item not found",
+          ref: "req-shared",
+        })
+      )
+      const threads = renderThreadProvider()
+      threads().setActiveThreadId("shared-thread")
+      flush()
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      flush()
+      expect(threads().activeThreadId()).toBe("shared-thread")
+      const asked = threadMocks.fetchDittoAPIOrThrow.mock.calls.map(([url]) =>
+        String(typeof url === "function" ? url() : url)
+      )
+      expect(asked.some((url) => url.includes("/items/shared-thread"))).toBe(
+        false
+      )
+    } finally {
+      setSharedAgentsRegistry([])
+    }
+  })
+
   it.each([404, 403])(
     "falls back to Main when the selected chat answers %i",
     async (status) => {

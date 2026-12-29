@@ -37,6 +37,11 @@ import {
   simulatorChatAgentsForGraph,
   simulatorSessionsForGraph,
 } from "./mockChatSidebar"
+import {
+  sharedAgentScenario,
+  simulatorPeerAgent,
+  simulatorSharedAgents,
+} from "./mockSharedAgent"
 import { isLiveSimulatorPersonalSpaceKG } from "./routes/workspaceState"
 
 const STORAGE_KEY = "ditto-simulator-created-agents-and-chats"
@@ -291,7 +296,24 @@ export function handleMockChatAgents(
     url.pathname === "/api/v5/chat-agents/shared-with-me" &&
     method === "GET"
   ) {
-    return { handled: true, status: 200, body: { agents: [] } }
+    return {
+      handled: true,
+      status: 200,
+      body: { agents: simulatorSharedAgents() },
+    }
+  }
+  if (
+    url.pathname.startsWith("/api/v5/peer/agents/") &&
+    method === "GET" &&
+    sharedAgentScenario()
+  ) {
+    return {
+      handled: true,
+      status: 200,
+      body: url.pathname.endsWith("/messages")
+        ? { messages: [] }
+        : { agent: simulatorPeerAgent() },
+    }
   }
   const shareMatch = url.pathname.match(
     /^\/api\/v5\/chat-agents\/([^/]+)\/shares(?:\/([^/]+))?$/

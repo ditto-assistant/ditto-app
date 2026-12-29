@@ -17,6 +17,11 @@ export const SharedAgentSummarySchema = z.object({
   sharedAt: z.string().optional().default(""),
   createdAt: z.string().optional().default(""),
   updatedAt: z.string().optional().default(""),
+  /**
+   * The agent's answers can run on its owner's own AI account. The backend
+   * decides; an answer that says nothing about it counts as yes.
+   */
+  ownerAccountAnswers: z.boolean().optional().default(true),
 })
 
 export type SharedAgentSummary = z.infer<typeof SharedAgentSummarySchema>
@@ -237,6 +242,7 @@ export function setSharedAgentsRegistry(
       sharedAt: agent.sharedAt,
       createdAt: agent.createdAt,
       updatedAt: agent.updatedAt,
+      ownerAccountAnswers: agent.ownerAccountAnswers,
     }
     if (plain.mainThreadId) next.set(plain.mainThreadId, plain)
     if (plain.id) next.set(plain.id, plain)

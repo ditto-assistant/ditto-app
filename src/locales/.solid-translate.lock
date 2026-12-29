@@ -89929,6 +89929,10 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "Your messages to this agent are answered with the owner's AI account; its privacy settings apply.": {
+      "hash": "ce4dc1b323b2540a",
+      "source": "Your messages to this agent are answered with the owner's AI account; its privacy settings apply."
     }
   }
 }

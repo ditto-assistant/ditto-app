@@ -37,6 +37,7 @@ import {
   isThreadWindow,
   openThreadWindow,
 } from "@/desktop/threadWindow"
+import { SharedAgentAccountNotice } from "@/components/agents/OwnerAccountNotice"
 import { toast } from "@/lib/toast"
 import { useThreads } from "@/hooks/useThreads"
 import type { ChatAgent } from "@/api/chatAgents"
@@ -398,6 +399,7 @@ export default function ContextRightPane(
         hidden={!!chatPreview() || !!memoryAgent()}
         inert={!!chatPreview() || !!memoryAgent()}
       >
+        <SharedAgentAccountNotice class="mx-0 justify-start px-2 pt-1 pb-3" />
         <ChatSearchMedia
           threadId={activeThreadId() ?? "main"}
           // A drawer over the chat would hide the message it just revealed.

@@ -43,6 +43,9 @@ export function useSharedAgentsWithMe() {
     schema: SharedAgentsListResponseSchema,
     enabled,
     staleTime: 15_000,
+    // An open chat learns of a change its owner makes, such as whose AI
+    // account answers. Only while there is something to ask about.
+    refetchInterval: (q) => (q.state.data?.agents.length ? 60_000 : false),
     retry: false,
   })
 
@@ -83,7 +86,9 @@ export function useSharedAgentsWithMe() {
         return
       }
       if (status === "error") {
-        setSharedAgentsRegistry([])
+        // A failed refetch keeps the agents already loaded; a first load
+        // that fails has none.
+        setSharedAgentsRegistry(list)
         releasePendingLoad()
         return
       }
