@@ -41,6 +41,7 @@ export const gum: SceneMaker = (m) => {
     ball(12.9),
     new THREE.MeshBasicMaterial({ color: ROSE, side: THREE.BackSide })
   )
+  edge.userData.own = true
   bubble.add(
     edge,
     put(m.propPart(ball(2.3), TINT.paper, false), -4.6, 5, 8.6),
@@ -51,14 +52,19 @@ export const gum: SceneMaker = (m) => {
   const scrap = new THREE.Shape()
   for (let i = 0; i <= 60; i++) {
     const a = (i / 60) * 2 * Math.PI
-    const far = 5.6 + 1.1 * Math.sin(5 * a + 0.6) + 0.5 * Math.sin(3 * a)
-    scrap.lineTo(far * Math.cos(a), 0.8 * far * Math.sin(a))
+    const far =
+      5.4 +
+      0.7 * Math.sin(2 * a + 0.9) +
+      0.6 * Math.sin(3 * a + 2.1) +
+      0.3 * Math.sin(7 * a)
+    scrap.lineTo(far * Math.cos(a), 0.66 * far * Math.sin(a))
   }
   const flat = (color: string, scale: number, z: number) => {
     const o = new THREE.Mesh(
       new THREE.ShapeGeometry(scrap),
       new THREE.MeshBasicMaterial({ color })
     )
+    o.userData.own = true
     o.scale.setScalar(scale)
     return put(o, 0, 0, z)
   }
