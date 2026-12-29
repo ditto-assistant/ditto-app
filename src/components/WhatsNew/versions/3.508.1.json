@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage projects for your Dittos",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Know when projects are loading or unavailable",
+          "description": "The Projects dialog now distinguishes an empty space from a project list that is still loading or couldn't be loaded. If loading fails, choose Try again to retry."
+        }
+      ]
+    }
+  ]
+}

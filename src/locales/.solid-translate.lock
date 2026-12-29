@@ -91445,6 +91445,26 @@
     "To send a file from another app, start dragging it and press the launcher shortcut.": {
       "hash": "c4435659b22604d2",
       "source": "To send a file from another app, start dragging it and press the launcher shortcut."
+    },
+    "Go straight to the first invalid profile link": {
+      "hash": "3d2018d6355e299f",
+      "source": "Go straight to the first invalid profile link"
+    },
+    "Know when projects are loading or unavailable": {
+      "hash": "16603dd6b08cddbd",
+      "source": "Know when projects are loading or unavailable"
+    },
+    "Manage projects for your Dittos": {
+      "hash": "c32eb44442e91cfc",
+      "source": "Manage projects for your Dittos"
+    },
+    "The Projects dialog now distinguishes an empty space from a project list that is still loading or couldn't be loaded. If loading fails, choose Try again to retry.": {
+      "hash": "3220ff27bc89932d",
+      "source": "The Projects dialog now distinguishes an empty space from a project list that is still loading or couldn't be loaded. If loading fails, choose Try again to retry."
+    },
+    "When you save a profile with an invalid link, focus now moves to the first field that needs attention in the order the links appear.": {
+      "hash": "2e0a831953b47b71",
+      "source": "When you save a profile with an invalid link, focus now moves to the first field that needs attention in the order the links appear."
     }
   }
 }

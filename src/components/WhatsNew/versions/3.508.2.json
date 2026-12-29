@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit your public profile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Go straight to the first invalid profile link",
+          "description": "When you save a profile with an invalid link, focus now moves to the first field that needs attention in the order the links appear."
+        }
+      ]
+    }
+  ]
+}
