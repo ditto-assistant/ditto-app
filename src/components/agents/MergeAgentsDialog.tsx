@@ -187,6 +187,18 @@ export const MergeAgentsDialog: Component<{
                         )
                       )}
             </p>
+            <Show when={searchable() && !searching() && search.isError()}>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={search.isFetching()}
+                onClick={() => {
+                  if (!search.isFetching()) void search.refetch()
+                }}
+              >
+                <T>Try again</T>
+              </Button>
+            </Show>
             <Show
               when={
                 !searchable() &&
