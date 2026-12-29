@@ -22480,5 +22480,17 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Confirm that your private chats are deleted": "Confirm that your private chats are deleted",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.",
+  "Private chats keep this Space from being handed over": "Private chats keep this Space from being handed over",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "The memories from its private chats can't move to a new owner yet. Nothing was changed.",
+  "Private chats keep this organization from being merged": "Private chats keep this organization from being merged",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "The memories from private chats in its main Space can't move yet. Nothing was changed.",
+  "Your private chats in {{n}} Space you don't own": "Your private chats in {{n}} Space you don't own",
+  "Your private chats in {{n}} Spaces you don't own": "Your private chats in {{n}} Spaces you don't own",
+  "Your private chats in other people's Spaces": "Your private chats in other people's Spaces",
+  "Deleted with the account, along with what Ditto remembers from them.": "Deleted with the account, along with what Ditto remembers from them.",
+  "Tick the box that says your private chats are deleted.": "Tick the box that says your private chats are deleted.",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone."
 }

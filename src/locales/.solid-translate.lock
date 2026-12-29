@@ -89929,6 +89929,54 @@
     "Preserve unsaved task details and links": {
       "hash": "962f790519b3a8c8",
       "source": "Preserve unsaved task details and links"
+    },
+    "Confirm that your private chats are deleted": {
+      "hash": "3024724b9f4e9f61",
+      "source": "Confirm that your private chats are deleted"
+    },
+    "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": {
+      "hash": "4388326520f685f7",
+      "source": "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed."
+    },
+    "Private chats keep this Space from being handed over": {
+      "hash": "26288140ac4a135a",
+      "source": "Private chats keep this Space from being handed over"
+    },
+    "The memories from its private chats can't move to a new owner yet. Nothing was changed.": {
+      "hash": "a8ca455a6803c42c",
+      "source": "The memories from its private chats can't move to a new owner yet. Nothing was changed."
+    },
+    "Private chats keep this organization from being merged": {
+      "hash": "f72b211252a90eca",
+      "source": "Private chats keep this organization from being merged"
+    },
+    "The memories from private chats in its main Space can't move yet. Nothing was changed.": {
+      "hash": "ff092b6e717ee1da",
+      "source": "The memories from private chats in its main Space can't move yet. Nothing was changed."
+    },
+    "Your private chats in {{n}} Space you don't own": {
+      "hash": "fbc7c8b325e881ae",
+      "source": "Your private chats in {{n}} Space you don't own"
+    },
+    "Your private chats in {{n}} Spaces you don't own": {
+      "hash": "5fe9b1cce6abd048",
+      "source": "Your private chats in {{n}} Spaces you don't own"
+    },
+    "Your private chats in other people's Spaces": {
+      "hash": "eb8c04a168eaeaa7",
+      "source": "Your private chats in other people's Spaces"
+    },
+    "Deleted with the account, along with what Ditto remembers from them.": {
+      "hash": "07de0bad620abe12",
+      "source": "Deleted with the account, along with what Ditto remembers from them."
+    },
+    "Tick the box that says your private chats are deleted.": {
+      "hash": "1cef637d08ef0b2c",
+      "source": "Tick the box that says your private chats are deleted."
+    },
+    "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": {
+      "hash": "bf33f89522b390a7",
+      "source": "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone."
     }
   }
 }

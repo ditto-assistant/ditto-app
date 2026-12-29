@@ -22480,5 +22480,17 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Confirm that your private chats are deleted": "Confirma que se eliminarán tus chats privados",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "Esta fusión elimina tus chats privados en Espacios de otras personas. Marca la casilla que lo indica y vuelve a intentarlo. Si no la ves, actualiza la app o usa Ditto en la web. No se ha cambiado nada.",
+  "Private chats keep this Space from being handed over": "Los chats privados impiden traspasar este Espacio",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "Los recuerdos de sus chats privados todavía no se pueden mover a un nuevo propietario. No se ha cambiado nada.",
+  "Private chats keep this organization from being merged": "Los chats privados impiden fusionar esta organización",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "Los recuerdos de los chats privados de su Espacio principal todavía no se pueden mover. No se ha cambiado nada.",
+  "Your private chats in {{n}} Space you don't own": "Tus chats privados en {{n}} Espacio que no es tuyo",
+  "Your private chats in {{n}} Spaces you don't own": "Tus chats privados en {{n}} Espacios que no son tuyos",
+  "Your private chats in other people's Spaces": "Tus chats privados en Espacios de otras personas",
+  "Deleted with the account, along with what Ditto remembers from them.": "Se eliminan con la cuenta, junto con lo que Ditto recuerda de ellos.",
+  "Tick the box that says your private chats are deleted.": "Marca la casilla que indica que se eliminarán tus chats privados.",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Eliminar mis chats privados en Espacios de otras personas y lo que Ditto recuerda de ellos. Esta acción no se puede deshacer."
 }

@@ -97,6 +97,21 @@ describe("merge error copy", () => {
       "account_merge_status_unavailable",
       "The merge went through, but its status couldn't be loaded",
     ],
+    [
+      409,
+      "account_merge_confirm_private_chats",
+      "Confirm that your private chats are deleted",
+    ],
+    [
+      409,
+      "graph_transfer_private_chats",
+      "Private chats keep this Space from being handed over",
+    ],
+    [
+      409,
+      "company_merge_private_chats",
+      "Private chats keep this organization from being merged",
+    ],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))
     expect(ue.title).toBe(title)
@@ -120,6 +135,9 @@ describe("merge error copy", () => {
     "account_merge_encryption_unsupported",
     "space_merge_private_chats",
     "account_merge_private_chats",
+    "account_merge_confirm_private_chats",
+    "graph_transfer_private_chats",
+    "company_merge_private_chats",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -147,6 +165,9 @@ describe("merge error copy", () => {
     "space_merge_encryption_unsupported",
     "space_merge_private_chats",
     "account_merge_private_chats",
+    "account_merge_confirm_private_chats",
+    "graph_transfer_private_chats",
+    "company_merge_private_chats",
   ])(
     "%s offers no retry, even when the backend says it may be retried",
     (code) => {

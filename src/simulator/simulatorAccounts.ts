@@ -66,6 +66,7 @@ export type SimulatorMergeFlag =
   | "pre-move-failed"
   | "requests-error"
   | "target-error"
+  | "private-chats"
 
 export const simulatorMergeFlag = (flag: SimulatorMergeFlag): boolean =>
   MERGE_FLAGS.has(flag)

@@ -338,6 +338,8 @@ export interface RunAccountMergeVars {
     | { targetEmail: string }
   /** The source account's email as the person typed it. */
   confirmEmail: string
+  /** The person ticked that their private chats elsewhere are deleted. */
+  confirmDeletesPrivateChats?: boolean
   plan: MergePlan
   /** A request an earlier attempt created whose approval failed. */
   existingRequestId?: string
@@ -366,6 +368,9 @@ export function useRunAccountMerge() {
                 {
                   ...vars.targetRef,
                   confirmEmail: vars.confirmEmail,
+                  ...(vars.confirmDeletesPrivateChats
+                    ? { confirmDeletesPrivateChats: true }
+                    : {}),
                   plan: vars.plan,
                 },
                 passkeyProof
