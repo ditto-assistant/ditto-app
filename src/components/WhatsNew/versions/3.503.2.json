@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep account deletion controls steady",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep subscription details from shifting the dialog",
+          "description": "While the account deletion dialog is open, a late subscription update no longer moves the Delete and Cancel buttons. When you don't need store-management links, the notice also avoids leaving an empty row."
+        }
+      ]
+    }
+  ]
+}
