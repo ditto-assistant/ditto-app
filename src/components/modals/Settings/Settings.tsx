@@ -59,6 +59,8 @@ import {
 } from "solid-js"
 // Internal utilities & hooks
 import { deleteUserAccount } from "@/api/userContent"
+import { refreshWaitingDeletion } from "@/hooks/useWaitingDeletion"
+import { WaitingDeletion } from "./WaitingDeletion"
 import {
   MyStoreSubscriptionNotice,
   PreloadStoreSubscription,
@@ -167,12 +169,14 @@ function useSettingsContent(
     // Admin SDK (no client-side `deleteUser()` needed). We kick off the async deletion, then sign out locally. The
     // Admin SDK revokes refresh tokens but the current ID token remains
     // valid up to ~1 hour, so the explicit signOut() is required.
+    let waits = false
     try {
       await withConfirmation(
         "account:delete",
         async (as, passkeyProof) => {
           const result = await deleteUserAccount(as, passkeyProof)
           if (result.err) throw result.err
+          waits = !!result.ok?.waitsUntil
           console.log("Account deletion scheduled:", result.ok?.id)
         },
         account
@@ -183,6 +187,19 @@ function useSettingsContent(
         operation: t(msg("Couldn't delete your account")),
         where: "Settings › Account › Delete account",
       })
+      return
+    }
+    // Nothing has started, and the account can still be kept: stay signed in and
+    // show until when.
+    if (waits) {
+      await refreshWaitingDeletion()
+      toast.success(
+        t(
+          msg(
+            "We've received your request. Settings shows by when your account is deleted, and how to keep it."
+          )
+        )
+      )
       return
     }
     // Another account can be active by now; leave that one signed in.
@@ -239,27 +256,29 @@ function useSettingsContent(
           }
         />
       </SettingsGroup>
-      <SettingsGroup title={<T>Delete account</T>}>
-        <SettingsRow
-          title={<T>Delete account</T>}
-          description={
-            <T>
-              Permanently remove your account and its data. This cannot be
-              undone.
-            </T>
-          }
-          action={
-            <ModalButton
-              variant="destructive"
-              onClick={openDeleteDialog}
-              fixedWidth
-              class="danger-delete-action"
-            >
-              <T>Delete account</T>
-            </ModalButton>
-          }
-        />
-      </SettingsGroup>
+      <WaitingDeletion>
+        <SettingsGroup title={<T>Delete account</T>}>
+          <SettingsRow
+            title={<T>Delete account</T>}
+            description={
+              <T>
+                Permanently remove your account and its data. This cannot be
+                undone.
+              </T>
+            }
+            action={
+              <ModalButton
+                variant="destructive"
+                onClick={openDeleteDialog}
+                fixedWidth
+                class="danger-delete-action"
+              >
+                <T>Delete account</T>
+              </ModalButton>
+            }
+          />
+        </SettingsGroup>
+      </WaitingDeletion>
     </SettingsPage>
   )
 

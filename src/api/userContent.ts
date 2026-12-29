@@ -329,6 +329,8 @@ export async function deleteConversation(
 const DeleteAccountResponseSchema = z
   .object({
     id: z.string(),
+    // Set when the deletion waits before its first step (WaitingDeletion).
+    waitsUntil: z.string().nullish().catch(null),
   })
   .passthrough()
 type DeleteAccountResponse = z.infer<typeof DeleteAccountResponseSchema>

@@ -89978,22 +89978,6 @@
       "hash": "4388326520f685f7",
       "source": "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed."
     },
-    "Stored files keep this Space from being handed over": {
-      "hash": "21787aac6603f053",
-      "source": "Stored files keep this Space from being handed over"
-    },
-    "Its files can't move to a new owner at the moment. Nothing was changed.": {
-      "hash": "a4f3c934c0886f11",
-      "source": "Its files can't move to a new owner at the moment. Nothing was changed."
-    },
-    "Recorded requests keep this agent from being handed over": {
-      "hash": "adb9dc935ad4db78",
-      "source": "Recorded requests keep this agent from being handed over"
-    },
-    "The requests it has recorded can't move to a new owner at the moment. Nothing was changed.": {
-      "hash": "4a0b6ee6c4d93b4d",
-      "source": "The requests it has recorded can't move to a new owner at the moment. Nothing was changed."
-    },
     "Private chats keep this Space from being handed over": {
       "hash": "26288140ac4a135a",
       "source": "Private chats keep this Space from being handed over"
@@ -90761,6 +90745,82 @@
     "Make pinned chats easier to identify": {
       "hash": "2b190ea5e7973622",
       "source": "Make pinned chats easier to identify"
+    },
+    "Couldn't take the deletion back": {
+      "hash": "64ef06a73e7e9adc",
+      "source": "Couldn't take the deletion back"
+    },
+    "Your account stays. Nothing was deleted.": {
+      "hash": "c5c12f8327c4c520",
+      "source": "Your account stays. Nothing was deleted."
+    },
+    "Your account will be deleted": {
+      "hash": "bb35da9b606429a0",
+      "source": "Your account will be deleted"
+    },
+    "By {{date}} at the latest": {
+      "hash": "d127b860e5ef3b1f",
+      "source": "By {{date}} at the latest"
+    },
+    "You handed a Space or an agent to another person, and its files have to reach them first. Until the deletion starts, nothing about your account changes, and a paid plan keeps running.": {
+      "hash": "1c1ee9847098fe15",
+      "source": "You handed a Space or an agent to another person, and its files have to reach them first. Until the deletion starts, nothing about your account changes, and a paid plan keeps running."
+    },
+    "Keep my account": {
+      "hash": "d62ce03448ec0787",
+      "source": "Keep my account"
+    },
+    "We've received your request. Settings shows by when your account is deleted, and how to keep it.": {
+      "hash": "81043a7b604917ce",
+      "source": "We've received your request. Settings shows by when your account is deleted, and how to keep it."
+    },
+    "This Space can't be handed over right now": {
+      "hash": "2870c8298a4f983e",
+      "source": "This Space can't be handed over right now"
+    },
+    "Handing a Space to another person isn't possible at the moment. Nothing was changed.": {
+      "hash": "a67601aa023c0ff8",
+      "source": "Handing a Space to another person isn't possible at the moment. Nothing was changed."
+    },
+    "This agent can't be handed over right now": {
+      "hash": "ba48aca5f83428bc",
+      "source": "This agent can't be handed over right now"
+    },
+    "Handing an agent to another person isn't possible at the moment. Nothing was changed.": {
+      "hash": "58c7373160327add",
+      "source": "Handing an agent to another person isn't possible at the moment. Nothing was changed."
+    },
+    "It still has files that belong to someone else": {
+      "hash": "a1c6c46cc45bf167",
+      "source": "It still has files that belong to someone else"
+    },
+    "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have.": {
+      "hash": "fa07fae0301db271",
+      "source": "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have."
+    },
+    "The account with this address will be deleted": {
+      "hash": "f495674731137339",
+      "source": "The account with this address will be deleted"
+    },
+    "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted.": {
+      "hash": "e99ebb531c6a0302",
+      "source": "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted."
+    },
+    "The deletion can't be taken back any more": {
+      "hash": "716b3cebd1a7077f",
+      "source": "The deletion can't be taken back any more"
+    },
+    "It has already started, or was taken back before.": {
+      "hash": "38b97470794ed333",
+      "source": "It has already started, or was taken back before."
+    },
+    "The account with this address is being deleted": {
+      "hash": "740a4d0595a88872",
+      "source": "The account with this address is being deleted"
+    },
+    "You can sign up again once that is done.": {
+      "hash": "43c9139512d7a48f",
+      "source": "You can sign up again once that is done."
     }
   }
 }
