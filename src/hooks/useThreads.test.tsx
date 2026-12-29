@@ -14,6 +14,8 @@ import type { Session } from "@/api/sessions"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
 import { toast } from "@/lib/toast"
 import {
+  beginSharedAgentsLoading,
+  isSharedOwnerPending,
   setSharedAgentsRegistry,
   SharedAgentSummarySchema,
 } from "@/api/agentShares"
@@ -1819,6 +1821,7 @@ describe("ThreadProvider", () => {
       ok: true,
       json: async () => created,
     })
+    const release = beginSharedAgentsLoading()
     const threads = renderThreadProvider()
 
     await expect(
@@ -1828,6 +1831,9 @@ describe("ThreadProvider", () => {
         clientRequestID: "search-request-1",
       })
     ).resolves.toMatchObject(created)
+    // Its own new chat: the first message waits for nobody's list.
+    expect(isSharedOwnerPending("search-card-1")).toBe(false)
+    release()
 
     const [, init] = threadMocks.fetchWithDittoHeaders.mock.calls[0] as [
       string,

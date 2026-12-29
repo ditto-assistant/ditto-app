@@ -18,6 +18,14 @@
  * SendMessage depends on 14+ hooks, each backed by context providers.
  * This avoids needing to construct a full provider tree.
  */
+import {
+  beginSharedAgentsLoading,
+  confirmOwnThread,
+  finishSharedAgentsLoading,
+  forgetOwnThreads,
+  setSharedAgentsRegistry,
+  SharedAgentSummarySchema,
+} from "@/api/agentShares"
 import { InlineVoiceRecorder } from "@/components/lazyVoiceRecorder"
 import { preloadComposerRichEditor } from "@/components/composer/ComposerEditor"
 import {
@@ -11796,6 +11804,72 @@ describe("SendMessage", () => {
       expect(mockUploadFile).toHaveBeenCalledOnce()
       expect(mockCancelPrompt).not.toHaveBeenCalled()
       expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
+    describe("sent before it is known whose chat it is", () => {
+      const shared = (ownerAccountAnswers: boolean) =>
+        SharedAgentSummarySchema.parse({
+          id: "shared-agent",
+          ownerUid: "owner",
+          name: "Trip planner",
+          mainThreadId: "thread-followup",
+          shareId: "share",
+          ownerAccountAnswers,
+        })
+      afterEach(() => {
+        setSharedAgentsRegistry([])
+        finishSharedAgentsLoading()
+        forgetOwnThreads()
+      })
+      const sendWhilePending = async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockActiveThreadId[1]("thread-followup")
+        mockMessage[1]("hello there")
+        const release = beginSharedAgentsLoading()
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        flush()
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        return release
+      }
+
+      it("keeps the text when the note about the owner's account comes up, and sends on the next tap", async () => {
+        const release = await sendWhilePending()
+        setSharedAgentsRegistry([shared(true)])
+        release()
+        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
+        await waitFor(() =>
+          expect(screen.getByLabelText("Send message")).toBeEnabled()
+        )
+        expect(mockSocketExecuteCommand).not.toHaveBeenCalled()
+        expect(mockPrompt).not.toHaveBeenCalled()
+
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() =>
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+        )
+      })
+
+      it("sends once a shared chat turns out to need no note", async () => {
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        const release = await sendWhilePending()
+        setSharedAgentsRegistry([shared(false)])
+        release()
+        await waitFor(() =>
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+        )
+      })
+
+      it("sends an own chat as soon as it is known to be one", async () => {
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        await sendWhilePending()
+        confirmOwnThread("thread-followup")
+        await waitFor(() =>
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+        )
+      })
     })
 
     it("submits via turn.submit while streaming without a queue toast and renders in the chat feed", async () => {

@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { cleanup, render, screen } from "@solidjs/testing-library"
-import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { createSignal, flush, Show } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
@@ -397,6 +401,52 @@ describe("a personal chat while the shared list is on its way", () => {
 })
 
 describe("SharedAgentsSync", () => {
+  it("shows the note for a saved list from before the field", async () => {
+    slowList()
+    const { ownerAccountAnswers: _, ...saved } = agent()
+    client.setQueryData(["sharedAgentsWithMe", "guest", "guest"], {
+      agents: [saved],
+    })
+    mountApp("shared-thread")
+    await tick(50)
+    expect(screen.queryByRole("note")).not.toBeNull()
+  })
+
+  it("holds nothing while offline, and waits once it is online", async () => {
+    onlineManager.setOnline(false)
+    try {
+      slowList()
+      mountApp("other-thread")
+      await tick(50)
+      expect(isSharedOwnerPending("other-thread")).toBe(false)
+      onlineManager.setOnline(true)
+      await tick(50)
+      expect(isSharedOwnerPending("unknown-thread")).toBe(true)
+    } finally {
+      onlineManager.setOnline(true)
+    }
+  })
+
+  it("waits again when the feature is switched off and on, but not after giving up", async () => {
+    const [on, setOn] = createSignal(true)
+    mocks.flag = on
+    slowList()
+    mountApp("main")
+    await tick(50)
+    expect(isSharedAgentsLoading()).toBe(true)
+    setOn(false)
+    flush()
+    expect(isSharedAgentsLoading()).toBe(false)
+    setOn(true)
+    flush()
+    await tick(50)
+    expect(isSharedAgentsLoading()).toBe(true)
+    await tick(SHARED_AGENTS_WAIT_MS)
+    expect(isSharedAgentsLoading()).toBe(false)
+    await tick(SHARED_AGENTS_WAIT_MS * 3)
+    expect(isSharedAgentsLoading()).toBe(false)
+  })
+
   it("asks again every minute, so an open chat learns of a change", async () => {
     let answers = false
     answerList(async () => ({ agents: [agent(answers)] }))

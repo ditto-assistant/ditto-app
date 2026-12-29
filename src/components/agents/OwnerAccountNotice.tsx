@@ -1,5 +1,5 @@
 import { type Component, createMemo, Show } from "solid-js"
-import { getSharedAgentForThread } from "@/api/agentShares"
+import { sharedAgentNeedsNotice } from "@/api/agentShares"
 import { Info } from "@/components/shell/AppIcons"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { mainSurface } from "@/hooks/useHomeScreen"
@@ -43,8 +43,7 @@ export const SharedAgentAccountNotice: Component<{ class?: string }> = (
       !pendingAgentThread() &&
       graph().ready &&
       graph().kgID === "" &&
-      getSharedAgentForThread(threads.activeThreadId())?.ownerAccountAnswers ===
-        true
+      sharedAgentNeedsNotice(threads.activeThreadId())
   )
   return (
     <Show when={applies()}>

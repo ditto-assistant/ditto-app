@@ -92,42 +92,49 @@ export function SharedAgentsSync(): null {
   const features = useFeatures()
   const shared = useSharedAgentsWithMe({ poll: true })
 
-  // One wait per account, from its start until the list (or its flag) is there,
-  // has failed, or took too long.
-  let waitedFor: string | undefined
+  // A wait lasts until the list (or its flag) is there, has failed, or took too
+  // long. After that last case the account waits again only once it was answered.
+  let heldFor: string | undefined
+  let gaveUpOn: string | undefined
   let release: (() => void) | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   const settle = () => {
     clearTimeout(timer)
     const held = release
-    release = undefined
+    release = heldFor = undefined
     held?.()
   }
   const wait = (uid: string) => {
-    if (waitedFor === uid) return
+    if (heldFor === uid || gaveUpOn === uid) return
     settle()
-    waitedFor = uid
+    heldFor = uid
     release = beginSharedAgentsLoading()
-    timer = setTimeout(settle, SHARED_AGENTS_WAIT_MS)
+    timer = setTimeout(() => {
+      gaveUpOn = uid
+      settle()
+    }, SHARED_AGENTS_WAIT_MS)
   }
   const first = untrack(() => user()?.uid)
   if (first) wait(first)
   onCleanup(settle)
 
   createEffect(
-    () => ({
-      uid: user()?.uid,
-      waiting: shared.enabled()
-        ? shared.query.isPending
-        : !!user()?.uid && features.isPending,
-      list: shared.agents(),
-    }),
-    ({ uid, waiting, list }, previous) => {
+    () => {
+      const source = shared.enabled() ? shared.query : features
+      return {
+        uid: user()?.uid,
+        pending: source.isPending,
+        // Offline no request runs, so nothing is on its way.
+        waiting: source.isPending && source.fetchStatus !== "paused",
+        list: shared.agents(),
+      }
+    },
+    ({ uid, pending, waiting, list }, previous) => {
       if (previous && previous.uid !== uid) forgetOwnThreads()
-      setSharedAgentsRegistry(waiting ? [] : list)
+      if (!pending || (previous && previous.uid !== uid)) gaveUpOn = undefined
+      setSharedAgentsRegistry(pending ? [] : list)
       if (uid && waiting) return wait(uid)
       settle()
-      waitedFor = uid
     }
   )
   return null

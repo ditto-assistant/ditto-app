@@ -13,7 +13,12 @@ import {
   agentSkillsUrl,
   availableSkills,
 } from "@/api/agentSkills"
-import { isSharedOwnerPending, waitForSharedOwner } from "@/api/agentShares"
+import {
+  confirmOwnThread,
+  isSharedOwnerPending,
+  sharedAgentNeedsNotice,
+  waitForSharedOwner,
+} from "@/api/agentShares"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { createHotkey } from "@/lib/hotkeys"
 import {
@@ -739,6 +744,15 @@ class MessageEditDeletionError extends Error {
     super(message)
     this.name = "MessageEditDeletionError"
   }
+}
+
+/**
+ * The chat turned out to be shared by somebody whose AI account can process the
+ * message, after the person tapped Send. The note about it shows now; the text
+ * goes back to the field and the person decides again.
+ */
+class SharedAgentNoticeFirstError extends Error {
+  override name = "SharedAgentNoticeFirstError"
 }
 
 class WorkspaceChangedDuringSubmitError extends Error {
@@ -6269,6 +6283,9 @@ export default function SendMessage(props: SendMessageProps) {
     options: { targetThreadID?: string; voiceAgent?: boolean } = {}
   ): Promise<ComposeSubmitReceipt> => {
     if (event) event.preventDefault()
+    const ownerUnknownAtSend = isSharedOwnerPending(
+      options.targetThreadID ?? activeThreadId()
+    )
     if (isLiveDictating()) {
       return {
         status: "blocked",
@@ -6306,7 +6323,7 @@ export default function SendMessage(props: SendMessageProps) {
       setSubmitLocked(true)
     }
     try {
-      return await runHandleSubmit(options, singleSendGuard)
+      return await runHandleSubmit(options, singleSendGuard, ownerUnknownAtSend)
     } finally {
       activeSubmitEntryCount = Math.max(0, activeSubmitEntryCount - 1)
       if (activeSubmitEntryCount === 0) setSubmitActive(false)
@@ -6346,7 +6363,8 @@ export default function SendMessage(props: SendMessageProps) {
 
   const runHandleSubmit = async (
     options: { targetThreadID?: string; voiceAgent?: boolean },
-    singleSendGuard: boolean
+    singleSendGuard: boolean,
+    ownerUnknownAtSend: boolean
   ): Promise<ComposeSubmitReceipt> => {
     // Composing + Send: commit the open word first, so it is part of what is
     // sent and the keyboard no longer holds a copy of it to type back later.
@@ -7399,6 +7417,7 @@ export default function SendMessage(props: SendMessageProps) {
           thread: created.ok,
         })
         registerThreadMetadata(created.ok)
+        if (!target.kgID) confirmOwnThread(targetThreadId)
         // Name the thread from this first message, in parallel with sending it.
         // The post-turn title job only runs once the reply has streamed and
         // been recorded, so without this the new sidebar row shows its writer
@@ -7931,6 +7950,10 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "completed" as const }
         }
 
+        const noticeCameAfterSend = () =>
+          ownerUnknownAtSend &&
+          !target.kgID &&
+          sharedAgentNeedsNotice(targetThreadId)
         if (commandDrivenSubmit) {
           const graphForSubmit = activeGraph()
           if (
@@ -7944,6 +7967,7 @@ export default function SendMessage(props: SendMessageProps) {
           ) {
             throw new WorkspaceChangedDuringSubmitError()
           }
+          if (noticeCameAfterSend()) throw new SharedAgentNoticeFirstError()
           const targetTopic = activeThreadChatTopicForGraph(
             activeGraph(),
             userID,
@@ -8104,6 +8128,7 @@ export default function SendMessage(props: SendMessageProps) {
           }
         }
 
+        if (noticeCameAfterSend()) throw new SharedAgentNoticeFirstError()
         ownedSubmission.dispatched = true
         ownedSubmission.pairID = optimisticPairID
         if (sameSubmissionAccount()) {
@@ -8289,7 +8314,14 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
-        if (error instanceof WorkspaceChangedDuringSubmitError) {
+        if (error instanceof SharedAgentNoticeFirstError) {
+          restoreInputAfterError()
+          finishSubmissionWaiting()
+          receipt = {
+            status: "blocked",
+            reason: "Read the note above the message field, then send again.",
+          }
+        } else if (error instanceof WorkspaceChangedDuringSubmitError) {
           toast.error(error.message)
           restoreInputAfterError()
           finishSubmissionWaiting()

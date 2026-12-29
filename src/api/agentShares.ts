@@ -298,7 +298,8 @@ export function setSharedAgentsRegistry(
       sharedAt: agent.sharedAt,
       createdAt: agent.createdAt,
       updatedAt: agent.updatedAt,
-      ownerAccountAnswers: agent.ownerAccountAnswers,
+      // A saved answer from before the field is restored without the schema.
+      ownerAccountAnswers: agent.ownerAccountAnswers !== false,
     }
     if (plain.mainThreadId) next.set(plain.mainThreadId, plain)
     if (plain.id) next.set(plain.id, plain)
@@ -316,4 +317,12 @@ export function getSharedAgentForThread(
   sharedAgentsVersion()
   if (!threadOrAgentId) return undefined
   return sharedAgentsMap.get(threadOrAgentId)
+}
+
+/** Whether a guest in this chat is told about the owner's AI account. */
+export function sharedAgentNeedsNotice(
+  threadId: string | null | undefined
+): boolean {
+  const shared = getSharedAgentForThread(threadId)
+  return !!shared && shared.ownerAccountAnswers !== false
 }

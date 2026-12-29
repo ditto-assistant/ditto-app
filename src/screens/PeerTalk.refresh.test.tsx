@@ -100,3 +100,22 @@ it("takes typing during a slow refresh and shows what the refresh says", async (
   expect(screen.getByTestId("owner-account-notice")).toBeTruthy()
   expect(send()).toBeEnabled()
 })
+
+it("shows the note for a saved answer from before the field", async () => {
+  mocks.fetch.mockImplementation((url) =>
+    url.includes("/messages")
+      ? Promise.resolve({ messages: [] })
+      : new Promise(() => {})
+  )
+  const { owner_account_answers: _, ...saved } = answer(true).agent
+  client.setQueryData(["peer-talk", "avery", "agent_main", "agent", "me"], {
+    agent: saved,
+  })
+  render(() => (
+    <QueryClientProvider client={client}>
+      <PeerTalk />
+    </QueryClientProvider>
+  ))
+  await tick(50)
+  expect(screen.getByTestId("owner-account-notice")).toBeTruthy()
+})

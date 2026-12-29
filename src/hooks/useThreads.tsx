@@ -782,6 +782,8 @@ export function ThreadProvider(props: {
       const uid = user()?.uid
       if (!id || !uid || activeKgID() !== "") return undefined
       void selectedQuery.dataUpdatedAt
+      void recentQuery.dataUpdatedAt
+      void pinnedQuery.dataUpdatedAt
       return loadedLaneSessionById(id) ||
         queryClient.getQueryData(selectedSessionKey("", uid, id))
         ? { id, uid }
@@ -865,8 +867,10 @@ export function ThreadProvider(props: {
       exact: true,
     })
     void refreshAgentDirectoryHeads(queryClient)
-    if (user()?.uid === uid && activeKgID() === kgID)
+    if (user()?.uid === uid && activeKgID() === kgID) {
       registerThreadMetadata(session)
+      if (!kgID) confirmOwnThread(session.id)
+    }
     return session
   }
 

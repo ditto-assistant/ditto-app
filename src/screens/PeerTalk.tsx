@@ -468,7 +468,7 @@ export default function PeerTalk() {
                     void submit()
                   }}
                 >
-                  <Show when={!a().own && a().owner_account_answers}>
+                  <Show when={!a().own && a().owner_account_answers !== false}>
                     <OwnerAccountNotice class="px-2 pb-2" />
                   </Show>
                   <Show when={problem()}>
