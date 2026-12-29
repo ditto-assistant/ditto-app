@@ -753,7 +753,7 @@ export function MergeStoreSubscriptionNotice(props: {
         when={props.sourceIsActive}
         fallback={<StoreSubscriptionNotice subscription={{ kind: "unsure" }} />}
       >
-        <MyStoreSubscriptionNotice />
+        <MyStoreSubscriptionNotice hasPlan />
       </Show>
     </Show>
   )

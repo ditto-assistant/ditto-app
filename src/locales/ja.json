@@ -22621,11 +22621,11 @@
   "Zoom Out": "ズームアウト",
   "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "アカウントを削除しても、App Storeのサブスクリプションは解約されません。Appleで解約しないと、請求が続きます。",
   "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "アカウントを削除しても、Google Playのサブスクリプションは解約されません。Google Playで解約しないと、請求が続きます。",
-  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "アカウントを削除しても、アプリストアのサブスクリプションは解約されません。ストアで解約しないと、請求が続きます。",
   "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "アプリストアでサブスクリプションに登録した場合、アカウントを削除しても解約されません。ストアで解約してください。",
   "Open App Store subscriptions": "App Storeのサブスクリプションを開く",
   "Open Google Play subscriptions": "Google Playのサブスクリプションを開く",
   "Couldn't open your store subscriptions": "ストアのサブスクリプションを開けませんでした",
   "Ends with the account. Purchased credits move; plan allowances don't.": "アカウントとともに終了します。購入済みクレジットは移行されますが、プランの利用枠は移行されません。",
-  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Webで契約したプランは、アカウントとともに解約されます。アプリストアのサブスクリプションもある場合は、そちらはストアで解約してください。"
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Webで契約したプランは、アカウントとともに解約されます。アプリストアのサブスクリプションもある場合は、そちらはストアで解約してください。",
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "アカウントを削除しても、アプリストアのサブスクリプションは解約されません。ストアで解約しないと、請求が続きます。"
 }

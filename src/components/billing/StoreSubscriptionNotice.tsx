@@ -5,17 +5,20 @@ import { useStoreSubscription } from "@/hooks/useStoreSubscription"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import { openStoreSubscriptions } from "@/lib/nativeSubscriptionManagement"
-import { isNativeAndroidPlatform, isNativeIOSPlatform } from "@/lib/platform"
+import { isNativeAndroidPlatform } from "@/lib/platform"
 import type {
   StoreSubscription,
   SubscriptionStore,
 } from "@/lib/storeSubscription"
 
-/** The stores to offer when it isn't known which one bills the person. */
+/**
+ * The stores to offer when it isn't known which one bills the person. The
+ * subscription may come from an earlier phone, so always both.
+ */
 function likelyStores(): SubscriptionStore[] {
-  if (isNativeIOSPlatform()) return ["apple"]
-  if (isNativeAndroidPlatform()) return ["google_play"]
-  return ["apple", "google_play"]
+  return isNativeAndroidPlatform()
+    ? ["google_play", "apple"]
+    : ["apple", "google_play"]
 }
 
 /**
@@ -60,7 +63,7 @@ export function StoreSubscriptionNotice(props: {
       default:
         return t(
           msg(
-            "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged."
+            "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged."
           )
         )
     }
@@ -111,9 +114,14 @@ export function StoreSubscriptionNotice(props: {
   )
 }
 
-/** The notice for the signed-in account. */
-export function MyStoreSubscriptionNotice() {
-  const subscription = useStoreSubscription()
+/**
+ * The notice for the signed-in account. `hasPlan` when the server has just said
+ * that there is a plan: then "none" from the billing data can't be right.
+ */
+export function MyStoreSubscriptionNotice(props: { hasPlan?: boolean }) {
+  const known = useStoreSubscription()
+  const subscription = (): StoreSubscription =>
+    props.hasPlan && known().kind === "none" ? { kind: "unsure" } : known()
   return <StoreSubscriptionNotice subscription={subscription()} />
 }
 

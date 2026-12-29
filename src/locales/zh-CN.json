@@ -22621,11 +22621,11 @@
   "Zoom Out": "缩小",
   "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "删除帐户不会取消您的 App Store 订阅。请通过 Apple 取消，否则会继续扣费。",
   "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "删除帐户不会取消您的 Google Play 订阅。请在 Google Play 中取消，否则会继续扣费。",
-  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "删除帐户不会取消您的应用商店订阅。请在商店中取消，否则会继续扣费。",
   "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "如果您是通过应用商店订阅的，删除帐户不会取消该订阅。请在商店中取消。",
   "Open App Store subscriptions": "打开 App Store 订阅",
   "Open Google Play subscriptions": "打开 Google Play 订阅",
   "Couldn't open your store subscriptions": "无法打开您的商店订阅",
   "Ends with the account. Purchased credits move; plan allowances don't.": "随帐户一起终止。购买的额度会迁移，但套餐限额不会迁移。",
-  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "您的网页版套餐会随帐户一起取消。如果您还有应用商店的订阅，请在商店中取消该订阅。"
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "您的网页版套餐会随帐户一起取消。如果您还有应用商店的订阅，请在商店中取消该订阅。",
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "删除帐户不会取消您的应用商店订阅。请在商店中取消，否则会继续扣费。"
 }

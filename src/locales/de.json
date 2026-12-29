@@ -22621,11 +22621,11 @@
   "Zoom Out": "Verkleinern",
   "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr App-Store-Abonnement nicht gekündigt. Kündigen Sie es bei Apple, sonst wird es weiter abgerechnet.",
   "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr Google-Play-Abonnement nicht gekündigt. Kündigen Sie es bei Google Play, sonst wird es weiter abgerechnet.",
-  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr App-Store-Abonnement nicht gekündigt. Kündigen Sie es im jeweiligen Store, sonst wird es weiter abgerechnet.",
-  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Falls Sie ein Abonnement über einen App-Store abgeschlossen haben, wird es durch das Löschen des Kontos nicht gekündigt. Kündigen Sie es im Store.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Falls Sie ein Abonnement über einen Store abgeschlossen haben, wird es durch das Löschen des Kontos nicht gekündigt. Kündigen Sie es im Store.",
   "Open App Store subscriptions": "App-Store-Abonnements öffnen",
   "Open Google Play subscriptions": "Google-Play-Abonnements öffnen",
   "Couldn't open your store subscriptions": "Ihre Store-Abonnements konnten nicht geöffnet werden",
   "Ends with the account. Purchased credits move; plan allowances don't.": "Endet mit dem Konto. Gekaufte Credits werden übertragen, Kontingente des Tarifs nicht.",
-  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Ihr Web-Tarif wird mit dem Konto gekündigt. Falls Sie außerdem ein Abonnement aus einem App-Store haben, kündigen Sie dieses im Store."
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Ihr Web-Tarif wird mit dem Konto gekündigt. Falls Sie außerdem ein Store-Abonnement haben, kündigen Sie dieses im Store.",
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr Store-Abonnement nicht gekündigt. Kündigen Sie es im Store, sonst wird es weiter abgerechnet."
 }

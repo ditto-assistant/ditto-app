@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
     isSuccess: boolean
     isError: boolean
     isRefetchError: boolean
+    fetchStatus: string
+    dataUpdatedAt: number
   },
   getPlan: vi.fn(),
   ios: false,
@@ -63,13 +65,13 @@ const free: Partial<User> = {
   planTier: 0,
 }
 
-function renderMine() {
+function renderMine(hasPlan = false) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   render(() => (
     <QueryClientProvider client={client}>
-      <MyStoreSubscriptionNotice />
+      <MyStoreSubscriptionNotice hasPlan={hasPlan} />
     </QueryClientProvider>
   ))
   return () =>
@@ -82,6 +84,8 @@ beforeEach(() => {
     isSuccess: true,
     isError: false,
     isRefetchError: false,
+    fetchStatus: "idle",
+    dataUpdatedAt: Date.now(),
   }
   mocks.ios = mocks.android = mocks.desktop = false
   mocks.getPlan.mockReset().mockResolvedValue({ status: "none" })
@@ -97,8 +101,15 @@ afterEach(() => {
 
 describe("MyStoreSubscriptionNotice", () => {
   it("shows nothing to somebody without a plan", async () => {
-    renderMine()
-    await waitFor(() => expect(notice()).toBeNull())
+    const planStatus = renderMine()
+    await waitFor(() => expect(planStatus()).toBe("success"))
+    expect(notice()).toBeNull()
+  })
+
+  it("trusts a plan that the server has just named over the billing data", async () => {
+    const planStatus = renderMine(true)
+    await waitFor(() => expect(planStatus()).toBe("success"))
+    expect(notice()).toHaveTextContent("If you subscribed through an app store")
   })
 
   it("names the store that bills the person", async () => {
@@ -150,6 +161,8 @@ describe("MyStoreSubscriptionNotice", () => {
       isSuccess: false,
       isError: true,
       isRefetchError: true,
+      fetchStatus: "idle",
+      dataUpdatedAt: Date.now(),
     }
     const planStatus = renderMine()
     await waitFor(() => expect(planStatus()).toBe("success"))
@@ -173,18 +186,18 @@ describe("opening the store", () => {
     ])
   })
 
-  it("offers only its own store on iPhone, in Apple's sheet", async () => {
+  it("opens Apple's sheet on iPhone, and offers the other store too", async () => {
     mocks.ios = true
     unsure()
-    expect(buttons()).toEqual([APPLE])
+    expect(buttons()).toEqual([APPLE, GOOGLE])
     await fireEvent.click(screen.getByRole("button", { name: APPLE }))
     expect(mocks.manageSheet).toHaveBeenCalledOnce()
   })
 
-  it("offers only its own store on Android, outside the app", async () => {
+  it("puts its own store first on Android, outside the app", async () => {
     mocks.android = true
     unsure()
-    expect(buttons()).toEqual([GOOGLE])
+    expect(buttons()).toEqual([GOOGLE, APPLE])
     await fireEvent.click(screen.getByRole("button", { name: GOOGLE }))
     expect(mocks.openExternalBrowser).toHaveBeenCalledWith({
       url: expect.stringContaining("play.google.com"),

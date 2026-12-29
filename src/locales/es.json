@@ -22621,11 +22621,11 @@
   "Zoom Out": "Alejar",
   "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Eliminar la cuenta no cancela tu suscripción del App Store. Cancélala con Apple o se te seguirá cobrando.",
   "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Eliminar la cuenta no cancela tu suscripción de Google Play. Cancélala en Google Play o se te seguirá cobrando.",
-  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Eliminar la cuenta no cancela la suscripción de tu tienda de apps. Cancélala en la tienda o se te seguirá cobrando.",
   "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Si te suscribiste a través de una tienda de apps, eliminar la cuenta no cancela esa suscripción. Cancélala en la tienda.",
   "Open App Store subscriptions": "Abrir las suscripciones del App Store",
   "Open Google Play subscriptions": "Abrir las suscripciones de Google Play",
   "Couldn't open your store subscriptions": "No se pudieron abrir las suscripciones de tu tienda",
   "Ends with the account. Purchased credits move; plan allowances don't.": "Termina con la cuenta. Los créditos comprados se transfieren; las asignaciones del plan no.",
-  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Tu plan web se cancela con la cuenta. Si además tienes una suscripción de una tienda de apps, cancélala en la tienda."
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Tu plan web se cancela con la cuenta. Si además tienes una suscripción de una tienda de apps, cancélala en la tienda.",
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "Eliminar la cuenta no cancela la suscripción de tu tienda de apps. Cancélala en la tienda o se te seguirá cobrando."
 }

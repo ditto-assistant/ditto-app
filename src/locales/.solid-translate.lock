@@ -90490,10 +90490,6 @@
       "hash": "8ccbd504e7deeffa",
       "source": "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged."
     },
-    "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": {
-      "hash": "10ec938722e47451",
-      "source": "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged."
-    },
     "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": {
       "hash": "bde335d0caf9bce6",
       "source": "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store."
@@ -90517,6 +90513,10 @@
     "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": {
       "hash": "159b30bcf095b582",
       "source": "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store."
+    },
+    "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": {
+      "hash": "6064c9eead817e1d",
+      "source": "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged."
     }
   }
 }

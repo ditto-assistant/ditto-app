@@ -787,15 +787,12 @@ describe("SettingsSurfaceContent", () => {
       mocks.showConfirmationDialog.mockClear()
       render(() => <SettingsSurfaceContent />)
       fireEvent.click(screen.getByRole("button", { name: "Delete account" }))
-      const { content } = mocks.showConfirmationDialog.mock.calls[0]![0]
-      const { container } = render(content)
       mocks.featureOn = true
-      expect(container).toHaveTextContent("This action cannot be undone.")
-      expect(container.textContent!.includes("Sovereign Vault")).toBe(on)
-      // Store subscriptions are part of what is read before confirming.
-      expect(
-        container.querySelector("[data-testid=my-store-notice]")
-      ).not.toBeNull()
+      const { content, notice } = mocks.showConfirmationDialog.mock.calls[0]![0]
+      expect(content).toContain("This action cannot be undone.")
+      expect(content.includes("Sovereign Vault")).toBe(on)
+      // Store subscriptions are named before the person confirms.
+      expect(render(notice).getByTestId("my-store-notice")).toBeInTheDocument()
     }
   )
 

@@ -199,24 +199,18 @@ function useSettingsContent(
     showConfirmationDialog({
       title: t(msg("Confirm account deletion")),
       // Nobody can bring the vault back: the server never had its key.
-      content: () => (
-        <>
-          <p>
-            {sovereign()
-              ? t(
-                  msg(
-                    "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back."
-                  )
-                )
-              : t(
-                  msg(
-                    "Are you sure you want to delete your account? This action cannot be undone."
-                  )
-                )}
-          </p>
-          <MyStoreSubscriptionNotice />
-        </>
-      ),
+      content: sovereign()
+        ? t(
+            msg(
+              "Are you sure you want to delete your account? This action cannot be undone. If you have a Sovereign Vault, it is deleted too, with the conversations and secrets in it. Your passkey, passphrase and recovery code can't bring it back."
+            )
+          )
+        : t(
+            msg(
+              "Are you sure you want to delete your account? This action cannot be undone."
+            )
+          ),
+      notice: () => <MyStoreSubscriptionNotice />,
       confirmLabel: t(msg("Delete")),
       cancelLabel: t(msg("Cancel")),
       onConfirm: handleDeleteAccount,

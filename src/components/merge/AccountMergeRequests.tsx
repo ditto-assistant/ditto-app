@@ -625,11 +625,11 @@ function ApproveMergeDialog(props: {
                   <Var name="email">{sourceEmail()}</Var>.
                 </T>
               </p>
-              <MergeStoreSubscriptionNotice
-                notMoved={props.request?.summary.notMoved ?? []}
-                sourceIsActive={false}
-              />
             </DeletionWarning>
+            <MergeStoreSubscriptionNotice
+              notMoved={props.request?.summary.notMoved ?? []}
+              sourceIsActive={false}
+            />
             <Show when={approveNotice()}>
               {(notice) => (
                 <div

@@ -22621,11 +22621,11 @@
   "Zoom Out": "Rimpicciolisci",
   "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Eliminare l'account non annulla il tuo abbonamento App Store. Annullalo con Apple, altrimenti continuerai a ricevere addebiti.",
   "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Eliminare l'account non annulla il tuo abbonamento Google Play. Annullalo in Google Play, altrimenti continuerai a ricevere addebiti.",
-  "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": "Eliminare l'account non annulla l'abbonamento del tuo app store. Annullalo nello store, altrimenti continuerai a ricevere addebiti.",
-  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Se ti sei abbonato tramite un app store, eliminare l'account non annulla quell'abbonamento. Annullalo nello store.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Se ti sei abbonato tramite uno store di app, eliminare l'account non annulla quell'abbonamento. Annullalo nello store.",
   "Open App Store subscriptions": "Apri gli abbonamenti App Store",
   "Open Google Play subscriptions": "Apri gli abbonamenti Google Play",
   "Couldn't open your store subscriptions": "Impossibile aprire gli abbonamenti del tuo store",
   "Ends with the account. Purchased credits move; plan allowances don't.": "Termina con l'account. I crediti acquistati vengono trasferiti, mentre le quote del piano no.",
-  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Il tuo piano web viene annullato con l'account. Se hai anche un abbonamento di un app store, annullalo nello store."
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Il tuo piano web viene annullato con l'account. Se hai anche un abbonamento sottoscritto in uno store di app, annullalo nello store.",
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "Eliminare l'account non annulla l'abbonamento sottoscritto in uno store di app. Annullalo nello store, altrimenti continuerai a ricevere addebiti."
 }
