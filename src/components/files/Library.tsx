@@ -84,8 +84,8 @@ import type { JSX } from "@solidjs/web"
 
 const DriveLogo = GOOGLE_APP_ICONS.drive
 
-// Focus moves between the folder and its breadcrumb before Enter is released.
-function preventFolderRepeat(event: KeyboardEvent) {
+// Folder navigation and removing a favorite can move focus before keyup.
+function preventEnterRepeat(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat) event.preventDefault()
 }
 
@@ -188,7 +188,7 @@ export default function Library(props: {
                 >
                   <button
                     type="button"
-                    onKeyDown={preventFolderRepeat}
+                    onKeyDown={preventEnterRepeat}
                     onClick={() => returnToFolders(category())}
                   >
                     {t(msg("Folders"))}
@@ -785,7 +785,7 @@ function LibraryFolders(props: {
                 // "Agent runs") stays available to screen readers as the
                 // button's description instead of being masked by the label.
                 aria-describedby={`${detailIdPrefix}-${folder.id}`}
-                onKeyDown={preventFolderRepeat}
+                onKeyDown={preventEnterRepeat}
                 onClick={folder.open}
               >
                 <span class="library-folder-art" aria-hidden="true">
@@ -1060,6 +1060,7 @@ function LibraryFavoriteButton(props: { entry: LibraryEntry }) {
     <button
       type="button"
       class="library-favorite"
+      onKeyDown={preventEnterRepeat}
       aria-pressed={favorite() ? "true" : "false"}
       // The label stays the same: aria-pressed already says which way it is.
       aria-label={t(msg("Favorite {{name}}"), { name: props.entry.name })}
