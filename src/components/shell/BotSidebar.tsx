@@ -1981,6 +1981,8 @@ export default function BotSidebar(props: {
                           agent,
                           () => group().id
                         )
+                        const suffix = () =>
+                          agentName(agent()).slice(baseName(agent()).length)
                         return (
                           <li class="bot-row">
                             <div class="bot-row__line">
@@ -2025,7 +2027,17 @@ export default function BotSidebar(props: {
                                 />
                                 <span class="bot-row__copy">
                                   <span class="bot-row__name">
-                                    {agentName(agent())}
+                                    <Show
+                                      when={suffix()}
+                                      fallback={baseName(agent())}
+                                    >
+                                      <span class="bot-row__name-base">
+                                        {baseName(agent())}
+                                      </span>{" "}
+                                      <span class="bot-row__name-suffix">
+                                        {suffix().trimStart()}
+                                      </span>
+                                    </Show>
                                   </span>{" "}
                                   <Show when={subtitle(agent())}>
                                     <span class="bot-row__subtitle">
