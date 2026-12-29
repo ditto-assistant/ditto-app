@@ -18,6 +18,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { toast } from "@/lib/toast"
 import {
   FACT_ENTITY_SELF,
@@ -113,6 +114,11 @@ interface FactGroup {
   past: MemoryFactPast[]
 }
 
+// Cancel may return focus to the trigger while Enter is still held.
+function preventRepeatOpen(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault()
+}
+
 /**
  * About you: what Ditto knows about the person right now, grouped by topic.
  * Each fact says when they said it and links to the memory it came from; they
@@ -146,6 +152,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
       setSyncing(false)
     }
   }
+  let addButton: HTMLButtonElement | undefined
   const [adding, setAdding] = createSignal(false)
   const [editingId, setEditingId] = createSignal<string | null>(null)
   // All rows share one editor. A pending save must not close a newer edit.
@@ -329,6 +336,10 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                 <Button
                   size="sm"
                   class="shrink-0"
+                  ref={(el) => {
+                    addButton = el
+                  }}
+                  onKeyDown={preventRepeatOpen}
                   onClick={() => setAdding(true)}
                 >
                   <Plus />
@@ -354,7 +365,10 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
             <Show when={adding()}>
               <AddFactForm
                 topics={topics()}
-                onCancel={() => setAdding(false)}
+                onCancel={() => {
+                  setAdding(false)
+                  scheduleRestoreFocusIfDropped(() => addButton)
+                }}
                 onSave={async (input) => {
                   try {
                     await facts.save(input)
@@ -487,6 +501,11 @@ const FactRow: Component<{
   onViewSource: () => void
 }> = (props) => {
   const t = useT()
+  let correctButton: HTMLButtonElement | undefined
+  const cancelEdit = () => {
+    props.onCancelEdit()
+    scheduleRestoreFocusIfDropped(() => correctButton)
+  }
   const [draft, setDraft] = createSignal("")
   const about = () => entityLabel(props.fact.entity, props.fact.value)
   const described = () =>
@@ -550,8 +569,12 @@ const FactRow: Component<{
               variant="ghost"
               size="icon"
               disabled={props.busy}
+              ref={(el) => {
+                correctButton = el
+              }}
               aria-label={t(msg("Correct: {{fact}}"), { fact: described() })}
               title={t(msg("Correct"))}
+              onKeyDown={preventRepeatOpen}
               onClick={() => {
                 setDraft(props.fact.value)
                 props.onEdit()
@@ -598,7 +621,7 @@ const FactRow: Component<{
             aria-label={t(msg("Corrected value"))}
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (!props.busy && event.key === "Escape") props.onCancelEdit()
+              if (!props.busy && event.key === "Escape") cancelEdit()
             }}
           />
           <Button
@@ -617,7 +640,7 @@ const FactRow: Component<{
             disabled={props.busy}
             aria-label={t(msg("Cancel"))}
             title={t(msg("Cancel"))}
-            onClick={props.onCancelEdit}
+            onClick={cancelEdit}
           >
             <X />
           </Button>
