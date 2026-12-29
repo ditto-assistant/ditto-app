@@ -1,3 +1,4 @@
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import {
   cleanup,
@@ -9,8 +10,10 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { DittoHTTPError } from "@/types/errors"
-import { setNotificationScope } from "@/components/notifications/notificationList"
-import { resetClosedApprovalsForTest } from "@/hooks/useNotificationInbox"
+import {
+  outcomeIsUnknown,
+  resetClosedApprovalsForTest,
+} from "@/hooks/useNotificationInbox"
 import { WorkflowRunReportCard } from "./WorkflowRunReportCard"
 import { parseWorkflowRunReport } from "./workflowRunReportCardProtocol"
 
@@ -26,6 +29,11 @@ vi.mock("@/i18n", () => ({
   msg: (s: string) => s,
   useT: () => (text: string) => text,
   T: (props: { children: unknown }) => props.children,
+}))
+
+const [uid, setUid] = createSignal("reader")
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: uid() }) }),
 }))
 
 vi.mock("@/hooks/useRecipes", () => ({
@@ -305,7 +313,6 @@ describe("WorkflowRunReportCard", () => {
   })
 
   it("doesn't offer a call again that may have run", async () => {
-    setNotificationScope("reader")
     mocks.approveTool.mockRejectedValue(
       new DittoHTTPError(504, "server sentence", {
         payload: { code: "tool_approval_outcome_unknown" },
@@ -322,7 +329,32 @@ describe("WorkflowRunReportCard", () => {
     // The same report, loaded again from the history.
     showReport()
     closed()
+
+    // Another person's report says nothing of it.
+    setUid("somebody-else")
+    flush()
+    expect(screen.queryByText(/We don't know whether this ran/)).toBeNull()
+    setUid("reader")
     resetClosedApprovalsForTest()
-    setNotificationScope("")
+  })
+
+  it("keeps an answer with the person who approved", async () => {
+    let refuse!: (error: Error) => void
+    mocks.approveTool.mockReturnValue(
+      new Promise((_, reject) => (refuse = reject))
+    )
+    showReport()
+    fireEvent.click(screen.getByTestId("workflow-approval-approve-btn"))
+    await waitFor(() => expect(mocks.approveTool).toHaveBeenCalled())
+    setUid("somebody-else")
+    refuse(
+      new DittoHTTPError(504, "server sentence", {
+        payload: { code: "tool_approval_outcome_unknown" },
+      })
+    )
+    await waitFor(() => expect(outcomeIsUnknown("reader", "ta-9")).toBe(true))
+    expect(outcomeIsUnknown("somebody-else", "ta-9")).toBe(false)
+    resetClosedApprovalsForTest()
+    setUid("reader")
   })
 })

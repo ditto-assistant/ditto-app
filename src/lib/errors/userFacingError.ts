@@ -1400,6 +1400,35 @@ function classify(
       reportable: false,
     }
   }
+  // A deletion that waits before its first step (WaitingDeletion).
+  if (code === "account_deletion_waits") {
+    return {
+      title: t(msg("The account with this address will be deleted")),
+      message: t(
+        msg(
+          "To keep it, sign in the way you did before and take the deletion back in Settings. Otherwise, you can sign up again once it's deleted."
+        )
+      ),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "account_being_deleted") {
+    return {
+      title: t(msg("The account with this address is being deleted")),
+      message: t(msg("You can sign up again once that is done.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
+  if (code === "privacy_request_not_waiting") {
+    return {
+      title: t(msg("The deletion can't be taken back any more")),
+      message: t(msg("It has already started, or was taken back before.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (status === 409 || code === "conflict") {
     return {
       title: t(msg("That changed while you were working")),

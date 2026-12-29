@@ -860,6 +860,32 @@ describe("expected conflicts", () => {
 
   it.each([
     [
+      "account_deletion_waits",
+      "The account with this address will be deleted",
+      "take the deletion back in Settings",
+    ],
+    [
+      "account_being_deleted",
+      "The account with this address is being deleted",
+      "once that is done",
+    ],
+    [
+      "privacy_request_not_waiting",
+      "The deletion can't be taken back any more",
+      "already started",
+    ],
+  ])("explains %s, and offers no retry", (code, title, message) => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(409, "HTTP 409", { payload: { code } }),
+      (text) => text
+    )
+    expect(ue.title).toBe(title)
+    expect(ue.message).toContain(message)
+    expect(ue.retryable).toBe(false)
+  })
+
+  it.each([
+    [
       "connection_sync_running",
       "This connection is already syncing",
       "once the sync finishes",
