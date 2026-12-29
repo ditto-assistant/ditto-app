@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   friends: [] as unknown[],
   publicKg: null as string | null,
   asked: [] as string[],
+  uid: "me" as string | undefined,
 }))
 const query = (data: unknown) => ({
   data,
@@ -18,7 +19,7 @@ const query = (data: unknown) => ({
   isError: false,
 })
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "me" }) }),
+  useAuth: () => ({ user: () => mocks.uid && { uid: mocks.uid } }),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphState: () => () => mocks.graph,
@@ -64,6 +65,7 @@ beforeEach(() => {
   mocks.friends = []
   mocks.publicKg = null
   mocks.asked = []
+  mocks.uid = "me"
   open("main", "personal", "main", "Personal Space")
 })
 afterEach(cleanup)
@@ -129,6 +131,14 @@ it("waits for the Space list, and says nothing about history when a company took
   expect(account()).toContain("Acme")
   expect(history()).toBeUndefined()
   expect(personalShared()).toBeNull()
+})
+
+it("does not take the owner for somebody else while the account loads", () => {
+  open("resolved", "personal", "plans", "Plans")
+  mocks.shares = [{ subjectId: "me" }]
+  mocks.uid = undefined
+  show()
+  expect(account()).toBeUndefined()
 })
 
 it("does not guess while the open Space is unknown", () => {

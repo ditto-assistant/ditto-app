@@ -54,10 +54,16 @@ const OwnSpaceShared: Component<{ appId: string; children: JSX.Element }> = (
   const { user } = useAuth()
   const shares = useGraphShares(() => props.appId)
   const settings = useKnowledgeGraphSharingSettings(() => props.appId)
-  const shared = () =>
-    (queryData(shares)?.shares ?? []).some(
-      (share) => share.subjectId !== user()?.uid
-    ) || !!queryData(settings)?.publicSubscriptionsEnabled
+  const shared = () => {
+    const uid = user()?.uid
+    return (
+      (!!uid &&
+        (queryData(shares)?.shares ?? []).some(
+          (share) => share.subjectId !== uid
+        )) ||
+      !!queryData(settings)?.publicSubscriptionsEnabled
+    )
+  }
   return <Show when={shared()}>{props.children}</Show>
 }
 
