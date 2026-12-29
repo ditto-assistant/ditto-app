@@ -254,6 +254,7 @@ vi.mock("@/hooks/useDocumentAssistant", () => ({
     error: () => null,
     failedInstructions: () => [],
     failedRequestLimitReached: () => false,
+    keepFailedInstruction: vi.fn(),
     discardFailedInstruction: vi.fn(),
     result: () => null,
     messages: () => [],
@@ -4003,6 +4004,41 @@ describe("FilePreview", () => {
     await advanceAutosave()
     expect(mocks.update).toHaveBeenCalledTimes(3)
   })
+
+  it.each([
+    ["repeats", "never left", new TypeError("Failed to fetch"), 2],
+    ["does not repeat", "was refused", new DittoHTTPError(500, "Broken"), 1],
+  ])(
+    "%s a save that %s once the connection is back",
+    async (_name, _why, failure, calls) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const connection = vi.spyOn(navigator, "onLine", "get")
+      try {
+        renderPreview()
+        const editor = await openSource()
+        connection.mockReturnValue(false)
+        window.dispatchEvent(new Event("offline"))
+        flush()
+        mocks.update.mockRejectedValueOnce(failure)
+        await fireEvent.input(editor, { target: { value: "Offline edit" } })
+        await advanceAutosave()
+        expect(screen.getByText("Save failed")).toBeVisible()
+        await fireEvent.input(editor, { target: { value: "Later edit" } })
+        connection.mockReturnValue(true)
+        window.dispatchEvent(new Event("online"))
+        flush()
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(mocks.update).toHaveBeenCalledTimes(calls)
+        if (calls === 1) return
+        expect(mocks.update).toHaveBeenLastCalledWith(
+          expect.objectContaining({ content: "Later edit", baseRevision: 3 })
+        )
+        expect(screen.getByText("Saved")).toBeVisible()
+      } finally {
+        connection.mockRestore()
+      }
+    }
+  )
 
   it("never retries a conflicted autosave or overwrites its local draft", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })

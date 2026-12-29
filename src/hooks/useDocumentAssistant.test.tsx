@@ -30,6 +30,7 @@ const context = {
     fingerprint: "f",
   },
 } as unknown as DocumentAssistantContext
+let client: QueryClient
 const mount = () =>
   renderHook(
     () =>
@@ -39,7 +40,7 @@ const mount = () =>
       }),
     {
       wrapper: (props: ParentProps) => (
-        <QueryClientProvider client={new QueryClient()}>
+        <QueryClientProvider client={(client = new QueryClient())}>
           {props.children}
         </QueryClientProvider>
       ),
@@ -53,9 +54,19 @@ afterEach(() => {
 })
 
 it("asks for JSON, and adds question and answer once it has worked", async () => {
-  mocks.request.mockResolvedValue('{"type":"answer","message":"Ready"}')
+  const answer = Promise.withResolvers<string>()
+  const asked = Promise.withResolvers<void>()
+  mocks.request.mockImplementation(() => {
+    asked.resolve()
+    return answer.promise
+  })
   const assistant = mount()
-  await assistant.submit("What is this?")
+  const done = assistant.submit("What is this?")
+  await asked.promise
+  expect(assistant.busy()).toBe(true)
+  expect(assistant.messages()).toEqual([])
+  answer.resolve('{"type":"answer","message":"Ready"}')
+  await done
   flush()
   expect(mocks.request).toHaveBeenCalledWith(
     expect.objectContaining({ json: true })
@@ -75,4 +86,8 @@ it("says at once that there is no connection", async () => {
   expect(assistant.error()).toMatch(/^Check your connection/)
   expect(assistant.busy()).toBe(false)
   expect(assistant.messages()).toEqual([])
+  onlineManager.setOnline(true)
+  await client.resumePausedMutations()
+  expect(client.isMutating()).toBe(0)
+  expect(mocks.request).toHaveBeenCalledTimes(1)
 })

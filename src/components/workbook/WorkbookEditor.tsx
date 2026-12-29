@@ -36,6 +36,7 @@ import {
   useUpdateAgentArtifactContent,
 } from "@/hooks/useAgentArtifacts"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
+import { useFailedInstructions } from "@/hooks/useFailedInstructions"
 import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
@@ -183,7 +184,7 @@ export default function WorkbookEditor(props: {
     props.canSave !== false &&
     !recoveryWarning()
   const createArtifact = useCreateAgentArtifact()
-  const updateArtifact = useUpdateAgentArtifactContent()
+  const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
   const [cloudSaving, setCloudSaving] = createSignal(false)
   const [book, setBook] = createSignal(newWorkbook())
   const [revision, setRevision] = createSignal(0)
@@ -327,6 +328,15 @@ export default function WorkbookEditor(props: {
     version++
     controller?.abort()
     controller = undefined
+  }
+  const failed = useFailedInstructions()
+  // Which workbook the instructions are for; one that comes back late belongs to the old one.
+  let assistantFile = 0
+  let assistantScope = ""
+  const clearInstructions = () => {
+    assistantFile++
+    setPrompt("")
+    failed.clear()
   }
   const ai = useMutation(() => ({
     mutationFn: async (request: {
@@ -669,6 +679,8 @@ export default function WorkbookEditor(props: {
         return
       {
         stop()
+        clearInstructions()
+        setAssistant(false)
         restoreVersion++
         setIsCopy(true)
         setCopyArtifactId(undefined)
@@ -889,6 +901,8 @@ export default function WorkbookEditor(props: {
             ? tooLarge()
             : t(msg("Couldn't edit the workbook"))
       )
+      // Written along with the start of the request, the above would only show at its end.
+      flush()
       const text = await ai.mutate({
         instruction,
         context,
@@ -916,9 +930,10 @@ export default function WorkbookEditor(props: {
             t
           )
       )
-      // Only now: until it has worked, the instruction is in the box.
+      failed.discard(instruction)
+      // Only now: until it has worked, the panel shows the instruction itself.
       setMessages([
-        ...messages().slice(-9),
+        ...messages().slice(-8),
         { role: "user", content: instruction },
         { role: "assistant", content: response.message },
       ])
@@ -928,7 +943,8 @@ export default function WorkbookEditor(props: {
       }
       return true
     } catch (cause) {
-      if (requestVersion === version)
+      if (requestVersion === version) {
+        failed.keep(instruction)
         setError(
           cause instanceof WorkbookAssistantError
             ? cause.message
@@ -943,6 +959,7 @@ export default function WorkbookEditor(props: {
                   readOnly: getErrorCode(cause) === "prompt_unavailable",
                 }).message
         )
+      }
       return false
     } finally {
       if (requestVersion === version) controller = undefined
@@ -1086,6 +1103,8 @@ export default function WorkbookEditor(props: {
     }
     const key = scope()
     stop()
+    if (assistantScope && key !== assistantScope) clearInstructions()
+    assistantScope = key
     setLoading(true)
     setRecoveryWarning(undefined)
     setLocalRecoveryNotice(false)
@@ -2473,47 +2492,61 @@ export default function WorkbookEditor(props: {
         </output>
       </footer>
       <Show when={assistant()}>
-        <DocumentAssistantSheet
-          title={name()}
-          instruction={prompt()}
-          onInstructionChange={setPrompt}
-          selectionText=""
-          imageHydrationToken={0}
-          busy={ai.isPending}
-          error={error()}
-          messages={messages()}
-          variants={reviewVariants()}
-          selectedVariantId="workbook"
-          reviewError={
-            proposal() && proposalRevision() !== revision()
-              ? "The workbook changed after this proposal. Ask again before applying."
-              : ""
-          }
-          reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
-          applied={applied()}
-          canUndo={
-            !!undoStack().length && canWrite() && hydrated() && !loading()
-          }
-          requestDisabled={
-            !user() ||
-            loading() ||
-            !hydrated() ||
-            !graph().ready ||
-            !graph().canWrite ||
-            props.canSave === false ||
-            !!recoveryWarning()
-          }
-          onSelectVariant={() => {}}
-          onSubmit={submit}
-          onApply={apply}
-          onDiscard={() => setProposal(null)}
-          onUndo={undo}
-          onStop={stop}
-          onClose={() => {
-            stop()
-            setAssistant(false)
-          }}
-        />
+        {(_open) => {
+          const file = assistantFile
+          const forThisFile =
+            (write: (value: string) => void) =>
+            (value: string): void => {
+              if (file === assistantFile) write(value)
+            }
+          return (
+            <DocumentAssistantSheet
+              title={name()}
+              instruction={prompt()}
+              onInstructionChange={forThisFile(setPrompt)}
+              failedInstructions={failed.failedInstructions()}
+              failedRequestLimitReached={failed.limitReached()}
+              onDiscardFailedInstruction={failed.discard}
+              onKeepInstruction={forThisFile(failed.keep)}
+              selectionText=""
+              imageHydrationToken={0}
+              busy={ai.isPending}
+              error={error()}
+              messages={messages()}
+              variants={reviewVariants()}
+              selectedVariantId="workbook"
+              reviewError={
+                proposal() && proposalRevision() !== revision()
+                  ? "The workbook changed after this proposal. Ask again before applying."
+                  : ""
+              }
+              reviewNotice="Ditto receives the visible sheets in this workbook. Changes are applied only after review."
+              applied={applied()}
+              canUndo={
+                !!undoStack().length && canWrite() && hydrated() && !loading()
+              }
+              requestDisabled={
+                !user() ||
+                loading() ||
+                !hydrated() ||
+                !graph().ready ||
+                !graph().canWrite ||
+                props.canSave === false ||
+                !!recoveryWarning()
+              }
+              onSelectVariant={() => {}}
+              onSubmit={submit}
+              onApply={apply}
+              onDiscard={() => setProposal(null)}
+              onUndo={undo}
+              onStop={stop}
+              onClose={() => {
+                stop()
+                setAssistant(false)
+              }}
+            />
+          )
+        }}
       </Show>
     </div>
   )

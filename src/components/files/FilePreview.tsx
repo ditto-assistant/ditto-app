@@ -184,7 +184,13 @@ import { formatTimestamp } from "@/lib/time"
 import { containFocusedDocument } from "@/lib/focusedDocument"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { useDialogOverlayMount } from "@/lib/overlayMount"
-import { notifyError, sendErrorFeedback, toUserFacingError } from "@/lib/errors"
+import {
+  isConnectionError,
+  notifyError,
+  sendErrorFeedback,
+  toUserFacingError,
+} from "@/lib/errors"
+import { useOnline } from "@/hooks/useOnline"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
 import {
   previewDownloadName,
@@ -369,7 +375,7 @@ export default function FilePreview(props: {
     () => true,
     { allAgentIds }
   )
-  const updateArtifact = useUpdateAgentArtifactContent()
+  const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
   const renameArtifact = useRenameAgentArtifact()
   // The open dialog hides toasts, so it shows its own failures.
   const reportDeleteError = (message: string): void => {
@@ -1727,6 +1733,7 @@ export default function FilePreview(props: {
     if (failure) sendErrorFeedback(failure, t, "Files")
   }
 
+  let saveNeedsConnection = false
   const save = async (options?: {
     baseRevision?: number
     allowConflict?: boolean
@@ -1769,6 +1776,7 @@ export default function FilePreview(props: {
       return draft() === content
     } catch (error) {
       if (!stillOwnsDraft(scopeKey)) return false
+      saveNeedsConnection = isConnectionError(error)
       if (hasErrorStatus(error, 409)) setSaveConflict(true)
       else
         setSaveError(
@@ -1779,6 +1787,13 @@ export default function FilePreview(props: {
       if (stillOwnsDraft(scopeKey)) setSavePending(false)
     }
   }
+  // A save that failed for want of a connection is repeated when it returns.
+  createEffect(useOnline(), (online, before) => {
+    if (!online || before !== false) return
+    untrack(() => {
+      if (saveError() && saveNeedsConnection) void save()
+    })
+  })
 
   createEffect(
     () => ({
@@ -3290,9 +3305,9 @@ export default function FilePreview(props: {
           // Bound to the file this sheet opened for: a send that fails after
           // the person moved to another file puts its text back here, not
           // under the file now on screen.
-          const writeInstruction = assistantPromptWriter(
-            untrack(assistantDraftScope)
-          )
+          const scope = untrack(assistantDraftScope)
+          const openedFor = untrack(assistantScopeKey)
+          const writeInstruction = assistantPromptWriter(scope)
           return (
             <DocumentAssistantSheet
               title={title()}
@@ -3309,6 +3324,12 @@ export default function FilePreview(props: {
               onDiscardFailedInstruction={
                 documentAssistant.discardFailedInstruction
               }
+              onKeepInstruction={(instruction) => {
+                if (assistantScopeKey() === openedFor)
+                  documentAssistant.keepFailedInstruction(instruction)
+                else if (scope && !readLocalDraft(scope)?.prompt)
+                  writeInstruction(instruction)
+              }}
               messages={documentAssistant
                 .messages()
                 .filter((message) => !message.outcome)}

@@ -3,10 +3,15 @@ import { flush } from "solid-js"
 import {
   cleanup,
   fireEvent,
-  render,
+  render as renderDOM,
   screen,
   waitFor as waitForDOM,
 } from "@solidjs/testing-library"
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/solid-query"
 import { createSignal } from "solid-js"
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -19,7 +24,6 @@ import { within } from "@solidjs/testing-library"
 
 const mocks = vi.hoisted(() => ({
   uid: "qa-user",
-  offline: false,
   upload: vi.fn(),
   update: vi.fn(),
   create: vi.fn(),
@@ -50,42 +54,22 @@ vi.mock("@/api/userContent", () => ({ uploadFile: mocks.upload }))
 vi.mock("@/api/documentAssistant", () => ({
   requestDocumentAssistant: mocks.request,
 }))
-vi.mock("@tanstack/solid-query", async () => {
-  const { createSignal } = await import("solid-js")
-  return {
-    useMutation: (
-      options: () => {
-        mutationFn: (input: unknown) => unknown
-        networkMode?: string
-      }
-    ) => {
-      const [pending, setPending] = createSignal(false)
-      return {
-        get isPending() {
-          return pending()
-        },
-        // Offline, the library holds a mutation back unless told otherwise.
-        mutate: async (input: unknown) => {
-          setPending(true)
-          try {
-            return await (mocks.offline && options().networkMode !== "always"
-              ? new Promise(() => {})
-              : options().mutationFn(input))
-          } finally {
-            setPending(false)
-          }
-        },
-      }
-    },
-  }
-})
 // These functional assertions include real XLSX compression and IndexedDB
 // transactions; the full suite can exceed the DOM helper's default one second.
 const waitFor: typeof waitForDOM = (callback, options) =>
   waitForDOM(callback, { timeout: 5000, ...options })
+let client: QueryClient
+const render = (ui: () => import("@solidjs/web").JSX.Element) => {
+  client = new QueryClient()
+  return renderDOM(() => (
+    <QueryClientProvider client={client}>{ui()}</QueryClientProvider>
+  ))
+}
 let accountSequence = 0
 const previewBar = () =>
   within(document.querySelector<HTMLElement>(".preview-bar")!)
+const panel = () =>
+  within(document.querySelector<HTMLElement>(".document-assistant-sheet")!)
 const toolbar = () =>
   within(document.querySelector<HTMLElement>(".workbook-toolbar")!)
 const formulaBar = () =>
@@ -1074,12 +1058,12 @@ describe("Workbook editor persistence and permissions", () => {
   })
   const ask = async (words: string) => {
     await fireEvent.input(
-      screen.getByRole("textbox", { name: "Document editing instructions" }),
+      panel().getByRole("textbox", { name: "Document editing instructions" }),
       { target: { value: words } }
     )
     flush()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Send editing request" })
+      await panel().findByRole("button", { name: "Send editing request" })
     )
     flush()
   }
@@ -1098,37 +1082,119 @@ describe("Workbook editor persistence and permissions", () => {
     flush()
     await ask("What is in A1?")
     await fireEvent.click(
-      await screen.findByRole("button", { name: "Stop editing request" })
+      await panel().findByRole("button", { name: "Stop editing request" })
     )
     flush()
     await waitFor(() =>
       expect(
-        screen.getByRole("textbox", { name: "Document editing instructions" })
+        panel().getByRole("textbox", { name: "Document editing instructions" })
       ).toHaveValue("What is in A1?")
     )
-    expect(screen.queryByRole("log")).toBeNull()
+    expect(panel().queryByRole("log")).toBeNull()
     mocks.request.mockResolvedValueOnce('{"type":"answer","message":"Nothing"}')
     await ask("What is in A1?")
-    await waitFor(() => expect(screen.getByText("Nothing")).toBeVisible())
-    expect(screen.getAllByText("What is in A1?")).toHaveLength(1)
+    await waitFor(() => expect(panel().getByText("Nothing")).toBeVisible())
+    expect(panel().getAllByText("What is in A1?")).toHaveLength(1)
   })
-  it("says at once that there is no connection", async () => {
-    mocks.request.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+  const box = () =>
+    panel().getByRole("textbox", { name: "Document editing instructions" })
+  const openAssistant = async () => {
+    await fireEvent.click(
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    )
+    flush()
+  }
+  it.each(["stopped", "failed"])(
+    "shows a request while it runs, and keeps a %s one beside new words",
+    async (how) => {
+      let fail!: (cause: Error) => void
+      mocks.request.mockImplementationOnce(
+        ({ signal }: { signal: AbortSignal }) =>
+          new Promise((_, reject) => {
+            fail = reject
+            signal.addEventListener("abort", () => reject(signal.reason))
+          })
+      )
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      await openAssistant()
+      await ask("First question")
+      await waitFor(() =>
+        expect(
+          within(panel().getByRole("log")).getByText("First question")
+        ).toBeVisible()
+      )
+      expect(box()).toHaveValue("")
+      await fireEvent.input(box(), { target: { value: "Something new" } })
+      flush()
+      if (how === "stopped")
+        await fireEvent.click(
+          panel().getByRole("button", { name: "Stop editing request" })
+        )
+      else fail(new TypeError("Failed to fetch"))
+      const retry = await panel().findByRole("button", { name: "Retry" })
+      expect(panel().getAllByText("First question")).toHaveLength(1)
+      expect(box()).toHaveValue("Something new")
+
+      mocks.request.mockResolvedValueOnce(
+        '{"type":"answer","message":"The answer"}'
+      )
+      await fireEvent.click(retry)
+      await waitFor(() => expect(panel().getByText("The answer")).toBeVisible())
+      expect(panel().queryByRole("button", { name: "Retry" })).toBeNull()
+      expect(panel().getAllByText("First question")).toHaveLength(1)
+      expect(box()).toHaveValue("Something new")
+    }
+  )
+  it("says at once that there is no connection, and sends nothing later", async () => {
+    mocks.request.mockRejectedValue(new TypeError("Failed to fetch"))
     const save = mount()
     await waitFor(() => expect(save).toBeEnabled())
-    mocks.offline = true
+    await openAssistant()
+    onlineManager.setOnline(false)
     try {
-      await fireEvent.click(
-        previewBar().getByRole("button", { name: "Edit with Ditto" })
-      )
-      flush()
       await ask("Set A1 to 99")
       await waitFor(() =>
-        expect(screen.getByText(/^Check your connection/)).toBeVisible()
+        expect(panel().getByText(/^Check your connection/)).toBeVisible()
       )
+      await waitFor(() => expect(box()).toHaveValue("Set A1 to 99"))
     } finally {
-      mocks.offline = false
+      onlineManager.setOnline(true)
     }
+    await client.resumePausedMutations()
+    expect(client.isMutating()).toBe(0)
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
+  it("takes no request along to another workbook", async () => {
+    const answer = Promise.withResolvers<string>()
+    mocks.request.mockReturnValueOnce(answer.promise)
+    const [artifactId, setArtifactId] = createSignal("one")
+    render(() => (
+      <WorkbookEditor
+        onBack={() => {}}
+        artifactId={artifactId()}
+        artifactRevision={3}
+        canSave
+      />
+    ))
+    const assistantButton = () =>
+      previewBar().getByRole("button", { name: "Edit with Ditto" })
+    await waitFor(() => expect(assistantButton()).toBeEnabled())
+    await openAssistant()
+    await ask("About the first one")
+    await panel().findByRole("button", { name: "Stop editing request" })
+    await fireEvent.input(box(), { target: { value: "More of it" } })
+    setArtifactId("two")
+    flush()
+    await waitFor(() =>
+      expect(document.querySelector(".document-assistant-sheet")).toBeNull()
+    )
+    answer.reject(new Error("too late"))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    await waitFor(() => expect(assistantButton()).toBeEnabled())
+    await openAssistant()
+    expect(box()).toHaveValue("")
+    expect(panel().queryByText("About the first one")).toBeNull()
   })
   it("rejects AI results after cells changed during the request", async () => {
     let finish!: (value: string) => void

@@ -1,6 +1,13 @@
 import { useMutation } from "@tanstack/solid-query"
-import { type Accessor, createEffect, createSignal, onCleanup } from "solid-js"
+import {
+  type Accessor,
+  createEffect,
+  createSignal,
+  flush,
+  onCleanup,
+} from "solid-js"
 import { requestDocumentAssistant } from "@/api/documentAssistant"
+import { useFailedInstructions } from "@/hooks/useFailedInstructions"
 import { msg, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
 import {
@@ -35,6 +42,7 @@ export function useDocumentAssistant(options: {
   failedInstruction: Accessor<string | null>
   failedInstructions: Accessor<string[]>
   failedRequestLimitReached: Accessor<boolean>
+  keepFailedInstruction: (instruction: string) => void
   discardFailedInstruction: (instruction: string) => void
   messages: Accessor<DocumentAssistantMessage[]>
   result: Accessor<DocumentAssistantSubmission | null>
@@ -50,14 +58,14 @@ export function useDocumentAssistant(options: {
   const t = useT()
   const [busy, setBusy] = createSignal(false)
   const [error, setError] = createSignal<string | null>(null)
-  const [failedInstructions, setFailedInstructions] = createSignal<string[]>([])
+  const {
+    failedInstructions,
+    limitReached: failedRequestLimitReached,
+    keep: keepFailedInstruction,
+    discard: discardFailedInstruction,
+    clear: clearFailedInstructions,
+  } = useFailedInstructions()
   const failedInstruction = () => failedInstructions().at(-1) ?? null
-  // Bound retained request text without silently evicting an unhandled failure.
-  const failedRequestLimitReached = () => failedInstructions().length >= 8
-  const discardFailedInstruction = (instruction: string) =>
-    setFailedInstructions((current) =>
-      current.filter((value) => value !== instruction)
-    )
   const [messages, setMessages] = createSignal<DocumentAssistantMessage[]>([])
   const [result, setResult] = createSignal<DocumentAssistantSubmission | null>(
     null
@@ -102,7 +110,7 @@ export function useDocumentAssistant(options: {
     setResult(null)
     setMessages([])
     setError(null)
-    setFailedInstructions([])
+    clearFailedInstructions()
   }
 
   createEffect(options.scopeKey, (_scope, previous) => {
@@ -178,6 +186,8 @@ export function useDocumentAssistant(options: {
     activeController = controller
     setBusy(true)
     setError(null)
+    // Written along with the start of the request, these would only show at its end.
+    flush()
     try {
       const response = await request.mutate({
         context,
@@ -216,9 +226,7 @@ export function useDocumentAssistant(options: {
         options.scopeKey() !== context.scopeKey
       )
         return null
-      setFailedInstructions((current) =>
-        current.includes(instruction) ? current : [...current, instruction]
-      )
+      keepFailedInstruction(instruction)
       if (cause instanceof DocumentAssistantValidationError) {
         setError(documentAssistantValidationMessage(cause, t))
       } else {
@@ -259,6 +267,7 @@ export function useDocumentAssistant(options: {
     failedInstruction,
     failedInstructions,
     failedRequestLimitReached,
+    keepFailedInstruction,
     discardFailedInstruction,
     messages,
     result,
