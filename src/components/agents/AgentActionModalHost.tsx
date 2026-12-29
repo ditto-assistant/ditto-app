@@ -92,6 +92,7 @@ export default function AgentActionModalHost() {
       >
         {(target) => (
           <TransferAgentDialog
+            displayName={target().displayName}
             agent={target().agent}
             currentKgID={target().currentKgID}
             open

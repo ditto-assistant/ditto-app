@@ -153,12 +153,13 @@ describe("AgentActionModalHost", () => {
   it("opens Transfer for the agent's own Space", () => {
     render(() => <AgentActionModalHost />)
 
-    openTransferAgentModal(work, "app_other_u1")
+    openTransferAgentModal(work, "app_other_u1", "Work · abc123")
     flush()
 
     expect(screen.getByRole("dialog", { name: "transfer" })).toBeTruthy()
     const props = mocks.transfer.at(-1)!
     expect(props.agent).toBe(work)
+    expect(props.displayName).toBe("Work · abc123")
     expect(props.currentKgID).toBe("app_other_u1")
     expect(screen.queryByRole("dialog", { name: "merge" })).toBeNull()
 
