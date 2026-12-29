@@ -199,16 +199,13 @@ let sharedOwners = new Map<string, string>()
 
 /**
  * The account a personal chat belongs to when it is or was a shared one. An
- * agent can change hands: the current list says who has it now. Once it isn't
- * on the list, a chat found in this account's directory is its own.
+ * agent can change hands, so the last word counts: the list of shared agents,
+ * or this account's own directory (`confirmOwnThread`).
  */
 export function sharedThreadOwner(
   threadId: string | null | undefined
 ): string | undefined {
-  if (!threadId) return undefined
-  const listed = sharedAgentsMap.get(threadId)?.ownerUid
-  if (listed || ownThreads.has(threadId)) return listed
-  return sharedOwners.get(threadId)
+  return threadId ? sharedOwners.get(threadId) : undefined
 }
 let wakeWaiting = Promise.withResolvers<void>()
 
@@ -324,6 +321,7 @@ export function setSharedAgentsRegistry(
     if (plain.mainThreadId) {
       next.set(plain.mainThreadId, plain)
       sharedOwners.set(plain.mainThreadId, plain.ownerUid)
+      ownThreads.delete(plain.mainThreadId)
     }
     if (plain.id) next.set(plain.id, plain)
   }

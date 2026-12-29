@@ -1681,14 +1681,17 @@ describe("prompt in a chat another person shares", () => {
       await promptFn({ input: [makeInput()], sessionId: "shared-thread" })
       return sent().threadOwnerUID
     }
-    // A list asked for before the agent became this account's own.
+    // It became this account's own, was given away and shared back.
     shares.confirmOwnThread("shared-thread")
-    share()
-    shares.setSharedAgentsRegistry([])
     expect(await owner()).toBeUndefined()
-    // Given away and shared back: the list says so.
     share()
     expect(await owner()).toBe("owner")
+    // The share ended: the server refuses it, nobody else answers.
+    shares.setSharedAgentsRegistry([])
+    expect(await owner()).toBe("owner")
+    // This account's own again.
+    shares.confirmOwnThread("shared-thread")
+    expect(await owner()).toBeUndefined()
   })
 
   it("forgets the owner when the account changes", async () => {

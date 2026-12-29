@@ -8333,8 +8333,8 @@ export default function SendMessage(props: SendMessageProps) {
           !target.kgID &&
           sharedThreadOwner(targetThreadId) &&
           hasErrorStatus(error, 403) &&
-          // Every other refusal has a code, and its own message below.
-          !getErrorCode(error)
+          // Every other refusal has a code of its own, and its message below.
+          (getErrorCode(error) ?? "forbidden") === "forbidden"
         ) {
           const reason =
             restoreInputAfterError() === "full"
