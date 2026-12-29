@@ -489,3 +489,22 @@ it("says when the central Space is gone, but not while the list loads", () => {
   flush()
   expect(screen.queryByRole("alert")).toBeNull()
 })
+
+it("drops that notice as soon as another Space is chosen", async () => {
+  show({ readGraphIds: ["central"] }, "app_old")
+  expect(screen.getByRole("alert")).toBeInTheDocument()
+  let refuse = () => {}
+  mocks.mutate.mockImplementationOnce(
+    () =>
+      new Promise<void>((_, reject) => {
+        refuse = () => reject(new Error("refused"))
+      })
+  )
+  fireEvent.change(picker()!, { target: { value: "app_sales" } })
+  flush()
+  expect(screen.queryByRole("alert")).toBeNull()
+  // Refused, the old Space is shown again, and with it the notice.
+  refuse()
+  await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
+  expect(picker()).toHaveValue("app_old")
+})

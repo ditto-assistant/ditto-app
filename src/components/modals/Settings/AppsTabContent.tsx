@@ -2141,6 +2141,7 @@ const SlackInstallRow: Component<{
   // may start before the draft has the list saved along with it.
   const [nextCentral, setNextCentral] = createSignal<string>()
   const savingCentral = () => nextCentral() !== undefined
+  const shownCentral = () => nextCentral() ?? defaultKgId()
 
   const commitSettings = (patch: Partial<SlackInstallSettings>) => {
     if (savingCentral()) return
@@ -2211,7 +2212,7 @@ const SlackInstallRow: Component<{
   // write to.
   const centralLabel = createMemo(() => {
     const g = [...writableGraphs(), ...readableGraphs()].find(
-      (k) => k.kgID === defaultKgId()
+      (k) => k.kgID === shownCentral()
     )
     return g ? knowledgeGraphLabel(g) : ""
   })
@@ -2364,12 +2365,12 @@ const SlackInstallRow: Component<{
         <SlackReadScope
           installId={props.install.id}
           centralOnly={centralOnly()}
-          centralKgId={nextCentral() ?? defaultKgId()}
+          centralKgId={shownCentral()}
           centralLabel={centralLabel()}
           centralUnavailable={
             !graphs.isPending &&
             !graphs.isError &&
-            !!defaultKgId() &&
+            !!shownCentral() &&
             !centralLabel()
           }
           spaces={writableSpaces()}
@@ -2445,7 +2446,7 @@ const SlackInstallRow: Component<{
             <Show when={!centralOnly()}>
               <CentralSpacePicker
                 installId={props.install.id}
-                value={nextCentral() ?? defaultKgId()}
+                value={shownCentral()}
                 valueLabel={centralLabel()}
                 spaces={writableSpaces()}
                 disabled={updateInstall.isPending}
