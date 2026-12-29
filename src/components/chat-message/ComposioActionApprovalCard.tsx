@@ -159,6 +159,15 @@ const [inFlightDecisions, setInFlightDecisions] = createSignal<
   Readonly<Record<string, "approve" | "deny" | "save_draft">>
 >({})
 
+/**
+ * Approvals whose outcome nobody knows. Shared like the decisions in flight:
+ * the action may have run, so no copy of the card, also one drawn later, may
+ * offer it again while an old "pending" row is all there is.
+ */
+const [unknownOutcomes, setUnknownOutcomes] = createSignal<ReadonlySet<string>>(
+  new Set()
+)
+
 /** Every form of the card. */
 const CARD = "[data-composio-action-proposal]"
 const NOTICE = "[data-composio-action-notice]"
@@ -431,8 +440,16 @@ export const ComposioActionApprovalCard: Component<{
   // (DITTO-4686). If it differs, nothing runs and the card opens again with what
   // would run now. It can be approved once that is on the screen: the row then
   // has a mark, and not the one that was just refused.
-  const refusal = () => toolApprovalRefusal(t, answer()?.code)
+  const outcomeUnknown = () =>
+    serverState()?.noteCode === OUTCOME_UNKNOWN ||
+    unknownOutcomes().has(
+      inFlightKey(auth.user()?.uid ?? "", spec().proposalId)
+    )
+  const refusal = () =>
+    toolApprovalRefusal(t, outcomeUnknown() ? OUTCOME_UNKNOWN : answer()?.code)
   const actionNotShown = () => {
+    // It may have run, so an old "pending" must not offer it again.
+    if (refusal()?.outcomeUnknown) return true
     // Closed by its answer, and not read since.
     if (refusal()?.closed && answer()?.readAt === serverQuery.dataUpdatedAt)
       return true
@@ -562,6 +579,8 @@ export const ComposioActionApprovalCard: Component<{
           toolApprovalRefusal(t, code)
         ) {
           setAnswer({ code, shownMark, readAt: serverQuery.dataUpdatedAt })
+          if (code === OUTCOME_UNKNOWN)
+            setUnknownOutcomes((known) => new Set(known).add(flightKey))
           flush()
         }
         refreshed = await serverQuery.refetch()
@@ -588,7 +607,11 @@ export const ComposioActionApprovalCard: Component<{
         flush()
         guard.present()
         scheduleRestoreFocusIfDropped(
-          () => focused?.querySelector<HTMLElement>(NOTICE),
+          () =>
+            (focused?.isConnected
+              ? focused
+              : cardOf(proposalId)
+            )?.querySelector<HTMLElement>(NOTICE),
           { preventScroll: true }
         )
       } else if (refreshed.isError) {
@@ -974,7 +997,9 @@ export const ComposioActionApprovalCard: Component<{
         ? currentSend === "applied" ||
           currentSend === "rejected" ||
           currentSend === "failed"
-        : currentState === "approved" || currentState === "denied"
+        : currentState === "approved" ||
+          currentState === "denied" ||
+          currentState === "failed"
       if (settled) {
         queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
       }
@@ -1421,7 +1446,11 @@ export const ComposioActionApprovalCard: Component<{
                           </div>
                         }
                       >
-                        <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                        <span
+                          ref={(el) => (statusRef = el)}
+                          tabindex="-1"
+                          class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                        >
                           <Show
                             when={state() === "approved"}
                             fallback={<X size={14} aria-hidden="true" />}

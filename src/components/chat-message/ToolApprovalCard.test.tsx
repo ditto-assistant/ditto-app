@@ -1183,6 +1183,114 @@ describe("ToolApprovalCard", () => {
     expect(description).toHaveAttribute("dir", "auto")
   })
 
+  it.each(["before", "after"])(
+    "puts the focus on the reason when the card is drawn again %s the answer",
+    async (when) => {
+      const pending = mcpRow("pending", {
+        noteCode: "tool_approval_tool_changed",
+      })
+      let answerApprove!: (value: unknown) => void
+      let answerRead!: (value: unknown) => void
+      api.get
+        .mockResolvedValueOnce(mcpRow("pending"))
+        .mockReturnValueOnce(new Promise((done) => (answerRead = done)))
+        .mockResolvedValue(pending)
+      api.approve.mockReturnValue(new Promise((done) => (answerApprove = done)))
+      const client = newClient()
+      const old = renderCards(envelope(), 1, client)
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      approveButtons()[0].focus()
+      fireEvent.click(approveButtons()[0])
+      flush()
+      const drawAgain = () => {
+        old.unmount()
+        renderCards(envelope(), 1, client)
+        flush()
+      }
+      if (when === "before") drawAgain()
+      answerApprove(refusal(412, "tool_approval_tool_changed"))
+      await new Promise((done) => setTimeout(done, 20))
+      if (when === "after") drawAgain()
+      expect(document.body).toHaveFocus()
+      answerRead(pending)
+      await waitFor(() =>
+        expect(screen.getByTestId("tool-approval-notice")).toHaveFocus()
+      )
+      // The person's next press ends the watch over the focus.
+      fireEvent.pointerDown(document.body)
+      ;(document.activeElement as HTMLElement).blur()
+      await new Promise((done) => setTimeout(done, 40))
+      expect(document.body).toHaveFocus()
+    }
+  )
+
+  it("puts the focus on the redrawn copy that was clicked, not on another one", async () => {
+    const pending = mcpRow("pending", {
+      noteCode: "tool_approval_tool_changed",
+    })
+    let answerApprove!: (value: unknown) => void
+    api.get.mockResolvedValueOnce(mcpRow("pending")).mockResolvedValue(pending)
+    api.approve.mockReturnValue(new Promise((done) => (answerApprove = done)))
+    const client = newClient()
+    const old = renderCards(envelope(), 2, client)
+    await waitFor(() => expect(approveButtons()[1]).toBeEnabled())
+    approveButtons()[1].focus()
+    fireEvent.click(approveButtons()[1])
+    flush()
+    old.unmount()
+    renderCards(envelope(), 2, client)
+    flush()
+    answerApprove(refusal(412, "tool_approval_tool_changed"))
+    await new Promise((done) => setTimeout(done, 20))
+    // The live update that also drew the cards again.
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: pending,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")).toHaveLength(2)
+    )
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")[1]).toHaveFocus()
+    )
+    fireEvent.pointerDown(document.body)
+  })
+
+  it("says something when a click only takes note of a change", async () => {
+    api.get.mockResolvedValue(mcpRow("pending", { shownMark: "mark-1" }))
+    api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: mcpRow("pending", { shownMark: "mark-2" }),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() => {
+      fireEvent.click(approveButtons()[0])
+      flush()
+      expect(screen.getByRole("alert")).toHaveTextContent(/is open again/)
+    })
+    expect(api.approve).not.toHaveBeenCalled()
+    await noticeSettled()
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+  })
+
   it("puts the focus on the reason, and leaves it alone afterwards", async () => {
     const pending = mcpRow("pending", {
       noteCode: "tool_approval_tool_changed",
@@ -1488,6 +1596,41 @@ describe("ToolApprovalCard", () => {
       ).toHaveLength(2)
     )
     expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the notice in the copy of the card that was clicked", async () => {
+    api.get.mockResolvedValue(mcpRow("pending", { shownMark: "mark-1" }))
+    const client = newClient()
+    renderCards(envelope(), 2, client)
+    await waitFor(() => expect(approveButtons()[1]).toBeEnabled())
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: mcpRow("pending", {
+          shownMark: "mark-2",
+          note: "server sentence",
+          noteCode: "tool_approval_tool_address_changed",
+          toolHost: "other.example",
+        }),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")).toHaveLength(2)
+    )
+    const second = approveButtons()[1]
+    second.focus()
+    fireEvent.click(second)
+    expect(api.approve).not.toHaveBeenCalled()
+    const reason = second
+      .closest("[data-tool-approval]")!
+      .querySelector("[data-tool-approval-reason]")
+    expect(reason).not.toBeNull()
+    expect(document.activeElement).toBe(reason)
   })
 
   it("does not offer Approve once the request has lapsed", () => {
