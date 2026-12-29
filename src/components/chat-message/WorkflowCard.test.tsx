@@ -199,16 +199,23 @@ describe("WorkflowCard", () => {
     expect(mocks.setEnabled).toHaveBeenCalledWith({ id: "a1", enabled: true })
   })
 
-  it("offers no Resume or Run now while its creator isn't active, and says why", () => {
+  it("only explains and opens while its creator isn't active", () => {
     mocks.automations = [
       Object.assign(schedule(false), { attention: "paused_creator_inactive" }),
     ]
+    // The server shows the workflow itself only to its creator. That doesn't
+    // make it deleted.
+    mocks.recipes = []
+    mocks.recipeError = Object.assign(new Error("not found"), { status: 404 })
     renderCard({ state: "active" })
     expect(screen.getByText(/create it again under your own name/)).toBeTruthy()
-    expect(screen.queryByText(/until you resume it/)).toBeNull()
+    expect(screen.queryByText(/until you resume it|been deleted/)).toBeNull()
     expect(
-      screen.queryByRole("button", { name: /Pause|Resume|Run now/ })
+      screen.queryByRole("button", { name: /Pause|Resume|Run now|Edit|Delete/ })
     ).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /Open/ }))
+    flush()
+    expect(mocks.open).toHaveBeenCalledWith({ automationId: "a1" })
   })
 
   it("has no Pause for a workflow without a schedule", () => {

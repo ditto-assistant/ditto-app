@@ -2035,84 +2035,89 @@ const AutomationRow: Component<{
           />
         </Show>
       </div>
-      <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
-        <Show
-          when={!isArchived()}
-          fallback={
-            <Show when={props.writable && props.recipe}>
-              {(archivedRecipe) => (
-                <SecondaryAction
-                  title={t(msg("Restore {{title}}"), { title: name() })}
-                  aria-label={t(msg("Restore {{title}}"), { title: name() })}
-                  onClick={() => props.onRestore(archivedRecipe().id)}
-                >
-                  <T>Restore</T>
-                </SecondaryAction>
-              )}
-            </Show>
-          }
-        >
+      {/* Only its creator can change or start it; until then it is to look at. */}
+      <Show when={!waitsForCreator(a())}>
+        <ActionRow class="workflow-directory-actions shrink-0 gap-x-1">
           <Show
-            when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
+            when={!isArchived()}
+            fallback={
+              <Show when={props.writable && props.recipe}>
+                {(archivedRecipe) => (
+                  <SecondaryAction
+                    title={t(msg("Restore {{title}}"), { title: name() })}
+                    aria-label={t(msg("Restore {{title}}"), { title: name() })}
+                    onClick={() => props.onRestore(archivedRecipe().id)}
+                  >
+                    <T>Restore</T>
+                  </SecondaryAction>
+                )}
+              </Show>
+            }
           >
-            <SecondaryAction
-              title={t(msg("View final run: {{name}}"), { name: name() })}
-              aria-label={t(msg("View final run: {{name}}"), { name: name() })}
-              onClick={() => props.onOpenFinalRun?.()}
+            <Show
+              when={completedByLimit() && hasFinalRun() && props.onOpenFinalRun}
             >
-              <T>Final run</T>
-            </SecondaryAction>
-          </Show>
-          <Show when={a().status !== "draft" && !waitsForCreator(a())}>
-            <SecondaryAction
-              title={t(msg("Run now: {{name}}"), { name: name() })}
-              aria-label={t(msg("Run now: {{name}}"), { name: name() })}
-              onClick={() => props.onRun(a().id)}
-            >
-              <T>Run now</T>
-            </SecondaryAction>
-            {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
-            <Show when={a().triggerType !== "once" && !completedByLimit()}>
               <SecondaryAction
-                title={
-                  a().enabled
-                    ? t(msg("Pause {{name}}"), { name: name() })
-                    : t(msg("Resume {{name}}"), { name: name() })
-                }
-                aria-label={
-                  a().enabled
-                    ? t(msg("Pause {{name}}"), { name: name() })
-                    : t(msg("Resume {{name}}"), { name: name() })
-                }
-                onClick={() => props.onToggle(a().id, !a().enabled)}
+                title={t(msg("View final run: {{name}}"), { name: name() })}
+                aria-label={t(msg("View final run: {{name}}"), {
+                  name: name(),
+                })}
+                onClick={() => props.onOpenFinalRun?.()}
               >
-                <Show when={a().enabled} fallback={<T>Resume</T>}>
-                  <T>Pause</T>
-                </Show>
+                <T>Final run</T>
               </SecondaryAction>
             </Show>
+            <Show when={a().status !== "draft"}>
+              <SecondaryAction
+                title={t(msg("Run now: {{name}}"), { name: name() })}
+                aria-label={t(msg("Run now: {{name}}"), { name: name() })}
+                onClick={() => props.onRun(a().id)}
+              >
+                <T>Run now</T>
+              </SecondaryAction>
+              {/* One-time and completed-by-limit workflows have no active recurring schedule to pause/resume. */}
+              <Show when={a().triggerType !== "once" && !completedByLimit()}>
+                <SecondaryAction
+                  title={
+                    a().enabled
+                      ? t(msg("Pause {{name}}"), { name: name() })
+                      : t(msg("Resume {{name}}"), { name: name() })
+                  }
+                  aria-label={
+                    a().enabled
+                      ? t(msg("Pause {{name}}"), { name: name() })
+                      : t(msg("Resume {{name}}"), { name: name() })
+                  }
+                  onClick={() => props.onToggle(a().id, !a().enabled)}
+                >
+                  <Show when={a().enabled} fallback={<T>Resume</T>}>
+                    <T>Pause</T>
+                  </Show>
+                </SecondaryAction>
+              </Show>
+            </Show>
+            <ConfigureButton name={name()} onClick={props.onConfigure} />
           </Show>
-          <ConfigureButton name={name()} onClick={props.onConfigure} />
-        </Show>
-        <DeleteAction
-          title={t(msg("Delete {{name}}"), { name: name() })}
-          aria-label={t(msg("Delete {{name}}"), { name: name() })}
-          onClick={() => {
-            const label =
-              a().status === "draft"
-                ? t(msg("this draft"))
-                : t(msg('workflow "{{name}}"'), { name: a().name })
-            const id = a().id
-            showConfirmationDialog({
-              title: t(msg("Delete workflow")),
-              content: t(msg("Delete {{label}}?"), { label }),
-              confirmLabel: t(msg("Delete")),
-              variant: "destructive",
-              onConfirm: () => props.onDelete(id),
-            })
-          }}
-        />
-      </ActionRow>
+          <DeleteAction
+            title={t(msg("Delete {{name}}"), { name: name() })}
+            aria-label={t(msg("Delete {{name}}"), { name: name() })}
+            onClick={() => {
+              const label =
+                a().status === "draft"
+                  ? t(msg("this draft"))
+                  : t(msg('workflow "{{name}}"'), { name: a().name })
+              const id = a().id
+              showConfirmationDialog({
+                title: t(msg("Delete workflow")),
+                content: t(msg("Delete {{label}}?"), { label }),
+                confirmLabel: t(msg("Delete")),
+                variant: "destructive",
+                onConfirm: () => props.onDelete(id),
+              })
+            }}
+          />
+        </ActionRow>
+      </Show>
     </div>
   )
 }

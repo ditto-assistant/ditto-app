@@ -210,6 +210,24 @@ export const WorkflowCard: Component<{
       if (absent) setProbingScope(scope)
     }
   )
+  // The live schedule when the active workspace lists it; otherwise the
+  // snapshot the backend drew the card with.
+  const schedule = createMemo(() => {
+    // Removed from this card a moment ago: the list may not have caught up.
+    const removed = removedSchedules()
+    return latestQueryData(automations)?.automations.find(
+      (a) =>
+        !removed.includes(a.id) &&
+        (a.id === props.card.automationId ||
+          (a.executionMode === "recipe" && a.recipeId === props.card.recipeId))
+    )
+  })
+  // Then only its creator can load, change or start the workflow: the card shows
+  // why it is paused and opens the page, nothing else.
+  const creatorInactive = () => {
+    const live = schedule()
+    return live !== undefined && waitsForCreator(live)
+  }
   // Absence from the active workspace's cached list is NOT proof of deletion:
   // the list can be stale or refetching right after Save/Import, or this card
   // can belong to another workspace. Only once the list has settled fresh
@@ -221,7 +239,8 @@ export const WorkflowCard: Component<{
       deletedHere() ||
       deletedBySession() ||
       confirmedDeletedScope() === scope ||
-      listed()
+      listed() ||
+      creatorInactive()
     )
       return undefined
     return probingScope() === scope || listSettledAbsent()
@@ -280,6 +299,7 @@ export const WorkflowCard: Component<{
       deletedHere() ||
       deletedBySession() ||
       (!listed() &&
+        !creatorInactive() &&
         (confirmedDeletedScope() === recipeScope() || verifiedNotFound()))
   )
   // The saved workflow as it is now; a rename or a new description since the
@@ -288,18 +308,6 @@ export const WorkflowCard: Component<{
   const name = () => saved()?.name || props.card.name
   const description = () =>
     saved() ? saved()!.description : props.card.description
-  // The live schedule when the active workspace lists it; otherwise the
-  // snapshot the backend drew the card with.
-  const schedule = createMemo(() => {
-    // Removed from this card a moment ago: the list may not have caught up.
-    const removed = removedSchedules()
-    return latestQueryData(automations)?.automations.find(
-      (a) =>
-        !removed.includes(a.id) &&
-        (a.id === props.card.automationId ||
-          (a.executionMode === "recipe" && a.recipeId === props.card.recipeId))
-    )
-  })
   // The schedule went but the workflow didn't: say so, and don't delete the
   // schedule a second time on the retry.
   const scheduleRemoved = () => removedSchedules().length > 0 && !schedule()
@@ -309,10 +317,6 @@ export const WorkflowCard: Component<{
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
-  const creatorInactive = () => {
-    const live = schedule()
-    return live !== undefined && waitsForCreator(live)
-  }
   // The snapshot's id stands in only until this card has removed a schedule.
   // After that the list is the only word on what is live: a retry must not
   // delete a schedule by an id the card never saw listed.
@@ -680,10 +684,14 @@ export const WorkflowCard: Component<{
                     it from here stays one click away. */}
                 <PrimaryAction
                   onClick={() =>
-                    openWorkflowTarget({
-                      recipeId: props.card.recipeId,
-                      runId: runId() || undefined,
-                    })
+                    openWorkflowTarget(
+                      creatorInactive()
+                        ? { automationId: schedule()!.id }
+                        : {
+                            recipeId: props.card.recipeId,
+                            runId: runId() || undefined,
+                          }
+                    )
                   }
                 >
                   <T>Open</T>
@@ -702,31 +710,27 @@ export const WorkflowCard: Component<{
                       <T>Starting…</T>
                     </Show>
                   </SecondaryAction>
+                  <Show when={state() !== "manual" && automationId()}>
+                    <SecondaryAction
+                      disabled={setEnabled.isPending}
+                      onClick={onToggle}
+                    >
+                      <Show when={state() === "paused"} fallback={<T>Pause</T>}>
+                        <T>Resume</T>
+                      </Show>
+                    </SecondaryAction>
+                  </Show>
+                  {/* Edit and Delete happen here, over the chat: neither leaves
+                      the conversation. */}
+                  <Show when={canEdit()}>
+                    <SecondaryAction onClick={() => setEditing(true)}>
+                      <T>Edit</T>
+                    </SecondaryAction>
+                  </Show>
+                  <DeleteAction onClick={() => setConfirmingDelete(true)}>
+                    <T>Delete</T>
+                  </DeleteAction>
                 </Show>
-                <Show
-                  when={
-                    state() !== "manual" && automationId() && !creatorInactive()
-                  }
-                >
-                  <SecondaryAction
-                    disabled={setEnabled.isPending}
-                    onClick={onToggle}
-                  >
-                    <Show when={state() === "paused"} fallback={<T>Pause</T>}>
-                      <T>Resume</T>
-                    </Show>
-                  </SecondaryAction>
-                </Show>
-                {/* Edit and Delete happen here, over the chat: neither leaves
-                    the conversation. */}
-                <Show when={canEdit()}>
-                  <SecondaryAction onClick={() => setEditing(true)}>
-                    <T>Edit</T>
-                  </SecondaryAction>
-                </Show>
-                <DeleteAction onClick={() => setConfirmingDelete(true)}>
-                  <T>Delete</T>
-                </DeleteAction>
               </ActionRow>
             </Show>
 

@@ -106,12 +106,13 @@ export const AutomationDetail: Component<{
     })
   }
 
-  createEffect(
-    () => props.writable,
-    (writable) => {
-      if (!writable) setEditing(false)
-    }
-  )
+  // The server lets only its creator change or start a workflow. While they
+  // aren't active, everybody else can just look at it.
+  const writable = () => props.writable && !waitsForCreator(a())
+
+  createEffect(writable, (canWrite) => {
+    if (!canWrite) setEditing(false)
+  })
 
   // The model a run uses: the picked one, else Auto, which is what a run with
   // no model chosen gets.
@@ -275,25 +276,23 @@ export const AutomationDetail: Component<{
               <p class="text-sm text-muted-foreground">{a().description}</p>
             </Show>
           </div>
-          <Show when={props.writable}>
+          <Show when={writable()}>
             <div class="flex shrink-0 gap-1">
-              <Show when={!waitsForCreator(a())}>
-                <Button
-                  size="sm"
-                  title={t(msg("Run now"))}
-                  disabled={runNow.isPending}
-                  onClick={() => {
-                    // Land on the live run; its view follows a multi-step
-                    // workflow's dispatch to the run doing the work.
-                    void runNow.mutate(a().id).then(
-                      (run) => props.onSelectRun(run.id),
-                      () => undefined
-                    )
-                  }}
-                >
-                  <Run size={15} /> <T>Run now</T>
-                </Button>
-              </Show>
+              <Button
+                size="sm"
+                title={t(msg("Run now"))}
+                disabled={runNow.isPending}
+                onClick={() => {
+                  // Land on the live run; its view follows a multi-step
+                  // workflow's dispatch to the run doing the work.
+                  void runNow.mutate(a().id).then(
+                    (run) => props.onSelectRun(run.id),
+                    () => undefined
+                  )
+                }}
+              >
+                <Run size={15} /> <T>Run now</T>
+              </Button>
               <Button
                 ref={(el: HTMLButtonElement) => {
                   editButton = el
@@ -308,9 +307,7 @@ export const AutomationDetail: Component<{
               >
                 <Pencil size={15} />
               </Button>
-              <Show
-                when={!isOnce() && !completedByLimit() && !waitsForCreator(a())}
-              >
+              <Show when={!isOnce() && !completedByLimit()}>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -403,7 +400,7 @@ export const AutomationDetail: Component<{
         <WorkflowAttentionBanner
           automation={a()}
           onResume={
-            props.writable && !completedByLimit()
+            writable() && !completedByLimit()
               ? () => setEnabled.mutate({ id: a().id, enabled: true })
               : undefined
           }
@@ -458,7 +455,7 @@ export const AutomationDetail: Component<{
         <Show when={isEvent()}>
           <EventTriggersPanel
             automation={a()}
-            writable={props.writable}
+            writable={writable()}
             onSelectRun={props.onSelectRun}
           />
         </Show>
