@@ -97,6 +97,9 @@ const TOGETHER = ACROSS * ACROSS
 /** Seconds into a round after which more still ones wait for the next. */
 const ENOUGH = 0.012
 
+/** Device pixels for each CSS pixel of a still picture. */
+const PICTURE = 3
+
 /** One Pixel waiting to be drawn. It reaches `canvas` in handOver. */
 type Shot = {
   model: PixelModel
@@ -152,6 +155,14 @@ export function seatPixel(
   wish: PixelWish
 ): PixelSeat | undefined {
   return house?.seat(canvas, wish)
+}
+
+/** A still picture of a Pixel, as a PNG data URL, for outside the page. */
+export function picturePixel(
+  wish: PixelWish,
+  dark: boolean
+): string | undefined {
+  return house?.picture(wish, dark)
 }
 
 const isDark = () => document.documentElement.classList.contains("dark")
@@ -477,6 +488,8 @@ class Studio {
       root.updateMatrixWorld()
       root.visible = together
     })
+    // A renderer that has yet to draw, or lost its card, clears to solid black.
+    renderer.setClearColor(0x000000, 0)
     renderer.setScissorTest(true)
     if (together) {
       renderer.render(scene, this.nowhere)
@@ -509,8 +522,19 @@ class Studio {
     return this.extras[nth]
   }
 
+  /** Draws Pixel at ease straight away. Rounds never leave shots waiting. */
+  picture(wish: PixelWish, dark: boolean): string | undefined {
+    if (this.lost) return undefined
+    const canvas = document.createElement("canvas")
+    canvas.width = Math.round(wish.width * PICTURE)
+    canvas.height = Math.round(wish.height * PICTURE)
+    this.rest(wish, canvas, dark)
+    this.handOver()
+    return this.lost ? undefined : canvas.toDataURL("image/png")
+  }
+
   /** Draws Pixel at ease. */
-  rest(wish: PixelWish, canvas: HTMLCanvasElement) {
+  rest(wish: PixelWish, canvas: HTMLCanvasElement, dark = this.dark) {
     const { model, stage } = this.extra()
     const at = restingFrame(wish)
     model.setLook(wish.path, wish.color, wish.outfit)
@@ -518,7 +542,7 @@ class Studio {
     model.settle()
     stage.frame(undefined, at.x)
     stage.play(undefined, 0, 0, { base: at })
-    stage.look(BOLD, this.dark)
+    stage.look(BOLD, dark)
     const { hat } = model
     this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(at) + hat / 2)
     this.shoot(model, canvas)

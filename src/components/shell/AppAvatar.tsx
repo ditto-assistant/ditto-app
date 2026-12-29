@@ -1,6 +1,6 @@
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { appTileBrandFor } from "./appTileBrand"
-import { centeredMarkSize } from "./PaperAvatar"
+import { centeredMarkSize } from "./avatarMark"
 
 /**
  * A connected app's icon tile (Telegram, Slack, Discord, Claude, ChatGPT/Codex…)

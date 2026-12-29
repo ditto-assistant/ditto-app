@@ -29,7 +29,7 @@ export interface LauncherAgent {
   needsYou: number
   unread: number
   lastActivityAt: number
-  /** The agent's face as standalone SVG markup. Only ever drawn in an <img>. */
+  /** A picture of the agent as a PNG data URL, or empty for none. */
   face: string
 }
 
@@ -167,6 +167,7 @@ export const MAX_PROMPT_LENGTH = 100_000
 export const MAX_FILES = 10
 export const MAX_FILE_BYTES = 25 * 1024 * 1024
 export const MAX_AGENTS = 500
+const MAX_FACE_LENGTH = 60_000
 export const MAX_RESULTS = 20
 export const MAX_CHATS = 300
 
@@ -181,6 +182,14 @@ const record = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null
 
+/** Shortening a picture would break it, so one that is too long is dropped. */
+const parseFace = (value: unknown): string =>
+  typeof value === "string" &&
+  value.length <= MAX_FACE_LENGTH &&
+  value.startsWith("data:image/png;base64,")
+    ? value
+    : ""
+
 /** The published snapshot, or null when the window published none. */
 export function parseSnapshot(value: unknown): LauncherSnapshot | null {
   const rows = record(value)?.agents
@@ -193,7 +202,6 @@ export function parseSnapshot(value: unknown): LauncherSnapshot | null {
     const name = str(row?.name, 200).trim()
     if (!row || !id || !name || seen.has(id)) continue
     seen.add(id)
-    const face = str(row.face, 20_000)
     agents.push({
       id,
       name,
@@ -202,7 +210,7 @@ export function parseSnapshot(value: unknown): LauncherSnapshot | null {
       needsYou: count(row.needsYou),
       unread: count(row.unread),
       lastActivityAt: count(row.lastActivityAt),
-      face: face.startsWith("<svg") ? face : "",
+      face: parseFace(row.face),
     })
   }
   return { agents }

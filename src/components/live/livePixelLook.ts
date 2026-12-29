@@ -1,7 +1,7 @@
 import type { ChatAgent } from "@/api/chatAgents"
 import type { Session } from "@/api/sessions"
 import { activeBotFor } from "@/components/shell/activeBot"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import {
   PIXEL_PALETTES,
   type PixelColor,

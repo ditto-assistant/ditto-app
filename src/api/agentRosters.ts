@@ -25,7 +25,7 @@ const UPDATE_AGENT_ROSTER_TOOL = "update_agent_roster"
 const ROSTER_ID = /^ros_[0-9a-f]{32}$/
 const ENTRY_ID = /^[a-z0-9]{8}$/
 
-/** A Paper avatar (PaperAvatar `storedPaperLook`). */
+/** A stored look (`storedPaperLook`). */
 const AgentRosterLookSchema = z.object({
   body: z.number().int().min(0).max(6),
   tint: z.number().int().min(0).max(4),

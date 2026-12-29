@@ -32,9 +32,6 @@ vi.mock("@solidjs/router", () => ({
   useLocation: () => ({ pathname: "/" }),
   useNavigate: () => vi.fn(),
 }))
-vi.mock("@/components/shell/AgentAvatar", () => ({
-  agentFaceSVG: () => "<svg/>",
-}))
 vi.mock("@/components/shell/agentPane", () => ({
   isCodingClient: () => false,
   isFirstPartySidebarApp: () => false,
@@ -101,6 +98,7 @@ vi.mock("@/lib/livePromptEvents", () => ({
   submitWhenComposerReady: mocks.submit,
 }))
 
+vi.mock("./launcherFaces", () => ({ useLauncherFaces: () => () => "" }))
 vi.mock("./launcherChats", () => ({
   useLauncherChats: () => ({ find: vi.fn(), send: mocks.sendToChat }),
 }))

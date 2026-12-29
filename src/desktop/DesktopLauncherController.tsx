@@ -15,7 +15,6 @@ import {
   type LauncherResult,
 } from "../../desktop/launcher/model"
 import type { ChatAgent } from "@/api/chatAgents"
-import { agentFaceSVG } from "@/components/shell/AgentAvatar"
 import {
   isCodingClient,
   isFirstPartySidebarApp,
@@ -56,6 +55,7 @@ import { activeGraphIsStudent } from "@/lib/studentPrivateThread"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { buildViewPath } from "@/lib/viewRoutes"
 import { useLauncherChats } from "./launcherChats"
+import { useLauncherFaces } from "./launcherFaces"
 
 const RESULTS_EACH = 5
 /** Sign-in and the directory may still be loading when Ditto was closed. */
@@ -121,6 +121,7 @@ export default function DesktopLauncherController() {
     }
     return [...byId.values()]
   })
+  const faceOf = useLauncherFaces(agents)
   const nameOf = (agent: ChatAgent) =>
     agent.kind === "main"
       ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
@@ -148,7 +149,7 @@ export default function DesktopLauncherController() {
         needsYou: agent.pendingApprovals ?? 0,
         unread: agent.unreadMessages ?? 0,
         lastActivityAt: agent.lastActivityAt?.getTime() ?? 0,
-        face: agentFaceSVG(agent),
+        face: faceOf(agent),
       })
     )
     return JSON.stringify({ agents: rows })

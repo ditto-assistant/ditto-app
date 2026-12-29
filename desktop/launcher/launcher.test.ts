@@ -93,6 +93,22 @@ const titles = (input: Partial<ViewInput>) =>
 const first = (query: string, usage = none) =>
   rankApps(apps, query, usage, NOW, 5)[0]?.item.name
 
+describe("agent faces", () => {
+  const face = (value: string) =>
+    parseSnapshot({ agents: [agent("a", { face: value })] })?.agents[0].face
+
+  it("takes a PNG picture and nothing else", () => {
+    const png = "data:image/png;base64,iVBORw0KGgo="
+    expect(face(png)).toBe(png)
+    expect(face("<svg/>")).toBe("")
+    expect(face("https://example.com/a.png")).toBe("")
+  })
+
+  it("drops a picture that is too long instead of cutting it short", () => {
+    expect(face(`data:image/png;base64,${"A".repeat(60_000)}`)).toBe("")
+  })
+})
+
 describe("launcher ranking", () => {
   it.each([
     ["sl", "Slack"],

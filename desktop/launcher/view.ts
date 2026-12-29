@@ -46,7 +46,7 @@ export type RowAction =
 
 export type RowIcon =
   | { type: "app"; id: string }
-  | { type: "face"; svg: string }
+  | { type: "face"; src: string }
   | {
       type: "glyph"
       name:
@@ -148,7 +148,7 @@ function agentRow(agent: LauncherAgent, action: RowAction): Row {
     title: agent.name,
     detail: agent.detail,
     icon: agent.face
-      ? { type: "face", svg: agent.face }
+      ? { type: "face", src: agent.face }
       : { type: "glyph", name: "ask" },
     kind: action.type === "ask" ? "" : "Agent",
     badge,
@@ -371,7 +371,9 @@ export function buildView(input: ViewInput): View {
     }
     return {
       mode: "search",
-      groups: [result, matches, ask].filter((group) => group.rows.length > 0),
+      groups: [result, matches, resultGroup(input.results), ask].filter(
+        (group) => group.rows.length > 0
+      ),
     }
   }
   if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {

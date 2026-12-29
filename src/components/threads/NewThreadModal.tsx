@@ -69,7 +69,7 @@ import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
 import { AgentSharingSection } from "@/components/agents/AgentSharingSection"
 import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import {
   type PixelColor,
   pixelLookFor,
