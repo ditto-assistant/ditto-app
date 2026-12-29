@@ -1,4 +1,5 @@
 import { z } from "zod"
+import type { ShownMark } from "./chatToolApprovals"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import type { Result } from "@/types/common"
@@ -149,6 +150,15 @@ export const ComposioActionProposalResponseSchema = z.object({
   presentation: SendPresentationSchema.nullish().catch(undefined),
   /** Narrow standing approval eligibility or active grant metadata. */
   standingApproval: StandingApprovalStatusSchema.nullish().catch(undefined),
+  /**
+   * What a card says that opened again, or closed, without running: see
+   * ToolApprovalSchema. `shownMark` stands for what this row describes and goes
+   * back with its approval.
+   */
+  note: z.string().nullish().catch(undefined),
+  noteCode: z.string().nullish().catch(undefined),
+  shownMark: z.string().nullish().catch(undefined),
+  toolDescription: z.string().nullish().catch(undefined),
 })
 
 export type ComposioActionProposalResponse = z.infer<
@@ -297,10 +307,12 @@ export function getComposioActionProposal(
 export function approveComposioActionProposal(
   userId: string,
   proposalId: string,
-  edits?: SendEdits,
-  draftVersion?: string
+  options: { shownMark: ShownMark; edits?: SendEdits; draftVersion?: string }
 ): Promise<Result<ComposioActionProposalResponse>> {
-  const body: { edits?: SendEdits; draftVersion?: string } = {}
+  const { shownMark, edits, draftVersion } = options
+  const body: { edits?: SendEdits; draftVersion?: string; shownMark?: string } =
+    {}
+  if (shownMark) body.shownMark = shownMark
   if (edits && Object.keys(edits).length > 0) body.edits = edits
   // A Gmail send-draft card names the draft version it showed, so the server
   // sends only that reviewed content.

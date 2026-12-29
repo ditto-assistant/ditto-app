@@ -87,6 +87,13 @@ export interface AsideAttachments<Image, Doc, Audio> {
 const withoutPlaced = <T>(current: readonly T[], placed?: readonly T[]): T[] =>
   current.filter((item) => !placed?.includes(item))
 
+export interface ComposerSubmitOptions {
+  targetThreadID?: string
+  voiceAgent?: boolean
+  /** Called when nothing can stop the send any more and its row is drawn. */
+  onSending?: () => void
+}
+
 /** The slice of the chat composer an aside reads and writes. */
 export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
   message: () => string
@@ -122,10 +129,7 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
       audios: Audio[]
     }
   ) => void
-  submit: (options?: {
-    targetThreadID?: string
-    voiceAgent?: boolean
-  }) => Promise<ComposeSubmitReceipt>
+  submit: (options?: ComposerSubmitOptions) => Promise<ComposeSubmitReceipt>
 }
 
 /**
@@ -137,7 +141,7 @@ export interface AsideComposer<Image, Doc, Audio, Mention = unknown> {
 export async function runAside<Image, Doc, Audio, Mention>(
   composer: AsideComposer<Image, Doc, Audio, Mention>,
   text: string,
-  options?: { targetThreadID?: string; voiceAgent?: boolean },
+  options?: ComposerSubmitOptions,
   control?: LivePromptControl,
   attached: AsideAttachments<Image, Doc, Audio> = {}
 ): Promise<ComposeSubmitReceipt> {

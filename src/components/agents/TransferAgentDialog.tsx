@@ -31,6 +31,7 @@ import {
   useCreateAgentTransfer,
 } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
+import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
 import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -53,6 +54,7 @@ const SEARCH_DEBOUNCE_MS = 250
  */
 export const TransferAgentDialog: Component<{
   agent: ChatAgent
+  displayName?: string
   /** The agent's current graph ("" = personal main). */
   currentKgID: string
   open: boolean
@@ -67,6 +69,7 @@ export const TransferAgentDialog: Component<{
   const [query, setQuery] = createSignal("")
   const [results, setResults] = createSignal<FriendUser[]>([])
   const [searching, setSearching] = createSignal(false)
+  const [limitLine, setLimitLine] = createSignal<string>()
   const [recipient, setRecipient] = createSignal<Recipient | null>(null)
 
   // Handle search, debounced; an "@" prefix is stripped so users can paste a
@@ -75,6 +78,7 @@ export const TransferAgentDialog: Component<{
     () => ({ text: query().trim(), chosen: recipient() }),
     ({ text, chosen }) => {
       const term = text.replace(/^@/, "")
+      setLimitLine(undefined)
       if (chosen && (chosen.label === text || `@${chosen.label}` === text)) {
         setSearching(false)
         return
@@ -91,8 +95,11 @@ export const TransferAgentDialog: Component<{
         try {
           const users = await searchUsers(term)
           if (!cancelled) setResults(users.filter((u) => u.username))
-        } catch {
-          if (!cancelled) setResults([])
+        } catch (error) {
+          if (!cancelled) {
+            setResults([])
+            setLimitLine(peopleSearchLimitLine(error, t))
+          }
         } finally {
           if (!cancelled) setSearching(false)
         }
@@ -133,6 +140,7 @@ export const TransferAgentDialog: Component<{
   }
 
   const agentName = () =>
+    props.displayName ||
     chatAgentDisplayName(
       props.agent,
       t(msg("Main Agent")),
@@ -201,7 +209,7 @@ export const TransferAgentDialog: Component<{
                       if (isComposingKey(e)) return
                       if (e.key === "Enter") {
                         e.preventDefault()
-                        if (searching()) return
+                        if (e.repeat || searching()) return
                         const first = results()[0]
                         if (first && !recipient()) pickHandle(first)
                         else send()
@@ -215,6 +223,13 @@ export const TransferAgentDialog: Component<{
                     <Loader2 class="absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
                   </Show>
                 </div>
+                <Show when={limitLine()}>
+                  {(line) => (
+                    <p role="status" class="text-sm text-muted-foreground">
+                      {line()}
+                    </p>
+                  )}
+                </Show>
                 <Show when={results().length > 0}>
                   <ul
                     id={`transfer-agent-results-${props.agent.id}`}

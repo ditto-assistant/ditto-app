@@ -152,6 +152,16 @@ export function bittensorRefusal(
           )
         )
       )
+    // The hotkey spent Gamma before, so it has an account of its own.
+    case "bittensor_hotkey_private_chats":
+      return verdict(
+        t(msg("This hotkey's own account has private chats")),
+        t(
+          msg(
+            "Ditto can't move those to your account yet, so the hotkey wasn't linked. Nothing was changed, and it keeps working as before."
+          )
+        )
+      )
     case "bittensor_key_not_sign_in":
     case "bittensor_key_registered_other_use":
       return verdict(

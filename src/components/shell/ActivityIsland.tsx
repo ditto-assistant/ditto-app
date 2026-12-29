@@ -159,6 +159,9 @@ export default function ActivityIsland() {
         aria-label={
           unread() > 0 ? `Notifications, ${unread()} unread` : "Notifications"
         }
+        onKeyDown={(event) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         onClick={() => toggleNotificationsPopover()}
       >
         <Bell size={24} strokeWidth={1.5} aria-hidden="true" />

@@ -15,8 +15,18 @@ const mocks = vi.hoisted(() => ({
   rerunPending: false,
   // What an answered question was sent with.
   answer: vi.fn(),
+  // What a resolved approval was sent with.
+  resolveAction: vi.fn(),
 }))
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock("@/hooks/useRecipes", () => ({
   useRecipeRunDetail: () => ({
     isPending: false,
@@ -53,7 +63,7 @@ vi.mock("@/hooks/useRecipes", () => ({
       return mocks.history ? { runs: mocks.history } : undefined
     },
   }),
-  useResolveRecipeAction: () => ({ mutate: vi.fn() }),
+  useResolveRecipeAction: () => ({ mutate: mocks.resolveAction }),
   useAnswerRecipeRun: () => ({ isPending: false, mutate: mocks.answer }),
 }))
 vi.mock("@/hooks/useArtifactViewer", () => ({
@@ -128,6 +138,8 @@ beforeEach(() => {
   mocks.rerun.mockReset()
   mocks.rerun.mockResolvedValue({ id: "run-2" })
   mocks.rerunPending = false
+  mocks.resolveAction.mockReset()
+  mocks.resolveAction.mockResolvedValue({ status: "applied" })
   mocks.run = undefined
   // By default the run on screen is the workflow's only one: its first.
   mocks.history = [{ id: "run-1", status: "completed", createdAt: FIRST }]
@@ -450,6 +462,8 @@ describe("RecipeRunDetail", () => {
         document.querySelector("[data-run-failure-reason]")?.textContent
       ).toBe(reason)
       const reconnect = screen.getByRole("link", { name: "Reconnect Google" })
+      // The link opens Settings outside this Space, so it is said here.
+      expect(screen.getByTestId("account-reach")).toBeInTheDocument()
       expect(reconnect).toHaveAttribute(
         "href",
         "/settings/apps?connect=google&connectSource=ditto"
@@ -788,5 +802,74 @@ describe("a run whose decision step decided what happened", () => {
         screen.getByRole("heading", { name: "Result" })
       ) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy()
+  })
+
+  it("shows immediate loading state and disables sibling cards while Always allow is in flight", async () => {
+    let settle!: (val: { status: string }) => void
+    mocks.resolveAction.mockReturnValue(
+      new Promise<{ status: string }>((res) => {
+        settle = res
+      })
+    )
+    const parked = (id: string, summary: string) => ({
+      id,
+      stepRunId: "s1",
+      recipeRunId: "run-1",
+      userId: "u1",
+      toolName: "jira__edit_issue",
+      summary,
+      status: "pending",
+      createdAt: FIRST,
+    })
+    mocks.run = run({
+      status: "awaiting_approval",
+      stepRuns: [step({ status: "awaiting_approval", name: "Triage" })],
+      actions: [
+        parked("a1", "Edit DITTO-1"),
+        parked("a2", "Edit DITTO-2"),
+        parked("a3", "Edit DITTO-3"),
+      ],
+    })
+    render(() => <RecipeRunDetail runId="run-1" />)
+
+    const alwaysButtons = screen.getAllByRole("button", {
+      name: /Always allow \(3\)/,
+    })
+    expect(alwaysButtons).toHaveLength(3)
+
+    fireEvent.click(alwaysButtons[0]!)
+    flush()
+
+    expect(mocks.resolveAction).toHaveBeenCalledTimes(1)
+    expect(mocks.resolveAction).toHaveBeenCalledWith({
+      actionId: "a1",
+      apply: true,
+      always: true,
+      runId: "run-1",
+    })
+    // Batch progress banner appears immediately.
+    expect(screen.getByText(/Applying… · Jira: edit issue \(3\)/)).toBeVisible()
+    // Clicked button shows "Allowing…"; sibling cards show "Applying…" and all buttons are disabled.
+    expect(screen.getByRole("button", { name: /Allowing…/ })).toBeDisabled()
+    const applyingButtons = screen.getAllByRole("button", {
+      name: /Applying…/,
+    })
+    expect(applyingButtons).toHaveLength(2)
+    for (const btn of applyingButtons) expect(btn).toBeDisabled()
+    // All 3 cards are marked aria-busy while resolving.
+    expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(3)
+
+    // Clicking another button while in flight is a no-op.
+    fireEvent.click(applyingButtons[0]!)
+    expect(mocks.resolveAction).toHaveBeenCalledTimes(1)
+
+    // Settling clears the loading state.
+    settle({ status: "applied" })
+    await Promise.resolve()
+    await Promise.resolve()
+    flush()
+
+    expect(screen.queryByText(/Applying… · Jira: edit issue \(3\)/)).toBeNull()
+    expect(document.querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
   })
 })

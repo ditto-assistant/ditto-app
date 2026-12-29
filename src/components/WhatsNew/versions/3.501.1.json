@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents in a long sidebar",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep agent names distinguishable",
+          "description": "Long agent names now keep their identifying suffix visible in the sidebar, making it easier to tell similar names apart."
+        }
+      ]
+    }
+  ]
+}

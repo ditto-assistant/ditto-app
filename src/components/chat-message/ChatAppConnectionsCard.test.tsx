@@ -11,6 +11,14 @@ import { setTestFlags } from "@/test/featureFlags"
 import { ChatAppConnectionsCard } from "./ChatAppConnectionsCard"
 import { parseChatAppDiscoveryApps } from "./chatAppConnectionsCardProtocol"
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock(
   "@/hooks/useFeatures",
   async () => (await import("@/test/featureFlags")).featuresMock
@@ -106,6 +114,8 @@ it("puts the app identity inside the single semantic connection control", () => 
   expect(tile.querySelector("img")).toHaveAttribute("alt", "")
   expect(screen.queryByRole("link", { name: "Connect Outlook" })).toBeNull()
   expect(tile.querySelector("button,a")).toBeNull()
+  // Who can read the answers is said before the account is connected.
+  expect(screen.getByTestId("account-reach")).toBeInTheDocument()
 })
 
 it("labels setup guidance and hides it for connected apps", () => {
@@ -237,6 +247,66 @@ it("keeps a valid app when its setup instructions are long", () => {
   expect(apps[0].setupInstructions).toBe(instructions)
 })
 
+it.each([
+  ["offered to connect", "available", 1],
+  ["not connectable in this Space", "unknown", 0],
+])("says who can read the answers for a Ditto app %s", (_, status, notes) => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "slack",
+          name: "Slack",
+          source: "ditto",
+          connectionStatus: status as "available",
+          connectUrl: "/connections/apps?connect=slack&connectSource=ditto",
+        },
+      ]}
+    />
+  ))
+  expect(screen.queryAllByTestId("account-reach")).toHaveLength(notes)
+})
+
+it("says what sharing an MCP app means, and not the account sentence", () => {
+  render(() => (
+    <ChatAppConnectionsCard
+      apps={[
+        {
+          slug: "mcp-highlevel",
+          name: "HighLevel",
+          source: "ditto",
+          connectionStatus: "available",
+          connectUrl:
+            "/connections/apps?connect=mcp-highlevel&connectSource=ditto",
+        },
+      ]}
+    />
+  ))
+  expect(screen.getByTestId("mcp-reach")).toBeInTheDocument()
+  expect(screen.queryByTestId("account-reach")).toBeNull()
+})
+
+it.each(["needs_attention", "connecting", "unknown"] as const)(
+  "says nothing about sharing an MCP app without a connect link: %s",
+  (connectionStatus) => {
+    render(() => (
+      <ChatAppConnectionsCard
+        apps={[
+          {
+            slug: "mcp-highlevel",
+            name: "HighLevel",
+            source: "ditto",
+            connectionStatus,
+          },
+        ]}
+      />
+    ))
+    expect(screen.getByText("HighLevel")).toBeInTheDocument()
+    expect(screen.queryByTestId("mcp-reach")).toBeNull()
+    expect(screen.queryByTestId("account-reach")).toBeNull()
+  }
+)
+
 it("shows connected-only panels with an empty feature map", () => {
   setTestFlags({})
   render(() => (
@@ -254,6 +324,7 @@ it("shows connected-only panels with an empty feature map", () => {
   expect(
     screen.getByRole("group", { name: "Slack, connected" })
   ).toBeInTheDocument()
+  expect(screen.queryByTestId("account-reach")).toBeNull()
 })
 
 it("presents the email screenshot's attention state without discarding valid apps", () => {

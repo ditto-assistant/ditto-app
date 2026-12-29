@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prevent accidental context menus while typing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep shortcuts and text composition from opening menus",
+          "description": "Context menus no longer open when you use a modified keyboard shortcut or compose text with an input method. This helps keep shortcuts and in-progress text entry from triggering a menu unexpectedly."
+        }
+      ]
+    }
+  ]
+}

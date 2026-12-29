@@ -212,3 +212,66 @@ describe("ToolApprovalCard post-approval Always approve", () => {
     expect(api.approve).not.toHaveBeenCalled()
   })
 })
+
+describe("ToolApprovalCard for a call that lets other people in", () => {
+  afterEach(() => {
+    cleanup()
+    vi.clearAllMocks()
+  })
+
+  it.each([
+    [
+      "share_mcp_server_with_space",
+      "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing.",
+    ],
+    [
+      "set_space_sharing",
+      "If this is your personal Space, it includes chat history saved from apps you've connected.",
+    ],
+    [
+      "share_mcp_server_with_teammate",
+      "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time.",
+    ],
+    ["set_space_sharing", null, { publicSubscriptionsEnabled: false }],
+    ["gmail_send", null],
+  ])(
+    "says who gets access while %s waits",
+    async (toolName, note, args?: Record<string, unknown>) => {
+      const row: ToolApproval = {
+        id: `approval-${toolName}`,
+        status: "pending",
+        toolName,
+        toolTitle: "Waiting call",
+        arguments: { space: "acme", ...args },
+      }
+      api.get.mockResolvedValue(row)
+      renderCard({
+        kind: "tool_approval_proposal",
+        status: "awaiting_confirmation",
+        approvalId: row.id,
+        message: "",
+        spec: {
+          approvalId: row.id,
+          toolName,
+          toolTitle: "Waiting call",
+          arguments: { space: "acme", ...args },
+          continue: true,
+        },
+      })
+      await waitFor(() => expect(api.get).toHaveBeenCalled())
+      if (note) {
+        expect(
+          await screen.findByTestId("approval-sharing-note")
+        ).toHaveTextContent(note)
+      } else {
+        // The buttons can be used once the call is loaded, as the note shows.
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: /reject|don't send/i })
+          ).toBeEnabled()
+        )
+        expect(screen.queryByTestId("approval-sharing-note")).toBeNull()
+      }
+    }
+  )
+})

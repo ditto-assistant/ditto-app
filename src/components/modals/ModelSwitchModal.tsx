@@ -523,12 +523,16 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     options: { close?: boolean } = {}
   ) => {
     if (!canWriteScope() || autoOnly()) return
-    maybeWarnBeforeModelSelect(model, () => {
-      const applied = selectModel(model)
-      // The composer's sheet is in the way of the draft, so picking a model
-      // is the end of the errand. Callers decide what counts as a choice.
-      if (applied && options.close && isDrawer()) props.onClose()
-    })
+    maybeWarnBeforeModelSelect(
+      model,
+      () => {
+        const applied = selectModel(model)
+        // The composer's sheet is in the way of the draft, so picking a model
+        // is the end of the errand. Callers decide what counts as a choice.
+        if (applied && options.close && isDrawer()) props.onClose()
+      },
+      { inUse: model.name === currentModelName() }
+    )
   }
 
   // The OpenRouter slug used as a model's identity in a fusion panel. Matches
@@ -1221,6 +1225,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
         isOpen={!!detailModel()}
         onClose={() => setDetailModel(null)}
         returnFocusTo={detailReturnFocusTo()}
+        fusionEnabled={fusion.enabled()}
       />
     </>
   )

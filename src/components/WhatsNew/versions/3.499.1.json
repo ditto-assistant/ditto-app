@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Make completed requests easier to follow",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why a request was closed",
+          "description": "The request list keeps the reason visible after a closing answer, and closed workflow reports no longer offer actions. When you move through workflow questions, Ditto skips cards you have already answered."
+        },
+        {
+          "type": "improved",
+          "title": "Get clearer passkey guidance",
+          "description": "Ditto now distinguishes a missing passkey from an answer it cannot explain, so you can better understand why an approval cannot continue."
+        }
+      ]
+    }
+  ]
+}

@@ -464,13 +464,15 @@ export const WorkflowEditor: Component<{
     nameBeforeRename = f.name
     setRenaming(true)
   }
-  const finishRename = (keep: boolean) => {
-    if (!keep || !f.name.trim())
+  const finishRename = (reason: "Enter" | "Escape" | "blur") => {
+    if (reason === "Escape" || !f.name.trim())
       set((s) => {
         s.name = nameBeforeRename
       })
     setRenaming(false)
-    queueMicrotask(() => document.getElementById("wf-title-button")?.focus())
+    if (reason !== "blur") {
+      queueMicrotask(() => document.getElementById("wf-title-button")?.focus())
+    }
   }
 
   // Review shows each input as one line; Edit opens the full form.
@@ -3215,15 +3217,12 @@ export const WorkflowEditor: Component<{
                       if (e.key === "Escape") e.stopPropagation()
                       return
                     }
-                    if (e.key === "Enter") {
+                    if (e.key === "Enter" || e.key === "Escape") {
                       e.preventDefault()
-                      finishRename(true)
-                    } else if (e.key === "Escape") {
-                      e.preventDefault()
-                      finishRename(false)
+                      finishRename(e.key)
                     }
                   }}
-                  onBlur={() => renaming() && finishRename(true)}
+                  onBlur={() => renaming() && finishRename("blur")}
                 />
               </Show>
             </Show>

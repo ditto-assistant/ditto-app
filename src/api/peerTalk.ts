@@ -34,6 +34,8 @@ export const PeerTalkAgentSchema = z.object({
   turn_deposit: PeerPriceSchema,
   /** What the owner wrote about what this agent may share ("" = nothing). */
   shared_note: z.string().optional().default(""),
+  /** As ownerAccountAnswers on a shared agent (src/api/agentShares.ts). */
+  owner_account_answers: z.boolean().optional().default(true),
 })
 export type PeerTalkAgent = z.infer<typeof PeerTalkAgentSchema>
 

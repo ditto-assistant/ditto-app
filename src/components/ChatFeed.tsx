@@ -24,6 +24,7 @@ import {
   registerGenUIAnswer,
 } from "@/lib/genUIAnswers"
 import { type MessageReplyRole, parseReplyMetadata } from "@/lib/messageReply"
+import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
 import { toast } from "@/lib/toast"
 import { useThinkingAgentName } from "@/components/chat-message/thinkingAgentContext"
 import {
@@ -256,8 +257,10 @@ import {
   workflowAuthoringMarker,
 } from "@/lib/workflowAuthoringEvent"
 import {
+  approvalJumpTarget,
   consumeChatThreadRequest,
   deferQuestionJump,
+  mayFindNearer,
   refreshAuthoringRunsAtPair,
 } from "@/components/workflows/workflowQuestionNavigation"
 import { workflowQuestionFor } from "@/lib/workflowQuestion"
@@ -343,7 +346,7 @@ import { UI_CONSTANTS } from "./ChatFeed/constants"
 import { Card, CardContent } from "@/components/ui/card"
 import {
   getSharedAgentForThread,
-  isSharedAgentsLoading,
+  isSharedOwnerPending,
 } from "@/api/agentShares"
 import { useChatHeldForConsent } from "@/components/onboarding/conversationalOnboardingState"
 import HistoryImportTurn from "./chat-message/HistoryImportTurn"
@@ -787,7 +790,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!pair) return null
       // The row can precede its async form. The exact pair is still a
       // valid target while it loads, or after another device answered.
-      const { runId, stepRunId } = target.question
+      const { runId, stepRunId, approvalId } = target.question
+      if (approvalId) {
+        return approvalJumpTarget(pair, approvalId)
+      }
       return (
         Array.from(
           pair.querySelectorAll<HTMLElement>("[data-workflow-run-id]")
@@ -987,26 +993,43 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
     }
-    if (target.question && targetEl?.matches(".message-pair")) {
+    const onlyNear = (el: HTMLElement | null) =>
+      mayFindNearer(el, target.question?.approvalId)
+    if (target.question && targetEl && onlyNear(targetEl)) {
       const active = () =>
         runId === replyJumpRunId &&
         feedKey() === scope &&
         view.isConnected &&
         transcriptShown()
-      await refreshAuthoringRunsAtPair(
-        queryClient,
-        target.question.uid,
-        targetEl
-      )
-      // The run detail loads after the receipt. Wait briefly for the exact
-      // step, retaining the pair fallback for a resolved or missing step.
+      if (!target.question.approvalId)
+        await refreshAuthoringRunsAtPair(
+          queryClient,
+          target.question.uid,
+          targetEl
+        )
+      // The run detail loads after the receipt, and an approval's reason with
+      // its card. Wait briefly for the exact element, retaining the fallback
+      // for one that is resolved or missing.
       for (let attempt = 0; attempt < 10 && active(); attempt++) {
         await (attempt === 0 ? waitForPaintFrame() : waitForBusyHistoryMs(100))
         if (!active()) return
         targetEl = findReplyTargetElement(view, target)
-        if (!targetEl?.matches(".message-pair")) break
+        if (!onlyNear(targetEl)) break
       }
       if (!active()) return
+    }
+    // The drawer this jump came from may still cover the transcript, which
+    // can't take the focus until it has closed.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (!targetEl?.closest("[inert]")) break
+      await waitForBusyHistoryMs(100)
+      if (
+        runId !== replyJumpRunId ||
+        feedKey() !== scope ||
+        !view.isConnected ||
+        !transcriptShown()
+      )
+        return
     }
     if (targetEl) {
       highlightReplyTargetElement(targetEl)
@@ -1161,10 +1184,22 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     )
   }
 
-  const retryFailedPrompt = async (row: ChatSocketEvent) => {
+  const retryFailedPrompt = async (
+    row: ChatSocketEvent
+  ): Promise<void | false> => {
+    const thread = activeThreadId()
+    const space = activeGraph().alias
+    const uid = authUser()?.uid ?? ""
+    if (!(await sharedAgentNoteWasShown(thread, activeKgID, t))) return false
+    // Another chat is open now; the failed message keeps its Retry.
+    if (
+      activeThreadId() !== thread ||
+      activeGraph().alias !== space ||
+      (authUser()?.uid ?? "") !== uid
+    )
+      return false
     const graph = activeGraph()
     const agentID = activeAgentID()
-    const uid = authUser()?.uid ?? ""
     const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
     const messageID = row.messageID || row.id
     if (!topic || !messageID) {
@@ -1864,7 +1899,7 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       return null
     const id = activeThreadId()
     if (id && id !== MAIN_SESSION_ID) {
-      if (getSharedAgentForThread(id) || isSharedAgentsLoading()) return null
+      if (getSharedAgentForThread(id) || isSharedOwnerPending(id)) return null
       const session = sessions().find((row) => row.id === id)
       if (
         !session ||
@@ -3536,7 +3571,7 @@ interface MessagesListProps {
   /** Return everything in this chat to the chat it was moved from. */
   onMoveConversationBack: () => void
   retryAvailable: boolean
-  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void | false>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
   onJumpToReplyTarget?: (target: {
     pairID: string
@@ -3740,7 +3775,7 @@ interface ServerMessagesProps {
   /** id of the latest (most recent) message pair — gates the Edit action. */
   latestMessageId?: string
   retryAvailable: boolean
-  onRetryFailed: (message: ChatSocketEvent) => Promise<void>
+  onRetryFailed: (message: ChatSocketEvent) => Promise<void | false>
   onDismissFailed: (message: ChatSocketEvent) => Promise<void>
   onJumpToReplyTarget?: (target: {
     pairID: string

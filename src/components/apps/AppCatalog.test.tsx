@@ -28,6 +28,14 @@ import type { ComposioApp } from "@/api/composio"
 import type { NativeApp } from "@/api/nativeApps"
 import type { JSX } from "@solidjs/web"
 
+vi.mock("@/components/apps/ConnectionReach", () => ({
+  AccountReach: (props: { mcp?: boolean }) => (
+    <p data-testid={props.mcp ? "mcp-reach" : "account-reach"} />
+  ),
+  HistoryReach: (props: { app: string }) => (
+    <p data-testid="history-reach">{props.app}</p>
+  ),
+}))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => mocks.flagsOn(),
 }))
@@ -439,6 +447,7 @@ describe("AppCatalog", () => {
     ])
     mocks.catalogState = catalog
     render(() => <AppCatalog connectionDirectory />)
+    expect(screen.getByTestId("account-reach")).toBeInTheDocument()
     expect(screen.getByText(/Create a private token/)).toBeVisible()
     setCatalog([
       {
@@ -1291,6 +1300,7 @@ describe("AppCatalog", () => {
         refusal("connection_reconnect_unavailable")
       )
       const dialog = openManager("gmail", "Gmail", { status: "EXPIRED" })
+      expect(dialog.getByTestId("account-reach")).toBeInTheDocument()
       press(dialog, "Reconnect Gmail")
 
       const alert = await dialog.findByRole("alert")
@@ -3152,6 +3162,34 @@ describe("AppCatalog", () => {
     ).not.toBeInTheDocument()
     expect(mocks.connect).not.toHaveBeenCalled()
   })
+
+  it.each(["Connected", "Suggested", "Needs attention (1)"])(
+    "prevents held Enter from toggling %s twice",
+    (name) => {
+      render(() => (
+        <AppCatalog
+          connectionDirectory
+          nativeApps={[
+            {
+              slug: "github-native",
+              name: "GitHub",
+              description: "Code access expired",
+              categories: ["Developer tools"],
+              connected: false,
+              status: "attention",
+              onManage: vi.fn(),
+            },
+          ]}
+        />
+      ))
+      const view = screen.getByRole("button", { name })
+      expect(fireEvent.keyDown(view, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(view, { key: " ", repeat: true })).toBe(true)
+      expect(fireEvent.keyDown(view, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+    }
+  )
 
   it("browses available services and limits attention to reported connection problems", () => {
     const change = vi.fn()

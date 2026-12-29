@@ -278,6 +278,7 @@ describe("useSidebarContextMenus", () => {
             data-testid="other-space-agent-btn"
             onContextMenu={(e) =>
               menus.openAgentContextMenu(e, otherSpaceAgent, {
+                displayName: "Research Bot · -space",
                 onNavigate: onNavigateAgent,
                 onMoved: onMovedAgent,
               })
@@ -508,7 +509,11 @@ describe("useSidebarContextMenus", () => {
         <button
           type="button"
           data-testid="logo-agent-btn"
-          onContextMenu={(e) => menus.openAgentContextMenu(e, logoAgent)}
+          onContextMenu={(e) =>
+            menus.openAgentContextMenu(e, logoAgent, {
+              displayName: "Research Bot · t-logo",
+            })
+          }
         >
           Logo Agent
         </button>
@@ -534,6 +539,7 @@ describe("useSidebarContextMenus", () => {
     flush()
     expect(customizeAgentTarget()).toEqual({
       agent: logoAgent,
+      displayName: "Research Bot · t-logo",
       focusField: "name",
     })
     closeCustomizeAgentModal()
@@ -673,6 +679,7 @@ describe("useSidebarContextMenus", () => {
     expect(agentActionTarget()).toMatchObject({
       kind: "transfer",
       agent: otherSpaceAgent,
+      displayName: "Research Bot · -space",
       currentKgID: "app_other_u1",
     })
     expect(onMovedAgent).not.toHaveBeenCalled()

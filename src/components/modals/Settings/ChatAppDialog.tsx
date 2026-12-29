@@ -32,6 +32,7 @@ import {
   connectorAuthMethods,
   type ConnectorCredentials,
 } from "@/api/connectors"
+import { AccountReach, HistoryReach } from "@/components/apps/ConnectionReach"
 import GroupMeAccountDialog from "@/components/apps/GroupMeAccountDialog"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { Button } from "@/components/ui/button"
@@ -318,6 +319,10 @@ export const ChatAppDialog: Component<{
                 </T>
               }
             >
+              <AccountReach class="mb-3 text-xs" />
+              <Show when={app().connector || app().connection}>
+                <HistoryReach app={app().name} class="mb-3 text-xs" />
+              </Show>
               <Show when={billingAvailable() && !app().connection}>
                 <ConnectionBonusOffer app={app()} />
               </Show>
@@ -348,12 +353,19 @@ export const ChatAppDialog: Component<{
                       Manage BotFather bots separately from your personal
                       account.
                     </T>
-                  ) : (
+                  ) : app().bot === "slack" ? (
                     <T>
-                      Talk to Ditto from inside the app. It answers from your
-                      memories, and only when you address it.
+                      Talk to Ditto from inside the app. In direct messages it
+                      uses your memories, in channels the shared Spaces set for
+                      the workspace that you have access to. It answers only
+                      when you address it.
                     </T>
-                  )
+                  ) : app().bot === "discord" ? (
+                    <T>
+                      Talk to Ditto from inside the app. It answers from shared
+                      Spaces you have access to, and only when you address it.
+                    </T>
+                  ) : undefined
                 }
               >
                 <Show

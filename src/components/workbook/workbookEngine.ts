@@ -2,6 +2,7 @@ import { assertWorkbookArchive } from "./workbookArchive"
 import ExcelJS from "exceljs"
 import FormulaParser from "fast-formula-parser"
 import { z } from "zod"
+import { assistantJSON } from "@/lib/documentAssistant"
 import {
   calendarFunctions,
   compatibleWorkbook,
@@ -432,6 +433,8 @@ export async function writeWorkbook(
   const buffer = await workbook.xlsx.writeBuffer()
   return new Uint8Array(buffer).buffer
 }
+export class WorkbookTooLargeError extends Error {}
+
 export function workbookContext(workbook: ExcelJS.Workbook): string {
   const sheets = workbook.worksheets
     .filter((sheet) => sheet.state === "visible")
@@ -446,7 +449,7 @@ export function workbookContext(workbook: ExcelJS.Workbook): string {
     })
   const context = JSON.stringify({ sheets })
   if (new TextEncoder().encode(context).byteLength > 150_000)
-    throw new Error(
+    throw new WorkbookTooLargeError(
       "This workbook is too large for one AI request. Use a smaller workbook."
     )
   return context
@@ -455,11 +458,7 @@ export function parseWorkbookResponse(
   text: string,
   workbook: ExcelJS.Workbook
 ): WorkbookResponse {
-  const cleaned = text
-    .trim()
-    .replace(/^```(?:json)?\s*/, "")
-    .replace(/\s*```$/, "")
-  const result = workbookResponseSchema.parse(JSON.parse(cleaned))
+  const result = workbookResponseSchema.parse(JSON.parse(assistantJSON(text)))
   if (result.type === "proposal") validateEdits(workbook, result.edits)
   return result
 }

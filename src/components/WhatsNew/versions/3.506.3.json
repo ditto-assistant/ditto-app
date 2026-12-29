@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer Slack Space settings",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your Slack read scope clear",
+          "description": "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker."
+        }
+      ]
+    }
+  ]
+}

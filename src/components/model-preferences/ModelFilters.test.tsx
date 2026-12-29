@@ -35,7 +35,10 @@ const options: ModelFilterOptions = {
   ],
 }
 
-function renderFilters(orientation: "vertical" | "horizontal") {
+function renderFilters(
+  orientation: "vertical" | "horizontal",
+  hideRetention = false
+) {
   const [filters, setFilters] = createSignal<FilterValues>({
     search: "",
     speed: null,
@@ -59,6 +62,7 @@ function renderFilters(orientation: "vertical" | "horizontal") {
       groupedModels={{}}
       filterOptions={options}
       orientation={orientation}
+      hideRetention={hideRetention}
     />
   ))
   flush()
@@ -66,6 +70,19 @@ function renderFilters(orientation: "vertical" | "horizontal") {
 }
 
 describe("model filter controls", () => {
+  it.each(["vertical", "horizontal"] as const)(
+    "leaves out only the retention filter when it can't be promised (%s)",
+    (orientation) => {
+      renderFilters(orientation, true)
+      expect(
+        screen.queryByRole("button", { name: /data retention/i })
+      ).toBeNull()
+      expect(screen.queryByText("Privacy")).toBeNull()
+      expect(screen.queryByRole("group", { name: "Privacy" })).toBeNull()
+      expect(screen.getByRole("button", { name: /free/i })).toBeVisible()
+    }
+  )
+
   it("combines canonical constraints without duplicated capability controls", () => {
     const filters = renderFilters("vertical")
 

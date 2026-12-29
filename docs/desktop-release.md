@@ -277,7 +277,7 @@ Add these repository secrets to ditto-app:
   - `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`
 - **Windows** (configure either Azure Trusted Signing or PFX; consider placing signing secrets in a protected GitHub `environment` restricted to `main` and release tags before adding production Windows certificates):
   - Before enabling Azure, restrict the GitHub environment `windows-signing` to the protected `main` branch. Trust only `repo:ditto-assistant/ditto-app:environment:windows-signing` with audience `api://AzureADTokenExchange`. Grant the signing role only at the validated certificate profile. The separate `windows-build` environment must have no Azure grants.
-  - Dispatch on main with ref main or its exact dispatch SHA. Use verification-only mode before publishing. The pinned app-builder-lib patch lets TrustedSigning use the Azure CLI session from azure/login. Remove that hunk when upgrading to a builder that delegates authentication validation to TrustedSigning.
+  - Dispatch on main with ref main or its exact dispatch SHA. Use verification-only mode before publishing. electron-builder 26.18.0 delegates TrustedSigning authentication to the TrustedSigning module, so the previous app-builder-lib Azure CLI patch is no longer registered.
   - Azure Artifact Signing uses repository variables `WIN_AZURE_TENANT_ID`, `WIN_AZURE_CLIENT_ID`, `WIN_AZURE_SUBSCRIPTION_ID` and `WIN_AZURE_SIGNING_ENDPOINT`, `WIN_AZURE_SIGNING_ACCOUNT`, `WIN_AZURE_SIGNING_CERT_PROFILE`, `WIN_PUBLISHER_NAME` (variables)
   - PFX: `WIN_CSC_LINK`, `WIN_CSC_KEY_PASSWORD` (secrets) and `WIN_PUBLISHER_NAME`, optional `WIN_TIMESTAMP_URL` (variables)
 - **Shared**:

@@ -9,6 +9,10 @@ import {
 import { MERGE_INTO_MAIN, type SpaceMergeSummary } from "@/api/spaceMerge"
 import { AccountAvatar } from "@/components/AccountIdentity"
 import { DialogFooter } from "@/components/ui/dialog"
+import {
+  MyStoreSubscriptionNotice,
+  StoreSubscriptionNotice,
+} from "@/components/billing/StoreSubscriptionNotice"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -470,6 +474,15 @@ export function blockerCopy(
           )
         ),
       }
+    case "files_of_others":
+      return {
+        title: t(msg("It still has files that belong to someone else")),
+        fix: t(
+          msg(
+            "You handed a Space or an agent to another person, and its files haven't been moved to them yet. The merge is possible once they have."
+          )
+        ),
+      }
     case "retained_traffic_encrypted":
       return {
         title: t(msg("It encrypts its retained AI traffic with its own key")),
@@ -541,7 +554,7 @@ export function blockerCopy(
         title: t(msg("It's being deleted")),
         fix: t(
           msg(
-            "An account that's being deleted can't be part of a merge. Choose another account."
+            "An account that's being deleted can't be part of a merge. If the deletion is still waiting, sign in to that account and take it back in Settings first."
           )
         ),
       }
@@ -678,7 +691,9 @@ function notMovedCopy(
       return {
         title: t(msg("Plan")),
         what: t(
-          msg("Cancelled. Purchased credits move; plan allowances don't.")
+          msg(
+            "Ends with the account. Purchased credits move; plan allowances don't."
+          )
         ),
       }
     default:
@@ -728,6 +743,28 @@ export function DeletionWarning(props: {
         {props.children}
       </div>
     </div>
+  )
+}
+
+/**
+ * The store subscription of the account merged away. The server only says that
+ * it has a plan; which kind is known here for the signed-in account alone.
+ */
+export function MergeStoreSubscriptionNotice(props: {
+  notMoved: readonly MergeNotice[]
+  sourceIsActive: boolean
+}) {
+  return (
+    <Show
+      when={props.notMoved.some((notice) => notice.code === "subscription")}
+    >
+      <Show
+        when={props.sourceIsActive}
+        fallback={<StoreSubscriptionNotice subscription={{ kind: "unsure" }} />}
+      >
+        <MyStoreSubscriptionNotice hasPlan />
+      </Show>
+    </Show>
   )
 }
 

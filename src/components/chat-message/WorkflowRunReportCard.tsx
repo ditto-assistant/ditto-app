@@ -1,7 +1,14 @@
 import { AlertTriangle, Check, Loader2, Workflow, X } from "lucide-solid"
-import { Component, createSignal, For, Show } from "solid-js"
+import { Component, createSignal, flush, For, Show } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { resolveApprovalWithPasskeyRetry } from "@/api/passkeys"
+import { NOT_SHOWN } from "@/api/chatToolApprovals"
+import {
+  closedToolApprovalText,
+  OUTCOME_UNKNOWN,
+  toolApprovalRefusal,
+} from "./toolApprovalNotices"
+import { getErrorCode } from "@/types/errors"
 import { approveToolApproval, rejectToolApproval } from "@/api/toolApprovals"
 import { StatusBadge } from "@/components/automations/automationsShared"
 import {
@@ -16,7 +23,13 @@ import {
 } from "@/components/workflows/WorkflowActions"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { useResolveAutomationAction } from "@/hooks/useAutomations"
+import {
+  closeListedApproval,
+  outcomeIsUnknown,
+} from "@/hooks/useNotificationInbox"
 import { useResolveRecipeAction } from "@/hooks/useRecipes"
+import { useAuth } from "@/hooks/useAuth"
+import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { msg, T, useT } from "@/i18n"
 import { toUserFacingError } from "@/lib/errors"
 import {
@@ -51,6 +64,7 @@ export const WorkflowRunReportCard: Component<{
 }> = (props) => {
   const t = useT()
   const queryClient = useQueryClient()
+  const { user } = useAuth()
   const resolveRecipeAction = useResolveRecipeAction()
   const resolveAutomationAction = useResolveAutomationAction()
 
@@ -58,15 +72,22 @@ export const WorkflowRunReportCard: Component<{
     ReadonlyMap<string, { state: ApprovalItemDecision; error?: string }>
   >(new Map())
 
+  const rows = new Map<string, HTMLElement>()
+
+  // A decision belongs to the person who made it, whoever is signed in when its
+  // answer comes.
+  const mine = (key: string, uid = user()?.uid) => `${uid ?? ""}:${key}`
+
   const itemDecision = (key: string) =>
-    decisions().get(key) ?? { state: "pending" as ApprovalItemDecision }
+    decisions().get(mine(key)) ?? { state: "pending" as ApprovalItemDecision }
 
   const setItemDecision = (
     key: string,
+    uid: string | undefined,
     state: ApprovalItemDecision,
     error?: string
   ) => {
-    setDecisions((prev) => new Map(prev).set(key, { state, error }))
+    setDecisions((prev) => new Map(prev).set(mine(key, uid), { state, error }))
   }
 
   const handleDecision = async (
@@ -74,9 +95,13 @@ export const WorkflowRunReportCard: Component<{
     index: number,
     approve: boolean
   ) => {
+    if (itemDecision(approvalItemKey(item, index)).state === "busy") return
+    // The answer is this person's, whoever is signed in when it comes.
+    const uid = user()?.uid
     const key = approvalItemKey(item, index)
-    if (itemDecision(key).state === "busy") return
-    setItemDecision(key, "busy")
+    const row = rows.get(key)
+    const hadFocus = !!row?.contains(document.activeElement)
+    setItemDecision(key, uid, "busy")
     try {
       if (item.source === "recipe_action" && item.actionId) {
         const resolved = await resolveRecipeAction.mutate({
@@ -87,6 +112,7 @@ export const WorkflowRunReportCard: Component<{
         if (approve && resolved?.status === "failed") {
           setItemDecision(
             key,
+            uid,
             "failed",
             t(msg("Approved, but the tool reported an error."))
           )
@@ -101,6 +127,7 @@ export const WorkflowRunReportCard: Component<{
         if (approve && resolved?.status === "failed") {
           setItemDecision(
             key,
+            uid,
             "failed",
             t(msg("Approved, but the tool reported an error."))
           )
@@ -114,10 +141,11 @@ export const WorkflowRunReportCard: Component<{
             approvalId,
             async (passkeyProof) => {
               try {
-                const data = await approveToolApproval(
-                  approvalId,
-                  passkeyProof ? { passkeyProof } : undefined
-                )
+                // The report has no row with a mark.
+                const data = await approveToolApproval(approvalId, {
+                  shownMark: NOT_SHOWN,
+                  passkeyProof,
+                })
                 return { ok: data }
               } catch (err) {
                 return {
@@ -139,7 +167,7 @@ export const WorkflowRunReportCard: Component<{
         void queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
         if (toolFailedError) {
-          setItemDecision(key, "failed", toolFailedError)
+          setItemDecision(key, uid, "failed", toolFailedError)
           return
         }
       } else {
@@ -149,14 +177,29 @@ export const WorkflowRunReportCard: Component<{
           )
         )
       }
-      setItemDecision(key, approve ? "approved" : "rejected")
+      setItemDecision(key, uid, approve ? "approved" : "rejected")
     } catch (error) {
-      const msgText = toUserFacingError(error, t, {
-        operation: approve
-          ? t(msg("Couldn't approve action"))
-          : t(msg("Couldn't reject action")),
-      }).message
-      setItemDecision(key, "error", msgText)
+      const refusal = toolApprovalRefusal(t, getErrorCode(error))
+      const msgText =
+        refusal?.notRun ??
+        toUserFacingError(error, t, {
+          operation: approve
+            ? t(msg("Couldn't approve action"))
+            : t(msg("Couldn't reject action")),
+        }).message
+      const code = getErrorCode(error)
+      if (code && uid && item.approvalId && refusal?.closed)
+        closeListedApproval(item.approvalId, code, uid)
+      setItemDecision(key, uid, refusal?.closed ? "failed" : "error", msgText)
+    } finally {
+      // The buttons are disabled meanwhile or go, and the focus with them. It
+      // stays where the person has put it since.
+      flush()
+      if (hadFocus)
+        restoreFocusIfDropped(
+          row?.querySelector<HTMLElement>("[data-workflow-approval-outcome]"),
+          { preventScroll: true }
+        )
     }
   }
 
@@ -226,9 +269,21 @@ export const WorkflowRunReportCard: Component<{
           <For each={props.report.pendingApprovals}>
             {(item, index) => {
               const key = () => approvalItemKey(item, index())
-              const dec = () => itemDecision(key())
+              // A report from the history still lists a call that may have run.
+              const dec = () =>
+                item.source === "tool_approval" &&
+                outcomeIsUnknown(user()?.uid, item.approvalId)
+                  ? {
+                      state: "failed" as ApprovalItemDecision,
+                      error: closedToolApprovalText(t, OUTCOME_UNKNOWN),
+                    }
+                  : itemDecision(key())
               return (
-                <div class={insetBox} data-testid="workflow-inline-approval">
+                <div
+                  ref={(el: HTMLElement) => rows.set(key(), el)}
+                  class={insetBox}
+                  data-testid="workflow-inline-approval"
+                >
                   <div class="space-y-1">
                     <div class="flex flex-wrap items-center gap-1.5 text-sm font-medium text-foreground">
                       <span>
@@ -246,7 +301,12 @@ export const WorkflowRunReportCard: Component<{
                   </div>
 
                   <Show when={dec().state === "error" && dec().error}>
-                    <p role="alert" class="mt-2 text-xs text-destructive">
+                    <p
+                      role="alert"
+                      tabindex="-1"
+                      data-workflow-approval-outcome
+                      class="mt-2 rounded-sm text-xs text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
                       {dec().error}
                     </p>
                   </Show>
@@ -259,22 +319,34 @@ export const WorkflowRunReportCard: Component<{
                         dec().state !== "failed"
                       }
                       fallback={
-                        <span class="inline-flex items-center gap-1 text-xs font-medium text-muted-foreground">
+                        <span
+                          tabindex="-1"
+                          data-workflow-approval-outcome
+                          class="inline-flex items-start gap-1 rounded-sm text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        >
                           <Show
                             when={dec().state === "approved"}
                             fallback={
                               dec().state === "failed" ? (
                                 <AlertTriangle
                                   size={13}
-                                  class="text-amber-600 dark:text-amber-400"
+                                  class="mt-px shrink-0 text-amber-600 dark:text-amber-400"
                                   aria-hidden="true"
                                 />
                               ) : (
-                                <X size={13} aria-hidden="true" />
+                                <X
+                                  size={13}
+                                  class="shrink-0"
+                                  aria-hidden="true"
+                                />
                               )
                             }
                           >
-                            <Check size={13} aria-hidden="true" />
+                            <Check
+                              size={13}
+                              class="shrink-0"
+                              aria-hidden="true"
+                            />
                           </Show>
                           {dec().state === "approved" ? (
                             <T>Approved</T>

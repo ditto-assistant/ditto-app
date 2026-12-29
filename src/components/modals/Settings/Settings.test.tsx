@@ -46,6 +46,8 @@ const mocks = vi.hoisted(() => ({
   featureOn: true,
   signOut: vi.fn(),
   deleteUserAccount: vi.fn(),
+  refreshWaitingDeletion: vi.fn(),
+  waitingDeletion: undefined as { id: string; until: Date } | undefined,
   gate: vi.fn(),
   track: vi.fn(),
   installScrollResetGuard: vi.fn((_element: unknown) => ({
@@ -145,8 +147,18 @@ vi.mock("@/components/merge/MergeSettingsGroups", () => ({
   default: () => <div data-testid="merge-settings-groups" />,
 }))
 
+vi.mock("@/components/billing/StoreSubscriptionNotice", () => ({
+  MyStoreSubscriptionNotice: () => <div data-testid="my-store-notice" />,
+  PreloadStoreSubscription: () => null,
+}))
+
 vi.mock("@/api/userContent", () => ({
   deleteUserAccount: mocks.deleteUserAccount,
+}))
+
+vi.mock("@/hooks/useWaitingDeletion", () => ({
+  useWaitingDeletion: () => () => mocks.waitingDeletion,
+  refreshWaitingDeletion: mocks.refreshWaitingDeletion,
 }))
 
 vi.mock("@solidjs/router", () => ({
@@ -783,11 +795,49 @@ describe("SettingsSurfaceContent", () => {
       render(() => <SettingsSurfaceContent />)
       fireEvent.click(screen.getByRole("button", { name: "Delete account" }))
       mocks.featureOn = true
-      const { content } = mocks.showConfirmationDialog.mock.calls[0]![0]
+      const { content, notice } = mocks.showConfirmationDialog.mock.calls[0]![0]
       expect(content).toContain("This action cannot be undone.")
       expect(content.includes("Sovereign Vault")).toBe(on)
+      // Store subscriptions are named before the person confirms.
+      expect(render(notice).getByTestId("my-store-notice")).toBeInTheDocument()
     }
   )
+
+  // A deletion that waits has not started, and can be taken back.
+  it("stays signed in when the deletion waits, and offers to keep the account", async () => {
+    mocks.settingsTab = "danger"
+    const activeAuth = vi.spyOn(firebase, "getActiveAuth")
+    onTestFinished(() => activeAuth.mockRestore())
+    activeAuth.mockImplementation(
+      () => ({ currentUser: { uid: "owner" } }) as never
+    )
+    mocks.deleteUserAccount.mockResolvedValue({
+      ok: { id: "request", waitsUntil: "2027-01-12T12:00:00Z" },
+    })
+    const view = render(() => <SettingsSurfaceContent />)
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Delete account" })
+    )
+    mocks.signOut.mockClear()
+    await mocks.showConfirmationDialog.mock.lastCall![0].onConfirm()
+    expect(mocks.refreshWaitingDeletion).toHaveBeenCalledOnce()
+    expect(mocks.signOut).not.toHaveBeenCalled()
+
+    view.unmount()
+    mocks.waitingDeletion = {
+      id: "request",
+      until: new Date("2027-01-12T12:00:00Z"),
+    }
+    onTestFinished(() => {
+      mocks.waitingDeletion = undefined
+    })
+    render(() => <SettingsSurfaceContent />)
+    expect(screen.getByText(/January 12, 2027/)).toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "Keep my account" })
+    ).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Delete account" })).toBeNull()
+  })
 
   // Delete account opens from the Account page (DITTO-2597): an export comes
   // first, and sharing and sign-in are left to their own pages.

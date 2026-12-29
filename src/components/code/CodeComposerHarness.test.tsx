@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { LLMModel } from "@/api/services"
@@ -13,6 +13,11 @@ const mocks = vi.hoisted(() => ({
   models: [] as LLMModel[],
   requestSettings: vi.fn(),
   openProviderKeys: vi.fn(),
+  ask: vi.fn(),
+}))
+
+vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
+  useModelDataPolicyWarning: () => ({ maybeWarnBeforeModelSelect: mocks.ask }),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -99,6 +104,50 @@ describe("CodeComposerHarness", () => {
     ]
     mocks.requestSettings.mockReset()
     mocks.openProviderKeys.mockReset()
+    mocks.ask.mockReset()
+    mocks.ask.mockImplementation((_model, onConfirm) => onConfirm())
+  })
+
+  it("asks before a model is used for the next task", async () => {
+    mocks.dittoCodeModel = "openai/gpt-5.5"
+    mocks.ask.mockImplementation(() => {})
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <CodeComposerHarness />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByTestId("code-harness-picker"))
+    await fireEvent.click(screen.getByRole("option", { name: /Kimi/ }))
+    expect(mocks.ask.mock.calls[0]![0].name).toBe("moonshotai/kimi-k2.7-code")
+    expect(mocks.ask.mock.calls[0]![2]).toEqual({
+      inUse: false,
+      dittoKeyOnly: true,
+    })
+    // Not answered: nothing is chosen and the picker stays.
+    expect(codeRuntime("user-1")).toEqual({})
+    expect(screen.getByRole("option", { name: /Kimi/ })).toBeInTheDocument()
+    mocks.ask.mock.calls[0]![1]()
+    await waitFor(() =>
+      expect(codeRuntime("user-1").modelLabel).toBe("Kimi K2.7 Code")
+    )
+  })
+
+  it("knows the account's default model as one in use", async () => {
+    mocks.dittoCodeModel = "openai/gpt-5.5"
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <CodeComposerHarness />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByTestId("code-harness-picker"))
+    const option = screen
+      .getAllByTestId("code-model-option")
+      .find((el) => el.dataset.modelRef?.endsWith("openai/gpt-5.5"))!
+    await fireEvent.click(option)
+    expect(mocks.ask.mock.calls[0]![2]).toEqual({
+      inUse: true,
+      dittoKeyOnly: true,
+    })
   })
 
   it("shows default harness, searches and selects a coding model, and resets to default", async () => {

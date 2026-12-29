@@ -116,6 +116,7 @@ describe("File discussion", () => {
     await enter("Private question", "What changed?")
     await click("Ask Ditto")
     expect(await screen.findByText("Answer here")).toBeVisible()
+    expect(api.ask.mock.calls[0][0]).not.toHaveProperty("json")
     expect(api.read).toHaveBeenCalledWith("main", "report", "team")
     await click("Add answer to reply draft")
     expect(api.create).not.toHaveBeenCalled()
@@ -136,7 +137,14 @@ describe("File discussion", () => {
     [
       "the answer broke off",
       new DocumentAssistantValidationError("response_incomplete"),
-      /^Ditto could not answer\./,
+      "The response was cut off",
+    ],
+    [
+      "the session has ended",
+      Object.assign(new Error("raw words"), {
+        code: "auth/user-token-expired",
+      }),
+      "Sign in again to continue.",
     ],
   ])("offers no half answer when %s", async (_name, failure, words) => {
     api.ask.mockImplementationOnce(async (input: DocumentAssistantRequest) => {

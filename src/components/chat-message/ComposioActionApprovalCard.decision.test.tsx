@@ -153,6 +153,7 @@ describe("ComposioActionApprovalCard decision durability", () => {
   it("keeps one approval decided across a remount with the pre-click envelope", async () => {
     const client = newClient()
     mocks.get.mockImplementation(never)
+    mocks.get.mockResolvedValueOnce({ ok: row("pending") })
     mocks.approve.mockResolvedValue({
       ok: row("approved", {
         result: { updated: 1 },
@@ -162,7 +163,7 @@ describe("ComposioActionApprovalCard decision durability", () => {
     const first = mount(client, () => (
       <ComposioActionApprovalCard proposal={envelope()} />
     ))
-    await waitFor(() => expect(approveButton()).toBeTruthy())
+    await waitFor(() => expect(approveButton()).toBeEnabled())
     fireEvent.click(approveButton()!)
     flush()
     await waitFor(() =>
@@ -211,11 +212,11 @@ describe("ComposioActionApprovalCard decision durability", () => {
         <ComposioActionApprovalCard proposal={envelope()} />
       </>
     ))
-    await waitFor(() =>
-      expect(screen.getAllByRole("button", { name: /approve/i })).toHaveLength(
-        2
-      )
-    )
+    await waitFor(() => {
+      const buttons = screen.getAllByRole("button", { name: /approve/i })
+      expect(buttons).toHaveLength(2)
+      for (const button of buttons) expect(button).toBeEnabled()
+    })
     fireEvent.click(screen.getAllByRole("button", { name: /approve/i })[0])
     flush()
     // The other copy's buttons are disabled while the request is out, and a
@@ -294,7 +295,7 @@ describe("ComposioActionApprovalCard decision durability", () => {
       <ComposioActionApprovalCard proposal={envelope()} />
     ))
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: /reject/i })).toBeTruthy()
+      expect(screen.getByRole("button", { name: /reject/i })).toBeEnabled()
     )
     fireEvent.click(screen.getByRole("button", { name: /reject/i }))
     flush()

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand workflow pauses",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand when a workflow stops",
+          "description": "When the workflow's creator isn't active, Ditto explains why workflow activity stops, keeps the workflow view-only and disables Resume and Run until the creator returns."
+        }
+      ]
+    }
+  ]
+}

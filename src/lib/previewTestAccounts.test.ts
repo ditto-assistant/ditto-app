@@ -15,6 +15,7 @@ import {
   deriveAccounts,
   derivePassword,
   featuresNotGrantedMessage,
+  hashAPIURL,
   isBackendPreviewScope,
   isBackroomPreviewScope,
   missingGrantedFeatures,
@@ -25,6 +26,7 @@ import {
   prScope,
   publicProvisionFailure,
   renderComment,
+  renderPublicStepSummary,
   requiredPreviewFeatures,
   resolveRoster,
   reusablePreviewOutcomes,
@@ -191,16 +193,18 @@ describe("sticky comment", () => {
       scope: "pr7",
       backendBranch: "feat/thing",
       backendSHA: "abcdef1234567890",
-      apiURL: "https://pr-7-api.heyditto.ai",
+      apiHash: hashAPIURL("https://pr-7-api.heyditto.ai"),
       uids: ["preview-pr7-hero", "preview-pr7-free"],
       outcomes: [{ handle: "hero", status: "ready" }],
     })
-    // ditto-app is public: the comment points at Backroom, never a password.
+    // ditto-app is public: omit preview URLs, emails, passwords, and internal tooling links.
     expect(body).not.toMatch(/Pv-|```/)
-    expect(body).toContain(
-      "https://backroom.heyditto.ai/preview-logins?scope=pr7"
-    )
-    expect(body).toContain("`get_preview_login`")
+    expect(body).not.toContain("pr-7-api.heyditto.ai")
+    expect(body).not.toContain("ditto-app-dev--pr-7-abc.web.app")
+    expect(body).not.toContain("@preview-test.heyditto.ai")
+    expect(body).not.toContain("backroom.heyditto.ai")
+    expect(body).not.toContain("get_preview_login")
+    expect(body).not.toMatch(/\bBackroom\b/)
     expect(body).toContain("50B")
     expect(body).toContain("48 new / 0 existing")
     expect(body).toContain("backend lacks endpoint")
@@ -212,6 +216,79 @@ describe("sticky comment", () => {
     ).toEqual([])
     // A per-PR backend is nobody else's; only shared lanes get the caveat.
     expect(body).not.toContain("shared compatibility lane")
+  })
+  it("reuses public-safe state keyed by apiHash with omitted emails", () => {
+    const accounts = deriveAccounts(parseRoster(defaultRoster), "pr7", secret)
+    const hero = accounts.find((account) => account.handle === "hero")!
+    const body = renderComment({
+      pr: 7,
+      scope: "pr7",
+      apiURL: "https://pr-7-api.heyditto.ai",
+      previewURL: "https://pr-7-app.heyditto.ai",
+      backendBranch: "feat/thing",
+      backendSHA: "abcdef1234567890",
+      outcomes: [
+        {
+          handle: hero.handle,
+          email: hero.email,
+          uid: hero.uid,
+          planTier: hero.planTier,
+          status: "ready",
+          fixtureState: "ready",
+          termsVersion: "1.0",
+          aiConsentVersion: "2026-05-apple-ai-data-sharing",
+        },
+      ],
+    })
+    const state = decodeCommentState(body)
+    expect(state?.apiURL).toBeUndefined()
+    expect(state?.outcomes?.[0].email).toBeUndefined()
+    const reused = reusablePreviewOutcomes(state, {
+      pr: 7,
+      scope: "pr7",
+      backendSHA: "abcdef1234567890",
+      apiURL: "https://pr-7-api.heyditto.ai",
+      accounts,
+    })
+    expect([...reused.keys()]).toEqual(["hero"])
+    expect(reused.get("hero")?.email).toBe(hero.email)
+    expect(
+      reusablePreviewOutcomes(state, {
+        pr: 7,
+        scope: "pr7",
+        backendSHA: "abcdef1234567890",
+        apiURL: "https://pr-8-api.heyditto.ai",
+        accounts,
+      }).size
+    ).toBe(0)
+  })
+  it("renders public-safe step summaries even for private backend/backroom scopes", () => {
+    const summary = renderPublicStepSummary({
+      pr: 2443,
+      scope: "be2443",
+      apiURL: "https://be-2443-api.heyditto.ai",
+      previewURL: "https://staging-app.heyditto.ai",
+      loginURL:
+        "https://staging-app.heyditto.ai/login?apiBase=https://be-2443-api.heyditto.ai",
+      backendBranch: "feat/private-branch",
+      outcomes: [
+        {
+          handle: "hero",
+          email: "be2443-hero@preview-test.heyditto.ai",
+          uid: "preview-be2443-hero",
+          planTier: "hero",
+          status: "ready",
+        },
+      ],
+    })
+    expect(summary).toContain("## Preview test accounts")
+    expect(summary).not.toContain("<!-- preview-test-accounts")
+    expect(summary).not.toContain("be-2443-api.heyditto.ai")
+    expect(summary).not.toContain("staging-app.heyditto.ai")
+    expect(summary).not.toContain("@preview-test.heyditto.ai")
+    expect(summary).not.toContain("backroom.heyditto.ai")
+    expect(summary).not.toContain("get_preview_login")
+    expect(summary).not.toMatch(/\bBackroom\b/)
   })
   it("warns that a shared QA lane redeploy drops provisioning", () => {
     const body = renderComment({
@@ -572,11 +649,9 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(withOrg).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Org | Status |"
+      "| Handle | Plan | Balance | Memories | Consent / onboarding | Org | Status |"
     )
-    expect(withOrg).toContain(
-      "| --- | --- | --- | --- | --- | --- | --- | --- |"
-    )
+    expect(withOrg).toContain("| --- | --- | --- | --- | --- | --- | --- |")
     expect(withOrg).toContain(
       "| none | unverified | @pr2660-org · owner | ready |"
     )
@@ -597,7 +672,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(both).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Status |"
+      "| Handle | Plan | Balance | Memories | Consent / onboarding | Staff role | Org | Status |"
     )
     expect(both).toContain(
       "| none | unverified | admin | @pr2660-org · admin | ready |"
@@ -615,7 +690,7 @@ describe("organization fixture (orgRole)", () => {
       ],
     })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain(" Org |")
   })
@@ -752,7 +827,7 @@ describe("feature flag grants (features)", () => {
 
   it("explains a feature failure in the comment without leaking the response", () => {
     expect(publicProvisionFailure(unknownFeaturesMessage(["not_a_flag"]))).toBe(
-      "Feature flags: unknown key(s) `not_a_flag` — check the key in Backroom → Feature access"
+      "Feature flags: unknown key(s) `not_a_flag` — check that the feature flag key exists"
     )
     expect(
       publicProvisionFailure(
@@ -767,7 +842,7 @@ describe("feature flag grants (features)", () => {
         "unknown feature flag key(s): ok_key, <b>secret body</b>"
       )
     ).toBe(
-      "Feature flags: unknown key(s) `ok_key` — check the key in Backroom → Feature access"
+      "Feature flags: unknown key(s) `ok_key` — check that the feature flag key exists"
     )
     const body = renderComment({
       ...base,
@@ -793,11 +868,9 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(withFlags).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
+      "| Handle | Plan | Balance | Memories | Consent / onboarding | Flags | Status |"
     )
-    expect(withFlags).toContain(
-      "| --- | --- | --- | --- | --- | --- | --- | --- |"
-    )
+    expect(withFlags).toContain("| --- | --- | --- | --- | --- | --- | --- |")
     expect(withFlags).toContain(
       "| none | synthetic consent; onboarding complete (Terms 1.0; AI 2026-05-apple-ai-data-sharing) | `workflow_from_chat`, `workflow_inline_suggestions` | ready |"
     )
@@ -820,14 +893,14 @@ describe("feature flag grants (features)", () => {
       ],
     })
     expect(after).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Backroom | Org | Flags | Status |"
+      "| Handle | Plan | Balance | Memories | Consent / onboarding | Staff role | Org | Flags | Status |"
     )
     expect(after).toContain(
       "| admin | @pr2700-org · owner | `gen_ui` | ready |"
     )
     const without = renderComment({ ...base, outcomes: [ready("plain")] })
     expect(without).toContain(
-      "| Handle | Email | Plan | Balance | Memories | Consent / onboarding | Status |"
+      "| Handle | Plan | Balance | Memories | Consent / onboarding | Status |"
     )
     expect(without).not.toContain("Flags")
   })

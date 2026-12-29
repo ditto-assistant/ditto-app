@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find the right agent in All chats",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Distinguish agents with matching names",
+          "description": "All chats now keeps agents with the same name distinguishable, making it easier to open the conversation you want."
+        }
+      ]
+    }
+  ]
+}

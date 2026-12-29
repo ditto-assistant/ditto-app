@@ -49,6 +49,12 @@ describe("Sign in with Bittensor error copy", () => {
     ],
     [
       409,
+      "bittensor_hotkey_private_chats",
+      "This hotkey's own account has private chats",
+      undefined,
+    ],
+    [
+      409,
       "bittensor_last_sign_in_method",
       "This is your only way to sign in",
       "update_settings",

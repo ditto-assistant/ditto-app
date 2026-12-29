@@ -4,7 +4,11 @@ import {
   parsePrRef,
   shellQuote,
 } from "./maestro-pr-credentials"
-import { COMMENT_MARKER, encodeCommentState } from "../preview-test-accounts"
+import {
+  COMMENT_MARKER,
+  encodeCommentState,
+  renderComment,
+} from "../preview-test-accounts"
 
 const outcome = (handle: string, status = "ready") => ({
   handle,
@@ -93,6 +97,24 @@ test("parseCredentials takes the Backroom password when the comment has none", (
   expect(parseCredentials(comment(), "hero", "Pv-newer").password).toBe(
     "Pv-newer"
   )
+})
+
+test("parseCredentials resolves public-safe pr<N> comments without URLs or emails", () => {
+  const publicBody = renderComment({
+    pr: 42,
+    scope: "pr42",
+    apiURL: "https://pr-42-api.heyditto.ai",
+    previewURL: "https://pr-42-app.heyditto.ai",
+    backendBranch: "main",
+    outcomes: [outcome("hero") as never, outcome("free") as never],
+  })
+  expect(publicBody).not.toContain("pr-42-app.heyditto.ai")
+  expect(publicBody).not.toContain("@preview-test.heyditto.ai")
+  expect(parseCredentials(publicBody, "hero", "Pv-from_backroom")).toEqual({
+    appURL: "https://pr-42-app.heyditto.ai",
+    email: "pr42-hero@preview-test.heyditto.ai",
+    password: "Pv-from_backroom",
+  })
 })
 
 test("shellQuote survives single quotes", () => {

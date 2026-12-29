@@ -5,7 +5,9 @@ import {
 } from "@/api/transcription"
 import { getSpeechLanguages } from "@/lib/dictation/speechLanguages"
 import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
+import { DAILY_LIMIT_CODE } from "@/lib/errors/limitRefusal"
 import { fetchWithDittoHeaders } from "@/lib/fetch"
+import { parseDittoErrorResponse } from "@/lib/fetchDittoAPI"
 import type { Result } from "@/types/common"
 
 /**
@@ -144,6 +146,9 @@ export async function transcribeDictationSession(
       }
       if (response.status === 409 || code === "dictation_chunks_missing") {
         return { err: new DictationChunksMissingError() }
+      }
+      if (code === DAILY_LIMIT_CODE) {
+        return { err: parseDittoErrorResponse(response, text) }
       }
       return {
         err: new Error(`Transcription failed (HTTP ${response.status})`),

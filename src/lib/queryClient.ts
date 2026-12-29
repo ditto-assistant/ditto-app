@@ -285,15 +285,28 @@ const sovereignRoots = new Set<unknown>([
   "sovereignLocalDevice",
 ])
 
+// An approval says "pending" until it is decided, so an old one would offer a
+// call again that may have run. It is always read from the server.
+const approvalRoots = [
+  "tool-approval",
+  "toolApprovals",
+  "composio-action-proposal",
+]
+const neverRestored = new Set<unknown>([
+  ...sovereignRoots,
+  ...approvalRoots,
+  "sharedAgentsWithMe",
+])
+
 let writer = createCacheWriter(cacheGeneration)
 export const persister: ReturnType<typeof createAsyncStoragePersister> = {
   persistClient: (client) => writer.persistClient(client),
   restoreClient: async () => {
     const snapshot = await writer.restoreClient()
     if (snapshot) {
-      // Older clients included device metadata in their startup snapshot.
+      // Older clients included these in their startup snapshot.
       snapshot.clientState.queries = snapshot.clientState.queries.filter(
-        (query) => !sovereignRoots.has(query.queryKey[0])
+        (query) => !neverRestored.has(query.queryKey[0])
       )
     }
     return snapshot
@@ -337,6 +350,7 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   "agent-artifacts",
   // The approval preview contains the complete unpublished HTML source.
   "page-link-preview",
+  ...approvalRoots,
   // Always recheck publication before showing an external Space.
   "public-space",
   "public-space-graph",
@@ -352,6 +366,8 @@ const NON_PERSISTED_QUERY_ROOTS: ReadonlySet<string> = new Set([
   // A saved "Last 30 days" page is from the day it was loaded: reopened days
   // later, it listed receipts from outside the range (DITTO-4252).
   "me-receipts",
+  // Whether a chat needs a note before the first message is always asked anew.
+  "sharedAgentsWithMe",
 ])
 
 export function shouldPersistQuery(query: Query): boolean {

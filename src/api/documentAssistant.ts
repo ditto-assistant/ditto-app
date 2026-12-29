@@ -13,11 +13,25 @@ export interface DocumentAssistantRequest {
   /** Plain text Q&A only. Structured proposals must validate before display. */
   onText?: (text: string) => void
   model?: "gpt-4o" | "gpt-4.1"
+  /** The answer has to be one JSON object, so the server uses the model's JSON mode. */
+  json?: boolean
 }
 
 const MAX_INPUT_BYTES = 200_000
 const MAX_RESPONSE_BYTES = 512_000
 const REQUEST_TIMEOUT_MS = 180_000
+
+/** Stop ends the wait at once, also while the sign-in token is still being fetched. */
+function untilAborted<T>(signal: AbortSignal, work: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(signal.reason)
+    signal.addEventListener("abort", stop, { once: true })
+    void work
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener("abort", stop))
+    if (signal.aborted) stop()
+  })
+}
 
 /**
  * The existing stateless endpoint has no tools, conversation writes, or document
@@ -32,6 +46,7 @@ export async function requestDocumentAssistant({
   signal,
   onText,
   model = "gpt-4o",
+  json,
 }: DocumentAssistantRequest): Promise<string> {
   if (!user?.uid) throw new AuthRequiredError()
   signal.throwIfAborted()
@@ -58,17 +73,21 @@ export async function requestDocumentAssistant({
   )
 
   try {
-    const response = await fetchWithDittoHeadersForUser(user, url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/plain" },
-      body: JSON.stringify({
-        userID: user.uid,
-        model,
-        userPrompt: prompt,
-        systemPrompt,
-      }),
-      signal: controller.signal,
-    })
+    const response = await untilAborted(
+      controller.signal,
+      fetchWithDittoHeadersForUser(user, url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "text/plain" },
+        body: JSON.stringify({
+          userID: user.uid,
+          model,
+          userPrompt: prompt,
+          systemPrompt,
+          ...(json ? { json } : {}),
+        }),
+        signal: controller.signal,
+      })
+    )
     if (response.status === 401) throw new AuthRequiredError()
 
     if (!response.ok && !response.body)
@@ -83,7 +102,10 @@ export async function requestDocumentAssistant({
     try {
       while (true) {
         controller.signal.throwIfAborted()
-        const { done, value } = await reader.read().catch((cause: unknown) => {
+        const { done, value } = await untilAborted(
+          controller.signal,
+          reader.read()
+        ).catch((cause: unknown) => {
           controller.signal.throwIfAborted()
           // The server ends the connection when an answer breaks off.
           if (response.ok && bytes > 0)
@@ -104,6 +126,7 @@ export async function requestDocumentAssistant({
       output += tail
       if (tail && response.ok && !controller.signal.aborted) onText?.(output)
     } finally {
+      if (controller.signal.aborted) void reader.cancel().catch(() => {})
       reader.releaseLock()
     }
     controller.signal.throwIfAborted()

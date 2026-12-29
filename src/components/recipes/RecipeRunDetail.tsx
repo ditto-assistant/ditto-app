@@ -80,6 +80,7 @@ import {
   viewTitle,
 } from "@/components/workflows/WorkflowActions"
 import { AddCreditsAction } from "@/components/workflows/AddCreditsAction"
+import { AccountReach } from "@/components/apps/ConnectionReach"
 import { ReconnectAppAction } from "@/components/workflows/ReconnectAppAction"
 import { RunUnavailable } from "@/components/workflows/RunUnavailable"
 import {
@@ -183,7 +184,13 @@ export const RecipeRunDetail: Component<{
       : undefined
   }
   const resolve = useResolveRecipeAction()
-  const [resolvingId, setResolvingId] = createSignal<string | null>(null)
+  const [resolving, setResolving] = createSignal<{
+    actionId: string
+    stepRunId: string
+    toolName: string
+    mode: "apply" | "always" | "reject"
+    count: number
+  } | null>(null)
   const answer = useAnswerRecipeRun()
 
   const run = () => queryData(detail)
@@ -342,19 +349,43 @@ export const RecipeRunDetail: Component<{
   // in the same run starts clean.
   const question = createMemo(() => pendingQuestion(run()))
 
+  // How many pending calls share this one's tool on the same step: "Always
+  // allow" answers them all, which is the difference between one click and
+  // twelve.
+  const sameTool = (a: RecipeProposedAction) =>
+    pending().filter(
+      (p) => p.toolName === a.toolName && p.stepRunId === a.stepRunId
+    ).length
+
   const act = (a: RecipeProposedAction, apply: boolean, always = false) => {
-    setResolvingId(a.id)
+    if (resolving()) return
+    const mode = !apply ? "reject" : always ? "always" : "apply"
+    const count = always ? sameTool(a) : 1
+    setResolving({
+      actionId: a.id,
+      stepRunId: a.stepRunId,
+      toolName: a.toolName,
+      mode,
+      count,
+    })
     resolve
       .mutate({ actionId: a.id, apply, always, runId: props.runId })
       .catch(() => {})
       .finally(() => {
-        setResolvingId(null)
+        setResolving(null)
       })
   }
-  // How many pending calls share this one's tool: "Always allow" answers them
-  // all, which is the difference between one click and twelve.
-  const sameTool = (a: RecipeProposedAction) =>
-    pending().filter((p) => p.toolName === a.toolName).length
+
+  const isActionResolving = (a: RecipeProposedAction) => {
+    const r = resolving()
+    if (!r) return false
+    if (r.actionId === a.id) return true
+    return (
+      r.mode === "always" &&
+      r.toolName === a.toolName &&
+      r.stepRunId === a.stepRunId
+    )
+  }
 
   return (
     <div class={viewStack}>
@@ -482,14 +513,47 @@ export const RecipeRunDetail: Component<{
                     this step use that tool without asking again.
                   </T>
                 </p>
+                <Show when={resolving()}>
+                  {(active) => (
+                    <Show
+                      when={active().mode === "always" && active().count > 1}
+                    >
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        class="mt-3 flex items-center gap-2 rounded-lg border border-border bg-background/80 px-3 py-2 text-sm text-foreground"
+                      >
+                        <LoaderCircle
+                          size={15}
+                          aria-hidden="true"
+                          class="shrink-0 text-muted-foreground motion-safe:animate-spin"
+                        />
+                        <span>
+                          <T>Applying…</T>
+                          {" · "}
+                          {toolLabel(active().toolName, t)} ({active().count})
+                        </span>
+                      </div>
+                    </Show>
+                  )}
+                </Show>
                 <div class="mt-3 flex flex-col gap-3">
                   <For each={pending()}>
                     {(a) => {
                       const context = createUniqueId()
                       const step = () =>
                         steps().find((s) => s.id === a.stepRunId)?.name
+                      const busy = () => isActionResolving(a)
+                      const isDirect = () => resolving()?.actionId === a.id
+                      const mode = () => resolving()?.mode
                       return (
-                        <div class="rounded-lg border border-border bg-background p-3">
+                        <div
+                          class={cn(
+                            "rounded-lg border border-border bg-background p-3 transition-opacity",
+                            busy() && !isDirect() && "opacity-70"
+                          )}
+                          aria-busy={busy() ? "true" : undefined}
+                        >
                           <div id={context}>
                             <p class={itemTitle}>
                               {toolLabel(a.toolName, t)}
@@ -505,9 +569,19 @@ export const RecipeRunDetail: Component<{
                             <PrimaryAction
                               aria-describedby={context}
                               onClick={() => act(a, true)}
-                              disabled={resolvingId() === a.id}
+                              disabled={!!resolving()}
                             >
-                              <T>Apply</T>
+                              <Show
+                                when={isDirect() && mode() === "apply"}
+                                fallback={<T>Apply</T>}
+                              >
+                                <LoaderCircle
+                                  size={14}
+                                  aria-hidden="true"
+                                  class="shrink-0 motion-safe:animate-spin"
+                                />
+                                <T>Applying…</T>
+                              </Show>
                             </PrimaryAction>
                             {/* Approve, and stop asking: pre-authorizes this tool
                               on the step and clears its other parked calls.
@@ -517,7 +591,7 @@ export const RecipeRunDetail: Component<{
                             <SecondaryAction
                               aria-describedby={context}
                               onClick={() => act(a, true, true)}
-                              disabled={resolvingId() === a.id}
+                              disabled={!!resolving()}
                               title={t(
                                 msg(
                                   "Approve this, and let this step use {{tool}} without asking from now on"
@@ -526,21 +600,48 @@ export const RecipeRunDetail: Component<{
                               )}
                             >
                               <Show
-                                when={sameTool(a) > 1}
-                                fallback={<T>Always allow</T>}
+                                when={busy() && mode() === "always"}
+                                fallback={
+                                  <Show
+                                    when={sameTool(a) > 1}
+                                    fallback={<T>Always allow</T>}
+                                  >
+                                    <T>
+                                      Always allow (
+                                      <Var>{String(sameTool(a))}</Var>)
+                                    </T>
+                                  </Show>
+                                }
                               >
-                                <T>
-                                  Always allow (<Var>{String(sameTool(a))}</Var>
-                                  )
-                                </T>
+                                <LoaderCircle
+                                  size={14}
+                                  aria-hidden="true"
+                                  class="shrink-0 motion-safe:animate-spin"
+                                />
+                                <Show
+                                  when={isDirect()}
+                                  fallback={<T>Applying…</T>}
+                                >
+                                  <T>Allowing…</T>
+                                </Show>
                               </Show>
                             </SecondaryAction>
                             <SecondaryAction
                               aria-describedby={context}
                               onClick={() => act(a, false)}
-                              disabled={resolvingId() === a.id}
+                              disabled={!!resolving()}
                             >
-                              <T>Reject</T>
+                              <Show
+                                when={isDirect() && mode() === "reject"}
+                                fallback={<T>Reject</T>}
+                              >
+                                <LoaderCircle
+                                  size={14}
+                                  aria-hidden="true"
+                                  class="shrink-0 motion-safe:animate-spin"
+                                />
+                                <T>Rejecting…</T>
+                              </Show>
                             </SecondaryAction>
                           </ActionRow>
                         </div>
@@ -950,16 +1051,22 @@ export const RecipeRunDetail: Component<{
                             {(target) => (
                               // Nothing in the workflow needs fixing: the app's
                               // connection does.
-                              <ActionRow class="mt-3">
-                                <ReconnectAppAction target={target()} primary />
-                                <Show when={props.onBack}>
-                                  <SecondaryAction
-                                    onClick={() => props.onBack?.()}
-                                  >
-                                    <T>Open workflow</T>
-                                  </SecondaryAction>
-                                </Show>
-                              </ActionRow>
+                              <>
+                                <ActionRow class="mt-3">
+                                  <ReconnectAppAction
+                                    target={target()}
+                                    primary
+                                  />
+                                  <Show when={props.onBack}>
+                                    <SecondaryAction
+                                      onClick={() => props.onBack?.()}
+                                    >
+                                      <T>Open workflow</T>
+                                    </SecondaryAction>
+                                  </Show>
+                                </ActionRow>
+                                <AccountReach class="mt-3" />
+                              </>
                             )}
                           </Show>
                         }

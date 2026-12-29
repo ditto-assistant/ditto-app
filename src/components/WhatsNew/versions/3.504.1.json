@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Find and edit the right item",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell agents with the same name apart",
+          "description": "Customize and Rename now show enough context to distinguish agents that share a name, making it easier to choose the one you mean."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your place when canceling an About you edit",
+          "description": "Canceling an edit now returns focus to the right place. Pressing Escape during text composition also keeps your draft instead of dismissing it."
+        }
+      ]
+    }
+  ]
+}

@@ -14,6 +14,7 @@ export const SlackInstallSettingsSchema = z.object({
   // Gated tool names allowed to run without approval (subset of allowedTools).
   autoApproveTools: z.array(z.string()).optional(),
   // kg_ids the bot may read from (empty/absent = every graph the sender can read).
+  // "central" stands for the install's defaultKgId; new installs start with it alone.
   readGraphIds: z.array(z.string()).optional(),
   // Agentic Code Mode: "off" (direct tools only), "auto" (default — offer run_code
   // for fast compute + swap to meta-tools on a large catalog), "always" (meta-tools).

@@ -19,6 +19,7 @@ import {
   describe,
   expect,
   it,
+  onTestFinished,
   vi,
 } from "vitest"
 import { useLocation } from "@solidjs/router"
@@ -163,7 +164,10 @@ vi.mock("@/hooks/useFeatures", () => ({
 }))
 
 const assistantSheets = vi.hoisted(() => ({
-  instances: [] as Array<{ onInstructionChange: (value: string) => void }>,
+  instances: [] as Array<{
+    onInstructionChange: (value: string) => void
+    onReturnInstruction: (value: string) => void
+  }>,
 }))
 // Renders the real sheet and records each mounted instance's props, so a test
 // can replay a callback the way a closed sheet's unfinished send does.
@@ -254,6 +258,7 @@ vi.mock("@/hooks/useDocumentAssistant", () => ({
     error: () => null,
     failedInstructions: () => [],
     failedRequestLimitReached: () => false,
+    keepFailedInstruction: vi.fn(),
     discardFailedInstruction: vi.fn(),
     result: () => null,
     messages: () => [],
@@ -313,7 +318,7 @@ vi.mock("@/components/PdfPreview", () => ({
 
 const idleQuery = { data: undefined, isPending: false, isLoading: false }
 
-vi.mock("@/hooks/useAgentArtifacts", () => ({
+vi.mock("@/hooks/useAgentArtifacts", async () => ({
   ALL_AGENT_ARTIFACTS_ID: "all",
   useAgentArtifactRead: () => ({
     get data() {
@@ -363,10 +368,15 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     refetch: mocks.shareRefetch,
   }),
   useShareAccessList: () => idleQuery,
-  useUpdateAgentArtifactContent: () => ({
-    isPending: false,
-    mutate: mocks.update,
-  }),
+  // The real library: a request is one transaction there, which decides what shows when.
+  useUpdateAgentArtifactContent: await (async () => {
+    const { useMutation } = await import("@tanstack/solid-query")
+    return (options?: { failOffline?: boolean }) =>
+      useMutation(() => ({
+        mutationFn: (input: unknown) => mocks.update(input),
+        networkMode: options?.failOffline ? "always" : "online",
+      }))
+  })(),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
   useDeleteAgentArtifact: (options?: {
     onFailure?: (message: string) => void
@@ -2108,13 +2118,44 @@ describe("FilePreview", () => {
       ).toBeNull()
     )
     // The aborted send hands its text back through the closed sheet.
-    firstSheet.onInstructionChange("Tighten the intro")
+    firstSheet.onReturnInstruction("Tighten the intro")
 
     expect(await openDocumentAssistant()).toHaveValue("")
     setGraph("")
     flush()
     expect(await openDocumentAssistant()).toHaveValue("Tighten the intro")
   })
+
+  it.each(["", "Words for the other Space"])(
+    "keeps a failed send and the words typed after it when the Space on screen now holds %j",
+    async (elsewhere) => {
+      const [graph, setGraph] = createSignal("")
+      mocks.activeKgIDAccessor.mockImplementation(graph)
+      assistantSheets.instances.length = 0
+      renderPreview()
+      const box = await openDocumentAssistant()
+      const firstSheet = assistantSheets.instances.at(-1)!
+      // "Tighten the intro" is on its way when the next words are typed.
+      await fireEvent.input(box, { target: { value: "And shorten the end" } })
+
+      setGraph("app_other_owner")
+      flush()
+      await fireEvent.input(await openDocumentAssistant(), {
+        target: { value: elsewhere },
+      })
+      firstSheet.onReturnInstruction("Tighten the intro")
+      flush()
+
+      expect(
+        screen.getByRole("textbox", { name: "Document editing instructions" })
+      ).toHaveValue(elsewhere)
+      setGraph("")
+      flush()
+      expect(await openDocumentAssistant()).toHaveValue(
+        "And shorten the end\n\nTighten the intro"
+      )
+    }
+  )
 
   it("closes the document assistant when the active graph changes", async () => {
     const [graph, setGraph] = createSignal("")
@@ -4002,6 +4043,154 @@ describe("FilePreview", () => {
     await fireEvent.input(editor, { target: { value: "Online edit" } })
     await advanceAutosave()
     expect(mocks.update).toHaveBeenCalledTimes(3)
+  })
+
+  it.each([
+    ["repeats", "never left", new TypeError("Failed to fetch"), 2],
+    ["does not repeat", "was refused", new DittoHTTPError(500, "Broken"), 1],
+  ])(
+    "%s a save that %s once the connection is back",
+    async (_name, _why, failure, calls) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const connection = vi.spyOn(navigator, "onLine", "get")
+      try {
+        renderPreview()
+        const editor = await openSource()
+        connection.mockReturnValue(false)
+        window.dispatchEvent(new Event("offline"))
+        flush()
+        mocks.update.mockRejectedValueOnce(failure)
+        await fireEvent.input(editor, { target: { value: "Offline edit" } })
+        await advanceAutosave()
+        expect(screen.getByText("Save failed")).toBeVisible()
+        await fireEvent.input(editor, { target: { value: "Later edit" } })
+        connection.mockReturnValue(true)
+        window.dispatchEvent(new Event("online"))
+        flush()
+        await vi.advanceTimersByTimeAsync(10000)
+        expect(mocks.update).toHaveBeenCalledTimes(calls)
+        if (calls === 1) return
+        expect(mocks.update).toHaveBeenLastCalledWith(
+          expect.objectContaining({ content: "Later edit", baseRevision: 3 })
+        )
+        expect(screen.getByText("Saved")).toBeVisible()
+      } finally {
+        connection.mockRestore()
+      }
+    }
+  )
+
+  // The first save fails without a connection; the next ones are answered by the test.
+  const failedOffline = async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+    const connection = vi.spyOn(navigator, "onLine", "get")
+    onTestFinished(() => connection.mockRestore())
+    renderPreview()
+    const editor = await openSource()
+    connection.mockReturnValue(false)
+    window.dispatchEvent(new Event("offline"))
+    flush()
+    mocks.update.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    await fireEvent.input(editor, { target: { value: "Offline edit" } })
+    await advanceAutosave()
+    expect(screen.getByText("Save failed")).toBeVisible()
+    const answers: Array<PromiseWithResolvers<unknown>> = []
+    mocks.update.mockImplementation(() => {
+      const answer = Promise.withResolvers<unknown>()
+      answers.push(answer)
+      return answer.promise
+    })
+    const settle = () => vi.advanceTimersByTimeAsync(0)
+    return {
+      editor,
+      answers,
+      settle,
+      retry: screen.getByRole("button", { name: "Retry save" }),
+      online: async () => {
+        connection.mockReturnValue(true)
+        window.dispatchEvent(new Event("online"))
+        flush()
+        await settle()
+      },
+    }
+  }
+
+  it("sends one save when the connection is back while Retry runs", async () => {
+    const { answers, online, retry, settle } = await failedOffline()
+    await fireEvent.click(retry)
+    await settle()
+    expect(screen.getByText("Saving…")).toBeVisible()
+    await online()
+    answers[0].resolve({ ...artifact, revision: 4 })
+    await settle()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.update).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Saved")).toBeVisible()
+    expect(screen.queryByText("Save conflict")).toBeNull()
+  })
+
+  it("saves again when a save still fails after the connection is back", async () => {
+    const { answers, online, retry, settle } = await failedOffline()
+    await fireEvent.click(retry)
+    await settle()
+    await online()
+    answers[0].reject(new TypeError("Failed to fetch"))
+    await settle()
+    expect(answers).toHaveLength(2)
+    answers[1].resolve({ ...artifact, revision: 4 })
+    await settle()
+    expect(screen.getByText("Saved")).toBeVisible()
+  })
+
+  it("sends one save when Retry is pressed twice", async () => {
+    const { answers, retry, settle } = await failedOffline()
+    retry.click()
+    retry.click()
+    await settle()
+    answers[0].resolve({ ...artifact, revision: 4 })
+    await settle()
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.update).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Saved")).toBeVisible()
+  })
+
+  it.each(["autosave", "Cmd+S"])(
+    "saves what is typed while a save runs, by %s, on the new revision",
+    async (how) => {
+      const { answers, editor, online, settle } = await failedOffline()
+      await online()
+      expect(screen.getByText("Saving…")).toBeVisible()
+      await fireEvent.input(editor, { target: { value: "Typed meanwhile" } })
+      if (how === "Cmd+S")
+        await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+      await settle()
+      expect(answers).toHaveLength(1)
+      answers[0].resolve({ ...artifact, revision: 4 })
+      await settle()
+      if (how === "autosave") await advanceAutosave()
+      expect(answers).toHaveLength(2)
+      expect(mocks.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({ content: "Typed meanwhile", baseRevision: 4 })
+      )
+      answers[1].resolve({ ...artifact, revision: 5 })
+      await settle()
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(answers).toHaveLength(2)
+      expect(editor).toHaveValue("Typed meanwhile")
+      expect(screen.getByText("Saved")).toBeVisible()
+    }
+  )
+
+  it("still shows somebody else's change after the connection is back", async () => {
+    const { answers, editor, online, settle } = await failedOffline()
+    await online()
+    answers[0].reject(new DittoHTTPError(409, "Conflict"))
+    await settle()
+    await fireEvent.keyDown(editor, { key: "s", metaKey: true })
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(mocks.update).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("Save conflict")).toBeVisible()
+    expect(readFileDraft(scope)?.content).toBe("Offline edit")
   })
 
   it("never retries a conflicted autosave or overwrites its local draft", async () => {

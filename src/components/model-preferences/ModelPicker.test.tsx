@@ -15,6 +15,11 @@ const mocks = vi.hoisted(() => ({
   teeLoading: false,
   teeError: false,
   teeRefetch: vi.fn(),
+  ask: vi.fn(),
+}))
+
+vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
+  useModelDataPolicyWarning: () => ({ maybeWarnBeforeModelSelect: mocks.ask }),
 }))
 
 vi.mock("@/hooks/useModelPreferences", () => ({
@@ -89,6 +94,44 @@ describe("ModelPicker", () => {
     mocks.teeLoading = false
     mocks.teeError = false
     mocks.teeRefetch.mockReset()
+    mocks.ask.mockReset()
+    mocks.ask.mockImplementation((_model, onConfirm) => onConfirm())
+  })
+
+  // Agents, workflow steps and automations all pick a model here.
+  it("asks before a model is chosen, and not when it is reset", () => {
+    let allow!: () => void
+    mocks.ask.mockImplementation((_model, onConfirm) => (allow = onConfirm))
+    const select = vi.fn()
+    render(() => <ModelPicker value="other/model" onSelect={select} />)
+    fireEvent.click(screen.getByRole("button", { name: /GPT-6 Luna/ }))
+    expect(mocks.ask.mock.calls[0]![0].name).toBe(nonTeeModel.name)
+    expect(mocks.ask.mock.calls[0]![2]).toMatchObject({ inUse: false })
+    expect(select).not.toHaveBeenCalled()
+    allow()
+    expect(select.mock.calls).toEqual([[nonTeeModel.name]])
+
+    fireEvent.click(screen.getByRole("button", { name: "Default" }))
+    expect(mocks.ask).toHaveBeenCalledOnce()
+    expect(select).toHaveBeenLastCalledWith("")
+  })
+
+  it("knows the saved model behind a draft", () => {
+    render(() => (
+      <ModelPicker
+        value="other/model"
+        savedValue={nonTeeModel.name}
+        onSelect={vi.fn()}
+      />
+    ))
+    fireEvent.click(screen.getByRole("button", { name: /GPT-6 Luna/ }))
+    expect(mocks.ask.mock.calls[0]![2]).toMatchObject({ inUse: true })
+  })
+
+  it("says when the model is already in use", () => {
+    render(() => <ModelPicker value={nonTeeModel.name} onSelect={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { pressed: true }))
+    expect(mocks.ask.mock.calls[0]![2]).toMatchObject({ inUse: true })
   })
 
   afterEach(cleanup)

@@ -1,3 +1,4 @@
+import type { User } from "firebase/auth"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
@@ -63,7 +64,8 @@ export async function unstarModel(modelId: string) {
 }
 
 export async function saveUserAcknowledgement(
-  input: SaveUserAcknowledgementInput
+  input: SaveUserAcknowledgementInput,
+  user: User
 ) {
   return await fetchDittoAPIOrThrow(
     "/api/v5/user-acknowledgements",
@@ -71,6 +73,7 @@ export async function saveUserAcknowledgement(
     {
       method: "PUT",
       body: input,
+      user,
     }
   )
 }

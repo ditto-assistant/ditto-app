@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep searching your memories",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to your search after choosing Search memories",
+          "description": "After you choose Search memories, keyboard focus returns to the search field so you can quickly refine your query."
+        }
+      ]
+    }
+  ]
+}

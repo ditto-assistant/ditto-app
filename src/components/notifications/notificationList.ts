@@ -208,6 +208,16 @@ export type Notification = {
   approvalTool?: string
   /** True when approving this row requires a WebAuthn passkey ceremony. */
   approvalRequiresPasskey?: boolean
+  /** The mark of the approval's row, sent back when it is allowed here. */
+  approvalMark?: string
+  /** Set while the call can only be approved on its card in the chat. */
+  approvedOnCardOnly?: boolean
+  /** Whether the call was held in a chat, so that a card there asks for it. */
+  approvalInChat?: boolean
+  /** Nobody knows whether the approved call ran, so the person has to check. */
+  outcomeUnknown?: boolean
+  /** The chat it waits in, as far as known. */
+  approvalChat?: { graphId: string; sessionId: string }
   /** Local computer approval metadata (DITTO-3258). */
   approvalCanGrantScoped?: boolean
   approvalComputerName?: string

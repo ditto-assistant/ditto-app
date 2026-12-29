@@ -264,6 +264,13 @@ it("follows a card moved back from won't do", async () => {
   expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
 })
 
+it("ignores held Enter on Details but allows fresh Enter and Space", () => {
+  const details = screen.getByRole("button", { name: "Details for Alpha" })
+  expect(fireEvent.keyDown(details, { key: "Enter" })).toBe(true)
+  expect(fireEvent.keyDown(details, { key: " ", repeat: true })).toBe(true)
+  expect(fireEvent.keyDown(details, { key: "Enter", repeat: true })).toBe(false)
+})
+
 it("focuses the title to edit, and the edit button after saving or cancelling", async () => {
   press("button", "Details for Alpha")
   const edit = async () => {
@@ -275,6 +282,10 @@ it("focuses the title to edit, and the edit button after saving or cancelling", 
   await edit()
   press("button", "Cancel")
   await waitFor(() => expect(focusedName()).toBe("Edit Alpha"))
+
+  // Cancel can return focus before Enter is released.
+  const trigger = screen.getByRole("button", { name: "Edit Alpha" })
+  expect(fireEvent.keyDown(trigger, { key: "Enter", repeat: true })).toBe(false)
 
   type(await edit(), "Alpha two")
   const save = screen.getByRole("button", { name: "Save changes" })

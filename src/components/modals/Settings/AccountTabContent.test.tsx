@@ -8,7 +8,15 @@ import {
   waitFor,
   within,
 } from "@solidjs/testing-library"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 import type { User } from "@/api/getUser"
 import { DittoBackendError } from "@/types/errors"
 import AccountTabContent, { AccountProfileEditor } from "./AccountTabContent"
@@ -757,6 +765,18 @@ describe("AccountTabContent", () => {
     expect(screen.queryByTestId("settings-handle-error")).toBeNull()
   })
 
+  it("keeps the caret before the existing suffix after stripping @", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Ditto handle") as HTMLInputElement
+    field.value = "@rivera"
+    field.setSelectionRange(1, 1)
+    await fireEvent.input(field)
+    expect(field.value).toBe("rivera")
+    expect(field.selectionStart).toBe(0)
+    expect(field.selectionEnd).toBe(0)
+  })
+
   it("validates the handle inline as you type and never saves a malformed one (DITTO-1766)", async () => {
     const { toast } = await import("@/lib/toast")
     vi.mocked(toast.error).mockClear()
@@ -1091,6 +1111,8 @@ describe("AccountTabContent", () => {
     await fireEvent.input(description, { target: { value: "Something new." } })
     const reset = screen.getByRole("button", { name: "Reset changes" })
     reset.focus()
+    const focus = vi.spyOn(HTMLInputElement.prototype, "focus")
+    onTestFinished(() => focus.mockRestore())
     await fireEvent.click(reset)
     await waitFor(() =>
       expect(screen.getByRole("textbox", { name: "Description" })).toHaveValue(
@@ -1102,6 +1124,9 @@ describe("AccountTabContent", () => {
     await waitFor(() =>
       expect(screen.getByLabelText("First name")).toHaveFocus()
     )
+    // Reset can be a full screen below the first field on a phone.
+    expect(focus).toHaveBeenCalled()
+    expect(focus.mock.calls.at(-1)?.[0]?.preventScroll).not.toBe(true)
     expect(screen.getByRole("button", { name: "Reset changes" })).toBeDisabled()
   })
 

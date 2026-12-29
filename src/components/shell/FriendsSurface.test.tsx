@@ -1,3 +1,4 @@
+import { DittoBackendError } from "@/types/errors"
 import { cleanup, fireEvent, render, screen } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { readFileSync } from "node:fs"
@@ -23,6 +24,7 @@ const mocks = vi.hoisted(() => ({
   retryRequests: vi.fn(),
   friendSearchOpen: false,
   friendsSearchQuery: "",
+  userSearchError: undefined as unknown,
   openFriend: vi.fn(),
   openFriendSearch: vi.fn(),
   closeFriendSearch: vi.fn(),
@@ -142,8 +144,9 @@ vi.mock("@/hooks/useFriends", () => ({
     isSuccess: true,
   }),
   useUserSearch: () => ({
-    data: mocks.userSearchResults,
-    isError: false,
+    data: mocks.userSearchError ? undefined : mocks.userSearchResults,
+    error: mocks.userSearchError,
+    isError: mocks.userSearchError !== undefined,
     isLoading: false,
     isPending: false,
     isSuccess: true,
@@ -161,6 +164,7 @@ describe("FriendsSurface", () => {
     mocks.requestsError = false
     mocks.friendSearchOpen = false
     mocks.friendsSearchQuery = ""
+    mocks.userSearchError = undefined
     mocks.friendRequests = []
     mocks.userSearchResults = []
     mocks.myProfileAvatarURL = "https://cdn.example.com/profiles/alan.png"
@@ -465,6 +469,21 @@ describe("FriendsSurface", () => {
     expect(screen.getByText("Searching profiles…")).toBeVisible()
     await fireEvent.input(input, { target: { value: " j " } })
     expect(screen.getByText(/Enter at least two characters/)).toBeVisible()
+  })
+
+  it("says when the search limit is reached instead of offering a retry", () => {
+    mocks.friendSearchOpen = true
+    mocks.friendsSearchQuery = "sam"
+    mocks.userSearchError = new DittoBackendError({
+      status: 429,
+      code: "people_search_daily_limit",
+      message: "internal text",
+    })
+    render(() => <FriendsSurface />)
+    expect(
+      screen.getByText(/^You've reached today's limit for finding people\./)
+    ).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
   })
 
   it("identifies each profile in the Add friend dialog", async () => {

@@ -75,6 +75,7 @@ import {
   type MergeIdentity,
   MergePath,
   MergeReview,
+  MergeStoreSubscriptionNotice,
   moveItems,
   notMovedItems,
   RadioList,
@@ -1678,6 +1679,10 @@ function ReviewStep(props: {
           </button>
         </Show>
       </DeletionWarning>
+      <MergeStoreSubscriptionNotice
+        notMoved={props.preview.notMoved}
+        sourceIsActive={props.sourceIsActive}
+      />
       <Show when={props.notice}>
         {(notice) => (
           <div

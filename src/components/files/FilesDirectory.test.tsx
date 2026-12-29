@@ -1731,6 +1731,13 @@ describe("FilesDirectory", () => {
 
         await remove(second)
         await waitFor(() => expect(star(third)).toHaveFocus())
+        if (control === "star" && detail === 0) {
+          const next = star(third)
+          const repeat = { key: "Enter", repeat: true }
+          expect(fireEvent.keyDown(next, repeat)).toBe(false)
+          fireEvent.keyUp(next, { key: "Enter" })
+          expect(fireEvent.keyDown(next, { key: "Enter" })).toBe(true)
+        }
         await remove(third)
         await waitFor(() => expect(star(first)).toHaveFocus())
         await remove(first)

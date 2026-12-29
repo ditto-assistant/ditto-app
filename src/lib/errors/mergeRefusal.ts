@@ -68,6 +68,8 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "account_merge_private_chats",
   "account_merge_confirm_private_chats",
   "graph_transfer_private_chats",
+  "graph_transfer_stored_files",
+  "agent_transfer_stored_files",
   "company_merge_private_chats",
   "agent_move_private_memories",
   "space_merge_encrypted",
@@ -176,6 +178,25 @@ export function mergeRefusal(
         t(
           msg(
             "The memories from its private chats can't move to a new owner yet. Nothing was changed."
+          )
+        )
+      )
+    // Files stay with the previous owner until a handover can copy them.
+    case "graph_transfer_stored_files":
+      return refused(
+        t(msg("This Space can't be handed over right now")),
+        t(
+          msg(
+            "Handing a Space to another person isn't possible at the moment. Nothing was changed."
+          )
+        )
+      )
+    case "agent_transfer_stored_files":
+      return refused(
+        t(msg("This agent can't be handed over right now")),
+        t(
+          msg(
+            "Handing an agent to another person isn't possible at the moment. Nothing was changed."
           )
         )
       )

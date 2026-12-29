@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import {
   AuthRequiredError,
   DittoBackendError,
@@ -11,6 +11,7 @@ import { errorActionLabel } from "./notifyError"
 import {
   formatErrorDetails,
   handleRefusalMessage,
+  isConnectionError,
   isRequestCancelledError,
   toUserFacingError,
   workflowInvalidReason,
@@ -420,8 +421,42 @@ describe("toUserFacingError", () => {
     )
   })
 
+  it("blames the connection only when nobody answered", () => {
+    const noNetwork = Object.assign(new Error("raw"), {
+      code: "auth/network-request-failed",
+    })
+    expect(toUserFacingError(noNetwork).title).toBe("You're offline")
+    expect(isConnectionError(noNetwork)).toBe(true)
+    const connection = vi
+      .spyOn(navigator, "onLine", "get")
+      .mockReturnValue(false)
+    try {
+      expect(isConnectionError(new Error("anything"))).toBe(true)
+      const answered = new DittoHTTPError(429, "slow down")
+      expect(isConnectionError(answered)).toBe(false)
+      expect(toUserFacingError(answered).title).toBe(
+        "Too many requests right now"
+      )
+    } finally {
+      connection.mockRestore()
+    }
+  })
+
   it("puts what the user can do first", () => {
     expect(toUserFacingError(new AuthRequiredError()).action).toBe("sign_in")
+    for (const code of [
+      "auth/user-token-expired",
+      "auth/user-not-found",
+      "auth/invalid-user-token",
+      "auth/invalid-refresh-token",
+    ]) {
+      const ended = toUserFacingError(Object.assign(new Error("raw"), { code }))
+      expect(ended.action, code).toBe("sign_in")
+      expect(ended.message, code).toBe("Sign in again to continue.")
+    }
+    expect(toUserFacingError(new DittoHTTPError(403, "no")).action).not.toBe(
+      "sign_in"
+    )
     expect(
       toUserFacingError(
         new DittoBackendError({ status: 402, message: "payment required" })
@@ -822,6 +857,32 @@ describe("expected conflicts", () => {
         { "Request-Id": `ref-${code ?? "none"}` }
       )
     )
+
+  it.each([
+    [
+      "account_deletion_waits",
+      "The account with this address will be deleted",
+      "take the deletion back in Settings",
+    ],
+    [
+      "account_being_deleted",
+      "The account with this address is being deleted",
+      "once that is done",
+    ],
+    [
+      "privacy_request_not_waiting",
+      "The deletion can't be taken back any more",
+      "already started",
+    ],
+  ])("explains %s, and offers no retry", (code, title, message) => {
+    const ue = toUserFacingError(
+      new DittoHTTPError(409, "HTTP 409", { payload: { code } }),
+      (text) => text
+    )
+    expect(ue.title).toBe(title)
+    expect(ue.message).toContain(message)
+    expect(ue.retryable).toBe(false)
+  })
 
   it.each([
     [

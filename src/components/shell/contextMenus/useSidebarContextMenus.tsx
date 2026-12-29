@@ -712,6 +712,7 @@ export function useSidebarContextMenus() {
     const openMoveSpace = () => {
       if (!confirmStillWritable()) return
       openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
+        displayName: options?.displayName,
         onMoved: options?.onMoved ?? options?.onNavigate,
       })
     }
@@ -747,7 +748,7 @@ export function useSidebarContextMenus() {
             icon: () => <Send class="h-4 w-4" />,
             onSelect: () => {
               if (!confirmStillWritable()) return
-              openTransferAgentModal(agent, agentKgID)
+              openTransferAgentModal(agent, agentKgID, options?.displayName)
             },
           },
         ]
@@ -944,7 +945,10 @@ export function useSidebarContextMenus() {
               label: t(msg("Customize")),
               icon: () => <BrandIcon name="customize" />,
               onSelect: () =>
-                openCustomizeAgentModal(agent, { focusField: "avatar" }),
+                openCustomizeAgentModal(agent, {
+                  focusField: "avatar",
+                  displayName: displayName !== name ? displayName : undefined,
+                }),
             },
           ]
         : canCustomize && (agent.kind === "main" || agent.kind === "chat")
@@ -955,7 +959,10 @@ export function useSidebarContextMenus() {
                 label: t(msg("Rename")),
                 icon: () => <BrandIcon name="edit" />,
                 onSelect: () =>
-                  openCustomizeAgentModal(agent, { focusField: "name" }),
+                  openCustomizeAgentModal(agent, {
+                    focusField: "name",
+                    displayName: displayName !== name ? displayName : undefined,
+                  }),
               },
             ]
           : []),

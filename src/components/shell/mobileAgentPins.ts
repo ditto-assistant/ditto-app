@@ -213,6 +213,8 @@ export function createMobileAgentPins(options: {
       ...press,
       onKeyDown: (event: KeyboardEvent) => {
         pointer = undefined
+        // Pin and Unpin can move focus to the new row before keyup.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
         press.onKeyDown(event)
       },
       onPointerDown: (event: PointerEvent) => {

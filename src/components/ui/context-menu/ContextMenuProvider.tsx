@@ -15,6 +15,7 @@ import { Check, ChevronRight } from "@/components/shell/AppIcons"
 import { INLINE_ACTION_CONFIRM_TIMEOUT_MS } from "@/hooks/useInlineActionConfirm"
 import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { cn } from "@/lib/utils"
 import { shouldAllowNativeContextMenu } from "./guard"
@@ -620,6 +621,17 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
   )
 
   const handleKeyDown = (event: KeyboardEvent) => {
+    const activation = event.key === "Enter" || event.key === " "
+    if (
+      isComposingKey(event) ||
+      (activation &&
+        (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey))
+    ) {
+      // A focused item can also receive a native click from the browser.
+      if (activation && event.target instanceof HTMLButtonElement)
+        event.preventDefault()
+      return
+    }
     const current = menu()
     if (!current) return
     const targets = focusableTargets()
@@ -727,7 +739,7 @@ export function ContextMenuProvider(props: { children: JSX.Element }) {
       selectKeyWithKeyboard(targets[targets.length - 1]!.key)
       return
     }
-    if (event.key === "Enter" || event.key === " ") {
+    if (activation) {
       event.preventDefault()
       // A held key must not both arm and confirm a destructive action.
       if (event.repeat) return

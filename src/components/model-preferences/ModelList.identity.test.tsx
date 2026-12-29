@@ -12,6 +12,8 @@ const detailsState = vi.hoisted(() => ({
   deferSelection: false,
   finishSelection: undefined as undefined | (() => void),
   profilePending: false,
+  track: vi.fn(),
+  haptic: vi.fn(),
 }))
 
 vi.mock("@/hooks/useUser", () => ({
@@ -48,9 +50,9 @@ vi.mock("@/hooks/useModelDataPolicyWarning", () => ({
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ showConfirmationDialog: vi.fn() }),
 }))
-vi.mock("@/lib/analytics", () => ({ track: vi.fn() }))
+vi.mock("@/lib/analytics", () => ({ track: detailsState.track }))
 vi.mock("@/lib/haptics", () => ({
-  triggerHaptic: vi.fn(),
+  triggerHaptic: detailsState.haptic,
   VibrationPatterns: { Success: [], Warning: [] },
 }))
 vi.mock("./ModelFamilyRow", () => ({
@@ -188,6 +190,26 @@ const baseProps = {
 }
 
 describe("ModelList identity", () => {
+  it("reports and signals a choice only when it is made", () => {
+    detailsState.deferSelection = true
+    detailsState.track.mockClear()
+    detailsState.haptic.mockClear()
+    render(() => (
+      <ModelList
+        {...baseProps}
+        viewMode="list"
+        models={[model("a", "A", "")]}
+      />
+    ))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Select model" }))
+    expect(detailsState.track).not.toHaveBeenCalled()
+    expect(detailsState.haptic).not.toHaveBeenCalled()
+    detailsState.finishSelection!()
+    expect(detailsState.track).toHaveBeenCalledOnce()
+    expect(detailsState.haptic).toHaveBeenCalledOnce()
+  })
+
   it.each([false, true])(
     "distinguishes pending and unavailable workspace access (%s)",
     (missing) => {

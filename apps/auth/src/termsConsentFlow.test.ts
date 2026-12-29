@@ -650,6 +650,27 @@ describe("consent_required on the auth surface (DITTO-2792)", () => {
     expect(JSON.stringify(first.page)).not.toContain(SENTINEL)
   })
 
+  it("says that the email address has to be confirmed first", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+        new URL(String(input)).pathname === "/api/v2/oauth/authorize"
+          ? reply(403, {
+              message: SENTINEL,
+              code: "email_confirmation_required",
+            })
+          : backend(input, init)
+      )
+    )
+    const { page } = await post("/auth/oauth/approve", [
+      ...session,
+      ["returnTo", consentPath],
+      ...oauthDecision,
+    ])
+    expect(page!.error?.message).toMatch(/^Confirm your email address first\./)
+    expect(JSON.stringify(page)).not.toContain(SENTINEL)
+  })
+
   it("names a linked account that still owes consent, without agreeing for it", async () => {
     consent = { terms: true, ai: true, everAccepted: true }
     const bare =

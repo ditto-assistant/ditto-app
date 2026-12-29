@@ -26,8 +26,10 @@ import {
 import { searchApprovalContacts } from "@/api/approvalContacts"
 import {
   approveToolApproval,
+  NOT_SHOWN,
   rejectToolApproval,
   type SendEdits,
+  type ShownMark,
   type ToolApproval,
 } from "@/api/chatToolApprovals"
 import {
@@ -94,9 +96,26 @@ import {
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import { createShownMarkGuard } from "./shownMarkGuard"
+import {
+  closedToolApprovalText,
+  openAgainText,
+  OUTCOME_UNKNOWN,
+  reopenedToolApprovalText,
+  toolApprovalRefusal,
+  visibleToolHost,
+  visibleToolText,
+  wasReopened,
+} from "./toolApprovalNotices"
 import { CHAT_SEND_APPS, ChatSendApproval } from "./TelegramSendApproval"
 import { TweetCard } from "./TweetCard"
 import { resolveChatAppLink } from "@/lib/chatAppLinks"
+import {
+  closeListedApproval,
+  decidableApprovalsKey,
+  outcomeIsUnknown,
+} from "@/hooks/useNotificationInbox"
+import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { X_WRITE_TOOLS } from "@/lib/tweetCardState"
 import { OpenInChatAppButton } from "./OpenInChatAppButton"
 import { agentHandoffFromApproval } from "@/lib/agentHandoff"
@@ -143,6 +162,18 @@ type CardState =
   | "expired"
   | "unavailable"
   | "load-error"
+
+/** The server's words for a card that is over. */
+const ENDED = new Set([
+  "applied",
+  "approved",
+  "rejected",
+  "denied",
+  "dismissed",
+  "cancelled",
+  "failed",
+  "expired",
+])
 
 const TERMINAL_STATES = new Set<CardState>([
   "applied",
@@ -448,6 +479,7 @@ export const ToolApprovalCard: Component<{
       setConfirmed(undefined)
       setDeciding(null)
       setDecisionError("")
+      setAnswer(undefined)
       setRefused(false)
       setDecidedHere(false)
       setProvingPasskey(false)
@@ -484,6 +516,45 @@ export const ToolApprovalCard: Component<{
     return local ?? current
   }
 
+  // Why the last approval here ran nothing. It is about the row as it was read
+  // then: a later read or a live update brings what the server says now.
+  const [answer, setAnswer] = createSignal<{
+    code?: string
+    readAt: number
+    shownMark: ShownMark
+  }>()
+  const refusal = () => toolApprovalRefusal(t, answer()?.code)
+  // What this session was told counts only until the server has an end state. A
+  // read that was under way can still say "pending" after a live update did.
+  const rowIsOpen = () =>
+    (row()?.status ?? "pending") === "pending" &&
+    !ENDED.has(
+      hydratedCardState(auth.user()?.uid, toolApprovalCardKey(approvalId()))
+        ?.status ?? ""
+    )
+  const unknownToPerson = () =>
+    rowIsOpen() && outcomeIsUnknown(auth.user()?.uid, approvalId())
+  const closedByAnswer = () => {
+    if (!rowIsOpen()) return undefined
+    // It may have run, so an old "pending" must not offer it again.
+    if (unknownToPerson()) return closedToolApprovalText(t, OUTCOME_UNKNOWN)
+    return refusal()?.closed && answer()?.readAt === query.dataUpdatedAt
+      ? refusal()?.notRun
+      : undefined
+  }
+  // The current tool is not on the card, so it can't be approved: there is no
+  // mark of it, or only the one that was just refused.
+  const toolNotShown = () => {
+    const mark = row()?.shownMark
+    if (!mark) return !!refusal()?.toolChanged || wasReopened(row())
+    return !!refusal()?.toolChanged && mark === answer()?.shownMark
+  }
+
+  const markGuard = createShownMarkGuard(
+    () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
+    () => row()?.shownMark
+  )
+
   const state = createMemo<CardState>(() => {
     const local = deciding()
     if (local) return local === "reject" ? "rejecting" : "approving"
@@ -515,6 +586,7 @@ export const ToolApprovalCard: Component<{
     if (current) {
       const fromRow = stateFromRow(current)
       if (fromRow === "pending") {
+        if (closedByAnswer()) return "failed"
         // Server-authoritative hydrated card state (from history or realtime
         // chat.card.updated) outranks a stale cached pending row so a decided
         // card never stays actionable.
@@ -899,7 +971,9 @@ export const ToolApprovalCard: Component<{
       receipt.status !== "completed"
     ) {
       setRetrying(false)
-      toast.error(t(msg("Couldn't reach Ditto. Try again from the chat.")))
+      // The composer says itself why it held a message back.
+      if (receipt.status === "unavailable")
+        toast.error(t(msg("Couldn't reach Ditto. Try again from the chat.")))
     }
   }
 
@@ -946,6 +1020,35 @@ export const ToolApprovalCard: Component<{
     }
   }
 
+  // Why this card is open again: what the server keeps on it, and in addition
+  // what the approval here was just answered with.
+  const reopenedNotice = () =>
+    state() === "pending" ? reopenedToolApprovalText(t, row()) : undefined
+  const answerNotice = () =>
+    state() !== "pending" || answer()?.code === row()?.noteCode
+      ? undefined
+      : refusal()?.closed
+        ? // Closed by its answer, yet still open on the server.
+          wasReopened(row())
+          ? undefined
+          : openAgainText(t)
+        : refusal()?.notRun
+  const currentToolDescription = () =>
+    wasReopened(row()) ? visibleToolText(row()?.toolDescription) : ""
+  const currentToolHost = () =>
+    wasReopened(row()) ? visibleToolHost(row()?.toolHost) : ""
+  // Why this card is closed without a result.
+  const closedNotice = () =>
+    state() === "failed"
+      ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
+      : undefined
+
+  // A failed card asks for nothing any more, whether or not it says why.
+  const isClosed = () => state() === "failed" || !!closedNotice()
+
+  const outcomeUnknown = () =>
+    row()?.noteCode === OUTCOME_UNKNOWN || unknownToPerson()
+
   // A signed proposal is immutable. Require a confirmed discard before
   // putting editable text in this PR's composer for a fresh proposal.
   const editReview = async () => {
@@ -991,12 +1094,26 @@ export const ToolApprovalCard: Component<{
     send: { edits?: SendEdits; expectedSender?: string } = {}
   ) => {
     if (decisionInFlight || deciding() || state() !== "pending") return
+    if (decision !== "reject" && toolNotShown()) return
+    if (decision !== "reject" && !markGuard.ready()) {
+      const notice = document.querySelector<HTMLElement>(
+        `[data-tool-approval="${CSS.escape(approvalId())}"] [data-tool-approval-reason]`
+      )
+      notice?.scrollIntoView?.({ block: "nearest" })
+      notice?.focus({ preventScroll: true })
+      return
+    }
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
+    // What the person sees now. The row may change before the request goes out,
+    // while a passkey is asked for, and the server compares this with the card.
+    const shownMark = row()?.shownMark ?? NOT_SHOWN
     setReviewAlways(false)
     decisionInFlight = true
     const generation = decisionGeneration
+    // A disabled button loses the focus; it returns if the card stays open.
+    const focusedCard = document.activeElement?.closest("[data-tool-approval]")
     setDecisionError("")
     setDeciding(decision)
     let passkeyProof: string | undefined
@@ -1042,6 +1159,7 @@ export const ToolApprovalCard: Component<{
         setAwaitingServerGate(false)
     }
     if (gated) setAwaitingServerGate(true)
+    setAnswer(undefined)
     let response = await (decision === "reject"
       ? rejectToolApproval(id)
       : approveToolApproval(id, {
@@ -1049,6 +1167,7 @@ export const ToolApprovalCard: Component<{
           edits: send.edits,
           expectedSender: send.expectedSender,
           passkeyProof,
+          shownMark,
         }))
 
     // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
@@ -1098,6 +1217,7 @@ export const ToolApprovalCard: Component<{
         edits: send.edits,
         expectedSender: send.expectedSender,
         passkeyProof,
+        shownMark,
       })
     }
     // Whatever the outcome, the server row moved (or was already settled), so
@@ -1166,6 +1286,25 @@ export const ToolApprovalCard: Component<{
     }
     if (response.err) {
       setResponseRef(toUserFacingError(response.err, t).referenceId)
+      setAnswer({
+        code: getErrorCode(response.err),
+        readAt: query.dataUpdatedAt,
+        shownMark,
+      })
+      flush()
+      const code = getErrorCode(response.err)
+      if (code && uid && refusal()?.closed) {
+        closeListedApproval(id, code, uid)
+        flush()
+      }
+      if (refusal())
+        void queryClient.invalidateQueries({ queryKey: decidableApprovalsKey })
+      if (closedByAnswer()) {
+        // It closes at once, even if the row can't be read again now.
+        setDecidedHere(true)
+        setDeciding(null)
+        flush()
+      }
       // The server records a failed approved call on the row, so re-reading it
       // below is what decides the card; this line covers everything else.
       const status = getErrorStatus(response.err)
@@ -1185,7 +1324,7 @@ export const ToolApprovalCard: Component<{
         setDecisionError(
           t(msg("Passkey verification is required to approve this purchase."))
         )
-      } else {
+      } else if (!refusal()) {
         setDecisionError(decisionErrorText(response.err))
         if (decision !== "reject")
           setRefused(
@@ -1217,15 +1356,26 @@ export const ToolApprovalCard: Component<{
         setDecisionError("")
       }
     }
-    setDecidedHere(true)
-    if (decision !== "reject") {
-      const refreshedStatus = refreshed?.status ?? row()?.status
-      if (refreshedStatus && refreshedStatus !== "pending") {
-        setApprovedHere(true)
-      }
+    const refreshedStatus = refreshed?.status ?? row()?.status
+    if (refreshedStatus && refreshedStatus !== "pending") {
+      setDecidedHere(true)
+      if (decision !== "reject") setApprovedHere(true)
     }
     releaseGate()
     setDeciding(null)
+    flush()
+    if (state() !== "pending") return
+    setDecidedHere(false)
+    if (refusal()?.toolChanged) markGuard.present()
+    // The error, the answer or the note, whichever is on the card now.
+    restoreFocusIfDropped(
+      Array.from(
+        focusedCard?.querySelectorAll<HTMLElement>(
+          "[data-tool-approval-feedback]"
+        ) ?? []
+      ).at(-1),
+      { preventScroll: true }
+    )
   }
 
   // Refresh Space switcher/settings caches when an approval reaches confirmed
@@ -1818,8 +1968,12 @@ export const ToolApprovalCard: Component<{
                       when={state() === "expired"}
                       fallback={
                         <Show
-                          when={isGitHubReview()}
-                          fallback={<T>Approval required</T>}
+                          when={isGitHubReview() && !isClosed()}
+                          fallback={
+                            <Show when={!isClosed()} fallback={<T>Closed</T>}>
+                              <T>Approval required</T>
+                            </Show>
+                          }
                         >
                           <T>GitHub review draft</T>
                         </Show>
@@ -1848,29 +2002,36 @@ export const ToolApprovalCard: Component<{
                         <>
                           <Show when={appName()}>
                             {(app) => (
-                              <span class="font-medium">{app()} · </span>
+                              <span class="font-medium">
+                                {app()}
+                                {isClosed() ? "" : " · "}
+                              </span>
                             )}
                           </Show>
                           <Show
                             when={state() === "expired"}
                             fallback={
-                              <Show
-                                when={isSend()}
-                                fallback={
-                                  <Show
-                                    when={props.fromDigest}
-                                    fallback={
+                              <Show when={!isClosed()}>
+                                <Show
+                                  when={isSend()}
+                                  fallback={
+                                    <Show
+                                      when={props.fromDigest}
+                                      fallback={
+                                        <T>
+                                          Ditto is waiting for your answer and
+                                          continues once you decide.
+                                        </T>
+                                      }
+                                    >
                                       <T>
-                                        Ditto is waiting for your answer and
-                                        continues once you decide.
+                                        Review this request before deciding.
                                       </T>
-                                    }
-                                  >
-                                    <T>Review this request before deciding.</T>
-                                  </Show>
-                                }
-                              >
-                                <T>Ready for you to review and send.</T>
+                                    </Show>
+                                  }
+                                >
+                                  <T>Ready for you to review and send.</T>
+                                </Show>
                               </Show>
                             }
                           >
@@ -1931,6 +2092,24 @@ export const ToolApprovalCard: Component<{
                   )}
                 </Show>
               </p>
+              <Show
+                when={
+                  state() === "pending" &&
+                  sharingNote(
+                    row()?.toolName ?? props.proposal.spec.toolName,
+                    row()?.arguments ?? props.proposal.spec.arguments
+                  )
+                }
+              >
+                {(note) => (
+                  <p
+                    class="mt-1 text-sm text-muted-foreground"
+                    data-testid="approval-sharing-note"
+                  >
+                    {t(note())}
+                  </p>
+                )}
+              </Show>
 
               <Show when={rows().length > 0}>
                 <dl class="mt-3 min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
@@ -2091,9 +2270,85 @@ export const ToolApprovalCard: Component<{
                 </p>
               </Show>
 
+              <Show when={reopenedNotice()}>
+                {(notice) => (
+                  <div
+                    data-tool-approval-feedback
+                    tabindex="-1"
+                    class="mt-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
+                    data-testid="tool-approval-notice"
+                    data-tool-approval-reason
+                  >
+                    <div
+                      role={
+                        answerNotice() || decisionError() ? undefined : "alert"
+                      }
+                    >
+                      {notice()}
+                    </div>
+                    <Show when={currentToolHost()}>
+                      {(host) => (
+                        <p class="m-0 mt-2 text-xs text-muted-foreground">
+                          <T>Address now</T>:{" "}
+                          <bdi dir="ltr" class="font-mono text-foreground">
+                            {host()}
+                          </bdi>
+                        </p>
+                      )}
+                    </Show>
+                    <Show when={currentToolDescription()}>
+                      {(description) => (
+                        <details class="mt-1 text-xs text-muted-foreground">
+                          <summary class="cursor-pointer rounded-sm py-3 focus-visible:outline-2 focus-visible:outline-ring sm:py-2">
+                            <T>What the tool says about itself now</T>
+                          </summary>
+                          <div
+                            role="group"
+                            aria-label={t(
+                              msg("What the tool says about itself now")
+                            )}
+                            tabindex="0"
+                            dir="auto"
+                            class="max-h-60 overflow-y-auto overscroll-contain rounded-sm whitespace-pre-wrap focus-visible:outline-2 focus-visible:outline-ring"
+                          >
+                            {description()}
+                          </div>
+                        </details>
+                      )}
+                    </Show>
+                  </div>
+                )}
+              </Show>
+
+              <Show when={answerNotice()}>
+                {(answer) => (
+                  <p
+                    data-tool-approval-feedback
+                    tabindex="-1"
+                    class="m-0 mt-2 rounded-md border border-border bg-muted/50 p-3 text-sm text-foreground [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
+                    role={decisionError() ? undefined : "alert"}
+                  >
+                    {answer()}
+                  </p>
+                )}
+              </Show>
+              <Show when={state() === "pending" && toolNotShown()}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  class="mt-2 min-h-11 sm:min-h-9"
+                  disabled={query.isFetching}
+                  onClick={() => void query.refetch()}
+                >
+                  <T>Reload</T>
+                </Button>
+              </Show>
+
               <Show when={decisionError() && state() === "pending"}>
                 <p
-                  class="mt-2 text-xs text-destructive [overflow-wrap:anywhere]"
+                  data-tool-approval-feedback
+                  tabindex="-1"
+                  class="mt-2 rounded-sm text-xs text-destructive [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-ring"
                   role="alert"
                 >
                   {decisionError()}
@@ -2103,9 +2358,11 @@ export const ToolApprovalCard: Component<{
               <Show when={state() === "failed" && !delivery()}>
                 <p class="mt-2 text-xs text-destructive" role="alert">
                   <Show
-                    when={isGitHubReview()}
+                    when={isGitHubReview() && !closedNotice()}
                     fallback={
-                      <T>The approved action could not be completed.</T>
+                      closedNotice() ?? (
+                        <T>The approved action could not be completed.</T>
+                      )
                     }
                   >
                     <Show
@@ -2124,7 +2381,11 @@ export const ToolApprovalCard: Component<{
                     </Show>
                   </Show>
                 </p>
-                <Show when={!githubReviewNotSent() && row()?.error}>
+                <Show
+                  when={
+                    !githubReviewNotSent() && !closedNotice() && row()?.error
+                  }
+                >
                   {(detail) => (
                     <p class="mt-1 text-xs text-muted-foreground [overflow-wrap:anywhere]">
                       {detail()}
@@ -2141,7 +2402,9 @@ export const ToolApprovalCard: Component<{
                     class="min-h-11 sm:min-h-9"
                     onClick={() => void decide("approve")}
                     disabled={
-                      state() !== "pending" || !githubReviewDetailsComplete()
+                      state() !== "pending" ||
+                      !githubReviewDetailsComplete() ||
+                      toolNotShown()
                     }
                   >
                     <Show
@@ -2235,7 +2498,7 @@ export const ToolApprovalCard: Component<{
                       variant="outline"
                       class="min-h-11 sm:min-h-9"
                       onClick={() => setReviewAlways(true)}
-                      disabled={state() !== "pending"}
+                      disabled={state() !== "pending" || toolNotShown()}
                       data-tool-approval-always
                     >
                       <Show
@@ -2250,7 +2513,13 @@ export const ToolApprovalCard: Component<{
                         <T>Running…</T>
                       </Show>
                     </Button>
-                    <Show when={reviewAlways() && state() === "pending"}>
+                    <Show
+                      when={
+                        reviewAlways() &&
+                        state() === "pending" &&
+                        !toolNotShown()
+                      }
+                    >
                       <div class="w-full space-y-2 rounded-md border p-3 text-sm">
                         <Show
                           when={row()?.chatAppRead}
@@ -2484,13 +2753,29 @@ export const ToolApprovalCard: Component<{
                   <span
                     ref={(el: HTMLElement) => (statusRef = el)}
                     tabindex="-1"
+                    data-tool-approval-settled
                     class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <Show
                       when={state() === "applied"}
                       fallback={
                         <>
-                          <X size={14} aria-hidden="true" />
+                          <Show
+                            when={closedNotice() && outcomeUnknown()}
+                            fallback={
+                              <X
+                                size={14}
+                                class="shrink-0"
+                                aria-hidden="true"
+                              />
+                            }
+                          >
+                            <ShieldAlert
+                              size={14}
+                              class="shrink-0"
+                              aria-hidden="true"
+                            />
+                          </Show>
                           {state() === "rejected" ? (
                             <Show
                               when={isGitHubReview()}
@@ -2505,6 +2790,13 @@ export const ToolApprovalCard: Component<{
                               Expired, older approval. Nothing was sent or
                               changed.
                             </T>
+                          ) : closedNotice() ? (
+                            <Show
+                              when={outcomeUnknown()}
+                              fallback={<T>Closed. Nothing was run.</T>}
+                            >
+                              <T>The outcome is unknown</T>
+                            </Show>
                           ) : githubReviewNotSent() ? (
                             <T>Review not sent</T>
                           ) : isGitHubReview() ? (
@@ -2572,6 +2864,29 @@ export const ToolApprovalCard: Component<{
 
 // Mirrors backend core.IsOperationRunnerTool: a tool that runs whichever
 // operation its arguments name (HighLevel's execute_operation).
+/** What an approval that lets other people in gives them, or undefined. */
+function sharingNote(
+  toolName: string | undefined,
+  args: Record<string, unknown> | null | undefined
+) {
+  switch (toolName) {
+    case "share_mcp_server_with_space":
+      return msg(
+        "Members of that Space can use this connection through your account, even if they have no access to it themselves. To undo it, choose Revoke next to it in Spaces & sharing."
+      )
+    case "share_mcp_server_with_teammate":
+      return msg(
+        "This teammate can use the connection through your account once they accept, even if they have no access to it themselves. You can stop sharing it at any time."
+      )
+    case "set_space_sharing":
+      // Turning it off lets nobody in.
+      if (args?.publicSubscriptionsEnabled === false) return
+      return msg(
+        "If this is your personal Space, it includes chat history saved from apps you've connected."
+      )
+  }
+}
+
 function isOperationRunnerTool(toolName: string | undefined): boolean {
   const name = toolName ?? ""
   const i = name.lastIndexOf("__")

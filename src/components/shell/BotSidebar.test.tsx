@@ -1227,6 +1227,26 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("finds namesakes by their full sidebar labels in mobile search", () => {
+    mocks.agents = () => [
+      agent("ops", { name: "Research" }),
+      agent("plan", { name: "Research", mainThreadId: "planning-chat" }),
+    ]
+    render(() => <MobileHomeSearch onClose={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: "Agents" }))
+    flush()
+    const result = (name: string) => screen.queryByRole("button", { name })
+    expect(result("Research · ops")).toBeVisible()
+    expect(result("Research · plan")).toBeVisible()
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "Research · plan" },
+    })
+    flush()
+    expect(result("Research · ops")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Research · plan" }))
+    expect(mocks.openThread).toHaveBeenCalledWith("planning-chat")
+  })
+
   const searchScenarios = [
     "failed",
     "created",
@@ -1737,6 +1757,20 @@ describe("BotSidebar", () => {
     ).toBeVisible()
   })
 
+  it.each([false, true])(
+    "announces loading only while waiting for the first agents (mobile=%s)",
+    (mobile) => {
+      const [listed, setListed] = createSignal<ChatAgent[]>([])
+      mocks.agents = listed
+      mocks.pending = true
+      render(() => <BotSidebar mobile={mobile} />)
+      expect(screen.getByRole("status")).toHaveTextContent("Loading agents…")
+      setListed([agent("ops")])
+      flush()
+      expect(screen.queryByText("Loading agents…")).toBeNull()
+    }
+  )
+
   it("shows Ditto while the directory is still loading or failed", () => {
     mocks.agents = () => []
     mocks.pending = true
@@ -2106,30 +2140,35 @@ describe("BotSidebar", () => {
     }
   )
 
-  it("announces a settled empty chat search without moving focus", () => {
-    const [phase, setPhase] = createSignal("debounce")
+  it("announces chat loading and search progress without moving focus", () => {
+    const [phase, setPhase] = createSignal("pending")
     mocks.lanePhase = phase
     mocks.laneError = () => phase() === "error"
     mocks.laneSessions = () => (phase() === "match" ? [thread("found")] : [])
     render(() => <BotSidebar />)
     fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
     flush()
-    expect(screen.getByText("No other chats yet.")).toBeVisible()
-    setPhase("fetching")
-    flush()
-    expect(screen.getByText("No other chats yet.")).toBeVisible()
     const field = screen.getByRole("searchbox")
     const status = field
       .closest(".bot-threads")!
       .querySelector('[role="status"]')
     expect(status).toBeInTheDocument()
+    expect(status).toHaveTextContent("Loading chats…")
+    setPhase("settled")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
+    setPhase("fetching")
+    flush()
+    expect(screen.getByText("No other chats yet.")).toBeVisible()
     expect(status).toHaveTextContent(/^$/)
     field.focus()
     fireEvent.input(field, { target: { value: "found" } })
     for (const state of ["debounce", "pending", "fetching", "more", "error"]) {
       setPhase(state)
       flush()
-      expect(status).toHaveTextContent(/^$/)
+      expect(status).toHaveTextContent(
+        state === "debounce" || state === "pending" ? "Searching…" : /^$/
+      )
       expect(screen.queryByText("No chats match.")).toBeNull()
     }
     expect(
@@ -2278,6 +2317,22 @@ describe("BotSidebar", () => {
       else if (scenario === "empty" || scenario === "moved")
         expect(back).toHaveFocus()
       else expect(document.body).toHaveFocus()
+    }
+  )
+
+  it.each([false, true])(
+    "keeps the generated suffix outside the truncated agent name (mobile %s)",
+    (mobile) => {
+      const name = "Research · Development and project operations"
+      mocks.agents = () => [agent("ops", { name }), agent("plan", { name })]
+      render(() => <BotSidebar mobile={mobile} />)
+      for (const id of ["ops", "plan"]) {
+        const row = screen.getByRole("button", { name: name + " · " + id })
+        expect(row.querySelector(".bot-row__name-base")?.textContent).toBe(name)
+        expect(row.querySelector(".bot-row__name-suffix")?.textContent).toBe(
+          "· " + id
+        )
+      }
     }
   )
 
@@ -2873,6 +2928,27 @@ describe("BotSidebar", () => {
     }
   )
 
+  it.each(["Recent", "All chats"])("names pinned chats in %s", (view) => {
+    const lastActivityAt = new Date().toISOString()
+    const rows = [
+      thread("Incident 7", { agentId: "ops", pinned: true, lastActivityAt }),
+      thread("Incident 8", { agentId: "ops", lastActivityAt }),
+    ]
+    if (view === "Recent") mocks.sessions = rows
+    else mocks.laneSessions = () => rows
+    render(() => <BotSidebar />)
+    if (view === "All chats") {
+      fireEvent.click(screen.getByRole("button", { name: "Ops agent chats" }))
+      flush()
+    }
+    expect(
+      screen.getByRole("button", { name: /^Incident 7/ })
+    ).toHaveAccessibleName(/Pinned/)
+    expect(
+      screen.getByRole("button", { name: /^Incident 8/ })
+    ).not.toHaveAccessibleName(/Pinned/)
+  })
+
   it("updates the unread marker in All chats even without a pin or timestamp", () => {
     const [unread, setUnread] = createSignal(true)
     mocks.laneSessions = () => [
@@ -3277,7 +3353,7 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     expect(
-      screen.getByRole("button", { name: "Recent Ops agent chats" })
+      screen.getByRole("button", { name: "Recent Ops agent chats · 1" })
     ).toHaveTextContent("Recent · 1")
   })
 
@@ -3290,7 +3366,7 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     const toggle = screen.getByRole("button", {
-      name: "Recent Ops agent chats",
+      name: "Recent Ops agent chats · 1",
     })
     expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
     expect(fireEvent.keyDown(toggle, { key: "Enter", repeat: true })).toBe(
@@ -3301,6 +3377,7 @@ describe("BotSidebar", () => {
 
   it("folds an agent's recent threads and remembers it", () => {
     mocks.sessions = [
+      thread("ops-other", { agentId: "ops", pinned: true }),
       thread("ops-today", {
         agentId: "ops",
         lastActivityAt: new Date().toISOString(),
@@ -3308,7 +3385,7 @@ describe("BotSidebar", () => {
     ]
     render(() => <BotSidebar />)
     const toggle = screen.getByRole("button", {
-      name: "Recent Ops agent chats",
+      name: "Recent Ops agent chats · 2",
     })
     expect(toggle).toHaveAttribute("aria-expanded", "true")
     expect(
@@ -3317,6 +3394,7 @@ describe("BotSidebar", () => {
     fireEvent.click(toggle)
     flush()
     expect(toggle).toHaveAttribute("aria-expanded", "false")
+    expect(toggle).toHaveAccessibleName("Recent Ops agent chats · 2")
     expect(
       screen.queryByRole("list", { name: "Recent Ops agent chats" })
     ).toBeNull()
@@ -3424,6 +3502,19 @@ describe("BotSidebar", () => {
       row(archived).focus()
       await archive(archived)
       await waitFor(() => expect(row(focused)).toHaveFocus())
+    })
+
+    it("keeps the archived agent's distinguishing label in the undo toast", async () => {
+      mocks.agents = () => [
+        agent("ops", { name: "Research" }),
+        agent("plan", { name: "Research" }),
+      ]
+      render(() => <BotSidebar />)
+      await archive("Research · ops")
+      expect(button("Archive Research")).toBeVisible()
+      expect(mocks.toastSuccess.mock.calls[0]?.[0]).toBe(
+        "Research · ops archived"
+      )
     })
 
     it("moves on when the write's response already removed the row", async () => {
@@ -3602,6 +3693,33 @@ describe("BotSidebar", () => {
     flush()
     expect(screen.getByRole("textbox", { name: "Section name" })).toBeVisible()
     expect(work).toHaveAccessibleName("Work")
+  })
+
+  it("ignores held Enter on New agent after deleting the last section", async () => {
+    mocks.agentsAvailable = true
+    mocks.sections = [
+      { id: "s1", name: "Work", position: 0, agentIds: [], threadIds: [] },
+    ]
+    const [agents, setAgents] = createSignal(mocks.agents())
+    mocks.agents = agents
+    render(() => <BotSidebar />)
+    const remove = screen.getByRole("button", { name: "Delete section Work" })
+    remove.focus()
+    fireEvent.click(remove)
+    flush()
+    fireEvent.click(remove)
+    flush()
+    expect(mocks.removeSection).toHaveBeenCalledWith("s1")
+    mocks.sections = []
+    setAgents(agents().map((item) => ({ ...item })))
+    flush()
+    const button = screen.getByRole("button", { name: "New agent" })
+    await waitFor(() => expect(button).toHaveFocus())
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    fireEvent.keyUp(button, { key: "Enter" })
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
   })
 
   it("creates an agent from the list heading", async () => {
@@ -3840,9 +3958,15 @@ describe("BotSidebar", () => {
         scenario === "detached" ||
         scenario === "unpin" ||
         scenario === "immediate"
-      )
-        expect(button()).toHaveFocus()
-      else if (scenario === "moved") expect(other).toHaveFocus()
+      ) {
+        const target = button()
+        expect(target).toHaveFocus()
+        expect(fireEvent.keyDown(target, { key: "Enter", repeat: true })).toBe(
+          false
+        )
+        fireEvent.keyUp(target, { key: "Enter" })
+        expect(fireEvent.keyDown(target, { key: "Enter" })).toBe(true)
+      } else if (scenario === "moved") expect(other).toHaveFocus()
       else expect(document.body).toHaveFocus()
     }
   )
@@ -4683,6 +4807,7 @@ describe("BotSidebar", () => {
         ownerName: "Owner One",
         ownerHandle: "ownerone",
         role: "editor",
+        ownerAccountAnswers: false,
         lastActivityAt: null,
         sharedAt: "2026-10-01T00:00:00Z",
         createdAt: "2026-10-01T00:00:00Z",
@@ -4722,6 +4847,7 @@ describe("BotSidebar", () => {
         ownerName: "Owner One",
         ownerHandle: "ownerone",
         role: "editor",
+        ownerAccountAnswers: false,
         lastActivityAt: null,
         sharedAt: "2026-10-01T00:00:00Z",
         createdAt: "2026-10-01T00:00:00Z",

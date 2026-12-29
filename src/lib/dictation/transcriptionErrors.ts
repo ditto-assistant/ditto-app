@@ -1,3 +1,7 @@
+import { msg, type TranslateFn } from "@/i18n"
+import { DAILY_LIMIT_CODE, limitRefusal } from "@/lib/errors/limitRefusal"
+import { getErrorCode, getErrorMessage } from "@/types/errors"
+
 /**
  * The recording produced no words. Callers must keep the audio and say so,
  * rather than inserting an empty transcript (voice incident 2026-12-10).
@@ -15,6 +19,18 @@ export function isTranscriptionEmptyError(error: unknown): boolean {
 
 export const NO_SPEECH_ERROR =
   "No words were recognized. Your recording is saved: try again or send it as audio."
+
+/** What a recorder says when no text came back. The recording is always kept. */
+export function transcriptionFailureMessage(
+  error: unknown,
+  t: TranslateFn
+): string {
+  if (isTranscriptionEmptyError(error)) return NO_SPEECH_ERROR
+  const code = getErrorCode(error)
+  const limit = code === DAILY_LIMIT_CODE && limitRefusal(error, code, t)
+  if (limit) return `${limit.message} ${t(msg("Your recording is saved."))}`
+  return `Transcription failed. Your audio has been saved. ${getErrorMessage(error)}`
+}
 
 /** For recorders that do not show the transcript before inserting it. */
 export const LOW_CONFIDENCE_RECORDING_WARNING =

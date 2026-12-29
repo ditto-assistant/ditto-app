@@ -48,6 +48,7 @@ import {
 } from "@/desktop/liveLauncherState"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
+import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -684,11 +685,15 @@ function StudioAccount(props: {
       ? current
       : undefined
   }
+  const planName = () => {
+    const current = plan()
+    return current && resourcePlanDisplayName(current, t)
+  }
   const allowance = () => plan()?.flexibleAllowance
   const subtitle = () => {
     const amount = credits()
     if (!amount) return identity.detail()
-    const name = plan()?.planName
+    const name = planName()
     return name ? [name, amount].join(" · ") : amount
   }
   const surfaces = useSurfaceCoordinator()
@@ -835,7 +840,7 @@ function StudioAccount(props: {
               <Gauge size={16} aria-hidden="true" />
               <span class="studio-account-copy">
                 <span class="flex flex-wrap items-center justify-between gap-x-2">
-                  <span>{plan()?.planName || t(msg("Balance"))}</span>{" "}
+                  <span>{planName() || t(msg("Balance"))}</span>{" "}
                   <span class="text-muted-foreground">
                     {allowance()
                       ? t(msg("{{amount}} top-up"), {

@@ -68,6 +68,69 @@ describe("space skill folders", () => {
       )
     )
   })
+  it("explains rejected paths after blur and clears errors on correction or removal", () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    const input = screen.getByLabelText("Reference path")
+    const add = screen.getByRole("button", { name: "Add file" })
+    const enter = (value: string) => {
+      fireEvent.input(input, { target: { value } })
+      flush()
+      expect(input).not.toHaveAttribute("aria-invalid")
+      fireEvent.blur(input)
+      flush()
+    }
+    enter("")
+    expect(add).toBeDisabled()
+    expect(input).not.toHaveAttribute("aria-describedby")
+    for (const path of ["references/style.pdf", "../style.md"]) {
+      enter(path)
+      expect(add).toBeDisabled()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      expect(input).toHaveAccessibleDescription(/Use a relative path/)
+    }
+    const file = "references/style.md"
+    enter(file)
+    expect(input).not.toHaveAttribute("aria-describedby")
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    flush()
+    enter(file)
+    expect(input).toHaveAccessibleDescription(/already exists/)
+    expect(add).toBeDisabled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove file references/style.md" })
+    )
+    flush()
+    expect(input).not.toHaveAttribute("aria-invalid")
+    expect(input).not.toHaveAttribute("aria-describedby")
+    expect(add).toBeEnabled()
+  })
+  it("names removal by path and keeps focus at the folder limit", () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    for (let i = 1; i <= 8; i++) {
+      const file = `references/${i}.md`
+      fireEvent.input(screen.getByLabelText("Reference path"), {
+        target: { value: file },
+      })
+      flush()
+      fireEvent.click(screen.getByText("Add file"))
+      flush()
+      expect(screen.getByLabelText(file)).toHaveFocus()
+    }
+    expect(screen.queryByLabelText("Reference path")).toBeNull()
+    for (const file of ["references/3.md", "references/6.md"]) {
+      const remove = screen.getByRole("button", { name: `Remove file ${file}` })
+      remove.focus()
+      fireEvent.click(remove)
+      flush()
+      expect(screen.queryByLabelText(file)).toBeNull()
+      expect(screen.getByLabelText("Reference path")).toHaveFocus()
+    }
+  })
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))

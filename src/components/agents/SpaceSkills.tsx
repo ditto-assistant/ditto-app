@@ -1,11 +1,19 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createSignal, For, Show, snapshot, untrack } from "solid-js"
+import {
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  Show,
+  snapshot,
+  untrack,
+} from "solid-js"
 import type { User } from "firebase/auth"
 import { type SkillFolder, writeSkillFolder } from "@/api/agentSkills"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { Button } from "@/components/ui/button"
-import { T, Var } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 
 export function SpaceSkills(props: {
   folders: SkillFolder[]
@@ -13,6 +21,7 @@ export function SpaceSkills(props: {
   principal: () => User
   sameScope: () => boolean
   refresh: () => Promise<unknown>
+  onNewFolderDirtyChange?: (dirty: boolean) => void
 }) {
   const graphs = useCachedAccessibleKnowledgeGraphs()
   const client = useQueryClient()
@@ -23,6 +32,12 @@ export function SpaceSkills(props: {
   const [files, setFiles] = createSignal<Record<string, string>>({
     "SKILL.md": "",
   })
+  const updateFiles = (next: Record<string, string>) => {
+    setFiles(next)
+    props.onNewFolderDirtyChange?.(
+      Object.keys(next).length > 1 || !!next["SKILL.md"]?.trim()
+    )
+  }
   const uid = untrack(() => props.principal().uid)
   const home = untrack(() => props.kg) || "user_memories_" + uid
   const label = (id: string) =>
@@ -104,13 +119,13 @@ export function SpaceSkills(props: {
         </T>
       </p>
       <Show when={creating()}>
-        <FolderFiles files={files()} update={setFiles} />
+        <FolderFiles files={files()} update={updateFiles} />
         <Button
           type="button"
           disabled={pending() || !files()["SKILL.md"]?.trim()}
           onClick={async () => {
             if (await change({ action: "create", files: files() })) {
-              setFiles({ "SKILL.md": "" })
+              updateFiles({ "SKILL.md": "" })
               setCreating(false)
             }
           }}
@@ -338,7 +353,12 @@ function FolderFiles(props: {
   files: Record<string, string>
   update: (files: Record<string, string>) => void
 }) {
+  const t = useT()
+  let editor: HTMLDivElement | undefined
   const [path, setPath] = createSignal("")
+  const errorId = createUniqueId()
+  const [checked, setChecked] = createSignal(false)
+  const duplicate = () => Object.hasOwn(props.files, path())
   const valid = () =>
     /^[a-zA-Z0-9_+.-]+(?:\/[a-zA-Z0-9_+.-]+)*\.(?:md|txt|csv|json|ya?ml|tsv)$/i.test(
       path()
@@ -346,9 +366,15 @@ function FolderFiles(props: {
     !path()
       .split("/")
       .some((part) => part === "." || part === "..") &&
-    !Object.hasOwn(props.files, path())
+    !duplicate()
+  const invalid = () => checked() && !!path() && !valid()
   return (
-    <div class="space-y-2">
+    <div
+      class="space-y-2"
+      ref={(el) => {
+        editor = el
+      }}
+    >
       <For each={Object.keys(props.files).sort()}>
         {(name) => (
           <div>
@@ -371,10 +397,14 @@ function FolderFiles(props: {
               <Button
                 type="button"
                 variant="outline"
+                aria-label={`${t(msg("Remove file"))} ${name}`}
                 onClick={() => {
                   const next = { ...props.files }
                   delete next[name]
                   props.update(next)
+                  // Removing the ninth file brings the path input back.
+                  flush()
+                  editor?.querySelector("input")?.focus()
                 }}
               >
                 <T>Remove file</T>
@@ -393,11 +423,17 @@ function FolderFiles(props: {
         <div class="flex flex-wrap gap-2">
           <input
             aria-label="Reference path"
+            aria-invalid={invalid() ? "true" : undefined}
+            aria-describedby={invalid() ? errorId : undefined}
             placeholder="references/style.md"
             class="min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
             value={path()}
             maxlength={255}
-            onInput={(e) => setPath(e.currentTarget.value.trim())}
+            onInput={(e) => {
+              setChecked(false)
+              setPath(e.currentTarget.value.trim())
+            }}
+            onBlur={() => setChecked(true)}
           />
           <Button
             type="button"
@@ -405,13 +441,29 @@ function FolderFiles(props: {
             disabled={!valid()}
             onClick={() => {
               if (!valid()) return
-              props.update({ ...props.files, [path()]: "" })
+              const name = path()
+              props.update({ ...props.files, [name]: "" })
               setPath("")
+              flush()
+              Array.from(editor?.querySelectorAll("textarea") ?? [])
+                .find((field) => field.getAttribute("aria-label") === name)
+                ?.focus()
             }}
           >
             <T>Add file</T>
           </Button>
         </div>
+        <Show when={invalid()}>
+          <p id={errorId} role="alert" class="text-sm text-destructive">
+            {duplicate()
+              ? t(msg("This file already exists. Choose a different path."))
+              : t(
+                  msg(
+                    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
+                  )
+                )}
+          </p>
+        </Show>
       </Show>
     </div>
   )
