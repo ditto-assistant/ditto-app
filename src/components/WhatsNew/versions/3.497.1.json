@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find agents in mobile search",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Tell apart agents with the same name",
+          "description": "Mobile search now uses the labels shown in your sidebar to distinguish agents that share a name, helping you open the right conversation."
+        }
+      ]
+    }
+  ]
+}

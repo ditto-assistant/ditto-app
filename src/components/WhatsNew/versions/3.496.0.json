@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review what an account merge will change",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Confirm when a merge removes private chats",
+          "description": "Before merging, you can now confirm that you'll lose private chats in other people's Spaces. If an agent move can't proceed, Ditto also explains why."
+        }
+      ]
+    }
+  ]
+}
