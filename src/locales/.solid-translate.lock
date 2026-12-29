@@ -91049,6 +91049,14 @@
     "Prevent repeated keys from activating another control": {
       "hash": "696d568e4f5031d3",
       "source": "Prevent repeated keys from activating another control"
+    },
+    "Favorite removal": {
+      "hash": "57dd7d299373c59d",
+      "source": "Favorite removal"
+    },
+    "Keeping Enter pressed while removing a favorite no longer removes the next item in the list.": {
+      "hash": "c7f081c551badadb",
+      "source": "Keeping Enter pressed while removing a favorite no longer removes the next item in the list."
     }
   }
 }
