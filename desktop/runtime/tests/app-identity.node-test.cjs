@@ -9,18 +9,18 @@ const { ComputerService } = require("../src/computer-service.cjs");
 const READS = new Set(["list_apps", "list_windows", "get_window_state", "zoom", "get_desktop_state"]);
 const TOOLS = [...READS, "click", "press_key", "bring_to_front", "launch_app"];
 const box = (x) => ({ x, y: 0, width: 100, height: 100 });
-// The engine's shapes: windows carry a localized name and no bundle ID, are
-// listed front to back, and apps outside the Dock are missing from the app list.
+// The engine's shapes: windows carry a localized name and no bundle ID, and apps
+// outside the Dock are missing from the app list. Written here front to back.
 const WINDOWS = [
-  { pid: 9, window_id: 90, app_name: "Hidden", bounds: box(0), z_index: 9, is_on_screen: false },
-  { pid: 9, window_id: 91, app_name: "Hidden", bounds: box(200), z_index: 9, on_current_space: false },
-  { pid: 9, window_id: 92, app_name: "Hidden", bounds: box(400), z_index: 9, is_on_screen: false },
-  { pid: 7, window_id: 70, app_name: "Systemeinstellungen", bounds: box(0), z_index: 8 },
-  { pid: 8, window_id: 80, app_name: "Notizen", bounds: box(0), z_index: 7 },
-  { pid: 8, window_id: 81, app_name: "Notizen", bounds: box(200), z_index: 6 },
-  { pid: 6, window_id: 60, app_name: "Kalender", bounds: box(400), z_index: 5 },
-  { pid: 5, window_id: 50, app_name: "Menu Extra", bounds: box(600), z_index: 4 },
-  { pid: 4, window_id: 40, app_name: "Unknown", bounds: box(800), z_index: 3 },
+  { pid: 9, window_id: 90, app_name: "Hidden", bounds: box(0), is_on_screen: false },
+  { pid: 9, window_id: 91, app_name: "Hidden", bounds: box(200), is_on_screen: false },
+  { pid: 9, window_id: 92, app_name: "Hidden", bounds: box(400), is_on_screen: false },
+  { pid: 7, window_id: 70, app_name: "Systemeinstellungen", bounds: box(0) },
+  { pid: 8, window_id: 80, app_name: "Notizen", bounds: box(0) },
+  { pid: 8, window_id: 81, app_name: "Notizen", bounds: box(200) },
+  { pid: 6, window_id: 60, app_name: "Kalender", bounds: box(400) },
+  { pid: 5, window_id: 50, app_name: "Menu Extra", bounds: box(600) },
+  { pid: 4, window_id: 40, app_name: "Unknown", bounds: box(800) },
 ].map((window) => ({ is_on_screen: true, on_current_space: null, ...window }));
 const app = (pid, name, bundle_id, file) => ({ pid, name, bundle_id, launch_path: `/Applications/${file}.app` });
 const APPS = [
@@ -39,10 +39,14 @@ async function open(t, { ratio = 1, windows = WINDOWS, apps = APPS } = {}) {
     bundleIdForPid: async (pid) => (pid === 5 ? "com.example.menu" : ""),
   });
   const sent = [];
+  // As in the engine, only the on-screen list is front to back.
+  const listWindows = (args) => {
+    const list = args.on_screen_only ? windows.filter((window) => window.is_on_screen) : [...windows].reverse();
+    return { windows: list.map((window, i) => ({ ...window, z_index: list.length - i })) };
+  };
+  const state = { ratio };
   const structured = {
-    list_windows: { windows },
     list_apps: { apps },
-    get_desktop_state: { screenshot_width: 1000 * ratio, screen_width: 1000 },
   };
   service.catalog = TOOLS.map((name) => ({
     name: `computer_${name}`,
@@ -51,6 +55,9 @@ async function open(t, { ratio = 1, windows = WINDOWS, apps = APPS } = {}) {
   service.request = async ({ method, name, args }) => {
     if (method === "session_begin")
       return { socket: Object.assign(new EventEmitter(), { destroy() {} }) };
+    if (name === "list_windows") structured[name] = listWindows(args);
+    if (name === "get_desktop_state")
+      structured[name] = { screenshot_width: 1000 * state.ratio, screen_width: 1000 };
     if (!structured[name]) sent.push({ name, args });
     return { content: [], structuredContent: structured[name] };
   };
@@ -64,7 +71,7 @@ async function open(t, { ratio = 1, windows = WINDOWS, apps = APPS } = {}) {
     if (sent.length === before) assert.equal(result.structuredContent?.code, "denied_locally");
     return sent.length > before;
   };
-  return { service, allowed };
+  return { service, allowed, state };
 }
 
 const routes = {
@@ -128,14 +135,21 @@ for (const ratio of [1, 2])
     assert.equal(await click(950), false, "no window");
   });
 
+test("a desktop point follows a change in the display scale", async (t) => {
+  const { allowed, state } = await open(t, { ratio: 1 });
+  assert.equal(await allowed("click", { x: 250, y: 50, scope: "desktop" }), true);
+  state.ratio = 3;
+  assert.equal(await allowed("click", { x: 250, y: 50, scope: "desktop" }), false);
+});
+
 test("a desktop point needs a known display scale", async (t) => {
-  const { allowed } = await open(t, { ratio: 0 });
+  const { allowed } = await open(t, { ratio: NaN });
   assert.equal(await allowed("click", { x: 250, y: 50, scope: "desktop" }), false);
 });
 
 test("a long window list keeps the front windows", async (t) => {
   const back = Array.from({ length: 400 }, (_, i) => ({
-    pid: 8, window_id: 1000 + i, app_name: "Notizen", bounds: box(0), z_index: 0, is_on_screen: true,
+    pid: 8, window_id: 1000 + i, app_name: "Notizen", bounds: box(0), is_on_screen: true,
   }));
   const { allowed } = await open(t, { windows: [...WINDOWS, ...back] });
   assert.equal(await allowed("click", { x: 50, y: 50, scope: "desktop" }), false);

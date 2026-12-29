@@ -237,7 +237,6 @@ class ComputerService {
     this.knownWindows = new Map();
     this.knownWindowsById = new Map();
     this.frontmostApp = null;
-    this.desktopRatio = null;
   }
 
   async prepare() {
@@ -478,7 +477,6 @@ class ComputerService {
     this.knownWindows.clear();
     this.knownWindowsById.clear();
     this.frontmostApp = null;
-    this.desktopRatio = null;
     for (const session of this.sessions.values()) session.close();
     this.sessions.clear();
     for (const socket of this.sockets) socket.destroy();
@@ -602,8 +600,6 @@ class ComputerService {
           appName,
           appBundleId,
           bounds,
-          visible: entry.is_on_screen !== false && entry.on_current_space !== false,
-          z: Number(entry.z_index) || 0,
         };
         if (record.pid != null) {
           const key = `${record.pid}:${windowId}`;
@@ -675,30 +671,27 @@ class ComputerService {
     if (typeof args.x !== "number" || typeof args.y !== "number") return null;
     // Never assume an unbounded frontmost app owns coordinates outside every
     // observed window: return nothing so state-changing calls fail closed.
-    let top = null;
     for (const win of this.knownWindowsById.values()) {
       const b = win.bounds;
       if (
         b &&
-        win.visible &&
         args.x >= b.x &&
         args.x <= b.x + b.width &&
         args.y >= b.y &&
-        args.y <= b.y + b.height &&
-        (!top || win.z > top.z)
+        args.y <= b.y + b.height
       )
-        top = win;
+        return win;
     }
-    return top;
+    return null;
   }
 
-  async probe(name, sessionId) {
+  async probe(name, sessionId, args = {}) {
     if (!(this.catalog || []).some((tool) => tool.name === `computer_${name}`)) return null;
     try {
       const res = await this.request({
         method: "call",
         name,
-        args: { session: sessionId },
+        args: { ...args, session: sessionId },
         session_id: sessionId,
       });
       return res && !res.isError ? (res.structuredContent ?? null) : null;
@@ -706,11 +699,6 @@ class ComputerService {
       // The caller fails closed while target identity remains unverified.
       return null;
     }
-  }
-
-  recordDesktopRatio(structured) {
-    const ratio = structured?.screenshot_width / structured?.screen_width;
-    this.desktopRatio = ratio > 0 && Number.isFinite(ratio) ? Math.max(1, ratio) : null;
   }
 
   async resolveTrustedTarget(args, sessionId, toolName) {
@@ -755,19 +743,25 @@ class ComputerService {
     }
 
     // A click without a window uses desktop screenshot pixels, but window
-    // bounds use logical points.
+    // bounds use logical points. The engine measures the scale again for every
+    // click, because its screenshot grows with the windows on screen.
     if (toolName === "computer_click" && !hasPid && !hasWindow) {
-      if (!this.desktopRatio)
-        this.recordDesktopRatio(await this.probe("get_desktop_state", sessionId));
-      if (!this.desktopRatio) return { verified: false };
-      args = { x: args.x / this.desktopRatio, y: args.y / this.desktopRatio };
+      const desktop = await this.probe("get_desktop_state", sessionId);
+      const ratio = Math.max(1, desktop?.screenshot_width / desktop?.screen_width);
+      if (!Number.isFinite(ratio)) return { verified: false };
+      args = { x: args.x / ratio, y: args.y / ratio };
     }
 
     // Refresh trusted OS app/window metadata directly from the local helper
     // before every targeted call. This list is dropped on the next call, so
     // keep all of it: a missing window would be mistaken for another one.
-    for (const name of ["list_windows", "list_apps"])
-      this.recordObservedTargets(await this.probe(name, sessionId), Infinity);
+    // Only the on-screen list is in front-to-back order, which a point needs.
+    const point = !hasPid && !hasWindow;
+    this.recordObservedTargets(
+      await this.probe("list_windows", sessionId, point ? { on_screen_only: true } : {}),
+      Infinity,
+    );
+    this.recordObservedTargets(await this.probe("list_apps", sessionId), Infinity);
     const target = this.lookupCachedTarget(args);
     if (target.verified && !target.appBundleId && target.pid)
       target.appBundleId = await this.bundleIdForPid(target.pid);
@@ -979,7 +973,6 @@ class ComputerService {
             return refused("Local input detected. Inspect again after handback.");
           if (epoch === inputEpoch && !result.isError && name === "computer_get_desktop_state" &&
               result.content?.some((part) => part.type === "image")) {
-            this.recordDesktopRatio(result.structuredContent);
             desktopSeen = true;
             interrupted = false;
             previous = null;
