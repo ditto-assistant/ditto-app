@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand why Ditto won't link a hotkey",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why a hotkey with private chats can't connect",
+          "description": "Pay with TAO now explains when private chats prevent you from linking a hotkey, so you know why Ditto can't connect it."
+        }
+      ]
+    }
+  ]
+}
