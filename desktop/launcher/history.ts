@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { basename, join } from "node:path"
+import { posix } from "node:path"
 import type { LauncherApp, UsageEntry } from "./model"
 import { decayed } from "./rank"
 
@@ -60,7 +60,7 @@ export async function readAppHistory(
     if (!app) return
     // Safari's real folder is hidden; its history is kept under /Applications.
     const paths = app.id.startsWith("/System/Cryptexes/")
-      ? [app.id, join("/Applications", basename(app.id))]
+      ? [app.id, posix.join("/Applications", posix.basename(app.id))]
       : [app.id]
     for (const path of paths) {
       const used = parseAppHistory(await read(path), now)
