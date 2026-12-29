@@ -16,6 +16,7 @@ import {
 import {
   confirmOwnThread,
   isSharedOwnerPending,
+  sharedThreadOwner,
   waitForSharedOwner,
 } from "@/api/agentShares"
 import { sharedAgentNoteWasShown } from "@/lib/sharedAgentNote"
@@ -8327,7 +8328,21 @@ export default function SendMessage(props: SendMessageProps) {
           return { status: "cancelled", reason: "The send was cancelled." }
         }
 
-        if (error instanceof WorkspaceChangedDuringSubmitError) {
+        if (
+          !target.kgID &&
+          sharedThreadOwner(targetThreadId) &&
+          hasErrorStatus(error, 403)
+        ) {
+          const reason = t(
+            msg(
+              "You can't write to this agent anymore. Your message is still in the field."
+            )
+          )
+          toast.error(reason)
+          restoreInputAfterError()
+          finishSubmissionWaiting()
+          receipt = { status: "blocked", reason }
+        } else if (error instanceof WorkspaceChangedDuringSubmitError) {
           toast.error(error.message)
           restoreInputAfterError()
           finishSubmissionWaiting()

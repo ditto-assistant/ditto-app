@@ -5,6 +5,7 @@ import type { A2UIClientAction } from "@/components/chat-message/genUIProtocol"
 import { getToken } from "@/api/auth"
 import type { ConversationSurfaceContext } from "@/api/sessions"
 import { getAPIBaseURL, routes } from "@/firebaseConfig"
+import { sharedThreadOwner } from "@/api/agentShares"
 import { desktopMusicLease } from "@/desktop/desktopMusicTools"
 import { desktopObsidianLease } from "@/desktop/desktopObsidianTools"
 import { xLocalChatAccounts } from "@/desktop/xLocalChatAccounts"
@@ -704,6 +705,10 @@ export async function prompt(opts: {
     }
     if (opts.sessionId) {
       body.sessionID = opts.sessionId
+      // A chat somebody shares is in their account: without its owner the
+      // server answers in this one. It refuses a chat that isn't shared.
+      const owner = opts.kgID ? undefined : sharedThreadOwner(opts.sessionId)
+      if (owner) body.threadOwnerUID = owner
     }
     const localMusicLease = desktopMusicLease(getAPIBaseURL(), tok.ok.userID)
     if (localMusicLease) body.desktopToolsLease = localMusicLease

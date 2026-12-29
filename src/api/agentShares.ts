@@ -192,11 +192,23 @@ export const SHARED_AGENTS_WAIT_MS = 10_000
 // Chats found in this account's own directory. Nobody else's list decides about
 // them, so they never wait for it.
 let ownThreads = new Set<string>()
+
+// Whose chat a shared one is, also after the share has ended: a message to it
+// is for that agent or for nobody, never for this account's own Ditto.
+let sharedOwners = new Map<string, string>()
+
+/** The account a personal chat belongs to when it is or was a shared one. */
+export function sharedThreadOwner(
+  threadId: string | null | undefined
+): string | undefined {
+  return threadId ? sharedOwners.get(threadId) : undefined
+}
 let wakeWaiting = Promise.withResolvers<void>()
 
 export function confirmOwnThread(threadId: string): void {
   if (ownThreads.has(threadId)) return
   ownThreads.add(threadId)
+  sharedOwners.delete(threadId)
   if (!sharedAgentsPending) return
   setSharedAgentsVersion((v) => v + 1)
   const wake = wakeWaiting
@@ -207,6 +219,7 @@ export function confirmOwnThread(threadId: string): void {
 /** Another account's directory follows: nothing known about chats carries over. */
 export function forgetOwnThreads(): void {
   ownThreads = new Set()
+  sharedOwners = new Map()
 }
 
 /**
@@ -301,7 +314,10 @@ export function setSharedAgentsRegistry(
       // A saved answer from before the field is restored without the schema.
       ownerAccountAnswers: agent.ownerAccountAnswers !== false,
     }
-    if (plain.mainThreadId) next.set(plain.mainThreadId, plain)
+    if (plain.mainThreadId) {
+      next.set(plain.mainThreadId, plain)
+      sharedOwners.set(plain.mainThreadId, plain.ownerUid)
+    }
     if (plain.id) next.set(plain.id, plain)
   }
   sharedAgentsMap = next

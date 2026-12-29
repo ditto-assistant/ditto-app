@@ -62034,6 +62034,10 @@
       "hash": "514b42001a7a3c5d",
       "source": "Read the note above the message field, then send again."
     },
+    "You can't write to this agent anymore. Your message is still in the field.": {
+      "hash": "88f1ba5fed63e416",
+      "source": "You can't write to this agent anymore. Your message is still in the field."
+    },
     "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply.": {
       "hash": "5842de772ceec2f0",
       "source": "Your messages to this agent can be processed with the owner's AI account. Its privacy settings then apply."

@@ -12081,6 +12081,21 @@ describe("SendMessage", () => {
         expect(toast.info).not.toHaveBeenCalledWith(NOTE, expect.anything())
       })
 
+      it("keeps the text and says so when the agent is no longer shared", async () => {
+        mockActiveThreadId[1]("thread-followup")
+        mockMessage[1]("hello there")
+        setSharedAgentsRegistry([shared(false)])
+        mockPrompt.mockRejectedValueOnce(new DittoHTTPError(403, "no access"))
+        renderSendMessage()
+        fireEvent.click(screen.getByLabelText("Send message"))
+        await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
+        await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
+        expect(toast.error).toHaveBeenCalledWith(
+          "You can't write to this agent anymore. Your message is still in the field."
+        )
+        expect(mockPrompt).toHaveBeenCalledOnce()
+      })
+
       it("sends an own chat without a chat socket as soon as it is known", async () => {
         await sendWhilePending(false)
         confirmOwnThread("thread-followup")
