@@ -90913,6 +90913,42 @@
     "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers.": {
       "hash": "98e1deca4a20ae3f",
       "source": "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers."
+    },
+    "A held Enter key no longer triggers to-do actions repeatedly.": {
+      "source": "A held Enter key no longer triggers to-do actions repeatedly.",
+      "hash": "839f07ffd612f9ef"
+    },
+    "Keep focus when leaving a workflow title": {
+      "source": "Keep focus when leaving a workflow title",
+      "hash": "c216c581fcc7ce5f"
+    },
+    "Prevent repeated to-do actions": {
+      "source": "Prevent repeated to-do actions",
+      "hash": "cd871f72da19f354"
+    },
+    "Tabbing away from a workflow title no longer causes focus to jump unexpectedly.": {
+      "source": "Tabbing away from a workflow title no longer causes focus to jump unexpectedly.",
+      "hash": "5f7ea92ff5d0d477"
+    },
+    "Hear when your agents are loading": {
+      "hash": "375f31a4a520e34f",
+      "source": "Hear when your agents are loading"
+    },
+    "Make temporary chats clearer": {
+      "hash": "62d2f58f061a3873",
+      "source": "Make temporary chats clearer"
+    },
+    "Screen readers now announce when the agent directory is still loading.": {
+      "hash": "9aee91ca9042aa8d",
+      "source": "Screen readers now announce when the agent directory is still loading."
+    },
+    "See what temporary chats save": {
+      "hash": "36c222a3af7398c9",
+      "source": "See what temporary chats save"
+    },
+    "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers.": {
+      "hash": "48bb9f25f6258429",
+      "source": "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers."
     }
   }
 }
