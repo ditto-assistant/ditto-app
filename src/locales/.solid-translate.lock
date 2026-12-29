@@ -15854,9 +15854,9 @@
       "hash": "3adb13ed9cfaedc1",
       "source": "Resources that will move"
     },
-    "Restrict to reading code and issues. Prevents creating or editing issues and pull requests.": {
-      "hash": "8ba4628b684679a0",
-      "source": "Restrict to reading code and issues. Prevents creating or editing issues and pull requests."
+    "Limits the GitHub tools in chat to reading. Coding tasks and workflows aren't limited by this and can still make changes.": {
+      "hash": "30a2ddf8a7f788e8",
+      "source": "Limits the GitHub tools in chat to reading. Coding tasks and workflows aren't limited by this and can still make changes."
     },
     "Restricted": {
       "hash": "a00571bcb257e863",
