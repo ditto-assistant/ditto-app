@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
-import { attentionFor } from "./workflowAttention"
+import { attentionFor, waitsForCreator } from "./workflowAttention"
 
 const auto = (p: Partial<Automation>): Automation =>
   ({
@@ -62,6 +62,8 @@ describe("attentionFor", () => {
     expect(got?.summary).not.toMatch(/block/i)
     expect(got?.resumable).toBe(false)
     expect(got?.restore).toBeUndefined()
+    expect(waitsForCreator({ attention: "paused_creator_inactive" })).toBe(true)
+    expect(waitsForCreator({ attention: "paused_failures" })).toBe(false)
   })
 
   it("warns while a workflow is failing but still scheduled", () => {

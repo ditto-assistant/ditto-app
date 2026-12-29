@@ -75,7 +75,7 @@ import {
   type WorkflowRunState,
 } from "./workflowRunState"
 import { LastRunDecision } from "./LastRunDecision"
-import { attentionFor } from "./workflowAttention"
+import { attentionFor, waitsForCreator } from "./workflowAttention"
 import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
 import {
   completionSummaryText,
@@ -2063,7 +2063,7 @@ const AutomationRow: Component<{
               <T>Final run</T>
             </SecondaryAction>
           </Show>
-          <Show when={a().status !== "draft"}>
+          <Show when={a().status !== "draft" && !waitsForCreator(a())}>
             <SecondaryAction
               title={t(msg("Run now: {{name}}"), { name: name() })}
               aria-label={t(msg("Run now: {{name}}"), { name: name() })}

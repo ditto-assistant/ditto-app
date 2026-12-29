@@ -45,7 +45,10 @@ import {
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import { formatCron } from "./cronFormat"
 import { WorkflowAttentionBanner } from "@/components/workflows/WorkflowAttentionBadges"
-import { attentionFor } from "@/components/workflows/workflowAttention"
+import {
+  attentionFor,
+  waitsForCreator,
+} from "@/components/workflows/workflowAttention"
 import {
   completionSummaryText,
   isCompletedByLimit,
@@ -274,21 +277,23 @@ export const AutomationDetail: Component<{
           </div>
           <Show when={props.writable}>
             <div class="flex shrink-0 gap-1">
-              <Button
-                size="sm"
-                title={t(msg("Run now"))}
-                disabled={runNow.isPending}
-                onClick={() => {
-                  // Land on the live run; its view follows a multi-step
-                  // workflow's dispatch to the run doing the work.
-                  void runNow.mutate(a().id).then(
-                    (run) => props.onSelectRun(run.id),
-                    () => undefined
-                  )
-                }}
-              >
-                <Run size={15} /> <T>Run now</T>
-              </Button>
+              <Show when={!waitsForCreator(a())}>
+                <Button
+                  size="sm"
+                  title={t(msg("Run now"))}
+                  disabled={runNow.isPending}
+                  onClick={() => {
+                    // Land on the live run; its view follows a multi-step
+                    // workflow's dispatch to the run doing the work.
+                    void runNow.mutate(a().id).then(
+                      (run) => props.onSelectRun(run.id),
+                      () => undefined
+                    )
+                  }}
+                >
+                  <Run size={15} /> <T>Run now</T>
+                </Button>
+              </Show>
               <Button
                 ref={(el: HTMLButtonElement) => {
                   editButton = el
@@ -303,7 +308,9 @@ export const AutomationDetail: Component<{
               >
                 <Pencil size={15} />
               </Button>
-              <Show when={!isOnce() && !completedByLimit()}>
+              <Show
+                when={!isOnce() && !completedByLimit() && !waitsForCreator(a())}
+              >
                 <Button
                   size="sm"
                   variant="ghost"

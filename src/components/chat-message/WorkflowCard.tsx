@@ -1,3 +1,7 @@
+import {
+  attentionFor,
+  waitsForCreator,
+} from "@/components/workflows/workflowAttention"
 import { latestQueryData } from "@/lib/queryData"
 import { Loader2, Workflow } from "@/components/shell/AppIcons"
 import { useQueryClient } from "@tanstack/solid-query"
@@ -305,6 +309,10 @@ export const WorkflowCard: Component<{
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
+  const creatorInactive = () => {
+    const live = schedule()
+    return live !== undefined && waitsForCreator(live)
+  }
   // The snapshot's id stands in only until this card has removed a schedule.
   // After that the list is the only word on what is live: a retry must not
   // delete a schedule by an id the card never saw listed.
@@ -557,7 +565,12 @@ export const WorkflowCard: Component<{
                 <T>Active</T> · {when()}
               </Show>
               <Show when={state() === "paused"}>
-                <T>Paused</T> · <T>won't run until you resume it</T>
+                <Show
+                  when={!creatorInactive()}
+                  fallback={t(attentionFor(schedule()!)!.summary)}
+                >
+                  <T>Paused</T> · <T>won't run until you resume it</T>
+                </Show>
               </Show>
               <Show when={state() === "manual"}>
                 <Show
@@ -688,7 +701,11 @@ export const WorkflowCard: Component<{
                     <T>Starting…</T>
                   </Show>
                 </SecondaryAction>
-                <Show when={state() !== "manual" && automationId()}>
+                <Show
+                  when={
+                    state() !== "manual" && automationId() && !creatorInactive()
+                  }
+                >
                   <SecondaryAction
                     disabled={setEnabled.isPending}
                     onClick={onToggle}

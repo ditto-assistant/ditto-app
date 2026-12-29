@@ -24,6 +24,16 @@ export interface WorkflowAttention {
   restore?: "credits" | "spend_limit"
 }
 
+const CREATOR_INACTIVE = "paused_creator_inactive"
+
+/**
+ * A colleague's workflow that runs in the name of somebody who isn't active.
+ * Nobody else can start or resume it, so nothing may offer to.
+ */
+export function waitsForCreator(a: Pick<Automation, "attention">): boolean {
+  return a.attention === CREATOR_INACTIVE
+}
+
 export function attentionFor(a: Automation): WorkflowAttention | null {
   switch (a.attention) {
     case "paused_failures":
@@ -68,12 +78,12 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
         resumable: false,
         restore: "spend_limit",
       }
-    case "paused_creator_inactive":
+    case CREATOR_INACTIVE:
       return {
         tone: "warning",
         chip: msg("paused"),
         summary: msg(
-          "It runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name."
+          "Paused, because it runs in the name of the person who created it, and that person isn't active right now. To keep it going, create it again under your own name."
         ),
         detail: "",
         resumable: false,
