@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep searching apps after expanding the list",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus in app search",
+          "description": "When you expand the app catalog to show all apps, keyboard focus now stays in the search field so you can continue searching right away."
+        }
+      ]
+    }
+  ]
+}
