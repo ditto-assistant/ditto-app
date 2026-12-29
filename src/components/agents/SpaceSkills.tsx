@@ -1,11 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createSignal, For, Show, snapshot, untrack } from "solid-js"
+import { createSignal, flush, For, Show, snapshot, untrack } from "solid-js"
 import type { User } from "firebase/auth"
 import { type SkillFolder, writeSkillFolder } from "@/api/agentSkills"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { Button } from "@/components/ui/button"
-import { T, Var } from "@/i18n"
+import { msg, T, useT, Var } from "@/i18n"
 
 export function SpaceSkills(props: {
   folders: SkillFolder[]
@@ -345,6 +345,8 @@ function FolderFiles(props: {
   files: Record<string, string>
   update: (files: Record<string, string>) => void
 }) {
+  const t = useT()
+  let editor: HTMLDivElement | undefined
   const [path, setPath] = createSignal("")
   const valid = () =>
     /^[a-zA-Z0-9_+.-]+(?:\/[a-zA-Z0-9_+.-]+)*\.(?:md|txt|csv|json|ya?ml|tsv)$/i.test(
@@ -355,7 +357,12 @@ function FolderFiles(props: {
       .some((part) => part === "." || part === "..") &&
     !Object.hasOwn(props.files, path())
   return (
-    <div class="space-y-2">
+    <div
+      class="space-y-2"
+      ref={(el) => {
+        editor = el
+      }}
+    >
       <For each={Object.keys(props.files).sort()}>
         {(name) => (
           <div>
@@ -378,10 +385,14 @@ function FolderFiles(props: {
               <Button
                 type="button"
                 variant="outline"
+                aria-label={`${t(msg("Remove file"))} ${name}`}
                 onClick={() => {
                   const next = { ...props.files }
                   delete next[name]
                   props.update(next)
+                  // Removing the ninth file brings the path input back.
+                  flush()
+                  editor?.querySelector("input")?.focus()
                 }}
               >
                 <T>Remove file</T>
@@ -412,8 +423,13 @@ function FolderFiles(props: {
             disabled={!valid()}
             onClick={() => {
               if (!valid()) return
-              props.update({ ...props.files, [path()]: "" })
+              const name = path()
+              props.update({ ...props.files, [name]: "" })
               setPath("")
+              flush()
+              Array.from(editor?.querySelectorAll("textarea") ?? [])
+                .find((field) => field.getAttribute("aria-label") === name)
+                ?.focus()
             }}
           >
             <T>Add file</T>
