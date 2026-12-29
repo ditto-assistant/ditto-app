@@ -68,6 +68,30 @@ describe("space skill folders", () => {
       )
     )
   })
+  it("names removal by path and keeps focus at the folder limit", () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    for (let i = 1; i <= 8; i++) {
+      const file = `references/${i}.md`
+      fireEvent.input(screen.getByLabelText("Reference path"), {
+        target: { value: file },
+      })
+      flush()
+      fireEvent.click(screen.getByText("Add file"))
+      flush()
+      expect(screen.getByLabelText(file)).toHaveFocus()
+    }
+    expect(screen.queryByLabelText("Reference path")).toBeNull()
+    for (const file of ["references/3.md", "references/6.md"]) {
+      const remove = screen.getByRole("button", { name: `Remove file ${file}` })
+      remove.focus()
+      fireEvent.click(remove)
+      flush()
+      expect(screen.queryByLabelText(file)).toBeNull()
+      expect(screen.getByLabelText("Reference path")).toHaveFocus()
+    }
+  })
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))
