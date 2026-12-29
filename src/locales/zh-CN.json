@@ -22512,5 +22512,6 @@
   "Tick the box that says your private chats are deleted.": "请勾选表示将删除您私密聊天的复选框。",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "删除我在他人空间中的私密聊天，以及 Ditto 从中记住的内容。此操作无法撤销。",
   "Private chats keep this agent from being moved": "私密聊天导致此智能体无法移动",
-  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "如果此密钥曾使用过 Ditto，则它有自己的账户。只会转移余额。其记忆和聊天会留在该账户中，此密钥将无法再打开它们。"
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "如果此密钥曾使用过 Ditto，则它有自己的账户。只会转移余额。其记忆和聊天会留在该账户中，此密钥将无法再打开它们。",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "如需全部带走，请不要在此处关联。请使用此密钥运行“heyditto claim-link”，然后打开它给出的链接。"
 }

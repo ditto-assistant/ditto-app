@@ -22512,5 +22512,6 @@
   "Tick the box that says your private chats are deleted.": "Tick the box that says your private chats are deleted.",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.",
   "Private chats keep this agent from being moved": "Private chats keep this agent from being moved",
-  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them."
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you."
 }

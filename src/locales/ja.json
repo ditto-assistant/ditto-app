@@ -22512,5 +22512,6 @@
   "Tick the box that says your private chats are deleted.": "プライベートチャットが削除されることを確認するチェックボックスをオンにしてください。",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "他の人のスペースにある自分のプライベートチャットと、Dittoがそこから記憶した内容を削除します。この操作は元に戻せません。",
   "Private chats keep this agent from being moved": "プライベートチャットがあるため、このエージェントを移動できません",
-  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "このキーで以前にDittoを使ったことがある場合、キー専用のアカウントがあります。移動するのは残高だけです。メモリとチャットはそのアカウントに残り、このキーでは開けなくなります。"
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "このキーで以前にDittoを使ったことがある場合、キー専用のアカウントがあります。移動するのは残高だけです。メモリとチャットはそのアカウントに残り、このキーでは開けなくなります。",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "すべてを引き継ぐには、ここでリンクしないでください。このキーで「heyditto claim-link」を実行し、表示されたリンクを開いてください。"
 }

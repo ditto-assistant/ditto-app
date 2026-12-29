@@ -22512,5 +22512,6 @@
   "Tick the box that says your private chats are deleted.": "비공개 채팅이 삭제된다는 확인란을 선택하세요.",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "다른 사람의 스페이스에 있는 내 비공개 채팅과 Ditto가 그 채팅에서 기억한 내용을 삭제합니다. 이 작업은 되돌릴 수 없습니다.",
   "Private chats keep this agent from being moved": "비공개 채팅이 있어 이 에이전트를 옮길 수 없습니다",
-  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "이 키로 Ditto를 사용한 적이 있다면 키 자체의 계정이 있습니다. 잔액만 옮겨집니다. 메모리와 채팅은 그 계정에 남으며, 이 키로는 더 이상 열 수 없습니다."
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "이 키로 Ditto를 사용한 적이 있다면 키 자체의 계정이 있습니다. 잔액만 옮겨집니다. 메모리와 채팅은 그 계정에 남으며, 이 키로는 더 이상 열 수 없습니다.",
+  "To bring everything along, don't link it here. Run \"heyditto claim-link\" with this key and open the link it gives you.": "모두 함께 옮기려면 여기에서 연결하지 마세요. 이 키로 \"heyditto claim-link\"를 실행하고 표시되는 링크를 여세요."
 }

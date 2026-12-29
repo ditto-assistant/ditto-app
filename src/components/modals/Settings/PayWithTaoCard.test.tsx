@@ -831,7 +831,7 @@ describe("PayWithTaoCard", () => {
     // Before the last click, not after it.
     expect(
       screen.getByTestId("pay-with-tao-btcli-own-account")
-    ).toHaveTextContent("Only its balance moves.")
+    ).toHaveTextContent(/Only its balance moves\..*heyditto claim-link/)
     const finishLink = screen.getByRole("button", { name: "Link payment key" })
     await waitFor(() => expect(finishLink).not.toBeDisabled())
     fireEvent.click(finishLink)

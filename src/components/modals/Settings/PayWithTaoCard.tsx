@@ -2370,6 +2370,10 @@ const BtcliSection: Component<{
                   If this key has used Ditto before, it has an account of its
                   own. Only its balance moves. Its memories and chats stay
                   there, and this key can no longer open them.
+                </T>{" "}
+                <T>
+                  To bring everything along, don't link it here. Run "heyditto
+                  claim-link" with this key and open the link it gives you.
                 </T>
               </p>
               <div class="flex gap-2">
