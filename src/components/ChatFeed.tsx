@@ -787,7 +787,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
       if (!pair) return null
       // The row can precede its async form. The exact pair is still a
       // valid target while it loads, or after another device answered.
-      const { runId, stepRunId } = target.question
+      const { runId, stepRunId, approvalId } = target.question
+      if (approvalId) {
+        const card = Array.from(
+          pair.querySelectorAll<HTMLElement>("[data-tool-approval]")
+        ).find((el) => el.dataset.toolApproval === approvalId)
+        // Why it is open again can be far below the top of a long card.
+        return (
+          card?.querySelector<HTMLElement>("[data-tool-approval-reason]") ??
+          card ??
+          pair
+        )
+      }
       return (
         Array.from(
           pair.querySelectorAll<HTMLElement>("[data-workflow-run-id]")
@@ -987,26 +998,48 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     if (runId !== replyJumpRunId || feedKey() !== scope || !view.isConnected) {
       return
     }
-    if (target.question && targetEl?.matches(".message-pair")) {
+    // A settled approval has no reason to wait for.
+    const onlyNear = (el: HTMLElement | null) =>
+      target.question?.approvalId
+        ? !!el &&
+          !el.matches("[data-tool-approval-reason]") &&
+          !el.querySelector("[data-tool-approval-settled]")
+        : !!el?.matches(".message-pair")
+    if (target.question && targetEl && onlyNear(targetEl)) {
       const active = () =>
         runId === replyJumpRunId &&
         feedKey() === scope &&
         view.isConnected &&
         transcriptShown()
-      await refreshAuthoringRunsAtPair(
-        queryClient,
-        target.question.uid,
-        targetEl
-      )
-      // The run detail loads after the receipt. Wait briefly for the exact
-      // step, retaining the pair fallback for a resolved or missing step.
+      if (!target.question.approvalId)
+        await refreshAuthoringRunsAtPair(
+          queryClient,
+          target.question.uid,
+          targetEl
+        )
+      // The run detail loads after the receipt, and an approval's reason with
+      // its card. Wait briefly for the exact element, retaining the fallback
+      // for one that is resolved or missing.
       for (let attempt = 0; attempt < 10 && active(); attempt++) {
         await (attempt === 0 ? waitForPaintFrame() : waitForBusyHistoryMs(100))
         if (!active()) return
         targetEl = findReplyTargetElement(view, target)
-        if (!targetEl?.matches(".message-pair")) break
+        if (!onlyNear(targetEl)) break
       }
       if (!active()) return
+    }
+    // The drawer this jump came from may still cover the transcript, which
+    // can't take the focus until it has closed.
+    for (let attempt = 0; attempt < 10; attempt++) {
+      if (!targetEl?.closest("[inert]")) break
+      await waitForBusyHistoryMs(100)
+      if (
+        runId !== replyJumpRunId ||
+        feedKey() !== scope ||
+        !view.isConnected ||
+        !transcriptShown()
+      )
+        return
     }
     if (targetEl) {
       highlightReplyTargetElement(targetEl)

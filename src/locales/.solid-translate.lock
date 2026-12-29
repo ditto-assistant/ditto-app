@@ -29094,6 +29094,74 @@
       "hash": "bffbb3a5d096efa7",
       "source": "This request was already decided or has expired."
     },
+    "This tool now runs at another address. Nothing was run. Please check it again.": {
+      "hash": "9b6142935769d66a",
+      "source": "This tool now runs at another address. Nothing was run. Please check it again."
+    },
+    "What this tool accepts or how it behaves has changed. Nothing was run. Please check it again.": {
+      "hash": "aabe9275c51ac038",
+      "source": "What this tool accepts or how it behaves has changed. Nothing was run. Please check it again."
+    },
+    "This tool's server is no longer there, so this request is closed. Nothing was run.": {
+      "hash": "4b95a9d363915273",
+      "source": "This tool's server is no longer there, so this request is closed. Nothing was run."
+    },
+    "This tool couldn't be checked, so this request is closed. Nothing was run.": {
+      "hash": "5600e3d85b65bbf5",
+      "source": "This tool couldn't be checked, so this request is closed. Nothing was run."
+    },
+    "Address now": {
+      "hash": "255d5bfa274f740f",
+      "source": "Address now"
+    },
+    "This tool has changed since the card appeared. Nothing was run. Please check it again.": {
+      "hash": "5c29a92d11803b3c",
+      "source": "This tool has changed since the card appeared. Nothing was run. Please check it again."
+    },
+    "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again.": {
+      "hash": "81937a15db913827",
+      "source": "Ditto now checks a tool once more right before it runs. Nothing was run yet. Please check this one and approve it again."
+    },
+    "Couldn't check this tool right now. Nothing was run. You can try again in a moment.": {
+      "hash": "132025d5f13c5bbf",
+      "source": "Couldn't check this tool right now. Nothing was run. You can try again in a moment."
+    },
+    "This request wasn't run and is open again. Please check it before you approve.": {
+      "hash": "9118725ccb0efb83",
+      "source": "This request wasn't run and is open again. Please check it before you approve."
+    },
+    "Check in chat": {
+      "hash": "eb391d788e52f063",
+      "source": "Check in chat"
+    },
+    "This request is waiting in its chat.": {
+      "hash": "6acf4c83b87a5dd2",
+      "source": "This request is waiting in its chat."
+    },
+    "This request can't be approved from here.": {
+      "hash": "8b782afb094d1eda",
+      "source": "This request can't be approved from here."
+    },
+    "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again.": {
+      "hash": "21d1dde2d6052cec",
+      "source": "This tool needs to be reconnected first. Nothing was run. Reconnect it, then approve again."
+    },
+    "This tool keeps changing, so this request is closed. Nothing was run. You can ask for it again.": {
+      "hash": "f829744c82cc6d25",
+      "source": "This tool keeps changing, so this request is closed. Nothing was run. You can ask for it again."
+    },
+    "This request no longer matches its card, so it is closed. Nothing was run. You can ask for it again.": {
+      "hash": "e97ae6ac0afbaa33",
+      "source": "This request no longer matches its card, so it is closed. Nothing was run. You can ask for it again."
+    },
+    "What the tool says about itself now": {
+      "hash": "aae49ee2ebb8d441",
+      "source": "What the tool says about itself now"
+    },
+    "Closed. Nothing was run.": {
+      "hash": "6d6cb2650e09a324",
+      "source": "Closed. Nothing was run."
+    },
     "This run didn't finish.": {
       "hash": "f8b650a321907e51",
       "source": "This run didn't finish."

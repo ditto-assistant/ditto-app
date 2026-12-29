@@ -26,6 +26,7 @@ import {
   type ToolApproval,
 } from "@/api/toolApprovals"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { reopenedToolApprovalText } from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
@@ -316,6 +317,14 @@ function toStoreEntry(
       row.resourceType === "tool_approval"
         ? ((row.metadata?.toolName as string | undefined) ?? "")
         : undefined,
+    approvalChat:
+      // Personal Main has an id here too: an empty one is an unknown space.
+      approval && row.kgId
+        ? {
+            graphId: notificationGraphId(row.kgId, userId),
+            sessionId: row.agentId || "main",
+          }
+        : undefined,
     approvalRequiresPasskey:
       approval && decidableById?.get(row.resourceId)?.requiresPasskey
         ? true
@@ -389,10 +398,24 @@ export function inboxEntries(
     : null
   const open = openById ? new Set(openById.keys()) : null
   const result: Notification[] = []
+  // An open approval as the server lists it. One that opened again says why and
+  // is approved on its card, which shows what changed.
+  const asListed = (
+    entry: Notification,
+    approvalId: string | null | undefined
+  ): Notification => {
+    const approval = openById?.get(approvalId ?? "")
+    if (!approval || !entry.approvalId) return entry
+    const listed = { ...entry, approvalInChat: approval.surface === "chat" }
+    const body = reopenedToolApprovalText(t, approval)
+    return body
+      ? { ...listed, body, approvedOnCardOnly: true }
+      : { ...listed, approvalMark: approval.shownMark ?? undefined }
+  }
   for (const row of rows) {
     const entry = toStoreEntry(normalizeInboxRow(row), uid, open, openById)
     if (entry.approvalId) open?.delete(entry.approvalId)
-    result.push(entry)
+    result.push(asListed(entry, row.resourceId))
   }
   for (const id of open ?? []) {
     const approval = openById?.get(id)
@@ -410,7 +433,9 @@ export function inboxEntries(
       createdAt: approval.createdAt,
       metadata: { toolName: approval.toolName, severity: "warning" },
     })
-    result.push(toStoreEntry(normalizeInboxRow(row), uid, open, openById))
+    result.push(
+      asListed(toStoreEntry(normalizeInboxRow(row), uid, open, openById), id)
+    )
   }
   return result
 }

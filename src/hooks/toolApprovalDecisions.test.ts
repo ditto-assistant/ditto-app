@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { DittoHTTPError } from "@/types/errors"
+import { approveToolApproval as approveFromCard } from "@/api/chatToolApprovals"
+import { approveToolApproval as approveFromList } from "@/api/toolApprovals"
 import { allowToolApproval } from "./toolApprovalDecisions"
 
 const mocks = vi.hoisted(() => ({
@@ -46,6 +49,53 @@ describe("allowToolApproval passkey support", () => {
     mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(false)
   })
 
+  it.each([
+    ["tool_approval_tool_changed", 1],
+    ["tool_approval_tool_unchecked", 0],
+    ["tool_approval_tool_keeps_changing", 0],
+    ["another_error", 1],
+  ])(
+    "reads the list again unless that would take the reason away (%s)",
+    async (code, reads) => {
+      mocks.approveToolApproval.mockRejectedValue(
+        new DittoHTTPError(409, "server sentence", { payload: { code } })
+      )
+      await allowToolApproval("apr", { shownMark: "mark" })
+      expect(mocks.refreshNotificationInbox).toHaveBeenCalledTimes(reads)
+      expect(mocks.toastError).toHaveBeenCalledTimes(1)
+    }
+  )
+
+  it("cannot forget to say which row was approved", () => {
+    // Checked by the compiler, for each function that approves.
+    const forgotten = [
+      // @ts-expect-error shownMark is missing
+      () => allowToolApproval("apr", { requiresPasskey: true }),
+      // @ts-expect-error shownMark is missing
+      () => approveFromList("apr", {}),
+      // @ts-expect-error shownMark is missing
+      () => approveFromCard("apr", { always: true }),
+    ]
+    expect(forgotten).toHaveLength(3)
+  })
+
+  it("says in the app's words that a changed tool was not run", async () => {
+    mocks.approveToolApproval.mockRejectedValue(
+      new DittoHTTPError(412, "server sentence", {
+        payload: { code: "tool_approval_tool_changed" },
+      })
+    )
+    expect(
+      await allowToolApproval("apr-0", { shownMark: "mark" })
+    ).toMatchObject({ closed: false, toolChanged: true })
+    expect(mocks.approveToolApproval).toHaveBeenCalledWith("apr-0", {
+      shownMark: "mark",
+    })
+    expect(mocks.toastError).toHaveBeenCalledWith(
+      "This tool has changed since the card appeared. Nothing was run. Please check it again."
+    )
+  })
+
   it("runs WebAuthn passkey ceremony and submits passkeyProof when requiresPasskey is set", async () => {
     mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof-123" })
     mocks.approveToolApproval.mockResolvedValue({
@@ -55,10 +105,14 @@ describe("allowToolApproval passkey support", () => {
       toolTitle: "Charge card",
     })
 
-    const ok = await allowToolApproval("apr-1", { requiresPasskey: true })
+    const ok = await allowToolApproval("apr-1", {
+      shownMark: "mark",
+      requiresPasskey: true,
+    })
     expect(ok).toBe(true)
     expect(mocks.requestPasskeyApprovalProof).toHaveBeenCalledWith("apr-1")
     expect(mocks.approveToolApproval).toHaveBeenCalledWith("apr-1", {
+      shownMark: "mark",
       passkeyProof: "proof-123",
     })
     expect(mocks.toastSuccess).toHaveBeenCalledWith("Charge card ran")
@@ -78,11 +132,14 @@ describe("allowToolApproval passkey support", () => {
       })
     mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof-456" })
 
-    const ok = await allowToolApproval("apr-2")
+    const ok = await allowToolApproval("apr-2", { shownMark: "mark" })
     expect(ok).toBe(true)
-    expect(mocks.approveToolApproval).toHaveBeenNthCalledWith(1, "apr-2")
+    expect(mocks.approveToolApproval).toHaveBeenNthCalledWith(1, "apr-2", {
+      shownMark: "mark",
+    })
     expect(mocks.requestPasskeyApprovalProof).toHaveBeenCalledWith("apr-2")
     expect(mocks.approveToolApproval).toHaveBeenNthCalledWith(2, "apr-2", {
+      shownMark: "mark",
       passkeyProof: "proof-456",
     })
   })
@@ -90,7 +147,10 @@ describe("allowToolApproval passkey support", () => {
   it("guides native mobile users to heyditto.ai or Ditto Desktop instead of calling WebAuthn", async () => {
     mocks.isNativePlatform.mockReturnValue(true)
 
-    const ok = await allowToolApproval("apr-3", { requiresPasskey: true })
+    const ok = await allowToolApproval("apr-3", {
+      shownMark: "mark",
+      requiresPasskey: true,
+    })
     expect(ok).toBe(false)
     expect(mocks.requestPasskeyApprovalProof).not.toHaveBeenCalled()
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()
@@ -104,7 +164,10 @@ describe("allowToolApproval passkey support", () => {
     abortErr.name = "NotAllowedError"
     mocks.requestPasskeyApprovalProof.mockResolvedValue({ err: abortErr })
 
-    const ok = await allowToolApproval("apr-4", { requiresPasskey: true })
+    const ok = await allowToolApproval("apr-4", {
+      shownMark: "mark",
+      requiresPasskey: true,
+    })
     expect(ok).toBe(false)
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
@@ -115,7 +178,10 @@ describe("allowToolApproval passkey support", () => {
   it("guides packaged desktop users to heyditto.ai in their browser instead of calling WebAuthn", async () => {
     mocks.isBundledDesktopPasskeyUnsupported.mockReturnValue(true)
 
-    const ok = await allowToolApproval("apr-5", { requiresPasskey: true })
+    const ok = await allowToolApproval("apr-5", {
+      shownMark: "mark",
+      requiresPasskey: true,
+    })
     expect(ok).toBe(false)
     expect(mocks.requestPasskeyApprovalProof).not.toHaveBeenCalled()
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()

@@ -1,5 +1,10 @@
 import { toast } from "@/lib/toast"
+import {
+  type ToolApprovalRefusal,
+  toolApprovalRefusal,
+} from "@/components/chat-message/toolApprovalNotices"
 import { getNotificationScopeRevision } from "@/components/notifications/notificationList"
+import type { TranslateFn } from "@/i18n"
 import {
   approveToolApproval,
   rejectToolApproval,
@@ -51,7 +56,8 @@ function passkeyErrorText(error: unknown): string {
  * invalidate, and `refreshNotificationInbox` does the invalidate through the
  * module-level client.
  *
- * Both return whether the server accepted the decision and never throw.
+ * Both return whether the server accepted the decision and never throw. An
+ * approval that ran nothing for a known reason returns the reason.
  * A decision that failed has already been reported to
  * the user and re-read from the server, and there is nothing a caller could
  * usefully do with the error that this has not already done.
@@ -70,13 +76,14 @@ function passkeyErrorText(error: unknown): string {
  */
 export async function allowToolApproval(
   id: string,
-  options?: {
+  options: Omit<Parameters<typeof approveToolApproval>[1], "passkeyProof"> & {
     requiresPasskey?: boolean
-    grantDurationMinutes?: number
-    fromNotification?: boolean
-  }
-): Promise<boolean> {
+  },
+  t: TranslateFn = (text) => text
+): Promise<boolean | ToolApprovalRefusal> {
   const revision = getNotificationScopeRevision()
+  const { requiresPasskey, ...sent } = options
+  let refusal: ToolApprovalRefusal | undefined
   const approveWithPasskey = async (): Promise<ToolApproval | null> => {
     if (isNativePlatform() || isBundledDesktopPasskeyUnsupported()) {
       if (revision === getNotificationScopeRevision()) {
@@ -94,40 +101,16 @@ export async function allowToolApproval(
       toast.error(passkeyErrorText(proof.err))
       return null
     }
-    const approveOpts: {
-      passkeyProof?: string
-      grantDurationMinutes?: number
-      fromNotification?: boolean
-    } = { passkeyProof: proof.ok }
-    if (options?.grantDurationMinutes !== undefined) {
-      approveOpts.grantDurationMinutes = options.grantDurationMinutes
-    }
-    if (options?.fromNotification !== undefined) {
-      approveOpts.fromNotification = options.fromNotification
-    }
-    return approveToolApproval(id, approveOpts)
+    return approveToolApproval(id, { ...sent, passkeyProof: proof.ok })
   }
   try {
     let approval: ToolApproval | null
-    if (options?.requiresPasskey) {
+    if (requiresPasskey) {
       approval = await approveWithPasskey()
       if (!approval) return false
     } else {
-      const approveOpts: {
-        grantDurationMinutes?: number
-        fromNotification?: boolean
-      } = {}
-      if (options?.grantDurationMinutes !== undefined) {
-        approveOpts.grantDurationMinutes = options.grantDurationMinutes
-      }
-      if (options?.fromNotification !== undefined) {
-        approveOpts.fromNotification = options.fromNotification
-      }
       try {
-        approval =
-          Object.keys(approveOpts).length > 0
-            ? await approveToolApproval(id, approveOpts)
-            : await approveToolApproval(id)
+        approval = await approveToolApproval(id, sent)
       } catch (error) {
         if (!isPasskeyRequiredError(error)) throw error
         approval = await approveWithPasskey()
@@ -138,16 +121,24 @@ export async function allowToolApproval(
     reportDecision(approval)
     return true
   } catch (error) {
-    if (revision === getNotificationScopeRevision())
-      toast.error(
-        isPasskeyRequiredError(error) ||
-          getErrorCode(error) === "passkey_origin_rejected"
+    if (revision !== getNotificationScopeRevision()) return false
+    refusal = toolApprovalRefusal(t, getErrorCode(error))
+    toast.error(
+      refusal?.notRun ??
+        (isPasskeyRequiredError(error) ||
+        getErrorCode(error) === "passkey_origin_rejected"
           ? passkeyErrorText(error)
-          : errorText(error, "Could not run that tool")
-      )
-    return false
+          : errorText(error, "Could not run that tool"))
+    )
+    return refusal ?? false
   } finally {
-    if (revision === getNotificationScopeRevision()) refreshNotificationInbox()
+    // The list has nothing new about a call that was only not run, and reading
+    // it would take the reason away again.
+    if (
+      revision === getNotificationScopeRevision() &&
+      (!refusal || refusal.toolChanged)
+    )
+      refreshNotificationInbox()
   }
 }
 
