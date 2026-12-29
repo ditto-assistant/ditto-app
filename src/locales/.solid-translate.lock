@@ -91025,6 +91025,18 @@
     "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly.": {
       "hash": "589016b37006ba42",
       "source": "When you hold Enter while opening a chat, its details stay closed instead of opening unexpectedly."
+    },
+    "Create one skill draft at a time": {
+      "hash": "d9e58cffb541fec3",
+      "source": "Create one skill draft at a time"
+    },
+    "Pressing Enter in the agent skills dialog now creates only one skill draft, even if you keep the key pressed.": {
+      "hash": "cd1c69b9a46bb99b",
+      "source": "Pressing Enter in the agent skills dialog now creates only one skill draft, even if you keep the key pressed."
+    },
+    "Prevent duplicate skill drafts": {
+      "hash": "de120c00b4ffadef",
+      "source": "Prevent duplicate skill drafts"
     }
   }
 }
