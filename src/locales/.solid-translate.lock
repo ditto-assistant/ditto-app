@@ -91221,6 +91221,18 @@
     "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker.": {
       "hash": "3e181b9bd414900e",
       "source": "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker."
+    },
+    "Choose the right app for computer actions": {
+      "hash": "01429f7a22e31aed",
+      "source": "Choose the right app for computer actions"
+    },
+    "Computer actions now use an app’s bundle ID to identify the app they act on. If Ditto can’t identify the app, it stops the action rather than risking a change in the wrong place.": {
+      "hash": "2f8d8402d0d7750f",
+      "source": "Computer actions now use an app’s bundle ID to identify the app they act on. If Ditto can’t identify the app, it stops the action rather than risking a change in the wrong place."
+    },
+    "More reliable computer actions": {
+      "hash": "ff51ba0c5b6dda85",
+      "source": "More reliable computer actions"
     }
   }
 }
