@@ -52814,18 +52814,6 @@
       "hash": "185beea43d3e4728",
       "source": "Understand model privacy"
     },
-    "With your own or your organization's provider key, that account's privacy settings apply to the answer.": {
-      "hash": "17c4157fb10f2237",
-      "source": "With your own or your organization's provider key, that account's privacy settings apply to the answer."
-    },
-    "Other features, such as safety checks, search, and building memories, may use other providers.": {
-      "hash": "3601bc03c5e0f35a",
-      "source": "Other features, such as safety checks, search, and building memories, may use other providers."
-    },
-    "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms.": {
-      "hash": "c7cc7f3279862d17",
-      "source": "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms."
-    },
     "{{count}} files attached": {
       "hash": "65c6260f13d68d19",
       "source": "{{count}} files attached"
@@ -90389,6 +90377,18 @@
     "The company that runs this model may keep your prompts under its own terms.": {
       "hash": "5b8ae2879bedc94d",
       "source": "The company that runs this model may keep your prompts under its own terms."
+    },
+    "With your own or your organization's provider key, that account's privacy settings apply to the answer.": {
+      "hash": "17c4157fb10f2237",
+      "source": "With your own or your organization's provider key, that account's privacy settings apply to the answer."
+    },
+    "Other features, such as safety checks, search, and building memories, may use other providers.": {
+      "hash": "3601bc03c5e0f35a",
+      "source": "Other features, such as safety checks, search, and building memories, may use other providers."
+    },
+    "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms.": {
+      "hash": "c7cc7f3279862d17",
+      "source": "Auto picks a model for each message. Some of the companies that run these models may keep your prompts under their own terms."
     },
     "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse.": {
       "hash": "6521b8bea68585e7",
