@@ -91278,17 +91278,17 @@
       "hash": "fd9fe2d71a49cced",
       "source": "Workflow approval actions now show an “Applying…” status and update in place while Ditto processes your response. Ditto disables pending action buttons during processing to help prevent duplicate submissions."
     },
+    "Understand reference path errors": {
+      "source": "Understand reference path errors",
+      "hash": "0b9cd6b4555cd9f8"
+    },
+    "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.": {
+      "source": "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.",
+      "hash": "4da3929b7873a512"
+    },
     "Clearer Space skill references": {
       "hash": "a7ceb69b4e86b19c",
       "source": "Clearer Space skill references"
-    },
-    "Understand reference path errors": {
-      "hash": "0b9cd6b4555cd9f8",
-      "source": "Understand reference path errors"
-    },
-    "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving.": {
-      "hash": "4da3929b7873a512",
-      "source": "When adding a reference file to a Space skill, Ditto now explains if its path is invalid or already in use, so you can correct it before saving."
     }
   }
 }
