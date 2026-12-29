@@ -91165,6 +91165,26 @@
     "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position.": {
       "hash": "a324b72b73eafe6d",
       "source": "Moving an agent no longer lets a held Enter key reopen it in its new sidebar position."
+    },
+    "Approval cards now show the action and arguments that are currently ready to run, along with an explanation when an action fails. If the card cannot load the latest action, it asks you to reload instead of offering approval for outdated details.": {
+      "hash": "e29bb3065060ee5f",
+      "source": "Approval cards now show the action and arguments that are currently ready to run, along with an explanation when an action fails. If the card cannot load the latest action, it asks you to reload instead of offering approval for outdated details."
+    },
+    "Cards now reflect the latest result after a decision, including when an action was closed without running. They also prevent further decisions until the updated status appears, helping avoid outdated or repeated approvals.": {
+      "hash": "c6630b66f754116b",
+      "source": "Cards now reflect the latest result after a decision, including when an action was closed without running. They also prevent further decisions until the updated status appears, helping avoid outdated or repeated approvals."
+    },
+    "Clearer app approvals": {
+      "hash": "f493fd339638c195",
+      "source": "Clearer app approvals"
+    },
+    "See what an app action will do before approving": {
+      "hash": "931ca9a8fbb8d005",
+      "source": "See what an app action will do before approving"
+    },
+    "Trust the outcome shown on approval cards": {
+      "hash": "a9df721397690895",
+      "source": "Trust the outcome shown on approval cards"
     }
   }
 }
