@@ -227,8 +227,11 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
     const id = selectedServerId().trim()
     if (!id || shareMutation.isPending) return
     const server = shareableServers().find((srv) => srv.id === id)
-    const space = listData()?.spaceName
-    if (!server || !space) return
+    if (!server) {
+      setSelectedServerId("")
+      return
+    }
+    const space = listData()?.spaceName || t(msg("this Space"))
     const appId = props.appId()
     showConfirmationDialog({
       title: t(msg("Share {{connection}} with {{space}}?"), {

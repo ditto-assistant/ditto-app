@@ -6,7 +6,7 @@ import { AccountReach, HistoryReach } from "./ConnectionReach"
 const mocks = vi.hoisted(() => ({
   graph: {} as Record<string, unknown>,
   graphs: undefined as Record<string, unknown>[] | undefined,
-  shares: [] as { subjectId: string }[],
+  shares: [] as { subjectId: string; subjectType?: string }[],
   friends: [] as unknown[],
   publicKg: null as string | null,
   asked: [] as string[],
@@ -75,7 +75,11 @@ it("says nothing in a personal Space nobody else can open", () => {
   expect(document.body.textContent).toBe("")
   cleanup()
   open("resolved", "personal", "plans", "Plans")
-  mocks.shares = [{ subjectId: "me" }]
+  // The owner's own agent is no reader.
+  mocks.shares = [
+    { subjectId: "me" },
+    { subjectId: "scout", subjectType: "agent" },
+  ]
   show()
   expect(document.body.textContent).toBe("")
   expect(mocks.asked).toContain("plans")

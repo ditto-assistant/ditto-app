@@ -59,7 +59,7 @@ const OwnSpaceShared: Component<{ appId: string; children: JSX.Element }> = (
     return (
       (!!uid &&
         (queryData(shares)?.shares ?? []).some(
-          (share) => share.subjectId !== uid
+          (share) => share.subjectType !== "agent" && share.subjectId !== uid
         )) ||
       !!queryData(settings)?.publicSubscriptionsEnabled
     )

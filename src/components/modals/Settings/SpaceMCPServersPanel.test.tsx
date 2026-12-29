@@ -317,4 +317,43 @@ describe("SpaceMCPServersPanel", () => {
       ])
     )
   })
+
+  it("asks without a Space name, and drops a connection that is gone", async () => {
+    mocks.listResponse.canShare = true
+    mocks.listResponse.spaceName = ""
+    mocks.confirmText = ""
+    const second = {
+      id: "srv-2",
+      name: "Second MCP",
+      transport: "streamable_http",
+      config: { url: "https://mcp.example.test" },
+      enabled: true,
+      user_id: "user-1",
+      created_at: "2026-12-01T12:00:00Z",
+      updated_at: "2026-12-01T12:00:00Z",
+    }
+    mocks.personalServers = [second]
+    const view = render(() => (
+      <QueryClientProvider client={queryClient}>
+        <SpaceMCPServersPanel appId={() => "space-1"} />
+      </QueryClientProvider>
+    ))
+    await waitFor(() => view.getByRole("option", { name: "Second MCP" }))
+    fireEvent.change(view.getByTestId("space-mcp-share-select"), {
+      target: { value: "srv-2" },
+    })
+    const share = view.getByTestId("space-mcp-share-submit")
+    await waitFor(() => expect(share).toBeEnabled())
+    fireEvent.click(share)
+    expect(mocks.confirmText).toContain("Share Second MCP with this Space?")
+    mocks.confirmText = ""
+    mocks.personalServers = [{ ...second, enabled: false }]
+    await queryClient.refetchQueries()
+    await waitFor(() =>
+      expect(view.queryByRole("option", { name: "Second MCP" })).toBeNull()
+    )
+    fireEvent.click(share)
+    await waitFor(() => expect(share).toBeDisabled())
+    expect(mocks.confirmText).toBe("")
+  })
 })
