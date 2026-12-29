@@ -180,6 +180,10 @@ const latestByScope = new Map<string, ChatProgressState>()
 // clientMessageID on SSE, streamID/turnID on WS stream frames, and turnID/
 // messageID/clientMessageID on durable queue rows).
 const activeTurnKeysByScope = new Map<string, Set<string>>()
+// Timestamp of the latest start, frame, or content-pause activity for the
+// active keyed turn per scope, so a freshly started or content-paused turn
+// cannot be evicted before STALE_PROGRESS_LOCK_MS.
+const activeTurnActivityAtByScope = new Map<string, number>()
 // Bounded per-scope set of turn keys whose visible text or terminal event
 // already ran; delayed frames for those turns are rejected without blocking
 // a subsequent turn whose `stream.start` was missed.
@@ -273,6 +277,7 @@ export function beginChatProgressTurn(
       prevActive?.add(k)
       terminatedTurnsByScope.get(key)?.delete(k)
     }
+    activeTurnActivityAtByScope.set(key, Date.now())
     suppressedTurnlessScopes.delete(key)
     if (!contentPausedMinSeqByScope.has(key)) markScopeSuppressed(key, false)
     return
@@ -286,12 +291,14 @@ export function beginChatProgressTurn(
   }
   if (nextKeys.length > 0) {
     activeTurnKeysByScope.set(key, new Set(nextKeys))
+    activeTurnActivityAtByScope.set(key, Date.now())
     const terminated = terminatedTurnsByScope.get(key)
     if (terminated) {
       for (const k of nextKeys) terminated.delete(k)
     }
   } else {
     activeTurnKeysByScope.delete(key)
+    activeTurnActivityAtByScope.delete(key)
   }
   latestByScope.delete(key)
   setProgressByScope((prev) => {
@@ -335,15 +342,20 @@ export function applyChatProgressEvent(
           if (!terminated?.has(k)) activeAliases.add(k)
         }
       } else {
-        // A newer turn with a missed `stream.start` can claim the scope when
-        // the previous active turn has no live progress (already cleared) or
-        // its live progress has gone stale (lost terminal event).
+        // A newer turn with a missed `stream.start` can claim the scope only
+        // after the active turn has gone stale (lost terminal event).
+        // TLA+ counterexamples (chatProgress.tla.ts):
+        // 1. Init -> beginTurn1 -> applyTurn1ToolsSeq2Alias2
+        // 2. Init -> applyTurnlessSeq1 -> tickClock -> applyTurn1ThinkingSeq1 -> tickClock -> applyTurn1ToolsSeq2Alias2
         const existing = latestByScope.get(key)
-        if (existing && Date.now() - existing.at < STALE_PROGRESS_LOCK_MS) {
+        const activityAt = activeTurnActivityAtByScope.get(key) ?? 0
+        const lockAt = Math.max(existing?.at ?? 0, activityAt)
+        if (lockAt > 0 && Date.now() - lockAt < STALE_PROGRESS_LOCK_MS) {
           return null
         }
         markTurnsTerminated(key, activeAliases)
         activeTurnKeysByScope.set(key, new Set(incomingKeys))
+        activeTurnActivityAtByScope.set(key, Date.now())
         suppressedTurnlessScopes.delete(key)
         contentPausedMinSeqByScope.delete(key)
         markScopeSuppressed(key, false)
@@ -353,6 +365,7 @@ export function applyChatProgressEvent(
       // First progress frame for a fresh turn whose `stream.start` wasn't
       // delivered lifts turnless suppression once and binds the turn identity.
       activeTurnKeysByScope.set(key, new Set(incomingKeys))
+      activeTurnActivityAtByScope.set(key, Date.now())
       suppressedTurnlessScopes.delete(key)
       contentPausedMinSeqByScope.delete(key)
       markScopeSuppressed(key, false)
@@ -402,6 +415,9 @@ export function applyChatProgressEvent(
       : {}),
   }
   latestByScope.set(key, entry)
+  if (activeTurnKeysByScope.has(key)) {
+    activeTurnActivityAtByScope.set(key, entry.at)
+  }
   setProgressByScope((prev) => ({ ...prev, [key]: entry }))
   return entry
 }
@@ -443,6 +459,9 @@ export function pauseChatProgressForContent(
   const prevMin = contentPausedMinSeqByScope.get(key) ?? 0
   const nextMin = Math.max(prevMin, existing?.seq ?? 0)
   contentPausedMinSeqByScope.set(key, nextMin)
+  if (activeTurnKeysByScope.has(key)) {
+    activeTurnActivityAtByScope.set(key, Date.now())
+  }
   markScopeSuppressed(key, true)
 
   latestByScope.delete(key)
@@ -485,11 +504,13 @@ export function clearChatProgress(
     }
     if (matchesActive) {
       activeTurnKeysByScope.delete(key)
+      activeTurnActivityAtByScope.delete(key)
     }
   } else if (options?.suppressUntilStart) {
     if (activeAliases && activeAliases.size > 0) {
       markTurnsTerminated(key, activeAliases)
       activeTurnKeysByScope.delete(key)
+      activeTurnActivityAtByScope.delete(key)
     }
     suppressedTurnlessScopes.add(key)
   }
@@ -535,6 +556,7 @@ export function resetChatProgress(): void {
   contentPausedMinSeqByScope.clear()
   terminatedTurnsByScope.clear()
   activeTurnKeysByScope.clear()
+  activeTurnActivityAtByScope.clear()
   latestByScope.clear()
   setProgressByScope({})
   setSuppressedByScope({})

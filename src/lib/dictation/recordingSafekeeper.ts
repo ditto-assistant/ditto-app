@@ -99,6 +99,11 @@ export class RecordingSafekeeper {
         .createRecording(options.uid, DICTATION_SAMPLE_RATE)
         .then((id) => {
           this.localId = id
+          // TLA+ counterexample (recordingSafekeeper.tla.ts):
+          // Init -> callDiscard -> stepLocalSuccess
+          if (id && this.discarded) {
+            deps.store.markReleased(id)
+          }
         })
         .catch(() => {})
       this.uploadChain = options.upload
@@ -226,6 +231,12 @@ export class RecordingSafekeeper {
         return
       }
       await this.deps.sleep(UPLOAD_RETRY_DELAYS_MS[attempt])
+      // TLA+ counterexample (recordingSafekeeper.tla.ts):
+      // Init -> pushChunk -> stepUploadStart -> stepUploadStart -> stepUploadChunkFail -> callReleaseServerCopy -> stepUploadRetryWake
+      if (this.discarded || this.serverReleased || !this.sessionId) {
+        this.uploadFailed = true
+        return
+      }
     }
   }
 
@@ -240,12 +251,17 @@ export class RecordingSafekeeper {
     }
     this.finished = true
     if (this.pendingSamples > 0) this.emit(this.take(this.pendingSamples))
+    // TLA+ counterexample (recordingSafekeeper.tla.ts):
+    // Init -> stepLocalSuccess -> callFinish -> completeFinishLocalWait -> callDiscard -> stepLocalSuccess -> runMarkStopped
+    // Chain markStopped onto localChain so discard()'s deleteRecording is serialized after it.
+    this.localChain = this.localChain.then(async () => {
+      if (this.localId && !this.discarded) {
+        await this.deps.store
+          .markStopped(this.localId, { truncated: this.dropped })
+          .catch(() => {})
+      }
+    })
     await this.localChain
-    if (this.localId && !this.discarded) {
-      await this.deps.store
-        .markStopped(this.localId, { truncated: this.dropped })
-        .catch(() => {})
-    }
   }
 
   /**
@@ -254,7 +270,13 @@ export class RecordingSafekeeper {
    * `timeoutMs`; the caller then uploads the WAV as before.
    */
   async uploadedSession(timeoutMs: number): Promise<UploadedSession | null> {
-    if (this.uploadFailed && !this.sessionId) return null
+    if (
+      this.discarded ||
+      this.serverReleased ||
+      (this.uploadFailed && !this.sessionId)
+    ) {
+      return null
+    }
     let timer: ReturnType<typeof setTimeout> | undefined
     const drained = await Promise.race([
       this.uploadChain.then(() => true),
@@ -263,7 +285,17 @@ export class RecordingSafekeeper {
       }),
     ])
     if (timer !== undefined) clearTimeout(timer)
-    if (!drained || this.uploadFailed || !this.sessionId) return null
+    // TLA+ counterexample (recordingSafekeeper.tla.ts):
+    // Init -> stepUploadStart -> callDiscard -> queryUploadedSession
+    if (
+      !drained ||
+      this.discarded ||
+      this.serverReleased ||
+      this.uploadFailed ||
+      !this.sessionId
+    ) {
+      return null
+    }
     return { sessionId: this.sessionId, chunkCount: this.nextSeq }
   }
 
@@ -294,9 +326,11 @@ export class RecordingSafekeeper {
     void this.localChain.then(() =>
       this.localId ? deps.store.deleteRecording(this.localId) : undefined
     )
-    void this.uploadChain.then(() =>
-      this.sessionId ? deps.deleteSession(this.sessionId) : undefined
-    )
+    // TLA+ counterexample (recordingSafekeeper.tla.ts):
+    // Init -> stepUploadStart -> callDiscard -> callReleaseServerCopy -> stepUploadStart -> stepUploadStart
+    // Reuse releaseServerCopy() so server session teardown is single-shot and
+    // marks the server copy released for uploadedSession().
+    this.releaseServerCopy()
   }
 
   /** The capture ran past SAFEKEEP_MAX_SAMPLES, so the copies are cut short. */

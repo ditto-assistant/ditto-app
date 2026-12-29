@@ -139,6 +139,7 @@ export class ElevenLabsRealtimeClient {
   private connectTimer: ReturnType<typeof setTimeout> | null = null
   private commitResolver: ((acknowledged: boolean) => void) | null = null
   private commitTimer: ReturnType<typeof setTimeout> | null = null
+  private commitPromise: Promise<boolean> | null = null
 
   constructor(
     config: ElevenLabsRealtimeConfig,
@@ -237,7 +238,9 @@ export class ElevenLabsRealtimeClient {
     audioBase64: string,
     options?: { commit?: boolean; previousText?: string }
   ): void {
-    if (this.closed) return
+    // TLA+ counterexample (elevenLabsRealtimeClient.tla.ts):
+    // Init -> connect -> socketOpens -> serverSessionStarted -> commitAndCloseStart -> sendAudioPlain
+    if (this.closed || this.committing) return
 
     const chunk: QueuedAudioChunk = {
       audioBase64,
@@ -265,28 +268,42 @@ export class ElevenLabsRealtimeClient {
   }
 
   async commitAndClose(timeoutMs = 800): Promise<boolean> {
+    // TLA+ counterexample (elevenLabsRealtimeClient.tla.ts):
+    // Init -> connect -> socketOpens -> serverSessionStarted -> commitAndCloseStart -> commitAndCloseStart
+    if (this.commitPromise) return this.commitPromise
     if (this.closed || !this.socket) {
       this.close()
       return false
     }
 
     this.committing = true
-    let acknowledged = false
+    const run = (async (): Promise<boolean> => {
+      let acknowledged = false
 
-    if (this.sessionStarted && this.socket.readyState === WS_OPEN) {
-      this.dispatchChunk({ audioBase64: "", commit: true })
-      if (!this.closed) {
-        acknowledged = await new Promise<boolean>((resolve) => {
-          this.commitResolver = resolve
-          this.commitTimer = setTimeout(() => {
-            this.resolveCommitWaiter(false)
-          }, timeoutMs)
-        })
+      if (this.sessionStarted && this.socket?.readyState === WS_OPEN) {
+        this.dispatchChunk({ audioBase64: "", commit: true })
+        if (!this.closed) {
+          acknowledged = await new Promise<boolean>((resolve) => {
+            this.commitResolver = resolve
+            this.commitTimer = setTimeout(() => {
+              this.resolveCommitWaiter(false)
+            }, timeoutMs)
+          })
+        }
+      }
+
+      this.close()
+      return acknowledged
+    })()
+
+    this.commitPromise = run
+    try {
+      return await run
+    } finally {
+      if (this.commitPromise === run) {
+        this.commitPromise = null
       }
     }
-
-    this.close()
-    return acknowledged
   }
 
   close(): void {
@@ -371,8 +388,14 @@ export class ElevenLabsRealtimeClient {
       this.sessionStarted = true
       const sessionId =
         typeof parsed.session_id === "string" ? parsed.session_id : ""
-      this.callbacks.onSessionStarted?.(sessionId)
+      // TLA+ counterexample (elevenLabsRealtimeClient.tla.ts):
+      // Init -> connect -> socketOpens -> sendAudioWithPrevText -> serverSessionStartedWithReentrantSend
+      // Flush pre-session buffered audio before onSessionStarted so reentrant
+      // sends preserve strict FIFO order and single-shot previous_text.
       this.flushBufferedChunks()
+      if (!this.closed) {
+        this.callbacks.onSessionStarted?.(sessionId)
+      }
       return
     }
 
@@ -387,10 +410,14 @@ export class ElevenLabsRealtimeClient {
       messageType === "committed_transcript_with_timestamps"
     ) {
       const text = typeof parsed.text === "string" ? parsed.text : ""
-      this.callbacks.onCommittedTranscript?.(text)
+      // TLA+ counterexample (elevenLabsRealtimeClient.tla.ts):
+      // Init -> connect -> socketOpens -> serverSessionStarted -> commitAndCloseStart -> serverCommittedTranscriptReentrantClose
+      // Resolve the commit waiter before the callback so a reentrant close()
+      // inside onCommittedTranscript cannot overwrite the true acknowledgement.
       if (this.committing) {
         this.resolveCommitWaiter(true)
       }
+      this.callbacks.onCommittedTranscript?.(text)
       return
     }
 

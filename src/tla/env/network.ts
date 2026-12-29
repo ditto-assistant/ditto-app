@@ -85,3 +85,61 @@ export class FormalNetwork {
     return false
   }
 }
+
+export type FormalWebSocketState = "idle" | "connecting" | "open" | "closed"
+
+/**
+ * Bounded WebSocket transport model for TLA-ts specs.
+ *
+ * Captures socket handshake progression (`connecting` -> `open` -> `closed`),
+ * bounded outbound frame recording, send failure faults, unexpected transport
+ * drops, and client-initiated close.
+ */
+export class FormalWebSocket {
+  state: FormalWebSocketState
+  sentFrames: string[]
+  maxFrames: number
+  closedByClient: boolean
+
+  constructor(maxFrames = 6) {
+    this.state = "idle"
+    this.sentFrames = []
+    this.maxFrames = maxFrames
+    this.closedByClient = false
+  }
+
+  connect(): boolean {
+    if (this.state !== "idle") return false
+    this.state = "connecting"
+    this.closedByClient = false
+    return true
+  }
+
+  open(): boolean {
+    if (this.state !== "connecting") return false
+    this.state = "open"
+    return true
+  }
+
+  isOpen(): boolean {
+    return this.state === "open"
+  }
+
+  send(frame: string): boolean {
+    if (this.state !== "open") return false
+    if (this.sentFrames.length >= this.maxFrames) return false
+    this.sentFrames.push(frame)
+    return true
+  }
+
+  clientClose(): void {
+    this.closedByClient = true
+    this.state = "closed"
+  }
+
+  transportDrop(): boolean {
+    if (this.state !== "connecting" && this.state !== "open") return false
+    this.state = "closed"
+    return true
+  }
+}

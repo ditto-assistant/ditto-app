@@ -301,6 +301,30 @@ describe("parking far rows", () => {
     vi.runAllTimers()
     expect(told).toEqual([])
   })
+
+  it("ignores queued IntersectionObserver entries for an unmounted row while siblings remain watched", () => {
+    const { rows } = feed(2)
+    const stop0 = skipRowWhenFar(rows[0], () => {})
+    const stop1 = skipRowWhenFar(rows[1], () => {})
+
+    // Unmount row 0 while row 1 keeps the shared scroller watch active.
+    stop0()
+
+    // Deliver a stale IntersectionObserver entry that was queued before unobserve.
+    observers[0].callback([{ target: rows[0], isIntersecting: false }])
+    expect(skipped(rows[0])).toBe("")
+    expect(size(rows[0])).toBe("")
+
+    stop1()
+  })
+
+  it("clears inline parked height on cleanup without invoking setParked(false)", () => {
+    const { row, told, stop } = farRow()
+    expect(row.style.height).toBe("120.5px")
+    stop()
+    expect(row.style.height).toBe("")
+    expect(told).toEqual([true])
+  })
 })
 
 it("reads a row's words without its icons and styles", () => {

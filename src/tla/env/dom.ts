@@ -76,3 +76,71 @@ export class FormalDomSurface {
     this.visibilityState = state
   }
 }
+
+export interface FormalObserverRecord {
+  kind: string
+  target: number
+  flag: boolean
+}
+
+/**
+ * Bounded browser observer delivery queue (`IntersectionObserver`,
+ * `MutationObserver`, `ResizeObserver`) for TLA-ts specs.
+ *
+ * Models the real browser behavior where an observer record queued before
+ * `unobserve()` / cleanup can still be delivered to the observer callback
+ * unless the observer itself was `disconnect()`ed.
+ */
+export class FormalObserverQueue {
+  pending: FormalObserverRecord[]
+  enqueuedCount: number
+  maxEvents: number
+
+  constructor(maxEvents = 4) {
+    this.pending = []
+    this.enqueuedCount = 0
+    this.maxEvents = maxEvents
+  }
+
+  enqueue(kind: string, target: number, flag: boolean): boolean {
+    if (this.enqueuedCount >= this.maxEvents) return false
+    this.enqueuedCount = this.enqueuedCount + 1
+    this.pending.push({ kind, target, flag })
+    return true
+  }
+
+  deliverNext(kind: string): FormalObserverRecord | null {
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].kind === kind) {
+        const rec = this.pending[i]
+        this.pending.splice(i, 1)
+        return rec
+      }
+    }
+    return null
+  }
+
+  clearKind(kind: string): void {
+    const kept: FormalObserverRecord[] = []
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].kind !== kind) kept.push(this.pending[i])
+    }
+    this.pending = kept
+  }
+
+  clearKindForTarget(kind: string, target: number): void {
+    const kept: FormalObserverRecord[] = []
+    for (let i = 0; i < this.pending.length; i++) {
+      const rec = this.pending[i]
+      if (rec.kind !== kind || rec.target !== target) kept.push(rec)
+    }
+    this.pending = kept
+  }
+
+  hasPending(kind: string): boolean {
+    for (let i = 0; i < this.pending.length; i++) {
+      if (this.pending[i].kind === kind) return true
+    }
+    return false
+  }
+}
