@@ -2626,6 +2626,8 @@ function BotThreads(props: {
           !isDittoCodeSession(session)
       )
   )
+  const showSkeleton = () =>
+    lane.isSearchPending() || (pending() && !rows().length)
   const emptyHistory = () =>
     !lane.isSearchPending() &&
     !pending() &&
@@ -2835,14 +2837,14 @@ function BotThreads(props: {
       </Show>
       {/* Keep the status mounted while the query changes so its update is announced. */}
       <p role="status" class={noMatches() ? "bot-status" : "sr-only"}>
+        <Show when={showSkeleton()}>
+          {search().trim() ? t(msg("Searching…")) : t(msg("Loading chats…"))}
+        </Show>
         <Show when={noMatches()}>
           <T>No chats match.</T>
         </Show>
       </p>
-      <Show
-        when={!lane.isSearchPending() && (!pending() || rows().length)}
-        fallback={<BotSkeleton />}
-      >
+      <Show when={!showSkeleton()} fallback={<BotSkeleton />}>
         <Show when={!search().trim() && emptyHistory()}>
           <p class="bot-status">
             <T>No other chats yet.</T>
