@@ -11889,6 +11889,20 @@ describe("SendMessage", () => {
         expect(mockEditingMessage[0]()).toMatchObject({ pairID: "pair-edit" })
       })
 
+      it("sends nothing when the edit is cancelled meanwhile", async () => {
+        mockEditingMessage[1]({
+          pairID: "pair-edit",
+          originalText: "hello",
+          agentID: "thread-followup",
+        })
+        await sendWhilePending(true, "Save message edit")
+        mockEditingMessage[1](null)
+        flush()
+        confirmOwnThread("thread-followup")
+        await settle()
+        nothingChanged()
+      })
+
       it("keeps files and the reply target for the second tap", async () => {
         const file = createTestFile("plan.pdf", "application/pdf")
         mockDocuments[1]([file])
@@ -11955,6 +11969,94 @@ describe("SendMessage", () => {
         await requestRetryReply({ prompt: "Plan my week", onSending })
         expect(onSending).toHaveBeenCalledOnce()
         await waitFor(() => expect(mockMessage[0]()).toBe("hello there"))
+      })
+
+      const spaceLoading = () =>
+        Object.assign(mockActiveGraph.state, {
+          alias: "work",
+          kgID: "",
+          status: "loading",
+          canWrite: false,
+          ready: false,
+        })
+      const spaceKnown = () =>
+        Object.assign(mockActiveGraph.state, {
+          kgID: "kg-work",
+          status: "resolved",
+          canWrite: true,
+          ready: true,
+        })
+
+      const retryWhileSpaceLoads = async () => {
+        spaceLoading()
+        mockCommandProtocolEnabled[1](true)
+        mockActiveThreadId[1]("thread-followup")
+        mockMessage[1]("hello there")
+        const release = beginSharedAgentsLoading()
+        renderSendMessage()
+        const onSending = vi.fn()
+        const retry = requestRetryReply({ prompt: "Plan my week", onSending })
+        await settle()
+        nothingChanged()
+        expect(onSending).not.toHaveBeenCalled()
+        return { release, retry, onSending }
+      }
+
+      it("sends only what was there when Send was pressed", async () => {
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        await sendWhilePending()
+        mockMessage[1]("hello there, and one more")
+        flush()
+        confirmOwnThread("thread-followup")
+        await waitFor(() =>
+          expect(mockSocketExecuteCommand).toHaveBeenCalledOnce()
+        )
+        const [command] = mockSocketExecuteCommand.mock.calls[0] as [
+          { payload: { content: string } },
+        ]
+        expect(command.payload.content).toBe("hello there")
+      })
+
+      it("sends nothing later for Enter in an empty field", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockActiveThreadId[1]("thread-followup")
+        const release = beginSharedAgentsLoading()
+        renderSendMessage()
+        fireEvent.keyDown(screen.getByTestId("chat-composer-textarea"), {
+          key: "Enter",
+        })
+        await settle()
+        mockMessage[1]("hello there")
+        flush()
+        setSharedAgentsRegistry([shared(true)])
+        release()
+        await settle()
+        nothingChanged()
+        expect(toast.info).not.toHaveBeenCalledWith(NOTE, expect.anything())
+      })
+
+      it("offers no Send button until the Space is known", () => {
+        spaceLoading()
+        mockMessage[1]("hello there")
+        beginSharedAgentsLoading()
+        renderSendMessage()
+        expect(screen.queryByLabelText("Send message")).not.toBeInTheDocument()
+      })
+
+      it("holds a retry back while the Space isn't known either", async () => {
+        const { release, retry, onSending } = await retryWhileSpaceLoads()
+        await noteComesUp(release)
+        expect((await retry).status).toBe("blocked")
+        expect(onSending).not.toHaveBeenCalled()
+      })
+
+      it("retries in a Space chat as soon as its Space is known", async () => {
+        const { retry, onSending } = await retryWhileSpaceLoads()
+        mockSteerTurnSubmitAck("thread-followup", "starting")
+        spaceKnown()
+        expect((await retry).status).toBe("started")
+        expect(onSending).toHaveBeenCalledOnce()
+        expect(toast.info).not.toHaveBeenCalledWith(NOTE, expect.anything())
       })
 
       it("sends an own chat without a chat socket as soon as it is known", async () => {

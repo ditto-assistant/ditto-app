@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
   kgID: "",
   user: () => ({ uid: "guest" }) as { uid: string } | null,
   flag: () => true as boolean,
-  flagsPending: () => false as boolean,
+  flagsWaiting: () => false as boolean,
   version: () => 0 as number,
   fetch: vi.fn<(url: string) => Promise<unknown>>(),
 }))
@@ -52,11 +52,8 @@ vi.mock("@/hooks/useAuth", () => ({
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => () => mocks.flag(),
-  useFeatures: () => ({
-    get isPending() {
-      return mocks.flagsPending()
-    },
-  }),
+  useFeaturesAnswer: () => () => (mocks.flagsWaiting() ? "waiting" : "current"),
+  useFeatures: () => ({}),
 }))
 vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kgID,
@@ -177,7 +174,7 @@ beforeEach(() => {
   mocks.kgID = ""
   mocks.user = () => ({ uid: "guest" })
   mocks.flag = () => true
-  mocks.flagsPending = () => false
+  mocks.flagsWaiting = () => false
   mocks.version = () => 0
   mocks.fetch.mockReset()
   client = new QueryClient({
@@ -257,7 +254,7 @@ describe("a personal chat while the shared list is on its way", () => {
 
   it("waits for the feature flags too", async () => {
     const [pending, setPending] = createSignal(true)
-    mocks.flagsPending = pending
+    mocks.flagsWaiting = pending
     mocks.flag = () => !pending()
     answerList(async () => ({ agents: [agent()] }))
     const active = mountApp("shared-thread")

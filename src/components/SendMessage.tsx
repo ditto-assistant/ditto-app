@@ -1066,6 +1066,8 @@ export default function SendMessage(props: SendMessageProps) {
   const resolvedActiveKgID = useActiveGraphKgID()
   const archivedLookup = useActiveArchivedSpaceLookup()
   const activeKgID = () => activeGraph().kgID
+  // Undefined while the Space isn't known yet.
+  const knownKgID = () => (activeGraph().ready ? activeGraph().kgID : undefined)
   const composerWriteBlockedReason = () => {
     const graph = activeGraph()
     if (graph.status === "loading") return t(msg("Workspace is still loading"))
@@ -6350,7 +6352,6 @@ export default function SendMessage(props: SendMessageProps) {
     return { status: "blocked", reason }
   }
 
-  let waitingForSharedOwner = false
   const runHandleSubmit = async (
     options: ComposerSubmitOptions,
     singleSendGuard: boolean
@@ -6446,34 +6447,6 @@ export default function SendMessage(props: SendMessageProps) {
       setComposerText("")
       if (!isMobile) scheduleTextareaFocusBurst()
       return { status: "started" }
-    }
-    // Before anything changes: no upload, no deleted original of an edit, no
-    // emptied field. A second tap meanwhile sends nothing.
-    if (waitingForSharedOwner)
-      return { status: "blocked", reason: "A message is already being sent." }
-    const sendThreadID = options.targetThreadID ?? activeThreadId()
-    const sendKgID = activeKgID()
-    if (sendKgID === "" && isSharedOwnerPending(sendThreadID)) {
-      const account = accountScopedStateVersion()
-      waitingForSharedOwner = true
-      const shown = await sharedAgentNoteWasShown(
-        sendThreadID,
-        sendKgID,
-        t
-      ).finally(() => (waitingForSharedOwner = false))
-      if (!shown)
-        return {
-          status: "blocked",
-          reason: "Read the note above the message field, then send again.",
-        }
-      if (
-        composerDisposed ||
-        !isCurrentPrincipal() ||
-        accountScopedStateVersion() !== account ||
-        activeKgID() !== sendKgID ||
-        (!options.targetThreadID && activeThreadId() !== sendThreadID)
-      )
-        return { status: "blocked", reason: "The chat changed meanwhile." }
     }
     const submittedMessageText = currentComposerMessage()
     const submittedCodeThreadID = codeThreadComposerActive()
@@ -6716,6 +6689,32 @@ export default function SendMessage(props: SendMessageProps) {
     let submittedStructuredMentions: MessageMention[] = []
     let mentionPrepCompleted = false
     try {
+      // Before anything changes: no upload, no deleted original of an edit, no
+      // emptied field. What is sent is what was there when Send was pressed.
+      if (!graph.kgID && isSharedOwnerPending(effectiveTargetThreadID)) {
+        submitInFlight = true
+        const shown = await sharedAgentNoteWasShown(
+          effectiveTargetThreadID,
+          () => graph.kgID,
+          t
+        )
+        if (!shown)
+          return {
+            status: "blocked",
+            reason: "Read the note above the message field, then send again.",
+          }
+        if (
+          composerDisposed ||
+          !isCurrentPrincipal() ||
+          authUser()?.uid !== userID ||
+          editingMessage() !== messageEdit ||
+          // A card's answer goes to its own chat, whichever is open.
+          (pinnedTargetThreadID
+            ? activeGraph().alias !== graph.alias
+            : actionDraftScope() !== initialDraftScope)
+        )
+          return { status: "blocked", reason: "The chat changed meanwhile." }
+      }
       // If a restored draft containing an `@mention` is submitted before the
       // lazy agent catalog has finished loading on a cold cache, wait briefly
       // for it so rehydration resolves structured mention IDs instead of sending
@@ -9163,7 +9162,7 @@ export default function SendMessage(props: SendMessageProps) {
     if (
       !(await sharedAgentNoteWasShown(
         options?.targetThreadID ?? activeThreadId(),
-        activeKgID(),
+        knownKgID,
         t
       ))
     )

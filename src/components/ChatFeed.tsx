@@ -1188,13 +1188,18 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     row: ChatSocketEvent
   ): Promise<void | false> => {
     const thread = activeThreadId()
-    if (!(await sharedAgentNoteWasShown(thread, activeGraph().kgID, t)))
-      return false
+    const space = activeGraph().alias
+    const uid = authUser()?.uid ?? ""
+    if (!(await sharedAgentNoteWasShown(thread, activeKgID, t))) return false
     // Another chat is open now; the failed message keeps its Retry.
-    if (activeThreadId() !== thread) return false
+    if (
+      activeThreadId() !== thread ||
+      activeGraph().alias !== space ||
+      (authUser()?.uid ?? "") !== uid
+    )
+      return false
     const graph = activeGraph()
     const agentID = activeAgentID()
-    const uid = authUser()?.uid ?? ""
     const topic = activeThreadChatTopicForGraph(graph, uid, activeThreadId())
     const messageID = row.messageID || row.id
     if (!topic || !messageID) {

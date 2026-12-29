@@ -79,7 +79,13 @@ import {
   sendErrorFeedback,
   toUserFacingError,
 } from "@/lib/errors"
-import { requestSettings } from "@/hooks/useHomeScreen"
+import {
+  requestSettings,
+  requestThread,
+  setMainSurface,
+} from "@/hooks/useHomeScreen"
+import { setActiveGraphAlias } from "@/hooks/activeGraphParam"
+import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { toggleNotificationsPopover } from "@/components/notifications/notificationList"
 import { FLAG_COMPOSER_SINGLE_SEND_GUARD } from "@/api/features"
@@ -742,6 +748,14 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
     )
   }
 
+  function openPersonalChat(threadID: string) {
+    runAfterSurfaceLeave(() => {
+      setActiveGraphAlias("main")
+      setMainSurface("chat")
+      requestThread({ graphId: "", sessionId: threadID })
+    })
+  }
+
   /** "Try again" on a failure notice, for a turn in any chat. */
   async function retryFromNotice(
     event: ChatSocketEvent,
@@ -754,8 +768,24 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       toast.info(t(msg("This message no longer needs a retry.")))
       return
     }
+    const client = currentClient
+    const isOpen = activeKgID() === "" && activeThreadId() === agentID
     try {
-      if (!(await sharedAgentNoteWasShown(agentID, graphID, t))) return false
+      if (
+        !(await sharedAgentNoteWasShown(
+          agentID,
+          () => event.graphID,
+          t,
+          isOpen ? undefined : () => openPersonalChat(agentID)
+        ))
+      )
+        return false
+      if (
+        currentUid !== uid ||
+        currentClient !== client ||
+        !isTurnStillFailed(queryClient, event, graphID, agentID)
+      )
+        return false
       await retryFailedTurn({
         event,
         client: currentClient,

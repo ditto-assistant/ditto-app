@@ -25,7 +25,7 @@ import {
 } from "@/api/agentShares"
 import { FLAG_SHARED_AGENTS } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
-import { useFeature, useFeatures } from "@/hooks/useFeatures"
+import { useFeature, useFeatures, useFeaturesAnswer } from "@/hooks/useFeatures"
 import { deepData, latestQueryData, queryData } from "@/lib/queryData"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -90,6 +90,7 @@ export function useSharedAgentsWithMe(options: { poll?: boolean } = {}) {
 export function SharedAgentsSync(): null {
   const { user } = useAuth()
   const features = useFeatures()
+  const featuresAnswer = useFeaturesAnswer()
   const shared = useSharedAgentsWithMe({ poll: true })
 
   // A wait lasts until the list (or its flag) is there, has failed, or took too
@@ -120,12 +121,15 @@ export function SharedAgentsSync(): null {
 
   createEffect(
     () => {
-      const source = shared.enabled() ? shared.query : features
+      const on = shared.enabled()
+      const source = on ? shared.query : features
+      // "Off" from the last visit isn't an answer yet.
+      const pending = on ? source.isPending : featuresAnswer() === "waiting"
       return {
         uid: user()?.uid,
-        pending: source.isPending,
+        pending,
         // Offline no request runs, so nothing is on its way.
-        waiting: source.isPending && source.fetchStatus !== "paused",
+        waiting: pending && source.fetchStatus !== "paused",
         list: shared.agents(),
       }
     },

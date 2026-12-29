@@ -8,6 +8,7 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 import { createSignal, For, Loading } from "solid-js"
+import { toast } from "@/lib/toast"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import {
@@ -1484,6 +1485,25 @@ describe("ToolApprovalCard", () => {
       expect(prompt).toContain("new operation ID")
       expect(prompt).toContain("Reference: ref-abc123")
       expect(api.approve).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ["blocked", 0],
+      ["unavailable", 1],
+    ])("says a %s retry didn't reach Ditto %i times", async (status, times) => {
+      const error = vi.spyOn(toast, "error")
+      retryReply.request.mockResolvedValueOnce({ status })
+      api.get.mockResolvedValue(
+        groupMe("failed", { delivery: { status: "failed" } })
+      )
+      renderCards()
+      fireEvent.click(await screen.findByRole("button", { name: /try again/i }))
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /try again/i })).toBeEnabled()
+      )
+      expect(retryReply.request).toHaveBeenCalledOnce()
+      expect(error).toHaveBeenCalledTimes(times)
+      error.mockRestore()
     })
 
     it("an applied call whose receipt says failed is not done", async () => {
