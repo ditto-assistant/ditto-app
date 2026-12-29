@@ -12,6 +12,7 @@ import {
   Show,
   Switch,
 } from "solid-js"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { toast } from "@/lib/toast"
 import { GOOGLE_APP_ICONS } from "@/components/apps/GoogleIcons"
 import {
@@ -82,6 +83,11 @@ import "./Library.css"
 import type { JSX } from "@solidjs/web"
 
 const DriveLogo = GOOGLE_APP_ICONS.drive
+
+// Focus moves between the folder and its breadcrumb before Enter is released.
+function preventFolderRepeat(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat) event.preventDefault()
+}
 
 /**
  * The Library: Ditto's own files and the Drive files the agent touched, in
@@ -182,6 +188,7 @@ export default function Library(props: {
                 >
                   <button
                     type="button"
+                    onKeyDown={preventFolderRepeat}
                     onClick={() => returnToFolders(category())}
                   >
                     {t(msg("Folders"))}
@@ -291,6 +298,14 @@ function LibraryTabs() {
     directory.selectCategory(id)
   }
   const handleKeyDown = (event: KeyboardEvent): void => {
+    if (
+      isComposingKey(event) ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey
+    )
+      return
     const current = tabIds.indexOf(directory.libraryTab())
     let next: number | null = null
     if (event.key === "ArrowRight") next = (current + 1) % tabIds.length
@@ -770,6 +785,7 @@ function LibraryFolders(props: {
                 // "Agent runs") stays available to screen readers as the
                 // button's description instead of being masked by the label.
                 aria-describedby={`${detailIdPrefix}-${folder.id}`}
+                onKeyDown={preventFolderRepeat}
                 onClick={folder.open}
               >
                 <span class="library-folder-art" aria-hidden="true">
