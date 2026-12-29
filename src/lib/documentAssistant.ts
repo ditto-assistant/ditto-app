@@ -252,7 +252,7 @@ export function assistantJSON(text: string): string {
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "")
-  const start = answer.startsWith("{") ? 0 : answer.search(/\{\s*"type"\s*:/)
+  const start = /^\{\s*"/.test(answer) ? 0 : answer.search(/\{\s*"type"\s*:/)
   return answer.slice(Math.max(start, 0))
 }
 

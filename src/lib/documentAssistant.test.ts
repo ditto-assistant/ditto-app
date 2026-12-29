@@ -143,6 +143,7 @@ describe("assistant bounded document validation", () => {
     'Small is 180/500 = 0.36 {per litre}.\n\n{"type":"answer","message":"Ready"}',
     'Here it is:\n```json\n{ "type": "answer", "message": "Ready" }\n```',
     '{"message":"Ready","type":"answer"}',
+    '{per litre} is cheaper. {"type":"answer","message":"Ready"}',
   ])("finds the JSON object in %j", (text) => {
     const snapshot = { blocks: [] } as unknown as Parameters<
       typeof parseDocumentAssistantResponse
