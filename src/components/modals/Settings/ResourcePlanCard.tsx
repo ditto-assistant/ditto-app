@@ -47,6 +47,7 @@ import { useCompanyMembers } from "@/hooks/useCompanies"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
+import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import { notifyError } from "@/lib/errors"
 import { isNativePlatform } from "@/lib/platform"
 import { getErrorCode, hasErrorStatus } from "@/types/errors"
@@ -965,7 +966,17 @@ const WebResourcePlanCard: Component<{
                     when={current().legacy}
                     fallback={
                       <span>
-                        {resources.snapshot()?.planName || current().planKey}
+                        {resourcePlanDisplayName(
+                          {
+                            planKey:
+                              resources.snapshot()?.planKey ||
+                              current().planKey,
+                            planName:
+                              resources.snapshot()?.planName ||
+                              current().planKey,
+                          },
+                          t
+                        )}
                       </span>
                     }
                   >

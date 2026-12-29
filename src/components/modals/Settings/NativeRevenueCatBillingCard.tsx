@@ -53,7 +53,7 @@ import {
 } from "@/lib/billingEnvironment"
 import { showNativeSubscriptionManagement } from "@/lib/nativeSubscriptionManagement"
 import { isNativeAndroidPlatform } from "@/lib/platform"
-import { v5PlanDisplayName } from "@/lib/planTierNames"
+import { isPayAsYouGoPlan, v5PlanDisplayName } from "@/lib/planTierNames"
 import {
   getRevenueCatEntitlementId,
   getRevenueCatOwnershipConflictMessage,
@@ -608,6 +608,12 @@ const NativeRevenueCatBillingCard: Component<{ embedded?: boolean }> = (
         ? t(msg("{{tier}} · Active"), { tier: versioned.planName })
         : t(msg("{{tier}} · Payment needed"), { tier: versioned.planName })
     }
+    if (
+      versioned &&
+      versioned.status !== "unavailable" &&
+      isPayAsYouGoPlan(versioned.planKey)
+    )
+      return t(msg("Pay as you go"))
     return formatSubscriptionStatus(account()?.subscriptionStatus)
   }
 

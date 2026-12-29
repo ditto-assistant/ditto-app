@@ -1300,6 +1300,38 @@ describe("AccountSurface", () => {
     expect(screen.getByText("Manage plan")).toBeInTheDocument()
   })
 
+  it.each([
+    {
+      planKey: "free",
+      planName: "Free",
+      label: "Compare Pay as you go, Plus and Pro",
+    },
+    { planKey: "payg", planName: "Flex", label: "Pay as you go" },
+  ])("names the $planKey plan Pay as you go", ({ label, ...plan }) => {
+    mocks.settingsTab = "general"
+    mocks.billing = {
+      status: "active",
+      billingModel: "flexible_credits",
+      ...plan,
+    }
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(/\bFree\b/)).toBeNull()
+    expect(screen.queryByText(/Flex/)).toBeNull()
+  })
+
   it("switches between saved Ditto accounts from the visible Account page", async () => {
     mocks.settingsTab = "general"
 
