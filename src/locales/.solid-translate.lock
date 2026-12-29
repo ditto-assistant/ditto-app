@@ -50466,10 +50466,6 @@
       "hash": "56196683592dab4d",
       "source": "Cancel request"
     },
-    "Cancelled. Purchased credits move; plan allowances don't.": {
-      "hash": "55426ad9d7d44944",
-      "source": "Cancelled. Purchased credits move; plan allowances don't."
-    },
     "Check the email, or sign in to that account on this device and choose it.": {
       "hash": "f9aa772f5bfc19e7",
       "source": "Check the email, or sign in to that account on this device and choose it."
@@ -90449,6 +90445,38 @@
     "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse.": {
       "hash": "6521b8bea68585e7",
       "source": "In chats and workflows, Ditto sends this model only to providers that keep no copy of your prompts and don't train on them. Ditto Code may also use providers that keep prompts to check for abuse."
+    },
+    "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": {
+      "hash": "e4dd9c177be9f039",
+      "source": "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged."
+    },
+    "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": {
+      "hash": "8ccbd504e7deeffa",
+      "source": "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged."
+    },
+    "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged.": {
+      "hash": "10ec938722e47451",
+      "source": "Deleting the account doesn't cancel your app store subscription. Cancel it in the store, or you'll keep being charged."
+    },
+    "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": {
+      "hash": "bde335d0caf9bce6",
+      "source": "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store."
+    },
+    "Open App Store subscriptions": {
+      "hash": "9a4202e5c39329b1",
+      "source": "Open App Store subscriptions"
+    },
+    "Open Google Play subscriptions": {
+      "hash": "04ac1f1763455089",
+      "source": "Open Google Play subscriptions"
+    },
+    "Couldn't open your store subscriptions": {
+      "hash": "3e4bce007ba590f0",
+      "source": "Couldn't open your store subscriptions"
+    },
+    "Ends with the account. Purchased credits move; plan allowances don't.": {
+      "hash": "11586d49205dab7a",
+      "source": "Ends with the account. Purchased credits move; plan allowances don't."
     }
   }
 }
