@@ -3054,7 +3054,6 @@
   "Cancelled — nothing was posted to Instagram": "Abgebrochen — auf Instagram wurde nichts gepostet",
   "Cancelled — nothing was sent to X": "Abgebrochen — an X wurde nichts gesendet",
   "Cancelled.": "Abgebrochen.",
-  "Cancelled. Purchased credits move; plan allowances don't.": "Abgebrochen. Gekaufte Credits werden übertragen, Kontingente des Tarifs nicht.",
   "Cancelling a subject edit now returns keyboard focus to the control you used to edit it.": "Wenn du die Bearbeitung eines Betreffs abbrichst, wird der Tastaturfokus jetzt wieder auf das Steuerelement gesetzt, mit dem du ihn bearbeitet hast.",
   "Cancelling…": "Wird abgebrochen …",
   "Cannot save a truncated artifact window": "Ein abgeschnittenes Artefaktfenster kann nicht gespeichert werden",
@@ -22634,5 +22633,16 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr App-Store-Abonnement nicht gekündigt. Kündigen Sie es bei Apple, sonst wird es weiter abgerechnet.",
+  "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr Google-Play-Abonnement nicht gekündigt. Kündigen Sie es bei Google Play, sonst wird es weiter abgerechnet.",
+  "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": "Falls Sie ein Abonnement über einen Store abgeschlossen haben, wird es durch das Löschen des Kontos nicht gekündigt. Kündigen Sie es im Store.",
+  "Open App Store subscriptions": "App-Store-Abonnements öffnen",
+  "Open Google Play subscriptions": "Google-Play-Abonnements öffnen",
+  "Couldn't open your store subscriptions": "Ihre Store-Abonnements konnten nicht geöffnet werden",
+  "Ends with the account. Purchased credits move; plan allowances don't.": "Endet mit dem Konto. Gekaufte Credits werden übertragen, Kontingente des Tarifs nicht.",
+  "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": "Ihr Web-Tarif wird mit dem Konto gekündigt. Falls Sie außerdem ein Store-Abonnement haben, kündigen Sie dieses im Store.",
+  "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": "Wenn Sie das Konto löschen, wird Ihr Store-Abonnement nicht gekündigt. Kündigen Sie es im Store, sonst wird es weiter abgerechnet.",
+  "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser.": "Ihr Abonnement wurde auf einem anderen Gerät abgeschlossen und wird durch das Löschen des Kontos nicht gekündigt. Kündigen Sie es dort oder öffnen Sie app.heyditto.ai in einem Browser.",
+  "If you subscribed on another device, cancel the subscription there too.": "Falls Sie ein Abonnement auf einem anderen Gerät abgeschlossen haben, kündigen Sie es auch dort."
 }

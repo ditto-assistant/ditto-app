@@ -50466,10 +50466,6 @@
       "hash": "56196683592dab4d",
       "source": "Cancel request"
     },
-    "Cancelled. Purchased credits move; plan allowances don't.": {
-      "hash": "55426ad9d7d44944",
-      "source": "Cancelled. Purchased credits move; plan allowances don't."
-    },
     "Check the email, or sign in to that account on this device and choose it.": {
       "hash": "f9aa772f5bfc19e7",
       "source": "Check the email, or sign in to that account on this device and choose it."
@@ -90545,6 +90541,50 @@
     "See what happened to a file request": {
       "hash": "c21334cedca403c9",
       "source": "See what happened to a file request"
+    },
+    "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged.": {
+      "hash": "e4dd9c177be9f039",
+      "source": "Deleting the account doesn't cancel your App Store subscription. Cancel it with Apple, or you'll keep being charged."
+    },
+    "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged.": {
+      "hash": "8ccbd504e7deeffa",
+      "source": "Deleting the account doesn't cancel your Google Play subscription. Cancel it in Google Play, or you'll keep being charged."
+    },
+    "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store.": {
+      "hash": "bde335d0caf9bce6",
+      "source": "If you subscribed through an app store, deleting the account doesn't cancel that subscription. Cancel it in the store."
+    },
+    "Open App Store subscriptions": {
+      "hash": "9a4202e5c39329b1",
+      "source": "Open App Store subscriptions"
+    },
+    "Open Google Play subscriptions": {
+      "hash": "04ac1f1763455089",
+      "source": "Open Google Play subscriptions"
+    },
+    "Couldn't open your store subscriptions": {
+      "hash": "3e4bce007ba590f0",
+      "source": "Couldn't open your store subscriptions"
+    },
+    "Ends with the account. Purchased credits move; plan allowances don't.": {
+      "hash": "11586d49205dab7a",
+      "source": "Ends with the account. Purchased credits move; plan allowances don't."
+    },
+    "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store.": {
+      "hash": "159b30bcf095b582",
+      "source": "Your web plan is canceled with the account. If you also have a subscription from an app store, cancel that one in the store."
+    },
+    "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged.": {
+      "hash": "6064c9eead817e1d",
+      "source": "Deleting the account doesn't cancel your store subscription. Cancel it in the store, or you'll keep being charged."
+    },
+    "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser.": {
+      "hash": "2c88a03d76bf374a",
+      "source": "Your subscription was bought on another device, and deleting the account doesn't cancel it. Cancel it there, or open app.heyditto.ai in a browser."
+    },
+    "If you subscribed on another device, cancel the subscription there too.": {
+      "hash": "6ce00fc379388d05",
+      "source": "If you subscribed on another device, cancel the subscription there too."
     }
   }
 }

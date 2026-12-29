@@ -9,6 +9,10 @@ import {
 import { MERGE_INTO_MAIN, type SpaceMergeSummary } from "@/api/spaceMerge"
 import { AccountAvatar } from "@/components/AccountIdentity"
 import { DialogFooter } from "@/components/ui/dialog"
+import {
+  MyStoreSubscriptionNotice,
+  StoreSubscriptionNotice,
+} from "@/components/billing/StoreSubscriptionNotice"
 import { formatDollarBalance } from "@/lib/billingFormat"
 import { msg, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
@@ -678,7 +682,9 @@ function notMovedCopy(
       return {
         title: t(msg("Plan")),
         what: t(
-          msg("Cancelled. Purchased credits move; plan allowances don't.")
+          msg(
+            "Ends with the account. Purchased credits move; plan allowances don't."
+          )
         ),
       }
     default:
@@ -728,6 +734,28 @@ export function DeletionWarning(props: {
         {props.children}
       </div>
     </div>
+  )
+}
+
+/**
+ * The store subscription of the account merged away. The server only says that
+ * it has a plan; which kind is known here for the signed-in account alone.
+ */
+export function MergeStoreSubscriptionNotice(props: {
+  notMoved: readonly MergeNotice[]
+  sourceIsActive: boolean
+}) {
+  return (
+    <Show
+      when={props.notMoved.some((notice) => notice.code === "subscription")}
+    >
+      <Show
+        when={props.sourceIsActive}
+        fallback={<StoreSubscriptionNotice subscription={{ kind: "unsure" }} />}
+      >
+        <MyStoreSubscriptionNotice hasPlan />
+      </Show>
+    </Show>
   )
 }
 
