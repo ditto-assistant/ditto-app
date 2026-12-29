@@ -3,10 +3,12 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
   snapshot,
 } from "solid-js"
 import type { SpaceSharedMCPServer } from "@/api/appStore"
+import { onNotificationScopeReset } from "@/components/notifications/notificationList"
 import {
   ChevronDown,
   ChevronRight,
@@ -225,6 +227,12 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
 
   // The dialog opens a frame later, so a double click would ask twice.
   let asking = false
+  // A reset drops open questions without an answer.
+  onCleanup(
+    onNotificationScopeReset(() => {
+      asking = false
+    })
+  )
   const handleShare = () => {
     const id = selectedServerId().trim()
     if (!id || asking || shareMutation.isPending) return
@@ -253,13 +261,16 @@ export function SpaceMCPServersPanel(props: { appId: Accessor<string> }) {
         asking = false
       },
       onConfirm: async () => {
-        // The mutation shares with the open Space, which may have changed.
-        if (props.appId() === appId && !shareMutation.isPending) {
-          // A refusal stays in the dialog, where it can be tried again.
-          await shareMutation.mutate(id)
-          setSelectedServerId("")
+        try {
+          // The mutation shares with the open Space, which may have changed.
+          if (props.appId() === appId && !shareMutation.isPending) {
+            // A refusal stays in the dialog, where it can be tried again.
+            await shareMutation.mutate(id)
+            setSelectedServerId("")
+          }
+        } finally {
+          asking = false
         }
-        asking = false
       },
     })
   }

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { setNotificationScope } from "@/components/notifications/notificationList"
 
 const mocks = vi.hoisted(() => ({
   featureEnabled: true,
@@ -358,6 +359,10 @@ describe("SpaceMCPServersPanel", () => {
     mocks.cancelAction!()
     fireEvent.click(share)
     expect(mocks.asked).toBe(2)
+    // A reset drops the open question without an answer.
+    setNotificationScope("another-account")
+    fireEvent.click(share)
+    expect(mocks.asked).toBe(3)
     mocks.cancelAction!()
     expect(mocks.confirmText).toContain("Share Second MCP with this Space?")
     mocks.confirmText = ""

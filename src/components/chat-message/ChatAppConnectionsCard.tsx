@@ -507,7 +507,9 @@ function CardBody(props: {
       <Show
         when={props.apps.some(
           (app) =>
-            app.slug.startsWith("mcp-") && effectiveStatus(app) !== "connected"
+            app.slug.startsWith("mcp-") &&
+            app.connectionStatus === "available" &&
+            effectiveStatus(app) !== "connected"
         )}
       >
         <AccountReach mcp class="mt-3" />

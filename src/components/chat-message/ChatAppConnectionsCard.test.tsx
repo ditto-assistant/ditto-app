@@ -286,6 +286,27 @@ it("says what sharing an MCP app means, and not the account sentence", () => {
   expect(screen.queryByTestId("account-reach")).toBeNull()
 })
 
+it.each(["needs_attention", "connecting", "unknown"] as const)(
+  "says nothing about sharing an MCP app without a connect link: %s",
+  (connectionStatus) => {
+    render(() => (
+      <ChatAppConnectionsCard
+        apps={[
+          {
+            slug: "mcp-highlevel",
+            name: "HighLevel",
+            source: "ditto",
+            connectionStatus,
+          },
+        ]}
+      />
+    ))
+    expect(screen.getByText("HighLevel")).toBeInTheDocument()
+    expect(screen.queryByTestId("mcp-reach")).toBeNull()
+    expect(screen.queryByTestId("account-reach")).toBeNull()
+  }
+)
+
 it("shows connected-only panels with an empty feature map", () => {
   setTestFlags({})
   render(() => (
