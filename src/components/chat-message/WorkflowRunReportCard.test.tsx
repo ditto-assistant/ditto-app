@@ -354,6 +354,9 @@ describe("WorkflowRunReportCard", () => {
     )
     await waitFor(() => expect(outcomeIsUnknown("reader", "ta-9")).toBe(true))
     expect(outcomeIsUnknown("somebody-else", "ta-9")).toBe(false)
+    // Their report shows neither the decision nor its answer.
+    expect(screen.queryByText(/We don't know whether this ran/)).toBeNull()
+    expect(screen.getByTestId("workflow-approval-approve-btn")).toBeEnabled()
     resetClosedApprovalsForTest()
     setUid("reader")
   })

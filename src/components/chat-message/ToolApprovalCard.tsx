@@ -96,6 +96,7 @@ import {
 import { emitGmailSentReceipt } from "./gmailSentReceipt"
 import { channelPrivilegeRefusalText } from "./channelPrivilegeErrors"
 import { sendEditRefusalText, TERMINAL_EDIT_REFUSALS } from "./sendEditErrors"
+import { createShownMarkGuard } from "./shownMarkGuard"
 import {
   closedToolApprovalText,
   openAgainText,
@@ -548,6 +549,11 @@ export const ToolApprovalCard: Component<{
     if (!mark) return !!refusal()?.toolChanged || wasReopened(row())
     return !!refusal()?.toolChanged && mark === answer()?.shownMark
   }
+
+  const markGuard = createShownMarkGuard(
+    () => `${auth.user()?.uid ?? ""}:${approvalId()}`,
+    () => row()?.shownMark
+  )
 
   const state = createMemo<CardState>(() => {
     const local = deciding()
@@ -1089,6 +1095,14 @@ export const ToolApprovalCard: Component<{
   ) => {
     if (decisionInFlight || deciding() || state() !== "pending") return
     if (decision !== "reject" && toolNotShown()) return
+    if (decision !== "reject" && !markGuard.ready()) {
+      const notice = document.querySelector<HTMLElement>(
+        `[data-tool-approval="${CSS.escape(approvalId())}"] [data-tool-approval-reason]`
+      )
+      notice?.scrollIntoView?.({ block: "nearest" })
+      notice?.focus({ preventScroll: true })
+      return
+    }
     const id = approvalId()
     const uid = auth.user()?.uid
     if (!uid) return
@@ -1352,6 +1366,7 @@ export const ToolApprovalCard: Component<{
     flush()
     if (state() !== "pending") return
     setDecidedHere(false)
+    if (refusal()?.toolChanged) markGuard.present()
     // The error, the answer or the note, whichever is on the card now.
     restoreFocusIfDropped(
       Array.from(
@@ -1953,7 +1968,7 @@ export const ToolApprovalCard: Component<{
                       when={state() === "expired"}
                       fallback={
                         <Show
-                          when={isGitHubReview()}
+                          when={isGitHubReview() && !isClosed()}
                           fallback={
                             <Show when={!isClosed()} fallback={<T>Closed</T>}>
                               <T>Approval required</T>

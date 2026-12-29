@@ -303,8 +303,7 @@ describe("Gmail send-draft approval card", () => {
     expect(mocks.approve).toHaveBeenCalledWith(
       "u1",
       ID,
-      undefined,
-      "v-reviewed"
+      expect.objectContaining({ edits: undefined, draftVersion: "v-reviewed" })
     )
   })
 
@@ -579,7 +578,11 @@ describe("Gmail send-draft approval card", () => {
       "This draft changed since you opened it. Review it again before sending."
     )
     expect(mocks.approve).toHaveBeenCalledTimes(1)
-    expect(mocks.approve).toHaveBeenCalledWith("u1", ID, undefined, "v-shown")
+    expect(mocks.approve).toHaveBeenCalledWith(
+      "u1",
+      ID,
+      expect.objectContaining({ edits: undefined, draftVersion: "v-shown" })
+    )
     // The card now shows the new content for review; nothing was sent.
     await screen.findByRole("heading", { name: "Changed by an agent" })
     expect(screen.queryByText(/Sent from/)).toBeNull()
@@ -629,7 +632,9 @@ describe("Gmail send-draft approval card", () => {
     flush()
     await waitFor(() =>
       expect(mocks.approve).toHaveBeenCalledWith("u1", ID, {
-        subject: "Edited Direct",
+        shownMark: undefined,
+        edits: { subject: "Edited Direct" },
+        draftVersion: undefined,
       })
     )
     await screen.findByText(/Sent from sender@example\.com/)
@@ -663,5 +668,21 @@ describe("Gmail send-draft approval card", () => {
     ).toBeNull()
     expect(screen.queryByRole("button", { name: /save draft/i })).toBeNull()
     expect(screen.getByRole("button", { name: /^send$/i })).toBeEnabled()
+  })
+
+  it("saves no draft while the current action is not on the screen", async () => {
+    mocks.get.mockResolvedValue({
+      ok: { ...gmailDraftResponse(), noteCode: "tool_approval_tool_changed" },
+      err: undefined,
+    })
+    mount(draftEnvelope(), true)
+    await screen.findByText(/This tool has changed/)
+    fireEvent.input(screen.getByLabelText("Subject"), {
+      target: { value: "Edited" },
+    })
+    flush()
+    expect(screen.getByRole("button", { name: /save draft/i })).toBeDisabled()
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled()
+    expect(mocks.editDraft).not.toHaveBeenCalled()
   })
 })

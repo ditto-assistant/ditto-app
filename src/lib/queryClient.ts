@@ -287,7 +287,11 @@ const sovereignRoots = new Set<unknown>([
 
 // An approval says "pending" until it is decided, so an old one would offer a
 // call again that may have run. It is always read from the server.
-const approvalRoots = ["tool-approval", "toolApprovals"]
+const approvalRoots = [
+  "tool-approval",
+  "toolApprovals",
+  "composio-action-proposal",
+]
 const neverRestored = new Set<unknown>([
   ...sovereignRoots,
   ...approvalRoots,

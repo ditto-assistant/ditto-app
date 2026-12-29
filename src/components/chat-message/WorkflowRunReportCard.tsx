@@ -74,15 +74,20 @@ export const WorkflowRunReportCard: Component<{
 
   const rows = new Map<string, HTMLElement>()
 
+  // A decision belongs to the person who made it, whoever is signed in when its
+  // answer comes.
+  const mine = (key: string, uid = user()?.uid) => `${uid ?? ""}:${key}`
+
   const itemDecision = (key: string) =>
-    decisions().get(key) ?? { state: "pending" as ApprovalItemDecision }
+    decisions().get(mine(key)) ?? { state: "pending" as ApprovalItemDecision }
 
   const setItemDecision = (
     key: string,
+    uid: string | undefined,
     state: ApprovalItemDecision,
     error?: string
   ) => {
-    setDecisions((prev) => new Map(prev).set(key, { state, error }))
+    setDecisions((prev) => new Map(prev).set(mine(key, uid), { state, error }))
   }
 
   const handleDecision = async (
@@ -90,13 +95,13 @@ export const WorkflowRunReportCard: Component<{
     index: number,
     approve: boolean
   ) => {
-    const key = approvalItemKey(item, index)
-    if (itemDecision(key).state === "busy") return
+    if (itemDecision(approvalItemKey(item, index)).state === "busy") return
     // The answer is this person's, whoever is signed in when it comes.
     const uid = user()?.uid
+    const key = approvalItemKey(item, index)
     const row = rows.get(key)
     const hadFocus = !!row?.contains(document.activeElement)
-    setItemDecision(key, "busy")
+    setItemDecision(key, uid, "busy")
     try {
       if (item.source === "recipe_action" && item.actionId) {
         const resolved = await resolveRecipeAction.mutate({
@@ -107,6 +112,7 @@ export const WorkflowRunReportCard: Component<{
         if (approve && resolved?.status === "failed") {
           setItemDecision(
             key,
+            uid,
             "failed",
             t(msg("Approved, but the tool reported an error."))
           )
@@ -121,6 +127,7 @@ export const WorkflowRunReportCard: Component<{
         if (approve && resolved?.status === "failed") {
           setItemDecision(
             key,
+            uid,
             "failed",
             t(msg("Approved, but the tool reported an error."))
           )
@@ -160,7 +167,7 @@ export const WorkflowRunReportCard: Component<{
         void queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
         void queryClient.invalidateQueries({ queryKey: ["recipes"] })
         if (toolFailedError) {
-          setItemDecision(key, "failed", toolFailedError)
+          setItemDecision(key, uid, "failed", toolFailedError)
           return
         }
       } else {
@@ -170,7 +177,7 @@ export const WorkflowRunReportCard: Component<{
           )
         )
       }
-      setItemDecision(key, approve ? "approved" : "rejected")
+      setItemDecision(key, uid, approve ? "approved" : "rejected")
     } catch (error) {
       const refusal = toolApprovalRefusal(t, getErrorCode(error))
       const msgText =
@@ -183,7 +190,7 @@ export const WorkflowRunReportCard: Component<{
       const code = getErrorCode(error)
       if (code && uid && item.approvalId && refusal?.closed)
         closeListedApproval(item.approvalId, code, uid)
-      setItemDecision(key, refusal?.closed ? "failed" : "error", msgText)
+      setItemDecision(key, uid, refusal?.closed ? "failed" : "error", msgText)
     } finally {
       // The buttons are disabled meanwhile or go, and the focus with them. It
       // stays where the person has put it since.

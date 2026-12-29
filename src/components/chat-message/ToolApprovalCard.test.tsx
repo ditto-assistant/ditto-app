@@ -21,6 +21,7 @@ import { resetClosedApprovalsForTest } from "@/hooks/useNotificationInbox"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import { DittoHTTPError } from "@/types/errors"
 import { ToolApprovalCard } from "./ToolApprovalCard"
+import { NOTICE_SETTLE_MS } from "./shownMarkGuard"
 import {
   parseToolApprovalProposal,
   type ToolApprovalProposal,
@@ -592,6 +593,9 @@ describe("ToolApprovalCard", () => {
     ok: undefined,
     err: new DittoHTTPError(status, "server sentence", { payload: { code } }),
   })
+  const noticeSettled = () =>
+    new Promise((done) => setTimeout(done, NOTICE_SETTLE_MS + 20))
+
   const mcpRow = (
     status: ToolApproval["status"],
     extra: Partial<ToolApproval> = {}
@@ -660,6 +664,7 @@ describe("ToolApprovalCard", () => {
       )
       expect(approveButtons()[0]).toBeEnabled()
       expect(screen.getAllByText(text)).toHaveLength(1)
+      await noticeSettled()
 
       // The next answer is the only alert. What the server keeps stays shown.
       api.approve.mockResolvedValueOnce({
@@ -931,6 +936,44 @@ describe("ToolApprovalCard", () => {
     ).not.toBeInTheDocument()
   })
 
+  it("only shows the notice on the first click after a change from elsewhere", async () => {
+    api.get.mockResolvedValue(mcpRow("pending"))
+    api.approve.mockResolvedValue({ ok: mcpRow("applied"), err: undefined })
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    client.setQueriesData(
+      { queryKey: ["tool-approval"] },
+      mcpRow("pending", {
+        shownMark: "mark-2",
+        noteCode: "tool_approval_tool_changed",
+      })
+    )
+    flush()
+    const notice = await screen.findByTestId("tool-approval-notice")
+    fireEvent.click(approveButtons()[0])
+    flush()
+    expect(api.approve).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(notice)
+    await noticeSettled()
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+    expect(api.approve.mock.calls[0][1]).toMatchObject({ shownMark: "mark-2" })
+  })
+
+  it("does not call a closed GitHub review a draft", async () => {
+    const review = {
+      toolName: "personal_github_submit_review",
+      toolTitle: "Submit GitHub review",
+    }
+    api.get.mockResolvedValue(
+      row("failed", { ...review, noteCode: "tool_approval_call_differs" })
+    )
+    renderCards(envelope(review))
+    await screen.findByText("Closed")
+    expect(screen.queryByText("GitHub review draft")).toBeNull()
+  })
+
   it("sends the mark the person saw, whatever changes while a passkey is asked for", async () => {
     let prove: ((proof: { ok: string }) => void) | undefined
     passkey.proof.mockImplementation(
@@ -1057,6 +1100,11 @@ describe("ToolApprovalCard", () => {
     expect(approveButtons()[0]).toBeEnabled()
     expect(screen.queryByRole("button", { name: "Reload" })).toBeNull()
     api.approve.mockResolvedValue({ ok: mcpRow("applied"), err: undefined })
+    // It came with a new row, so the first click only leads to the notice.
+    fireEvent.click(approveButtons()[0])
+    flush()
+    expect(api.approve).toHaveBeenCalledTimes(1)
+    await noticeSettled()
     fireEvent.click(approveButtons()[0])
     flush()
     await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(2))

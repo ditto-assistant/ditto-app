@@ -742,7 +742,11 @@ describe("approval cards and small surfaces", () => {
     const proposal = (await getComposioActionProposal(uid, "prop-1")).ok!
     expect(proposal.status).toBe("pending")
     expect(
-      (await approveComposioActionProposal(uid, "prop-1")).ok?.status
+      (
+        await approveComposioActionProposal(uid, "prop-1", {
+          shownMark: undefined,
+        })
+      ).ok?.status
     ).toBe("approved")
     expect((await getComposioActionProposal(uid, "prop-1")).ok?.status).toBe(
       "approved"
