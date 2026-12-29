@@ -91221,6 +91221,14 @@
     "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker.": {
       "hash": "3e181b9bd414900e",
       "source": "When you select the central Space, Slack settings keep your read scope displayed as a list. If Slack refuses a central Space change, Ditto restores the previous selection and returns focus to the picker."
+    },
+    "This file already exists. Choose a different path.": {
+      "hash": "788b5def249a6558",
+      "source": "This file already exists. Choose a different path."
+    },
+    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension.": {
+      "hash": "9ff33a255c3d8ec5",
+      "source": "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
     }
   }
 }
