@@ -1350,7 +1350,7 @@ export const ComposioActionApprovalCard: Component<{
                   {argumentsJSON()}
                 </pre>
               </details>
-              <Show when={isOpen()}>
+              <Show when={isOpen() && state() !== "load-error"}>
                 <p class="mt-2 text-xs text-muted-foreground">
                   <T>The action will run only if you tap Approve.</T>
                 </p>

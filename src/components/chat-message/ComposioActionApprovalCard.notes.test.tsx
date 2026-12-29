@@ -207,6 +207,7 @@ describe("a held app action that is not what its card showed", () => {
     fireEvent.click(approve())
     answer({ err: new Error("offline") })
     await screen.findByText("Couldn't load this request.")
+    expect(screen.queryByText(/only if you tap Approve/)).toBeNull()
     expect(screen.queryByRole("button", { name: "Approve" })).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     await waitFor(() => expect(approve()).toBeEnabled())
