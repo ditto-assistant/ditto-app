@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Make temporary chats clearer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what temporary chats save",
+          "description": "Temporary chat notices now clarify that the chat history stays on your device, while Ditto saves files, screenshots, and approval requests on our servers."
+        },
+        {
+          "type": "improved",
+          "title": "Hear when your agents are loading",
+          "description": "Screen readers now announce when the agent directory is still loading."
+        }
+      ]
+    }
+  ]
+}
