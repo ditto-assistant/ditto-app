@@ -140,6 +140,57 @@ describe("AboutYouView", () => {
     ).toBeNull()
   })
 
+  it.each(["Add", "Correct", "Escape"])(
+    "returns focus after canceling with %s",
+    async (action) => {
+      mount([
+        fact({ id: "other", topic: "name", value: "Theo" }),
+        fact({ id: "home" }),
+      ])
+      const trigger = () =>
+        screen.getByRole("button", {
+          name: action === "Add" ? "Add" : "Correct: Denver",
+        })
+      fireEvent.click(trigger())
+      flush()
+      await Promise.resolve()
+      if (action === "Escape") {
+        fireEvent.keyDown(screen.getByLabelText("Corrected value"), {
+          key: "Escape",
+        })
+      } else {
+        const cancel = screen.getByRole("button", { name: "Cancel" })
+        cancel.focus()
+        fireEvent.click(cancel)
+      }
+      flush()
+      await waitFor(() => expect(trigger()).toHaveFocus())
+      expect(fireEvent.keyDown(trigger(), { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(trigger(), { key: "Enter" })).toBe(true)
+      expect(state.save).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])(
+    "keeps the correction draft when Escape belongs to the IME (%o)",
+    (composition) => {
+      mount([fact({})])
+      fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+      flush()
+      const input = screen.getByLabelText("Corrected value")
+      fireEvent.input(input, { target: { value: "東京" } })
+      fireEvent.keyDown(input, { key: "Escape", ...composition })
+      flush()
+      expect(screen.getByLabelText("Corrected value")).toHaveValue("東京")
+      fireEvent.keyDown(input, { key: "Escape" })
+      flush()
+      expect(screen.queryByLabelText("Corrected value")).toBeNull()
+      expect(state.save).not.toHaveBeenCalled()
+    }
+  )
+
   it("corrects a fact in place", async () => {
     mount([fact({})])
     fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
