@@ -712,6 +712,7 @@ export function useSidebarContextMenus() {
     const openMoveSpace = () => {
       if (!confirmStillWritable()) return
       openMoveAgentModal(agent, agent.kgId ?? deps.activeKgID() ?? "", {
+        displayName: options?.displayName,
         onMoved: options?.onMoved ?? options?.onNavigate,
       })
     }
