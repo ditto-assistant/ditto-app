@@ -90053,6 +90053,10 @@
     "Private chats keep this agent from being moved": {
       "hash": "dcd8940306d4c379",
       "source": "Private chats keep this agent from being moved"
+    },
+    "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": {
+      "hash": "2e80f22e076c5410",
+      "source": "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them."
     }
   }
 }

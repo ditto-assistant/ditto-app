@@ -2360,6 +2360,18 @@ const BtcliSection: Component<{
                 disabled={busy()}
                 class="font-mono text-xs"
               />
+              {/* Said to everyone: whether this key has such an account is
+                  only known once it has signed. */}
+              <p
+                class="text-sm text-muted-foreground"
+                data-testid="pay-with-tao-btcli-own-account"
+              >
+                <T>
+                  If this key has used Ditto before, it has an account of its
+                  own. Only its balance moves. Its memories and chats stay
+                  there, and this key can no longer open them.
+                </T>
+              </p>
               <div class="flex gap-2">
                 <Button
                   type="button"

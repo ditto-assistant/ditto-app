@@ -22511,5 +22511,6 @@
   "Deleted with the account, along with what Ditto remembers from them.": "Eliminate con l'account, insieme a ciò che Ditto ricorda da esse.",
   "Tick the box that says your private chats are deleted.": "Seleziona la casella che indica che le tue chat private verranno eliminate.",
   "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Elimina le mie chat private negli Spazi di altre persone e ciò che Ditto ricorda da esse. Questa azione non può essere annullata.",
-  "Private chats keep this agent from being moved": "Le chat private impediscono di spostare questo agente"
+  "Private chats keep this agent from being moved": "Le chat private impediscono di spostare questo agente",
+  "If this key has used Ditto before, it has an account of its own. Only its balance moves. Its memories and chats stay there, and this key can no longer open them.": "Se questa chiave ha già usato Ditto, ha un proprio account. Viene trasferito solo il saldo. I suoi ricordi e le sue chat restano lì e questa chiave non potrà più aprirli."
 }

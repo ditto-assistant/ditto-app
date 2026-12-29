@@ -828,6 +828,10 @@ describe("PayWithTaoCard", () => {
     fireEvent.input(await screen.findByLabelText("Signature"), {
       target: { value: `0x${"ab".repeat(64)}` },
     })
+    // Before the last click, not after it.
+    expect(
+      screen.getByTestId("pay-with-tao-btcli-own-account")
+    ).toHaveTextContent("Only its balance moves.")
     const finishLink = screen.getByRole("button", { name: "Link payment key" })
     await waitFor(() => expect(finishLink).not.toBeDisabled())
     fireEvent.click(finishLink)
