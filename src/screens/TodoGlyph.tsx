@@ -76,6 +76,9 @@ export function TodoAction(props: {
               : "false"
         }
         disabled={props.disabled}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key === "Enter" && event.repeat) event.preventDefault()
+        }}
         onClick={props.onClick}
         class="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden disabled:opacity-50 sm:size-9"
       >
