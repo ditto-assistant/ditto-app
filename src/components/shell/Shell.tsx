@@ -14,7 +14,7 @@ import { dockedBrowserOpen, dockedBrowserWidth } from "@/lib/dockedBrowserState"
 import { afterNextPaint, createDeferredOpen } from "@/lib/deferredOpen"
 import { useFeature } from "@/hooks/useFeatures"
 import { setAndroidRenderingStabilityEnabled } from "@/lib/androidRenderingStability"
-import { activeBotFor, isBotMainThread } from "./activeBot"
+import { activeBotFor, distinctBotLabel, isBotMainThread } from "./activeBot"
 import AgentAvatar from "./AgentAvatar"
 import { storedPixelLook } from "./PixelAvatar"
 import { CustomizeAgentModal } from "@/components/agents/CustomizeAgentModal"
@@ -2217,9 +2217,11 @@ function ShellHeader(props: {
     const id = activeThreadId()
     // A knowledge graph's own title wins while one is active.
     if (!bot || !id || activeKgID()) return threadTitle
+    const label =
+      distinctBotLabel(bot.id, sidebarAgents(), "", t(msg("Ditto"))) ?? bot.name
     return isBotMainThread(bot, id) || threadTitle === bot.name
-      ? bot.name
-      : `${bot.name} · ${threadTitle}`
+      ? label
+      : `${label} · ${threadTitle}`
   })
 
   // Every view names the browser tab too (WCAG 2.4.2), so tabs, history,

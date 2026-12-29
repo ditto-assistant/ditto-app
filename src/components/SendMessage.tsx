@@ -403,7 +403,7 @@ import {
 import { notifyError, onErrorFeedbackRequest } from "@/lib/errors"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { onRetryReplyRequest } from "@/lib/retryReply"
-import { activeBotFor } from "@/components/shell/activeBot"
+import { activeBotFor, distinctBotLabel } from "@/components/shell/activeBot"
 import { registerGenUIAnswer } from "@/lib/genUIAnswers"
 import {
   type GenUIProvenance,
@@ -4543,10 +4543,12 @@ export default function SendMessage(props: SendMessageProps) {
       list.some(
         (agent) => agent.id === pending?.agentId && agent.kind === "main"
       )
+    const distinctLabel = (id: string) =>
+      distinctBotLabel(id, list, scopeKg, t(msg("Ditto")))
     if (pending && !pending.main && !pendingIsMain && !activeThreadId())
-      return pending.agentName?.trim() ?? ""
+      return distinctLabel(pending.agentId) ?? pending.agentName?.trim() ?? ""
     const activeBot = activeBotFor(activeThreadId(), threadSessions(), list)
-    if (activeBot) return activeBot.name.trim()
+    if (activeBot) return distinctLabel(activeBot.id) ?? activeBot.name.trim()
     return mainCustomName()
   })
   const typingPlaceholder = (): string =>

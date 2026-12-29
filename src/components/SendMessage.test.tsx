@@ -19023,6 +19023,44 @@ describe("local card submission", () => {
     await waitFor(() => expect(mockPrompt).toHaveBeenCalledOnce())
   })
 
+  it.each(["active", "pending"])(
+    "identifies the %s agent among namesakes in the same Space",
+    (state) => {
+      const agent = (id: string, kgId = ""): ChatAgent => ({
+        id,
+        kgId,
+        kind: "chat",
+        name: "Research",
+        mainThreadId: id,
+        status: "active",
+        pinned: false,
+        threadCount: 1,
+        lastActivityAt: null,
+        metadata: {},
+        connections: [],
+      })
+      const selected = agent("agent-123456")
+      const otherSpace = agent("other-123456", "work")
+      mockSidebarAgents[1]([selected, otherSpace])
+      if (state === "active") mockActiveThreadId[1](selected.id)
+      else
+        startNewAgentThread({ agentId: selected.id, agentName: selected.name })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      expect(textarea).toHaveAttribute("placeholder", "Message Research")
+      mockSidebarAgents[1]([selected, otherSpace, agent("agent-654321")])
+      flush()
+      expect(textarea).toHaveAttribute(
+        "placeholder",
+        "Message Research · 123456"
+      )
+      expect(textarea).toHaveAttribute(
+        "aria-label",
+        "Message Research · 123456"
+      )
+    }
+  )
+
   it("names the agent, not Ditto, in the composer's accessible name", () => {
     startNewAgentThread({ agentId: "research", agentName: "Research" })
     renderSendMessage()
