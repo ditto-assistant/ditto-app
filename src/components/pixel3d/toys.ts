@@ -1,266 +1,117 @@
 import * as THREE from "three"
+import type { Mouth } from "./faces"
 import { hold } from "./frames"
-import type { PixelModel } from "./model"
-import {
-  airborne,
-  ball,
-  cutout,
-  put,
-  type Scene,
-  type SceneMaker,
-  STEADY,
-  TINT,
-  touch,
-  v3,
-} from "./stage"
+import { airborne, ball, put, type SceneMaker, STEADY, TINT } from "./stage"
 
 /**
- * Things for Pixel to have to itself when there is nothing to do.
- *
- * None of them may look as if it wants somebody. They stay low, in front of
- * the body and away from the sides of the head, where signs go up. Nothing is
- * quick, and Pixel looks at what it has, not at us.
+ * What Pixel has to itself when there is nothing to do. It may not look as if
+ * it wants somebody, so it stays low, in front of the body and away from the
+ * sides of the head, where signs go up. Nothing is quick.
  */
 
 const { lerp, smoothstep } = THREE.MathUtils
 
-const PLAIN: Scene["view"] = {
-  turn: 0,
-  tilt: 0,
-  focus: [0, 54, 0],
-  units: STEADY,
+const PINK = "#ffb3cd"
+const ROSE = "#d9759c"
+/** How high the lips are. */
+const LIPS = 30.5
+/** When the bubble starts, when it goes, and when the gum is back in. */
+const BLOW = 1.7
+const POP = 5
+const BACK = 5.75
+/** Seconds that all of it takes. */
+export const GUM = 7.4
+
+/** Chews, blows with its lips together, and chews on. */
+export const gumMouth = (t: number): Mouth | undefined => {
+  if (t < 0.2 || t > GUM - 0.2) return undefined
+  if (t > BLOW - 0.15 && t < BACK) return "pursed"
+  return Math.floor(t / 0.36) % 2 ? "chewLeft" : "chewRight"
 }
 
-/** How far the front stands out at a height. */
-const frontOf = (m: PixelModel, y: number) => m.beside(1, y, 0, 0, 1)
-
-// ── Bubble gum ───────────────────────────────────────────────────────────
 /**
- * Two slow breaths make a small bubble, and then it goes back in. It has no
- * outline, which in front of the mouth would look like one.
+ * Three slow breaths make a bubble that hangs from the lips. It goes with a
+ * soft pop, sticks to the lips for a moment and is chewed again. A deeper pink
+ * goes round it, as a dark line across the face would look like a mouth.
  */
 export const gum: SceneMaker = (m) => {
   const group = new THREE.Group()
-  const bubble = m.propPart(ball(10), "#ffc2d6", false)
-  bubble.add(put(m.propPart(ball(1.8), TINT.paper, false), -3.6, 4.4, 7.4))
-  group.add(airborne(bubble))
-  return {
-    group,
-    view: PLAIN,
-    at(t) {
-      const y = 27
-      const size =
-        0.55 * smoothstep(t, 0.7, 1.7) +
-        0.45 * smoothstep(t, 2.2, 3.1) -
-        smoothstep(t, 4, 4.9)
-      const blow = hold(t, 0.7, 1.1, 1.4, 1.8) + hold(t, 2.2, 2.6, 2.8, 3.2)
-      const breathe =
-        hold(t, 0.1, 0.6, 0.65, 0.9) + hold(t, 1.7, 2.1, 2.15, 2.4)
-      bubble.visible = size > 0.04
-      const s = Math.max(0.04, size) * (1 + 0.03 * Math.sin(t * 5))
-      bubble.scale.setScalar(s)
-      put(bubble, 0, y, frontOf(m, y + 10 * s) + 3 + 10 * s)
-      return {
-        body: {
-          turn: 0,
-          nod: -2.5 * breathe + 2 * blow,
-          squash: -0.03 * breathe + 0.025 * blow,
-        },
-        gaze: [0, -1.5 * hold(t, 1, 1.6, 4, 4.6)],
-      }
-    },
+  const bubble = m.propPart(ball(12), PINK, false)
+  const edge = new THREE.Mesh(
+    ball(12.9),
+    new THREE.MeshBasicMaterial({ color: ROSE, side: THREE.BackSide })
+  )
+  bubble.add(
+    edge,
+    put(m.propPart(ball(2.3), TINT.paper, false), -4.6, 5, 8.6),
+    put(m.propPart(ball(1.1), TINT.paper, false), -7, 1.2, 8.7)
+  )
+  // What is left on the lips: a flat scrap with an uneven edge.
+  const film = new THREE.Group()
+  const scrap = new THREE.Shape()
+  for (let i = 0; i <= 60; i++) {
+    const a = (i / 60) * 2 * Math.PI
+    const far = 5.6 + 1.1 * Math.sin(5 * a + 0.6) + 0.5 * Math.sin(3 * a)
+    scrap.lineTo(far * Math.cos(a), 0.8 * far * Math.sin(a))
   }
-}
-
-// ── Spinning top ─────────────────────────────────────────────────────────
-/** A top spins by its feet, slows down and tips over. */
-export const top: SceneMaker = (m) => {
-  const group = new THREE.Group()
-  const toy = new THREE.Group()
-  const tip = new THREE.Group()
-  const shape = (points: [number, number][]) =>
-    new THREE.LatheGeometry(
-      points.map(([x, y]) => new THREE.Vector2(x, y)),
-      36
+  const flat = (color: string, scale: number, z: number) => {
+    const o = new THREE.Mesh(
+      new THREE.ShapeGeometry(scrap),
+      new THREE.MeshBasicMaterial({ color })
     )
-  tip.add(
-    m.softPart(
-      shape([
-        [0.01, 0],
-        [1.6, 0.8],
-        [10, 8.6],
-        [11, 10.6],
-        [10, 12.6],
-        [0.01, 14],
-      ]),
-      TINT.red
-    ),
-    put(
-      m.softPart(new THREE.CylinderGeometry(1.8, 2.2, 7, 16), TINT.shell),
-      0,
-      16.5,
-      0
-    )
-  )
-  // Dots round the edge, so that its turning shows.
-  for (let i = 0; i < 3; i++) {
-    const a = (i / 3) * Math.PI * 2
-    const dot = m.propPart(ball(2.3), TINT.paper, false)
-    tip.add(put(dot, 9.6 * Math.cos(a), 10.6, 9.6 * Math.sin(a)))
+    o.scale.setScalar(scale)
+    return put(o, 0, 0, z)
   }
-  toy.add(m.joinParts(tip, 8))
-  group.add(toy)
+  film.add(flat(ROSE, 1.16, 0), flat(PINK, 1, 0.3))
+  group.add(airborne(bubble), airborne(film))
   return {
     group,
-    view: PLAIN,
+    view: { turn: 0, tilt: 0, focus: [0, 54, 0], units: STEADY },
     at(t) {
-      const spent = smoothstep(t, 3.4, 5.1)
-      const roam = t * 1.1
-      const wide = frontOf(m, 14)
-      const x = 27 + 5 * Math.sin(roam) * (1 - spent)
-      put(toy, x, 0.6, wide + 16 + 3 * Math.cos(roam) * (1 - spent))
-      // Turns ever slower, and leans round more and more until it lies down.
-      const angle = 13 * (t - 0.42 * Math.max(0, t - 3.4) ** 1.35)
-      const lean =
-        0.07 + 0.3 * smoothstep(t, 3.2, 4.6) + 0.75 * smoothstep(t, 4.5, 5.1)
-      const way = 3.4 * Math.min(t, 4.9)
-      toy.rotation.set(lean * Math.cos(way), 0, lean * Math.sin(way))
-      tip.rotation.y = angle
-      const see = hold(t, 0.1, 0.8, 5.4, 6)
-      const sorry = hold(t, 5, 5.3, 5.5, 5.9)
-      return {
-        body: {
-          turn: 12 * see,
-          nod: 5 * see + 2 * sorry,
-          lean: (3 + 0.7 * Math.sin(roam)) * see,
-          squash: 0.02 * see + 0.025 * sorry,
-        },
-        gaze: [(3 + Math.sin(roam)) * see, -3 * see],
+      const puff = (n: number) => {
+        const from = BLOW + n * 0.85
+        return smoothstep(t, from, from + 0.6)
       }
-    },
-  }
-}
+      const size = 0.38 * puff(0) + 0.32 * puff(1) + 0.3 * puff(2)
+      const blow = [0, 1, 2].reduce((sum, n) => {
+        const from = BLOW + n * 0.85
+        return sum + hold(t, from - 0.1, from + 0.2, from + 0.35, from + 0.7)
+      }, 0)
+      // It gives a little under its own weight.
+      const wobble = 0.035 * Math.sin(t * 7) * size
+      bubble.visible = size > 0.03 && t < POP
+      const s =
+        Math.max(0.03, size) * (1 + 0.06 * smoothstep(t, POP - 0.12, POP))
+      bubble.scale.set(s * (1 - wobble), s * (1 + wobble), s)
+      // The mouth goes down with the eyes, and the gum with it.
+      const down = 2 * hold(t, BLOW - 0.3, BLOW + 0.2, POP + 0.2, BACK)
+      const lips = LIPS - down
+      const r = 12 * s
+      const y = lips - 0.4 * r
+      put(bubble, 0, y, m.beside(1, y, 0, 0, 1) + 0.75 * r)
 
-// ── Ball ─────────────────────────────────────────────────────────────────
-/** Rolls a ball from one paw to the other and back. */
-export const roll: SceneMaker = (m) => {
-  const group = new THREE.Group()
-  const R = 9.5
-  const toy = new THREE.Group()
-  toy.add(m.softPart(ball(R), TINT.sky))
-  const band = m.propPart(
-    new THREE.TorusGeometry(R - 0.6, 1.5, 10, 40),
-    TINT.paper,
-    false
-  )
-  toy.add(band)
-  group.add(airborne(m.joinParts(toy, 3)))
-  return {
-    group,
-    view: PLAIN,
-    at(t) {
-      const y = 18
-      const swing = Math.sin((t - 0.6) * 1.9) * hold(t, 0.6, 1.2, 4.4, 5.2)
-      const x = 11 * swing
-      put(toy, x, y + 1.5 * swing * swing, frontOf(m, y) + R + 3)
-      toy.rotation.set(0.5, 0.6, -x / R)
-      const { z } = toy.position
-      // The paw it rolls to takes it, and the other one lets it go a little.
-      const holds = (side: -1 | 1) =>
-        touch(
-          v3(x + side * (R + 1.5 * Math.max(0, -side * swing)), y - 2, z - 1),
-          [-side * 0.5, 0.1, 0.8],
-          { from: 25, root: 48 }
-        )
-      return {
-        body: {
-          turn: 5 * swing,
-          lean: 2 * swing,
-          shift: 1.5 * swing,
-          nod: 1.5 * hold(t, 0.1, 0.8, 5, 5.7),
-        },
-        gaze: [3.5 * swing, -0.5 * hold(t, 0.1, 0.8, 5, 5.7)],
-        l: holds(-1),
-        r: holds(1),
-      }
-    },
-  }
-}
+      const gone = smoothstep(t, POP + 0.3, BACK)
+      film.visible = t >= POP && gone < 0.97
+      const spread = lerp(1.25, 1, smoothstep(t, POP, POP + 0.14)) * (1 - gone)
+      film.scale.set(spread, spread * lerp(1, 0.6, gone), 1)
+      put(film, 0, lips, m.beside(1, lips, 0, 0, 1) + 2.4)
 
-// ── Cocoa ────────────────────────────────────────────────────────────────
-/** No outline on the mug either: it would sit on the lip like a moustache. */
-export const cocoa: SceneMaker = (m) => {
-  const group = new THREE.Group()
-  const mug = new THREE.Group()
-  const cup = m.propPart(
-    new THREE.LatheGeometry(
-      [
-        [0.01, -9.5],
-        [7, -9.5],
-        [9, -8],
-        [9.6, 8.5],
-        [8.6, 9.6],
-        [7.6, 8.5],
-        [7.2, 5.5],
-        [0.01, 5.5],
-      ].map(([x, y]) => new THREE.Vector2(x, y)),
-      36
-    ),
-    TINT.indigo,
-    false
-  )
-  const drink = put(
-    m.propPart(new THREE.CylinderGeometry(7.4, 7.4, 1, 30), TINT.wood, false),
-    0,
-    6.2,
-    0
-  )
-  const ear = put(
-    m.propPart(new THREE.TorusGeometry(4.8, 1.7, 12, 24), TINT.indigo, false),
-    11,
-    0,
-    0
-  )
-  const heart = new THREE.Shape()
-  heart.moveTo(0, -4)
-  heart.bezierCurveTo(-7, 1, -3.5, 5.5, 0, 2)
-  heart.bezierCurveTo(3.5, 5.5, 7, 1, 0, -4)
-  const mark = put(
-    m.propPart(cutout(heart, 2, 0.5), TINT.paper, false),
-    0,
-    -0.5,
-    9
-  )
-  mug.add(ear, cup, drink, mark)
-  group.add(airborne(mug))
-  return {
-    group,
-    view: PLAIN,
-    at(t) {
-      const sip = hold(t, 1.1, 1.9, 3.1, 3.9)
-      const low = 18
-      const y = lerp(low, 38, sip)
-      const z = lerp(frontOf(m, low) + 14, frontOf(m, 42) + 15, sip)
-      put(mug, 0, y, z)
-      mug.rotation.set(-0.5 * sip, 0, 0)
-      const gulp = sip * Math.max(0, Math.sin((t - 1.8) * 6))
-      const ahh = hold(t, 3.9, 4.4, 4.9, 5.6)
-      const holds = (side: -1 | 1) =>
-        touch(v3(side * 8.5, y - 1, z + 3), [-side * 0.45, 0.2, 0.8], {
-          from: lerp(24, 28, sip),
-          root: 46,
-        })
+      const chew =
+        hold(t, 0.2, 0.4, BLOW - 0.4, BLOW - 0.1) +
+        hold(t, BACK, BACK + 0.2, GUM - 0.5, GUM - 0.2)
+      const start = hold(t, POP, POP + 0.12, POP + 0.16, POP + 0.6)
       return {
         body: {
           turn: 0,
           lean: 0,
           shift: 0,
-          nod: 4 * hold(t, 0.1, 0.6, 0.9, 1.5) - 6 * sip - 3 * ahh,
-          squash: -0.03 * sip + 0.02 * gulp + 0.05 * ahh,
+          nod: 1.5 * blow - 2 * start,
+          squash:
+            0.022 * blow -
+            0.025 * start +
+            0.012 * chew * Math.sin((t * 2 * Math.PI) / 0.36),
         },
-        gaze: [0, -3 * hold(t, 0.1, 0.6, 0.9, 1.5)],
-        l: holds(-1),
-        r: holds(1),
+        gaze: [0, -down],
       }
     },
   }

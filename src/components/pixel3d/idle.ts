@@ -1,7 +1,8 @@
 import * as THREE from "three"
 import { type Frame, frame, hold } from "./frames"
 import type { SceneMaker } from "./stage"
-import { cocoa, gum, roll, top } from "./toys"
+import type { Mouth } from "./faces"
+import { GUM, gum, gumMouth } from "./toys"
 
 /**
  * What Pixel does with itself when there is nothing to do.
@@ -20,6 +21,8 @@ export type Move = {
   label: string
   /** The face that goes with it. */
   mood: string
+  /** What the mouth does instead of the mood's own, if anything. */
+  mouth?: (t: number) => Mouth | undefined
   seconds: number
   /** Starts and ends at the pose it is done from. */
   at?: (t: number, pose: Frame) => Partial<Frame>
@@ -140,32 +143,12 @@ export const MOVES: Move[] = [
     },
   },
   {
-    id: "cocoa",
-    label: "Sips some cocoa",
-    mood: "cozy",
-    seconds: 6,
-    scene: cocoa,
-  },
-  {
     id: "gum",
-    label: "Blows a small gum bubble",
+    label: "Chews gum and blows a bubble",
     mood: "happy",
-    seconds: 5.4,
+    seconds: GUM,
+    mouth: gumMouth,
     scene: gum,
-  },
-  {
-    id: "top",
-    label: "Watches a spinning top",
-    mood: "happy",
-    seconds: 6.4,
-    scene: top,
-  },
-  {
-    id: "roll",
-    label: "Rolls a ball in its paws",
-    mood: "happy",
-    seconds: 6,
-    scene: roll,
   },
 ]
 
@@ -239,6 +222,7 @@ export function atEase(seed: number): Frame {
 export type AtEase = {
   frame: Frame
   mood: string
+  mouth?: Mouth
   /** 1 = eyes closed. */
   shut: number
   /** What it plays with, how far in, and how much of it is out. */
@@ -248,12 +232,16 @@ export type AtEase = {
 /** Seconds to get a toy out, and to put it away. */
 const REACH = 0.5
 
+const shared = (a: number, b: number): number => (b ? shared(b, a % b) : a)
+/** Steps that share no factor with the length, so each visits every move. */
+const STEPS = MOVES.map((_, i) => i + 1).filter(
+  (step) => shared(step, MOVES.length) === 1
+)
+
 /** The move that a Pixel does on its `n`th turn. It gets round to them all. */
 export function moveFor(seed: number, n: number): Move {
   const mix = scramble(Math.round(seed * 10) + 7)
-  // A step that shares no factor with the length visits each move once.
-  const steps = [1, 2, 4, 5, 7].filter((s) => s < 2 || MOVES.length % s)
-  const step = steps[(mix >>> 8) % steps.length]
+  const step = STEPS[(mix >>> 8) % STEPS.length]
   return MOVES[(mix + n * step) % MOVES.length]
 }
 
@@ -298,6 +286,7 @@ export function moving(move: Move, seed: number, t: number): AtEase {
       rb: then.rb,
     }),
     mood: t < BLINK || left < BLINK ? "happy" : mood,
+    mouth: move.mouth?.(t),
     shut,
     toy: scene && {
       scene,
