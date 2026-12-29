@@ -36,6 +36,25 @@ async function pages<T>(api: API, route: string): Promise<T[]> {
   )
 }
 
+export function isReconcileRun(eventName: string, event: Event): boolean {
+  return (
+    eventName === "schedule" ||
+    (eventName === "workflow_dispatch" &&
+      !(event.inputs?.pr_number ?? "").trim())
+  )
+}
+
+export function selectReconcileBatch(
+  eligible: readonly number[],
+  limit = 50
+): { batch: number[]; deferred: number } {
+  if (eligible.length <= limit) return { batch: [...eligible], deferred: 0 }
+  return {
+    batch: eligible.slice(0, limit),
+    deferred: eligible.length - limit,
+  }
+}
+
 export async function discoverCleanupPRs(
   eventName: string,
   event: Event,
@@ -70,13 +89,13 @@ export async function discoverCleanupPRs(
     }
     if (!complete)
       throw new Error("Cleanup push range exceeds pagination limit")
-  } else if (eventName === "pull_request_target" && event.action === "closed") {
+  } else if (eventName === "pull_request" && event.action === "closed") {
     if (event.pull_request?.head.repo?.full_name === repository)
       numbers.add(event.pull_request.number)
   } else if (eventName === "workflow_dispatch") {
-    if (!/^[1-9][0-9]*$/.test(event.inputs?.pr_number ?? ""))
-      throw new Error("A PR number is required")
-    numbers.add(Number(event.inputs!.pr_number))
+    const raw = (event.inputs?.pr_number ?? "").trim()
+    if (!/^[1-9][0-9]*$/.test(raw)) throw new Error("A PR number is required")
+    numbers.add(Number(raw))
   } else throw new Error("Unsupported cleanup event")
   if (
     [...numbers].some((n) => !Number.isSafeInteger(n) || n <= 0) ||
@@ -261,35 +280,40 @@ async function main() {
   if (!token) throw new Error("GITHUB_TOKEN is required")
   const api = githubAPI(token)
   if (process.argv[2] === "discover") {
+    const eventName = process.env.GITHUB_EVENT_NAME!
     const event = JSON.parse(
       readFileSync(process.env.GITHUB_EVENT_PATH!, "utf8")
     ) as Event
-    const candidates =
-      process.env.GITHUB_EVENT_NAME === "schedule"
-        ? await firebase().candidates()
-        : await discoverCleanupPRs(process.env.GITHUB_EVENT_NAME!, event, api)
+    const reconcile = isReconcileRun(eventName, event)
+    const candidates = reconcile
+      ? await firebase().candidates()
+      : await discoverCleanupPRs(eventName, event, api)
     const eligible: number[] = []
     for (const n of candidates)
-      if (
-        await eligibleCleanupPR(
-          n,
-          api,
-          process.env.GITHUB_EVENT_NAME === "schedule"
+      if (await eligibleCleanupPR(n, api, reconcile)) eligible.push(n)
+    let selected = eligible
+    if (reconcile) {
+      const { batch, deferred } = selectReconcileBatch(eligible, 50)
+      selected = batch
+      if (deferred > 0)
+        console.log(
+          `Cleanup backlog (${eligible.length}) exceeds 50; processing first ${batch.length} this run (${deferred} deferred)`
         )
-      )
-        eligible.push(n)
-    if (eligible.length > 50)
+    } else if (eligible.length > 50)
       throw new Error("Cleanup backlog exceeds 50 PRs; inspect before retrying")
     appendFileSync(
       process.env.GITHUB_OUTPUT!,
-      `prs=${JSON.stringify(eligible)}\n`
+      `prs=${JSON.stringify(selected)}\nmode=${reconcile ? "reconcile" : "full"}\n`
     )
     console.log(
-      `Cleanup candidates=${candidates.length} eligible=${eligible.length}`
+      `Cleanup mode=${reconcile ? "reconcile" : "full"} candidates=${candidates.length} eligible=${eligible.length} selected=${selected.length}`
     )
   } else if (process.argv[2] === "cleanup") {
     const number = Number(process.env.PR_NUMBER)
-    if (process.env.GITHUB_EVENT_NAME === "schedule") {
+    const reconcile =
+      process.env.CLEANUP_MODE === "reconcile" ||
+      process.env.GITHUB_EVENT_NAME === "schedule"
+    if (reconcile) {
       const pr = await eligibleCleanupPR(number, api, true)
       if (!pr) return
       await firebase().removeChannels(number)
