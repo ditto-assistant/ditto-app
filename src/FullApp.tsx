@@ -19,6 +19,7 @@ import {
 } from "solid-js"
 import ComposeModal from "@/components/modals/ComposeModal"
 import NativeConnectorOAuthController from "@/components/NativeConnectorOAuthController"
+import { isThreadWindow } from "@/desktop/threadWindow"
 import NativeNotificationsController from "@/components/NativeNotificationsController"
 import AutoUpdateResumeGuard from "@/components/AutoUpdateResumeGuard"
 import AwayDigestController from "@/components/AwayDigestController"
@@ -84,6 +85,9 @@ import type { JSX } from "@solidjs/web"
 // Desktop-only; never downloaded unless the Electron bridge exposes it.
 const DesktopComputerController = lazy(
   () => import("@/desktop/DesktopComputerController")
+)
+const DesktopLauncherController = lazy(
+  () => import("@/desktop/DesktopLauncherController")
 )
 const DesktopLocalShell = lazy(() => import("@/desktop/DesktopLocalShell"))
 const DesktopMusicController = lazy(
@@ -384,6 +388,11 @@ const FullAppRouter = createRouter({
           <GraphParamProvider>
             <LiveActionBridge />
             <NativeConnectorOAuthController />
+            <Show when={window.dittoDesktop?.launcher && !isThreadWindow()}>
+              <Loading>
+                <DesktopLauncherController />
+              </Loading>
+            </Show>
             {props.children}
           </GraphParamProvider>
         </RouterErrorBoundary>

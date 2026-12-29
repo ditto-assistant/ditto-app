@@ -18,6 +18,7 @@ import {
   disableTailscaleServe,
   ensureTailscaleServe,
 } from "../transport/tailscale"
+import { dialogParentWindow } from "../launcher/windows"
 import { AccountVault, redactSecrets } from "./accountVault"
 import { resolveDesktopApiBase } from "./apiBase"
 import { createMacOSSecureEnclaveHelper, DeviceKeyStore } from "./deviceKey"
@@ -79,8 +80,7 @@ function installPasskeySupport(options: {
             process.env.DITTO_DESKTOP_SMOKE_PASSKEY_CHOICE === "first"
           )
             return 0
-          const window =
-            BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+          const window = dialogParentWindow() ?? undefined
           return promptForPasskey(window, relyingPartyId, accounts)
         },
       }).then(settle, () => {

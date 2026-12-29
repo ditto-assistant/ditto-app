@@ -22817,5 +22817,19 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Allow voice in the Ditto window, then try again.": "Allow voice in the Ditto window, then try again.",
+  "Couldn’t turn that into text. Try again.": "Couldn’t turn that into text. Try again.",
+  "Ditto couldn’t confirm this was sent. Check the chat before retrying.": "Ditto couldn’t confirm this was sent. Check the chat before retrying.",
+  "Ditto couldn’t open that chat, so this wasn’t sent.": "Ditto couldn’t open that chat, so this wasn’t sent.",
+  "Sends as {{account}}": "Sends as {{account}}",
+  "Sends as {{account}} from this computer": "Sends as {{account}} from this computer",
+  "Sends as you": "Sends as you",
+  "Sends as you from this computer": "Sends as you from this computer",
+  "Sign in to Ditto to use voice.": "Sign in to Ditto to use voice.",
+  "Sign in to Ditto, then send this again.": "Sign in to Ditto, then send this again.",
+  "That agent isn’t available in this Space.": "That agent isn’t available in this Space.",
+  "That chat isn’t connected, so this wasn’t sent.": "That chat isn’t connected, so this wasn’t sent.",
+  "That didn’t send. Your message is still here.": "That didn’t send. Your message is still here.",
+  "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}"
 }

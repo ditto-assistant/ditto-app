@@ -26,12 +26,17 @@ export default defineConfig({
     plugins: [
       externalizeDepsPlugin(),
       {
-        name: "computer-permission-panel",
+        name: "desktop-panels",
         writeBundle({ dir }) {
           if (!dir) throw new Error("Missing Electron main output directory")
           cpSync(
             resolve(configDir, "desktop/panel/permissions"),
             resolve(dir, "permissions"),
+            { recursive: true }
+          )
+          cpSync(
+            resolve(configDir, "desktop/panel/launcher"),
+            resolve(dir, "launcher"),
             { recursive: true }
           )
         },
@@ -57,6 +62,16 @@ export default defineConfig({
     },
     plugins: [
       externalizeDepsPlugin({ exclude: ["electron-chrome-extensions"] }),
+      {
+        name: "self-contained-preloads",
+        generateBundle(_options, bundle) {
+          // A sandboxed preload cannot require a file, so one shared chunk
+          // leaves the whole window without its bridge.
+          for (const file of Object.values(bundle))
+            if (file.type === "chunk" && !file.isEntry)
+              this.error(`Preloads share ${file.fileName}: ${file.moduleIds}`)
+        },
+      },
     ],
     build: {
       outDir: "dist-electron/preload",
@@ -67,6 +82,7 @@ export default defineConfig({
             configDir,
             "desktop/browserChromePreload.ts"
           ),
+          launcher: resolve(configDir, "desktop/launcher/preload.ts"),
         },
         external: ["electron"],
         output: {

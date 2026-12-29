@@ -22817,5 +22817,19 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Allow voice in the Ditto window, then try again.": "Ditto 창에서 음성을 허용한 다음 다시 시도하세요.",
+  "Couldn’t turn that into text. Try again.": "텍스트로 변환하지 못했습니다. 다시 시도하세요.",
+  "Ditto couldn’t confirm this was sent. Check the chat before retrying.": "전송되었는지 Ditto에서 확인하지 못했습니다. 다시 시도하기 전에 채팅을 확인하세요.",
+  "Ditto couldn’t open that chat, so this wasn’t sent.": "Ditto에서 해당 채팅을 열 수 없어 전송되지 않았습니다.",
+  "Sends as {{account}}": "{{account}}(으)로 전송",
+  "Sends as {{account}} from this computer": "이 컴퓨터에서 {{account}}(으)로 전송",
+  "Sends as you": "내 이름으로 전송",
+  "Sends as you from this computer": "이 컴퓨터에서 내 이름으로 전송",
+  "Sign in to Ditto to use voice.": "음성을 사용하려면 Ditto에 로그인하세요.",
+  "Sign in to Ditto, then send this again.": "Ditto에 로그인한 다음 다시 보내세요.",
+  "That agent isn’t available in this Space.": "이 공간에서는 해당 에이전트를 사용할 수 없습니다.",
+  "That chat isn’t connected, so this wasn’t sent.": "해당 채팅이 연결되어 있지 않아 전송되지 않았습니다.",
+  "That didn’t send. Your message is still here.": "전송되지 않았습니다. 메시지는 여기에 그대로 있습니다.",
+  "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": "{{address}}에게 보낼 이메일을 작성하고 보내기 전에 나에게 보여 주세요. 여기에 첨부된 파일도 포함하세요. 내용은 다음과 같습니다:\n\n{{text}}"
 }

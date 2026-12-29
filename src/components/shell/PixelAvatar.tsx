@@ -873,3 +873,18 @@ export default function PixelAvatar(props: PixelAvatarProps) {
     </span>
   )
 }
+
+/** A look's compact face as standalone SVG, for surfaces outside the app. */
+export function pixelFaceSVG(look: Pick<PixelLook, "color" | "shape">): string {
+  const fill = PIXEL_PALETTES[look.color].compactTop
+  const path = SHAPE_PATHS[look.shape]
+  const art = COMPANION_HEAD_SHAPES[look.shape]
+  const head = path
+    ? `<path d="${path}" fill="${fill}"/>`
+    : `<g transform="translate(-5.9 0.7) scale(0.932)" fill="${fill}"><path d="${art.extras ?? ""}"/><path d="${art.outer}"/></g>`
+  return (
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-4 -4 108 108">${head}` +
+    `<g fill="none" stroke="#191827" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path stroke-width="9" d="M38 46v9M62 46v9"/><path stroke-width="4" d="M44 65q6 6 12-1"/></g></svg>`
+  )
+}

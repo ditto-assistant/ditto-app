@@ -22817,5 +22817,19 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Allow voice in the Ditto window, then try again.": "Autorisez la voix dans la fenêtre Ditto, puis réessayez.",
+  "Couldn’t turn that into text. Try again.": "Impossible de convertir cela en texte. Réessayez.",
+  "Ditto couldn’t confirm this was sent. Check the chat before retrying.": "Ditto n’a pas pu confirmer l’envoi. Vérifiez la discussion avant de réessayer.",
+  "Ditto couldn’t open that chat, so this wasn’t sent.": "Ditto n’a pas pu ouvrir cette discussion, le message n’a donc pas été envoyé.",
+  "Sends as {{account}}": "Envoyé en tant que {{account}}",
+  "Sends as {{account}} from this computer": "Envoyé en tant que {{account}} depuis cet ordinateur",
+  "Sends as you": "Envoyé en votre nom",
+  "Sends as you from this computer": "Envoyé en votre nom depuis cet ordinateur",
+  "Sign in to Ditto to use voice.": "Connectez-vous à Ditto pour utiliser la voix.",
+  "Sign in to Ditto, then send this again.": "Connectez-vous à Ditto, puis renvoyez ce message.",
+  "That agent isn’t available in this Space.": "Cet agent n’est pas disponible dans cet espace.",
+  "That chat isn’t connected, so this wasn’t sent.": "Cette discussion n’est pas connectée, le message n’a donc pas été envoyé.",
+  "That didn’t send. Your message is still here.": "L’envoi a échoué. Votre message est toujours ici.",
+  "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": "Rédige un e-mail à {{address}} et montre-le-moi avant de l’envoyer. Joins les fichiers fournis ici. Il doit dire :\n\n{{text}}"
 }

@@ -22817,5 +22817,19 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Allow voice in the Ditto window, then try again.": "Dittoのウィンドウで音声を許可してから、もう一度お試しください。",
+  "Couldn’t turn that into text. Try again.": "テキストに変換できませんでした。もう一度お試しください。",
+  "Ditto couldn’t confirm this was sent. Check the chat before retrying.": "送信されたかどうかをDittoで確認できませんでした。再試行する前にチャットを確認してください。",
+  "Ditto couldn’t open that chat, so this wasn’t sent.": "Dittoがそのチャットを開けなかったため、送信されませんでした。",
+  "Sends as {{account}}": "{{account}}として送信",
+  "Sends as {{account}} from this computer": "このコンピューターから{{account}}として送信",
+  "Sends as you": "あなたとして送信",
+  "Sends as you from this computer": "このコンピューターからあなたとして送信",
+  "Sign in to Ditto to use voice.": "音声を使うにはDittoにサインインしてください。",
+  "Sign in to Ditto, then send this again.": "Dittoにサインインしてから、もう一度送信してください。",
+  "That agent isn’t available in this Space.": "そのエージェントはこのスペースでは利用できません。",
+  "That chat isn’t connected, so this wasn’t sent.": "そのチャットは接続されていないため、送信されませんでした。",
+  "That didn’t send. Your message is still here.": "送信できませんでした。メッセージはここに残っています。",
+  "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": "{{address}}宛てのメールを書き、送信する前に私に見せてください。ここに添付されたファイルも含めてください。内容は次のとおりです：\n\n{{text}}"
 }

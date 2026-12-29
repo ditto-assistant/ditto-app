@@ -22817,5 +22817,19 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Allow voice in the Ditto window, then try again.": "请在 Ditto 窗口中允许使用语音，然后重试。",
+  "Couldn’t turn that into text. Try again.": "无法将其转换为文字。请重试。",
+  "Ditto couldn’t confirm this was sent. Check the chat before retrying.": "Ditto 无法确认是否已发送。重试前请先查看聊天。",
+  "Ditto couldn’t open that chat, so this wasn’t sent.": "Ditto 无法打开该聊天，因此未发送。",
+  "Sends as {{account}}": "以 {{account}} 的身份发送",
+  "Sends as {{account}} from this computer": "从此电脑以 {{account}} 的身份发送",
+  "Sends as you": "以你的身份发送",
+  "Sends as you from this computer": "从此电脑以你的身份发送",
+  "Sign in to Ditto to use voice.": "请登录 Ditto 以使用语音。",
+  "Sign in to Ditto, then send this again.": "请登录 Ditto，然后重新发送。",
+  "That agent isn’t available in this Space.": "该智能体在此空间中不可用。",
+  "That chat isn’t connected, so this wasn’t sent.": "该聊天未连接，因此未发送。",
+  "That didn’t send. Your message is still here.": "未能发送。您的消息仍在这里。",
+  "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": "给 {{address}} 写一封邮件，发送前先给我看。请包含此处附加的文件。内容如下：\n\n{{text}}"
 }

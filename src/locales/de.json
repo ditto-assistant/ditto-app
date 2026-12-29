@@ -22817,5 +22817,19 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Allow voice in the Ditto window, then try again.": "Erlaube die Spracheingabe im Ditto-Fenster und versuche es dann erneut.",
+  "Couldn’t turn that into text. Try again.": "Das konnte nicht in Text umgewandelt werden. Versuche es erneut.",
+  "Ditto couldn’t confirm this was sent. Check the chat before retrying.": "Ditto konnte nicht bestätigen, dass dies gesendet wurde. Prüfe den Chat, bevor du es erneut versuchst.",
+  "Ditto couldn’t open that chat, so this wasn’t sent.": "Ditto konnte diesen Chat nicht öffnen, daher wurde nichts gesendet.",
+  "Sends as {{account}}": "Wird als {{account}} gesendet",
+  "Sends as {{account}} from this computer": "Wird als {{account}} von diesem Computer gesendet",
+  "Sends as you": "Wird in deinem Namen gesendet",
+  "Sends as you from this computer": "Wird in deinem Namen von diesem Computer gesendet",
+  "Sign in to Ditto to use voice.": "Melde dich bei Ditto an, um die Spracheingabe zu nutzen.",
+  "Sign in to Ditto, then send this again.": "Melde dich bei Ditto an und sende es dann erneut.",
+  "That agent isn’t available in this Space.": "Dieser Agent ist in diesem Bereich nicht verfügbar.",
+  "That chat isn’t connected, so this wasn’t sent.": "Dieser Chat ist nicht verbunden, daher wurde nichts gesendet.",
+  "That didn’t send. Your message is still here.": "Das wurde nicht gesendet. Deine Nachricht ist noch hier.",
+  "Write an email to {{address}} and show it to me before you send it. Include any files attached here. It should say:\n\n{{text}}": "Schreibe eine E-Mail an {{address}} und zeige sie mir, bevor du sie sendest. Füge alle hier angehängten Dateien bei. Sie soll sagen:\n\n{{text}}"
 }
