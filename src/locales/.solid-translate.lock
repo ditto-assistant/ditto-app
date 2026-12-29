@@ -17906,6 +17906,66 @@
       "hash": "29cc3339fce99f05",
       "source": "Try again in a moment."
     },
+    "Today's limit is reached": {
+      "hash": "64972027a1dade98",
+      "source": "Today's limit is reached"
+    },
+    "Today's search limit is reached": {
+      "hash": "1208b6b34d1910d1",
+      "source": "Today's search limit is reached"
+    },
+    "You've reached today's limit for this.": {
+      "hash": "dd2fe395bd147cf1",
+      "source": "You've reached today's limit for this."
+    },
+    "You've reached today's limit for finding people. People you know still show up.": {
+      "hash": "02e579514182adbd",
+      "source": "You've reached today's limit for finding people. People you know still show up."
+    },
+    "Try again tomorrow.": {
+      "hash": "46b96bda3995f8fc",
+      "source": "Try again tomorrow."
+    },
+    "Try again in an hour.": {
+      "hash": "cc8a61d99bc3be16",
+      "source": "Try again in an hour."
+    },
+    "Try again in {{hours}} hours.": {
+      "hash": "1ed2ae300219c3ff",
+      "source": "Try again in {{hours}} hours."
+    },
+    "Your recording is saved.": {
+      "hash": "a90226346b123a56",
+      "source": "Your recording is saved."
+    },
+    "Confirm your email address first": {
+      "hash": "ad7a20906f9188f9",
+      "source": "Confirm your email address first"
+    },
+    "We couldn't check your email address": {
+      "hash": "83062ae9d807f802",
+      "source": "We couldn't check your email address"
+    },
+    "We couldn't check your email address. Try again in a moment.": {
+      "hash": "cae8f84ec14b2510",
+      "source": "We couldn't check your email address. Try again in a moment."
+    },
+    "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": {
+      "hash": "310a7e0c0886358d",
+      "source": "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there."
+    },
+    "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": {
+      "hash": "5cd5130d4b569ec0",
+      "source": "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there."
+    },
+    "Too many meeting bots are running": {
+      "hash": "d9f5f23245f57501",
+      "source": "Too many meeting bots are running"
+    },
+    "Stop one first, then try again.": {
+      "hash": "a852cd26a0bbd393",
+      "source": "Stop one first, then try again."
+    },
     "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag.": {
       "hash": "86f55bb81c3d327a",
       "source": "Use this only if OAuth is unavailable or you need a long-lived service token. Grok accepts a repeatable --header flag."

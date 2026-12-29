@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
+import { DittoBackendError } from "@/types/errors"
 import { TransferAgentDialog } from "./TransferAgentDialog"
 
 const mocks = vi.hoisted(() => ({
@@ -134,4 +135,23 @@ it("waits for lookup and composition to finish before sending a typed handle", a
     input: { target: "@example" },
     kg: undefined,
   })
+})
+
+it("says when the search limit is reached, until the text changes", async () => {
+  renderDialog()
+  mocks.search.mockRejectedValueOnce(
+    new DittoBackendError({
+      status: 429,
+      code: "people_search_daily_limit",
+      message: "internal text",
+    })
+  )
+  typeRecipient("jo")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "You've reached today's limit for finding people."
+  )
+  typeRecipient("j")
+  expect(screen.queryByRole("status")).toBeNull()
 })

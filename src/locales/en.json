@@ -22769,5 +22769,20 @@
   "Zoom In": "Zoom In",
   "Zoom level": "Zoom level",
   "Zoom out": "Zoom out",
-  "Zoom Out": "Zoom Out"
+  "Zoom Out": "Zoom Out",
+  "Today's limit is reached": "Today's limit is reached",
+  "Today's search limit is reached": "Today's search limit is reached",
+  "You've reached today's limit for this.": "You've reached today's limit for this.",
+  "You've reached today's limit for finding people. People you know still show up.": "You've reached today's limit for finding people. People you know still show up.",
+  "Try again tomorrow.": "Try again tomorrow.",
+  "Try again in an hour.": "Try again in an hour.",
+  "Try again in {{hours}} hours.": "Try again in {{hours}} hours.",
+  "Your recording is saved.": "Your recording is saved.",
+  "Confirm your email address first": "Confirm your email address first",
+  "We couldn't check your email address": "We couldn't check your email address",
+  "We couldn't check your email address. Try again in a moment.": "We couldn't check your email address. Try again in a moment.",
+  "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.",
+  "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.",
+  "Too many meeting bots are running": "Too many meeting bots are running",
+  "Stop one first, then try again.": "Stop one first, then try again."
 }

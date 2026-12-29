@@ -7,7 +7,10 @@ vi.mock("@/lib/fetch", () => ({
     mockFetchWithDittoHeaders(...args),
 }))
 
-import { TranscriptionEmptyError } from "@/lib/dictation/transcriptionErrors"
+import {
+  TranscriptionEmptyError,
+  transcriptionFailureMessage,
+} from "@/lib/dictation/transcriptionErrors"
 import { transcribeAudio } from "./transcription"
 
 function createAudioFile() {
@@ -46,6 +49,40 @@ describe("transcribeAudio", () => {
     const result = await transcribeAudio(createAudioFile())
 
     expect(result.err?.message).toBe("Transcription failed (HTTP 500)")
+  })
+
+  it("never passes the server's text on", async () => {
+    mockFetchWithDittoHeaders.mockResolvedValue(
+      new Response('{"message":"internal text","ref":"r"}', { status: 500 })
+    )
+
+    const result = await transcribeAudio(createAudioFile())
+
+    expect(result.err?.message).toBe("Transcription failed (HTTP 500)")
+  })
+
+  it("says when the daily limit ends and that the recording is kept", async () => {
+    mockFetchWithDittoHeaders.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          status: 429,
+          message: "internal text",
+          code: "daily_limit_reached",
+          retryAfterMs: 4.2 * 3_600_000,
+        }),
+        { status: 429, headers: { "content-type": "application/json" } }
+      )
+    )
+
+    const { err } = await transcribeAudio(createAudioFile())
+
+    expect(
+      transcriptionFailureMessage(err, (key, params) =>
+        key.replace("{{hours}}", String(params?.hours))
+      )
+    ).toBe(
+      "You've reached today's limit for this. Try again in 5 hours. Your recording is saved."
+    )
   })
 
   it("returns success for valid JSON responses", async () => {

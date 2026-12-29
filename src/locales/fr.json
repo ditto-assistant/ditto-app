@@ -22769,5 +22769,20 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "Today's limit is reached": "La limite du jour est atteinte",
+  "Today's search limit is reached": "La limite de recherche du jour est atteinte",
+  "You've reached today's limit for this.": "Vous avez atteint la limite du jour pour cette fonction.",
+  "You've reached today's limit for finding people. People you know still show up.": "Vous avez atteint la limite du jour pour la recherche de personnes. Les personnes que vous connaissez apparaissent toujours.",
+  "Try again tomorrow.": "Réessayez demain.",
+  "Try again in an hour.": "Réessayez dans une heure.",
+  "Try again in {{hours}} hours.": "Réessayez dans {{hours}} heures.",
+  "Your recording is saved.": "Votre enregistrement est sauvegardé.",
+  "Confirm your email address first": "Confirmez d'abord votre adresse e-mail",
+  "We couldn't check your email address": "Nous n'avons pas pu vérifier votre adresse e-mail",
+  "We couldn't check your email address. Try again in a moment.": "Nous n'avons pas pu vérifier votre adresse e-mail. Réessayez dans un instant.",
+  "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Ouvrez le lien dans l'e-mail que nous vous avons envoyé, puis réessayez. S'il vous en faut un nouveau, déconnectez-vous, reconnectez-vous avec votre mot de passe et demandez-le à cet endroit.",
+  "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "Confirmez d'abord votre adresse e-mail. Ouvrez le lien dans l'e-mail que nous vous avons envoyé, puis réessayez. S'il vous en faut un nouveau, déconnectez-vous, reconnectez-vous avec votre mot de passe et demandez-le à cet endroit.",
+  "Too many meeting bots are running": "Trop de bots de réunion sont actifs",
+  "Stop one first, then try again.": "Arrêtez-en un d'abord, puis réessayez."
 }

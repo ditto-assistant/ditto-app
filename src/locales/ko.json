@@ -22769,5 +22769,20 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Today's limit is reached": "오늘의 한도에 도달했습니다",
+  "Today's search limit is reached": "오늘의 검색 한도에 도달했습니다",
+  "You've reached today's limit for this.": "이 기능의 오늘 한도에 도달했습니다.",
+  "You've reached today's limit for finding people. People you know still show up.": "오늘의 사람 찾기 한도에 도달했습니다. 아는 사람은 계속 표시됩니다.",
+  "Try again tomorrow.": "내일 다시 시도하세요.",
+  "Try again in an hour.": "1시간 후에 다시 시도하세요.",
+  "Try again in {{hours}} hours.": "{{hours}}시간 후에 다시 시도하세요.",
+  "Your recording is saved.": "녹음이 저장되어 있습니다.",
+  "Confirm your email address first": "먼저 이메일 주소를 확인하세요",
+  "We couldn't check your email address": "이메일 주소를 확인하지 못했습니다",
+  "We couldn't check your email address. Try again in a moment.": "이메일 주소를 확인하지 못했습니다. 잠시 후 다시 시도하세요.",
+  "Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "보내 드린 이메일의 링크를 연 다음 다시 시도하세요. 새 이메일이 필요하면 로그아웃한 후 비밀번호로 로그인하여 그 화면에서 요청하세요.",
+  "Confirm your email address first. Open the link in the email we sent you, then try again. If you need a new one, sign out, sign in with your password and ask for it there.": "먼저 이메일 주소를 확인하세요. 보내 드린 이메일의 링크를 연 다음 다시 시도하세요. 새 이메일이 필요하면 로그아웃한 후 비밀번호로 로그인하여 그 화면에서 요청하세요.",
+  "Too many meeting bots are running": "실행 중인 회의 봇이 너무 많습니다",
+  "Stop one first, then try again.": "먼저 하나를 중지한 다음 다시 시도하세요."
 }

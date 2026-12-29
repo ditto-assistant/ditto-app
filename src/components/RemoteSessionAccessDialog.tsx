@@ -21,6 +21,7 @@ import { useUserSearch } from "@/hooks/useFriends"
 import type { RemoteSessionController } from "@/hooks/useRemoteSession"
 import { msg, T, useT } from "@/i18n"
 import { notifyError } from "@/lib/errors"
+import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
 import { toast } from "@/lib/toast"
 import { untrackedQueryData } from "@/lib/untrackedQueryData"
 
@@ -217,7 +218,8 @@ export default function RemoteSessionAccessDialog(props: {
                 when={!search.isError}
                 fallback={
                   <p role="status">
-                    <T>People could not be searched. Try again.</T>
+                    {peopleSearchLimitLine(search.error, t) ??
+                      t(msg("People could not be searched. Try again."))}
                   </p>
                 }
               >

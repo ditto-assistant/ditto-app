@@ -44,6 +44,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { identityInitials } from "@/components/shell/displayIdentity"
+import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { toast } from "@/lib/toast"
@@ -726,6 +727,17 @@ function FriendSearch(props: {
           <div class="directory-state" role="status">
             Searching profiles…
           </div>
+        </Match>
+        <Match
+          when={
+            results().length === 0 && peopleSearchLimitLine(search.error, t)
+          }
+        >
+          {(line) => (
+            <div class="directory-state" role="status">
+              {line()}
+            </div>
+          )}
         </Match>
         <Match when={search.isError && results().length === 0}>
           <div class="directory-state is-error" role="alert">
