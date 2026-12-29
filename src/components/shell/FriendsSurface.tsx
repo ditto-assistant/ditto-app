@@ -692,9 +692,12 @@ function FriendSearch(props: {
     const email = searchedEmail()
     return email ? { email } : null
   }
-  // A typed email finds only the person it belongs to, so it names them too.
-  const rowNames = (profile: FriendUser): string[] =>
-    [...namesFor(profile), searchedEmail().toLowerCase()].filter(Boolean)
+  // The only person a typed email finds is known by it too. With more than one
+  // (somebody put an address in their name) it doesn't say whose it is.
+  const rowNames = (profile: FriendUser): string[] => {
+    const email = results().length === 1 ? searchedEmail().toLowerCase() : ""
+    return [...namesFor(profile), email].filter(Boolean)
+  }
   const isOneOf = (profile: FriendUser, names: string[]): boolean =>
     rowNames(profile).some((name) => names.includes(name))
   const requestSentFor = (profile: FriendUser): boolean =>
