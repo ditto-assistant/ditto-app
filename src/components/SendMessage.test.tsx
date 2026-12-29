@@ -4729,6 +4729,28 @@ describe("SendMessage", () => {
       })
     })
 
+    it("accepts a mention with plain Tab and leaves modified Tab alone", async () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+        isSuccess: true,
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      for (const modifier of ["shiftKey", "ctrlKey", "altKey", "metaKey"]) {
+        expect(
+          fireEvent.keyDown(textarea, { key: "Tab", [modifier]: true })
+        ).toBe(true)
+        expect(textarea).toHaveValue("Use @git")
+      }
+      expect(fireEvent.keyDown(textarea, { key: "Tab" })).toBe(false)
+      await waitFor(() => expect(textarea).toHaveValue("Use @GitHub "))
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("opens a touch-first source sheet from the mobile composer", async () => {
       Object.assign(mockPlatformInfo, {
         isMobile: true,
