@@ -136,7 +136,7 @@ describe("File discussion", () => {
     [
       "the answer broke off",
       new DocumentAssistantValidationError("response_incomplete"),
-      /^Ditto could not answer\./,
+      "The response was cut off",
     ],
   ])("offers no half answer when %s", async (_name, failure, words) => {
     api.ask.mockImplementationOnce(async (input: DocumentAssistantRequest) => {

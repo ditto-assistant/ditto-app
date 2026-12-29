@@ -432,6 +432,8 @@ export async function writeWorkbook(
   const buffer = await workbook.xlsx.writeBuffer()
   return new Uint8Array(buffer).buffer
 }
+export class WorkbookTooLargeError extends Error {}
+
 export function workbookContext(workbook: ExcelJS.Workbook): string {
   const sheets = workbook.worksheets
     .filter((sheet) => sheet.state === "visible")
@@ -446,7 +448,7 @@ export function workbookContext(workbook: ExcelJS.Workbook): string {
     })
   const context = JSON.stringify({ sheets })
   if (new TextEncoder().encode(context).byteLength > 150_000)
-    throw new Error(
+    throw new WorkbookTooLargeError(
       "This workbook is too large for one AI request. Use a smaller workbook."
     )
   return context

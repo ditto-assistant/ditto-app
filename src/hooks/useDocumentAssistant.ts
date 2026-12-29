@@ -78,6 +78,7 @@ export function useDocumentAssistant(options: {
         systemPrompt: DOCUMENT_ASSISTANT_SYSTEM_PROMPT,
         prompt,
         signal: input.signal,
+        json: true,
       })
       return parseDocumentAssistantResponse(text, input.context.snapshot)
     },

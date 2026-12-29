@@ -70,6 +70,21 @@ it.each([undefined, "gpt-4.1"] as const)(
   }
 )
 
+it.each([true, undefined])(
+  "asks for JSON only when the caller does: %s",
+  async (json) => {
+    mocks.fetch.mockResolvedValue(new Response("answer"))
+    await requestDocumentAssistant({
+      user: { uid: "qa" } as User,
+      prompt: "question",
+      systemPrompt: "system",
+      signal: new AbortController().signal,
+      json,
+    })
+    expect(JSON.parse(mocks.fetch.mock.calls[0][2].body).json).toBe(json)
+  }
+)
+
 it.each([
   ["after some text", ["An answer that"], "response_incomplete"],
   ["before any text", [], undefined],

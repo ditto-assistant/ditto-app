@@ -972,7 +972,7 @@ describe("Workbook editor persistence and permissions", () => {
             payload: { code: "prompt_unavailable", message: "raw words" },
           })
         ),
-      /^The AI help isn't available right now\./,
+      "The AI help isn't available right now. Please try again in a few minutes.",
     ],
     [
       "a timeout",
@@ -1033,6 +1033,14 @@ describe("Workbook editor persistence and permissions", () => {
       screen.queryByText(/HTTP|503|raw words|JSON|Failed to fetch|worksheet:/)
     ).toBeNull()
     expect(screen.queryByRole("button", { name: "Apply changes" })).toBeNull()
+    // The instruction is back in the box, and only there.
+    expect(
+      screen.getByRole("textbox", { name: "Document editing instructions" })
+    ).toHaveValue("Set A1 to 99")
+    expect(screen.queryByRole("log")).toBeNull()
+    expect(mocks.request).toHaveBeenCalledWith(
+      expect.objectContaining({ json: true })
+    )
   })
   it("rejects AI results after cells changed during the request", async () => {
     let finish!: (value: string) => void
