@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make recent chats easier to navigate",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear the recent chat count",
+          "description": "The recent chats button now includes the chat count in its accessible name, making the number available to screen readers."
+        }
+      ]
+    }
+  ]
+}
