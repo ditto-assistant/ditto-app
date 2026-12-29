@@ -59,6 +59,7 @@ export function AgentSkillsDialog(props: {
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
   const [message, setMessage] = createSignal("")
+  let newFolderDirty = false
   const [source, setSource] = createSignal("")
   const [reloading, setReloading] = createSignal(false)
   const [requiredAppsText, setRequiredAppsText] = createSignal("")
@@ -288,8 +289,10 @@ export function AgentSkillsDialog(props: {
   }
   let confirmingDiscard = false
   const discardAllowed = async (action: "close" | "reload") => {
-    // Reload replaces the skill list but preserves the pending Markdown.
-    if (!dirty() && (action === "reload" || !source().trim())) return true
+    // Reload preserves both the pending Markdown and the new folder files.
+    const losingDraft =
+      action === "close" && (newFolderDirty || source().trim())
+    if (!dirty() && !losingDraft) return true
     if (confirmingDiscard) return false
     confirmingDiscard = true
     try {
@@ -378,6 +381,9 @@ export function AgentSkillsDialog(props: {
                 principal={requirePrincipal}
                 sameScope={sameScope}
                 refresh={() => query.refetch({ throwOnError: true })}
+                onNewFolderDirtyChange={(dirty) => {
+                  newFolderDirty = dirty
+                }}
               />
             </Show>
             <h3 class="font-semibold">
@@ -581,6 +587,7 @@ export function AgentSkillsDialog(props: {
                   <T>Choose Markdown file</T>
                   <input
                     type="file"
+                    class="w-full min-w-0"
                     accept=".md,text/markdown"
                     onChange={(e) => void loadFile(e.currentTarget.files?.[0])}
                   />
