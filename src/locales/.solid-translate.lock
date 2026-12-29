@@ -90457,6 +90457,18 @@
     "Long agent names now keep their identifying suffix visible in the sidebar, making it easier to tell similar names apart.": {
       "hash": "9335a44d91de486b",
       "source": "Long agent names now keep their identifying suffix visible in the sidebar, making it easier to tell similar names apart."
+    },
+    "Keep Shift+Tab from inserting a mention": {
+      "hash": "eeef64bca7345b32",
+      "source": "Keep Shift+Tab from inserting a mention"
+    },
+    "Pressing Shift+Tab in the message composer no longer inserts an @mention, so you can use the keyboard shortcut without changing your message.": {
+      "hash": "cb0a3511274264f8",
+      "source": "Pressing Shift+Tab in the message composer no longer inserts an @mention, so you can use the keyboard shortcut without changing your message."
+    },
+    "Use Shift+Tab without adding a mention": {
+      "hash": "54e639eb504fd7c2",
+      "source": "Use Shift+Tab without adding a mention"
     }
   }
 }
