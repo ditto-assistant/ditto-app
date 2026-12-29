@@ -51,10 +51,13 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
       ? props.model
       : undefined
   const isLLMModel = () => !!llmModel()
-  // Auto's details come from one model, but it can answer with others.
+  // Auto's details come from one model, but it can answer with others. So nothing
+  // that holds for that model alone is shown, also when the details were saved by an
+  // earlier version of the app.
   const isAuto = () => isAutoModel(llmModel()?.name)
   const dataPolicy = () => {
     const model = llmModel()
+    if (isAuto()) return "may-keep"
     return model ? modelDataPolicy(model) : "unknown"
   }
   const inputDescription = () => {
@@ -259,6 +262,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <Show
                 when={
                   isLLMModel() &&
+                  !isAuto() &&
                   "costPerMillionInputTokens" in model() &&
                   (model() as LLMModel).hasCatalogPricing !== false &&
                   ((model() as LLMModel).hasCatalogPricing === true ||
@@ -338,6 +342,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                 </div>
                 <Show
                   when={
+                    !isAuto() &&
                     model().openrouterName &&
                     model().openrouterName !== model().name
                   }
@@ -351,7 +356,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                     </dd>
                   </div>
                 </Show>
-                <Show when={formatReleaseDate(llmModel()?.releaseTimestamp)}>
+                <Show
+                  when={
+                    !isAuto() && formatReleaseDate(llmModel()?.releaseTimestamp)
+                  }
+                >
                   {(releaseDate) => (
                     <div>
                       <dt class="mb-1 font-medium">

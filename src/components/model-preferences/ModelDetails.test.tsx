@@ -351,6 +351,33 @@ describe("ModelDetails", () => {
     }
   )
 
+  // The browser can still hold what an earlier version saved for Auto.
+  it.each(AUTO_LEVELS.map(autoModelId))(
+    "shows saved, older details of %s without its base model's facts",
+    async (id) => {
+      renderDetails({
+        ...baseModel,
+        name: id,
+        displayName: "Auto",
+        openrouterName: "anthropic/claude-haiku-5.5",
+        zeroDataRetentionSupported: true,
+        hasCatalogPricing: true,
+        releaseTimestamp: 1_800_000_000,
+      })
+      await Promise.resolve()
+      expect(screen.getByText("May keep prompts")).toBeVisible()
+      expect(screen.getByText(/^Auto picks a model/)).toBeVisible()
+      for (const wrong of [
+        "Zero Data Retention",
+        "Pricing Details",
+        "OpenRouter ID",
+        "Release Date",
+      ]) {
+        expect(screen.queryByText(wrong)).toBeNull()
+      }
+    }
+  )
+
   it.each(["openrouter", "openai", "gm"] as const)(
     "says what the question says about a %s model that may keep prompts",
     async (catalogProvider) => {
