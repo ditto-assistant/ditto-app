@@ -91425,6 +91425,26 @@
     "Prevent held keys from opening another chat menu": {
       "hash": "ea24be7bb40c9617",
       "source": "Prevent held keys from opening another chat menu"
+    },
+    "Find your apps faster in Ditto Desktop": {
+      "hash": "02e056d4ec53a4c6",
+      "source": "Find your apps faster in Ditto Desktop"
+    },
+    "Open the launcher while dragging a file": {
+      "hash": "ec53f6b584963e90",
+      "source": "Open the launcher while dragging a file"
+    },
+    "See your most-used apps first": {
+      "hash": "8a5df434aee32206",
+      "source": "See your most-used apps first"
+    },
+    "The launcher now ranks apps by how often you open them, including in search, so your frequently used apps are easier to find. Apps you haven't opened no longer take up space at the top of the list.": {
+      "hash": "3af06bf631fd021f",
+      "source": "The launcher now ranks apps by how often you open them, including in search, so your frequently used apps are easier to find. Apps you haven't opened no longer take up space at the top of the list."
+    },
+    "To send a file from another app, start dragging it and press the launcher shortcut.": {
+      "hash": "c4435659b22604d2",
+      "source": "To send a file from another app, start dragging it and press the launcher shortcut."
     }
   }
 }

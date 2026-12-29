@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Find your apps faster in Ditto Desktop",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your most-used apps first",
+          "description": "The launcher now ranks apps by how often you open them, including in search, so your frequently used apps are easier to find. Apps you haven't opened no longer take up space at the top of the list."
+        },
+        {
+          "type": "improved",
+          "title": "Open the launcher while dragging a file",
+          "description": "To send a file from another app, start dragging it and press the launcher shortcut."
+        }
+      ]
+    }
+  ]
+}
