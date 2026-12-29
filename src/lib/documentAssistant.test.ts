@@ -137,4 +137,29 @@ describe("assistant bounded document validation", () => {
       )
     ).toThrow(/response_invalid/)
   })
+  it.each([
+    '{"type":"answer","message":"Ready"}',
+    '```json\n{"type":"answer","message":"Ready"}\n```',
+    'Small is 180/500 = 0.36 {per litre}.\n\n{"type":"answer","message":"Ready"}',
+    'Here it is:\n```json\n{ "type": "answer", "message": "Ready" }\n```',
+    '{"message":"Ready","type":"answer"}',
+  ])("finds the JSON object in %j", (text) => {
+    const snapshot = { blocks: [] } as unknown as Parameters<
+      typeof parseDocumentAssistantResponse
+    >[1]
+    expect(parseDocumentAssistantResponse(text, snapshot)).toMatchObject({
+      type: "answer",
+      message: "Ready",
+    })
+  })
+  it.each(["", "No JSON here.", 'Sure. {"type":"answer","message":"Rea'])(
+    "still refuses %j",
+    (text) => {
+      expect(() =>
+        parseDocumentAssistantResponse(text, {
+          blocks: [],
+        } as unknown as DocumentAssistantContext["snapshot"])
+      ).toThrow(/response_incomplete/)
+    }
+  )
 })

@@ -243,16 +243,26 @@ export function buildDocumentAssistantPrompt(
   return prompt
 }
 
+/**
+ * The JSON object in a model's answer. Some put a sentence in front of it, or a
+ * code fence around it. Both of our formats begin with the object's type.
+ */
+export function assistantJSON(text: string): string {
+  const answer = text
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/, "")
+  const start = answer.startsWith("{") ? 0 : answer.search(/\{\s*"type"\s*:/)
+  return answer.slice(Math.max(start, 0))
+}
+
 export function parseDocumentAssistantResponse(
   text: string,
   snapshot: DocumentAssistantSnapshot
 ): DocumentAssistantResponse {
-  const trimmed = text
-    .trim()
-    .replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, "$1")
   let raw: unknown
   try {
-    raw = JSON.parse(trimmed)
+    raw = JSON.parse(assistantJSON(text))
   } catch {
     throw new DocumentAssistantValidationError("response_incomplete")
   }

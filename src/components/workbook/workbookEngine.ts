@@ -2,6 +2,7 @@ import { assertWorkbookArchive } from "./workbookArchive"
 import ExcelJS from "exceljs"
 import FormulaParser from "fast-formula-parser"
 import { z } from "zod"
+import { assistantJSON } from "@/lib/documentAssistant"
 import {
   calendarFunctions,
   compatibleWorkbook,
@@ -457,11 +458,7 @@ export function parseWorkbookResponse(
   text: string,
   workbook: ExcelJS.Workbook
 ): WorkbookResponse {
-  const cleaned = text
-    .trim()
-    .replace(/^```(?:json)?\s*/, "")
-    .replace(/\s*```$/, "")
-  const result = workbookResponseSchema.parse(JSON.parse(cleaned))
+  const result = workbookResponseSchema.parse(JSON.parse(assistantJSON(text)))
   if (result.type === "proposal") validateEdits(workbook, result.edits)
   return result
 }
