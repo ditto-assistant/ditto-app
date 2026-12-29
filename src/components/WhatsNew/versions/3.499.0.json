@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep sidebar shortcuts working as expected",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve modified shortcuts on the resize handle",
+          "description": "Using modified keyboard shortcuts while the sidebar resize handle is focused no longer interferes with resizing or triggers an unintended action."
+        }
+      ]
+    },
+    {
+      "title": "Understand who can see chat bot tasks",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See how Slack and Discord bots use Spaces",
+          "description": "Bot settings explain that direct messages use your memories, while messages in channels use shared Spaces. Everyone with access to that Space can see tasks started in its channels."
+        }
+      ]
+    }
+  ]
+}

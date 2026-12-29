@@ -781,6 +781,37 @@ describe("Shell desktop sidebar", () => {
     }
   )
 
+  it("leaves shortcuts and composition alone on the sidebar splitter", () => {
+    const storageKey = "ditto.v2.desktopSidebarWidth"
+    window.localStorage.setItem(storageKey, "360")
+    render(() => <Shell chatFeed={<div>Chat canvas</div>} />)
+    const sidebar = screen.getByRole("complementary", {
+      name: "Ditto navigation",
+    })
+    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(
+      new DOMRect(0, 0, 360, 900)
+    )
+    const handle = screen.getByRole("separator", { name: "Resize sidebar" })
+    for (const init of [
+      { key: "Home", ctrlKey: true },
+      { key: "ArrowRight", metaKey: true },
+      { key: "ArrowLeft", altKey: true },
+      { key: "End", shiftKey: true },
+      { key: "Enter", shiftKey: true },
+      { key: "Enter", isComposing: true },
+      { key: "ArrowLeft", keyCode: 229 },
+    ]) {
+      expect(fireEvent.keyDown(handle, init)).toBe(true)
+      expect(window.localStorage.getItem(storageKey)).toBe("360")
+    }
+    expect(
+      fireEvent.keyDown(handle, { key: "ArrowRight", shiftKey: true })
+    ).toBe(false)
+    expect(window.localStorage.getItem(storageKey)).toBe("424")
+    expect(fireEvent.keyDown(handle, { key: "Enter" })).toBe(false)
+    expect(window.localStorage.getItem(storageKey)).toBeNull()
+  })
+
   it("finishes an active desktop edge drag when switching to mobile and can resize again", async () => {
     const storageKey = "ditto.v2.desktopSidebarWidth"
     window.localStorage.setItem(storageKey, "360")

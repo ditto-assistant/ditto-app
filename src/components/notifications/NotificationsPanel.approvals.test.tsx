@@ -315,6 +315,32 @@ describe("V2 notification tool approvals", () => {
     }
   )
 
+  it.each([
+    ["unproven", 2],
+    [false, 0],
+  ])(
+    "keeps a purchase open only while its passkey is missing (%s)",
+    async (answer, buttons) => {
+      mocks.approve.mockResolvedValue(answer)
+      seedApproval({ approvalRequiresPasskey: true })
+      flush()
+      render(() => <NotificationList />)
+      fireEvent.click(
+        screen.getAllByText("Allow", { selector: ".is-current" })[0]
+      )
+      flush()
+      await waitFor(() =>
+        expect(document.querySelector('[aria-busy="true"]')).toBeNull()
+      )
+      expect(getNotification("srv:notification-1")?.body).toMatch(
+        buttons ? /^notion__delete_page was/ : /^Couldn’t confirm whether/
+      )
+      expect(
+        screen.queryAllByRole("button", { name: /notion__delete_page$/ })
+      ).toHaveLength(buttons)
+    }
+  )
+
   it("opens the chat of a card without a place in it", () => {
     setNotificationScope("person")
     knowCard({ graphId: "", sessionId: "chat-1" })

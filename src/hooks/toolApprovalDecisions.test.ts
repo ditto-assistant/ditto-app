@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   rejectToolApproval: vi.fn(),
   requestPasskeyApprovalProof: vi.fn(),
   isBundledDesktopPasskeyUnsupported: vi.fn(() => false),
+  keepClosedReason: vi.fn(),
   refreshNotificationInbox: vi.fn(),
   isNativePlatform: vi.fn(() => false),
   toastSuccess: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("@/api/passkeys", () => ({
 
 vi.mock("@/hooks/useNotificationInbox", () => ({
   refreshNotificationInbox: mocks.refreshNotificationInbox,
+  keepClosedReason: mocks.keepClosedReason,
 }))
 
 vi.mock("@/lib/platform", () => ({
@@ -52,7 +54,7 @@ describe("allowToolApproval passkey support", () => {
   it.each([
     ["tool_approval_tool_changed", 1],
     ["tool_approval_tool_unchecked", 0],
-    ["tool_approval_tool_keeps_changing", 0],
+    ["tool_approval_tool_keeps_changing", 1],
     ["another_error", 1],
   ])(
     "reads the list again unless that would take the reason away (%s)",
@@ -65,6 +67,36 @@ describe("allowToolApproval passkey support", () => {
       expect(mocks.toastError).toHaveBeenCalledTimes(1)
     }
   )
+
+  it("keeps why a request closed before the list is read again", async () => {
+    mocks.approveToolApproval.mockRejectedValue(
+      new DittoHTTPError(409, "server sentence", {
+        payload: { code: "tool_approval_tool_keeps_changing" },
+      })
+    )
+    await allowToolApproval("apr", { shownMark: "mark" })
+    expect(mocks.keepClosedReason).toHaveBeenCalledWith(
+      "apr",
+      expect.stringMatching(/^This tool keeps changing/)
+    )
+    expect(mocks.keepClosedReason.mock.invocationCallOrder[0]).toBeLessThan(
+      mocks.refreshNotificationInbox.mock.invocationCallOrder[0]
+    )
+  })
+
+  it("tells a missing passkey from an answer it can't explain", async () => {
+    mocks.requestPasskeyApprovalProof.mockResolvedValue({ ok: "proof" })
+    const answer = (status: number, code: string) =>
+      mocks.approveToolApproval.mockRejectedValue(
+        new DittoHTTPError(status, "server sentence", { payload: { code } })
+      )
+    const allow = () =>
+      allowToolApproval("apr", { shownMark: "mark", requiresPasskey: true })
+    answer(428, "passkey_required")
+    expect(await allow()).toBe("unproven")
+    answer(409, "some_new_code")
+    expect(await allow()).toBe(false)
+  })
 
   it("cannot forget to say which row was approved", () => {
     // Checked by the compiler, for each function that approves.
@@ -151,7 +183,7 @@ describe("allowToolApproval passkey support", () => {
       shownMark: "mark",
       requiresPasskey: true,
     })
-    expect(ok).toBe(false)
+    expect(ok).toBe("unproven")
     expect(mocks.requestPasskeyApprovalProof).not.toHaveBeenCalled()
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
@@ -168,7 +200,7 @@ describe("allowToolApproval passkey support", () => {
       shownMark: "mark",
       requiresPasskey: true,
     })
-    expect(ok).toBe(false)
+    expect(ok).toBe("unproven")
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(
       "Passkey verification was cancelled."
@@ -182,7 +214,7 @@ describe("allowToolApproval passkey support", () => {
       shownMark: "mark",
       requiresPasskey: true,
     })
-    expect(ok).toBe(false)
+    expect(ok).toBe("unproven")
     expect(mocks.requestPasskeyApprovalProof).not.toHaveBeenCalled()
     expect(mocks.approveToolApproval).not.toHaveBeenCalled()
     expect(mocks.toastError).toHaveBeenCalledWith(

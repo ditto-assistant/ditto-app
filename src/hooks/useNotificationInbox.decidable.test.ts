@@ -6,7 +6,11 @@ import {
   canDismissNotification,
   needsYou,
 } from "@/components/notifications/notificationList"
-import { inboxEntries, isDecidableApproval } from "@/hooks/useNotificationInbox"
+import {
+  inboxEntries,
+  isDecidableApproval,
+  keepClosedReason,
+} from "@/hooks/useNotificationInbox"
 
 // When a notification row is still answerable.
 //
@@ -168,6 +172,55 @@ describe("Needs you projection", () => {
     expect(reopened.approvalInChat).toBe(true)
     expect(elsewhere.approvalInChat).toBe(false)
     expect(elsewhere.approvalChat).toBeUndefined()
+  })
+
+  const alert = (resourceId: string, more: object = {}) =>
+    InboxRowSchema.parse({
+      id: `alert-${resourceId}`,
+      type: "tool_approval_requested",
+      resourceType: "tool_approval",
+      resourceId,
+      body: "Create note",
+      ...more,
+    })
+  const open = (id: string) =>
+    ({ id, status: "pending", toolName: "create_note" }) as ToolApproval
+
+  it("keeps saying why a request closed after the list is read again", () => {
+    keepClosedReason("closed-1", "This tool keeps changing.")
+    const read = (approvals: ToolApproval[]) =>
+      inboxEntries(
+        [alert("closed-1"), alert("closed-2")],
+        "person",
+        approvals,
+        useT()
+      )
+    const [closed, other] = read([])
+    expect(closed.body).toBe("This tool keeps changing.")
+    expect(closed.approvalId).toBeUndefined()
+    expect(other.body).toBe("Create note")
+    // The server's word counts: listed as open, it can be decided.
+    expect(read([open("closed-1")])[0]).toMatchObject({
+      approvalId: "closed-1",
+      body: "Create note",
+    })
+  })
+
+  it("takes the person's own Main for Main, and no one else's", () => {
+    const [own, other] = inboxEntries(
+      [
+        alert("own", { kgId: "user_memories_person", agentId: "chat-1" }),
+        alert("other", { kgId: "user_memories_else", agentId: "" }),
+      ],
+      "person",
+      [open("own"), open("other")],
+      useT()
+    )
+    expect(own.approvalChat).toEqual({ graphId: "", sessionId: "chat-1" })
+    expect(other.approvalChat).toEqual({
+      graphId: "user_memories_else",
+      sessionId: "main",
+    })
   })
 
   it("exposes one decision per held call, retaining passkey and grant restrictions beyond the history page", () => {
