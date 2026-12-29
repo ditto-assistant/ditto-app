@@ -22494,5 +22494,18 @@
   "Zoom In": "Aumentar Zoom",
   "Zoom level": "Nível de zoom",
   "Zoom out": "Diminuir zoom",
-  "Zoom Out": "Diminuir Zoom"
+  "Zoom Out": "Diminuir Zoom",
+  "Confirm that your private chats are deleted": "Confirme que suas conversas privadas serão excluídas",
+  "This merge deletes your private chats in other people's Spaces. Tick the box that says so, then try again. If you don't see it, update the app or use Ditto on the web. Nothing was changed.": "Esta mesclagem exclui suas conversas privadas em Espaços de outras pessoas. Marque a caixa que informa isso e tente novamente. Se ela não aparecer, atualize o app ou use o Ditto na web. Nada foi alterado.",
+  "Private chats keep this Space from being handed over": "Conversas privadas impedem a transferência deste Espaço",
+  "The memories from its private chats can't move to a new owner yet. Nothing was changed.": "As memórias das conversas privadas dele ainda não podem ser movidas para um novo proprietário. Nada foi alterado.",
+  "Private chats keep this organization from being merged": "Conversas privadas impedem a mesclagem desta organização",
+  "The memories from private chats in its main Space can't move yet. Nothing was changed.": "As memórias das conversas privadas no Espaço principal dela ainda não podem ser movidas. Nada foi alterado.",
+  "Your private chats in {{n}} Space you don't own": "Suas conversas privadas em {{n}} Espaço que não é seu",
+  "Your private chats in {{n}} Spaces you don't own": "Suas conversas privadas em {{n}} Espaços que não são seus",
+  "Your private chats in other people's Spaces": "Suas conversas privadas em Espaços de outras pessoas",
+  "Deleted with the account, along with what Ditto remembers from them.": "Excluídas com a conta, assim como o que o Ditto lembra delas.",
+  "Tick the box that says your private chats are deleted.": "Marque a caixa que informa que suas conversas privadas serão excluídas.",
+  "Delete my private chats in other people's Spaces and what Ditto remembers from them. This can't be undone.": "Excluir minhas conversas privadas em Espaços de outras pessoas e o que o Ditto lembra delas. Isso não pode ser desfeito.",
+  "Private chats keep this agent from being moved": "Conversas privadas impedem a movimentação deste agente"
 }
