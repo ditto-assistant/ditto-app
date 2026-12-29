@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Answer model data questions once",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Remember your model data policy choices",
+          "description": "When you choose a model, Ditto remembers your answer about its data policy for that model. Ditto won't ask you the same question again when you use that model."
+        }
+      ]
+    }
+  ]
+}
