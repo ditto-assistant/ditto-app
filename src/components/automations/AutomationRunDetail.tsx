@@ -165,7 +165,7 @@ export const AutomationRunDetail: Component<{
                           <Button
                             size="sm"
                             onClick={() => act(a, true)}
-                            disabled={resolving()?.id === a.id}
+                            disabled={!!resolving()}
                           >
                             <Show
                               when={
@@ -208,7 +208,7 @@ export const AutomationRunDetail: Component<{
                         size="sm"
                         variant="outline"
                         onClick={() => act(a, false)}
-                        disabled={resolving()?.id === a.id}
+                        disabled={!!resolving()}
                       >
                         <Show
                           when={resolving()?.id === a.id && !resolving()?.apply}
