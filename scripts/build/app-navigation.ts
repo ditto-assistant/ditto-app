@@ -1,4 +1,5 @@
-// Workbox serializes this function into sw.js. Keep the matcher self-contained.
+// Workbox serializes this function into sw.js. Keep the matcher self-contained
+// and a single expression, like the plugin functions below.
 // Never fall back to an offline app for OAuth, API or hosting-owned requests.
 export function isAppNavigation({
   request,
@@ -9,15 +10,18 @@ export function isAppNavigation({
   sameOrigin: boolean
   url: URL
 }) {
-  if (!sameOrigin || request.mode !== "navigate") return false
-  return ![
-    /^\/api/,
-    /^\/oauth\//,
-    /^\/apps\/consent(?:\/|$)/,
-    /^\/auth\/action(?:\/|$)/,
-    /^\/__\//,
-    /^\/connect\/desktop-google/,
-  ].some((rule) => rule.test(url.pathname))
+  return (
+    sameOrigin &&
+    request.mode === "navigate" &&
+    ![
+      /^\/api/,
+      /^\/oauth\//,
+      /^\/apps\/consent(?:\/|$)/,
+      /^\/auth\/action(?:\/|$)/,
+      /^\/__\//,
+      /^\/connect\/desktop-google/,
+    ].some((rule) => rule.test(url.pathname))
+  )
 }
 
 // Keep index.html out of precacheAndRoute's automatic "/" and clean URL
