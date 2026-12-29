@@ -1859,8 +1859,9 @@ export const GitHubPanel: Component = () => {
                         </div>
                         <p class="text-xs text-muted-foreground">
                           <T>
-                            Restrict to reading code and issues. Prevents
-                            creating or editing issues and pull requests.
+                            Limits the GitHub tools in chat to reading. Coding
+                            tasks and workflows aren't limited by this and can
+                            still make changes.
                           </T>
                         </p>
                       </div>

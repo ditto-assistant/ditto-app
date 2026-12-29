@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep file edits on track",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See what happened to a file request",
+          "description": "File help now makes it clearer when a request is running, stopped, failed, offline, or has ended. If your connection is unavailable, a save fails right away instead of leaving you waiting."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your latest edits safe while saving",
+          "description": "If a file changes while a request fails, both the failure and the text you entered afterward remain visible. Ditto saves one change at a time, then saves any edits you made while that save was in progress."
+        }
+      ]
+    }
+  ]
+}

@@ -4,6 +4,7 @@ export {
   formatErrorDetails,
   workflowInvalidReason,
   handleRefusalMessage,
+  isConnectionError,
   isExpectedConnectorConflict,
   isOrgFundingErrorCode,
   isOutOfCreditsErrorCode,
