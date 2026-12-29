@@ -90821,6 +90821,62 @@
     "You can sign up again once that is done.": {
       "hash": "43c9139512d7a48f",
       "source": "You can sign up again once that is done."
+    },
+    "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked.": {
+      "source": "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked.",
+      "hash": "d127beda4b4f0969"
+    },
+    "Get clearer approval notifications": {
+      "source": "Get clearer approval notifications",
+      "hash": "a0b9bb784cf478b4"
+    },
+    "If deleting your account has to wait while you transfer a Space or agent to someone else, Settings shows when deletion is due. You can choose Keep my account any time before it starts; your account and paid plan stay as they are while you wait.": {
+      "source": "If deleting your account has to wait while you transfer a Space or agent to someone else, Settings shows when deletion is due. You can choose Keep my account any time before it starts; your account and paid plan stay as they are while you wait.",
+      "hash": "9b26e0695a0a695e"
+    },
+    "Keep workflow answers with their approver": {
+      "source": "Keep workflow answers with their approver",
+      "hash": "c70838f79d48056d"
+    },
+    "Keep your account before deletion starts": {
+      "source": "Keep your account before deletion starts",
+      "hash": "71b4cde18c0d765b"
+    },
+    "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too.": {
+      "source": "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too.",
+      "hash": "a35b4b7deeece93f"
+    },
+    "See the latest status after a refresh": {
+      "source": "See the latest status after a refresh",
+      "hash": "359c35419d4af55c"
+    },
+    "Take back a waiting account deletion": {
+      "source": "Take back a waiting account deletion",
+      "hash": "7c6ae5427560fc23"
+    },
+    "Workflow reports now show which person approved an answer, so the decision stays clear when you review the run later.": {
+      "source": "Workflow reports now show which person approved an answer, so the decision stays clear when you review the run later.",
+      "hash": "431c71cd8ad8ae0f"
+    },
+    "Canceling an edit now returns focus to the right place. Pressing Escape during text composition also keeps your draft instead of dismissing it.": {
+      "hash": "a46a5fa6a3a289f6",
+      "source": "Canceling an edit now returns focus to the right place. Pressing Escape during text composition also keeps your draft instead of dismissing it."
+    },
+    "Customize and Rename now show enough context to distinguish agents that share a name, making it easier to choose the one you mean.": {
+      "hash": "ecfda5eac01aa8ad",
+      "source": "Customize and Rename now show enough context to distinguish agents that share a name, making it easier to choose the one you mean."
+    },
+    "Find and edit the right item": {
+      "hash": "99df77d4b1cae3d8",
+      "source": "Find and edit the right item"
+    },
+    "Keep your place when canceling an About you edit": {
+      "hash": "6e6a91711e78711e",
+      "source": "Keep your place when canceling an About you edit"
+    },
+    "Tell agents with the same name apart": {
+      "hash": "4390022f4ed4b1ec",
+      "source": "Tell agents with the same name apart"
     }
   }
 }

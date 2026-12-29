@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep approval cards in sync",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the latest status after a refresh",
+          "description": "Approval cards now check the server for the latest result after you reload, instead of restoring an outdated saved status. Failed approvals no longer appear to be waiting for an answer, and closed cards are clearly marked."
+        },
+        {
+          "type": "improved",
+          "title": "Keep workflow answers with their approver",
+          "description": "Workflow reports now show which person approved an answer, so the decision stays clear when you review the run later."
+        },
+        {
+          "type": "improved",
+          "title": "Get clearer approval notifications",
+          "description": "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too."
+        }
+      ]
+    }
+  ]
+}
