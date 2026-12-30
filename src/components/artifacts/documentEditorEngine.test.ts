@@ -1436,9 +1436,14 @@ it.each([
   ["7", "7. First"],
 ])("edits and saves a list that starts at %j", (start, saved) => {
   const editor = mount(`<ol start="${start}"><li>First</li></ol>\n\nText`)
+  // An edit elsewhere leaves the list as it was in the file.
   editor.commands.insertContentAt(editor.state.doc.content.size - 1, " more")
+  expect(documentEditorMarkdown(editor)).toBe(
+    `<ol start="${start}"><li>First</li></ol>\n\nText more`
+  )
+  editor.commands.insertContentAt(textPosition(editor, "First") + 5, " item")
   const markdown = documentEditorMarkdown(editor)
-  expect(markdown).toContain(saved)
+  expect(markdown).toContain(`${saved} item`)
   expect(markdown).toContain("Text more")
   expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(1)
 })
@@ -1520,3 +1525,162 @@ it("keeps a long business document editable through serialize and reopen", () =>
     })
   )
 }, 60000)
+
+describe("text the editor must not change", () => {
+  const typeAfter = (editor: Editor, text: string, added: string) =>
+    editor.commands.insertContentAt(
+      textPosition(editor, text) + text.length,
+      added
+    )
+  const reopens = (editor: Editor) => {
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).state.doc.toJSON()).toEqual(editor.state.doc.toJSON())
+    return saved
+  }
+
+  it.each([
+    "Set API_KEY in your_config file, then run it",
+    "my__private__name and __also_this",
+    "größe_über_alles",
+    "| Name | Sum |\n| --- | --- |\n| API_KEY your_config | 2 * 3 * 4 |",
+    "| Sum |\n| --- |\n| 2 ** 3 ** 4 |",
+    "- first_item and second_item",
+    "https://example.com/a_b/c_d_e",
+  ])("shows %j without formatting", (markdown) => {
+    const editor = mount(markdown)
+    editor.state.doc.descendants((node) => {
+      expect(
+        node.marks.filter((mark) => ["bold", "italic"].includes(mark.type.name))
+      ).toEqual([])
+    })
+    expect(editor.state.doc.textContent).toContain(
+      markdown
+        .split(/\n/)
+        .at(-1)!
+        .replace(/^- |^\| | \|$/g, "")
+        .split(" | ")[0]!
+    )
+  })
+
+  it.each([
+    ["an _emphasized_ word", "emphasized", "italic"],
+    ["(_emphasized_), then", "emphasized", "italic"],
+    ["_about API_KEY here_", "about API_KEY here", "italic"],
+    ["__strong__ word", "strong", "bold"],
+    ["__init__", "init", "bold"],
+    ["__strong API_KEY__ word", "strong API_KEY", "bold"],
+  ])("still formats %j", (markdown, text, mark) => {
+    const editor = mount(markdown)
+    const node = editor.state.doc.nodeAt(textPosition(editor, text))
+    expect(node?.text).toBe(text)
+    expect(node?.marks.map((item) => item.type.name)).toEqual([mark])
+  })
+
+  it("still formats text that is both bold and italic", () => {
+    const editor = mount("___both___")
+    const node = editor.state.doc.nodeAt(textPosition(editor, "both"))
+    expect(node?.text).toBe("both")
+    expect(node?.marks.map((item) => item.type.name).sort()).toEqual([
+      "bold",
+      "italic",
+    ])
+  })
+
+  it("saves words with underscores as plain Markdown after an edit", () => {
+    const editor = mount("Set API_KEY in your_config file\n\n- first_item")
+    typeAfter(editor, "file", " now")
+    typeAfter(editor, "first_item", " too")
+    expect(reopens(editor)).toBe(
+      "Set API_KEY in your_config file now\n\n- first_item too"
+    )
+  })
+
+  const file = `---
+title: Notes
+---
+
+Title
+=====
+* star *list*
+* 2nd_item [ ] <3
+
+| Name | Value |
+|:-----|------:|
+| a_b  | 1     |
+<!-- kept -->
+
+> quoted
+> lines
+
+1) one
+2) two
+
+
+Last \\* line with &amp; and [a link][ref]
+
+[ref]: https://example.com
+
+~~~js
+const a_b = 1
+~~~
+`
+  it("keeps every other block exactly as it was in the file", () => {
+    const editor = mount(file)
+    typeAfter(editor, "Title", "s")
+    expect(reopens(editor)).toBe(file.replace("Title\n=====\n", "# Titles\n\n"))
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe(file)
+  })
+
+  it("keeps the blocks around removed, moved and added ones", () => {
+    const editor = mount("* a\n* b\n\nOne\n\nTwo\n***\n+ c\n")
+    const from = textPosition(editor, "One") - 1
+    editor.commands.deleteRange({ from, to: from + 5 })
+    expect(reopens(editor)).toBe("* a\n* b\n\nTwo\n***\n+ c\n")
+    editor.commands.insertContentAt(0, "<p>New</p>")
+    expect(reopens(editor)).toBe("New\n\n* a\n* b\n\nTwo\n***\n+ c\n")
+  })
+
+  it("does not let an open fence take in text added after it", () => {
+    const editor = mount("Intro\n\n```\ncode")
+    editor.commands.insertContentAt(
+      editor.state.doc.content.size,
+      "<p>After</p>"
+    )
+    expect(reopens(editor)).toBe("Intro\n\n```\ncode\n```\n\nAfter")
+  })
+
+  it("does not let a list take in indented code that moves next to it", () => {
+    const editor = mount("- item\n\nBetween\n\n    code")
+    const from = textPosition(editor, "Between") - 1
+    editor.commands.deleteRange({ from, to: from + 9 })
+    reopens(editor)
+  })
+
+  it("saves an edited table as Markdown rows", () => {
+    const editor = mount(
+      "| Name | Value | |\n| :--- | ---: | :---: |\n| a_b | `x\\|y` | |\n| **c** | [d](https://e.co) | z |"
+    )
+    typeAfter(editor, "a_b", "c")
+    expect(reopens(editor)).toBe(
+      "| Name | Value |  |\n| :--- | ---: | :---: |\n| a_bc | `x\\|y` |  |\n| **c** | [d](https://e.co) | z |"
+    )
+  })
+
+  it.each(["*", "<b>", "\\|"])(
+    "keeps a table safe when a cell holds a literal %s",
+    (literal) => {
+      const editor = mount("| Name |\n| --- |\n| cell |")
+      editor.view.dispatch(
+        editor.state.tr.insertText(literal, textPosition(editor, "cell"))
+      )
+      expect(reopens(editor)).toContain("<table")
+    }
+  )
+
+  it("reopens emphasis that starts and ends with a space", () => {
+    const editor = mount("Text")
+    editor.commands.setContent("<p>a<em> b </em>c<strong> d </strong>e</p>")
+    reopens(editor)
+  })
+})
