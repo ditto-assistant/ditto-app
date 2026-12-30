@@ -94189,6 +94189,138 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "A cleaner Apps list": {
+      "source": "A cleaner Apps list",
+      "hash": "1e0710dda4aff332"
+    },
+    "A clearer desktop sign-in": {
+      "source": "A clearer desktop sign-in",
+      "hash": "9a0eab29fa911100"
+    },
+    "A more polished look for agent Pixels": {
+      "source": "A more polished look for agent Pixels",
+      "hash": "833416bb603ed606"
+    },
+    "After an agent move fails, holding Enter no longer starts the move again.": {
+      "source": "After an agent move fails, holding Enter no longer starts the move again.",
+      "hash": "191b17694e1e8d0e"
+    },
+    "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes.": {
+      "source": "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes.",
+      "hash": "e20c24b237527e38"
+    },
+    "Avoid repeated group toggles": {
+      "source": "Avoid repeated group toggles",
+      "hash": "57c33d6cd4bbd869"
+    },
+    "Change an agent's clothes": {
+      "source": "Change an agent's clothes",
+      "hash": "a60084da9177dac8"
+    },
+    "Find people to message": {
+      "source": "Find people to message",
+      "hash": "7d20b1e7ff882c01"
+    },
+    "Find terminal commands faster": {
+      "source": "Find terminal commands faster",
+      "hash": "03f83dc0b43933f9"
+    },
+    "Get command suggestions in the launcher": {
+      "source": "Get command suggestions in the launcher",
+      "hash": "7c88b408d4e8099d"
+    },
+    "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose.": {
+      "source": "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose.",
+      "hash": "7c5b1837f2a80b47"
+    },
+    "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.": {
+      "source": "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.",
+      "hash": "9dae17fe13355ff1"
+    },
+    "Keep agent moves clear": {
+      "source": "Keep agent moves clear",
+      "hash": "93ec9f2732952617"
+    },
+    "Keep agent moves under control": {
+      "source": "Keep agent moves under control",
+      "hash": "45fc134ea82b3ead"
+    },
+    "Keep the chosen Space selected during a move": {
+      "source": "Keep the chosen Space selected during a move",
+      "hash": "7b17f08e8bb3838f"
+    },
+    "Know when a replied-to message is unavailable": {
+      "source": "Know when a replied-to message is unavailable",
+      "hash": "f9eba96adca5e6cf"
+    },
+    "Make an agent's look your own": {
+      "source": "Make an agent's look your own",
+      "hash": "99e6c68a2e27c3b5"
+    },
+    "Prevent a held key from retrying a move": {
+      "source": "Prevent a held key from retrying a move",
+      "hash": "967aba98226892c0"
+    },
+    "Remove the extra count from Apps": {
+      "source": "Remove the extra count from Apps",
+      "hash": "3ac0824f345d5c53"
+    },
+    "Reply to messages with confidence": {
+      "source": "Reply to messages with confidence",
+      "hash": "2104fdf8248d0e36"
+    },
+    "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.": {
+      "source": "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.",
+      "hash": "f4dd135970aa22d3"
+    },
+    "Search for people in the desktop launcher": {
+      "source": "Search for people in the desktop launcher",
+      "hash": "bb7cf784ba1adec7"
+    },
+    "See consistent Pixel faces and outfits": {
+      "source": "See consistent Pixel faces and outfits",
+      "hash": "e10d0d7aab43af1c"
+    },
+    "See when launcher sign-in is in progress": {
+      "source": "See when launcher sign-in is in progress",
+      "hash": "52ca6490b8db1e96"
+    },
+    "The Apps row no longer includes the extra count. Use Edit apps to open the app editor.": {
+      "source": "The Apps row no longer includes the extra count. Use Edit apps to open the app editor.",
+      "hash": "2d17e98972e1b21c"
+    },
+    "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.": {
+      "source": "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.",
+      "hash": "5242af2cc8096b47"
+    },
+    "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.": {
+      "source": "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.",
+      "hash": "51609c82b28009e7"
+    },
+    "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job.": {
+      "source": "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job.",
+      "hash": "259987fffdfdea03"
+    },
+    "Use notification groups with the keyboard": {
+      "source": "Use notification groups with the keyboard",
+      "hash": "95ff87757f36b0f3"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.",
+      "hash": "c25a348c4900a949"
+    },
+    "Choose where notifications go": {
+      "hash": "03e36c4b913f6cd8",
+      "source": "Choose where notifications go"
+    },
+    "Set a connected chat as a notification channel": {
+      "hash": "c7524057b7e51f50",
+      "source": "Set a connected chat as a notification channel"
+    },
+    "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
+      "hash": "7b7fa5c743c6f71b",
+      "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting."
     }
   }
 }

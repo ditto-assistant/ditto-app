@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find people to message",
+      "features": [
+        {
+          "type": "new",
+          "title": "Search for people in the desktop launcher",
+          "description": "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it."
+        }
+      ]
+    }
+  ]
+}
