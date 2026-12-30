@@ -2169,6 +2169,12 @@ const launcher =
     ? registerLauncher({
         page: join(desktopMainDir, "launcher/index.html"),
         preload: join(desktopMainDir, "../preload/launcher.cjs"),
+        computerHelper: app.isPackaged
+          ? join(process.resourcesPath, "channel-sidecars/ditto-computer-use")
+          : resolve(
+              desktopMainDir,
+              "../../desktop/runtime/native/bin/ditto-computer-use"
+            ),
         trustedSender,
         openAppWindow: () => {
           const window =

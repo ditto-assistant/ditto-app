@@ -7,12 +7,15 @@ import {
   nativeImage,
   screen,
   shell,
+  systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
+import { sendToClaude } from "./claude"
+import { claudeProblem, isClaude } from "./claudeView"
 import { readAppHistory } from "./history"
 import {
   EMAIL_APP,
@@ -25,6 +28,7 @@ import {
   type LauncherPanelEvent,
   type LauncherPrompt,
   type LauncherSnapshot,
+  MAX_PROMPT_LENGTH,
   parseChats,
   parseDictation,
   parsePrompt,
@@ -51,6 +55,8 @@ export interface LauncherOptions {
   /** The bundled panel page. */
   page: string
   preload: string
+  /** The Mac helper that can type into another app. */
+  computerHelper: string
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   /** Shows Ditto's main window, creating it when there is none. */
   openAppWindow: () => void
@@ -111,6 +117,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let dictating = false
   let shownAt = 0
   let resetTimer: ReturnType<typeof setTimeout> | undefined
+  /** A message waits in the bar while the person is in System Settings. */
+  let keepDraft = false
 
   /** The Ditto window whose controller is listening. */
   let appContents: WebContents | null = null
@@ -186,7 +194,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (!scanning) void refreshProfiles()
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
+    if (!keepDraft)
+      resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
   }
 
   const place = (window: BrowserWindow) => {
@@ -209,6 +218,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       return
     }
     clearTimeout(resetTimer)
+    keepDraft = false
     shownAt = performance.now()
     if (!window.isVisible()) place(window)
     send({ type: "shown" })
@@ -409,6 +419,29 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         }
         remember(appKey(found.id), args[1])
         return true
+      }
+      case "claude": {
+        const [target, raw] = args
+        if (target !== "current" && target !== "new") return false
+        if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
+          return false
+        const text = raw.trim()
+        const claude = apps.find(isClaude)
+        if (!text || !claude || claudeProblem(target, text, 0)) return false
+        hide()
+        const outcome = await sendToClaude(target, text, {
+          helper: options.computerHelper,
+          openExternal: (url) => shell.openExternal(url),
+          allowed: (ask) => systemPreferences.isTrustedAccessibilityClient(ask),
+        })
+        if (outcome.sent) {
+          remember(appKey(claude.id), "")
+          return true
+        }
+        show()
+        keepDraft = outcome.needsPermission === true
+        send({ type: "notice", text: outcome.problem })
+        return false
       }
       case "open-profile": {
         const [id, query, link] = args

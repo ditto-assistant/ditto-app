@@ -5,6 +5,7 @@
  */
 import { ipcRenderer } from "electron"
 import { chatProblem, type Destination } from "./chats"
+import { claudeProblem, type ClaudeTarget } from "./claudeView"
 import {
   EMAIL_APP,
   LAUNCHER_PANEL_CHANNEL,
@@ -68,7 +69,11 @@ const state = {
   /** The message itself, while the field is used to find a chat. */
   message: "",
   /** Where it was going before the picker opened, to go back to. */
-  previous: null as LauncherChat | null,
+  previous: null as Destination | null,
+  /** What found Claude, to go back to. */
+  claudeSearch: "",
+  /** A message is being typed into Claude. */
+  claudeBusy: false,
   chats: NO_CHATS,
   /** An unsent message keeps its id while nothing about it changes. */
   attempt: null as { id: string; of: string } | null,
@@ -221,7 +226,9 @@ function run(ui: Elements) {
     )
     const verb = !selected
       ? ""
-      : selected.action.type === "ask" || selected.action.type === "send-chat"
+      : selected.action.type === "ask" ||
+          selected.action.type === "send-chat" ||
+          selected.action.type === "send-claude"
         ? "Send"
         : selected.action.type === "open-agent"
           ? "Open chat"
@@ -344,6 +351,7 @@ function run(ui: Elements) {
     if (step?.step === "name") return "Nickname"
     if (to?.step === "chat")
       return `Message ${to.chat.title} on ${to.chat.app.name}`
+    if (to?.step === "claude") return "Message Claude"
     if (to?.app?.id === EMAIL_APP) return "Email address"
     if (to) return to.app ? `Find a ${to.app.name} chat` : "Send to…"
     return state.asking
@@ -408,7 +416,7 @@ function run(ui: Elements) {
   const pick = (app: LauncherChatApp | null) => {
     if (state.to?.step !== "pick") {
       state.message = input.value
-      state.previous = state.to?.chat ?? null
+      state.previous = state.to
     }
     show({ step: "pick", app }, "")
     clearTimeout(searchTimer)
@@ -421,12 +429,15 @@ function run(ui: Elements) {
       pick(null)
       return
     }
+    if (state.to?.step === "claude") {
+      show(null, input.value || state.claudeSearch)
+      return
+    }
     if (state.to?.step === "chat") {
       show(null, input.value)
       return
     }
-    const { previous } = state
-    show(previous && { step: "chat", chat: previous }, state.message)
+    show(state.previous, state.message)
   }
 
   const enterProfiles = (step: ProfileStep, text = "") => {
@@ -626,6 +637,32 @@ function run(ui: Elements) {
     else say("That didn’t send. Try again.")
   }
 
+  const sendClaude = async (target: ClaudeTarget) => {
+    if (state.dictation === "on") {
+      setDictation("finishing")
+      state.sendAfterDictation = true
+      void invoke("dictation", "stop")
+      return
+    }
+    if (state.dictation !== "off" || state.claudeBusy) return
+    const text = input.value.trim()
+    const problem = text
+      ? claudeProblem(target, text, files.length)
+      : files.length
+        ? claudeProblem(target, "", files.length)
+        : "Type a message first"
+    if (problem) {
+      say(problem)
+      return
+    }
+    state.claudeBusy = true
+    // The bar hides so Claude can take the keys, and comes back with the
+    // message and the reason if it did not go.
+    const sent = await invoke("claude", target, text)
+    state.claudeBusy = false
+    if (sent) clear()
+  }
+
   const openSettings = () => {
     closeProfiles()
     state.settingsOpen = true
@@ -642,6 +679,12 @@ function run(ui: Elements) {
         return ask(action.agentId)
       case "send-chat":
         return ask(null, action.chat)
+      case "write-claude":
+        state.claudeSearch = query
+        show({ step: "claude", appId: action.appId }, "")
+        return
+      case "send-claude":
+        return sendClaude(action.target)
       case "pick-app":
         pick(action.app)
         return
@@ -912,6 +955,8 @@ function run(ui: Elements) {
     edited()
     if (phase === "done" && send && state.to?.step === "chat")
       void ask(null, state.to.chat)
+    else if (phase === "done" && send && state.to?.step === "claude")
+      void sendClaude(chosen === "claude:new" ? "new" : "current")
     else if (phase === "done" && send) {
       const row = rows.find((candidate) => candidate.key === chosen)
       void ask(

@@ -20,6 +20,8 @@ export type Destination =
   | { step: "pick"; app: LauncherChatApp | null }
   /** Chosen: Enter sends here and nowhere else. */
   | { step: "chat"; chat: LauncherChat }
+  /** Claude Desktop, reached with Tab from its row. */
+  | { step: "claude"; appId: string }
 
 export interface ChatInput {
   text: string

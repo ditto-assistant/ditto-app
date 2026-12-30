@@ -35,10 +35,15 @@ const cache = path.join(root, ".tmp/computer-use")
 const archive = path.join(cache, archiveName)
 const app = path.join(bin, "Ditto Computer Use.app")
 
-function swift(file, output) {
+function swift(files, output) {
   execFileSync(
     "/usr/bin/swiftc",
-    ["-O", path.join(source, file), "-o", path.join(bin, output)],
+    [
+      "-O",
+      ...files.map((file) => path.join(source, file)),
+      "-o",
+      path.join(bin, output),
+    ],
     { stdio: "inherit" }
   )
 }
@@ -155,8 +160,8 @@ async function buildEngine() {
 async function build() {
   if (os.platform() !== "darwin") return
   fs.mkdirSync(bin, { recursive: true })
-  swift("main.swift", "ditto-computer-use")
-  swift("launch.swift", "ditto-computer-launcher")
+  swift(["main.swift", "prompt.swift"], "ditto-computer-use")
+  swift(["launch.swift"], "ditto-computer-launcher")
   console.log(`Built unsigned Ditto Computer Use helpers in ${bin}`)
   if (process.argv.includes("--with-engine")) await buildEngine()
 }
