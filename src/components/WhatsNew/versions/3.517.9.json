@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See the latest skills when editing an agent",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Load current skills in the Skills window",
+          "description": "The Skills window now loads your agent’s current skills, so skills added by a merge stay visible."
+        }
+      ]
+    }
+  ]
+}

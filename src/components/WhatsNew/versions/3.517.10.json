@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Identify merge destinations at a glance",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep long agent names recognizable",
+          "description": "Long agent names stay visible in the merge dialog, including the identifying suffix that helps you choose the right destination."
+        }
+      ]
+    }
+  ]
+}
