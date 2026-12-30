@@ -7765,6 +7765,7 @@
   "Estimated cost:": "推定コスト：",
   "Estimated for {0}: ~{1} (likely {2} at your recent pace).": "{0}の見積もり：~{1}（最近のペースではおそらく{2}）。",
   "Estimated for {0}: ~{1} at your recent pace.": "{0}の見積もり：最近のペースで~{1}。",
+  "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run.": "1回の実行あたりのモデル費用の見積もりです。スクリプトステップは無料です。モデルを選択したAIステップは、そのモデルから見積もります。自動のステップは、実行ごとにDittoがモデルを選ぶため含まれません。ファンアウトとサブワークフローのステップは、実行内容によってコストが変わるため含まれません。",
   "Estimated network fee: {0} TAO": "推定ネットワーク手数料: {0} TAO",
   "Estimated usage": "推定使用量",
   "EULA": "EULA",

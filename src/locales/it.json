@@ -7765,6 +7765,7 @@
   "Estimated cost:": "Costo stimato:",
   "Estimated for {0}: ~{1} (likely {2} at your recent pace).": "Stima per {0}: ~{1} (probabilmente {2} al tuo ritmo recente).",
   "Estimated for {0}: ~{1} at your recent pace.": "Stima per {0}: ~{1} al tuo ritmo recente.",
+  "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run.": "Spesa stimata per i modelli a ogni esecuzione. I passaggi di script sono gratuiti. I passaggi IA con un modello scelto sono stimati in base a quel modello. I passaggi in Auto non sono inclusi, perché Ditto sceglie il loro modello a ogni esecuzione. I passaggi di fan-out e di sotto-flusso di lavoro non sono inclusi, perché il loro costo dipende da ciò che eseguono.",
   "Estimated network fee: {0} TAO": "Commissione di rete stimata: {0} TAO",
   "Estimated usage": "Utilizzo stimato",
   "EULA": "EULA",

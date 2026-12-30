@@ -7765,6 +7765,7 @@
   "Estimated cost:": "预计费用：",
   "Estimated for {0}: ~{1} (likely {2} at your recent pace).": "{0} 的预计用量：约 {1}（按你最近的使用速度，可能为 {2}）。",
   "Estimated for {0}: ~{1} at your recent pace.": "{0} 的预计用量：按你最近的使用速度，约为 {1}。",
+  "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run.": "每次运行的预计模型费用。脚本步骤免费。选定模型的 AI 步骤按该模型估算。自动步骤不包含在内，因为 Ditto 每次运行时都会选择模型。扇出和子工作流步骤不包含在内，因为其费用取决于它们运行的内容。",
   "Estimated network fee: {0} TAO": "预计网络费用：{0} TAO",
   "Estimated usage": "预计用量",
   "EULA": "最终用户许可协议",

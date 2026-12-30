@@ -93418,6 +93418,10 @@
       "hash": "f8216c700ae4e80c",
       "source": "This step has no model cost."
     },
+    "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run.": {
+      "hash": "be75e1849224e83b",
+      "source": "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run."
+    },
     "Cost varies": {
       "hash": "f85ebe4716e68bcc",
       "source": "Cost varies"

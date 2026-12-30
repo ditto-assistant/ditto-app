@@ -78,6 +78,11 @@ vi.mock("@/hooks/useModelsSync", () => ({
         costPerMillionInputTokens: 2,
         costPerMillionOutputTokens: 20,
       },
+      {
+        name: "test/free-model",
+        costPerMillionInputTokens: 0,
+        costPerMillionOutputTokens: 0,
+      },
     ],
   }),
 }))
@@ -360,10 +365,17 @@ describe("RecipeForm step model", () => {
 describe("RecipeForm cost of steps without a model picker", () => {
   const SCRIPT_NOTE = "Script step — deterministic, runs with no model cost."
 
-  function renderKind(
-    kind: import("@/api/recipes").RecipeStepSpec["kind"],
-    control?: import("@/api/recipes").RecipeStepSpec["control"]
-  ) {
+  type Step = import("@/api/recipes").RecipeStepSpec
+  const FANOUT = {
+    sourceKey: "projects",
+    subGoal: "Summarize it",
+    maxItems: 20,
+    concurrency: 4,
+  }
+  const renderKind = (kind: Step["kind"], control?: Step["control"]) =>
+    renderSteps([{ name: "Only step", kind, control, outputKey: "out" }])
+
+  function renderSteps(steps: Step[]) {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -373,8 +385,8 @@ describe("RecipeForm cost of steps without a model picker", () => {
           onDone={() => {}}
           autosave={false}
           initialSpec={{
-            name: "One step",
-            steps: [{ name: "Only step", kind, control, outputKey: "out" }],
+            name: "Cost notes",
+            steps,
           }}
         />
       </QueryClientProvider>
@@ -382,16 +394,11 @@ describe("RecipeForm cost of steps without a model picker", () => {
   }
 
   it("says a fan-out uses credits for each item, up to its max items", () => {
-    renderKind("fanout", {
-      sourceKey: "projects",
-      subGoal: "Summarize it",
-      maxItems: 20,
-      concurrency: 4,
-    })
+    renderKind("fanout", FANOUT)
     const note = "Uses credits for each item, up to 20 items."
     expect(screen.getByText(note)).toBeVisible()
     expect(screen.queryByText(SCRIPT_NOTE)).toBeNull()
-    expect(screen.getByText("Cost varies")).toHaveAttribute("title", note)
+    expect(screen.getByTitle(note)).toHaveTextContent("Cost varies")
 
     fireEvent.input(screen.getByLabelText("Max items"), {
       target: { value: "5" },
@@ -407,8 +414,32 @@ describe("RecipeForm cost of steps without a model picker", () => {
     const note = "Cost depends on the workflow this step runs."
     expect(screen.getByText(note)).toBeVisible()
     expect(screen.queryByText(SCRIPT_NOTE)).toBeNull()
-    expect(screen.getByText("Cost varies")).toHaveAttribute("title", note)
+    expect(screen.getByTitle(note)).toHaveTextContent("Cost varies")
   })
+
+  it.each([
+    // 6000 input and 900 output tokens at $2 and $20 per million.
+    ["openai/gpt-6-luna", /^≥ \$0\.030 \/ run$/],
+    ["test/free-model", /^Cost varies$/],
+    ["ditto/auto-balanced", /^Cost varies$/],
+  ])(
+    "counts a fan-out after a step on %s as more than the priced steps",
+    (model, expected) => {
+      renderSteps([
+        {
+          name: "Collect",
+          kind: "agentic",
+          goal: "List projects",
+          model,
+          outputKey: "projects",
+        },
+        { name: "Each", kind: "fanout", control: FANOUT, outputKey: "out" },
+      ])
+      expect(
+        screen.getByTitle(/^Estimated model spend per run/)
+      ).toHaveTextContent(expected)
+    }
+  )
 
   it("says a router has no model cost, without calling it a script", () => {
     renderKind("router")

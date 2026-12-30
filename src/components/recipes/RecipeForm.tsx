@@ -167,6 +167,11 @@ function stepCostLabel(step: StepForm, models: LLMModel[]): string {
   return cost === 0 ? "Free" : `${formatCostPerPrompt(cost)} / run (est.)`
 }
 
+// runsOtherWork: a step that starts AI work of its own, which has no price to
+// project: jobs for a fan-out's items, or another workflow's steps.
+const runsOtherWork = (kind: NodeKind): boolean =>
+  kind === "fanout" || kind === "subrecipe"
+
 // stepCostNote says what a step without a model picker costs. A fan-out runs AI
 // jobs for its items, and a sub-workflow costs what its own steps cost.
 function stepCostNote(step: StepForm, t: TranslateFn): string {
@@ -1612,14 +1617,21 @@ export const RecipeForm: Component<{
   )
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true when a step has no price to project: it is on Auto (the default for
-  // a step with no model chosen) or the model catalog is still loading.
+  // a step with no model chosen), the model catalog is still loading, or it is a
+  // fan-out or sub-workflow (otherWork).
   const projectedRunCost = createMemo(() => {
     const catalog = models.allModels()
     let total = 0
     let agentic = 0
+    let otherWork = 0
     let unknown = false
     let auto = 0
     for (const s of f.steps) {
+      if (runsOtherWork(s.kind)) {
+        otherWork++
+        unknown = true
+        continue
+      }
       if (!callsAModel(s.kind)) continue
       agentic++
       if (stepAutoLevelOf(s.model)) auto++
@@ -1634,7 +1646,10 @@ export const RecipeForm: Component<{
         AGENTIC_EST_OUTPUT_TOKENS
       )
     }
-    return { total, agentic, unknown, allAuto: auto === agentic }
+    // Nothing worth adding up: every AI step is on Auto, or the steps that have
+    // a price are free next to a step that has none ("≥ Free" says nothing).
+    const noTotal = auto === agentic || (otherWork > 0 && total < 0.001)
+    return { total, agentic, otherWork, unknown, noTotal }
   })
 
   // Agentic generation: describe the recipe once and let the model design the
@@ -2101,7 +2116,6 @@ export const RecipeForm: Component<{
       const cost = callsAModel(s.kind)
         ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
         : undefined
-      const runsOtherWork = s.kind === "fanout" || s.kind === "subrecipe"
       return {
         key: s.key,
         kind: s.kind,
@@ -2111,12 +2125,12 @@ export const RecipeForm: Component<{
         ifLabel: conditionLabel(s.condition, t) || undefined,
         // The card has room for one short line; the full sentence is its tooltip.
         costLabel:
-          runsOtherWork || cost === AUTO_COST_LABEL
+          runsOtherWork(s.kind) || cost === AUTO_COST_LABEL
             ? t(msg("Cost varies"))
             : cost && cost !== "No model cost"
               ? cost
               : undefined,
-        costTitle: runsOtherWork
+        costTitle: runsOtherWork(s.kind)
           ? stepCostNote(s, t)
           : cost === AUTO_COST_LABEL
             ? AUTO_COST_LABEL
@@ -2730,18 +2744,36 @@ export const RecipeForm: Component<{
             branch, loop, or fan out.
           </p>
           <div class="flex shrink-0 items-center gap-2">
-            <Show when={projectedRunCost().agentic > 0}>
+            <Show
+              when={
+                projectedRunCost().agentic > 0 ||
+                projectedRunCost().otherWork > 0
+              }
+            >
               <span
                 class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-                title="Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run."
+                title={t(
+                  msg(
+                    "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run."
+                  )
+                )}
               >
                 <Show
-                  when={!projectedRunCost().allAuto}
-                  fallback="Cost depends on the models Auto picks"
+                  when={!projectedRunCost().noTotal}
+                  fallback={
+                    projectedRunCost().otherWork > 0
+                      ? t(msg("Cost varies"))
+                      : "Cost depends on the models Auto picks"
+                  }
                 >
-                  {projectedRunCost().unknown ? "≥ " : "~"}
+                  {projectedRunCost().unknown ? "≥ " : ""}
                   <span class="font-medium text-foreground">
-                    {formatCostPerPrompt(projectedRunCost().total)}
+                    {projectedRunCost().unknown
+                      ? formatCostPerPrompt(projectedRunCost().total).replace(
+                          "~",
+                          ""
+                        )
+                      : formatCostPerPrompt(projectedRunCost().total)}
                   </span>{" "}
                   / run
                 </Show>
