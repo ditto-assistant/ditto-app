@@ -28,16 +28,18 @@ function setup(overrides?: { debounceMs?: number; maxWaitMs?: number }) {
     ok: { id: "d1", ...spec },
   }))
   let draft!: ReturnType<typeof useFormDraft<Spec, { id: string }>>
+  const onDraftLeft = vi.fn()
   const dispose = createRoot((d) => {
     draft = useFormDraft<Spec, { id: string }>({
       create,
       update,
+      onDraftLeft,
       debounceMs: overrides?.debounceMs ?? 800,
       maxWaitMs: overrides?.maxWaitMs ?? 0,
     })
     return d
   })
-  return { create, update, draft, dispose }
+  return { create, update, draft, dispose, onDraftLeft }
 }
 
 describe("useFormDraft", () => {
@@ -241,4 +243,67 @@ describe("useFormDraft", () => {
       if (reason === "account change") dispose()
     }
   )
+
+  describe("onDraftLeft", () => {
+    const saveNow = async (
+      draft: ReturnType<typeof setup>["draft"],
+      goal: string
+    ) => {
+      draft.autosave({ goal })
+      flush()
+      await draft.flush()
+      flush()
+    }
+
+    it("reports once, on close, a draft changed after it was created", async () => {
+      const { draft, dispose, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      await saveNow(draft, "a step and a name")
+      await saveNow(draft, "a step and another name")
+      expect(onDraftLeft).not.toHaveBeenCalled()
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).toHaveBeenCalledTimes(1)
+    })
+
+    it("stays quiet when nothing changed after the create", async () => {
+      const { draft, dispose, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).not.toHaveBeenCalled()
+    })
+
+    it("stays quiet when the draft was handed to a submit", async () => {
+      const { draft, dispose, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      await saveNow(draft, "a step and a name")
+      await draft.stop()
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).not.toHaveBeenCalled()
+    })
+
+    it("reports a save that lands after the form closed", async () => {
+      const { draft, dispose, update, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      const started = Promise.withResolvers<void>()
+      const landed = Promise.withResolvers<{ ok: { id: string } & Spec }>()
+      update.mockImplementationOnce(() => {
+        started.resolve()
+        return landed.promise
+      })
+      draft.autosave({ goal: "a step and a name" })
+      flush()
+      const saving = draft.flush()
+      await started.promise
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).not.toHaveBeenCalled()
+      landed.resolve({ ok: { id: "d1", goal: "a step and a name" } })
+      await saving
+      await sleep(0)
+      expect(onDraftLeft).toHaveBeenCalledTimes(1)
+    })
+  })
 })

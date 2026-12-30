@@ -21,6 +21,11 @@ interface FormDraftConfig<
   // its id. Lets the caller reflect that id into the URL so a refresh resumes the
   // same in-progress form.
   onDraftCreated?: (id: string) => void
+  // Called once, after the form closes with the row still a draft, if autosave
+  // changed it since it was created. Lets the caller refresh lists that show the
+  // draft without a list request per autosave. Not called after stop(): what
+  // promotes the row refreshes the lists itself.
+  onDraftLeft?: () => void
   debounceMs?: number
   // Upper bound on how long autosave will hold a pending change while the user
   // keeps typing without pausing. The trailing debounce alone never fires during
@@ -134,11 +139,17 @@ export function useFormDraft<
     }
   }
 
+  // The row was updated since it was created, so lists show an older version.
+  let changedSinceCreate = false
+  // Out of the teardown (or the write) that noticed it.
+  const reportLeft = () => queueMicrotask(() => cfg.onDraftLeft?.())
+
   // On unmount, cancel the max-wait backstop and disable further saves so a
   // trailing debounced/max-wait timer can't fire persist() after teardown.
   onCleanup(() => {
     clearMaxWait()
     disposed = true
+    if (changedSinceCreate && !stopped) reportLeft()
   })
 
   const persist = async (write: PendingWrite) => {
@@ -159,6 +170,11 @@ export function useFormDraft<
       const res = id
         ? await cfg.update(userId, id, body)
         : await cfg.create(userId, body)
+      if (id && !res.err) {
+        // A write that lands after the form closed has missed its refresh.
+        if (disposed && !stopped && userId === user()?.uid) reportLeft()
+        changedSinceCreate = true
+      }
       if (!currentScope()) return
       setLastRefusal(res.err ?? null)
       if (res.err) {
