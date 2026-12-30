@@ -138,13 +138,18 @@ export function AwayReplyRow(props: {
     )
     // A send that failed on the way back may still have arrived. Read the chat
     // before offering another try, so edited words are not a second message.
-    const arrived =
-      !!result.err && (await page.refetch()).data?.messages[0]?.isFromSelf
+    const newest = result.err
+      ? (await page.refetch()).data?.messages[0]
+      : undefined
     inFlight = false
     setSending(false)
-    if (arrived) {
-      attempt = undefined
-      clearGenUIDraft(key)
+    if (newest?.isFromSelf) {
+      // Answered, so the row closes. The words go only if they are what was
+      // sent: a reply from another device is not this one.
+      if (newest.text.trim() === body) {
+        attempt = undefined
+        clearGenUIDraft(key)
+      }
       refreshChat()
       return
     }

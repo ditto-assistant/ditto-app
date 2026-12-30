@@ -7,7 +7,7 @@ import {
   digestSchema,
   hasAwayRows,
 } from "@/lib/awaySnapshot"
-import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
 import AwayActions from "./AwayActions"
 
 const fetchDittoAPI = vi.hoisted(() => vi.fn())
@@ -210,6 +210,11 @@ describe("AwayActions", () => {
     const client = new QueryClient()
     const chat = ["connector-messages", "u1", "t1"]
     client.setQueryData(chat, [])
+    const refreshed = Promise.withResolvers<void>()
+    client.getQueryCache().subscribe(({ query }) => {
+      if (query.queryKey[0] === chat[0] && query.state.isInvalidated)
+        refreshed.resolve()
+    })
     mount({ actions: [reply("t1")] }, client)
     await screen.findByText("Still on for 10?")
     fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
@@ -219,7 +224,22 @@ describe("AwayActions", () => {
     expect(await screen.findByText("Replied to Dana")).toBeTruthy()
     expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
-    expect(client.getQueryState(chat)?.isInvalidated).toBe(true)
+    await refreshed.promise
+  })
+
+  it("keeps unsent words when the chat was answered from elsewhere", async () => {
+    sendConnectorMessage.mockImplementationOnce(async () => {
+      server.messages.t1 = [incoming("on my way", { isFromSelf: true })]
+      return { err: new Error("offline") }
+    })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    fireEvent.input(box, { target: { value: "See you at 10" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    expect(genUIDraftFor("away-reply:u1:t1")?.reply).toBe("See you at 10")
   })
 
   it("sends them to the chat when its messages cannot be read", async () => {
