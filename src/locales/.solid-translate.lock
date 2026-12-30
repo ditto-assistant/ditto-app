@@ -92465,6 +92465,42 @@
     "When setting a workflow to run weekly without choosing a day, you’re now asked which day it should run.": {
       "hash": "ad2a71846cf041aa",
       "source": "When setting a workflow to run weekly without choosing a day, you’re now asked which day it should run."
+    },
+    "Make room for workflow intro text": {
+      "source": "Make room for workflow intro text",
+      "hash": "f3a6f3d082bfa946"
+    },
+    "On narrow screens, workflow intro text stays readable because the controls move onto their own row when space is tight.": {
+      "source": "On narrow screens, workflow intro text stays readable because the controls move onto their own row when space is tight.",
+      "hash": "285239bfb40fb57a"
+    },
+    "Workflow introductions on phones": {
+      "source": "Workflow introductions on phones",
+      "hash": "88cc9b78260dd837"
+    },
+    "Delete workflows and schedules reliably": {
+      "hash": "59feca697919e13b",
+      "source": "Delete workflows and schedules reliably"
+    },
+    "Deleting a workflow now removes the workflow and its schedules, with clearer confirmation. Removing one schedule keeps other schedules for that workflow intact.": {
+      "hash": "72efdd4b2f8adaf4",
+      "source": "Deleting a workflow now removes the workflow and its schedules, with clearer confirmation. Removing one schedule keeps other schedules for that workflow intact."
+    },
+    "File previews": {
+      "hash": "52d0b354e81f3d38",
+      "source": "File previews"
+    },
+    "Holding Enter no longer reverses file preview toggles or triggers an unintended action.": {
+      "hash": "19a430b0b25e7270",
+      "source": "Holding Enter no longer reverses file preview toggles or triggers an unintended action."
+    },
+    "Keep keyboard actions predictable": {
+      "hash": "1272897734b7225d",
+      "source": "Keep keyboard actions predictable"
+    },
+    "Workflow management": {
+      "hash": "6e78b46561b3bb7f",
+      "source": "Workflow management"
     }
   }
 }
