@@ -31,7 +31,7 @@ const TIMED_ROW_SELECTOR = ".message-pair[data-message-time]"
 /** Nearer the latest message than this, the reader is not "back in time". */
 const AWAY_FROM_LATEST_PX = 120
 /** The bar's own height plus its offset: a row under it is not yet "in view". */
-const BAR_CLEARANCE_PX = 48
+export const BAR_CLEARANCE_PX = 48
 
 interface ChatDay {
   key: string
