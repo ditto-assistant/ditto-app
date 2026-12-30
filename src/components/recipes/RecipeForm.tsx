@@ -110,6 +110,7 @@ import {
   RecipeCanvas,
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
+import { parallelNote, planParallel } from "./recipeParallelPlan"
 import { ContextKeyPicker } from "./ContextKeyPicker"
 import {
   CONDITION_OP_LABELS,
@@ -167,6 +168,31 @@ function stepCostLabel(step: StepForm, models: LLMModel[]): string {
     AGENTIC_EST_OUTPUT_TOKENS
   )
   return cost === 0 ? "Free" : `${formatCostPerPrompt(cost)} / run (est.)`
+}
+
+// runsOtherWork: a step that starts AI work of its own, which has no price to
+// project: jobs for a fan-out's items, or another workflow's steps.
+const runsOtherWork = (kind: NodeKind): boolean =>
+  kind === "fanout" || kind === "subrecipe"
+
+// stepCostNote says what a step without a model picker costs. A fan-out runs AI
+// jobs for its items, and a sub-workflow costs what its own steps cost.
+function stepCostNote(step: StepForm, t: TranslateFn): string {
+  switch (step.kind) {
+    case "fanout": {
+      const max = step.control?.maxItems
+      if (!max || max <= 0) return t(msg("Uses credits for each item."))
+      return max === 1
+        ? t(msg("Uses credits for each item, up to 1 item."))
+        : t(msg("Uses credits for each item, up to {{max}} items."), { max })
+    }
+    case "subrecipe":
+      return t(msg("Cost depends on the workflow this step runs."))
+    case "script":
+      return t(msg("Script step — deterministic, runs with no model cost."))
+    default:
+      return t(msg("This step has no model cost."))
+  }
 }
 
 const csv = (s: string) =>
@@ -1611,14 +1637,21 @@ export const RecipeForm: Component<{
   )
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true when a step has no price to project: it is on Auto (the default for
-  // a step with no model chosen) or the model catalog is still loading.
+  // a step with no model chosen), the model catalog is still loading, or it is a
+  // fan-out or sub-workflow (otherWork).
   const projectedRunCost = createMemo(() => {
     const catalog = models.allModels()
     let total = 0
     let agentic = 0
+    let otherWork = 0
     let unknown = false
     let auto = 0
     for (const s of f.steps) {
+      if (runsOtherWork(s.kind)) {
+        otherWork++
+        unknown = true
+        continue
+      }
       if (!callsAModel(s.kind)) continue
       agentic++
       if (stepAutoLevelOf(s.model)) auto++
@@ -1633,7 +1666,10 @@ export const RecipeForm: Component<{
         AGENTIC_EST_OUTPUT_TOKENS
       )
     }
-    return { total, agentic, unknown, allAuto: auto === agentic }
+    // Nothing worth adding up: every AI step is on Auto, or the steps that have
+    // a price are free next to a step that has none ("≥ Free" says nothing).
+    const noTotal = auto === agentic || (otherWork > 0 && total < 0.001)
+    return { total, agentic, otherWork, unknown, noTotal }
   })
 
   // Agentic generation: describe the recipe once and let the model design the
@@ -1778,7 +1814,6 @@ export const RecipeForm: Component<{
     const idx = selectedIndex()
     if (idx < 0) return
     const prevKind = f.steps[idx]?.kind
-    if (k === "kind") heldAnswerKeys.delete(f.steps[idx].key)
     set((state) => {
       state.steps[idx][k] = v
       // A new decision starts with an answer to fill in and a name for it,
@@ -2137,6 +2172,18 @@ export const RecipeForm: Component<{
     setSelectedKey(null)
   }
   // Patch the currently selected edge in place.
+  // Whether the inspector can offer Parallel, and what it would disconnect.
+  const selectedEdgeParallel = (edge: EdgeForm) => {
+    const plan = parallelPlan(edge.from, edge.to)
+    return {
+      enabled: plan.ok,
+      note:
+        plan.ok && plan.freedFrom.length > 0
+          ? parallelNote(plan, edge.from, edge.to, stepLabelByKey, t)
+          : "",
+    }
+  }
+
   const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
     const cur = selectedEdge()
     if (!cur) return
@@ -2146,6 +2193,10 @@ export const RecipeForm: Component<{
       const router = branchFrom(cur.from, to, { ...guard })
       // Keep the branch open, so its condition can be filled in.
       selectEdge(router, to)
+      return
+    }
+    if (patch.kind === "parallel") {
+      runInParallel(cur.from, cur.to)
       return
     }
     set((state) => {
@@ -2198,12 +2249,16 @@ export const RecipeForm: Component<{
         ifLabel: conditionLabel(s.condition, t) || undefined,
         // The card has room for one short line; the full sentence is its tooltip.
         costLabel:
-          cost === AUTO_COST_LABEL
+          runsOtherWork(s.kind) || cost === AUTO_COST_LABEL
             ? t(msg("Cost varies"))
             : cost && cost !== "No model cost"
               ? cost
               : undefined,
-        costTitle: cost === AUTO_COST_LABEL ? AUTO_COST_LABEL : undefined,
+        costTitle: runsOtherWork(s.kind)
+          ? stepCostNote(s, t)
+          : cost === AUTO_COST_LABEL
+            ? AUTO_COST_LABEL
+            : undefined,
         perItem: s.kind === "fanout",
       }
     })
@@ -2273,6 +2328,30 @@ export const RecipeForm: Component<{
     selectNode(created.key)
   }
 
+  // The connections as a graph: a linear workflow's chain written out.
+  const explicitEdges = (): EdgeForm[] =>
+    f.edges.length > 0
+      ? f.edges
+      : f.steps.slice(1).map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
+
+  const parallelPlan = (from: string, to: string) =>
+    planParallel(
+      explicitEdges(),
+      from,
+      to,
+      (key) => f.steps.find((s) => s.key === key)?.kind,
+      blankEdge
+    )
+
+  // Start `to` right after `from`, beside the other steps that follow `from`.
+  const runInParallel = (from: string, to: string) => {
+    const plan = parallelPlan(from, to)
+    if (!plan.ok) return
+    set((state) => {
+      state.edges = plan.edges.map((e) => ({ ...e, guard: { ...e.guard } }))
+    })
+  }
+
   // Branch from a step that can't pick a path itself, by way of a router right
   // after it. Returns the key of the router the branch leaves from.
   const branchFrom = (
@@ -2280,14 +2359,8 @@ export const RecipeForm: Component<{
     to: string,
     guard: ConditionForm
   ): string => {
-    const chain =
-      f.edges.length > 0
-        ? f.edges
-        : f.steps
-            .slice(1)
-            .map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
     const plan = planBranch(
-      chain,
+      explicitEdges(),
       from,
       to,
       (key) => f.steps.find((s) => s.key === key)?.kind === "router",
@@ -2326,6 +2399,10 @@ export const RecipeForm: Component<{
     const source = f.steps.find((s) => s.key === from)
     if (kind === "branch" && source && !routesExclusively(source.kind)) {
       branchFrom(from, to, conditionToForm(guard))
+      return
+    }
+    if (kind === "parallel") {
+      runInParallel(from, to)
       return
     }
     set((state) => {
@@ -2814,18 +2891,36 @@ export const RecipeForm: Component<{
             branch, loop, or fan out.
           </p>
           <div class="flex shrink-0 items-center gap-2">
-            <Show when={projectedRunCost().agentic > 0}>
+            <Show
+              when={
+                projectedRunCost().agentic > 0 ||
+                projectedRunCost().otherWork > 0
+              }
+            >
               <span
                 class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-                title="Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run."
+                title={t(
+                  msg(
+                    "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run."
+                  )
+                )}
               >
                 <Show
-                  when={!projectedRunCost().allAuto}
-                  fallback="Cost depends on the models Auto picks"
+                  when={!projectedRunCost().noTotal}
+                  fallback={
+                    projectedRunCost().otherWork > 0
+                      ? t(msg("Cost varies"))
+                      : "Cost depends on the models Auto picks"
+                  }
                 >
-                  {projectedRunCost().unknown ? "≥ " : "~"}
+                  {projectedRunCost().unknown ? "≥ " : ""}
                   <span class="font-medium text-foreground">
-                    {formatCostPerPrompt(projectedRunCost().total)}
+                    {projectedRunCost().unknown
+                      ? formatCostPerPrompt(projectedRunCost().total).replace(
+                          "~",
+                          ""
+                        )
+                      : formatCostPerPrompt(projectedRunCost().total)}
                   </span>{" "}
                   / run
                 </Show>
@@ -3012,6 +3107,7 @@ export const RecipeForm: Component<{
                 fromLabel={stepLabelByKey(edge.from)}
                 toLabel={stepLabelByKey(edge.to)}
                 contextKeys={allContextKeys()}
+                parallel={selectedEdgeParallel(edge)}
                 onChange={patchSelectedEdge}
                 onRemove={removeSelectedEdge}
                 onClose={() => setSelectedEdgeKey(null)}
@@ -3402,9 +3498,7 @@ const StepInspector: Component<{
         <Show
           when={callsAModel(s().kind)}
           fallback={
-            <p class="text-xs text-muted-foreground">
-              Script step — deterministic, runs with no model cost.
-            </p>
+            <p class="text-xs text-muted-foreground">{stepCostNote(s(), t)}</p>
           }
         >
           <StepModelField
@@ -4302,7 +4396,7 @@ const EDGE_KIND_OPTS: { value: EdgeKind; label: string; hint: string }[] = [
   {
     value: "parallel",
     label: "Parallel",
-    hint: "Runs alongside the node's other parallel targets, then joins.",
+    hint: "Starts alongside the other steps that come next. If something else also leads to it, it waits for that too.",
   },
 ]
 
@@ -4315,6 +4409,7 @@ const EdgeInspector: Component<{
   fromLabel: string
   toLabel: string
   contextKeys: string[]
+  parallel: { enabled: boolean; note: string }
   onChange: (patch: Partial<EdgeForm>) => void
   onRemove: () => void
   onClose: () => void
@@ -4372,7 +4467,15 @@ const EdgeInspector: Component<{
             >
               <For each={EDGE_KIND_OPTS}>
                 {(o) => (
-                  <option class={optionClass} value={o.value}>
+                  <option
+                    class={optionClass}
+                    value={o.value}
+                    disabled={
+                      o.value === "parallel" &&
+                      e().kind !== "parallel" &&
+                      !props.parallel.enabled
+                    }
+                  >
                     {o.label}
                   </option>
                 )}
@@ -4383,6 +4486,12 @@ const EdgeInspector: Component<{
         <p class="text-xs text-muted-foreground">
           {EDGE_KIND_OPTS.find((o) => o.value === e().kind)?.hint}
         </p>
+        {/* Parallel cuts what makes the step wait, so say so beforehand. */}
+        <Show when={e().kind !== "parallel" && props.parallel.note}>
+          <p class="text-xs text-muted-foreground">
+            {t(msg("Parallel"))}: {props.parallel.note}
+          </p>
+        </Show>
 
         <Show when={needsGuard()}>
           <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
