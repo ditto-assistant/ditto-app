@@ -91557,6 +91557,30 @@
     "Prevent held Enter from changing the wrong item": {
       "hash": "7cbada6aecbb4020",
       "source": "Prevent held Enter from changing the wrong item"
+    },
+    "Changes you make to project selections are no longer lost when an earlier save finishes. Closing the Projects dialog also won't close another dialog you opened while the save was in progress.": {
+      "source": "Changes you make to project selections are no longer lost when an earlier save finishes. Closing the Projects dialog also won't close another dialog you opened while the save was in progress.",
+      "hash": "22a5844a8a461ecb"
+    },
+    "Keep project changes while saving": {
+      "source": "Keep project changes while saving",
+      "hash": "645146ecdc8fd7cd"
+    },
+    "Protect project selections during a save": {
+      "source": "Protect project selections during a save",
+      "hash": "78b37d3b50f28e2b"
+    },
+    "Complete server sign-in": {
+      "hash": "50614f28ffb17922",
+      "source": "Complete server sign-in"
+    },
+    "Connect MCP servers more reliably": {
+      "hash": "60e5073e60c399ba",
+      "source": "Connect MCP servers more reliably"
+    },
+    "Starting sign-in for an MCP server now preserves the browser session needed to finish authorization, so you can complete the connection and return to Ditto.": {
+      "hash": "f22dc909ca7e82a9",
+      "source": "Starting sign-in for an MCP server now preserves the browser session needed to finish authorization, so you can complete the connection and return to Ditto."
     }
   }
 }

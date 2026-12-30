@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect MCP servers more reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Complete server sign-in",
+          "description": "Starting sign-in for an MCP server now preserves the browser session needed to finish authorization, so you can complete the connection and return to Ditto."
+        }
+      ]
+    }
+  ]
+}
