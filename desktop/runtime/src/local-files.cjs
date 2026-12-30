@@ -24,7 +24,7 @@ const FILE_TOOLS = new Set([
 
 // Keys, certificates and password stores stay out even inside a granted folder.
 const SECRET_FILE =
-  /(?:\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx?|keychain(?:-db)?|gpg|asc|ovpn|env)|^id_(?:rsa|dsa|ecdsa|ed25519).*|\.env\..*|^credentials(?:\.[a-z]+)?)$/i
+  /(?:\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx?|keychain(?:-db)?|gpg|asc|ovpn|env)|^id_(?:rsa|dsa|ecdsa|ed25519).*|\.env\..*|^credentials(?:\.[a-z]+)?|^ssh_host_[a-z0-9]+_key)$/i
 // Large folders of other people's code or app internals: not worth walking.
 const SKIP_WALK =
   /^(?:node_modules|bower_components|__pycache__|venv)$|\.(?:app|framework|bundle|photoslibrary|xcodeproj)$/i
@@ -214,6 +214,11 @@ class LocalFiles {
       const stat = await handle.stat()
       if (!stat.isFile())
         throw new FileAccessError("That is not a file. Use list_files.")
+      // A hard link shares its contents with a name that may be outside.
+      if (stat.nlink > 1)
+        throw new FileAccessError(
+          "That file is also linked from another place, so Ditto can't read it."
+        )
       const again = await this.resolve(grant, value)
       if (!sameFile(await fsp.stat(again), stat))
         throw new FileAccessError("That file changed. Try again.")

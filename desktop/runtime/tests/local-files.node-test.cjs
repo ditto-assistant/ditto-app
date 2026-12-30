@@ -96,8 +96,10 @@ test("refuses every way out of the folder", async (t) => {
   fs.symlinkSync(path.join(base, "outside.txt"), path.join(root, "link.txt"))
   fs.symlinkSync(base, path.join(root, "up"))
   fs.symlinkSync(path.join(root, ".env"), path.join(root, "innocent.txt"))
+  fs.linkSync(path.join(base, "outside.txt"), path.join(root, "hard.txt"))
   const read = (file) =>
     files.callTool("read_file", { folder: "docs", path: file })
+  await assert.rejects(read("hard.txt"), /linked from another place/)
   await assert.rejects(read("../outside.txt"), /outside the granted folder/)
   await assert.rejects(read("deep/../../outside.txt"), /outside the granted/)
   await assert.rejects(read(path.join(root, "notes.md")), /relative/)
@@ -122,6 +124,7 @@ test("withholds hidden files, keys and secrets in text", async (t) => {
     "prod.env",
     "app.env.local",
     "id_ed25519",
+    "ssh_host_ed25519_key",
     "credentials.json",
     ".ssh/config",
     "vault.KDBX",
