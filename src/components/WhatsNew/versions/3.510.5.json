@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use sentence case across labels",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read cards, file actions, and to-dos more consistently",
+          "description": "Labels across cards, file actions, and to-do lists now use sentence case, making the interface easier to scan consistently."
+        }
+      ]
+    }
+  ]
+}

@@ -92177,6 +92177,70 @@
     "Review file suggestions without interruption": {
       "hash": "77018ffc2069b107",
       "source": "Review file suggestions without interruption"
+    },
+    "Clear skill download feedback when switching skills": {
+      "source": "Clear skill download feedback when switching skills",
+      "hash": "7cdcb025e4057f67"
+    },
+    "Handle blocked Discord sign-ins clearly": {
+      "source": "Handle blocked Discord sign-ins clearly",
+      "hash": "54ef6ad5f64d95e5"
+    },
+    "Headings and tables in quoted replies now keep their content visible as plain text, making it easier to understand what the reply refers to.": {
+      "source": "Headings and tables in quoted replies now keep their content visible as plain text, making it easier to understand what the reply refers to.",
+      "hash": "50ee5c5d1575ff3a"
+    },
+    "If Discord blocks the final step of a QR sign-in, Ditto now explains that your account isn't connected and pauses new QR codes while the block is active. This avoids asking you to repeat a scan that Discord will refuse.": {
+      "source": "If Discord blocks the final step of a QR sign-in, Ditto now explains that your account isn't connected and pauses new QR codes while the block is active. This avoids asking you to repeat a scan that Discord will refuse.",
+      "hash": "4093a24671f6dad6"
+    },
+    "Jumping to a long message from a reply now keeps its beginning visible, so you can start reading without scrolling back up.": {
+      "source": "Jumping to a long message from a reply now keeps its beginning visible, so you can start reading without scrolling back up.",
+      "hash": "e807a7bcf0c862b7"
+    },
+    "Keep download feedback with the skill you downloaded": {
+      "source": "Keep download feedback with the skill you downloaded",
+      "hash": "dc9217d22b276a42"
+    },
+    "Make replies and personality results easier to read": {
+      "source": "Make replies and personality results easier to read",
+      "hash": "2721254cc6687ac7"
+    },
+    "Pause QR sign-in after Discord refuses access": {
+      "source": "Pause QR sign-in after Discord refuses access",
+      "hash": "30098872e6d827e0"
+    },
+    "Personality assessment headings and buttons now use sentence case for a more consistent reading experience.": {
+      "source": "Personality assessment headings and buttons now use sentence case for a more consistent reading experience.",
+      "hash": "f8011572b868ad59"
+    },
+    "Read headings and tables in reply quotes": {
+      "source": "Read headings and tables in reply quotes",
+      "hash": "dee28ec9b7650b49"
+    },
+    "Scan personality results more easily": {
+      "source": "Scan personality results more easily",
+      "hash": "c78674c15ce18135"
+    },
+    "See the beginning of a quoted message when you open it": {
+      "source": "See the beginning of a quoted message when you open it",
+      "hash": "9062529657804c20"
+    },
+    "When you switch to another skill, Ditto now clears the previous skill’s download message so it won’t appear to describe the newly selected skill.": {
+      "source": "When you switch to another skill, Ditto now clears the previous skill’s download message so it won’t appear to describe the newly selected skill.",
+      "hash": "9b37c45509f8a90b"
+    },
+    "Labels across cards, file actions, and to-do lists now use sentence case, making the interface easier to scan consistently.": {
+      "hash": "c6881bee94381f39",
+      "source": "Labels across cards, file actions, and to-do lists now use sentence case, making the interface easier to scan consistently."
+    },
+    "Read cards, file actions, and to-dos more consistently": {
+      "hash": "6d7a6cad1aaefbe7",
+      "source": "Read cards, file actions, and to-dos more consistently"
+    },
+    "Use sentence case across labels": {
+      "hash": "4110398e1a38365f",
+      "source": "Use sentence case across labels"
     }
   }
 }
