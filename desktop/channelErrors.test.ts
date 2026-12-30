@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { classifyChannelError } from "./channelErrors"
+import { discordBlock } from "./discordPause"
 import { GoogleMessagesSidecarError } from "./googleMessagesSidecar"
 
 describe("classifyChannelError", () => {
@@ -12,6 +13,19 @@ describe("classifyChannelError", () => {
     expect(classifyChannelError(new Error("HTTP 403 Forbidden")).code).toBe(
       "permission_denied"
     )
+  })
+
+  it("says a blocked sign-in did not connect and how long to wait", () => {
+    const { code, message } = classifyChannelError(
+      new Error(
+        "Discord blocked this sign-in (Cloudflare 40333, retry after ~15m)."
+      )
+    )
+    expect(code).toBe("discord_blocked_40333")
+    expect(message).toContain("your account isn’t connected")
+    expect(message).toContain("try again in 15 minutes")
+    // The app formats the message once more before it shows it.
+    expect(discordBlock(message ?? "")).toBe(message)
   })
 
   it("shows safe phone recovery instructions without exposing arbitrary provider text", () => {
