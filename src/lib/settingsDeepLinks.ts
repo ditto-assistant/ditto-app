@@ -61,6 +61,6 @@ export function openHandleField(): void {
       if (field && document.activeElement === field) landed = true
       return field
     },
-    { extraDropped: () => !landed }
+    { extraDropped: () => !landed, waitThroughTyping: true }
   )
 }

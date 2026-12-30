@@ -2,6 +2,7 @@ import { Info, TriangleAlert } from "lucide-solid"
 import {
   Accessor,
   createContext,
+  createMemo,
   createSignal,
   onCleanup,
   Show,
@@ -69,6 +70,13 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
   const t = useT()
   const [config, setConfig] = createSignal<ConfirmationDialogConfig | null>(
     null
+  )
+  // What the dialog draws: the open question, or the last one once `config` is
+  // cleared. The parts below must not read `config` themselves. When a page
+  // change is still pending, they can run before the <Show> around them removes
+  // them, and reading a cleared config there stops every update in the app.
+  const shown = createMemo<ConfirmationDialogConfig>(
+    (last) => config() ?? last ?? { title: "", content: "" }
   )
   const [open, setOpen] = createSignal(false)
   const [pendingAction, setPendingAction] = createSignal<
@@ -271,23 +279,23 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               <div class="top-drawer-feedback-heading">
                 <span class="top-drawer-feedback-icon" aria-hidden="true">
                   <Show
-                    when={config()!.variant === "destructive"}
+                    when={shown().variant === "destructive"}
                     fallback={<Info size={20} />}
                   >
                     <TriangleAlert size={20} />
                   </Show>
                 </span>
                 <DialogTitle class="top-drawer-feedback-title">
-                  {config()!.title}
+                  {shown().title}
                 </DialogTitle>
               </div>
               <DialogDescription
                 as="div"
                 class="top-drawer-feedback-description w-full"
               >
-                {config()!.content}
+                {shown().content}
               </DialogDescription>
-              {config()!.notice?.()}
+              {shown().notice?.()}
             </DialogHeader>
             <Show when={error()}>
               <div role="alert" class="feedback-dialog-error">
@@ -308,25 +316,25 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               >
                 <span class="notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
-                    {config()!.confirmLabel || t(msg("Confirm"))}
+                    {shown().confirmLabel || t(msg("Confirm"))}
                   </span>
                   <span class="is-reserved" aria-hidden="true">
-                    {config()!.pendingLabel ||
+                    {shown().pendingLabel ||
                       t(
                         getNotificationPendingLabel(
-                          config()!.confirmLabel || t(msg("Confirm"))
+                          shown().confirmLabel || t(msg("Confirm"))
                         )
                       )}
                   </span>
                   <span class="is-current">
                     {pendingAction() === "confirm"
-                      ? config()!.pendingLabel ||
+                      ? shown().pendingLabel ||
                         t(
                           getNotificationPendingLabel(
-                            config()!.confirmLabel || t(msg("Confirm"))
+                            shown().confirmLabel || t(msg("Confirm"))
                           )
                         )
-                      : config()!.confirmLabel || t(msg("Confirm"))}
+                      : shown().confirmLabel || t(msg("Confirm"))}
                   </span>
                 </span>
               </Button>
@@ -342,7 +350,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
               >
                 <span class="notification-action-label">
                   <span class="is-reserved" aria-hidden="true">
-                    {config()!.cancelLabel || t(msg("Cancel"))}
+                    {shown().cancelLabel || t(msg("Cancel"))}
                   </span>
                   <span class="is-reserved" aria-hidden="true">
                     {t(msg("Canceling…"))}
@@ -350,7 +358,7 @@ export function ConfirmationDialogProvider(props: { children: JSX.Element }) {
                   <span class="is-current">
                     {pendingAction() === "cancel"
                       ? t(msg("Canceling…"))
-                      : config()!.cancelLabel || t(msg("Cancel"))}
+                      : shown().cancelLabel || t(msg("Cancel"))}
                   </span>
                 </span>
               </Button>
