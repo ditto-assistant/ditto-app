@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "When your friends list is empty",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Update to the friends list",
+          "description": "When you have no friends yet, the details pane no longer asks you to select someone or shows placeholder initials. The Add friend dialog also returns focus to its opener when closed and announces the outcome of each search."
+        }
+      ]
+    }
+  ]
+}
