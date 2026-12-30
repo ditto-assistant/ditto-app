@@ -1200,6 +1200,33 @@ describe("mobile pane omits deprecated Home row", () => {
     }
   )
 
+  it("keeps phone search closed until a fresh Enter after Cancel", async () => {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    const name = "Search agents and chats"
+    const dock = screen.getByRole("button", { name })
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(dock, { key: "Enter", repeat }))
+        fireEvent.click(dock, { detail: 0 })
+      flush()
+    }
+    dock.focus()
+    fireEvent.click(dock)
+    flush()
+    const sheet = await screen.findByRole("dialog", { name })
+    const cancel = within(sheet).getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    fireEvent.keyDown(cancel, { key: "Enter" })
+    fireEvent.click(cancel, { detail: 0 })
+    flush()
+    dock.focus()
+    enter(true)
+    expect(dock).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyUp(dock, { key: "Enter" })
+    enter(false)
+    expect(await screen.findByRole("dialog", { name })).toBeVisible()
+  })
+
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"
     render(() => <StudioSidebar mobile />)

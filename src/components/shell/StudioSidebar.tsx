@@ -250,6 +250,10 @@ export default function StudioSidebar(props: {
             class="mobile-home__search"
             aria-haspopup="dialog"
             aria-expanded={searchOpen() ? "true" : "false"}
+            onKeyDown={(event) => {
+              // Cancel can return focus here before Enter is released.
+              if (event.key === "Enter" && event.repeat) event.preventDefault()
+            }}
             onClick={() => setSearchOpen(true)}
           >
             <BrandIcon name="search" aria-hidden="true" />
