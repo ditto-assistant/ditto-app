@@ -94129,6 +94129,18 @@
     "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch.": {
       "hash": "8a4a239f48dc064a",
       "source": "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch."
+    },
+    "Keep your draft while editing a message": {
+      "hash": "2b238b88d089a450",
+      "source": "Keep your draft while editing a message"
+    },
+    "Return to your draft after sending an edit": {
+      "hash": "45b82e76d72f359c",
+      "source": "Return to your draft after sending an edit"
+    },
+    "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later.": {
+      "hash": "1bd5a547984ebb8a",
+      "source": "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later."
     }
   }
 }
