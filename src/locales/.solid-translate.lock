@@ -94333,6 +94333,30 @@
     "See current items in your lists": {
       "hash": "0ca255191a185d26",
       "source": "See current items in your lists"
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.",
+      "hash": "b8ae4ab05c50bf7a"
+    },
+    "Smoother file editing": {
+      "source": "Smoother file editing",
+      "hash": "41eb6bc7b12dc030"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "source": "Switch between preview and source without disrupting edits",
+      "hash": "d1f1e1241a0ddba9"
+    },
+    "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.": {
+      "hash": "67e690bd6ac17684",
+      "source": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly."
+    },
+    "Keep tool permissions open while holding Enter": {
+      "hash": "fcd187ce32f17351",
+      "source": "Keep tool permissions open while holding Enter"
+    },
+    "Smoother tool selection": {
+      "hash": "1ddd400103be228e",
+      "source": "Smoother tool selection"
     }
   }
 }
