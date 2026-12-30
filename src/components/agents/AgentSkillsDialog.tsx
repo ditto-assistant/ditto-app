@@ -58,7 +58,10 @@ export function AgentSkillsDialog(props: {
   const [selected, setSelected] = createSignal(-1)
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
-  const [message, setMessage] = createSignal("")
+  const [status, setStatus] = createSignal({ text: "", download: false })
+  const setMessage = (text: string) => setStatus({ text, download: false })
+  const setDownloadMessage = (text: string) =>
+    setStatus({ text, download: true })
   let newFolderDirty = false
   let editedFoldersDirty = false
   let markdownFile: HTMLInputElement | undefined
@@ -206,6 +209,8 @@ export function AgentSkillsDialog(props: {
   const busy = () => save.isPending || imported.isPending || reloading()
   const current = () => draft.view?.skills[selected()]
   createEffect(selected, () => {
+    // Download feedback describes only the editor we just left.
+    if (status().download) setMessage("")
     setRequiredAppsText(current()?.requiredApps.join(", ") ?? "")
   })
   function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
@@ -591,11 +596,11 @@ export function AgentSkillsDialog(props: {
                     if (!skill || !sameScope()) return
                     try {
                       downloadSkill(snapshot(skill))
-                      setMessage(
+                      setDownloadMessage(
                         "Downloaded SKILL.md with the current editor contents."
                       )
                     } catch (error) {
-                      setMessage(
+                      setDownloadMessage(
                         error instanceof Error
                           ? error.message
                           : "Couldn’t download the skill."
@@ -670,9 +675,9 @@ export function AgentSkillsDialog(props: {
             </p>
           </fieldset>
         </Show>
-        <Show when={message()}>
+        <Show when={status().text}>
           <p role="status" class="text-sm">
-            {message()}
+            {status().text}
           </p>
         </Show>
         <DialogFooter class="gap-2">
