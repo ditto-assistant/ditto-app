@@ -32,6 +32,7 @@ export const ContextKeyPicker: Component<{
 }> = (props) => {
   const [open, setOpen] = createSignal(false)
   let ref: HTMLDivElement | undefined
+  let input: HTMLInputElement | undefined
 
   // Dedupe + drop empties; filter by what's typed (case-insensitive substring).
   const suggestions = createMemo(() => {
@@ -61,6 +62,7 @@ export const ContextKeyPicker: Component<{
   return (
     <div ref={(el) => (ref = el)} class="relative">
       <input
+        ref={(el) => (input = el)}
         id={props.id}
         aria-label={props.label}
         class={props.class ?? inputClass}
@@ -93,10 +95,16 @@ export const ContextKeyPicker: Component<{
               <button
                 type="button"
                 class="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-xs hover:bg-muted"
-                // pointerdown (not click) so it fires before the input blur.
-                onPointerDown={(e) => {
-                  e.preventDefault()
+                // The input keeps focus while a suggestion is pressed.
+                onMouseDown={(e) => e.preventDefault()}
+                // Picked on click, not on pointerdown: that would remove this
+                // button while the press is still being handled, and a form
+                // around the picker would take it for a press outside.
+                onClick={() => {
                   props.onChange(k)
+                  // For a suggestion reached with Tab. Focus opens the list,
+                  // so it closes after.
+                  input?.focus()
                   setOpen(false)
                 }}
               >

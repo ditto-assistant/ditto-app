@@ -229,6 +229,39 @@ describe("branching from an ordinary step (DITTO-4945)", () => {
   })
 })
 
+describe("picking a suggestion in the connection form (DITTO-4957)", () => {
+  it.each([/Branch if/, /Loop back/])("keeps the form open: %s", (choice) => {
+    const { container } = render(() => (
+      <RecipeCanvas
+        nodes={nodes}
+        edges={[]}
+        contextKeys={["step1", "step2"]}
+        onConnect={vi.fn()}
+      />
+    ))
+    dragSecondOntoFirst(container)
+    fireEvent.click(screen.getByRole("button", { name: choice }))
+    flush()
+    const input = screen.getByLabelText<HTMLInputElement>(
+      "Step result or input to check"
+    )
+    input.focus()
+    flush()
+    // A real press, with the list free to update between its events.
+    const option = screen.getByRole("button", { name: "step1" })
+    fireEvent.pointerDown(option)
+    flush()
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(option.isConnected).toBe(true)
+    fireEvent.click(option)
+    flush()
+    expect(screen.getByRole("dialog")).toBeTruthy()
+    expect(input.value).toBe("step1")
+    expect(document.activeElement).toBe(input)
+    expect(screen.queryByRole("button", { name: "step2" })).toBeNull()
+  })
+})
+
 describe("a connection that passes a step (DITTO-4946)", () => {
   const three: CanvasNodeVM[] = [
     ...nodes,
