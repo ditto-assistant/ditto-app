@@ -10,7 +10,7 @@ import PixelAvatar, {
   pixelLookFor,
   storedPixelLook,
 } from "./PixelAvatar"
-import { PIXEL_AUTO_SHAPES } from "./pixelAvatarCustomization"
+import { nextOutfit, PIXEL_AUTO_SHAPES } from "./pixelAvatarCustomization"
 
 describe("PixelAvatar", () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -107,6 +107,39 @@ describe("PixelAvatar", () => {
     expect(a54.prop).toBe("bowtie")
     expect(a55.prop).toBe("bowtie")
     expect(a54.color !== a55.color || a54.shape !== a55.shape).toBe(true)
+  })
+
+  it("keeps job costumes for agents with that job", () => {
+    // This id used to come up as a chef.
+    expect(pixelLookFor({ id: "1773019323460", name: "Life coach" }).prop).toBe(
+      "hoodie"
+    )
+    for (let i = 0; i < 500; i++)
+      expect(["toque", "hardhat", "scholar"]).not.toContain(
+        pixelLookFor({ id: `a-${i}`, name: "Helper" }).prop
+      )
+    expect(pixelLookFor({ id: "a1", name: "Meal planner" }).prop).toBe("toque")
+  })
+
+  it("wears the clothes that were picked over its role and old look", () => {
+    const wear = (outfit: "none" | "beret") =>
+      pixelLookFor({
+        id: "a1",
+        name: "Chef",
+        paperLook: { eyewear: 1 },
+        pixelLook: { outfit },
+      }).prop
+    expect(wear("beret")).toBe("beret")
+    expect(wear("none")).toBe("none")
+    expect(storedPixelLook({ outfit: "beret" })).toEqual({ outfit: "beret" })
+    expect(storedPixelLook({ outfit: "cape" })).toBeUndefined()
+  })
+
+  it("goes through every outfit before one comes back", () => {
+    const tried = [nextOutfit([])]
+    while (tried.length < PIXEL_PROPS.length) tried.push(nextOutfit(tried))
+    expect(new Set(tried).size).toBe(PIXEL_PROPS.length)
+    expect(nextOutfit(tried)).not.toBe(tried.at(-1))
   })
 
   it("is deterministic for generic ids across the colours, shapes, and props", () => {

@@ -50,7 +50,6 @@
   "src/hooks/useKgKeyClaim.ts": 1,
   "src/hooks/useKnowledgeGraphs.ts": 6,
   "src/hooks/useMCPKeys.ts": 3,
-  "src/hooks/useMemoryDeletion.tsx": 1,
   "src/hooks/useNativeApps.ts": 1,
   "src/hooks/useRecipes.ts": 1,
   "src/hooks/useSecrets.ts": 4,

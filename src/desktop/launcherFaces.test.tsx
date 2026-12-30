@@ -5,8 +5,7 @@ import type { ChatAgent } from "@/api/chatAgents"
 import type { PixelWish } from "@/components/pixel3d/studio"
 
 const picturePixel = vi.fn(
-  (wish: PixelWish, dark: boolean): string | undefined =>
-    `${wish.color} ${wish.seed} ${dark}`
+  (wish: PixelWish): string | undefined => `${wish.color} ${wish.seed}`
 )
 const [ready, setReady] = createSignal(false)
 vi.mock("@/components/pixel3d/pixelState", () => ({
@@ -25,18 +24,8 @@ const agent = (id: string, color: string) =>
     metadata: { avatar: { color, shape: "deer" } },
   }) as unknown as ChatAgent
 
-let appearance: () => void = () => {}
-const system = {
-  matches: true,
-  addEventListener: (_: string, listener: () => void) =>
-    (appearance = listener),
-  removeEventListener: () => {},
-}
-
 beforeEach(() => {
   vi.useFakeTimers()
-  vi.stubGlobal("matchMedia", () => system)
-  system.matches = true
   picturePixel.mockClear()
   setReady(false)
   flush()
@@ -44,7 +33,6 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
 })
 
 function mount(first: ChatAgent[]) {
@@ -69,8 +57,8 @@ it("draws each agent's own Pixel once 3D is ready, and only once", () => {
 
   setReady(true)
   const faces = settle()
-  expect(faces[0]).toMatch(/^#EC78AE .* true$/)
-  expect(faces[1]).toMatch(/^#5AA8F5 .* true$/)
+  expect(faces[0]).toMatch(/^#EC78AE /)
+  expect(faces[1]).toMatch(/^#5AA8F5 /)
 
   // A new message gives new agent objects with the same look.
   setAgents([agent("b", "sky"), agent("a", "rose")])
@@ -85,13 +73,4 @@ it("shows what was drawn when the list changes halfway", () => {
   vi.advanceTimersToNextTimer()
   setAgents([agent("a", "rose")])
   expect(settle()[0]).toMatch(/^#EC78AE/)
-})
-
-it("draws again when the system changes between light and dark", () => {
-  setReady(true)
-  const { settle } = mount([agent("a", "rose")])
-  expect(settle()[0]).toMatch(/true$/)
-  system.matches = false
-  appearance()
-  expect(settle()[0]).toMatch(/false$/)
 })

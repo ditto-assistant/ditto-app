@@ -53,6 +53,9 @@ export type StoredContentType =
   | "seed_memories"
   | "token_usage"
   | "compaction"
+  // A message the person sent while the reply was being written. It joined the
+  // reply at this point; the part's `messageId` is that message's turn id.
+  | "user_message"
   // A system notification's card (backend sysnotify, DITTO-2784): JSON
   // {kind, data?}, always after a text part that carries the message.
   | "ditto_card"

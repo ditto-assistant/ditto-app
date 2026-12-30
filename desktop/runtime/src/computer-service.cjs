@@ -6,7 +6,7 @@ const net = require("node:net");
 const http = require("node:http");
 const { randomBytes, randomUUID } = require("node:crypto");
 const { execFile, spawn } = require("node:child_process");
-const { installComputerHelper } = require("./computer-helper.cjs");
+const { leaseComputerHelper } = require("./computer-helper.cjs");
 const { ComputerLocalPolicy } = require("./computer-local-policy.cjs");
 const { buildCatalog, callEngine, retiredTool } = require("./computer-engine.cjs");
 const { isDeepStrictEqual } = require("node:util");
@@ -225,7 +225,7 @@ class ComputerService {
   constructor({
     paths = sidecarPaths(),
     dataDir = path.join(os.homedir(), "Library", "Application Support", "Ditto"),
-    install = installComputerHelper,
+    install = leaseComputerHelper,
     launch = launchSidecar,
     terminate = (pid) => process.kill(pid, "SIGTERM"),
     onChange = () => {},
@@ -275,13 +275,23 @@ class ComputerService {
   }
 
   async start(generation) {
-    const app = await this.install();
-    if (generation !== this.generation) throw new Error("Computer Use was stopped.");
-    this.paths.app = app;
+    const { app, release } = await this.install();
+    try {
+      if (generation !== this.generation) throw new Error("Computer Use was stopped.");
+      this.paths.app = app;
+      await this.launchHelper(generation, release);
+    } catch (error) {
+      release();
+      throw error;
+    }
+  }
+
+  async launchHelper(generation, release) {
     const directory = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-cu-"));
     await fsp.chmod(directory, 0o700);
     const runtime = {
       directory,
+      release,
       socket: path.join(directory, "control.sock"),
       toolToken: secret(),
       hostToken: secret(),
@@ -412,6 +422,7 @@ class ComputerService {
         const deadRuntime = this.runtime;
         this.runtime = null;
         this.enabled = false;
+        deadRuntime?.release();
         if (deadRuntime?.directory) {
           void fsp
             .rm(deadRuntime.directory, { recursive: true, force: true })
@@ -497,6 +508,7 @@ class ComputerService {
         this.terminate(runtime.pid);
       } catch {}
     }
+    runtime?.release();
     if (runtime) await fsp.rm(runtime.directory, { recursive: true, force: true });
     if (this.starting) await this.starting.catch(() => {});
     this.onChange(await this.status());

@@ -4,6 +4,7 @@ import { FLAG_THREAD_MUTE } from "@/api/features"
 import { Switch } from "@/components/ui/switch"
 import { useChatMemorySaving } from "@/hooks/useChatMemorySaving"
 import { useFeature } from "@/hooks/useFeatures"
+import { useNotificationChannel } from "@/hooks/useNotificationChannel"
 import { useMutedThreads, useThreadMuteActions } from "@/hooks/useThreadMutes"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
@@ -18,7 +19,8 @@ function isActiveMute(mutedUntil?: string | null): boolean {
 
 /**
  * Chat details controls for the active thread:
- * - For connected chats (Slack, Telegram, ...): the "Save to Ditto memories" switch.
+ * - For connected chats (Slack, Telegram, ...): the "Save to Ditto memories" and
+ *   "Notification channel" switches.
  * - When the `thread_mute` feature flag is enabled: Mute / Snooze 24h / Unmute
  *   controls for both connected chat threads and Ditto agent/chat threads
  *   (excluding the user's primary main thread).
@@ -32,6 +34,7 @@ export default function ChatMemorySavingToggle() {
     return sessions().find((entry) => entry.id === id) ?? null
   })
   const memorySaving = useChatMemorySaving(session)
+  const notificationChannel = useNotificationChannel(session)
   const threadMuteEnabled = useFeature(FLAG_THREAD_MUTE)
   const canMuteCurrent = createMemo(() => {
     const current = session()
@@ -127,6 +130,26 @@ export default function ChatMemorySavingToggle() {
               class="min-h-11 min-w-11 justify-center"
               onChange={(enabled) => {
                 void memorySaving.setEnabled(enabled)
+              }}
+            />
+          }
+        />
+        <SettingsRow
+          class="chat-notification-channel"
+          title={t(msg("Notification channel"))}
+          description={t(
+            msg(
+              "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply."
+            )
+          )}
+          action={
+            <Switch
+              aria-label={t(msg("Notification channel"))}
+              checked={notificationChannel.enabled()}
+              disabled={notificationChannel.isPending()}
+              class="min-h-11 min-w-11 justify-center"
+              onChange={(enabled) => {
+                void notificationChannel.setEnabled(enabled)
               }}
             />
           }

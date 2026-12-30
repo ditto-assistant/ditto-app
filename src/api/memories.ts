@@ -63,6 +63,7 @@ export const ContentV2Schema: z.ZodType<ContentV2> = z
     id: z.coerce.string().optional(),
     originalFilename: z.string().optional(),
     artifactId: z.string().optional(),
+    messageId: z.string().optional(),
     alt: z.string().optional(),
     isStreaming: z.boolean().optional(),
     safety: ContentSafetySchema.optional(),
@@ -120,6 +121,7 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
   // Author attribution for shared (company) group-chat feeds — the UID of the
   // member who wrote this turn. Omitted/"" on personal feeds and legacy rows.
   authorUID: z.string().optional(),
+  kgID: z.string().optional(),
   source: z.string().optional(),
   sourceContext: z.string().optional(),
   // Backend-computed agent-saved provenance (see Memory.agentSaved). Optional

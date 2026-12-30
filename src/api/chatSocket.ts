@@ -105,6 +105,7 @@ export const CHAT_SERVER_EVENT_TYPES = [
   "workflow.suggestion",
   "chat.card.updated",
   "chat.compaction",
+  "chat.user_message",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",

@@ -794,6 +794,19 @@ export interface RunFailure {
 // counting steps from zero. Nobody reads a workflow as starting at step 0.
 const STEP_ERROR = /^step (\d+) \((.*?)\) failed:\s*/
 
+// The same prefix wherever the stored text is shown whole: also after an
+// approval, and behind the name of the sub-workflow it happened in. An error
+// from saving a workflow ("step 1 (Name): …") already counts from one.
+const STORED_STEP =
+  /^((?:sub-workflow ".*?" child failed: )*)step (\d+)(?= \([\s\S]*?\) failed(?: after approval)?:)/
+
+/** A run's stored error with its step numbered as the editor shows it. */
+export const readableRunError = (message: string): string =>
+  message.replace(
+    STORED_STEP,
+    (_, before: string, n: string) => `${before}step ${Number(n) + 1}`
+  )
+
 /** The step's place in the workflow as the editor lists it, from 1. */
 export function stepNumber(
   sr: RecipeStepRun,

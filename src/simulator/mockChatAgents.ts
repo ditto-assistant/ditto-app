@@ -10,6 +10,7 @@ import {
 } from "./simulatorSessionMetadata"
 import { restoreSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import {
+  mergeSimulatorAvatar,
   persistSimulatorAgentCustomization,
   restoreSimulatorAgentCustomizations,
 } from "./simulatorAgentCustomizations"
@@ -242,7 +243,9 @@ function parseSimulatorPixelAvatar(
     typeof record.color === "string" ? record.color.trim().toLowerCase() : ""
   const shape =
     typeof record.shape === "string" ? record.shape.trim().toLowerCase() : ""
-  if (!color && !shape) return { error: "avatar must specify color or shape" }
+  const outfit = storedPixelLook(record)?.outfit
+  if (!color && !shape && !outfit)
+    return { error: "avatar must specify color, shape or outfit" }
   if (color && !(PIXEL_COLORS as readonly string[]).includes(color)) {
     return { error: `unsupported avatar color "${color}"` }
   }
@@ -253,6 +256,7 @@ function parseSimulatorPixelAvatar(
     ok: {
       ...(color ? { color: color as PixelAvatarCustomization["color"] } : {}),
       ...(shape ? { shape: shape as PixelAvatarCustomization["shape"] } : {}),
+      ...(outfit ? { outfit } : {}),
     },
   }
 }
@@ -613,12 +617,7 @@ export function handleMockChatAgents(
       row.status = body.status
     let mergedAvatar: PixelAvatarCustomization | undefined
     if (validAvatar) {
-      const existing = storedPixelLook(row.metadata?.avatar)
-      mergedAvatar = {
-        ...(existing?.color ? { color: existing.color } : {}),
-        ...(existing?.shape ? { shape: existing.shape } : {}),
-        ...validAvatar,
-      }
+      mergedAvatar = mergeSimulatorAvatar(row.metadata?.avatar, validAvatar)
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
       if (mainSession) {
         mainSession.metadata = {

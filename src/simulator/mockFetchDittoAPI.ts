@@ -147,6 +147,7 @@ import {
   recordSimulatorTypingPing,
   searchSimulatorSubjects,
   setSimulatorCardFields,
+  setSimulatorNotificationChannel,
   setSimulatorSessionMemorySaving,
   simulatorConnectorParticipants,
   simulatorGroupMePageState,
@@ -5563,6 +5564,28 @@ const handleSimulatorRequest = (
       },
     }
   }
+  const notificationChannelMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/notification-channel$/
+  )
+  if (method === "PUT" && notificationChannelMatch) {
+    const sessionId = decodeURIComponent(notificationChannelMatch[1])
+    const body = (
+      typeof options.body === "string" ? JSON.parse(options.body) : options.body
+    ) as { enabled?: unknown }
+    const enabled = body?.enabled === true
+    return setSimulatorNotificationChannel(sessionId, enabled)
+      ? {
+          handled: true,
+          status: 200,
+          body: { sessionId, notificationChannel: enabled },
+          delayMs: 250,
+        }
+      : {
+          handled: true,
+          status: 404,
+          body: { error: "Connected chat not found" },
+        }
+  }
   const connectorMemorySavingMatch = path.match(
     /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/memory-saving$/
   )
@@ -8493,7 +8516,7 @@ const handleSimulatorRequest = (
   }
 
   const deleteConversationMatch = path.match(
-    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)(?:\?|$)/
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")

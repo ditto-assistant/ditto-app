@@ -17,6 +17,7 @@ const [threadMuteFlag, setThreadMuteFlag] = createSignal(false)
 
 const mocks = vi.hoisted(() => ({
   setMemorySaving: vi.fn(),
+  setNotificationChannel: vi.fn(),
   listMutedThreads: vi.fn(),
   muteThread: vi.fn(),
   unmuteThread: vi.fn(),
@@ -69,6 +70,8 @@ vi.mock("@/hooks/useAuth", () => ({
 vi.mock("@/api/connectors", () => ({
   setConnectorThreadMemorySaving: (...args: unknown[]) =>
     mocks.setMemorySaving(...args),
+  setConnectorThreadNotificationChannel: (...args: unknown[]) =>
+    mocks.setNotificationChannel(...args),
 }))
 vi.mock("@/hooks/useFeatures", () => ({
   useFeature: () => threadMuteFlag,
@@ -259,6 +262,44 @@ describe("ChatMemorySavingToggle", () => {
     expect(mocks.toastSuccess).not.toHaveBeenCalled()
     await waitFor(() => expect(memorySwitch()).toBeChecked())
     expect(screen.getByText(ON_COPY)).toBeTruthy()
+  })
+})
+
+describe("ChatMemorySavingToggle notification channel", () => {
+  beforeEach(() => {
+    currentAccount = "user-a"
+    setThreadMuteFlag(false)
+    setStores({})
+    mocks.setNotificationChannel.mockReset()
+    mocks.notifyError.mockReset()
+  })
+  afterEach(cleanup)
+  const channelSwitch = () =>
+    screen.getByRole("switch", { name: "Notification channel" })
+
+  it("marks the chat and leaves memory saving alone", async () => {
+    mocks.setNotificationChannel.mockResolvedValue({
+      ok: { sessionId: "external:telegram-ab12cd", notificationChannel: true },
+    })
+    renderToggle(telegram(true))
+    expect(channelSwitch()).not.toBeChecked()
+    fireEvent.click(channelSwitch())
+    await waitFor(() => expect(channelSwitch()).toBeChecked())
+    expect(mocks.setNotificationChannel).toHaveBeenCalledWith(
+      "external:telegram-ab12cd",
+      true,
+      { uid: "user-a" }
+    )
+    expect(memorySwitch()).toBeChecked()
+    expect(sessionsOf("user-b")[0]?.notificationChannel).toBeUndefined()
+  })
+
+  it("goes back when the request fails", async () => {
+    mocks.setNotificationChannel.mockResolvedValue({ err: new Error("no") })
+    renderToggle({ ...telegram(true), notificationChannel: true })
+    fireEvent.click(channelSwitch())
+    await waitFor(() => expect(mocks.notifyError).toHaveBeenCalled())
+    await waitFor(() => expect(channelSwitch()).toBeChecked())
   })
 })
 

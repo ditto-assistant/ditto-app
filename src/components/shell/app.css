@@ -6813,7 +6813,20 @@ button.search-result {
   display: flex;
   min-height: 0;
   min-width: 0;
+  flex-direction: column;
   overflow-y: auto;
+}
+
+/* Content keeps its height and the pane scrolls. Only the empty state fills
+   the pane, so it stays centered. */
+.subject-detail-pane > :not(.desktop-owner-empty) {
+  flex: none;
+}
+
+/* Lines up with the subject title, which .memory-detail centers at 760px. */
+.subject-detail-pane > .memory-detail-back {
+  align-self: flex-start;
+  margin-left: max(16px, calc((100% - 760px) / 2 + 16px));
 }
 
 .memory-directory-controls {

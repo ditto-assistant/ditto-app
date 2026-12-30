@@ -7,7 +7,7 @@ export type Frame = {
   x: number
   turn: number
   nod: number
-  /** Where the eyes look: how far the face slides across and down. */
+  /** Where the eyes look: how far the face slides across and up. */
   gx: number
   gy: number
   lean: number

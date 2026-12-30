@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make an agent's look your own",
+      "features": [
+        {
+          "type": "new",
+          "title": "Change an agent's clothes",
+          "description": "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job."
+        }
+      ]
+    }
+  ]
+}

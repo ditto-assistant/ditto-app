@@ -68,6 +68,7 @@ import {
   replyDraftToRef,
   replyDraftToResolved,
   type ResolvedMessageReply,
+  unavailableReplyDraft,
 } from "@/lib/messageReply"
 import {
   type ComponentProps,
@@ -8881,9 +8882,16 @@ export default function SendMessage(props: SendMessageProps) {
             }).message
           }
 
+          // The message may have been deleted in another tab or on another
+          // device: bring the text back with its reply marked unavailable.
+          if (invalidReplyTarget && submittedReplyDraft)
+            submittedDraft.replyTo = unavailableReplyDraft(submittedReplyDraft)
+
           // Rollback optimistic message and restore the user's input
           const restoredResult = restoreInputAfterError()
           if (invalidReplyTarget && restoredResult === "full") {
+            // Restoring the reply clears its error, so let that happen first.
+            flush()
             setReplyTargetError(errorMessage)
           }
           finishSubmissionWaiting()

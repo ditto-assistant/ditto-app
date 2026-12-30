@@ -62,12 +62,12 @@
   ) {
   display: none;
 }
-.contact-context-slot > .chat-memory-saving {
+.contact-context-slot > :is(.chat-memory-saving, .chat-notification-channel) {
   min-height: 44px;
   padding-inline: 0;
 }
 .contact-context-slot
-  > .chat-memory-saving
+  > :is(.chat-memory-saving, .chat-notification-channel)
   + .conversation-context:not(:empty) {
   margin-top: 16px;
 }

@@ -6,6 +6,7 @@ import {
   flush,
   Show,
 } from "solid-js"
+import { Shirt } from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
@@ -22,6 +23,10 @@ import PixelAvatar, {
   type PixelShape,
   storedPixelLook,
 } from "@/components/shell/PixelAvatar"
+import {
+  nextOutfit,
+  type PixelProp,
+} from "@/components/shell/pixelAvatarCustomization"
 import { PixelAvatarPicker } from "./PixelAvatarPicker"
 import {
   closeCustomizeAgentModal,
@@ -37,6 +42,11 @@ import "./CustomizeAgentModal.css"
  * circular color swatches, and Cancel / Save actions.
  */
 const RESERVED_MAIN_PLACEHOLDERS = new Set(["Main Agent", "New Chat"])
+
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 export function CustomizeAgentModal() {
   const t = useT()
@@ -62,6 +72,8 @@ export function CustomizeAgentModal() {
   const [pickedShape, setShape] = createSignal<PixelShape | undefined>(
     undefined
   )
+  // Every outfit the button has put on, the current one last.
+  const [triedOutfits, setTriedOutfits] = createSignal<PixelProp[]>([])
   const [saving, setSaving] = createSignal(false)
 
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
@@ -84,6 +96,7 @@ export function CustomizeAgentModal() {
       setInitialName(main ? seedName || "Main Ditto" : seedName.trim())
       setColor(undefined)
       setShape(undefined)
+      setTriedOutfits([])
       setSaving(false)
 
       if (focusField === "name") {
@@ -121,9 +134,22 @@ export function CustomizeAgentModal() {
   })
   const color = () => pickedColor() ?? defaultLook()?.color ?? "tide"
   const shape = () => pickedShape() ?? defaultLook()?.shape ?? "round"
-  const avatarChanged = () =>
+  const bodyChanged = () =>
     isPixelAgent() &&
     (color() !== defaultLook()?.color || shape() !== defaultLook()?.shape)
+  const pickedOutfit = () => triedOutfits().at(-1)
+  const wornOutfit = () => pickedOutfit() ?? defaultLook()?.prop ?? "none"
+  const outfitChanged = () =>
+    isPixelAgent() && wornOutfit() !== defaultLook()?.prop
+  const avatarChanged = () => bodyChanged() || outfitChanged()
+  // Main Ditto never wears anything.
+  const canChangeClothes = () => isPixelAgent() && !isMain()
+  const changeClothes = () => {
+    const tried = triedOutfits()
+    const worn = tried.length ? tried : [wornOutfit()]
+    const next = nextOutfit(worn)
+    setTriedOutfits(worn.includes(next) ? [next] : [...worn, next])
+  }
 
   // Save stays disabled until something actually changed, and (for regular
   // agents) while the name is empty, matching the Edit agent dialog.
@@ -158,6 +184,10 @@ export function CustomizeAgentModal() {
     // Only send fields the user actually edited so concurrent updates to
     // untouched fields on another surface are never overwritten.
     const sendName = nameChanged()
+    const avatar = {
+      ...(bodyChanged() ? { color: color(), shape: shape() } : {}),
+      ...(outfitChanged() ? { outfit: wornOutfit() } : {}),
+    }
     const sendAvatar = avatarChanged()
 
     // Preserve the target agent's own graph scope explicitly: an empty kgId
@@ -172,7 +202,7 @@ export function CustomizeAgentModal() {
         kg,
         input: {
           ...(sendName ? { name: nextName() } : {}),
-          ...(sendAvatar ? { avatar: { color: color(), shape: shape() } } : {}),
+          ...(sendAvatar ? { avatar } : {}),
         },
       })
       toast.success(
@@ -230,14 +260,31 @@ export function CustomizeAgentModal() {
                       : ""
                   }
                   size={88}
-                  // Only an avatar edit replaces the stored Paper accessories.
-                  paperLook={
-                    avatarChanged()
-                      ? undefined
-                      : storedPaperLook(current().agent.metadata.avatar)
-                  }
-                  pixelLook={{ color: color(), shape: shape() }}
+                  // A color or shape edit leaves the stored Paper accessories intact.
+                  paperLook={storedPaperLook(current().agent.metadata.avatar)}
+                  pixelLook={{
+                    color: color(),
+                    shape: shape(),
+                    outfit:
+                      pickedOutfit() ??
+                      storedPixelLook(current().agent.metadata.avatar)?.outfit,
+                  }}
+                  still
                 />
+                <Show when={canChangeClothes()}>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={saving()}
+                    data-testid="customize-agent-new-clothes"
+                    onKeyDown={preventRepeatedEnter}
+                    onClick={changeClothes}
+                  >
+                    <Shirt class="size-4" aria-hidden="true" />
+                    <T>New clothes</T>
+                  </Button>
+                </Show>
               </div>
             )}
           </Show>
@@ -267,8 +314,9 @@ export function CustomizeAgentModal() {
             }}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.isComposing) return
-              // Modified Enter can also trigger the form's implicit submit.
+              // Modified or repeated Enter can trigger the form's implicit submit.
               if (
+                event.repeat ||
                 isComposingKey(event) ||
                 event.shiftKey ||
                 event.altKey ||
@@ -313,6 +361,7 @@ export function CustomizeAgentModal() {
               size="sm"
               disabled={!canSave()}
               data-testid="customize-agent-save"
+              onKeyDown={preventRepeatedEnter}
             >
               <Show when={saving()} fallback={<T>Save</T>}>
                 <T>Saving…</T>

@@ -24,6 +24,15 @@ const memberCatalog: AgentToolsResponse = {
   ],
 }
 
+function openDisclosure(button: HTMLElement) {
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  fireEvent.click(button)
+  flush()
+  expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(false)
+  expect(button).toHaveAttribute("aria-expanded", "true")
+  expect(fireEvent.keyDown(button, { key: " " })).toBe(true)
+}
+
 describe("AgentToolPicker filters", () => {
   it.each([
     ["ditto", /Ditto tools/, "Find a tool"],
@@ -62,7 +71,9 @@ describe("AgentToolPicker filters", () => {
           <button type="submit">Create agent</button>
         </form>
       ))
-      fireEvent.click(screen.getByRole("button", { name: heading }))
+      openDisclosure(screen.getByRole("button", { name: heading }))
+      if (group === "app")
+        openDisclosure(screen.getByRole("button", { expanded: false }))
       const filter = await screen.findByRole("textbox", { name })
       fireEvent.input(filter, { target: { value: "Tool 2" } })
       const enter = (options: KeyboardEventInit = {}) => {
@@ -494,8 +505,8 @@ describe("AgentToolPicker company MCP access", () => {
       />
     ))
 
-    fireEvent.click(screen.getByRole("button", { name: /Ditto tools/ }))
-    fireEvent.click(await screen.findByRole("button", { name: /Spaces/ }))
+    openDisclosure(screen.getByRole("button", { name: /Ditto tools/ }))
+    openDisclosure(await screen.findByRole("button", { name: /Spaces/ }))
     fireEvent.click(
       await screen.findByRole("button", { name: "Enable Create Space" })
     )

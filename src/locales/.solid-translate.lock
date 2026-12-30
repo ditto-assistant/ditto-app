@@ -3174,6 +3174,30 @@
       "hash": "da3473b94bfa5b29",
       "source": "Delete MCP Server"
     },
+    "Delete message?": {
+      "hash": "0464d777d1568a1c",
+      "source": "Delete message?"
+    },
+    "Deleting message...": {
+      "hash": "50d6466d60689acc",
+      "source": "Deleting message..."
+    },
+    "Failed to delete message": {
+      "hash": "5ce4aeba4357203a",
+      "source": "Failed to delete message"
+    },
+    "Message deleted": {
+      "hash": "7e94d4b9a46bed9b",
+      "source": "Message deleted"
+    },
+    "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone.": {
+      "hash": "3f13a765133a6113",
+      "source": "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone."
+    },
+    "This memory will be permanently deleted. This can't be undone.": {
+      "hash": "4ca4aa1c95d7a90f",
+      "source": "This memory will be permanently deleted. This can't be undone."
+    },
     "Delete memory?": {
       "hash": "e48dcc05460ff569",
       "source": "Delete memory?"
@@ -22110,6 +22134,10 @@
       "hash": "91bd58c83335b24d",
       "source": "1 failed"
     },
+    "1 failed run": {
+      "source": "1 failed run",
+      "hash": "7341baa81c58cba9"
+    },
     "1 file from your chats": {
       "hash": "b019d232ec1455e5",
       "source": "1 file from your chats"
@@ -26717,6 +26745,10 @@
     "New chats will appear here.": {
       "hash": "ecb1e8e6a5defe05",
       "source": "New chats will appear here."
+    },
+    "New clothes": {
+      "hash": "2e98fd7b5ca996d2",
+      "source": "New clothes"
     },
     "New code task": {
       "hash": "f6e7f40dfef642dd",
@@ -74118,6 +74150,38 @@
       "hash": "3c56604de73e8e7d",
       "source": "Mute a thread or agent"
     },
+    "1 update": {
+      "hash": "b89662bc1372692e",
+      "source": "1 update"
+    },
+    "{{count}} updates": {
+      "hash": "761fff0718572bba",
+      "source": "{{count}} updates"
+    },
+    "Could not change this notification channel": {
+      "hash": "951cdf68633b45cf",
+      "source": "Could not change this notification channel"
+    },
+    "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply.": {
+      "hash": "68fa0053d32673b7",
+      "source": "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply."
+    },
+    "Marked as a notification channel. Your summaries list it as updates.": {
+      "hash": "9602c9b25e500071",
+      "source": "Marked as a notification channel. Your summaries list it as updates."
+    },
+    "Memory and notifications": {
+      "hash": "63d714bf49c80da8",
+      "source": "Memory and notifications"
+    },
+    "No longer a notification channel.": {
+      "hash": "69fc44ddf797d43c",
+      "source": "No longer a notification channel."
+    },
+    "Notification channel": {
+      "hash": "ddc6ce29f43faf85",
+      "source": "Notification channel"
+    },
     "Mute conversations and agents": {
       "hash": "09db0e24ec0b5be7",
       "source": "Mute conversations and agents"
@@ -94153,6 +94217,274 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "A clearer desktop sign-in": {
+      "source": "A clearer desktop sign-in",
+      "hash": "9a0eab29fa911100"
+    },
+    "A more polished look for agent Pixels": {
+      "source": "A more polished look for agent Pixels",
+      "hash": "833416bb603ed606"
+    },
+    "Find people to message": {
+      "source": "Find people to message",
+      "hash": "7d20b1e7ff882c01"
+    },
+    "Find terminal commands faster": {
+      "source": "Find terminal commands faster",
+      "hash": "03f83dc0b43933f9"
+    },
+    "Get command suggestions in the launcher": {
+      "source": "Get command suggestions in the launcher",
+      "hash": "7c88b408d4e8099d"
+    },
+    "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.": {
+      "source": "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.",
+      "hash": "9dae17fe13355ff1"
+    },
+    "Keep agent moves clear": {
+      "source": "Keep agent moves clear",
+      "hash": "93ec9f2732952617"
+    },
+    "Keep the chosen Space selected during a move": {
+      "source": "Keep the chosen Space selected during a move",
+      "hash": "7b17f08e8bb3838f"
+    },
+    "Know when a replied-to message is unavailable": {
+      "source": "Know when a replied-to message is unavailable",
+      "hash": "f9eba96adca5e6cf"
+    },
+    "Reply to messages with confidence": {
+      "source": "Reply to messages with confidence",
+      "hash": "2104fdf8248d0e36"
+    },
+    "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.": {
+      "source": "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.",
+      "hash": "f4dd135970aa22d3"
+    },
+    "Search for people in the desktop launcher": {
+      "source": "Search for people in the desktop launcher",
+      "hash": "bb7cf784ba1adec7"
+    },
+    "See when launcher sign-in is in progress": {
+      "source": "See when launcher sign-in is in progress",
+      "hash": "52ca6490b8db1e96"
+    },
+    "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.": {
+      "source": "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.",
+      "hash": "5242af2cc8096b47"
+    },
+    "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.": {
+      "source": "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.",
+      "hash": "51609c82b28009e7"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.",
+      "hash": "c25a348c4900a949"
+    },
+    "A cleaner Apps list": {
+      "hash": "1e0710dda4aff332",
+      "source": "A cleaner Apps list"
+    },
+    "After an agent move fails, holding Enter no longer starts the move again.": {
+      "hash": "191b17694e1e8d0e",
+      "source": "After an agent move fails, holding Enter no longer starts the move again."
+    },
+    "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes.": {
+      "hash": "e20c24b237527e38",
+      "source": "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes."
+    },
+    "Avoid repeated group toggles": {
+      "hash": "57c33d6cd4bbd869",
+      "source": "Avoid repeated group toggles"
+    },
+    "Change an agent's clothes": {
+      "hash": "a60084da9177dac8",
+      "source": "Change an agent's clothes"
+    },
+    "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose.": {
+      "hash": "7c5b1837f2a80b47",
+      "source": "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose."
+    },
+    "Keep agent moves under control": {
+      "hash": "45fc134ea82b3ead",
+      "source": "Keep agent moves under control"
+    },
+    "Make an agent's look your own": {
+      "hash": "99e6c68a2e27c3b5",
+      "source": "Make an agent's look your own"
+    },
+    "Prevent a held key from retrying a move": {
+      "hash": "967aba98226892c0",
+      "source": "Prevent a held key from retrying a move"
+    },
+    "Remove the extra count from Apps": {
+      "hash": "3ac0824f345d5c53",
+      "source": "Remove the extra count from Apps"
+    },
+    "See consistent Pixel faces and outfits": {
+      "hash": "e10d0d7aab43af1c",
+      "source": "See consistent Pixel faces and outfits"
+    },
+    "The Apps row no longer includes the extra count. Use Edit apps to open the app editor.": {
+      "hash": "2d17e98972e1b21c",
+      "source": "The Apps row no longer includes the extra count. Use Edit apps to open the app editor."
+    },
+    "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job.": {
+      "hash": "259987fffdfdea03",
+      "source": "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job."
+    },
+    "Use notification groups with the keyboard": {
+      "hash": "95ff87757f36b0f3",
+      "source": "Use notification groups with the keyboard"
+    },
+    "Choose where notifications go": {
+      "source": "Choose where notifications go",
+      "hash": "03e36c4b913f6cd8"
+    },
+    "Set a connected chat as a notification channel": {
+      "source": "Set a connected chat as a notification channel",
+      "hash": "c7524057b7e51f50"
+    },
+    "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
+      "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.",
+      "hash": "7b7fa5c743c6f71b"
+    },
+    "Keep lists in sync": {
+      "hash": "0b1f43268555d4a8",
+      "source": "Keep lists in sync"
+    },
+    "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries.": {
+      "hash": "ab6257b98a29cf47",
+      "source": "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries."
+    },
+    "See current items in your lists": {
+      "hash": "0ca255191a185d26",
+      "source": "See current items in your lists"
+    },
+    "This is a long post. X only accepts it from accounts with X Premium.": {
+      "hash": "59561fcc78edac8d",
+      "source": "This is a long post. X only accepts it from accounts with X Premium."
+    },
+    "This field is required.": {
+      "hash": "68cadcee19d24b1a",
+      "source": "This field is required."
+    },
+    "Type your other answer.": {
+      "hash": "b17a5de21f7569bd",
+      "source": "Type your other answer."
+    },
+    "Enter a number.": {
+      "hash": "7b2968fb595b02f1",
+      "source": "Enter a number."
+    },
+    "Enter {{min}} or more.": {
+      "hash": "d817d86da9327b4d",
+      "source": "Enter {{min}} or more."
+    },
+    "Enter {{max}} or less.": {
+      "hash": "dec33f7d909ad26f",
+      "source": "Enter {{max}} or less."
+    },
+    "Fill in the highlighted fields first.": {
+      "hash": "c68508568e43eb74",
+      "source": "Fill in the highlighted fields first."
+    },
+    "Fill in the form first.": {
+      "hash": "704ddd08ef2b9517",
+      "source": "Fill in the form first."
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.",
+      "hash": "b8ae4ab05c50bf7a"
+    },
+    "Clearer question cards": {
+      "source": "Clearer question cards",
+      "hash": "81a684b8b920636c"
+    },
+    "Close a memory when it’s deleted": {
+      "source": "Close a memory when it’s deleted",
+      "hash": "db1bab64b9c16f2e"
+    },
+    "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.": {
+      "source": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.",
+      "hash": "67e690bd6ac17684"
+    },
+    "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.": {
+      "source": "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.",
+      "hash": "36fc5727c7574e5c"
+    },
+    "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.": {
+      "source": "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.",
+      "hash": "5254dfdb7080ea8c"
+    },
+    "Keep deleted memories out of view": {
+      "source": "Keep deleted memories out of view",
+      "hash": "57b0b305a1864f94"
+    },
+    "Keep the conversation flowing": {
+      "source": "Keep the conversation flowing",
+      "hash": "102ab4eee427bff7"
+    },
+    "Keep tool permissions open while holding Enter": {
+      "source": "Keep tool permissions open while holding Enter",
+      "hash": "fcd187ce32f17351"
+    },
+    "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.": {
+      "source": "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.",
+      "hash": "b993d9fcd775d025"
+    },
+    "Prevent repeated changes when holding Enter": {
+      "source": "Prevent repeated changes when holding Enter",
+      "hash": "47de9ca62da3b1a3"
+    },
+    "Search chat history": {
+      "source": "Search chat history",
+      "hash": "e82222090987ca85"
+    },
+    "See when older messages are loading": {
+      "source": "See when older messages are loading",
+      "hash": "85fe205a0b299562"
+    },
+    "Send a message while Ditto is replying": {
+      "source": "Send a message while Ditto is replying",
+      "hash": "fc2d300a94a3b21e"
+    },
+    "Smoother file editing": {
+      "source": "Smoother file editing",
+      "hash": "41eb6bc7b12dc030"
+    },
+    "Smoother tool selection": {
+      "source": "Smoother tool selection",
+      "hash": "1ddd400103be228e"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "source": "Switch between preview and source without disrupting edits",
+      "hash": "d1f1e1241a0ddba9"
+    },
+    "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.": {
+      "source": "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.",
+      "hash": "1ca523f1157e7101"
+    },
+    "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results.": {
+      "hash": "dc2f3a44c643276f",
+      "source": "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results."
+    },
+    "Clear validation messages when you make a choice": {
+      "hash": "923fa928020cd36a",
+      "source": "Clear validation messages when you make a choice"
+    },
+    "Keep keyboard focus after loading more results": {
+      "hash": "6eeb9383ff7ad7f8",
+      "source": "Keep keyboard focus after loading more results"
+    },
+    "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label.": {
+      "hash": "cbef76ab6754b22e",
+      "source": "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label."
+    },
+    "Search chat media": {
+      "hash": "6b7c68ddd299d82c",
+      "source": "Search chat media"
     }
   }
 }

@@ -242,6 +242,13 @@ const seedValuesFor = (input: GenUIInput): string[] => {
     .filter(Boolean)
 }
 
+/** "Budget: 40", but "What should it do first? Say hello" after a question. */
+const labelledAnswer = (label: string, answer: string): string => {
+  const name = label.trim()
+  const ends = /[?!.:\u2026\uFF1F\uFF01\u3002\uFF1A]$/.test(name)
+  return `${name}${ends ? "" : ":"} ${answer}`
+}
+
 export const GenUICard: Component<{
   value: GenUICardValue
   pageQuestions?: boolean
@@ -260,6 +267,7 @@ export const GenUICard: Component<{
   // means the inline copy in the transcript and the modal copy are two views
   // of one form rather than two forms. See lib/genUIDrafts.
   const draft = () => genUIDraftFor(props.value.uiId)
+  const t = useT()
 
   /**
    * What the card itself shipped, before any edit.
@@ -307,20 +315,23 @@ export const GenUICard: Component<{
    * good. Validation is deliberately shallow — required, "Other" with nothing
    * in it, and numeric bounds — because anything stricter would be the model
    * guessing at rules it cannot enforce on its own side anyway.
+   *
+   * No message repeats the field's label: it sits right above, and labels are
+   * often whole questions ("What should it do first? is required.").
    */
   const validateFields = (): Record<string, string> => {
     const errors: Record<string, string> = {}
     for (const input of props.value.inputs) {
       const values = valuesFor(input.id).filter((value) => value.trim())
       if (input.required && values.length === 0) {
-        errors[input.id] = `${input.label} is required.`
+        errors[input.id] = t(msg("This field is required."))
         continue
       }
       if (
         values.includes(GEN_UI_OTHER_VALUE) &&
         !otherTextFor(input.id).trim()
       ) {
-        errors[input.id] = `Say what "other" means for ${input.label}.`
+        errors[input.id] = t(msg("Type your other answer."))
         continue
       }
       if (resolveGenUIControl(input) !== "number") continue
@@ -328,11 +339,11 @@ export const GenUICard: Component<{
       if (!raw) continue
       const numeric = Number(raw)
       if (Number.isNaN(numeric)) {
-        errors[input.id] = `${input.label} must be a number.`
+        errors[input.id] = t(msg("Enter a number."))
       } else if (input.min !== undefined && numeric < input.min) {
-        errors[input.id] = `${input.label} must be at least ${input.min}.`
+        errors[input.id] = t(msg("Enter {{min}} or more."), { min: input.min })
       } else if (input.max !== undefined && numeric > input.max) {
-        errors[input.id] = `${input.label} must be at most ${input.max}.`
+        errors[input.id] = t(msg("Enter {{max}} or less."), { max: input.max })
       }
     }
     return errors
@@ -366,11 +377,10 @@ export const GenUICard: Component<{
     props.value.inputs
       .map((input) => [input, formatFieldAnswer(input)] as const)
       .filter(([, answer]) => answer)
-      .map(([input, answer]) => `${input.label}: ${answer}`)
+      .map(([input, answer]) => labelledAnswer(input.label, answer))
       .join("\n")
 
   const [sent, setSent] = createSignal(false)
-  const t = useT()
   const [cursor, setCursor] = createSignal<{ uiId: string; fieldId: string }>()
   const setPage = (position: number) => {
     const field = props.value.inputs[position]
@@ -425,6 +435,7 @@ export const GenUICard: Component<{
       }
     }
     setError("")
+    setMissing(undefined)
     setConfirmationAction(undefined)
     // Next, Back and Start replace or disable each other between steps, so the
     // pressed button can't keep focus.
@@ -497,7 +508,7 @@ export const GenUICard: Component<{
           .filter((item) => picked.includes(item.id))
           .map((item) => item.label)
         if (chosen.length === 0) return ""
-        return `${section.title || "Selected"}: ${chosen.join(", ")}`
+        return labelledAnswer(section.title || "Selected", chosen.join(", "))
       })
       .filter(Boolean)
       .join("\n")
@@ -508,6 +519,28 @@ export const GenUICard: Component<{
     saveGenUIDraft(props.value.uiId, { reply: next })
   const [sendingReply, setSendingReply] = createSignal(false)
   const [error, setError] = createSignal("")
+  /**
+   * What the last submit found missing. The line it shows is worked out from
+   * the form as it is now, so it goes as soon as the form is fixed.
+   */
+  const [missing, setMissing] = createSignal<"fields" | "answer">()
+  const missingText = (): string => {
+    if (missing() === "fields") {
+      const onScreen = paged()
+        ? [props.value.inputs[index()]]
+        : props.value.inputs
+      return onScreen.some((input) => fieldErrors()[input.id])
+        ? t(msg("Fill in the highlighted fields first."))
+        : ""
+    }
+    if (
+      missing() === "answer" &&
+      !formatFieldAnswers() &&
+      !formatPickedAnswers()
+    )
+      return t(msg("Fill in the form first."))
+    return ""
+  }
   const priorAnswer = () => genUIAnswerFor(props.value.uiId)
   const isResolved = createMemo(
     () =>
@@ -610,10 +643,12 @@ export const GenUICard: Component<{
       return
     const problems = validateFields()
     setFieldErrors(problems)
+    setMissing(undefined)
     const invalid = props.value.inputs.findIndex((input) => problems[input.id])
     if (invalid >= 0) {
       if (paged()) setPage(invalid)
-      setError("Fill in the highlighted fields first.")
+      setError("")
+      setMissing("fields")
       focusField(props.value.inputs[invalid].id, event)
       return
     }
@@ -640,7 +675,8 @@ export const GenUICard: Component<{
       .filter(Boolean)
       .join("\n\n")
     if (!response) {
-      setError("Fill in the form first.")
+      setError("")
+      setMissing("answer")
       return
     }
     // A pure form card has no authored action to ride on, so the submit is a
@@ -707,6 +743,7 @@ export const GenUICard: Component<{
     setSkipping(true)
     setError("")
     setFieldErrors({})
+    setMissing(undefined)
     const receipt = await requestGenUIResponse({
       uiId: props.value.uiId,
       actionId: action.id,
@@ -1092,9 +1129,9 @@ export const GenUICard: Component<{
         </form>
       </Show>
 
-      <Show when={error()}>
+      <Show when={error() || missingText()}>
         <p class="gen-ui-error" role="alert">
-          {error()}
+          {error() || missingText()}
         </p>
       </Show>
 

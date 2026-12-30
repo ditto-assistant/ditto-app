@@ -722,6 +722,7 @@ const STREAM_EVENT_TYPES: ReadonlySet<string> = new Set([
   "chat.emote",
   "chat.progress",
   "chat.usage",
+  "chat.user_message",
   "seed.memories",
   "reasoning.content",
   "reasoning.complete",
@@ -814,6 +815,7 @@ export type StreamEventPlan =
         | "model-routing"
         | "chat-emote"
         | "chat-progress"
+        | "user-message"
       data: unknown
     } & StreamIdentityPlan)
   | ({
@@ -1290,7 +1292,9 @@ export function planStreamEvent(
                         ? "chat-emote"
                         : event.type === "chat.progress"
                           ? "chat-progress"
-                          : null
+                          : event.type === "chat.user_message"
+                            ? "user-message"
+                            : null
   if (dataPhase) {
     return {
       kind: "stream",
@@ -1418,6 +1422,20 @@ function mergeQueueIdentity(
     messageID: next.messageID || previous.messageID,
     clientMessageID: next.clientMessageID || previous.clientMessageID,
   }
+}
+
+/**
+ * The turn a queue row's message joined, or "". Such a message was sent while
+ * that turn was running and is shown inside its reply, so the row is not a
+ * waiting message and never gets a reply of its own. The backend clears the
+ * mark when the row has to run by itself after all.
+ */
+export function joinedTurnIDOf(row: ChatSocketEvent): string {
+  // A failed message is not part of any reply. It keeps its row, with Retry.
+  if (row.status === "failed") return ""
+  const turnID = (row.metadata as { joinedTurnID?: unknown } | null | undefined)
+    ?.joinedTurnID
+  return typeof turnID === "string" ? turnID : ""
 }
 
 function queueRowUpdatedAt(row: ChatSocketEvent): number {
@@ -1615,7 +1633,7 @@ export function applyQueueMessages(
   const deduped = reconcileQueueSnapshot(
     state?.items ?? [],
     dedupeQueueMessages(items)
-  )
+  ).filter((row) => !joinedTurnIDOf(row))
   return {
     agentID,
     agentTitle: firstAgentTitle(deduped) || state?.agentTitle || "",
@@ -1688,6 +1706,8 @@ export interface QueueCompletedPairLink {
   agentID: string
   turnID: string
   pairID: string
+  /** Set when the message was answered inside this other turn's reply. */
+  joinedTurnID?: string
 }
 
 /**
@@ -1716,7 +1736,9 @@ export function queueSnapshotCompletedPairs(
       typeof pairID === "string" &&
       pairID
     ) {
+      const joinedTurnID = joinedTurnIDOf(row)
       links.push({
+        ...(joinedTurnID ? { joinedTurnID } : {}),
         graphID: row.graphID || event.graphID,
         agentID: row.agentID || agentID,
         turnID,
@@ -1768,6 +1790,7 @@ export function planQueueSnapshot(
  * - failed           → KEEP the row so its saved prompt, failure detail, and
  *   retry action survive both live updates and reloads.
  * - completed/canceled → REMOVE the row (it left the actionable queue state).
+ * - joined a running turn → REMOVE the row (that turn's reply shows it).
  * Recomputes counts. Also an initializer when `state` is undefined.
  */
 export function applyQueueMessageEvent(
@@ -1784,7 +1807,9 @@ export function applyQueueMessageEvent(
   )
   const index = matches[0] ?? -1
   const shouldRemove =
-    message.status === "completed" || message.status === "canceled"
+    message.status === "completed" ||
+    message.status === "canceled" ||
+    !!joinedTurnIDOf(message)
   // A stream.error precedes the durable queue-row transition and may carry a
   // raw provider error. Keep the last queued/running row until the sanitized
   // `message { status: failed }` frame arrives rather than exposing that raw

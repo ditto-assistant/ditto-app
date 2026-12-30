@@ -201,4 +201,46 @@ describe("WorkflowStatusCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Inspect" }))
     expect(onSelectRun).toHaveBeenCalledWith("run-98")
   })
+
+  it.each([
+    [1, "1 failed run"],
+    [2, "2 consecutive failures"],
+  ])("says %s failures in a row as %s", async (count, label) => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      health: { ...sampleStatus.health, consecutiveFailures: count },
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(await screen.findByText(label)).toBeTruthy()
+  })
+
+  it("numbers steps from one in recent failures and the error in the badge", async () => {
+    mocks.fetchDittoAPIOrThrow.mockResolvedValue({
+      ...sampleStatus,
+      health: {
+        ...sampleStatus.health,
+        attention: "paused_failures",
+        attentionDetail: "step 1 (Send) failed: refused",
+      },
+      recentFailures: [
+        {
+          ...sampleStatus.recentFailures[0],
+          errorMessage: "step 0 (Step 1) failed: boom",
+        },
+      ],
+    })
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <WorkflowStatusCard recipeId="rec-1" />
+      </QueryClientProvider>
+    ))
+    expect(
+      await screen.findByText("step 2 (Send) failed: refused")
+    ).toBeTruthy()
+    expect(screen.getByText(/· step 1 \(Step 1\) failed: boom/)).toBeTruthy()
+  })
 })

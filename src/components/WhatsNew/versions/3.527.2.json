@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep deleted memories out of view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Close a memory when it’s deleted",
+          "description": "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory."
+        }
+      ]
+    }
+  ]
+}

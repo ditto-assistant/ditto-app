@@ -7,6 +7,8 @@ import { MessageContextSchema } from "@/types/messageContext"
 const SingleMemorySchema = z.object({
   id: z.string(),
   timestamp: z.coerce.date(),
+  // The graph the memory is in.
+  kgID: z.string().optional(),
   // Where this memory came from (e.g. an MCP `source` like a CI run, agent, or
   // app). The backend already returns these; the FE schema was dropping them.
   source: z.string().optional(),
