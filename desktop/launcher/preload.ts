@@ -296,6 +296,7 @@ function run(ui: Elements) {
       files: files.map(({ file }) => ({
         name: file.name,
         size: file.bytes.byteLength,
+        type: file.type,
       })),
       to: state.to,
       chats: state.chats,
@@ -697,11 +698,10 @@ function run(ui: Elements) {
     }
     if (state.dictation !== "off" || state.openChatBusy) return
     const text = input.value.trim()
-    const problem = text
-      ? openChatProblem(app, target, text, files.length)
-      : files.length
-        ? openChatProblem(app, target, "", files.length)
-        : "Type a message first"
+    const pictures = files.map(({ file }) => file)
+    const problem =
+      openChatProblem(app, target, text, pictures) ||
+      (text ? "" : "Type a message first")
     if (problem) {
       say(problem)
       return
@@ -709,7 +709,7 @@ function run(ui: Elements) {
     state.openChatBusy = true
     // The bar hides so the app can take the keys, and comes back with the
     // message and the reason if it did not go.
-    const sent = await invoke("open-chat", app.id, target, text)
+    const sent = await invoke("open-chat", app.id, target, text, pictures)
     state.openChatBusy = false
     if (sent) clear()
   }

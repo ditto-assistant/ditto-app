@@ -56,3 +56,14 @@ body {
 .box:focus .box__ghost {
   opacity: 0.65;
 }
+.box__pictures {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.box__pictures img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 8px;
+}

@@ -82,7 +82,7 @@ describe("the bar's list of conversations", () => {
   const { open, rows } = readChats(claudeElements(), CLAUDE_WINDOW)
   const listed: OpenChats = { appId: claude.id, open, chats: rows }
   const shown = (from: OpenChats | null) =>
-    openChatGroup(claude as never, "hi", 0, from).map(({ rows: all }) =>
+    openChatGroup(claude as never, "hi", [], from).map(({ rows: all }) =>
       all.map(({ key, title, kind }) => `${key} ${title} ${kind}`)
     )
 

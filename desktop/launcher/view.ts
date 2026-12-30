@@ -117,7 +117,7 @@ export interface ViewInput {
   asking: boolean
   /** The settings page is showing. */
   settingsOpen: boolean
-  files: readonly { name: string; size: number }[]
+  files: readonly { name: string; size: number; type: string }[]
   /** Set once Tab turned this into a message to a chat. */
   to: Destination | null
   chats: LauncherChats
@@ -385,12 +385,7 @@ export function buildView(input: ViewInput): View {
   if (to?.step === "open-chat")
     return {
       mode: "chat",
-      groups: openChatGroup(
-        to.app,
-        input.text,
-        input.files.length,
-        input.openChats
-      ),
+      groups: openChatGroup(to.app, input.text, input.files, input.openChats),
     }
   if (to) {
     const problem = chatProblem(to.chat, input.text, input.files)

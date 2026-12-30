@@ -214,3 +214,32 @@ export function parseKnownField(value: unknown): KnownField | null {
       }
     : null
 }
+
+const AROUND = { side: 40, above: 220, below: 90 }
+
+/**
+ * How many pictures and buttons are around a message box, and whether anything
+ * there is still loading. An attached picture adds to them in every app.
+ */
+export function nearby(elements: unknown, window: Frame, field: Field) {
+  const left = window.x + field.at.x * window.w - AROUND.side
+  const right = left + field.at.w * window.w + 2 * AROUND.side
+  const top = window.y + field.at.y * window.h - AROUND.above
+  const bottom = window.y + (field.at.y + field.at.h) * window.h + AROUND.below
+  let count = 0
+  let loading = false
+  for (const row of (Array.isArray(elements) ? elements : []) as Record<
+    string,
+    unknown
+  >[]) {
+    const frame = parseFrame(row?.frame)
+    if (!frame) continue
+    const x = frame.x + frame.w / 2
+    const y = frame.y + frame.h / 2
+    if (x < left || x > right || y < top || y > bottom) continue
+    if (row.role === "AXImage" || row.role === "AXButton") count++
+    if (row.role === "AXProgressIndicator" || row.role === "AXBusyIndicator")
+      loading = true
+  }
+  return { count, loading }
+}

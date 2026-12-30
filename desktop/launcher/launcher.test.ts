@@ -204,7 +204,7 @@ describe("launcher view", () => {
   it.each([
     { text: "xqzw" },
     { text: "summarize what changed in the repo since Monday" },
-    { files: [{ name: "a.png", size: 1 }] },
+    { files: [{ name: "a.png", size: 1, type: "" }] },
   ])("asks the main agent first for %o", (input) => {
     const result = view(input)
     expect(result.mode).toBe("prompt")
@@ -371,7 +371,7 @@ describe("sending to a chat", () => {
     expect(named("m")).toEqual([])
     expect(named("ask maya about the launch")).toEqual([])
     expect(search("ask maya about the launch").mode).toBe("prompt")
-    const files = [{ name: "a.png", size: 1 }]
+    const files = [{ name: "a.png", size: 1, type: "" }]
     expect(named("maya", { files })).toEqual([])
   })
 

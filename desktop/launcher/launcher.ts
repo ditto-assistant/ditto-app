@@ -33,6 +33,7 @@ import {
   MAX_PROMPT_LENGTH,
   parseChats,
   parseDictation,
+  parseFiles,
   parsePrompt,
   parseResults,
   parseSnapshot,
@@ -636,7 +637,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         return true
       }
       case "open-chat": {
-        const [appId, wanted, raw] = args
+        const [appId, wanted, raw, attached] = args
         const target = parseChatTarget(wanted)
         const chatApp = apps.find((row) => row.id === appId)
         if (!chatApp || !chatAppId(chatApp)) return false
@@ -651,7 +652,12 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
           return false
         const text = raw.trim()
-        if (!text || openChatProblem(chatApp, target, text, 0)) return false
+        const pictures = parseFiles(attached)
+        if (!text || openChatProblem(chatApp, target, text, pictures))
+          return false
+        // One left behind must not go unnoticed.
+        if (Array.isArray(attached) && attached.length !== pictures.length)
+          return false
         hide()
         const outcome =
           target === "new"
@@ -666,10 +672,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               )
             : await sendToOpenChat(chatApp, text, {
                 chat: chat ?? undefined,
+                pictures: pictures.map(({ bytes }) => bytes),
                 computer: options.computer,
                 pickField,
                 pickBox: (over, boxes) =>
-                  pickBox(options.boxPicker, over, boxes, text),
+                  pickBox(options.boxPicker, over, boxes, text, pictures),
                 known: store.fields,
                 remember: (id, field) => {
                   const { [id]: _old, ...rest } = store.fields

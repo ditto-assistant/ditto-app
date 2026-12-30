@@ -61,15 +61,22 @@ export const openChatTab = (app: LauncherApp): Row["tab"] =>
     ? { label: "Send a message", action: { type: "write-open-chat", app } }
     : undefined
 
+/** Pictures go through the clipboard, which holds only these for certain. */
+const PICTURES = new Set(["image/png", "image/jpeg", "image/webp"])
+
 /** Why this message cannot go there as it is, or "". */
 export function openChatProblem(
   app: LauncherApp,
   target: OpenChatTarget,
   text: string,
-  files: number
+  files: readonly { type: string }[]
 ): string {
-  if (files > 0)
-    return `${app.name} takes text only here. Remove the files to send.`
+  if (files.some((file) => !PICTURES.has(file.type)))
+    return "Only text and pictures can go here. Remove the other files."
+  if (files.length > 0 && target === "new")
+    return "A new chat takes text only here. Remove the pictures to send."
+  if (files.length > 0 && !text.trim())
+    return "Type a message to go with the picture"
   const over = text.trim().length - MAX_LINK_PROMPT
   return target === "new" && over > 0
     ? `${over.toLocaleString("en")} characters too long for a new chat`
@@ -79,7 +86,7 @@ export function openChatProblem(
 export function openChatGroup(
   app: LauncherApp,
   text: string,
-  files: number,
+  files: readonly { type: string }[],
   listed: OpenChats | null
 ): Group[] {
   const row = (

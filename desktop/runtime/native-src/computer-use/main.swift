@@ -76,7 +76,7 @@ if action == "settings-window" {
   }
   output(["activated": app.activate(options: [])])
 } else if action == "hold-clipboard" {
-  exit(holdClipboard() ? 0 : 1)
+  exit(holdClipboard(picture: arguments.contains("picture")) ? 0 : 1)
 } else if !trusted {
   output(["error": "Give Ditto Desktop Accessibility permission in macOS Settings before using computer control."])
   exit(1)

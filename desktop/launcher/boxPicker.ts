@@ -1,6 +1,7 @@
 import { BrowserWindow } from "electron"
 import { join } from "node:path"
 import type { Frame } from "./messageField"
+import type { LauncherFile } from "./model"
 import { markLauncherWindow } from "./windows"
 
 /** An app reports only the line of text, not the rounded box drawn around it. */
@@ -24,7 +25,8 @@ export function pickBox(
   assets: string,
   over: Frame,
   boxes: readonly PickableBox[],
-  text: string
+  text: string,
+  pictures: readonly LauncherFile[]
 ): Promise<number | null> {
   return new Promise((resolve) => {
     const window = new BrowserWindow({
@@ -88,6 +90,7 @@ export function pickBox(
             },
           })),
           text,
+          pictures: pictures.map(({ type, bytes }) => ({ type, bytes })),
         })
         window.show()
         // Going to another app is a way of saying no.

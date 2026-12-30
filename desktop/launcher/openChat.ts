@@ -18,6 +18,7 @@ import {
   holds,
   type KnownField,
   knownField,
+  nearby,
   parseFrame,
   readFields,
   takesMessages,
@@ -27,6 +28,8 @@ import { chatAppId } from "./openChatView"
 
 /** After this the driver takes no more calls for this message. */
 const LIMIT_MS = 30_000
+/** An app gets this long to take in one picture. */
+const PICTURE_MS = 10_000
 /** How long someone gets to turn a permission on. */
 const PERMISSION_S = 180
 
@@ -70,6 +73,8 @@ export interface ChatComputer {
 export interface OpenChatOptions {
   /** A conversation from the app's own list, to open first. */
   chat?: ListedChat
+  /** Pasted after the message, one at a time. */
+  pictures?: readonly Uint8Array[]
   computer: () => ChatComputer
   /**
    * Which box takes messages: its index, null when none clearly does, or
@@ -83,8 +88,8 @@ export interface OpenChatOptions {
   pickBox: (over: Frame, boxes: PickableBox[]) => Promise<number | null>
   known: Record<string, KnownField>
   remember: (app: string, field: KnownField | null) => void
-  /** Puts the text on the clipboard until the returned function is called. */
-  holdClipboard: (text: string) => Promise<() => void>
+  /** Puts this on the clipboard until the returned function is called. */
+  holdClipboard: (content: string | Uint8Array) => Promise<() => void>
   wait?: (ms: number) => Promise<void>
   now?: () => number
 }
@@ -147,10 +152,11 @@ export const newClaudeChat = (text: string) =>
  */
 export function holdClipboard(
   helper: string,
-  text: string
+  content: string | Uint8Array
 ): Promise<() => void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(helper, ["hold-clipboard"], {
+    const kind = typeof content === "string" ? "text" : "picture"
+    const child = spawn(helper, ["hold-clipboard", kind], {
       stdio: ["pipe", "pipe", "ignore"],
     })
     const failed = () => {
@@ -166,7 +172,9 @@ export function holdClipboard(
       clearTimeout(timer)
       resolve(() => child.stdin.end())
     })
-    child.stdin.write(`${Buffer.from(text).toString("base64")}\n`)
+    child.stdin.write(
+      `${Buffer.from(content as Uint8Array).toString("base64")}\n`
+    )
   })
 }
 
@@ -216,7 +224,9 @@ export async function sendToOpenChat(
   const now = options.now ?? Date.now
   const wait =
     options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
-  let deadline = now() + LIMIT_MS
+  const pictures = options.pictures ?? []
+  const limit = LIMIT_MS + pictures.length * PICTURE_MS
+  let deadline = now() + limit
   const unsure = `It’s in ${app.name}, but may not have sent. Check there first.`
   const unsent = `Check ${app.name}: your message may be in it, but wasn’t sent.`
   const lost = `That didn’t reach ${app.name}. Try again.`
@@ -328,7 +338,6 @@ export async function sendToOpenChat(
       : findKnown(partial, options.known[appId])
     let chosen = false
     if (!field) {
-      const asked = now()
       deadline = Infinity
       const index = await options.pickBox(
         window.frame,
@@ -342,7 +351,7 @@ export async function sendToOpenChat(
           },
         }))
       )
-      deadline = asked + LIMIT_MS + (now() - asked)
+      deadline = now() + limit
       field = index === null ? null : (seen[index] ?? null)
       if (!field) throw new Problem("Not sent. Press Enter to try again.")
       chosen = true
@@ -383,6 +392,36 @@ export async function sendToOpenChat(
       }
     } finally {
       release()
+    }
+    for (const picture of pictures) {
+      const around = (view: Look, at: Field) =>
+        nearby(view.elements, window.frame, at)
+      /** The box, once what is around it stops changing. */
+      const settled = (ms: number, more: number) => {
+        let last = -1
+        return lookFor(ms, (found, complete, view) => {
+          const again = complete ? findAgain(found, box) : null
+          if (!again || !holds(again, text)) return null
+          const { count, loading } = around(view, again)
+          const same = count === last
+          last = count
+          return same && !loading && count > more ? { again, count } : null
+        })
+      }
+      const before = await settled(2_500, -1)
+      if (!before) throw new Problem(unsent)
+      const giveBack = await options.holdClipboard(picture)
+      try {
+        await press(before.again, "v", ["cmd"])
+        const after = await settled(PICTURE_MS, before.count)
+        if (!after)
+          throw new Problem(
+            `Your message is in ${app.name}, but the picture may not be. Nothing was sent.`
+          )
+        filled = after.again
+      } finally {
+        giveBack()
+      }
     }
     // Someone who had to choose sees it land, and sends it themselves.
     if (chosen) return { sent: false, placed: true }

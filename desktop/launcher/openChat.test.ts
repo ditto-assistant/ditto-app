@@ -93,9 +93,14 @@ describe("chat apps in the launcher", () => {
 
   it("says what is in the way before sending", () => {
     const long = "a".repeat(MAX_LINK_PROMPT + 5)
-    expect(openChatProblem(slack, "current", "hi", 1)).toMatch(/^Slack.*text/)
-    expect(openChatProblem(claude, "new", long, 0)).toMatch(/^5 characters/)
-    expect(openChatProblem(claude, "current", long, 0)).toBe("")
+    const picture = [{ type: "image/png" }]
+    const other = [...picture, { type: "application/pdf" }]
+    expect(openChatProblem(slack, "current", "hi", other)).toMatch(/pictures/)
+    expect(openChatProblem(slack, "current", "hi", picture)).toBe("")
+    expect(openChatProblem(slack, "current", " ", picture)).toMatch(/^Type/)
+    expect(openChatProblem(claude, "new", "hi", picture)).toMatch(/text only/)
+    expect(openChatProblem(claude, "new", long, [])).toMatch(/^5 characters/)
+    expect(openChatProblem(claude, "current", long, [])).toBe("")
   })
 })
 
@@ -122,7 +127,7 @@ const WINDOW = 7
  * stale looks and uncertain results apply here as they do on a Mac.
  */
 function mac(boxes: Box[], change: Record<string, unknown> = {}) {
-  let clipboard = "what was copied before"
+  let clipboard: string | Uint8Array = "what was copied before"
   let clock = 0
   let looks = 0
   const keys: string[] = []
@@ -131,7 +136,11 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
   const described: boolean[] = []
   const app = {
     boxes,
-    onReturn: (to: Box) => void (to.value = ""),
+    onReturn: (to: Box) => void ((to.value = ""), (app.pictures = 0)),
+    /** Attached above the box, and how many looks each takes to load. */
+    pictures: 0,
+    loads: 0,
+    takesPictures: true,
     onPaste: (to: Box, text: string) => void (to.value = text),
     effect: "unverifiable",
     failKeys: false,
@@ -202,6 +211,18 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
                   },
                 ]
               : []),
+            ...Array.from({ length: app.pictures }, (_, index) => ({
+              role: "AXImage",
+              frame: { x: 420 + index * 60, y: 690, w: 50, h: 50 },
+            })),
+            ...(app.pictures && app.loads-- > 0
+              ? [
+                  {
+                    role: "AXProgressIndicator",
+                    frame: { x: 430, y: 700, w: 20, h: 20 },
+                  },
+                ]
+              : []),
             ...app.boxes.map((row, index) => ({
               role: row.role,
               label: row.label,
@@ -227,7 +248,9 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
         keys.push([...args.modifiers, args.key].join("+"))
         if (app.failKeys) return { isError: true }
         const to = app.boxes[Number(String(args.element_token).split(":")[1])]
-        if (args.key === "v") app.onPaste(to, clipboard)
+        if (args.key === "v" && typeof clipboard !== "string")
+          app.pictures += app.takesPictures ? 1 : 0
+        else if (args.key === "v") app.onPaste(to, clipboard as string)
         else app.onReturn(to)
         return { effect: app.effect }
       }
@@ -332,6 +355,33 @@ describe("sending into the open conversation", () => {
     // One box needs nobody's opinion.
     expect(it.options.pickField).not.toHaveBeenCalled()
     expect(it.service.sessions.size).toBe(0)
+  })
+
+  const pictures = [new Uint8Array([1]), new Uint8Array([2])]
+
+  it("adds pictures after the message, and waits for them to load", async () => {
+    const it = mac([box()], { loads: 6 })
+    const loading: number[] = []
+    const { onReturn } = it.app
+    it.app.onReturn = (to: Box) => {
+      loading.push(it.app.pictures, Math.max(0, it.app.loads))
+      onReturn(to)
+    }
+    expect(
+      await sendToOpenChat(claude, "Look", { ...it.options, pictures })
+    ).toEqual({ sent: true })
+    expect(it.keys).toEqual(["cmd+v", "cmd+v", "cmd+v", "return"])
+    expect(loading).toEqual([2, 0])
+    expect(it.clipboard()).toBe("what was copied before")
+  })
+
+  it("sends nothing when a picture does not show up", async () => {
+    const it = mac([box()], { takesPictures: false })
+    expect(
+      await sendToOpenChat(claude, "Look", { ...it.options, pictures })
+    ).toEqual(problem(/picture may not be/))
+    expect(it.keys).toEqual(["cmd+v", "cmd+v"])
+    expect(it.clipboard()).toBe("what was copied before")
   })
 
   it("does not trust a page that is still filling in", async () => {
@@ -600,7 +650,7 @@ describe("the clipboard helper", () => {
         expect(Buffer.from(await read("in"), "base64").toString()).toBe(
           "secret\nline ✓"
         )
-        expect(await read("args")).toBe("hold-clipboard\n")
+        expect(await read("args")).toBe("hold-clipboard text\n")
         await expect(read("end")).rejects.toThrow()
         release()
         await vi.waitFor(async () => expect(await read("end")).toBe("done\n"))
