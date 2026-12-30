@@ -93485,6 +93485,30 @@
     "Keep the page responsive after confirming": {
       "hash": "ca6ececffe90037a",
       "source": "Keep the page responsive after confirming"
+    },
+    "Know what CLI sign-in allows": {
+      "hash": "5488056022b68991",
+      "source": "Know what CLI sign-in allows"
+    },
+    "Open an existing chat from a merged agent without triggering a page reload.": {
+      "hash": "8bb27bcbc851f93f",
+      "source": "Open an existing chat from a merged agent without triggering a page reload."
+    },
+    "Open chats after merging agents": {
+      "hash": "6d345274b45c674b",
+      "source": "Open chats after merging agents"
+    },
+    "Open chats from merged agents": {
+      "hash": "b986c75fcaa9d97a",
+      "source": "Open chats from merged agents"
+    },
+    "See CLI sign-in permissions more clearly": {
+      "hash": "5b192196b71b9617",
+      "source": "See CLI sign-in permissions more clearly"
+    },
+    "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.": {
+      "hash": "bff954f8388db748",
+      "source": "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits."
     }
   }
 }

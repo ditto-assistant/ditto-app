@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Know what CLI sign-in allows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See CLI sign-in permissions more clearly",
+          "description": "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits."
+        }
+      ]
+    }
+  ]
+}
