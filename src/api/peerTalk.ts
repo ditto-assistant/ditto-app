@@ -98,14 +98,20 @@ export function sendPeerTalkMessage(
   handle: string,
   address: string,
   body: string,
-  clientMessageID: string
+  clientMessageID: string,
+  /** The fee on screen; the backend refuses to charge more. */
+  maxFeeCredits: number
 ): Promise<Result<z.infer<typeof PeerTalkSendResponseSchema>>> {
   return fetchDittoAPI(
     `${peerTalkPath(handle, address)}/messages`,
     PeerTalkSendResponseSchema,
     {
       method: "POST",
-      body: { body, client_message_id: clientMessageID },
+      body: {
+        body,
+        client_message_id: clientMessageID,
+        max_fee_credits: maxFeeCredits,
+      },
     }
   )
 }
@@ -163,6 +169,7 @@ export type PeerTalkFailure =
   | "insufficient_credits"
   | "unavailable"
   | "inbox_disabled"
+  | "fee_changed"
   | "rate_limited"
   | "invalid"
   | "other"
@@ -174,6 +181,7 @@ export function peerTalkFailure(error: unknown): PeerTalkFailure {
   // Private, closed and missing agents all read the same: never say which.
   if (code === "peer_agent_not_found" || status === 404) return "unavailable"
   if (code === "peer_inbox_disabled") return "inbox_disabled"
+  if (code === "peer_fee_changed") return "fee_changed"
   if (code === "peer_rate_limited" || status === 429) return "rate_limited"
   if (code === "peer_message_invalid") return "invalid"
   if (status === 402) return "insufficient_credits"
