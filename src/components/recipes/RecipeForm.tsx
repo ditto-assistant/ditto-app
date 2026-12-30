@@ -110,7 +110,11 @@ import {
   RecipeCanvas,
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
-import { parallelNote, planParallel } from "./recipeParallelPlan"
+import {
+  type ConditionRead,
+  parallelNote,
+  planParallel,
+} from "./recipeParallelPlan"
 import { ContextKeyPicker } from "./ContextKeyPicker"
 import {
   CONDITION_OP_LABELS,
@@ -2334,13 +2338,31 @@ export const RecipeForm: Component<{
       ? f.edges
       : f.steps.slice(1).map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
 
+  const conditionReads = createMemo<ConditionRead[]>(() => {
+    const read = (step: string, condition: ConditionForm) => {
+      const key = condition.enabled ? condition.key.trim() : ""
+      if (!key) return []
+      return f.steps
+        .filter((s) => {
+          const result = resultKey(s)
+          return result && (key === result || key.startsWith(`${result}.`))
+        })
+        .map((s) => ({ step, producer: s.key }))
+    }
+    return [
+      ...f.steps.flatMap((s) => read(s.key, s.condition)),
+      ...f.edges.flatMap((e) => read(e.from, e.guard)),
+    ]
+  })
+
   const parallelPlan = (from: string, to: string) =>
     planParallel(
       explicitEdges(),
       from,
       to,
       (key) => f.steps.find((s) => s.key === key)?.kind,
-      blankEdge
+      blankEdge,
+      conditionReads()
     )
 
   // Start `to` right after `from`, beside the other steps that follow `from`.
@@ -3003,6 +3025,7 @@ export const RecipeForm: Component<{
             onRemoveEdge={removeEdge}
             onReorder={reorderStep}
             onMakeParallel={makeParallel}
+            conditionReads={conditionReads()}
           />
         </div>
 

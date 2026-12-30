@@ -83,6 +83,18 @@ describe("planParallel (DITTO-4963)", () => {
       expect(edgesOf(plan([...chain, loop], "a", "c"))).toBe("conditional")
   })
 
+  it("won't check a step's condition before the result it reads", () => {
+    const edges = [e("a", "b"), e("b", "c")]
+    const withRead = (producer: string) =>
+      edgesOf(
+        planParallel(edges, "a", "c", () => "agentic", e, [
+          { step: "c", producer },
+        ])
+      )
+    expect(withRead("b")).toBe("conditional")
+    expect(withRead("a")).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+
   it("says what will change before it does", () => {
     const t = (s: string, v: Record<string, unknown> = {}) =>
       s.replace(/\{\{(\w+)\}\}/g, (_, k) => String(v[k]))
