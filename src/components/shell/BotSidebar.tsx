@@ -1546,7 +1546,7 @@ export default function BotSidebar(props: {
                     >
                       <AgentAvatar
                         agent={agent()}
-                        size={84}
+                        size={88}
                         working={isWorking(agent())}
                         mood={agentAvatarMood(agent(), kgID())}
                       />
@@ -2221,7 +2221,7 @@ export default function BotSidebar(props: {
                             >
                               <AgentAvatar
                                 agent={sharedAvatarAgent()}
-                                size={36}
+                                size={mobilePins() ? 52 : 36}
                                 working={isThreadStreaming(
                                   shared().mainThreadId
                                 )}
