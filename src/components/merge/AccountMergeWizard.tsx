@@ -1250,6 +1250,16 @@ function AccountsStep(props: {
             {props.restoreError}
           </p>
         </Show>
+        <p
+          class="rounded-md border border-border bg-muted/30 p-3 text-xs leading-5 text-muted-foreground"
+          data-testid="merge-general-hint"
+        >
+          <T>
+            Before merging, make sure both accounts have encryption set up if
+            either has encrypted Spaces, and that neither account has a running
+            deletion.
+          </T>
+        </p>
         <Show
           when={props.direction === "in" && props.others.length === 0}
           fallback={
@@ -1762,16 +1772,18 @@ function WaitingStep(props: {
           <>
             <p class="text-sm text-foreground">
               <T>
-                Waiting for <Var name="email">{target()}</Var> to approve. Sign
-                in to that account, open Settings › Account › Merge or delete
-                account, and approve the request.
+                Request sent to <Var name="email">{target()}</Var>. If this
+                account exists, the request is waiting there for 24 hours. Check
+                the spelling.
               </T>
             </p>
             <p class="text-sm text-muted-foreground">
               <T>
-                Ditto deletes <Var name="source">{props.sourceEmail}</Var> after{" "}
-                <Var name="target">{target()}</Var> approves. Nothing moves
-                until then, and you can cancel the request from the same page.
+                Sign in to that account, open Settings › Account › Merge or
+                delete account, and approve the request. Ditto deletes{" "}
+                <Var name="source">{props.sourceEmail}</Var> after approval.
+                Nothing moves until then, and you can cancel the request from
+                the same page.
               </T>{" "}
               <Show when={props.request?.expiresAt}>
                 {(at) => <ExpiresIn at={at()} />}

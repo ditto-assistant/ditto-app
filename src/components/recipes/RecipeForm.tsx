@@ -1437,6 +1437,7 @@ export const RecipeForm: Component<{
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       props.onDraftId?.(id)
     },
+    onDraftLeft: () => queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
