@@ -2435,7 +2435,7 @@ describe("AppCatalog", () => {
       "Check the connection link"
     )
     fireEvent.click(
-      screen.getByRole("button", { name: "Browse Apps & services" }),
+      screen.getByRole("button", { name: "Browse apps & services" }),
       { detail: 1 }
     )
     flush()
@@ -3166,7 +3166,7 @@ describe("AppCatalog", () => {
       "This connection isn't available for your account"
     )
     const browse = screen.getByRole("button", {
-      name: "Browse Apps & services",
+      name: "Browse apps & services",
     })
     browse.focus()
     fireEvent.click(browse, { detail: 0 })
