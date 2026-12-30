@@ -10030,9 +10030,13 @@
       "hash": "2cd797034a9a6429",
       "source": "{{name}}: fan-out needs a source list (context key) to map over."
     },
-    "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations).": {
-      "hash": "33e89aea59c5776e",
-      "source": "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations)."
+    "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it.": {
+      "hash": "d51ac87f307d85ce",
+      "source": "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it."
+    },
+    "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back.": {
+      "hash": "bf0a3d4bfa63122d",
+      "source": "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back."
     },
     "{{name}}: unknown branch guard operator.": {
       "hash": "f67e3b3d3b7dbe50",
