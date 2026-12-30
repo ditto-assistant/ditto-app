@@ -563,11 +563,7 @@ export function FilesFolderBrowser(props: {
       layout={props.layout}
       tasksSelected={props.tasksSelected}
       activeCategory={directory.category()}
-      itemCount={
-        directory.category() === "projects"
-          ? directory.projects().length + directory.artifacts().length
-          : directory.artifacts().length
-      }
+      total={directory.folderTotal()}
       pending={directory.categoryPending()}
       memoriesSelected={!props.tasksSelected && filesMemoryView() !== "closed"}
       memoriesPending={workspaces.isPending()}
@@ -697,6 +693,15 @@ const LIBRARY_SIDEBAR_TABS: ReadonlyArray<{
   { id: "all", label: msg("All files"), icon: "grid" },
 ]
 
+type FolderTotal = { count: number; more: boolean }
+
+function itemCountLabel(total: FolderTotal, t: ReturnType<typeof useT>) {
+  if (total.count === 1 && !total.more) return t(msg("1 item"))
+  return t(msg("{{count}} items"), {
+    count: `${total.count}${total.more ? "+" : ""}`,
+  })
+}
+
 const LIBRARY_SIDEBAR_FOLDERS: ReadonlyArray<StorageFolderId> = [
   "docs",
   "projects",
@@ -737,14 +742,9 @@ export function FilesSidebarDirectory() {
     }
 
     if (folder.id === directory.category()) {
-      if (directory.categoryPending()) return t(msg("Loading…"))
-      const count =
-        folder.id === "projects"
-          ? directory.projects().length + directory.artifacts().length
-          : directory.artifacts().length
-      return count === 1
-        ? t(msg("1 item"))
-        : t(msg("{{count}} items"), { count })
+      const total = directory.folderTotal()
+      if (total) return itemCountLabel(total, t)
+      return directory.categoryPending() ? t(msg("Loading…")) : undefined
     }
 
     return undefined
@@ -958,7 +958,7 @@ function StorageFolders(props: {
   layout: "carousel" | "grid"
   tasksSelected?: boolean
   activeCategory: FileCategory
-  itemCount: number
+  total: FolderTotal | null
   pending: boolean
   memoriesSelected: boolean
   memoriesPending: boolean
@@ -1297,11 +1297,11 @@ function StorageFolders(props: {
           ? t(msg("1 graph"))
           : t(msg("{{count}} graphs"), { count: props.memoryGraphCount })
       : active
-        ? props.pending
-          ? t(msg("Loading items"))
-          : props.itemCount === 1
-            ? t(msg("1 item"))
-            : t(msg("{{count}} items"), { count: props.itemCount })
+        ? props.total
+          ? itemCountLabel(props.total, t)
+          : props.pending
+            ? t(msg("Loading items"))
+            : t(folder.detail)
         : t(folder.detail)
   }
 
