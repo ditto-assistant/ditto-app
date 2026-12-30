@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother question cards",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep focus in question cards",
+          "description": "Moving through a question card now keeps keyboard focus in the right place. Links back to questions are also easier to spot."
+        }
+      ]
+    }
+  ]
+}

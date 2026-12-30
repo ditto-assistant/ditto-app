@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Notifications on mobile",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open notifications from your phone home screen",
+          "description": "A notification bell is now available on the mobile home screen, making it easier to check updates and approvals. Settled approvals no longer ask you to decide again."
+        }
+      ]
+    }
+  ]
+}
