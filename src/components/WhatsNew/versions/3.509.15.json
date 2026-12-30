@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Agent avatars and pins",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Align agent avatars with smoother edges",
+          "description": "Avatars on the mobile home are now drawn at the size they appear, producing smoother edges and aligning them with the list heading."
+        },
+        {
+          "type": "improved",
+          "title": "Keep pinned agents together on wide screens",
+          "description": "Pinned agents stay together on the mobile home when you open Ditto in a wide window."
+        }
+      ]
+    }
+  ]
+}
