@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse app connections",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return to search after closing connection details",
+          "description": "When searching for another app closes the current connection details, focus returns to the app search field if it was inside the details panel."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find recently opened files",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Exclude removed files from the recent list",
+          "description": "The recently opened list omits files after deletion, so it only shows files that are still available to open."
+        }
+      ]
+    }
+  ]
+}
