@@ -842,6 +842,9 @@ export interface RecipeWriteSpec {
   // backend can't know otherwise).
   entry?: WorkflowEntry
   scheduled?: boolean
+  // Update only: finishes a draft. Refused with `workflow_already_created` when
+  // the workflow is live already (a draft write always is).
+  onlyIfDraft?: boolean
 }
 
 const userBase = (userId: string) =>

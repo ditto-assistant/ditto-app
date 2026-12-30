@@ -33,7 +33,7 @@ import {
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
-import { hasErrorStatus } from "@/types/errors"
+import { getErrorStatus, hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
 import {
@@ -186,6 +186,7 @@ import {
   errorActionHandler,
   errorActionLabel,
   formatErrorDetails,
+  isWorkflowAlreadyCreated,
   notifyError,
   toUserFacingError,
   type UserFacingError,
@@ -373,7 +374,13 @@ export const WorkflowEditor: Component<{
   onCreated?: (recipeId: string) => void
   onDone: () => void
   // The rows the save wrote, so the caller can open the workflow it just made.
-  onSaved?: (saved: { recipeId: string; automationId?: string }) => void
+  // `open` asks for the workflow's own page: this draft was created as a
+  // workflow somewhere else, and nothing was saved here.
+  onSaved?: (saved: {
+    recipeId: string
+    automationId?: string
+    open?: boolean
+  }) => void
 }> = (props) => {
   const t = useT()
   const toWFSteps = (steps: SimpleSeedStep[]): WFStep[] =>
@@ -596,6 +603,16 @@ export const WorkflowEditor: Component<{
     else if (props.seedDraftId && !props.existing)
       draft.setDraftId(props.seedDraftId)
   })
+  // The same draft was open twice and the other page created the workflow.
+  // From then on this page saves nothing: what was typed stays on it, and the
+  // live workflow stays as it was created.
+  const [createdElsewhere, setCreatedElsewhere] = createSignal(false)
+  createEffect(
+    () => draft.lastRefusal(),
+    (refusal) => {
+      if (isWorkflowAlreadyCreated(refusal)) setCreatedElsewhere(true)
+    }
+  )
 
   const saving = () =>
     leaving() ||
@@ -2014,7 +2031,13 @@ export const WorkflowEditor: Component<{
     createEffect(
       () => recipeSpec(),
       (spec) => {
-        if (!spec || user()?.uid !== editorUserID || nothingToKeep(spec)) return
+        if (
+          !spec ||
+          user()?.uid !== editorUserID ||
+          untrack(createdElsewhere) ||
+          nothingToKeep(spec)
+        )
+          return
         keptHere = true
         draft.autosave(spec)
       },
@@ -2102,6 +2125,7 @@ export const WorkflowEditor: Component<{
     // Created, and the page is still open: its schedule didn't save, and later
     // edits are no longer kept as a draft.
     if (createdId()) return true
+    if (createdElsewhere()) return !continuing() || editedSinceOpen()
     return (
       continuing() &&
       editedSinceOpen() &&
@@ -2228,7 +2252,7 @@ export const WorkflowEditor: Component<{
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
-    if (savedWorkflow() || createdId()) {
+    if (savedWorkflow() || createdId() || createdElsewhere()) {
       if (!hasUnsavedEdits()) return true
       return requestConfirmation({
         title: t(msg("Discard unsaved changes?")),
@@ -2280,7 +2304,7 @@ export const WorkflowEditor: Component<{
       !leavingUnsaved &&
       (submitting() ||
         hasUnsavedEdits() ||
-        (!savedWorkflow() && draft.pending())),
+        (!savedWorkflow() && !createdElsewhere() && draft.pending())),
     beforeLeave: saveDraftBeforeLeave,
   })
   onCleanup(unregisterLeaveGuard)
@@ -2305,7 +2329,10 @@ export const WorkflowEditor: Component<{
   // Leaving keeps the draft, so the buttons that leave say so. "Cancel" is for
   // when nothing is kept: a form not changed yet, or edits to a saved workflow.
   const leavingKeepsDraft = () =>
-    !savedWorkflow() && !createdId() && (draft.pending() || !!draft.draftId())
+    !savedWorkflow() &&
+    !createdId() &&
+    !createdElsewhere() &&
+    (draft.pending() || !!draft.draftId())
   const LeaveLabel = () => (
     <Show when={leavingKeepsDraft()} fallback={<T>Cancel</T>}>
       <T>Save draft and close</T>
@@ -2403,8 +2430,26 @@ export const WorkflowEditor: Component<{
     props.onDone()
   }
 
+  // The live workflow, in place of this page's older draft of it.
+  const openCreatedElsewhere = () => {
+    const recipeId = draft.draftId()
+    if (!recipeId) return
+    runAfterSurfaceLeave(() => {
+      submitted = true
+      props.onSaved?.({ recipeId, open: true })
+      props.onDone()
+    })
+  }
+  // A Create that never got an answer may have worked. The next one must then
+  // go through, or its schedule would never be saved.
+  let createUnanswered = false
+
   const save = async (e: Event) => {
     e.preventDefault()
+    if (createdElsewhere()) {
+      if (!submitting() && !leaving()) openCreatedElsewhere()
+      return
+    }
     if (
       submitting() ||
       leaving() ||
@@ -2500,13 +2545,20 @@ export const WorkflowEditor: Component<{
       const existingId =
         props.existing?.recipeId ?? created?.recipeId ?? draftId
       if (disposed || user()?.uid !== editorUserID) return
+      // The last autosave found the workflow created already.
+      const refusal = draftId ? draft.lastRefusal() : null
+      if (isWorkflowAlreadyCreated(refusal)) throw refusal
       let recipeId = existingId ?? ""
       let recipeKgId = props.existing?.kgId ?? created?.kgId
       if (writesWorkflow) setSavePhase("workflow")
       if (created && created.specKey === specKey) {
         // Already written exactly like this: only the schedule is left.
       } else if (recipeId) {
-        const saved = await updateRecipe.mutate({ id: recipeId, spec })
+        const finishesDraft = !savedWorkflow() && !created && !createUnanswered
+        const saved = await updateRecipe.mutate({
+          id: recipeId,
+          spec: finishesDraft ? { ...spec, onlyIfDraft: true } : spec,
+        })
         if (typeof saved?.kgId === "string") recipeKgId = saved.kgId
         warnIfSteerable(saved?.warnings)
       } else {
@@ -2601,6 +2653,13 @@ export const WorkflowEditor: Component<{
       props.onSaved?.({ recipeId, automationId })
       props.onDone()
     } catch (err) {
+      if (isWorkflowAlreadyCreated(err)) {
+        if (disposed) return
+        setCreatedElsewhere(true)
+        queueMicrotask(showDraftAlert)
+        return
+      }
+      if ((getErrorStatus(err) ?? 500) >= 500) createUnanswered = true
       // A workflow the backend won't save as written: say why, in the
       // person's words, where it can be fixed. Anything else was raised as a
       // toast by the mutation. Either way keep the editor open and re-enable
@@ -3721,14 +3780,39 @@ export const WorkflowEditor: Component<{
             role="status"
             aria-live="polite"
           >
-            {draft.lastError() ? null : draft.pending() ? (
+            {draft.lastError() ||
+            createdElsewhere() ? null : draft.pending() ? (
               <T>Saving draft…</T>
             ) : draft.draftId() ? (
               <T>Draft saved.</T>
             ) : null}
           </p>
         </Show>
-        <Show when={!savedWorkflow() && draft.lastError()}>
+        <Show when={createdElsewhere()}>
+          <div
+            ref={(el) => {
+              draftAlertEl = el
+            }}
+            tabindex={-1}
+            role="alert"
+            data-testid="workflow-created-elsewhere"
+            class="flex flex-col gap-1 rounded-lg border border-border bg-muted p-3 text-sm"
+          >
+            <p class="font-medium">
+              <T>This workflow was already created</T>
+            </p>
+            <p>
+              <T>
+                It was created in another tab or on another device, so changes
+                made here aren't saved. Copy anything you want to keep, then
+                open the workflow.
+              </T>
+            </p>
+          </div>
+        </Show>
+        <Show
+          when={!savedWorkflow() && !createdElsewhere() && draft.lastError()}
+        >
           <div
             ref={(el) => {
               draftAlertEl = el
@@ -4598,7 +4682,7 @@ export const WorkflowEditor: Component<{
           <PrimaryAction
             quiet={tryFirst()}
             type="submit"
-            disabled={saving() || !!createError()}
+            disabled={saving() || (!createdElsewhere() && !!createError())}
             aria-describedby={
               [
                 autoRunTools().length ? "wf-auto-run" : "",
@@ -4615,6 +4699,8 @@ export const WorkflowEditor: Component<{
           >
             {saving() ? (
               <T>Saving…</T>
+            ) : createdElsewhere() ? (
+              <T>Open workflow</T>
             ) : saveFailure() && !createdId() ? (
               <T>Try again</T>
             ) : savedWorkflow() ? (

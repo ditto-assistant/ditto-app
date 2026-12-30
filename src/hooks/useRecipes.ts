@@ -45,7 +45,11 @@ import {
   resolveApprovalWithPasskeyRetry,
 } from "@/api/passkeys"
 import { track } from "@/lib/analytics"
-import { notifyError, workflowInvalidReason } from "@/lib/errors"
+import {
+  isWorkflowAlreadyCreated,
+  notifyError,
+  workflowInvalidReason,
+} from "@/lib/errors"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
@@ -508,6 +512,8 @@ export function useUpdateRecipe(opts: RecipeSaveOptions = {}) {
       onError: (e) => {
         if (opts.quietError) return
         if (opts.invalidInline && workflowInvalidReason(e)) return
+        // The editor turns into the way to that workflow.
+        if (opts.invalidInline && isWorkflowAlreadyCreated(e)) return
         notifyError(e, t, {
           operation: t(msg("Couldn't update the workflow")),
           where: "Workflows › update",
