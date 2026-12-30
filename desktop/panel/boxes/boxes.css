@@ -1,0 +1,58 @@
+/* Lies over another app's window, so it brings its own dark surface. */
+:root {
+  --canvas: oklch(14% 0.006 270);
+  --ink: oklch(96% 0.004 270);
+  --ring: oklch(82% 0.13 210);
+  font:
+    400 14px/20px -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    sans-serif;
+  user-select: none;
+}
+body {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: oklch(0% 0 0 / 0.35);
+}
+#hint {
+  position: fixed;
+  top: 16px;
+  left: 50%;
+  margin: 0;
+  padding: 8px 14px;
+  background: var(--canvas);
+  border-radius: 10px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+.box {
+  position: fixed;
+  display: flex;
+  align-items: flex-start;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 10px 14px;
+  overflow: hidden;
+  font: inherit;
+  text-align: left;
+  color: var(--ink);
+  background: oklch(82% 0.13 210 / 0.14);
+  border: 2px solid var(--ring);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.box:focus {
+  background: var(--canvas);
+  outline: 3px solid oklch(82% 0.13 210 / 0.45);
+}
+.box__ghost {
+  overflow: hidden;
+  opacity: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.box:focus .box__ghost {
+  opacity: 0.65;
+}

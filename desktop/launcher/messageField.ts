@@ -25,6 +25,8 @@ export interface Field {
   /** Share of the window, from its top left corner. */
   at: Frame
   value: string
+  /** What the app calls it. Never kept, and never sent anywhere. */
+  name: string
 }
 
 /** Enough to know the same box again after the app restarts or updates. */
@@ -117,6 +119,7 @@ export function readFields(elements: unknown, window: Frame): Field[] {
       id: str(raw.automation_id).slice(0, 200),
       focused: raw.focused === true,
       at,
+      name: names.find(Boolean) ?? "",
       // Some boxes report their placeholder as their text.
       value: BLANK.test(value) || names.includes(value.trim()) ? "" : value,
     })
@@ -164,6 +167,14 @@ export function findKnown(
   const byId = known.id ? same.filter((field) => field.id === known.id) : []
   return byId.length === 1 ? byId[0] : null
 }
+
+const WRITES =
+  /\b(ask|chat|comment|compose|follow|message|prompt|reply|write)\b/
+const RENAMES = /\b(edit|name|rename|subject|title|topic)\b/
+
+/** Whether the box says that it takes messages. */
+export const takesMessages = (field: Field) =>
+  WRITES.test(field.label) && !RENAMES.test(field.label)
 
 /** The same box in a newer look at the same window. It may have grown. */
 export function findAgain(

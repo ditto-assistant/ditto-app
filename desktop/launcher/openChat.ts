@@ -6,17 +6,20 @@
  * in, and nothing is tried twice once it may have been sent.
  */
 import { spawn } from "node:child_process"
+import type { PickableBox } from "./boxPicker"
 import {
   describeField,
   type Field,
   type FieldDescription,
   findAgain,
   findKnown,
+  type Frame,
   holds,
   type KnownField,
   knownField,
   parseFrame,
   readFields,
+  takesMessages,
 } from "./messageField"
 import type { LauncherApp } from "./model"
 import { chatAppId } from "./openChatView"
@@ -62,6 +65,8 @@ export interface OpenChatOptions {
     app: string,
     fields: FieldDescription[]
   ) => Promise<number | null | undefined>
+  /** Has the person choose, by pointing at a box in the app itself. */
+  pickBox: (over: Frame, boxes: PickableBox[]) => Promise<number | null>
   known: Record<string, KnownField>
   remember: (app: string, field: KnownField | null) => void
   /** Puts the text on the clipboard until the returned function is called. */
@@ -72,7 +77,14 @@ export interface OpenChatOptions {
 
 export type OpenChatOutcome =
   | { sent: true }
-  | { sent: false; problem: string; needsPermission?: true }
+  /** In the box that was chosen, for the person to send. */
+  | {
+      sent: false
+      placed: true
+      problem?: undefined
+      needsPermission?: undefined
+    }
+  | { sent: false; placed?: undefined; problem: string; needsPermission?: true }
 
 /** One look at a window. */
 interface Look {
@@ -170,7 +182,7 @@ export async function sendToOpenChat(
   const now = options.now ?? Date.now
   const wait =
     options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
-  const deadline = now() + LIMIT_MS
+  let deadline = now() + LIMIT_MS
   const unsure = `It’s in ${app.name}, but may not have sent. Check there first.`
   const unsent = `Check ${app.name}: your message may be in it, but wasn’t sent.`
   const lost = `That didn’t reach ${app.name}. Try again.`
@@ -217,7 +229,10 @@ export async function sendToOpenChat(
         : {
             fields: readFields(state.elements, window.frame),
             complete:
-              state.truncated !== true && state.elements_complete !== false,
+              state.truncated !== true &&
+              // `elements_complete` is no help: it is false for every web page,
+              // even when each element was returned.
+              state.returned_element_count === state.total_element_count,
           }
     }
     /** Looks until `check` finds what it wants. */
@@ -240,19 +255,47 @@ export async function sendToOpenChat(
     // An app describes its page only once it is asked, so the first looks can
     // come back empty.
     let partial: Field[] = []
+    let before = ""
+    const places = (found: Field[]) =>
+      JSON.stringify(found.map(({ role, label, at }) => [role, label, at]))
     const fields = await lookFor(4_000, (found, complete) => {
-      if (found.length && !complete) partial = found
-      return found.length && complete ? found : null
+      if (!complete) partial = found
+      // A page that is still loading can be missing a box, so it has to look
+      // the same twice.
+      const same = complete && found.length > 0 && places(found) === before
+      before = complete ? places(found) : ""
+      return same ? found : null
     })
     if (!fields && !partial.length)
       throw new Problem(`No conversation is open in ${app.name} right now.`)
+    const seen = fields ?? partial
     // With part of the window missing, a better box could be too. Only one
-    // that is known from before will do.
-    const field = fields
+    // that is known from before will do without asking.
+    let field = fields
       ? await chooseField(appId, fields, options)
       : findKnown(partial, options.known[appId])
-    if (!field)
-      throw new Problem(`Couldn’t tell where to write in ${app.name}.`)
+    let chosen = false
+    if (!field) {
+      const asked = now()
+      deadline = Infinity
+      const index = await options.pickBox(
+        window.frame,
+        seen.map(({ at, name }) => ({
+          name: name || app.name,
+          frame: {
+            x: window.frame.x + at.x * window.frame.w,
+            y: window.frame.y + at.y * window.frame.h,
+            w: at.w * window.frame.w,
+            h: at.h * window.frame.h,
+          },
+        }))
+      )
+      deadline = asked + LIMIT_MS + (now() - asked)
+      field = index === null ? null : (seen[index] ?? null)
+      if (!field) throw new Problem("Not sent. Press Enter to try again.")
+      chosen = true
+      await call("bring_to_front", target)
+    }
     // Someone's half-written message is never sent along, or replaced.
     if (field.value)
       throw new Problem("That conversation already has an unsent draft")
@@ -289,6 +332,8 @@ export async function sendToOpenChat(
     } finally {
       release()
     }
+    // Someone who had to choose sees it land, and sends it themselves.
+    if (chosen) return { sent: false, placed: true }
     options.remember(appId, knownField(field))
 
     stage = "sent"
@@ -362,6 +407,9 @@ async function chooseField(
   options: OpenChatOptions
 ): Promise<Field | null> {
   if (fields.length === 1) return fields[0]
+  // A conversation and a thread beside it: only the person knows which.
+  const writable = fields.filter(takesMessages)
+  if (writable.length > 1) return null
   const known = findKnown(fields, options.known[appId])
   if (known) return known
   const picked = await options.pickField(appId, fields.map(describeField))

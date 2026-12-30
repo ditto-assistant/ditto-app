@@ -2189,6 +2189,7 @@ const launcher =
         page: join(desktopMainDir, "launcher/index.html"),
         preload: join(desktopMainDir, "../preload/launcher.cjs"),
         computerHelper: computerHelperPath(),
+        boxPicker: join(desktopMainDir, "boxes"),
         computer: () => getSharedComputerService() as unknown as ChatComputer,
         askAccessibility: (onClose) => {
           void shell.openExternal(SYSTEM_SETTINGS_PANES.accessibility)

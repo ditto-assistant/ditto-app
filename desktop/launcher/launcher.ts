@@ -40,6 +40,7 @@ import {
   type ShellRun,
   type SpotlightConflict,
 } from "./model"
+import { pickBox } from "./boxPicker"
 import {
   accessibilityTurnedOn,
   type ChatComputer,
@@ -79,6 +80,8 @@ export interface LauncherOptions {
   preload: string
   /** The Mac helper that lends the clipboard to a paste. */
   computerHelper: string
+  /** The page that lights up the boxes a message could go in. */
+  boxPicker: string
   /** Ditto's computer use driver, which types into other apps. */
   computer: () => ChatComputer
   /**
@@ -631,11 +634,14 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                   sent: false as const,
                   problem: `${chatApp.name} could not be opened.`,
                   needsPermission: undefined,
+                  placed: undefined,
                 })
               )
             : await sendToOpenChat(chatApp, text, {
                 computer: options.computer,
                 pickField,
+                pickBox: (over, boxes) =>
+                  pickBox(options.boxPicker, over, boxes, text),
                 known: store.fields,
                 remember: (id, field) => {
                   const { [id]: _old, ...rest } = store.fields
@@ -646,7 +652,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                 holdClipboard: (value) =>
                   holdClipboard(options.computerHelper, value),
               })
-        if (outcome.sent) {
+        if (outcome.sent || outcome.placed) {
           remember(appKey(chatApp.id), "")
           return true
         }

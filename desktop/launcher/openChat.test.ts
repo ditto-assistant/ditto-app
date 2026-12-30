@@ -167,6 +167,10 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
         return {
           snapshot_id: `s${looks}`,
           truncated: app.truncated,
+          // As Claude, ChatGPT and Grok Bot all report it.
+          elements_complete: false,
+          returned_element_count: app.boxes.length + 1,
+          total_element_count: app.boxes.length + 1,
           elements: [
             { role: "AXStaticText", value: "hi", element_token: `s${looks}:x` },
             ...app.boxes.map((row, index) => ({
@@ -247,6 +251,7 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
   const options = {
     computer: () => service as ChatComputer,
     pickField: vi.fn<OpenChatOptions["pickField"]>(async () => undefined),
+    pickBox: vi.fn<OpenChatOptions["pickBox"]>(async () => null),
     known,
     remember: (id, field) => {
       if (field) known[id] = field
@@ -288,6 +293,20 @@ describe("sending into the open conversation", () => {
     expect(it.service.sessions.size).toBe(0)
   })
 
+  it("does not trust a page that is still filling in", async () => {
+    const it = mac([])
+    const wait = it.options.wait
+    let waits = 0
+    it.options.wait = async (ms) => {
+      if (++waits === 1)
+        it.app.boxes.push(box({ role: "AXTextField", label: "", y: 100 }))
+      if (waits === 2) it.app.boxes.push(box())
+      await wait(ms)
+    }
+    expect(await it.send()).toEqual({ sent: true })
+    expect(it.app.boxes[0].value).toBeUndefined()
+  })
+
   it("waits for an app that has not described its page yet", async () => {
     const it = mac([box()], { emptyLooks: 3 })
     expect(await it.send()).toEqual({ sent: true })
@@ -319,18 +338,37 @@ describe("sending into the open conversation", () => {
     expect(it.known.claude).toMatchObject({ role: "AXTextField" })
   })
 
-  it("asks again when two boxes look like the one it knew", async () => {
-    const it = mac(two())
-    it.options.pickField.mockResolvedValue(0)
-    await it.send()
-    it.app.boxes.push(box({ label: "Message thread", y: 600, x: 700, w: 280 }))
-    it.app.boxes.push(box({ label: "Message #general", y: 500 }))
-    await it.send()
-    expect(it.options.pickField).toHaveBeenCalledTimes(2)
+  const thread = () => [
+    box({ label: "Ask Claude a question", y: 700 }),
+    box({ label: "Reply in thread", y: 640, x: 700, w: 280 }),
+  ]
+
+  it("has the person point at the box when two take messages", async () => {
+    const it = mac(thread())
+    // Even one it knew: which conversation is meant changes every time.
+    it.known.claude = { role: "AXTextArea", label: "ask a", id: "", bottom: 1 }
+    it.options.pickBox.mockImplementation(async (over, boxes) => {
+      expect(over).toEqual({ x: 100, y: 50, w: 1000, h: 800 })
+      return boxes.findIndex((row) => row.name === "Reply in thread")
+    })
+    expect(await it.send("Ship it")).toEqual({ sent: false, placed: true })
+    // It lands there and waits for their own Return.
+    expect(it.app.boxes.map((row) => row.value ?? "")).toEqual(["", "Ship it"])
+    expect(it.keys).toEqual(["cmd+v"])
+    expect(it.options.pickField).not.toHaveBeenCalled()
+  })
+
+  it("writes nothing when the person points at nothing", async () => {
+    const it = mac(thread())
+    expect(await it.send()).toEqual(problem(/^Not sent/))
+    expect(it.keys).toEqual([])
   })
 
   it("never tells anyone, or keeps, a name or what is written", async () => {
-    const it = mac([...two(), box({ y: 300, value: "my secret notes" })])
+    const it = mac([
+      ...two(),
+      box({ label: "", y: 300, value: "my secret notes" }),
+    ])
     it.options.pickField.mockResolvedValue(0)
     expect(await it.send()).toEqual({ sent: true })
     const said = JSON.stringify([it.options.pickField.mock.calls, it.known])
@@ -338,13 +376,14 @@ describe("sending into the open conversation", () => {
     expect(said).not.toMatch(/maya|okafor|acme|secret/i)
   })
 
-  it("types nowhere when no box clearly takes messages", async () => {
+  it("asks the person when nobody else knows, and types nowhere without an answer", async () => {
     const it = mac(two())
     it.options.pickField.mockResolvedValue(null)
-    expect(await it.send()).toEqual(problem(/tell where to write in Claude/))
+    expect(await it.send()).toEqual(problem(/^Not sent/))
     // Nobody could be asked, and two boxes would do.
     it.options.pickField.mockResolvedValue(undefined)
-    expect(await it.send()).toEqual(problem(/tell where to write in Claude/))
+    expect(await it.send()).toEqual(problem(/^Not sent/))
+    expect(it.options.pickBox).toHaveBeenCalledTimes(2)
     expect(it.keys).toEqual([])
   })
 
@@ -355,7 +394,7 @@ describe("sending into the open conversation", () => {
 
   it("trusts only a known box when it cannot see the whole window", async () => {
     const it = mac([box()], { truncated: true })
-    expect(await it.send()).toEqual(problem(/tell where to write in Claude/))
+    expect(await it.send()).toEqual(problem(/^Not sent/))
     expect(it.keys).toEqual([])
     it.app.truncated = false
     await it.send()
