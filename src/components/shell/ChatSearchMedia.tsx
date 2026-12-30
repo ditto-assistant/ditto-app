@@ -304,6 +304,30 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
     () => ({ kind: "image" }),
     () => 30
   )
+  let grid: HTMLDivElement | undefined
+  const loadMore = async (event: MouseEvent) => {
+    if (query.isFetchingNextPage) return
+    const button = event.currentTarget as HTMLButtonElement
+    const keyboard = event.detail === 0 && document.activeElement === button
+    const thread = props.threadId
+    await query.fetchNextPage()
+    if (!keyboard) return
+    // The final page removes Load more. Return to Media without opening the keyboard.
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        button.isConnected ||
+        !grid?.isConnected ||
+        grid.closest("[hidden], [inert]") ||
+        thread !== props.threadId
+      )
+        return
+      return grid
+        .closest(".chat-search-media")
+        ?.querySelector<HTMLButtonElement>(
+          '.chat-search-media__tabs button[aria-pressed="true"]'
+        )
+    })
+  }
   const items = createMemo(() =>
     (queryData(query)?.pages.flatMap((page) => page.items) ?? []).filter(
       (artifact) => isImageArtifact(artifact)
@@ -333,7 +357,12 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           <T>Images sent in this chat will appear here.</T>
         </p>
       </Show>
-      <div class="chat-search-media__artifacts">
+      <div
+        class="chat-search-media__artifacts"
+        ref={(element) => {
+          grid = element
+        }}
+      >
         <For each={items()} keyed={(artifact) => artifact.id}>
           {(artifact) => (
             <button
@@ -364,9 +393,7 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           type="button"
           class="context-load-more"
           {...busyControlAttrs(query.isFetchingNextPage)}
-          onClick={() => {
-            if (!query.isFetchingNextPage) void query.fetchNextPage()
-          }}
+          onClick={(event) => void loadMore(event)}
         >
           {query.isFetchingNextPage
             ? t(msg("Loading more…"))

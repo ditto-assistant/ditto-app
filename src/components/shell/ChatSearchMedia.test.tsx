@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   viewArtifact: vi.fn(),
   artifactCalls: [] as Array<{ agentId: string; filters: unknown }>,
   artifacts: [] as unknown[],
+  hasMoreMedia: (): boolean => false,
+  fetchMoreMedia: vi.fn(),
 }))
 
 vi.mock("@/hooks/useConversationHistory", () => ({
@@ -54,9 +56,11 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
       },
       refetch: mocks.refetch,
       isSuccess: true,
-      hasNextPage: false,
+      get hasNextPage() {
+        return mocks.hasMoreMedia()
+      },
       isFetchingNextPage: false,
-      fetchNextPage: vi.fn(),
+      fetchNextPage: mocks.fetchMoreMedia,
       data: { pages: [{ items: mocks.artifacts }] },
     }
   },
@@ -97,6 +101,8 @@ describe("ChatSearchMedia", () => {
     mocks.hasNextPage = () => false
     mocks.artifactCalls = []
     mocks.artifacts = []
+    mocks.hasMoreMedia = () => false
+    mocks.fetchMoreMedia.mockReset()
     mocks.viewArtifact.mockReset()
     mocks.fetchNextPage.mockReset()
     mocks.error = () => ""
@@ -418,6 +424,37 @@ describe("ChatSearchMedia", () => {
     expect(screen.getByRole("button", { name: "Files" })).toBeVisible()
     expect(screen.queryByText("1 match")).toBeNull()
   })
+
+  it.each(["last", "more", "pointer", "moved", "switched"])(
+    "restores dropped keyboard focus after loading media (%s)",
+    async (scenario) => {
+      const [more, setMore] = createSignal(true)
+      mocks.hasMoreMedia = more
+      const request = Promise.withResolvers<void>()
+      mocks.fetchMoreMedia.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const media = screen.getByRole("button", { name: "Media" })
+      fireEvent.click(media)
+      flush()
+      const button = screen.getByRole("button", { name: "Load more" })
+      button.focus()
+      fireEvent.click(button, { detail: scenario === "pointer" ? 1 : 0 })
+      expect(mocks.fetchMoreMedia).toHaveBeenCalledOnce()
+      const field = screen.getByRole("searchbox")
+      if (scenario === "moved") field.focus()
+      if (scenario === "switched")
+        fireEvent.click(screen.getByRole("button", { name: "Links" }))
+      if (scenario !== "more") setMore(false)
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      if (scenario === "last") expect(media).toHaveFocus()
+      else if (scenario === "more") expect(button).toHaveFocus()
+      else if (scenario === "moved") expect(field).toHaveFocus()
+      else expect(document.body).toHaveFocus()
+    }
+  )
 
   it("does not load a media thumbnail from an unsafe URL", () => {
     mocks.artifacts = [
