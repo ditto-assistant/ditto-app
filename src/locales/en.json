@@ -20394,6 +20394,7 @@
   "This export remains scoped to {0}, even if you switch workspaces elsewhere.": "This export remains scoped to {0}, even if you switch workspaces elsewhere.",
   "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.": "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.",
   "This field is required.": "This field is required.",
+  "This is a long post. X only accepts it from accounts with X Premium.": "This is a long post. X only accepts it from accounts with X Premium.",
   "this file": "this file",
   "This file already exists. Choose a different path.": "This file already exists. Choose a different path.",
   "This file changed after your edit started": "This file changed after your edit started",

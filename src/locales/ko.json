@@ -20394,6 +20394,7 @@
   "This export remains scoped to {0}, even if you switch workspaces elsewhere.": "이 내보내기는 다른 작업 공간으로 전환하더라도 {0}으로 범위가 지정됩니다.",
   "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.": "이 내보내기를 찾을 수 없습니다. 다른 계정의 내보내기일 수 있으니 요청한 계정으로 로그인하세요.",
   "This field is required.": "필수 항목입니다.",
+  "This is a long post. X only accepts it from accounts with X Premium.": "긴 게시물입니다. X는 X Premium 계정에서만 이 게시물을 허용합니다.",
   "this file": "이 파일",
   "This file already exists. Choose a different path.": "이미 존재하는 파일입니다. 다른 경로를 선택하세요.",
   "This file changed after your edit started": "편집을 시작한 후 이 파일이 변경되었습니다.",
