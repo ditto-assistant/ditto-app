@@ -372,6 +372,16 @@ class ComputerService {
     );
   }
 
+  // Asks an app that shows no page to describe it, or lets it stop.
+  async describePage(pid, on) {
+    try {
+      const result = await this.request({ method: "describe_page", pid, on }, { host: true });
+      return result?.described === true;
+    } catch {
+      return false;
+    }
+  }
+
   async status() {
     const base = {
       enabled: this.enabled,

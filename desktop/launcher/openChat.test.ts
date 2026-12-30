@@ -127,6 +127,8 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
   let looks = 0
   const keys: string[] = []
   const clicks: string[] = []
+  /** Whether the page is asked for now, then each change. */
+  const described: boolean[] = []
   const app = {
     boxes,
     onReturn: (to: Box) => void (to.value = ""),
@@ -137,6 +139,8 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     stopped: false,
     truncated: false,
     denied: false,
+    /** Shows its page only once it is asked the older way. */
+    silent: false,
     /** The sidebar, and what a click on one of its rows opens. */
     chats: [] as string[],
     open: "",
@@ -170,7 +174,8 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
         }
       case "get_window_state": {
         looks++
-        if (looks <= app.emptyLooks) return { elements: [] }
+        if (looks <= app.emptyLooks || (app.silent && !described[0]))
+          return { elements: [{ role: "AXWindow", element_token: "w" }] }
         return {
           snapshot_id: `s${looks}`,
           truncated: app.truncated,
@@ -260,6 +265,10 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     if (request.method === "permissions_status")
       // Sending takes no picture of the screen, so it never needs this one.
       return { accessibility, screen_recording: false }
+    if (request.method === "describe_page") {
+      described.unshift((request as unknown as { on: boolean }).on)
+      return { described: true }
+    }
     if (keep) return { socket: { once: () => {}, destroy: () => {} } }
     return {}
   }
@@ -299,6 +308,7 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     app,
     keys,
     clicks,
+    described,
     known,
     service,
     options,
@@ -520,6 +530,17 @@ describe("sending to a chat from the app's own list", () => {
     const gone = listing({ chats: ["Launch"] })
     expect(await sendTo(gone, "Hiring")).toEqual(problem(/isn’t in Claude’s/))
     expect(gone.keys).toEqual([])
+  })
+
+  it("asks a silent app for its page, and lets it stop after", async () => {
+    const it = listing({ silent: true })
+    expect((await readOpenChats(claude, it.service))?.chats).toHaveLength(2)
+    expect(it.described).toEqual([false, true])
+    expect(await sendTo(it, "Hiring")).toEqual({ sent: true })
+    expect(it.described).toEqual([false, true, false, true])
+    const other = listing()
+    await sendTo(other, "Hiring")
+    expect(other.described).toEqual([])
   })
 
   it("lists chats without bringing the app forward or asking for anything", async () => {

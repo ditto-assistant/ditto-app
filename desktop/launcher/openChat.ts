@@ -59,6 +59,8 @@ export interface ChatComputer {
     screenRecording: boolean
   }>
   restart(): Promise<unknown>
+  /** Asks an app that shows no page to describe it, or lets it stop. */
+  describePage(pid: number, on: boolean): Promise<boolean>
   prepareLiveCall(
     current: () => boolean,
     options?: { screen?: boolean }
@@ -97,6 +99,25 @@ export type OpenChatOutcome =
       needsPermission?: undefined
     }
   | { sent: false; placed?: undefined; problem: string; needsPermission?: true }
+
+/** Asks for the page once, for an app that shows only its window's frame. */
+function pageOnDemand(computer: ChatComputer, pid: number) {
+  let asked = false
+  return {
+    async need(elements: unknown) {
+      const shown =
+        Array.isArray(elements) &&
+        (elements.length > 40 ||
+          elements.some((row) => row?.role === "AXWebArea"))
+      if (asked || shown) return
+      asked = true
+      await computer.describePage(pid, true)
+    },
+    async done() {
+      if (asked) await computer.describePage(pid, false)
+    },
+  }
+}
 
 /** One look at a window. */
 interface Look {
@@ -203,6 +224,7 @@ export async function sendToOpenChat(
   let session: ComputerSession | undefined
   /** How far it got, for what to say when a call fails part way. */
   let stage: "before" | "written" | "sent" = "before"
+  let page: ReturnType<typeof pageOnDemand> | undefined
   try {
     const computer = await requirePermission(options)
     // It reads the window's text and never a picture of it, so this needs no
@@ -222,6 +244,7 @@ export async function sendToOpenChat(
 
     const pid = await findProcess(call, app)
     if (!pid) throw new Problem(`${app.name} isn’t open. Open it first.`)
+    page = pageOnDemand(computer, pid)
     const window = await findWindow(call, pid)
     if (!window) throw new Problem(`No window is open in ${app.name}.`)
     const target = { pid, window_id: window.id }
@@ -252,6 +275,7 @@ export async function sendToOpenChat(
       const end = now() + ms
       for (;;) {
         const seen = await look()
+        if (seen && !seen.fields.length) await page?.need(seen.elements)
         const found = seen && check(seen.fields, seen.complete, seen)
         if (found) return found
         if (now() >= end) return null
@@ -386,6 +410,7 @@ export async function sendToOpenChat(
       problem: { before: lost, written: unsent, sent: unsure }[stage],
     }
   } finally {
+    await page?.done()
     session?.close()
   }
 }
@@ -400,6 +425,7 @@ export async function readOpenChats(
 ): Promise<{ open: string; chats: ListedChat[] } | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
+  let page: ReturnType<typeof pageOnDemand> | undefined
   try {
     await computer.prepare()
     if (!(await computer.status()).accessibility) return null
@@ -409,7 +435,8 @@ export async function readOpenChats(
     const call: Call = (tool, args) => active.call(`computer_${tool}`, args)
     const pid = await findProcess(call, app)
     const window = pid ? await findWindow(call, pid) : null
-    if (!window) return null
+    if (!pid || !window) return null
+    page = pageOnDemand(computer, pid)
     // The first look can come back empty while the app starts describing itself.
     for (let look = 0; look < 3; look++) {
       const { structuredContent: state } = await call("get_window_state", {
@@ -420,12 +447,14 @@ export async function readOpenChats(
       const { open, rows } = readChats(state?.elements, window.frame)
       if (open || rows.length)
         return { open, chats: rows.map(({ token: _token, ...row }) => row) }
+      await page.need(state?.elements)
       await new Promise((resolve) => setTimeout(resolve, 300))
     }
     return null
   } catch {
     return null
   } finally {
+    await page?.done()
     session?.close()
   }
 }
