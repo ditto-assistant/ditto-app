@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "File previews",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard actions predictable",
+          "description": "Holding Enter no longer reverses file preview toggles or triggers an unintended action."
+        }
+      ]
+    }
+  ]
+}
