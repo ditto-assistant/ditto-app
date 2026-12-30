@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review memory changes before approval",
+      "features": [
+        {
+          "type": "new",
+          "title": "See what a job will do with a memory",
+          "description": "When a Ditto Code job asks to change a memory, the approval details show the requested changes, affected content, and any privacy-check findings so you can review them before deciding."
+        }
+      ]
+    }
+  ]
+}
