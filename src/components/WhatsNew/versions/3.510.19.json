@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sidebar keyboard controls",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Cancel from opening an agent chat",
+          "description": "Pressing Cancel while focused on a sidebar item no longer opens its agent chat if Enter is still held."
+        }
+      ]
+    }
+  ]
+}

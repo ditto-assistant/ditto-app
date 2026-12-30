@@ -92561,6 +92561,30 @@
     "Open the chat to check its outcome.": {
       "hash": "dfc676876b72c566",
       "source": "Open the chat to check its outcome."
+    },
+    "Clearer navigation labels": {
+      "source": "Clearer navigation labels",
+      "hash": "ab8d514dcdde8ada"
+    },
+    "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board.": {
+      "source": "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board.",
+      "hash": "4865dc0a8dab7e1d"
+    },
+    "See translated page names and to-dos": {
+      "source": "See translated page names and to-dos",
+      "hash": "b7820f5424c9f9f1"
+    },
+    "Keep Cancel from opening an agent chat": {
+      "hash": "378a9bace6ebc49b",
+      "source": "Keep Cancel from opening an agent chat"
+    },
+    "Pressing Cancel while focused on a sidebar item no longer opens its agent chat if Enter is still held.": {
+      "hash": "cdcb02e68a6450a1",
+      "source": "Pressing Cancel while focused on a sidebar item no longer opens its agent chat if Enter is still held."
+    },
+    "Sidebar keyboard controls": {
+      "hash": "9375dd1ab75def55",
+      "source": "Sidebar keyboard controls"
     }
   }
 }
