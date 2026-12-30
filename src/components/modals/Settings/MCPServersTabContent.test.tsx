@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
@@ -763,5 +765,121 @@ describe("MCP OAuth completion without the popup's help", () => {
     Object.defineProperty(hint, "source", { value: popup })
     window.dispatchEvent(hint)
     expect(mocks.toastSuccess).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("MCPServersTabContent responsive mobile layout", () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    routerMocks.searchParams = {}
+    mocks.servers = []
+  })
+
+  afterEach(() => {
+    cleanup()
+    routerMocks.searchParams = {}
+  })
+
+  it("renders separate metadata and grouped action toolbar hooks for disconnected and connected rows", () => {
+    mocks.servers = [
+      makeServer({
+        id: "srv-expired",
+        name: "T3 Code",
+        description:
+          "T3 Code relay MCP server (OAuth-protected, scopes: orchestration:read, orchestration:operate)",
+        config: {
+          url: "https://prod-fd5e9c21.relay.t3.code/mcp",
+          auth_type: "oauth",
+        },
+        oauth_status: "expired",
+        tool_count: 68,
+      }),
+      makeServer({
+        id: "srv-connected",
+        name: "Sn118 backroom",
+        description: "SN118 orchestration and ops tooling",
+        config: {
+          url: "https://backroom.sn118.omniaura.ai/mcp",
+          auth_type: "oauth",
+        },
+        oauth_status: "connected",
+        tool_count: 355,
+      }),
+    ]
+    routerMocks.searchParams = { reconnect: "srv-expired" }
+    renderTab()
+    flush()
+
+    const expiredRow = document.getElementById("mcp-server-srv-expired")!
+    const connectedRow = document.getElementById("mcp-server-srv-connected")!
+
+    expect(expiredRow).toHaveClass("mcp-server-row")
+    expect(expiredRow.querySelector(".mcp-server-disclosure")).not.toBeNull()
+    expect(expiredRow.querySelector(".mcp-server-actions")).not.toBeNull()
+    expect(expiredRow.querySelector(".mcp-server-icon-actions")).not.toBeNull()
+    const reconnectBtn = within(expiredRow).getByRole("button", {
+      name: "Reconnect T3 Code",
+    })
+    expect(reconnectBtn).toHaveClass("mcp-server-reconnect-btn")
+    // Icon actions stay grouped in their own container so they wrap cleanly
+    // together on narrow viewports without splitting 3+1.
+    const expiredIcons = expiredRow.querySelector(".mcp-server-icon-actions")!
+    expect(expiredIcons.contains(reconnectBtn)).toBe(false)
+    expect(expiredIcons.querySelectorAll("button")).toHaveLength(4)
+
+    expect(connectedRow).toHaveClass("mcp-server-row")
+    expect(connectedRow.querySelector(".mcp-server-disclosure")).not.toBeNull()
+    expect(connectedRow.querySelector(".mcp-server-reconnect-btn")).toBeNull()
+    expect(
+      connectedRow.querySelectorAll(".mcp-server-icon-actions button")
+    ).toHaveLength(4)
+  })
+
+  it("stacks the action toolbar underneath full-width metadata below 768px and preserves desktop inline layout", () => {
+    const serverStyles = readFileSync(
+      resolve("src/components/modals/Settings/MCPServersTabContent.css"),
+      "utf8"
+    )
+    const keysStyles = readFileSync(
+      resolve("src/components/modals/Settings/MCPKeysTabContent.css"),
+      "utf8"
+    )
+
+    // Desktop keeps actions inline without wrapping.
+    expect(serverStyles).toMatch(
+      /\.mcp-server-actions \{[^}]*display: flex;[^}]*flex-wrap: nowrap;/
+    )
+
+    // Below 768px, override SettingsMobileCraft's single-row 3-column squeeze
+    // by unwrapping .settings-row-meta into the grid: chevron stays top-right
+    // (row 1, col 3) and actions span the full toolbar row (row 2, col 1 / -1).
+    const narrowBlock = serverStyles.slice(
+      serverStyles.indexOf("@media (max-width: 767px)"),
+      serverStyles.indexOf("@media (max-width: 559px)")
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure > \.settings-action-row,[\s\S]*?grid-template-columns: auto minmax\(0, 1fr\) auto;/
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure > \.settings-action-row > \.settings-row-meta[\s\S]*?display: contents;/
+    )
+    expect(narrowBlock).toMatch(
+      /> \.settings-row-trailing[\s\S]*?grid-column: 3;[\s\S]*?grid-row: 1;/
+    )
+    expect(narrowBlock).toMatch(
+      /> \.settings-row-action[\s\S]*?grid-column: 1 \/ -1;[\s\S]*?grid-row: 2;[\s\S]*?width: 100%;/
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure \.mcp-server-actions \{[^}]*flex-wrap: wrap;/
+    )
+    expect(narrowBlock).toMatch(
+      /\.mcp-server-disclosure \.mcp-server-reconnect-btn \{[^}]*margin-right: auto;/
+    )
+
+    // Sibling tab "Use Ditto in other apps" also stacks Manage API keys action
+    // below copy when expanded on mobile.
+    expect(keysStyles).toMatch(
+      /\.mcp-keys-disclosure\.is-open[\s\S]*?> \.settings-row-meta[\s\S]*?display: contents;/
+    )
   })
 })
