@@ -1975,7 +1975,10 @@ export function NewThreadModal() {
                   setToolPermissionsOpen(event.currentTarget.open)
                 }
               >
-                <summary class="flex min-h-20 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+                <summary
+                  onKeyDown={preventRepeatedToggle}
+                  class="flex min-h-20 cursor-pointer list-none items-center gap-3 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden"
+                >
                   <BrandIcon name="connections-settings" size={22} />
                   <span class="min-w-0 flex-1">
                     <span class="block text-sm font-semibold">
