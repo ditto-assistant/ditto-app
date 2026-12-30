@@ -687,6 +687,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                 holdClipboard: (value) =>
                   holdClipboard(options.computerHelper, value),
               })
+        // A reason can name a chat, and a chat can name a person.
+        const how = outcome.sent
+          ? "sent"
+          : outcome.placed
+            ? "placed"
+            : outcome.problem?.replace(/“.*”/su, "a chat")
+        options.log?.(`launcher message to ${chatApp.name}: ${how}`)
         if (outcome.sent || outcome.placed) {
           remember(appKey(chatApp.id), "")
           return true
