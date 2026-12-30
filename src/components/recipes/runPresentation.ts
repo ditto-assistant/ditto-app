@@ -786,6 +786,8 @@ export interface RunFailure {
   code: string
   /** The step it stopped at, when one can be named. */
   step: StepRef | null
+  /** Whether it stopped at a Code step, which has code to check. */
+  codeStep: boolean
   /** The technical text. It belongs under "Show error details" only. */
   detail: string
 }
@@ -832,6 +834,7 @@ export function runFailure(
     reason,
     code,
     step,
+    codeStep: failed?.kind === "script",
     // A refused balance check has nothing technical to add to its reason.
     // Otherwise the step is already named above it, in the editor's numbering.
     detail:

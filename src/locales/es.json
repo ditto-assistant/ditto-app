@@ -3452,6 +3452,7 @@
   "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": "Marca Spaces concretos para que Ditto lea solo esos. En los mensajes directos, tu memoria personal siempre está disponible.",
   "Check status": "Comprobar estado",
   "Check storage again": "Volver a comprobar el almacenamiento",
+  "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": "Revisa el código de ese paso en el flujo de trabajo y vuelve a ejecutarlo. Los detalles del error indican exactamente qué salió mal.",
   "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": "Revisa las instrucciones y herramientas de ese paso en el flujo de trabajo y vuelve a ejecutarlo. Los detalles del error indican exactamente qué salió mal.",
   "Check that the bot is unblocked and the token is current.": "Comprueba que el bot no esté bloqueado y que el token esté vigente.",
   "Check the bot token": "Comprueba el token del bot",

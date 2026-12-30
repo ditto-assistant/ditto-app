@@ -1018,11 +1018,22 @@ export const RecipeRunDetail: Component<{
                     <Show
                       when={f().reason}
                       fallback={
-                        <T>
-                          Check that step's instructions and tools in the
-                          workflow, then run it again. The error details say
-                          exactly what went wrong.
-                        </T>
+                        <Show
+                          when={f().codeStep}
+                          fallback={
+                            <T>
+                              Check that step's instructions and tools in the
+                              workflow, then run it again. The error details say
+                              exactly what went wrong.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Check that step's code in the workflow, then run it
+                            again. The error details say exactly what went
+                            wrong.
+                          </T>
+                        </Show>
                       }
                     >
                       {f().reason}

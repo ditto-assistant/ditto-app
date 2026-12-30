@@ -3452,6 +3452,7 @@
   "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.",
   "Check status": "Check status",
   "Check storage again": "Check storage again",
+  "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.",
   "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.",
   "Check that the bot is unblocked and the token is current.": "Check that the bot is unblocked and the token is current.",
   "Check the bot token": "Check the bot token",

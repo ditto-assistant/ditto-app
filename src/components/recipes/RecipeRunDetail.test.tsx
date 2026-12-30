@@ -592,6 +592,40 @@ describe("RecipeRunDetail", () => {
       expect(text()).not.toMatch(/step 1 \(Compare plans\)/)
     })
 
+    it("sends the owner of a failed Code step to its code", () => {
+      mocks.recipeSteps = [
+        { id: "st1", position: 0, name: "Add up", kind: "script" },
+      ]
+      mocks.run = run({
+        status: "failed",
+        outcome: null,
+        errorMessage:
+          "step 0 (Add up) failed: SyntaxError: Unexpected token * (line 2, column 14)",
+        stepRuns: [
+          step({
+            stepId: "st1",
+            name: "Add up",
+            kind: "script",
+            status: "failed",
+            errorMessage: "SyntaxError: Unexpected token * (line 2, column 14)",
+          }),
+        ],
+      })
+      render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+      expect(
+        document.querySelector("[data-run-failure-reason]")?.textContent
+      ).toBe(
+        "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong."
+      )
+      fireEvent.click(
+        screen.getByRole("button", { name: "Show error details" })
+      )
+      flush()
+      expect(
+        screen.getByText("SyntaxError: Unexpected token * (line 2, column 14)")
+      ).toBeVisible()
+    })
+
     it("doesn't start a second run while one is starting", () => {
       mocks.rerunPending = true
       mocks.run = run({

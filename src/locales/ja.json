@@ -3452,6 +3452,7 @@
   "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": "特定のスペースにチェックを入れると、読み取りをそのスペースだけに限定できます。ダイレクトメッセージでは、あなたの個人メモリを常に利用できます。",
   "Check status": "ステータスを確認",
   "Check storage again": "ストレージをもう一度確認",
+  "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": "ワークフローでそのステップのコードを確認してから、もう一度実行してください。エラーの詳細に問題の内容が正確に表示されています。",
   "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": "ワークフローでそのステップの指示とツールを確認してから、もう一度実行してください。エラーの詳細に問題の内容が正確に表示されています。",
   "Check that the bot is unblocked and the token is current.": "ボットのブロックが解除されていて、トークンが有効であることを確認してください。",
   "Check the bot token": "ボットトークンを確認",

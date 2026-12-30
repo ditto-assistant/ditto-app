@@ -715,6 +715,7 @@ describe("a failed run", () => {
     expect(f).toEqual({
       reason: REASON,
       code: "output_format",
+      codeStep: false,
       step: { number: 1, name: "Research and compare pricing" },
       // The step is named above it; the detail is what went wrong.
       detail: DETAIL,
