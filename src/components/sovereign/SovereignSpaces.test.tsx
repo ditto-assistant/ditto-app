@@ -223,7 +223,7 @@ it("approves an agent by its connect code and removes it", async () => {
   )
   await waitFor(() =>
     expect(screen.getByTestId("sovereign-space-agents")).toHaveTextContent(
-      `Agent ${agent.agentId.slice(0, 8)}`
+      `Agent ${agent.agentId.slice(4, 12)}`
     )
   )
   await press("Remove")

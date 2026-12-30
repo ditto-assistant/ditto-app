@@ -32,10 +32,14 @@ import { sovereignErrorMessage } from "./sovereignErrors"
 
 const MAX_NAME = 120
 
+/** As `heyditto sovereign status` prints it. */
+const shortAgentId = (agentId: string) =>
+  agentId.replace("dev_", "").slice(0, 8)
+
 function ErrorLine(props: { message: string }) {
   return (
     <Show when={props.message}>
-      <p role="alert" class="m-0 text-xs text-destructive">
+      <p role="alert" class="text-xs text-destructive">
         {props.message}
       </p>
     </Show>
@@ -64,11 +68,11 @@ export function SovereignSpacesIntro(props: {
         when={props.open}
         fallback={
           <>
-            <h4 class="m-0 flex items-center gap-1.5 text-sm font-semibold">
+            <h4 class="flex items-center gap-1.5 text-sm font-semibold">
               <Lock class="size-4" aria-hidden="true" />
               <T>Sovereign spaces</T>
             </h4>
-            <p class="m-0 text-sm text-muted-foreground">
+            <p class="text-sm text-muted-foreground">
               <T>
                 Keep some memories in a space that only your devices, and the
                 agents you approve, can read. Ditto stores it encrypted and has
@@ -207,11 +211,11 @@ export default function SovereignSpaces() {
         keyed
         fallback={
           <>
-            <h4 class="m-0 flex items-center gap-1.5 text-sm font-semibold">
+            <h4 class="flex items-center gap-1.5 text-sm font-semibold">
               <Lock class="size-4" aria-hidden="true" />
               <T>Sovereign spaces</T>
             </h4>
-            <p class="m-0 text-xs text-muted-foreground">
+            <p class="text-xs text-muted-foreground">
               <T>
                 Only your devices and the agents you approve can read these
                 spaces. Ditto can see a space's name, how much is in it and when
@@ -220,7 +224,7 @@ export default function SovereignSpaces() {
             </p>
             <Show when={query.isError}>
               <div role="alert" class="flex flex-wrap items-center gap-2">
-                <p class="m-0 text-xs text-destructive">
+                <p class="text-xs text-destructive">
                   <T>Couldn't load your sovereign spaces.</T>
                 </p>
                 <Button
@@ -234,7 +238,7 @@ export default function SovereignSpaces() {
               </div>
             </Show>
             <Show when={spaces().length > 0}>
-              <ul class="m-0 list-none space-y-2 p-0">
+              <ul class="list-none space-y-2 p-0">
                 <For each={spaces()} keyed={(space) => space.appID}>
                   {(space) => (
                     <li>
@@ -279,7 +283,7 @@ export default function SovereignSpaces() {
                     disabled={start.isPending}
                     onInput={(event) => setName(event.currentTarget.value)}
                   />
-                  <p class="m-0 text-xs text-muted-foreground">
+                  <p class="text-xs text-muted-foreground">
                     <T>Ditto can read the name, so keep it general.</T>
                   </p>
                 </div>
@@ -365,14 +369,14 @@ function SovereignSpace(props: {
         >
           <ChevronLeft class="size-4" aria-hidden="true" />
         </Button>
-        <h4 class="m-0 min-w-0 truncate text-sm font-semibold">{props.name}</h4>
+        <h4 class="min-w-0 truncate text-sm font-semibold">{props.name}</h4>
       </div>
       <Show when={query.isPending}>
         <div class="h-16 w-full animate-pulse rounded-lg bg-muted/40" />
       </Show>
       <Show when={query.isError}>
         <div role="alert" class="flex flex-wrap items-center gap-2">
-          <p class="m-0 text-xs text-destructive">
+          <p class="text-xs text-destructive">
             {sovereignErrorMessage(
               query.error,
               t,
@@ -391,7 +395,7 @@ function SovereignSpace(props: {
       </Show>
       <Show when={content()?.ready === false}>
         <div class="space-y-3" data-testid="sovereign-space-unfinished">
-          <p class="m-0 text-sm text-muted-foreground">
+          <p class="text-sm text-muted-foreground">
             <T>
               This space has no keys on this device yet. Confirm it's you to
               finish setting it up.
@@ -435,13 +439,13 @@ function SovereignSpace(props: {
         <Show
           when={(content()?.memories.length ?? 0) > 0}
           fallback={
-            <p class="m-0 text-sm text-muted-foreground">
+            <p class="text-sm text-muted-foreground">
               <T>Nothing in this space yet.</T>
             </p>
           }
         >
           <ul
-            class="m-0 max-h-96 list-none space-y-2 overflow-y-auto p-0"
+            class="max-h-96 list-none space-y-2 overflow-y-auto p-0"
             data-testid="sovereign-space-memories"
           >
             <For each={content()?.memories ?? []} keyed={(memory) => memory.id}>
@@ -506,7 +510,7 @@ function MemoryRow(props: { appID: string; memory: SpaceMemory }) {
       <Show
         when={draft() !== null}
         fallback={
-          <p class="m-0 text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
+          <p class="text-sm whitespace-pre-wrap [overflow-wrap:anywhere]">
             {props.memory.text}
           </p>
         }
@@ -529,7 +533,7 @@ function MemoryRow(props: { appID: string; memory: SpaceMemory }) {
           {(agentId) => (
             <span class="flex items-center gap-1">
               <Bot class="size-3.5" aria-hidden="true" />
-              {t(msg("By agent {{id}}"), { id: agentId().slice(0, 8) })}
+              {t(msg("By agent {{id}}"), { id: shortAgentId(agentId()) })}
             </span>
           )}
         </Show>
@@ -635,19 +639,16 @@ function SpaceAgents(props: { appID: string; agentIds: string[] }) {
 
   return (
     <div class="space-y-3 border-t border-border pt-4">
-      <h5 class="m-0 text-sm font-semibold">
+      <h5 class="text-sm font-semibold">
         <T>Agents with access</T>
       </h5>
-      <ul
-        class="m-0 list-none space-y-2 p-0"
-        data-testid="sovereign-space-agents"
-      >
+      <ul class="list-none space-y-2 p-0" data-testid="sovereign-space-agents">
         <For each={props.agentIds}>
           {(agentId) => (
             <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
               <span class="flex items-center gap-2 text-sm">
                 <Bot class="size-4" aria-hidden="true" />
-                {t(msg("Agent {{id}}"), { id: agentId.slice(0, 8) })}
+                {t(msg("Agent {{id}}"), { id: shortAgentId(agentId) })}
               </span>
               <Button
                 type="button"
@@ -672,7 +673,7 @@ function SpaceAgents(props: { appID: string; agentIds: string[] }) {
             <p class="m-0">
               <T>The agent is approved. On its computer, run this to finish:</T>
             </p>
-            <p class="m-0 font-mono [overflow-wrap:anywhere]">
+            <p class="font-mono [overflow-wrap:anywhere]">
               heyditto sovereign confirm {value()}
             </p>
             <Button
@@ -706,7 +707,7 @@ function SpaceAgents(props: { appID: string; agentIds: string[] }) {
         <label class="block text-sm font-medium" for={codeId}>
           <T>Connect code</T>
         </label>
-        <p class="m-0 text-xs text-muted-foreground">
+        <p class="text-xs text-muted-foreground">
           <T>
             On the agent's computer, run “heyditto sovereign connect” and paste
             its code here. The agent can then read and change everything in this
