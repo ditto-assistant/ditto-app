@@ -94321,6 +94321,18 @@
     "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
       "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.",
       "hash": "7b7fa5c743c6f71b"
+    },
+    "Keep lists in sync": {
+      "hash": "0b1f43268555d4a8",
+      "source": "Keep lists in sync"
+    },
+    "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries.": {
+      "hash": "ab6257b98a29cf47",
+      "source": "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries."
+    },
+    "See current items in your lists": {
+      "hash": "0ca255191a185d26",
+      "source": "See current items in your lists"
     }
   }
 }
