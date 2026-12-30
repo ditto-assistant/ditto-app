@@ -120,6 +120,10 @@ export function AwayReplyRow(props: {
     const session = props.item.id
     const key = draftKey()
     if (!body || inFlight || !user || user.uid !== props.owner) return
+    const refreshChat = () =>
+      void client.invalidateQueries({
+        queryKey: ["connector-messages", user.uid, session],
+      })
     if (attempt?.text !== body)
       attempt = { text: body, id: crypto.randomUUID() }
     inFlight = true
@@ -141,6 +145,7 @@ export function AwayReplyRow(props: {
     if (arrived) {
       attempt = undefined
       clearGenUIDraft(key)
+      refreshChat()
       return
     }
     if (result.err) {
@@ -152,9 +157,7 @@ export function AwayReplyRow(props: {
     // The send is the newest message, whatever the app echoes back.
     setSent({ ...result.ok, isFromSelf: true })
     void client.invalidateQueries({ queryKey: latestKey(session) })
-    void client.invalidateQueries({
-      queryKey: ["connector-messages", user.uid, session],
-    })
+    refreshChat()
   }
 
   let box: HTMLTextAreaElement | undefined

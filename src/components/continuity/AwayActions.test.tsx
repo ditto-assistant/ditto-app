@@ -206,7 +206,11 @@ describe("AwayActions", () => {
       server.messages.t1 = [incoming("Yes, 10 works", { isFromSelf: true })]
       return { err: new Error("connection reset") }
     })
-    mount({ actions: [reply("t1")] })
+    // The open chat, already in the cache without the reply.
+    const client = new QueryClient()
+    const chat = ["connector-messages", "u1", "t1"]
+    client.setQueryData(chat, [])
+    mount({ actions: [reply("t1")] }, client)
     await screen.findByText("Still on for 10?")
     fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
     const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
@@ -215,6 +219,7 @@ describe("AwayActions", () => {
     expect(await screen.findByText("Replied to Dana")).toBeTruthy()
     expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.queryByRole("textbox")).toBeNull()
+    expect(client.getQueryState(chat)?.isInvalidated).toBe(true)
   })
 
   it("sends them to the chat when its messages cannot be read", async () => {
