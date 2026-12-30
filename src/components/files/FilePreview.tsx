@@ -1654,31 +1654,54 @@ export default function FilePreview(props: {
       previewNode?.closest<HTMLElement>(".files-surface") ??
       previewReturnOrigin?.scope ??
       null
+    const isSaveShortcut = (event: KeyboardEvent): boolean =>
+      event.key.toLowerCase() === "s" &&
+      event.metaKey !== event.ctrlKey &&
+      !event.altKey &&
+      !event.shiftKey
+    // The source, the document editor and spreadsheets handle the shortcut
+    // themselves; a preview has no field of its own to hear it.
+    const saveFromPreview = (event: KeyboardEvent): void => {
+      const target = event.target
+      if (
+        viewMode() !== "preview" ||
+        displayKind() === "markdown" ||
+        !canShowSource() ||
+        !canEditContent() ||
+        layerOwnsKeys(event) ||
+        !(target instanceof Node) ||
+        (target !== document.body && !rootRef?.contains(target))
+      )
+        return
+      event.preventDefault()
+      if (event.repeat || !dirty()) return
+      const active = document.activeElement
+      const pressed = active instanceof HTMLButtonElement ? active : undefined
+      void save().then(() => focusAfterPress(pressed))
+    }
+    // A dialog, modal lightbox, or share sheet on top owns the keys first.
+    const layerOwnsKeys = (event: KeyboardEvent): boolean =>
+      shareOpen() ||
+      assistantOpen() ||
+      discussionKey() !== null ||
+      confirmingDelete() ||
+      details() !== null ||
+      reporting() !== null ||
+      leaveOpen() ||
+      !!document.querySelector(
+        '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert])'
+      ) ||
+      (event.target instanceof Element &&
+        !!event.target.closest(
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-root]'
+        ))
     const onKeyDown = (event: KeyboardEvent): void => {
-      if (
-        event.defaultPrevented ||
-        isComposingKey(event) ||
-        event.key !== "Escape"
-      )
+      if (event.defaultPrevented || isComposingKey(event)) return
+      if (isSaveShortcut(event)) {
+        saveFromPreview(event)
         return
-      // A dialog, modal lightbox, or share sheet on top owns Escape first.
-      if (
-        shareOpen() ||
-        assistantOpen() ||
-        discussionKey() !== null ||
-        confirmingDelete() ||
-        details() !== null ||
-        reporting() !== null ||
-        leaveOpen() ||
-        !!document.querySelector(
-          '[data-modal-root]:not([aria-hidden="true"]):not([inert]), [role="dialog"]:not([aria-hidden="true"]):not([inert]), [role="alertdialog"]:not([aria-hidden="true"]):not([inert])'
-        ) ||
-        (event.target instanceof Element &&
-          event.target.closest(
-            '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-modal-root]'
-          ))
-      )
-        return
+      }
+      if (event.key !== "Escape" || layerOwnsKeys(event)) return
       if (actionsOpen()) {
         event.preventDefault()
         event.stopPropagation()
@@ -3057,9 +3080,9 @@ export default function FilePreview(props: {
             when={
               editable() &&
               canShowSource() &&
-              (viewMode() === "source" || displayKind() === "markdown") &&
-              (displayKind() !== "markdown" ||
-                (dirty() && !savePending() && !saveError()))
+              (displayKind() === "markdown"
+                ? dirty() && !savePending() && !saveError()
+                : viewMode() === "source" || dirty())
             }
           >
             <button
@@ -3068,9 +3091,13 @@ export default function FilePreview(props: {
               disabled={
                 savePending() || saveConflict() || !canEditContent() || !dirty()
               }
-              onClick={() => {
-                void save()
-                restoreDialogFocus()
+              onClick={(event) => {
+                const pressed = event.currentTarget
+                const saving = save()
+                // Outside the source, Save goes away once the file is saved.
+                if (displayKind() !== "markdown" && viewMode() === "preview")
+                  void saving.then(() => focusAfterPress(pressed))
+                else restoreDialogFocus()
               }}
             >
               Save
@@ -3183,7 +3210,7 @@ export default function FilePreview(props: {
                   onClick={() => void download()}
                   disabled={fileDownload.downloading(artifact()?.id ?? "")}
                 >
-                  <BrandIcon name="down" />
+                  <Download size={18} aria-hidden="true" />
                   <span>
                     <T>Download</T>
                   </span>

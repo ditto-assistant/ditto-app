@@ -2081,6 +2081,113 @@ describe("FilePreview", () => {
     )
   })
 
+  const openEditedInPreview = async (name: string) => {
+    const csv = name.endsWith(".csv")
+    const content = csv ? "city,visits\nOslo,1" : '{"status":"ok"}'
+    const file = {
+      ...artifact,
+      title: name,
+      path: name,
+      artifactType: csv ? "csv" : "unknown",
+      fileType: csv ? "csv" : "json",
+      contentType: csv ? "text/csv" : "application/json",
+      content,
+    } as AgentArtifact
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: file, content, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+    mocks.update.mockResolvedValue({ ...file, revision: 2 })
+    const user = {
+      click: async (element: HTMLElement) => {
+        element.focus()
+        await fireEvent.click(element)
+      },
+    }
+    renderPreview()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Show file source" }))
+    const edited = content.replace("ok", "done").replace("Oslo", "Rome")
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: `Edit ${name}` }),
+      {
+        target: { value: edited },
+      }
+    )
+    await user.click(screen.getByRole("button", { name: "Show file preview" }))
+    expect(screen.getByText("Unsaved changes")).toBeVisible()
+    return { user, edited }
+  }
+
+  it.each(["qa.csv", "qa.json"])(
+    "saves unsaved changes to %s from its preview",
+    async (name) => {
+      const { user, edited } = await openEditedInPreview(name)
+
+      await user.click(screen.getByRole("button", { name: "Save" }))
+
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+      )
+      expect(mocks.update).toHaveBeenCalledOnce()
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ content: edited, baseRevision: 1 })
+      )
+      expect(screen.queryByText("Unsaved changes")).toBeNull()
+      // Save went away with the focus on it.
+      await waitFor(() =>
+        expect(document.activeElement).not.toBe(document.body)
+      )
+    }
+  )
+
+  it.each(["metaKey", "ctrlKey"])(
+    "saves a preview with the %s+S shortcut",
+    async (modifier) => {
+      const { edited } = await openEditedInPreview("qa.csv")
+      const toggle = screen.getByRole("button", { name: "Show file source" })
+
+      expect(fireEvent.keyDown(toggle, { key: "s", [modifier]: true })).toBe(
+        false
+      )
+      await waitFor(() =>
+        expect(mocks.update).toHaveBeenCalledWith(
+          expect.objectContaining({ content: edited })
+        )
+      )
+      await waitFor(() =>
+        expect(screen.queryByText("Unsaved changes")).toBeNull()
+      )
+      // Nothing left to save: no second write, and no browser save dialog.
+      expect(
+        fireEvent.keyDown(document.body, { key: "s", metaKey: true })
+      ).toBe(false)
+      expect(mocks.update).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("leaves the save shortcut to a field outside the file", async () => {
+    await openEditedInPreview("qa.csv")
+    const outside = document.createElement("input")
+    document.body.append(outside)
+
+    expect(fireEvent.keyDown(outside, { key: "s", metaKey: true })).toBe(true)
+    expect(mocks.update).not.toHaveBeenCalled()
+    outside.remove()
+  })
+
+  it("keeps Save in the preview when a save fails", async () => {
+    const { user } = await openEditedInPreview("qa.csv")
+    mocks.update.mockRejectedValueOnce(new Error("offline"))
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByText("Save failed")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
+  })
+
   it("edits rendered Markdown in place with a source-mode escape hatch", async () => {
     renderPreview()
 
