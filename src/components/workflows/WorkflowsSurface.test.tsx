@@ -51,6 +51,8 @@ const state = vi.hoisted(() => ({
   setRecipeArchived: vi.fn(),
   deleteAutomation: vi.fn(),
   deleteWorkflow: vi.fn(),
+  spaceAutomations: undefined as undefined | (() => Promise<unknown>),
+  mainAutomations: undefined as undefined | (() => Promise<unknown>),
   recommendations: [] as unknown[],
   draftRecommendation: vi.fn(),
   answerRecommendation: vi.fn(),
@@ -226,6 +228,7 @@ vi.mock("@/api/automations", async (importOriginal) => {
   return {
     ...actual,
     listAutomations: (_userId: string, kg?: string) =>
+      (kg ? state.spaceAutomations?.() : state.mainAutomations?.()) ??
       (
         state.automationsPending?.promise ??
         Promise.resolve(
@@ -523,6 +526,8 @@ beforeEach(() => {
   window.localStorage.clear()
   state.automationsPending = undefined
   state.automationsOverride = undefined
+  state.spaceAutomations = undefined
+  state.mainAutomations = undefined
   state.recipesPending = undefined
   state.actionsPending = undefined
   state.toolsPending = undefined
@@ -2120,7 +2125,9 @@ describe("deleting a scheduled workflow", () => {
     state.deleteWorkflow.mockReset().mockResolvedValue({ deleted: true })
     state.deleteAutomation.mockReset().mockResolvedValue({ deleted: true })
     state.automationsOverride = { automations: rows }
-    renderSurface(new QueryClient())
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
     flush()
   }
   const wholeWorkflow =
@@ -2174,6 +2181,44 @@ describe("deleting a scheduled workflow", () => {
     await waitFor(() =>
       expect(state.deleteAutomation).toHaveBeenCalledWith("automation-2")
     )
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
+  })
+
+  // Deleting the workflow would take the other schedule with it.
+  const inOtherSpace = (main: () => Promise<unknown>) => {
+    activeGraphMock.set({
+      alias: "work-7e683d",
+      kgID: "app_work_workflow-user",
+      ready: true,
+    })
+    state.spaceAutomations = async () => ({ ok: { automations: [scheduled] } })
+    state.mainAutomations = main
+    const base = state.fetch.getMockImplementation()
+    state.fetch.mockImplementation((url) =>
+      base!(url.replace("/recipes?kg=app_work_workflow-user", "/recipes"))
+    )
+    show([])
+  }
+
+  it("waits for the personal space's schedules before it asks", async () => {
+    const main = deferred<unknown>()
+    inOtherSpace(() => main.promise)
+    await press("Delete Research workflow")
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+
+    main.resolve({ ok: { automations: [{ ...scheduled, id: "main-1" }] } })
+    expect(await screen.findByText(/^Remove this schedule from/)).toBeVisible()
+  })
+
+  it("deletes nothing when those schedules can't be loaded", async () => {
+    inOtherSpace(async () => ({ err: new Error("offline") }))
+    await press("Delete Research workflow")
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't load schedules. Try again."
+      )
+    )
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
     expect(state.deleteWorkflow).not.toHaveBeenCalled()
   })
 

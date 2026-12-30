@@ -134,8 +134,14 @@ const actionsByRun = new Map<string, ProposedAction[]>()
 /** Served by the legacy GET /automations handler in mockFetchDittoAPI.ts. */
 /** Deleting a workflow deletes the schedules that run it, as the server does. */
 export function removeSimulatorRecipeAutomations(recipeId: string): void {
-  for (const row of automations)
-    if (row.recipeId === recipeId) runsByAutomation.delete(row.id)
+  for (const row of automations) {
+    if (row.recipeId !== recipeId) continue
+    for (const run of runsByAutomation.get(row.id) ?? []) {
+      eventsByRun.delete(run.id)
+      actionsByRun.delete(run.id)
+    }
+    runsByAutomation.delete(row.id)
+  }
   automations = automations.filter((row) => row.recipeId !== recipeId)
 }
 

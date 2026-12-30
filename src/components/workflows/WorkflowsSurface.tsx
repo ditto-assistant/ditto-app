@@ -960,24 +960,33 @@ const WorkflowsSurface: Component = () => {
     await remove()
     holdFocusOnRow(index)
   }
-  const askToDelete = (
+  const askToDelete = async (
     automation: Automation,
     run: (remove: () => Promise<unknown>) => unknown
-  ) =>
+  ) => {
+    const recipeId =
+      automation.executionMode === "recipe" ? automation.recipeId : ""
+    let main = mainAutomationsData()?.automations
+    // Deleting the workflow deletes all its schedules, so another one must be
+    // known about before asking.
+    if (recipeId && !main) {
+      const read = await mainAutomationsQ.refetch()
+      main = read.isError ? undefined : read.data?.automations
+      if (!main) {
+        toast.error(t(msg("Couldn't load schedules. Try again.")))
+        return
+      }
+    }
     deleteDialog(
       {
         automation,
-        recipe: recipesData()?.recipes.find(
-          (r) => r.id === automation.recipeId
-        ),
-        schedules: recipeSchedules(
-          automation.recipeId,
-          mainAutomationsData()?.automations,
-          automationsData()?.automations
-        ),
+        recipe: recipesData()?.recipes.find((r) => r.id === recipeId),
+        schedules:
+          recipeSchedules(recipeId, main, automationsData()?.automations) ?? [],
       },
       run
     )
+  }
   const restoreRow = async (row: WorkflowRow, recipeId: string) => {
     const index = rows().indexOf(row)
     try {

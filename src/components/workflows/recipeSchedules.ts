@@ -29,9 +29,9 @@ export function recipeSchedules(
 export function keepsWorkflow(
   automation: Pick<Automation, "status" | "recipeId">,
   recipe: Pick<Recipe, "status"> | undefined,
-  schedules: readonly Automation[] | undefined
+  schedules: readonly Automation[]
 ): boolean {
   if (!automation.recipeId) return false
-  if (schedules && schedules.length > 1) return true
+  if (schedules.length > 1) return true
   return automation.status === "draft" && recipe?.status !== "draft"
 }

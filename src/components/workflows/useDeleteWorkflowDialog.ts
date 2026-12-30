@@ -18,8 +18,8 @@ export function useDeleteWorkflowDialog() {
     target: {
       automation: Automation
       recipe: Recipe | undefined
-      /** Every schedule of the same workflow; undefined while unknown. */
-      schedules: readonly Automation[] | undefined
+      /** Every schedule of the same workflow, loaded: this decides what goes. */
+      schedules: readonly Automation[]
     },
     // Runs the delete, then whatever follows it (focus, leaving the page).
     run: (remove: () => Promise<unknown>) => unknown
@@ -58,7 +58,7 @@ export function useDeleteWorkflowDialog() {
       content:
         status === "draft"
           ? t(msg("Delete {{label}}?"), { label: t(msg("this draft")) })
-          : deleteWorkflowText(t, name, !recipeId || target.schedules ? 1 : 2),
+          : deleteWorkflowText(t, name, 1),
       confirmLabel: t(msg("Delete")),
       variant: "destructive",
       onConfirm: () => run(remove),
