@@ -12,6 +12,7 @@ import {
 } from "solid-js"
 import { ExternalLink, HardDrive } from "@/components/shell/AppIcons"
 import {
+  FLAG_DESKTOP_FILES,
   FLAG_DITTO_EDGE,
   FLAG_DITTO_MAC_COMPUTE,
   FLAG_LOCAL_COMPUTERS,
@@ -63,6 +64,7 @@ import type {
 } from "@/types/desktop"
 import type {
   DesktopEngine,
+  DesktopFilesStatus,
   DesktopMemoryStatus,
   DesktopObsidianStatus,
   DesktopOmniSynthStatus,
@@ -105,6 +107,9 @@ const DesktopEdgeNode = lazy(
 const DesktopMacRunner = lazy(
   () => import("@/components/desktop/DesktopMacRunner")
 )
+const DesktopFilesPanel = lazy(
+  () => import("@/components/desktop/DesktopFilesPanel")
+)
 const DesktopObsidianPanel = lazy(
   () => import("@/components/desktop/DesktopObsidianPanel")
 )
@@ -133,6 +138,7 @@ const DesktopSessionStart = lazy(
 type LocalComputerDrawer =
   | "engines"
   | "memory"
+  | "files"
   | "workspace"
   | "browser"
   | "devices"
@@ -158,6 +164,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     typeof window !== "undefined" ? window.dittoDesktop : undefined
   const identityApi = () => desktopIdentity()
 
+  const filesFlag = useFeature(FLAG_DESKTOP_FILES)
   const obsidianFlag = useFeature(FLAG_OBSIDIAN)
   const edgeFlag = useFeature(FLAG_DITTO_EDGE)
   const macComputeFlag = useFeature(FLAG_DITTO_MAC_COMPUTE)
@@ -177,6 +184,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   const [remote, setRemote] = createSignal<DesktopRemoteStatus>()
   const [omnisynth, setOmnisynth] = createSignal<DesktopOmniSynthStatus>()
   const [obsidian, setObsidian] = createSignal<DesktopObsidianStatus>()
+  const [files, setFiles] = createSignal<DesktopFilesStatus>()
   const [egress, setEgress] = createSignal<DesktopEgressTunnelStatus>()
   const [edge, setEdge] = createSignal<DesktopEdgeNodeStatus>()
   const [macRunner, setMacRunner] = createSignal<DesktopMacRunnerStatus>()
@@ -420,13 +428,15 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
   const refreshCapabilities = async (account: string) => {
     const capApi = desktop()?.capabilities
     if (!capApi) return
-    const [memRes, piRes, engRes, omniRes, obsRes] = await Promise.allSettled([
-      capApi.memoryStatus(account),
-      capApi.piStatus(account),
-      capApi.enginesStatus(account),
-      capApi.omnisynthStatus(account),
-      capApi.obsidianStatus ? capApi.obsidianStatus(account) : undefined,
-    ])
+    const [memRes, piRes, engRes, omniRes, obsRes, filesRes] =
+      await Promise.allSettled([
+        capApi.memoryStatus(account),
+        capApi.piStatus(account),
+        capApi.enginesStatus(account),
+        capApi.omnisynthStatus(account),
+        capApi.obsidianStatus ? capApi.obsidianStatus(account) : undefined,
+        capApi.filesStatus ? capApi.filesStatus(account) : undefined,
+      ])
     if (uid() !== account) return
     if (memRes.status === "fulfilled" && memRes.value?.ok) {
       setMemory(memRes.value.value)
@@ -443,6 +453,9 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     }
     if (obsRes.status === "fulfilled" && obsRes.value?.ok) {
       setObsidian(obsRes.value.value)
+    }
+    if (filesRes.status === "fulfilled" && filesRes.value?.ok) {
+      setFiles(filesRes.value.value)
     }
   }
 
@@ -485,6 +498,7 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
     setEngines([])
     setOmnisynth(undefined)
     setObsidian(undefined)
+    setFiles(undefined)
     setOpenDrawer(null)
     if (!account) return
     void refreshCapabilities(account)
@@ -520,7 +534,8 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
             event.scope === "pi" ||
             event.scope === "engines" ||
             event.scope === "omnisynth" ||
-            event.scope === "obsidian"
+            event.scope === "obsidian" ||
+            event.scope === "files"
           ) {
             if (refreshTimer !== undefined) clearTimeout(refreshTimer)
             refreshTimer = setTimeout(() => {
@@ -654,6 +669,20 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
       Boolean(desktop()?.capabilities?.obsidianStatus) &&
       (obsidianFlag() || obsidian()?.enabled === true)
   )
+
+  // Still shown without the flag while a folder is granted, so it can be removed.
+  const showFiles = createMemo(
+    () =>
+      Boolean(desktop()?.capabilities?.filesStatus) &&
+      (filesFlag() || (files()?.folders.length ?? 0) > 0)
+  )
+
+  const filesSummary = createMemo(() => {
+    const folders = files()?.folders ?? []
+    return folders.length > 0
+      ? folders.map((folder) => folder.name).join(", ")
+      : t(msg("Choose folders Ditto may read in your chats."))
+  })
 
   const bridgesSummary = createMemo(() => {
     const parts: string[] = []
@@ -894,6 +923,15 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
             )
           ),
         }
+      case "files":
+        return {
+          title: t(msg("Folders Ditto can read")),
+          description: t(
+            msg(
+              "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything."
+            )
+          ),
+        }
       case "workspace":
         return {
           title: t(msg("Ditto workspace tasks")),
@@ -1074,6 +1112,17 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
                   openTestId="local-computer-open-memory"
                   trailing="chevron"
                   onActivate={() => setOpenDrawer("memory")}
+                />
+              </Show>
+              <Show when={showFiles()}>
+                <SettingsActionRow
+                  title={t(msg("Folders Ditto can read"))}
+                  description={filesSummary()}
+                  ariaLabel={t(msg("Folders Ditto can read"))}
+                  ariaHaspopup="dialog"
+                  openTestId="local-computer-open-files"
+                  trailing="chevron"
+                  onActivate={() => setOpenDrawer("files")}
                 />
               </Show>
               <Show when={showLocalBrowserRow()}>
@@ -1352,6 +1401,11 @@ const LocalComputerTabContent: Component<{ onOpenImport?: () => void }> = (
                   }}
                 />
                 <DesktopBrowserCompanion />
+              </Show>
+            </Match>
+            <Match when={openDrawer() === "files"}>
+              <Show when={showFiles()}>
+                <DesktopFilesPanel />
               </Show>
             </Match>
             <Match when={openDrawer() === "devices"}>

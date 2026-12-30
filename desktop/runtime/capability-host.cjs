@@ -25,6 +25,8 @@ const { OmniSynth } = require("./src/omnisynth.cjs")
 const { OmniSynthRelay } = require("./src/omnisynth-relay.cjs")
 const { LocalObsidian } = require("./src/obsidian-cli.cjs")
 const { ObsidianRelay } = require("./src/obsidian-relay.cjs")
+const { LocalFiles, grantableFolder } = require("./src/local-files.cjs")
+const { LocalFilesRelay } = require("./src/local-files-relay.cjs")
 const { LocalHarness } = require("./src/local-harness.cjs")
 const { LocalHarnessRelay } = require("./src/local-harness-relay.cjs")
 const {
@@ -329,6 +331,7 @@ class CapabilityRuntime {
   deactivate(context) {
     context.omnisynthRelay?.stop()
     context.obsidianRelay?.stop()
+    context.filesRelay?.stop()
     context.localHarnessRelay?.stop()
     if (this.active === context) {
       this.active = null
@@ -433,6 +436,15 @@ class CapabilityRuntime {
       context.store.setSetting("workspace", folder)
     return folder
   }
+  grantedFolders(context) {
+    return this.setting(context, "grantedFolders", [])
+  }
+  localFiles(context) {
+    context.localFiles ||= new LocalFiles({
+      getFolders: () => this.grantedFolders(context),
+    })
+    return context.localFiles
+  }
   roots(context) {
     return this.setting(context, "codeRoots", [])
   }
@@ -449,6 +461,10 @@ class CapabilityRuntime {
       if (method === "obsidian.unlink") {
         if (this.active?.key === accountKey(uid))
           this.active.obsidianRelay?.stop()
+        return true
+      }
+      if (method === "files.unlink") {
+        if (this.active?.key === accountKey(uid)) this.active.filesRelay?.stop()
         return true
       }
       if (method === "localHarness.unlink") {
@@ -827,6 +843,60 @@ class CapabilityRuntime {
         })
         return context.obsidianRelay.link(context.uid, args[0], args[1])
       }
+      case "files.status": {
+        const available = new Map(
+          this.localFiles(context)
+            .listFolders()
+            .map((folder) => [folder.id, folder.available])
+        )
+        return {
+          folders: this.grantedFolders(context).map((folder) => ({
+            ...folder,
+            available: available.get(folder.id) === true,
+          })),
+          connected: Boolean(context.filesRelay?.status().connected),
+        }
+      }
+      case "files.add-folder": {
+        const folder = grantableFolder(args[0])
+        // A code, not a throw: Settings explains it in its own words.
+        if (!folder) return { added: false, reason: "too-broad" }
+        const granted = this.grantedFolders(context)
+        if (granted.some((item) => item.path === folder)) return { added: true }
+        if (granted.length >= MAX_ROOTS)
+          return { added: false, reason: "too-many" }
+        store
+          .get()
+          .setSetting("grantedFolders", [
+            ...granted,
+            { id: randomUUID(), name: path.basename(folder), path: folder },
+          ])
+        this.emit({ scope: "files", type: "folders" })
+        return { added: true }
+      }
+      case "files.remove-folder": {
+        const next = this.grantedFolders(context).filter(
+          (folder) => folder.id !== args[0]
+        )
+        if (context.exists) store.get().setSetting("grantedFolders", next)
+        if (next.length === 0) context.filesRelay?.stop()
+        this.emit({ scope: "files", type: "folders" })
+        return true
+      }
+      case "files.link": {
+        context.filesRelay ||= new LocalFilesRelay({
+          files: this.localFiles(context),
+          enabled: () =>
+            !this.closing &&
+            this.active === context &&
+            this.grantedFolders(context).length > 0,
+          onChange: (status) => {
+            if (this.active === context)
+              this.emit({ scope: "files", type: "relay", ...status })
+          },
+        })
+        return context.filesRelay.link(context.uid, args[0], args[1])
+      }
       case "localHarness.status": {
         const adapter = this.localHarness(context)
         const probeEndpoints = args[0]?.probeEndpoints !== false
@@ -1203,6 +1273,7 @@ class CapabilityRuntime {
     for (const context of this.accounts.values()) {
       context.omnisynthRelay?.stop()
       context.obsidianRelay?.stop()
+      context.filesRelay?.stop()
       context.localHarnessRelay?.stop()
     }
     if (this.task?.child) cancelLocalTask(this.task.child)

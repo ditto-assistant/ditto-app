@@ -16,6 +16,7 @@ export async function bundleNativeRuntime(root, app) {
     "ws",
     "omnisynth-relay",
     "obsidian-relay",
+    "local-files-relay",
     "local-harness-relay",
   ]) {
     await build({

@@ -49,6 +49,7 @@ import { getNativeEventSourceFetch } from "@/lib/nativeStreamingFetch"
 import { getPlatformString } from "@/lib/platform"
 import { DittoHTTPError } from "@/types/errors"
 import { withDesktopMusicMetadata } from "@/desktop/desktopMusicTools"
+import { withDesktopFilesMetadata } from "@/desktop/desktopFileTools"
 import { withDesktopObsidianMetadata } from "@/desktop/desktopObsidianTools"
 import { withXLocalChatAccountsMetadata } from "@/desktop/xLocalChatAccounts"
 
@@ -588,8 +589,12 @@ function musicCommand(
       ? (value as Record<string, unknown>)
       : undefined
   const current = withXLocalChatAccountsMetadata(
-    withDesktopObsidianMetadata(
-      withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
+    withDesktopFilesMetadata(
+      withDesktopObsidianMetadata(
+        withDesktopMusicMetadata(metadata, getAPIBaseURL(), userID),
+        getAPIBaseURL(),
+        userID
+      ),
       getAPIBaseURL(),
       userID
     ),
@@ -1697,9 +1702,13 @@ export function createChatSocketClient(
         content: input.content,
         ...(input.mentions?.length ? { mentions: input.mentions } : {}),
         metadata: withXLocalChatAccountsMetadata(
-          withDesktopObsidianMetadata(
-            withDesktopMusicMetadata(
-              input.metadata,
+          withDesktopFilesMetadata(
+            withDesktopObsidianMetadata(
+              withDesktopMusicMetadata(
+                input.metadata,
+                getAPIBaseURL(),
+                options.userID
+              ),
               getAPIBaseURL(),
               options.userID
             ),
@@ -1989,8 +1998,11 @@ export function enqueueChatMessageREST(
     // signed-in uid, send none.
     const token = await getToken()
     const senderUid = token.ok?.userID
-    const metadata = withDesktopObsidianMetadata(
-      withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+    const metadata = withDesktopFilesMetadata(
+      withDesktopObsidianMetadata(
+        withDesktopMusicMetadata(input.metadata, getAPIBaseURL()),
+        getAPIBaseURL()
+      ),
       getAPIBaseURL()
     )
     return fetchDittoAPIOrThrow(

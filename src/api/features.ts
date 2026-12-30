@@ -118,6 +118,10 @@ export const FLAG_DESKTOP_MULTI_ACCOUNT_CHAT = "desktop_multi_account_chat"
 // Experimental Obsidian MCP (cloud Headless Sync + Ditto Desktop local CLI).
 // Ships off globally; @omniaura.ai accounts receive it via domain override.
 export const FLAG_OBSIDIAN = "obsidian"
+// Ditto Desktop: chats can list, search and read text files in folders the
+// person granted (Settings → On this computer). Ships off globally;
+// @omniaura.ai accounts receive it via domain override. Fails closed.
+export const FLAG_DESKTOP_FILES = "desktop_files"
 // @agent and @user mentions in composer autocomplete, message chips, responder
 // routing, and bounded agent-to-agent follow-ups. Ships off globally
 // (omniaura.ai override); fails closed.

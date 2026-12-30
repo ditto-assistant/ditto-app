@@ -568,3 +568,32 @@ test("OmniSynth tools are bounded, token-isolated and gated per account", async 
   const argv = fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse).at(-1)
   assert.ok(argv.some((arg) => arg.endsWith("pi-omnisynth-extension.mjs")))
 })
+
+test("granted folders belong to one account and refuse the home folder", async (t) => {
+  const { host, root, events } = runtime(t)
+  const work = path.join(root, "Work")
+  fs.mkdirSync(work)
+  assert.deepEqual(await host.call("files.status", "ada"), {
+    folders: [],
+    connected: false,
+  })
+  assert.deepEqual(await host.call("files.add-folder", "ada", machine), {
+    added: false,
+    reason: "too-broad",
+  })
+  for (let i = 0; i < 2; i++)
+    assert.deepEqual(await host.call("files.add-folder", "ada", work), {
+      added: true,
+    })
+  const { folders } = await host.call("files.status", "ada")
+  assert.equal(folders.length, 1)
+  assert.equal(folders[0].name, "Work")
+  assert.equal(folders[0].available, true)
+  assert.ok(events.some((e) => e.scope === "files" && e.type === "folders"))
+  assert.deepEqual((await host.call("files.status", "bob")).folders, [])
+  await host.call("files.remove-folder", "ada", folders[0].id)
+  assert.deepEqual((await host.call("files.status", "ada")).folders, [])
+  // With nothing granted there is no connection to open.
+  const linked = await host.call("files.link", "ada", "token", "https://x.test")
+  assert.equal(linked.connected, false)
+})

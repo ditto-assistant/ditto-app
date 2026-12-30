@@ -70,6 +70,13 @@ export const capabilitiesBridge = {
   obsidianRelayLink: (uid: string, token: string, apiBase: string) =>
     call("obsidian.link", uid, token, apiBase),
   obsidianRelayUnlink: (uid: string) => call("obsidian.unlink", uid),
+  filesStatus: (uid: string) => call("files.status", uid),
+  filesChooseFolder: (uid: string) => call("files.choose-folder", uid),
+  filesRemoveFolder: (uid: string, folderId: string) =>
+    call("files.remove-folder", uid, folderId),
+  filesRelayLink: (uid: string, token: string, apiBase: string) =>
+    call("files.link", uid, token, apiBase),
+  filesRelayUnlink: (uid: string) => call("files.unlink", uid),
   localHarnessStatus: (uid: string, opts?: { probeEndpoints?: boolean }) =>
     call("localHarness.status", uid, opts),
   localHarnessSetEnabled: (

@@ -47,6 +47,10 @@ const RENDERER_METHODS = new Set([
   "obsidian.remove-vault",
   "obsidian.link",
   "obsidian.unlink",
+  "files.status",
+  "files.remove-folder",
+  "files.link",
+  "files.unlink",
   "localHarness.status",
   "localHarness.set-enabled",
   "localHarness.search",
@@ -449,6 +453,15 @@ export function registerDesktopCapabilities(options: Registration): void {
               ok: true,
               value: folder
                 ? await local.call("obsidian.add-vault", uid, folder)
+                : null,
+            }
+          }
+          case "files.choose-folder": {
+            const folder = await choose("Choose a folder Ditto may read")
+            return {
+              ok: true,
+              value: folder
+                ? await local.call("files.add-folder", uid, folder)
                 : null,
             }
           }
