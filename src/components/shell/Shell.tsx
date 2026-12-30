@@ -2185,25 +2185,30 @@ function ShellHeader(props: {
     if (reviewingPR()) return t(msg("PR discussion"))
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
-    if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
+    if (surface === "agent-tasks" && agentTasksView() === "code")
+      return t(msg("Code"))
     // The memory list and graph live under /files, but the Launcher and the
     // page itself call them Memories (DITTO-1789, DITTO-4209).
-    if (surface === "files" && filesMemoryView() !== "closed") return "Memories"
+    if (surface === "files" && filesMemoryView() !== "closed")
+      return t(msg("Memories"))
     if (surface !== "chat") {
-      return {
-        "agent-tasks": "Tasks",
-        browser: "Browser",
-        files: "Library",
-        studio: "Studio",
-        friends: "Friends",
-        memories: "Memories",
-        "new-chat": "Chats",
-        temporary: "Temporary chat",
-        todos: "To-dos",
-        // Desktop renders SettingsHeaderSwitcher instead.
-        settings: "Settings",
-        archived: "Archive",
-      }[surface]
+      return t(
+        {
+          "agent-tasks": msg("Tasks"),
+          browser: msg("Browser"),
+          files: msg("Library"),
+          studio: msg("Studio"),
+          friends: msg("Friends"),
+          memories: msg("Memories"),
+          "new-chat": msg("Chats"),
+          temporary: msg("Temporary chat"),
+          todos: msg("To-dos"),
+          // Desktop renders SettingsHeaderSwitcher instead.
+          settings: msg("Settings"),
+          // Not "Archive": as a button label, that is translated as a verb.
+          archived: msg("Archived"),
+        }[surface]
+      )
     }
 
     const threadTitle = chatHeaderTitle(
@@ -2229,6 +2234,9 @@ function ShellHeader(props: {
   const documentTitle = createMemo(() => {
     const surface = mainSurface()
     const libraryList = surface === "files" && filesMemoryView() === "closed"
+    const libraryTab = libraryList
+      ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
+      : undefined
     const subject = activeSubjectData()
     return shellDocumentTitle({
       surface,
@@ -2238,10 +2246,7 @@ function ShellHeader(props: {
           ? t(settingsHeadingForTab(settingsSurfaceTab()))
           : "",
       settingsLabel: t(msg("Settings")),
-      libraryTabLabel: libraryList
-        ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
-            ?.label
-        : undefined,
+      libraryTabLabel: libraryTab ? t(libraryTab.label) : undefined,
       memoriesLabel:
         surface === "files" && !libraryList ? t(msg("Memories")) : undefined,
       subjectName:
