@@ -39,6 +39,7 @@ import { markStudioShell } from "@/lib/studioShellMark"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ActivityIsland from "@/components/shell/ActivityIsland"
+import { showCardsRequests } from "@/components/files/cardSurfaceState"
 import {
   notificationsPopoverOpen,
   toggleNotificationsPopover,
@@ -506,6 +507,12 @@ export default function Shell(props: ShellProps) {
   // destination forward. See surfaceNavigation for why this is not inferred
   // from the active thread.
   createEffect(surfaceNavigationRequests, (count, previous) => {
+    if (previous === undefined || count === previous) return
+    if (!isDesktop() && sidebarOpen()) closeSidebar()
+  })
+  // "View all" opens the inbox in the stage without navigating anywhere. Home
+  // steps aside for it too.
+  createEffect(showCardsRequests, (count, previous) => {
     if (previous === undefined || count === previous) return
     if (!isDesktop() && sidebarOpen()) closeSidebar()
   })

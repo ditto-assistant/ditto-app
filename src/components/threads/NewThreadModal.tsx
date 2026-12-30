@@ -1013,7 +1013,7 @@ export function NewThreadModal() {
     moveFocusFromPressed(event, { field: noteRef })
   }
 
-  // Removing a chip hands focus to its suggestion while Enter may still be down.
+  // Removing a chip or closing a dialog can return focus while Enter is held.
   const preventRepeatedToggle = (event: KeyboardEvent) => {
     if (event.key === "Enter" && event.repeat) event.preventDefault()
   }
@@ -1900,6 +1900,7 @@ export function NewThreadModal() {
                   <button
                     type="button"
                     data-testid="edit-agent-projects-button"
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("projects")}
                     class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -1925,6 +1926,7 @@ export function NewThreadModal() {
                   <button
                     type="button"
                     data-testid="edit-agent-skills-button"
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("skills")}
                     class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

@@ -30,8 +30,10 @@ import {
   closedToolApprovalText,
   OUTCOME_UNKNOWN,
   reopenedToolApprovalText,
+  settledToolApprovalAlert,
 } from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
+import { isJobMemoryRow } from "@/lib/jobMemoryRequest"
 import { notificationGraphId } from "@/lib/notificationPresence"
 import { queryData } from "@/lib/queryData"
 import { getActiveAuth } from "@/lib/firebase"
@@ -469,20 +471,24 @@ export function inboxEntries(
     if (!approval || !entry.approvalId || unknown) {
       const code = closedApprovals.get(closedKey(uid, approvalId ?? ""))
       const body = closedToolApprovalText(t, code)
-      return body
-        ? {
-            ...entry,
-            body,
-            approvalId: undefined,
-            actionable: false,
-            done: true,
-            outcomeUnknown: unknown || undefined,
-          }
+      if (body)
+        return {
+          ...entry,
+          body,
+          approvalId: undefined,
+          actionable: false,
+          done: true,
+          outcomeUnknown: unknown || undefined,
+        }
+      // Until the open requests have been read, this one may still be waiting.
+      return entry.kind === "tool_approval" && entry.actionable === false
+        ? { ...entry, ...settledToolApprovalAlert(t, entry) }
         : entry
     }
     const listed = {
       ...entry,
       approvalInChat: approval.surface === "chat",
+      approvedAfterReading: isJobMemoryRow(approval) || undefined,
       // The list names the exact chat. An alert may have to guess it.
       approvalChat: approval.chat
         ? {

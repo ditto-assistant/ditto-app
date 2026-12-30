@@ -51,6 +51,7 @@ export const SETTINGS_TAB_LAYOUTS = {
     "models",
     "ditto-code",
     "local-computer",
+    "launcher",
     "workflows",
     "email-sequences",
     "agents",

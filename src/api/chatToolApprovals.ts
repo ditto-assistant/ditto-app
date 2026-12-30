@@ -43,6 +43,7 @@ export type ChatAppReadInfo = z.infer<typeof ChatAppReadInfoSchema>
 export const ToolApprovalSchema = z.object({
   id: z.string(),
   status: ToolApprovalStatusSchema,
+  requestId: z.string().nullish().catch(undefined),
   toolName: z.string(),
   toolTitle: z.string().nullish(),
   summary: z.string().nullish(),
@@ -131,6 +132,8 @@ export const toolApprovalPath = (approvalId: string) =>
  * tool (or, for a tool that runs any operation, this one operation) in this
  * chat's graph, so the next such call runs without a card. The server
  * refuses it for an action that cannot carry one, before anything runs.
+ * `textShown` says that the card showed the whole request; the server takes a
+ * job's call on a memory only with it.
  */
 export function approveToolApproval(
   approvalId: string,
@@ -141,6 +144,7 @@ export function approveToolApproval(
     expectedSender?: string
     passkeyProof?: string
     grantDurationMinutes?: number
+    textShown?: boolean
   }
 ): Promise<Result<ToolApproval>> {
   const body: {
@@ -150,6 +154,7 @@ export function approveToolApproval(
     passkeyProof?: string
     shownMark?: string
     grantDurationMinutes?: number
+    textShown?: true
   } = {}
   if (options.always && !options.passkeyProof) body.always = true
   if (options.edits && Object.keys(options.edits).length > 0)
@@ -157,6 +162,7 @@ export function approveToolApproval(
   if (options.expectedSender) body.expectedSender = options.expectedSender
   if (options.passkeyProof) body.passkeyProof = options.passkeyProof
   if (options.shownMark) body.shownMark = options.shownMark
+  if (options.textShown) body.textShown = true
   if (
     typeof options.grantDurationMinutes === "number" &&
     options.grantDurationMinutes > 0

@@ -8,7 +8,7 @@ import { todoEventActor, todoEventText, todoEventTime } from "./todoEvent"
 import { pressedControl, useFocusHold } from "./todoFocus"
 import { TodoAction } from "./TodoGlyph"
 import { parseScreenshot, ScreenshotPreview } from "./TodoScreenshot"
-import { ImportedEvent } from "./TodoSource"
+import { ImportedEvent, LinkedText } from "./TodoSource"
 import { isComposingKey } from "@/lib/isComposingKey"
 
 /** Cmd+Enter or Ctrl+Enter sends the form a comment field is in. */
@@ -112,9 +112,12 @@ export function TodoActivityEntry(props: {
                   when={screenshot()}
                   fallback={
                     <p class="whitespace-pre-wrap">
-                      {props.event.field === "comment"
-                        ? props.event.to
-                        : todoEventText(props.event, t)}
+                      <Show
+                        when={props.event.field === "comment"}
+                        fallback={todoEventText(props.event, t)}
+                      >
+                        <LinkedText text={props.event.to ?? ""} />
+                      </Show>
                     </p>
                   }
                 >

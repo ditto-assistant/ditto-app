@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -431,6 +431,34 @@ describe("document editor engine", () => {
     expect(reopened.getHTML()).toBe(editor.getHTML())
     expect(documentEditorMarkdown(editor)).toContain("- [x] Finished")
     expect(documentEditorMarkdown(editor)).toContain("- [ ] Follow up")
+  })
+
+  it("lays out live and saved task items with the text beside the box", () => {
+    const style = document.createElement("style")
+    style.textContent = readFileSync(
+      join(process.cwd(), "src/components/artifacts/DocumentEditor.css"),
+      "utf8"
+    )
+    document.head.append(style)
+    const editor = mount("- [ ] Pack\n  - [x] Charger\n\n1. Plain")
+    const saved = document.createElement("div")
+    saved.className = "doc-page"
+    saved.innerHTML = editor.getHTML()
+    document.body.append(saved)
+    try {
+      for (const root of [editor.view.dom, saved]) {
+        const items = root.querySelectorAll("li[data-checked]")
+        expect(items).toHaveLength(2)
+        for (const item of items)
+          expect(getComputedStyle(item).display).toBe("flex")
+        expect(getComputedStyle(root.querySelector("ol > li")!).display).toBe(
+          "list-item"
+        )
+      }
+    } finally {
+      style.remove()
+      saved.remove()
+    }
   })
 
   it("retains arbitrary font sizes, font family, alignment and combined marks", () => {

@@ -2114,6 +2114,24 @@ describe("NewThreadModal", () => {
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
   })
 
+  it.each(["skills", "projects"])(
+    "ignores Enter held when focus returns to the %s button",
+    (kind) => {
+      mockOpeningContext = "agent"
+      mockEditingSession = editableAgent()
+      render(() => <NewThreadModal />)
+      flush()
+      const trigger = screen.getByTestId(`edit-agent-${kind}-button`)
+      trigger.focus()
+      expect(fireEvent.keyDown(trigger, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      fireEvent.keyUp(trigger, { key: "Enter" })
+      expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(trigger, { key: " " })).toBe(true)
+    }
+  )
+
   it("opens Projects in personal space and closes/hides capability dialogs if the active space changes or mismatches", async () => {
     mockKgID = ""
     setMockKgVersion((v) => v + 1)

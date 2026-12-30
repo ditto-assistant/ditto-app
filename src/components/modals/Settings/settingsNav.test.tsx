@@ -177,6 +177,7 @@ describe("settingsNavItems", () => {
         "workflows",
         "ditto-code",
         "local-computer",
+        "launcher",
         "models",
         "mcp",
         "ditto-mcp",
@@ -203,8 +204,8 @@ describe("settingsNavItems", () => {
     expect(SETTINGS_SECTION_ORDER).toEqual(["Personal", "Ditto", "More"])
     expect(actual).toEqual(expected)
     // The registry includes gated destinations and keeps their IDs unique.
-    expect(items).toHaveLength(35)
-    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 35)
+    expect(items).toHaveLength(36)
+    expect(new Set(items.map((item) => item.id))).toHaveProperty("size", 36)
   })
 
   it("exposes On this computer in Ditto Desktop or with local computers enabled", () => {
@@ -228,12 +229,25 @@ describe("settingsNavItems", () => {
       pageTitle: "On this computer",
       section: "Ditto",
     })
-    expect(items).toHaveLength(35)
+    expect(items).toHaveLength(36)
     expect(localPage(false)).toMatchObject({
       id: "local-computer",
       tabs: ["local-computer"],
       section: "Ditto",
     })
+  })
+
+  it("shows Launcher only where there is a launcher with settings", () => {
+    const page = () =>
+      visibleSettingsTabItems(featureOn({})).find(
+        (item) => item.id === "launcher"
+      )
+    window.dittoDesktop = { launcher: {} } as unknown as Window["dittoDesktop"]
+    expect(page()).toBeUndefined()
+    window.dittoDesktop = {
+      launcher: { preferences: () => {} },
+    } as unknown as Window["dittoDesktop"]
+    expect(page()).toMatchObject({ label: "Launcher", tabs: ["launcher"] })
   })
 
   it("uses implementation-shaped labels without changing destination context", () => {

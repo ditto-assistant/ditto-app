@@ -84,7 +84,13 @@ const view = (input: Partial<ViewInput>) =>
     agents,
     results: [],
     usage: none,
-    settings: { shortcut: "Command+Space" },
+    settings: {
+      shortcut: "Command+Space",
+      commands: true,
+      terminal: "Terminal",
+    },
+    commands: [],
+    runs: {},
     shortcutActive: true,
     spotlight: "none",
     now: NOW,
@@ -245,8 +251,9 @@ describe("launcher input from other windows", () => {
 
   it("reads a damaged settings file as empty", () => {
     const empty = {
-      settings: { shortcut: null },
+      settings: { shortcut: null, commands: false, terminal: "Terminal" },
       usage: none,
+      ran: [],
       nicknames: {},
     }
     expect(parseStore("nope")).toEqual(empty)
