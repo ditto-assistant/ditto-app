@@ -439,6 +439,21 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
+  it("ignores Enter carried back to the phone apps launcher", async () => {
+    render(() => <StudioSidebar mobile />)
+    const launcher = screen.getByRole("button", { name: "Apps and tools" })
+    launcher.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(launcher, held)).toBe(false)
+    expect(fireEvent.keyDown(launcher, { ...held, keyCode: 229 })).toBe(true)
+    expect(launcher).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyUp(launcher, { key: "Enter" })
+    if (fireEvent.keyDown(launcher, { key: "Enter" }))
+      await fireEvent.click(launcher, { detail: 0 })
+    flush()
+    expect(launcher).toHaveAttribute("aria-expanded", "true")
+  })
+
   it.each([false, true])(
     "keeps To-dos in Tools, not in a row of its own (mobile=%s)",
     async (mobile) => {
