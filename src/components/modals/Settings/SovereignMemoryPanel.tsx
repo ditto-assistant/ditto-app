@@ -14,7 +14,9 @@ import type { JSX } from "@solidjs/web"
 import type { SovereignStatus } from "@/api/sovereignMemory"
 import SovereignRestoreForm from "@/components/sovereign/SovereignRestoreForm"
 import SovereignVaultSetupCard from "@/components/sovereign/SovereignVaultSetupCard"
+import { SovereignLocalModelsCard } from "@/components/sovereign/SovereignLocalModelsCard"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
+import type { SovereignInferenceMode } from "@/lib/sovereign/privateSession"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
@@ -98,6 +100,8 @@ export default function SovereignMemoryPanel() {
   const { showConfirmationDialog } = useConfirmationDialog()
   const headingId = createUniqueId()
   const [revoking, setRevoking] = createSignal<string | null>(null)
+  const [inferenceMode, setInferenceMode] =
+    createSignal<SovereignInferenceMode>("cloud_zdr")
 
   const localDeviceId = () => localData()?.deviceId ?? null
   const devices = createMemo(() => {
@@ -236,7 +240,10 @@ export default function SovereignMemoryPanel() {
           </Badge>
         </div>
 
-        <DataFlowContract sovereign={sovereign()} />
+        <DataFlowContract
+          sovereign={sovereign()}
+          localInference={inferenceMode() === "local"}
+        />
 
         <Show
           when={sovereign()}
@@ -429,6 +436,8 @@ export default function SovereignMemoryPanel() {
           >
             <EnclaveStatusCard status={statusData()!} />
           </Show>
+
+          <SovereignLocalModelsCard onModeChange={setInferenceMode} />
         </Show>
       </section>
     </Show>
@@ -470,7 +479,10 @@ function ContractLine(props: {
 }
 
 /** The three-line Data Flow Contract: what holds keys, data and the model. */
-function DataFlowContract(props: { sovereign: boolean }) {
+function DataFlowContract(props: {
+  sovereign: boolean
+  localInference?: boolean
+}) {
   const t = useT()
   return (
     <div
@@ -515,11 +527,17 @@ function DataFlowContract(props: { sovereign: boolean }) {
         label={t(msg("Inference"))}
         text={
           props.sovereign
-            ? t(
-                msg(
-                  "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+            ? props.localInference
+              ? t(
+                  msg(
+                    "Local model mode is on. Private chats run strictly on this computer over loopback with zero cloud model calls."
+                  )
                 )
-              )
+              : t(
+                  msg(
+                    "Open About you to copy and verify personal memories. Your device finds memories automatically. Ditto and the zero data retention model see your message, recent turns and relevant excerpts. If you turn on better matches, Ditto's server also sees up to 20 excerpts to choose from."
+                  )
+                )
             : t(msg("Ditto's servers read your memories to answer you."))
         }
       />

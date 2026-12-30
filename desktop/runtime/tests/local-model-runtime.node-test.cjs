@@ -1,0 +1,261 @@
+"use strict"
+
+const test = require("node:test")
+const assert = require("node:assert/strict")
+const fs = require("node:fs")
+const fsp = require("node:fs/promises")
+const os = require("node:os")
+const path = require("node:path")
+const { EventEmitter, once } = require("node:events")
+const { createServer } = require("node:http")
+
+const {
+  LocalModelRuntimeSupervisor,
+  buildEngineLaunchSpec,
+  ensureTokenizerToolParserConfig,
+  probeLoopbackRuntime,
+} = require("../src/local-model-runtime.cjs")
+const { LocalRetrievalProvider } = require("../src/local-retrieval.cjs")
+
+test("buildEngineLaunchSpec configures enable_thinking=false and qwen3_coder across MLX and GGUF engines", () => {
+  const vllm = buildEngineLaunchSpec({
+    engine: "vllm-mlx",
+    modelPath: "/models/qwen35-9b",
+    servedModel: "ditto-9b",
+    port: 8781,
+    contextWindow: 131072,
+  })
+  assert.ok(vllm.args.includes("--tool-call-parser"))
+  assert.ok(vllm.args.includes("qwen3_coder"))
+  assert.ok(vllm.args.includes("--chat-template-args"))
+  assert.ok(vllm.args.includes('{"enable_thinking":false}'))
+  assert.equal(vllm.baseUrl, "http://127.0.0.1:8781/v1")
+
+  const mlxLm = buildEngineLaunchSpec({
+    engine: "mlx_lm.server",
+    modelPath: "/models/qwen35-2b",
+    port: 8782,
+  })
+  assert.ok(mlxLm.args.includes("--chat-template-args"))
+  assert.ok(mlxLm.args.includes('{"enable_thinking":false}'))
+
+  const mlxVlm = buildEngineLaunchSpec({
+    engine: "mlx_vlm.server",
+    modelPath: "/models/qwen35-9b-vlm",
+    port: 8783,
+  })
+  assert.equal(mlxVlm.command, "mlx_vlm.server")
+  assert.ok(mlxVlm.args.includes("/models/qwen35-9b-vlm"))
+
+  const llama = buildEngineLaunchSpec({
+    engine: "llama-server",
+    modelPath: "/models/qwen35-2b.gguf",
+    port: 8784,
+    contextWindow: 65536,
+  })
+  assert.ok(llama.args.includes("--jinja"))
+  assert.ok(llama.args.includes("--chat-template-kwargs"))
+  assert.ok(llama.args.includes('{"enable_thinking":false}'))
+})
+
+test("ensureTokenizerToolParserConfig patches tokenizer_config.json with tool_parser_type qwen3_coder", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-tok-patch-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const tokPath = path.join(dir, "tokenizer_config.json")
+  await fsp.writeFile(tokPath, JSON.stringify({ bos_token: "<|im_start|>" }), "utf8")
+
+  const first = ensureTokenizerToolParserConfig(dir, "qwen3_coder")
+  assert.equal(first.patched, true)
+  const parsed = JSON.parse(await fsp.readFile(tokPath, "utf8"))
+  assert.equal(parsed.tool_parser_type, "qwen3_coder")
+
+  // Second call is an idempotent no-op.
+  const second = ensureTokenizerToolParserConfig(dir, "qwen3_coder")
+  assert.equal(second.patched, false)
+  assert.equal(second.alreadySet, true)
+})
+
+test("LocalModelRuntimeSupervisor probes /health + /v1/models max_model_len and manages start/stop cleanly", async (t) => {
+  const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "ditto-rt-sup-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  await fsp.writeFile(
+    path.join(dir, "tokenizer_config.json"),
+    JSON.stringify({}),
+    "utf8"
+  )
+
+  const server = createServer((req, res) => {
+    if (req.url === "/health") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ status: "ok" }))
+      return
+    }
+    if (req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(
+        JSON.stringify({
+          data: [
+            {
+              id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
+              max_model_len: 131072,
+            },
+          ],
+        })
+      )
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => server.close())
+
+  const port = server.address().port
+  const probe = await probeLoopbackRuntime(`http://127.0.0.1:${port}/v1`)
+  assert.equal(probe.healthy, true)
+  assert.equal(probe.maxModelLen, 131072)
+
+  let spawnedSpec = null
+  let killedSignals = []
+  const fakeSpawn = (cmd, args) => {
+    spawnedSpec = { cmd, args }
+    const child = new EventEmitter()
+    child.pid = 424242
+    child.stdout = new EventEmitter()
+    child.stderr = new EventEmitter()
+    child.kill = (sig) => {
+      killedSignals.push(sig)
+      setImmediate(() => child.emit("exit", 0, sig))
+      return true
+    }
+    return child
+  }
+
+  const supervisor = new LocalModelRuntimeSupervisor({
+    port,
+    spawnImpl: fakeSpawn,
+    whichImpl: (cmd) => (cmd === "mlx_lm.server" ? "/usr/local/bin/mlx_lm.server" : null),
+  })
+
+  const started = await supervisor.start({
+    port,
+    modelPath: dir,
+    modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
+    manifest: {
+      model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8",
+      format: "mlx",
+      context_window: 131072,
+      runtime: {
+        engines: ["mlx_lm.server"],
+        tool_call_parser: "qwen3_coder",
+      },
+    },
+  })
+  assert.equal(started.status, "running")
+  assert.equal(started.healthy, true)
+  assert.equal(started.engine, "mlx_lm.server")
+  assert.equal(started.maxModelLen, 131072)
+  assert.ok(spawnedSpec.args.includes('{"enable_thinking":false}'))
+
+  // Ensure tokenizer_config.json was patched prior to launch.
+  const tok = JSON.parse(
+    await fsp.readFile(path.join(dir, "tokenizer_config.json"), "utf8")
+  )
+  assert.equal(tok.tool_parser_type, "qwen3_coder")
+
+  const stopped = await supervisor.stop()
+  assert.equal(stopped.stopped, true)
+  assert.ok(killedSignals.includes("SIGTERM"))
+})
+
+test("LocalRetrievalProvider bridges DocPointer v3, Tools Head v2, and CPM v3 over loopback with potion-base-8M fallback", async (t) => {
+  // 1. When no companion models are installed, seamlessly fall back to potion-base-8M.
+  const emptyProvider = new LocalRetrievalProvider({
+    modelManager: { async getActiveModel() { return null } },
+  })
+  const fallbackRank = await emptyProvider.rankPassages({
+    query: "Where do I live?",
+    passages: ["Austin", "Rome"],
+    limit: 2,
+  })
+  assert.equal(fallbackRank.used, false)
+  assert.equal(fallbackRank.provider, "potion-base-8M")
+  assert.deepEqual(fallbackRank.passages, ["Austin", "Rome"])
+
+  // 2. When companion loopback services are running, rankPassages, shortlistTools, and packContext use them.
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const c of req) chunks.push(c)
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {}
+    if (req.url === "/health" || req.url === "/v1/models") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ status: "ok", data: [{ id: "local-companion" }] }))
+      return
+    }
+    if (req.url === "/v1/embeddings") {
+      // Query aligns with second item ("Austin") over first ("Rome")
+      const inputs = body.input || []
+      const data = inputs.map((text, index) => ({
+        index,
+        embedding: String(text).toLowerCase().includes("austin") || index === 0
+          ? [1, 0]
+          : [0, 1],
+      }))
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ data }))
+      return
+    }
+    if (req.url === "/v1/context-packet") {
+      res.writeHead(200, { "content-type": "application/json" })
+      res.end(JSON.stringify({ passages: ["[packed] Austin residence"] }))
+      return
+    }
+    res.writeHead(404).end()
+  })
+  server.listen(0, "127.0.0.1")
+  await once(server, "listening")
+  t.after(() => server.close())
+
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
+  const provider = new LocalRetrievalProvider({
+    modelManager: {
+      async getActiveModel(role) {
+        return {
+          modelId: `ditto/${role}:v3`,
+          revision: "c".repeat(40),
+          manifest: {
+            runtime: { base_url: baseUrl, served_model: `ditto/${role}:v3` },
+          },
+        }
+      },
+    },
+  })
+
+  const ranked = await provider.rankPassages({
+    query: "residence",
+    passages: ["Rome flight", "Austin residence"],
+    limit: 1,
+  })
+  assert.equal(ranked.used, true)
+  assert.equal(ranked.provider, "ditto/doc_pointer:v3")
+  assert.deepEqual(ranked.passages, ["Austin residence"])
+
+  const shortlisted = await provider.shortlistTools({
+    query: "austin",
+    tools: [
+      { name: "rome_tool", description: "Rome flights" },
+      { name: "austin_tool", description: "Austin weather" },
+    ],
+    limit: 1,
+  })
+  assert.equal(shortlisted.used, true)
+  assert.deepEqual(shortlisted.tools.map((x) => x.name), ["austin_tool"])
+
+  const packed = await provider.packContext({
+    query: "residence",
+    passages: ["Long Austin passage..."],
+    budgetTokens: 512,
+  })
+  assert.equal(packed.used, true)
+  assert.deepEqual(packed.passages, ["[packed] Austin residence"])
+})

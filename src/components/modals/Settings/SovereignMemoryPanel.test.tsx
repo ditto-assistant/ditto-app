@@ -477,4 +477,175 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     await screen.findByTestId("sovereign-roster")
     expect(screen.queryByTestId("sovereign-enclave")).toBeNull()
   })
+
+  it("renders Sovereign Inference Mode selector and local 2B/9B model manager on Desktop", async () => {
+    await enrollThisBrowser()
+    const downloadMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+        revision: "b".repeat(40),
+        dir: "/tmp/models/9b",
+        bytes: 1000,
+      },
+    }))
+    const checkUpdatesMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        checkedAt: Date.now(),
+        notModified: false,
+        catalogVersion: "2026-12-31",
+        updates: [
+          {
+            modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+            currentRevision: "a".repeat(40),
+            latestRevision: "b".repeat(40),
+            version: "v7.0",
+          },
+        ],
+      },
+    }))
+
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: async () => ({
+          ok: true as const,
+          value: {
+            catalogUrl:
+              "https://releases.heyditto.ai/local-models/catalog-v1.json",
+            catalogVersion: "2026-12-30",
+            lastCheckedAt: Date.now(),
+            activeModelId: "ditto/qwen35-2b-codemode-executor:v5.1-mlx-8bit",
+            hardware: {
+              platform: "darwin",
+              arch: "arm64",
+              totalMemBytes: 32 * 1024 ** 3,
+              totalRamGb: 32,
+              isAppleSilicon: true,
+              tier: "apple_silicon_high",
+              preferredFormat: "mlx",
+              recommendedExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              recommendedQuantization: "mlx-8bit",
+              companionMode: "local_mlx_8bit",
+              rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+            },
+            recommendation: {
+              primaryExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              alternateExecutorIds: [
+                "ditto/qwen35-2b-codemode-executor:v5.1-mlx-8bit",
+              ],
+              companionModelIds: [],
+              hardware: {
+                platform: "darwin",
+                arch: "arm64",
+                totalMemBytes: 32 * 1024 ** 3,
+                totalRamGb: 32,
+                isAppleSilicon: true,
+                tier: "apple_silicon_high",
+                preferredFormat: "mlx",
+                recommendedExecutorId:
+                  "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+                recommendedQuantization: "mlx-8bit",
+                companionMode: "local_mlx_8bit",
+                rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+              },
+            },
+            updates: [],
+            models: [
+              {
+                manifest: {
+                  schema_version: "ditto-local-model-manifest-v1",
+                  model_id:
+                    "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+                  display_name: "Ditto 9B Executor (MLX 8-bit)",
+                  hf_repo: "heyditto/qwen35-9b-mlx-8bit",
+                  revision: "b".repeat(40),
+                  role: "executor",
+                  format: "mlx",
+                  sha256: "c".repeat(64),
+                  quantization: "mlx-8bit",
+                  context_window: 131072,
+                  memory_mb_estimate: 10800,
+                  license: "Apache-2.0",
+                  runtime: { supports_vision: true },
+                },
+                recommended: true,
+                recommendedPrimary: true,
+                installed: true,
+                active: false,
+                activeRevision: "a".repeat(40),
+                installedDir: "/tmp/models/9b",
+                installedBytes: 10_800_000_000,
+                canRollback: true,
+                priorRevisions: ["0".repeat(40)],
+                updateAvailable: true,
+                updateInfo: null,
+                downloading: null,
+              },
+            ],
+          },
+        }),
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "running" as const,
+            managed: true,
+            engine: "vllm-mlx",
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+            servedModel: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+            pid: 1234,
+            healthy: true,
+            reachable: true,
+            models: [],
+            maxModelLen: 131072,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+        localModelsCheckUpdates: checkUpdatesMock,
+        localModelsDownload: downloadMock,
+      },
+    }
+
+    try {
+      mount(() => <SovereignMemoryPanel />)
+      expect(
+        await screen.findByTestId("sovereign-local-models-card")
+      ).toBeInTheDocument()
+      expect(
+        await screen.findByTestId("sovereign-runtime-badge")
+      ).toHaveTextContent("Healthy")
+      expect(screen.getByTestId("model-recommended-badge")).toHaveTextContent(
+        "Recommended"
+      )
+      expect(screen.getByTestId("model-update-badge")).toHaveTextContent(
+        "Update available"
+      )
+      expect(screen.getByTestId("model-rollback-button")).toBeInTheDocument()
+
+      // Switch to Local model mode and verify DataFlowContract updates accordingly.
+      await fireEvent.click(screen.getByTestId("sovereign-mode-local"))
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).toHaveTextContent("Local model mode is on")
+      )
+
+      // Trigger OTA update check and download.
+      await fireEvent.click(screen.getByTestId("sovereign-check-model-updates"))
+      await waitFor(() => expect(checkUpdatesMock).toHaveBeenCalledOnce())
+      await fireEvent.click(screen.getByTestId("model-download-button"))
+      await waitFor(() => expect(downloadMock).toHaveBeenCalledOnce())
+
+      // Must still pass strict customer copy hygiene check.
+      expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
+    } finally {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
 })

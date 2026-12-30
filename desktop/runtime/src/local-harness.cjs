@@ -28,6 +28,18 @@ const MAX_MODEL_TIMEOUT_MS = 120_000
 const PROBE_TIMEOUT_MS = 1_200
 const MAX_CONCURRENT_MODEL_RUNS = 2
 
+// Explicit Sovereign local session ceilings (bounded by `/v1/models` max_model_len up to 131,072).
+const SOVEREIGN_MAX_CONTEXT_TOKENS = 131_072
+const SOVEREIGN_MAX_OUTPUT_TOKENS = 32_768
+const SOVEREIGN_DEFAULT_OUTPUT_TOKENS = 4_096
+const SOVEREIGN_MAX_PROMPT_CHARS = 524_288
+const SOVEREIGN_MAX_SYSTEM_CHARS = 262_144
+const SOVEREIGN_MAX_RESPONSE_CHARS = 262_144
+const SOVEREIGN_MAX_IMAGES = 8
+const SOVEREIGN_MAX_IMAGE_DATA_URL_CHARS = 12 * 1024 * 1024
+const SOVEREIGN_DEFAULT_TIMEOUT_MS = 120_000
+const SOVEREIGN_MAX_TIMEOUT_MS = 300_000
+
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"])
 const ALLOWED_LOCAL_MODEL_PROVIDERS = new Set(["ollama", "openai-compatible"])
 const ALLOWED_EMBEDDERS = new Set(["auto", "ollama", "openai-compatible", "hash"])
@@ -237,20 +249,221 @@ async function probeOpenAiCompatible(baseUrl, fetchImpl = globalThis.fetch, apiK
       : Array.isArray(data?.models)
         ? data.models
         : []
-    const models = list
-      .map((item) =>
-        typeof item?.id === "string"
-          ? item.id.trim()
-          : typeof item?.name === "string"
-            ? item.name.trim()
-            : ""
-      )
+    const modelMeta = list
+      .map((item) => {
+        const id =
+          typeof item?.id === "string"
+            ? item.id.trim()
+            : typeof item?.name === "string"
+              ? item.name.trim()
+              : ""
+        const rawLen = Number(
+          item?.max_model_len ??
+            item?.context_length ??
+            item?.max_context_length ??
+            item?.meta?.n_ctx_train ??
+            0
+        )
+        const maxModelLen =
+          Number.isFinite(rawLen) && rawLen > 0
+            ? Math.min(SOVEREIGN_MAX_CONTEXT_TOKENS, Math.trunc(rawLen))
+            : null
+        return id ? { id, maxModelLen } : null
+      })
       .filter(Boolean)
       .slice(0, 24)
-    return { configured: true, reachable: true, baseUrl: safeBase, models }
+    const models = modelMeta.map((m) => m.id)
+    const maxModelLen =
+      modelMeta.find((m) => m.maxModelLen !== null)?.maxModelLen ?? null
+    return {
+      configured: true,
+      reachable: true,
+      baseUrl: safeBase,
+      models,
+      modelMeta,
+      maxModelLen,
+    }
   } catch {
     return { configured: true, reachable: false, baseUrl: safeBase, models: [] }
   }
+}
+
+function sanitizeSovereignMessages(rawMessages) {
+  if (!Array.isArray(rawMessages) || rawMessages.length === 0) {
+    throw new Error("Sovereign local completion requires a non-empty messages array.")
+  }
+  let totalChars = 0
+  let imageCount = 0
+  const messages = []
+
+  for (const msg of rawMessages) {
+    if (!msg || typeof msg !== "object") {
+      throw new Error("Invalid chat message object.")
+    }
+    const role = typeof msg.role === "string" ? msg.role.trim() : ""
+    if (!["system", "user", "assistant", "tool"].includes(role)) {
+      throw new Error(`Unsupported chat message role "${role}".`)
+    }
+    const clean = { role }
+    if (role === "tool" && typeof msg.tool_call_id === "string") {
+      clean.tool_call_id = msg.tool_call_id
+    }
+    if (typeof msg.name === "string" && msg.name.trim()) {
+      clean.name = msg.name.trim().slice(0, 128)
+    }
+    if (role === "assistant" && Array.isArray(msg.tool_calls)) {
+      clean.tool_calls = msg.tool_calls
+    }
+
+    if (typeof msg.content === "string") {
+      if (role === "system" && msg.content.length > SOVEREIGN_MAX_SYSTEM_CHARS) {
+        throw new Error(
+          `System prompt exceeds Sovereign local ceiling (${SOVEREIGN_MAX_SYSTEM_CHARS} chars).`
+        )
+      }
+      totalChars += msg.content.length
+      clean.content = msg.content
+    } else if (Array.isArray(msg.content)) {
+      const parts = []
+      for (const part of msg.content) {
+        if (!part || typeof part !== "object") continue
+        if (part.type === "text" && typeof part.text === "string") {
+          totalChars += part.text.length
+          parts.push({ type: "text", text: part.text })
+        } else if (part.type === "image_url" && part.image_url?.url) {
+          const url = String(part.image_url.url)
+          // Fail closed: ONLY inline `data:image/*` parts are allowed (never remote URLs).
+          if (!/^data:image\/[a-zA-Z0-9.+-]+;base64,/.test(url)) {
+            throw new Error(
+              "Sovereign local multimodal inputs only accept inline data:image/*;base64 payloads."
+            )
+          }
+          if (url.length > SOVEREIGN_MAX_IMAGE_DATA_URL_CHARS) {
+            throw new Error("Inline image exceeds Sovereign local size limit.")
+          }
+          imageCount += 1
+          if (imageCount > SOVEREIGN_MAX_IMAGES) {
+            throw new Error(`At most ${SOVEREIGN_MAX_IMAGES} images are supported per turn.`)
+          }
+          parts.push({ type: "image_url", image_url: { url } })
+        } else {
+          throw new Error(`Unsupported multimodal content part type "${String(part.type)}".`)
+        }
+      }
+      clean.content = parts
+    } else if (msg.content === null || msg.content === undefined) {
+      clean.content = ""
+    } else {
+      throw new Error("Unsupported message content type.")
+    }
+
+    if (totalChars > SOVEREIGN_MAX_PROMPT_CHARS) {
+      throw new Error(
+        `Combined Sovereign prompt exceeds local ceiling (${SOVEREIGN_MAX_PROMPT_CHARS} chars).`
+      )
+    }
+    messages.push(clean)
+  }
+
+  return messages
+}
+
+async function consumeOpenAiSseStream(response, onDelta) {
+  const decoder = new TextDecoder()
+  let buffer = ""
+  let content = ""
+  let finishReason = null
+  let usage = null
+  const toolCallsByIndex = new Map()
+
+  const processLine = (rawLine) => {
+    const line = rawLine.trim()
+    if (!line || !line.startsWith("data:")) return
+    const dataStr = line.slice(5).trim()
+    if (!dataStr || dataStr === "[DONE]") return
+    let parsed
+    try {
+      parsed = JSON.parse(dataStr)
+    } catch {
+      return
+    }
+    if (parsed.usage && typeof parsed.usage === "object") {
+      usage = parsed.usage
+    }
+    const choice = parsed?.choices?.[0]
+    if (!choice) return
+    if (choice.finish_reason) {
+      finishReason = choice.finish_reason
+    }
+    const delta = choice.delta
+    if (!delta || typeof delta !== "object") return
+    if (typeof delta.content === "string" && delta.content.length > 0) {
+      if (content.length < SOVEREIGN_MAX_RESPONSE_CHARS) {
+        content += delta.content
+      }
+      if (typeof onDelta === "function") {
+        onDelta({ type: "content", delta: delta.content })
+      }
+    }
+    if (Array.isArray(delta.tool_calls)) {
+      for (const tc of delta.tool_calls) {
+        const idx = Number.isInteger(tc?.index) ? tc.index : 0
+        const existing = toolCallsByIndex.get(idx) || {
+          id: "",
+          type: "function",
+          function: { name: "", arguments: "" },
+        }
+        if (typeof tc.id === "string" && tc.id) existing.id = tc.id
+        if (typeof tc.type === "string" && tc.type) existing.type = tc.type
+        if (typeof tc.function?.name === "string" && tc.function.name) {
+          existing.function.name += tc.function.name
+        }
+        if (typeof tc.function?.arguments === "string" && tc.function.arguments) {
+          existing.function.arguments += tc.function.arguments
+        }
+        toolCallsByIndex.set(idx, existing)
+      }
+    }
+  }
+
+  const body = response.body
+  if (!body) {
+    return { content, toolCalls: [], finishReason, usage }
+  }
+  if (typeof body.getReader === "function") {
+    const reader = body.getReader()
+    try {
+      while (true) {
+        const { value, done } = await reader.read()
+        if (done) break
+        buffer += decoder.decode(value, { stream: true })
+        let nl
+        while ((nl = buffer.indexOf("\n")) >= 0) {
+          processLine(buffer.slice(0, nl))
+          buffer = buffer.slice(nl + 1)
+        }
+      }
+    } finally {
+      reader.releaseLock?.()
+    }
+  } else {
+    for await (const chunk of body) {
+      buffer += typeof chunk === "string" ? chunk : decoder.decode(chunk, { stream: true })
+      let nl
+      while ((nl = buffer.indexOf("\n")) >= 0) {
+        processLine(buffer.slice(0, nl))
+        buffer = buffer.slice(nl + 1)
+      }
+    }
+  }
+  if (buffer.trim()) processLine(buffer)
+
+  const toolCalls = [...toolCallsByIndex.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([, tc]) => tc)
+    .filter((tc) => tc.function.name)
+
+  return { content, toolCalls, finishReason, usage }
 }
 
 function chooseChatModel(models) {
@@ -1215,6 +1428,207 @@ class LocalHarness {
   }
 
   /**
+   * Explicit Sovereign local session chat completion against a strictly
+   * loopback-only OpenAI-compatible server (vllm-mlx, mlx_lm.server,
+   * mlx_vlm.server, llama-server, or ollama).
+   *
+   * - Lifts the 8k/4k/4096 caps (bounded by `/v1/models` `max_model_len`, up to 131,072).
+   * - Supports SSE streaming, `tools` / `tool_calls` pass-through (`qwen3_coder`),
+   *   `chat_template_kwargs: { enable_thinking: false }`, and `data:image/*` multimodal parts.
+   * - Strictly loopback-only and fail-closed: NEVER falls back to cloud LLMs.
+   */
+  async runSovereignLocalCompletion(rawParams = {}, { onDelta = null, signal = null } = {}) {
+    const params =
+      rawParams && typeof rawParams === "object" && !Array.isArray(rawParams)
+        ? rawParams
+        : {}
+
+    const baseUrl = assertLoopbackUrl(
+      params.baseUrl || this.openaiCompatBaseUrl || `${this.ollamaBaseUrl}/v1`,
+      "Sovereign local model baseUrl"
+    )
+    if (typeof this.fetchImpl !== "function") {
+      const err = new Error("Local HTTP fetch is unavailable in this runtime.")
+      err.code = "sovereign_local_runtime_unavailable"
+      throw err
+    }
+
+    const messages = sanitizeSovereignMessages(params.messages)
+    const compat = await probeOpenAiCompatible(baseUrl, this.fetchImpl, "")
+    if (!compat.reachable) {
+      const err = new Error(
+        `Local Sovereign model runtime is not reachable at ${baseUrl}. Start a local model before sending.`
+      )
+      err.code = "sovereign_local_runtime_unavailable"
+      throw err
+    }
+
+    const requestedModel =
+      typeof params.model === "string" ? params.model.trim() : ""
+    if (requestedModel && !SAFE_MODEL_NAME.test(requestedModel)) {
+      throw new Error("Invalid local model name.")
+    }
+    const model =
+      requestedModel ||
+      this.defaultModel ||
+      chooseChatModel(compat.models)
+    if (!model) {
+      const err = new Error(
+        `No local model is loaded at ${baseUrl}. Install and start a 2B or 9B model first.`
+      )
+      err.code = "sovereign_local_runtime_unavailable"
+      throw err
+    }
+
+    const modelEntry = (compat.modelMeta || []).find((m) => m.id === model)
+    const maxModelLen = Math.min(
+      SOVEREIGN_MAX_CONTEXT_TOKENS,
+      modelEntry?.maxModelLen || compat.maxModelLen || SOVEREIGN_MAX_CONTEXT_TOKENS
+    )
+
+    // Estimate prompt token footprint against the runtime's reported max_model_len.
+    const promptCharEstimate = messages.reduce((sum, m) => {
+      if (typeof m.content === "string") return sum + m.content.length
+      if (Array.isArray(m.content)) {
+        return (
+          sum +
+          m.content.reduce(
+            (s, p) => s + (p.type === "text" ? p.text.length : 1024),
+            0
+          )
+        )
+      }
+      return sum
+    }, 0)
+    const estimatedInputTokens = Math.ceil(promptCharEstimate / 4)
+    if (estimatedInputTokens >= maxModelLen) {
+      const err = new Error(
+        `Prompt (~${estimatedInputTokens} tokens) exceeds the local model context window (${maxModelLen} tokens).`
+      )
+      err.code = "sovereign_local_context_exceeded"
+      throw err
+    }
+
+    const availableOutputTokens = Math.max(
+      256,
+      Math.min(SOVEREIGN_MAX_OUTPUT_TOKENS, maxModelLen - estimatedInputTokens)
+    )
+    const maxTokens = clampInt(
+      params.maxTokens,
+      Math.min(SOVEREIGN_DEFAULT_OUTPUT_TOKENS, availableOutputTokens),
+      16,
+      availableOutputTokens
+    )
+    const temperature =
+      typeof params.temperature === "number" && Number.isFinite(params.temperature)
+        ? Math.max(0, Math.min(2, params.temperature))
+        : 0.2
+    const timeoutMs = clampInt(
+      params.timeoutMs,
+      SOVEREIGN_DEFAULT_TIMEOUT_MS,
+      MIN_MODEL_TIMEOUT_MS,
+      SOVEREIGN_MAX_TIMEOUT_MS
+    )
+    const stream = params.stream === true
+
+    const chatUrl = baseUrl.endsWith("/chat/completions")
+      ? baseUrl
+      : baseUrl.endsWith("/v1")
+        ? `${baseUrl}/chat/completions`
+        : `${baseUrl}/v1/chat/completions`
+
+    const requestBody = {
+      model,
+      messages,
+      max_tokens: maxTokens,
+      temperature,
+      stream,
+      chat_template_kwargs: {
+        enable_thinking: false,
+      },
+      ...(Array.isArray(params.tools) && params.tools.length > 0
+        ? {
+            tools: params.tools,
+            tool_choice: params.toolChoice || "auto",
+          }
+        : {}),
+    }
+
+    const timeoutSignal = AbortSignal.timeout(timeoutMs)
+    const combinedSignal =
+      signal && typeof AbortSignal.any === "function"
+        ? AbortSignal.any([signal, timeoutSignal])
+        : signal || timeoutSignal
+
+    const startedAt = this.now()
+    const res = await this.fetchImpl(chatUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      redirect: "manual",
+      body: JSON.stringify(requestBody),
+      signal: combinedSignal,
+    })
+    if (!res.ok) {
+      const err = new Error(`Local Sovereign model endpoint returned HTTP ${res.status}.`)
+      err.code = "sovereign_local_model_failed"
+      throw err
+    }
+
+    if (stream) {
+      const streamed = await consumeOpenAiSseStream(res, onDelta)
+      const usage = streamed.usage || {}
+      return {
+        ok: true,
+        engine: "sovereign-local-loopback",
+        baseUrl,
+        model,
+        maxModelLen,
+        content: streamed.content,
+        toolCalls: streamed.toolCalls,
+        finishReason: streamed.finishReason,
+        usage: {
+          inputTokens: Number(usage.prompt_tokens) || 0,
+          outputTokens: Number(usage.completion_tokens) || 0,
+          totalTokens:
+            Number(usage.total_tokens) ||
+            (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
+        },
+        durationMs: Math.max(0, this.now() - startedAt),
+      }
+    }
+
+    const data = await res.json().catch(() => null)
+    const choice = data?.choices?.[0]
+    const message = choice?.message || {}
+    const rawContent = typeof message.content === "string" ? message.content : ""
+    const content =
+      rawContent.length > SOVEREIGN_MAX_RESPONSE_CHARS
+        ? rawContent.slice(0, SOVEREIGN_MAX_RESPONSE_CHARS)
+        : rawContent
+    const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+    const usage = data?.usage || {}
+
+    return {
+      ok: true,
+      engine: "sovereign-local-loopback",
+      baseUrl,
+      model,
+      maxModelLen,
+      content,
+      toolCalls,
+      finishReason: choice?.finish_reason || null,
+      usage: {
+        inputTokens: Number(usage.prompt_tokens) || 0,
+        outputTokens: Number(usage.completion_tokens) || 0,
+        totalTokens:
+          Number(usage.total_tokens) ||
+          (Number(usage.prompt_tokens) || 0) + (Number(usage.completion_tokens) || 0),
+      },
+      durationMs: Math.max(0, this.now() - startedAt),
+    }
+  }
+
+  /**
    * Shared, strictly allowlisted RPC dispatcher used by Desktop relays
    * (`ChannelRelay` and `LocalHarnessRelay`).
    */
@@ -1262,7 +1676,10 @@ module.exports = {
   MAX_QUERY_CHARS,
   MAX_PROMPT_CHARS,
   MAX_MODEL_RESPONSE_CHARS,
+  SOVEREIGN_MAX_CONTEXT_TOKENS,
+  SOVEREIGN_MAX_OUTPUT_TOKENS,
   assertLoopbackUrl,
+  sanitizeSovereignMessages,
   loadNativeBinding,
   probeOllama,
   probeOpenAiCompatible,

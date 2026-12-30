@@ -6,7 +6,10 @@ import { Button } from "@/components/ui/button"
 import ComposerFrame from "@/components/shell/ComposerFrame"
 import { ComposerRichEditor } from "@/components/composer/ComposerRichEditor"
 import type { ComposerTextElement } from "@/lib/chat/composerField"
-import type { privateSession } from "@/lib/sovereign/privateSession"
+import {
+  LocalModelUnavailableError,
+  type privateSession,
+} from "@/lib/sovereign/privateSession"
 
 import {
   ApprovalRequired,
@@ -22,10 +25,11 @@ import { DittoBackendError } from "@/types/errors"
 type Session = Pick<ReturnType<typeof privateSession>, "ask" | "history">
 /** What a person can do about a failed chat: check this device, wait for the
  * model provider, or look at the paired desktop. */
-type Failure = "device" | "provider" | "desktop"
+type Failure = "device" | "provider" | "desktop" | "local_model"
 // No provider that keeps nothing: found while asking, or in the check before it.
 const NO_PROVIDER = ["private_answer_unavailable", "sovereign_model_not_zdr"]
 function failureOf(error: unknown): Failure {
+  if (error instanceof LocalModelUnavailableError) return "local_model"
   if (error instanceof DesktopPaused) return "desktop"
   const code = error instanceof DittoBackendError ? error.payload.code : ""
   return code && NO_PROVIDER.includes(code) ? "provider" : "device"
@@ -161,6 +165,15 @@ export function SovereignConversation(props: {
         </div>
       </div>
       <div class="primary-compose-shell mx-auto w-full max-w-3xl p-3">
+        <Show when={failure() === "local_model"}>
+          <p role="alert">
+            <T>
+              Your local model runtime is not running. Start a downloaded local
+              model in Settings under Sovereign Memory, then send again. Ditto
+              never falls back to cloud models in local mode.
+            </T>
+          </p>
+        </Show>
         <Show when={failure() === "desktop"}>
           <p role="alert">
             <T>
