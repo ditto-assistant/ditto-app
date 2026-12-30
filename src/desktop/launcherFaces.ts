@@ -39,7 +39,7 @@ export function useLauncherFaces(agents: () => readonly ChatAgent[]) {
       // A new head takes a while to build, so they are drawn one at a time.
       const next = () => {
         const wanted = wishes.find(({ key }) => !pictures.has(key))
-        const picture = wanted && studio.picturePixel(wanted.wish, wanted.dark)
+        const picture = wanted && studio.picturePixel(wanted.wish)
         if (picture) {
           pictures.set(wanted.key, picture)
           fresh = true

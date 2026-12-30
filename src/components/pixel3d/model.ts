@@ -45,6 +45,11 @@ const BEHIND_BODY = 30
 const BEHIND_CLOTHES = 40
 /** The highest something can be and still fit in the usual picture. */
 const HEADROOM = 113
+/** The usual width to stand in, and how far Pixel tips for each unit up. */
+const ACROSS = 133
+/** The most that a wide head steps back for that. */
+const BACK = 23
+const TIPS = 0.1
 /** Extra room for a hat and what floats beside it. */
 const HAT_ROOM = 14
 type TubeSpec = {
@@ -724,7 +729,6 @@ function coloursFor(head: string) {
       skin: new THREE.Color(head),
       rim: new THREE.Color(tone(head, 0.45)),
       ink: new THREE.Color(inkFor(head)),
-      glow: new THREE.Color(tone(head, -0.58)),
     }
     colours.set(head, set)
   }
@@ -831,12 +835,16 @@ const HEART_Y = 53.5
 const BROWS = 34.5
 const CHIN_AT = 77
 
+/** Something on the face, over the mouth and the brows but not the eyes. */
+export type FaceOver = (ctx: CanvasRenderingContext2D) => void
+
 /** Paints the production face, without its blush. `open` squeezes the eyes shut for a blink. */
 function paintFace(
   ctx: CanvasRenderingContext2D,
   vals: PixelRenderVals,
   open: number,
-  room: Room
+  room: Room,
+  over?: FaceOver
 ) {
   const { f } = vals
   const px = ctx.canvas.width
@@ -875,6 +883,21 @@ function paintFace(
   }
   if (room.band && f.brows) reset(Math.max(0, BROWS - outline(f.brows).y))
   line(f.brows, Number(vals.browWidth), Number(vals.browOpacity))
+  reset(5)
+  line(f.mouthStroke, 2.6)
+  if (f.mouthFill) {
+    const { y, h } = outline(f.mouthFill)
+    if (room.collar) reset(5 - Math.max(0, y + h - CHIN_AT))
+    ctx.globalAlpha = 1
+    ctx.fill(new Path2D(f.mouthFill))
+    line(f.mouthFill, 2.4)
+  }
+  if (over) {
+    reset()
+    ctx.save()
+    over(ctx)
+    ctx.restore()
+  }
   reset()
   if (f.eyesFill) {
     const p = new Path2D(f.eyesFill)
@@ -894,15 +917,6 @@ function paintFace(
   }
   line(f.eyesStroke, 2.6)
   line(f.bags, 1.6, 0.5)
-  reset(5)
-  line(f.mouthStroke, 2.6)
-  if (f.mouthFill) {
-    const { y, h } = outline(f.mouthFill)
-    if (room.collar) reset(5 - Math.max(0, y + h - CHIN_AT))
-    ctx.globalAlpha = 1
-    ctx.fill(new Path2D(f.mouthFill))
-    line(f.mouthFill, 2.4)
-  }
   // Sunglasses, heart eyes and tears. Some faces have no other eyes.
   reset()
   ctx.globalAlpha = 1
@@ -1062,11 +1076,7 @@ export class PixelModel {
   private readonly joinedLines = new Map<number, THREE.ShaderMaterial>()
   /** The body's own outline, which stays behind the arms and legs. */
   private readonly bodyShell: THREE.ShaderMaterial
-  /** A lighter line outside the outline, so it still reads on dark. */
-  private readonly glow: THREE.ShaderMaterial
-  private readonly limbGlow: THREE.ShaderMaterial
   private readonly ink = new THREE.Color()
-  private readonly glowInk = new THREE.Color()
   private readonly rim = { value: new THREE.Color() }
   private readonly ramp = toonRamp()
   /** This Pixel's own face, for blinks. Open eyes use a shared one. */
@@ -1118,7 +1128,6 @@ export class PixelModel {
     this.shell = shellMaterial(this.ink, OUTLINE)
     this.bodyShell = shellMaterial(this.ink, OUTLINE, BEHIND_LIMBS)
     this.bodyShell.uniforms.width = this.shell.uniforms.width
-    this.glow = shellMaterial(this.glowInk, OUTLINE + 0.8, 120)
     this.groundShadow = new THREE.Mesh(
       new THREE.CircleGeometry(1, 64),
       new THREE.MeshBasicMaterial({
@@ -1152,18 +1161,12 @@ export class PixelModel {
       uniforms
     )
     shell.uniforms.width = this.shell.uniforms.width
-    this.limbGlow = shellMaterial(this.glowInk, 0, 120, undefined, uniforms)
-    this.limbGlow.uniforms.width = this.glow.uniforms.width
     const mesh = new THREE.Mesh(geometry, skin)
     mesh.castShadow = true
     mesh.receiveShadow = true
     mesh.customDepthMaterial = limbShadow(uniforms)
-    this.figure.add(
-      mesh,
-      new THREE.Mesh(geometry, shell),
-      new THREE.Mesh(geometry, this.limbGlow)
-    )
-    this.limbSkins = [skin, shell, this.limbGlow, mesh.customDepthMaterial]
+    this.figure.add(mesh, new THREE.Mesh(geometry, shell))
+    this.limbSkins = [skin, shell, mesh.customDepthMaterial]
   }
 
   /** A surface plus its inside-out shell, which draws the outline. */
@@ -1177,14 +1180,13 @@ export class PixelModel {
     const mesh = new THREE.Mesh(geo, skin)
     mesh.castShadow = true
     mesh.receiveShadow = true
-    g.add(mesh, new THREE.Mesh(shell, line), new THREE.Mesh(shell, this.glow))
+    g.add(mesh, new THREE.Mesh(shell, line))
     return g
   }
 
   /** Thickens the lines, so they hold up when Pixel is drawn very small. */
   setLine(width: number) {
     this.shell.uniforms.width.value = width
-    this.glow.uniforms.width.value = width + 0.8
   }
 
   /** Something for Pixel to hold, in the same drawn style. */
@@ -1327,6 +1329,7 @@ export class PixelModel {
     this.setHead(headPath, headColor)
     this.outfit = outfit
     this.dress(headPath, headColor, outfit)
+    this.hat = Math.max(this.hat, Math.min(BACK, this.swing() - ACROSS))
   }
 
   private dress(headPath: string, headColor: string, outfit: string) {
@@ -1397,17 +1400,25 @@ export class PixelModel {
     this.figure.add(group)
   }
 
+  /** The width that Pixel needs to tip over to either side, tail and all. */
+  private swing() {
+    let far = 0
+    for (let y = 8; y < HEADROOM + this.hat; y += 4)
+      for (const side of [-1, 1] as const)
+        far = Math.max(far, Math.abs(this.beside(side, y, 0, 0, 2)) + TIPS * y)
+    return 2 * far
+  }
+
   private setHead(headPath: string, headColor: string) {
     if (headColor !== this.headColor) {
       this.headColor = headColor
-      const { skin, rim, ink, glow } = coloursFor(headColor)
+      const { skin, rim, ink } = coloursFor(headColor)
       this.skin.color.copy(skin)
       this.bodySkin.color.copy(skin)
       this.light.color.set(tone(headColor, 0.45))
       this.deep.color.set(tone(headColor, -0.24))
       this.rim.value.copy(rim)
       this.ink.copy(ink)
-      this.glowInk.copy(glow)
     }
     if (headPath === this.headPath) return
     this.headPath = headPath
@@ -1470,10 +1481,11 @@ export class PixelModel {
     this.extras.set(part, { own: part.matrix.clone(), when: when ?? {} })
   }
 
-  /** Shows the extra line that keeps the outline readable on dark. */
-  setDark(dark: boolean) {
-    this.glow.visible = dark
-    this.limbGlow.visible = dark
+  /** How far forward the bare skin is, `x` from the middle at a height. */
+  skinAt(x: number, y: number) {
+    const [l, r] = this.o.edges(this.ground - y)
+    const half = (r - l) / 2
+    return Math.sqrt(Math.max(0, half ** 2 - (x - (l + r) / 2 + 60) ** 2))
   }
 
   /**
@@ -1546,7 +1558,12 @@ export class PixelModel {
   }
 
   /** `shownPx` is how wide the picture of Pixel is, if that is known. */
-  setFace(vals: PixelRenderVals, open: number, shownPx = Infinity) {
+  setFace(
+    vals: PixelRenderVals,
+    open: number,
+    shownPx = Infinity,
+    over?: FaceOver
+  ) {
     const eyes = vals.fxFace[0]?.fill ?? ""
     if (eyes !== this.eyes) {
       this.eyes = eyes
@@ -1556,7 +1573,7 @@ export class PixelModel {
     const room: Room = this.made ?? {}
     const key = roomKey(room)
     const px = shownPx <= SMALL_FACE ? SMALL_FACE : this.facePx
-    if (o === 1) {
+    if (o === 1 && !over) {
       this.faceMap.value = openFace(vals, px, room)
       return
     }
@@ -1568,10 +1585,16 @@ export class PixelModel {
     const { ctx, map } = (this.face ??= faceTexture(px))
     this.faceMap.value = map
     const { painted } = this
-    if (painted.vals === vals && painted.open === o && painted.key === key)
+    if (
+      !over &&
+      painted.vals === vals &&
+      painted.open === o &&
+      painted.key === key
+    )
       return
-    this.painted = { vals, open: o, key }
-    paintFace(ctx, vals, Math.max(0.08, o), room)
+    // What is on the face moves, so it is painted again every time.
+    this.painted = over ? { open: -1 } : { vals, open: o, key }
+    paintFace(ctx, vals, Math.max(0.08, o), room, over)
     map.needsUpdate = true
   }
 
@@ -1826,7 +1849,6 @@ export class PixelModel {
     this.shell.dispose()
     this.bodyShell.dispose()
     for (const line of this.joinedLines.values()) line.dispose()
-    this.glow.dispose()
     this.ramp.dispose()
     this.face?.map.dispose()
   }

@@ -2,9 +2,18 @@ import * as THREE from "three"
 import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
 import { isCalm, noteLate, onCalm } from "./calm"
+import { idleMode } from "./idleMode"
 import { faceFor } from "./faces"
 import { type Frame, frame } from "./frames"
-import { atEase } from "./idle"
+import {
+  type AtEase,
+  atEase,
+  BLINKING,
+  glanceAt,
+  type Move,
+  moveFor,
+  moving,
+} from "./idle"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Smooth } from "./smooth"
@@ -18,9 +27,10 @@ import { Stage } from "./stage"
  * picture over from 3D costs far more than drawing it, so a round of drawing
  * puts every Pixel on one sheet and hands that over once.
  *
- * - Only Pixels with something to do move, and small ones at 15 frames a
- *   second. The others are drawn once and then left alone, so a page full of
- *   agents costs nothing while they rest.
+ * - Pixels with something to do move, small ones at 15 frames a second.
+ * - The others are drawn once and then left alone. They blink, and take turns
+ *   to do one small thing. Only one is ever at it, so a page full of agents
+ *   costs little more than a short list.
  * - Nothing moves while the device has more important things to do (calm.ts).
  */
 export type PixelWish = {
@@ -37,6 +47,8 @@ export type PixelWish = {
   activity?: string
   /** Picks how it stands, so a list isn't all alike. */
   seed?: number
+  /** Never moves by itself, as in a grid to choose from. */
+  still?: boolean
   /** The whole figure, standing free, as on the composer. */
   figure?: PixelFigure
 }
@@ -77,6 +89,8 @@ const FRAME = 0.03
 const BEAT = 1 / 15
 /** The widest that counts as small, in CSS pixels. */
 const SMALL = 48
+/** At ease, those on a phone's home page count as small too. */
+const SMALL_AT_EASE = 56
 /** When frames come late, drawing takes up at most one part in this many. */
 const SHARE = 5
 /** A round this much later than planned means that something had to wait. */
@@ -97,6 +111,15 @@ const TILE = { px: 768, reach: 86.25 }
 /** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
 const ACROSS = 3
 const TOGETHER = ACROSS * ACROSS
+/** Quiet seconds after one Pixel's turn and before the next, at least and at most. */
+const LULL = idleMode === "busy" ? [0.1, 0.2] : [7, 13]
+/** Seconds from one blink of a Pixel to the next. */
+const BLINKS = [3, 9]
+/** How near somebody has to start on something to be noticed, in CSS pixels. */
+const NEAR = 160
+const between = ([least, most]: number[]) => lerp(least, most, Math.random())
+/** Too small to see it do anything, in CSS pixels. */
+const TINY = 30
 /** Seconds into a round after which more still ones wait for the next. */
 const ENOUGH = 0.012
 
@@ -161,14 +184,9 @@ export function seatPixel(
 }
 
 /** A still picture of a Pixel, as a PNG data URL, for outside the page. */
-export function picturePixel(
-  wish: PixelWish,
-  dark: boolean
-): string | undefined {
-  return house?.picture(wish, dark)
+export function picturePixel(wish: PixelWish): string | undefined {
+  return house?.picture(wish)
 }
-
-const isDark = () => document.documentElement.classList.contains("dark")
 
 class Studio {
   private readonly scene = new THREE.Scene()
@@ -204,9 +222,11 @@ class Studio {
   private readonly free = { x: 0, y: 0, row: 0 }
   /** Someone new has no picture yet, so the next round doesn't wait. */
   private newcomer = false
-  dark = isDark()
-  private readonly smooth: Smooth
-  /** Moving to another screen or zooming the page changes how sharp it is. */
+  /** When the next Pixel at ease gets its turn. */
+  private turn = 0
+  private readonly redrawAll = () => this.redraw()
+  private readonly stopCalm: () => void
+  /** Turning a phone or moving to another screen can change how it shows. */
   private readonly resized = () => {
     let any = false
     for (const seat of this.seats) any = seat.size() || any
@@ -214,13 +234,7 @@ class Studio {
     this.newcomer = true
     this.wake()
   }
-  private readonly redrawAll = () => this.redraw()
-  private readonly stopCalm: () => void
-  private readonly theme = new MutationObserver(() => {
-    if (this.dark === isDark()) return
-    this.dark = isDark()
-    this.redraw()
-  })
+  private readonly smooth: Smooth
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -265,7 +279,6 @@ class Studio {
       )
     this.nowhere.position.set(0, 1e5, 0)
     this.nowhere.lookAt(0, 2e5, 1)
-    this.theme.observe(document.documentElement, { attributeFilter: ["class"] })
     this.stopCalm = onCalm(this.redrawAll)
     window.addEventListener("resize", this.resized)
     const sheet = renderer.domElement
@@ -283,7 +296,6 @@ class Studio {
 
   /** Gives everything back, for a studio that never opened. */
   close() {
-    this.theme.disconnect()
     this.stopCalm()
     window.removeEventListener("resize", this.resized)
     this.smooth.dispose()
@@ -301,7 +313,6 @@ class Studio {
     stage.play(scene, 1, 0, {})
     this.scene.add(model.root)
     model.root.updateMatrixWorld()
-    model.setDark(true)
     await this.smooth.compile(this.scene, this.camera)
     this.scene.remove(model.root)
     stage.dispose()
@@ -332,6 +343,7 @@ class Studio {
         if (seat.visible === visible) return
         seat.visible = visible
         if (visible) this.wake()
+        else seat.stop()
       },
       play: (motion) => {
         seat.play(motion)
@@ -394,6 +406,8 @@ class Studio {
       const then = seat.step(now)
       if (seat.visible) next = Math.min(next, then)
     }
+    // Last, as drawing one can be what puts it at ease.
+    next = Math.min(next, this.takeTurns(all, now))
     this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
     if (next <= BEAT + EARLY) {
@@ -401,6 +415,51 @@ class Studio {
       this.due = now + rest
       this.sleep(now + rest - EARLY - this.now())
     } else if (next < Infinity) this.sleep(next)
+  }
+
+  /** Lets the Pixels at ease do something, one at a time, and blink. */
+  private takeTurns(all: Seat[], now: number): Next {
+    if (isCalm() || idleMode === "off") return NEVER
+    const free = all.filter((seat) => seat.atEase)
+    if (!free.length) return NEVER
+    let next: Next = NEVER
+    this.turn ||= now + between(LULL) / 3
+    if (free.some((seat) => seat.moving)) this.turn = now + between(LULL)
+    else if (now >= this.turn) {
+      this.turn = now + between(LULL)
+      // Whoever has waited longest is next.
+      const seat = free
+        .filter((seat) => !seat.covered)
+        .sort((a, b) => a.turned - b.turned)[0]
+      if (seat) {
+        seat.takeTurn(now)
+        next = 0
+      }
+    }
+    for (const seat of free) next = Math.min(next, seat.blinks(now))
+    return Math.min(next, this.turn - now)
+  }
+
+  /** The nearest Pixel at ease looks over at one that starts on something. */
+  notice(busy: Seat, now: number) {
+    if (isCalm() || idleMode === "off") return
+    const middle = ({ canvas }: Seat) => {
+      const { x, y, width, height } = canvas.getBoundingClientRect()
+      return [x + width / 2, y + height / 2]
+    }
+    const free = [...this.seats].filter((seat) => seat !== busy && seat.atEase)
+    if (!free.length || free.some((seat) => seat.moving)) return
+    const [x, y] = middle(busy)
+    const [first] = free
+      .map((seat) => {
+        const at = middle(seat)
+        const [dx, dy] = [x - at[0], y - at[1]]
+        return { seat, dx, dy, far: Math.hypot(dx, dy) }
+      })
+      .sort((a, b) => a.far - b.far)
+    const { seat, dx, dy, far } = first
+    if (!far || far > NEAR || seat.covered) return
+    seat.takeTurn(now, glanceAt(dx / far, dy / far))
   }
 
   /** Points the camera at a square picture `units` across. */
@@ -536,29 +595,36 @@ class Studio {
   }
 
   /** Draws Pixel at ease straight away. Rounds never leave shots waiting. */
-  picture(wish: PixelWish, dark: boolean): string | undefined {
+  picture(wish: PixelWish): string | undefined {
     if (this.lost) return undefined
     const canvas = document.createElement("canvas")
     canvas.width = Math.round(wish.width * PICTURE)
     canvas.height = Math.round(wish.height * PICTURE)
-    this.rest(wish, canvas, dark)
+    this.rest(wish, canvas)
     this.handOver()
     return this.lost ? undefined : canvas.toDataURL("image/png")
   }
 
-  /** Draws Pixel at ease. */
-  rest(wish: PixelWish, canvas: HTMLCanvasElement, dark = this.dark) {
+  /** Draws Pixel at ease, or as far as it has got with `now`. */
+  rest(wish: PixelWish, canvas: HTMLCanvasElement, now?: AtEase) {
     const { model, stage } = this.extra()
-    const at = restingFrame(wish)
+    const at = now?.frame ?? restingFrame(wish)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(wish.mood), 1, canvas.width)
+    model.setFace(
+      faceFor(now?.mood ?? wish.mood, now?.mouth),
+      1 - (now?.shut ?? 0),
+      canvas.width,
+      now?.over && ((ctx) => now.over?.(ctx, 1))
+    )
     model.settle()
     stage.frame(undefined, at.x)
-    stage.play(undefined, 0, 0, { base: at })
-    stage.look(BOLD, dark)
+    const { scene, t = 0, k } = now?.toy ?? {}
+    const shown = stage.play(scene, t, 0, { base: at, from: at, k })
+    stage.look(BOLD)
     const { hat } = model
     this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(at) + hat / 2)
     this.shoot(model, canvas)
+    return shown
   }
 }
 
@@ -575,10 +641,16 @@ class Seat {
   /** When the last picture was drawn, and on which beat. */
   private at = 0
   private beat = -1
+  /** What it is up to while at ease, since when, and how it stands. */
+  private doing?: { move: Move; since: number; at?: AtEase }
+  /** How many turns it has had, and when the last one was. */
+  private turns = 0
+  turned = Math.random() - 1
+  private blinkAt = 0
 
   constructor(
     private readonly studio: Studio,
-    private readonly canvas: HTMLCanvasElement,
+    readonly canvas: HTMLCanvasElement,
     private wish: PixelWish
   ) {
     this.size()
@@ -609,13 +681,68 @@ class Seat {
       return
     }
     if (wish.activity) {
+      if (!this.player && !this.blank) this.studio.notice(this, now)
       this.until = Infinity
-      this.player ??= new Player(this.studio, restingFrame(wish), wish)
+      this.player ??= new Player(
+        this.studio,
+        this.doing?.at ?? {
+          frame: restingFrame(wish),
+          mood: wish.mood,
+          shut: 0,
+        },
+        wish
+      )
+      this.doing = undefined
       this.player.play(activityById(wish.activity), now)
     } else if (this.player && this.until === Infinity) {
       this.until = now + BLEND
       this.player.play(undefined, now)
     }
+  }
+
+  /** Nothing to do, and free to move about. */
+  get atEase() {
+    const { wish } = this
+    return (
+      this.visible &&
+      !this.blank &&
+      !this.player &&
+      !this.body &&
+      !wish.still &&
+      wish.mood === "happy" &&
+      wish.width >= TINY
+    )
+  }
+  get moving() {
+    return !!this.doing && this.doing.move !== BLINKING
+  }
+  /** Something is on top of it, such as New agent on a phone. */
+  get covered() {
+    const box = this.canvas.getBoundingClientRect()
+    const top = document
+      .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+      ?.closest("[role=dialog]")
+    return !!top && !top.contains(this.canvas)
+  }
+  /** Back to how it stands, for when it is next seen. */
+  stop() {
+    if (!this.doing) return
+    this.doing = undefined
+    this.stale = true
+  }
+  takeTurn(now: number, move = moveFor(this.wish.seed ?? 0, this.turns++)) {
+    this.doing = { move, since: now }
+    this.turned = now
+  }
+
+  /** Blinks when it is time to. Returns the seconds until then. */
+  blinks(now: number): Next {
+    if (this.doing) return NEVER
+    this.blinkAt ||= now + between(BLINKS)
+    if (now < this.blinkAt) return this.blinkAt - now
+    this.blinkAt = now + between(BLINKS)
+    this.doing = { move: BLINKING, since: now }
+    return 0
   }
 
   /** Holding still, but yet to be drawn as it should be. */
@@ -633,7 +760,10 @@ class Seat {
     // Small ones all move on the same beat, with nothing to draw in between.
     const beat = Math.floor((now + EARLY) / BEAT)
     const left = (beat + 1) * BEAT - now
-    const small = !!this.player && wish.width <= SMALL
+    const { doing } = this
+    const small = this.player
+      ? wish.width <= SMALL
+      : !!doing && wish.width <= SMALL_AT_EASE
     if (small && !this.stale && beat === this.beat) return left
     this.beat = beat
     this.blank = false
@@ -648,6 +778,22 @@ class Seat {
       this.player.dispose()
       this.player = undefined
       this.until = Infinity
+      this.stale = true
+    }
+    if (doing && this.atEase && !isCalm()) {
+      const t = now - doing.since
+      if (t < doing.move.seconds) {
+        this.refresh()
+        const at = moving(doing.move, wish.seed ?? 0, t)
+        const frame = studio.rest(wish, canvas, at)
+        doing.at = { ...at, frame }
+        return small ? left : 0
+      }
+    }
+    if (doing) {
+      this.doing = undefined
+      // A move ends in a blink of its own.
+      this.blinkAt = now + between(BLINKS)
       this.stale = true
     }
     if (this.refresh()) studio.rest(wish, canvas)
@@ -691,21 +837,31 @@ class Player {
   private from?: Frame
   private units = CLOSE
   private wasUnits = CLOSE
+  /** 0 up close, 1 with room for props. */
+  private back = 0
+  private wasBack = 0
   private mood = ""
   private nextMood = ""
   private changed = -1
+  private last: Frame
+  /** What was on its face, which goes as it gets to work. */
+  private over: AtEase["over"]
 
-  /** `last` is how Pixel was standing before it got to work. */
+  /** `was` is how Pixel looked just before it got to work. */
   constructor(
     private readonly studio: Studio,
-    private last: Frame,
+    was: AtEase,
     wish: PixelWish
   ) {
     studio.add(this.model)
+    this.last = was.frame
+    this.over = was.over
+    this.mood = this.nextMood = was.mood
     // It comes from standing at ease.
     this.model.setLook(wish.path, wish.color, wish.outfit)
-    this.stage.frame(undefined, last.x)
-    this.stage.play(undefined, 0, 0, { base: last })
+    this.stage.frame(undefined, was.frame.x)
+    const { scene, t = 0, k } = was.toy ?? {}
+    this.stage.play(scene, t, 0, { base: was.frame, from: was.frame, k })
   }
 
   play(activity: Activity | undefined, now: number) {
@@ -713,6 +869,7 @@ class Player {
     this.from = this.last
     this.stage.leave()
     this.wasUnits = this.units
+    this.wasBack = this.back
     this.activity = activity
     this.began = now
   }
@@ -746,7 +903,14 @@ class Player {
       ? 0
       : Math.max(0, 1 - Math.abs((now % 5.3) - 3.1) / 0.09)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap), canvas.width)
+    if (k >= 1) this.over = undefined
+    const { over } = this
+    model.setFace(
+      faceFor(this.mood),
+      1 - Math.max(blink, swap),
+      canvas.width,
+      over && ((ctx) => over(ctx, 1 - k))
+    )
 
     const base = activity?.at(t) ?? restingFrame(wish)
     stage.frame(activity?.scene, base.x, k)
@@ -756,11 +920,10 @@ class Player {
       base,
       from: this.from,
     })
-    stage.look(BOLD, studio.dark)
+    stage.look(BOLD)
     // Step back to make room for the props, and in again afterwards.
     this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
-    // 0 up close, 1 with room for props.
-    const back = (this.units - CLOSE) / (WIDE - CLOSE)
+    const back = (this.back = lerp(this.wasBack, activity ? 1 : 0, k))
     const hat = lerp(model.hat, model.room, back)
     studio.aimSquare(
       this.units + hat,
@@ -894,7 +1057,6 @@ class Body {
       time: still ? 0 : this.clock,
     })
     model.setLine(2.1)
-    model.setDark(studio.dark)
     const { width, height } = wish
     const units = height / figure.scale
     studio.aim(

@@ -132,6 +132,7 @@ export function PixelAvatarPicker(props: PixelAvatarPickerProps) {
                   size={34}
                   pixelLook={{ color: props.color, shape }}
                   hideProp
+                  still
                 />
               </button>
             )
