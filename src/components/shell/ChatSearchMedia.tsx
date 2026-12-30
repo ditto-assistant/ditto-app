@@ -124,6 +124,7 @@ export default function ChatSearchMedia(props: {
   const searching = () => query().trim().length >= MIN_CHAT_SEARCH_LENGTH
 
   const searchOlder = async (event: MouseEvent) => {
+    if (history.isFetchingNextPage()) return
     const button = event.currentTarget as HTMLButtonElement
     const keyboard = event.detail === 0 && document.activeElement === button
     const thread = props.threadId
@@ -240,9 +241,14 @@ export default function ChatSearchMedia(props: {
             <button
               type="button"
               class="context-load-more"
+              {...busyControlAttrs(history.isFetchingNextPage())}
               onClick={(event) => void searchOlder(event)}
             >
-              <T>Search older messages</T>
+              {history.isFetchingNextPage() ? (
+                <T>Loading older messages…</T>
+              ) : (
+                <T>Search older messages</T>
+              )}
             </button>
           </Show>
         </Show>
