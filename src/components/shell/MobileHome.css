@@ -65,6 +65,26 @@
   min-height: 44px;
 }
 
+.mobile-home__bell {
+  position: relative;
+}
+.mobile-home__bell-count {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: 999px;
+  padding-inline: 4px;
+  background: var(--app-ink);
+  color: var(--app-canvas);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* Just the avatar in the header; its menu also holds account switching and Settings. */
 .studio-account.is-compact {
   width: 44px;

@@ -30,6 +30,7 @@ import {
   closedToolApprovalText,
   OUTCOME_UNKNOWN,
   reopenedToolApprovalText,
+  settledToolApprovalAlert,
 } from "@/components/chat-message/toolApprovalNotices"
 import { useAuth } from "@/hooks/useAuth"
 import { notificationGraphId } from "@/lib/notificationPresence"
@@ -469,15 +470,18 @@ export function inboxEntries(
     if (!approval || !entry.approvalId || unknown) {
       const code = closedApprovals.get(closedKey(uid, approvalId ?? ""))
       const body = closedToolApprovalText(t, code)
-      return body
-        ? {
-            ...entry,
-            body,
-            approvalId: undefined,
-            actionable: false,
-            done: true,
-            outcomeUnknown: unknown || undefined,
-          }
+      if (body)
+        return {
+          ...entry,
+          body,
+          approvalId: undefined,
+          actionable: false,
+          done: true,
+          outcomeUnknown: unknown || undefined,
+        }
+      // Until the open requests have been read, this one may still be waiting.
+      return entry.kind === "tool_approval" && entry.actionable === false
+        ? { ...entry, ...settledToolApprovalAlert(t, entry) }
         : entry
     }
     const listed = {

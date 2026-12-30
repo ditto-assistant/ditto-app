@@ -78,6 +78,23 @@ export function openToolApprovalText(
 /** The call may have run: it did not answer in time. */
 export const OUTCOME_UNKNOWN = "tool_approval_outcome_unknown"
 
+/**
+ * What an alert says once its request is over. The server writes the alert when
+ * the call is held and never rewrites it, so its own words go on asking. Text
+ * that describes the call itself stays.
+ */
+export function settledToolApprovalAlert(
+  t: Translate,
+  alert: { title: string; body: string }
+): { title: string; body: string } {
+  return {
+    title: alert.title.replace(/^Approval needed:\s*(?=\S)/, ""),
+    body: /\bis waiting for you\. It has not run\.$/i.test(alert.body)
+      ? t(msg("This request was already decided or has expired."))
+      : alert.body,
+  }
+}
+
 /** The codes that closed the card. But for one, nothing was run. */
 export function closedToolApprovalText(
   t: Translate,

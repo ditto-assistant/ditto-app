@@ -112,6 +112,7 @@ import {
   showChat,
 } from "@/components/files/cardSurfaceState"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
+import { settledToolApprovalAlert } from "@/components/chat-message/toolApprovalNotices"
 import {
   allowToolApproval,
   declineToolApproval,
@@ -121,6 +122,7 @@ import { replyNotificationText } from "@/components/notifications/replyNotificat
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
+import { mobileHomeOpen } from "@/lib/mobileHomeHistory"
 import { openMCPReconnect } from "@/lib/mcpReconnect"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { notificationGraphId } from "@/lib/notificationPresence"
@@ -503,6 +505,7 @@ export async function runNotificationApproval(
     if (current)
       upsertNotification({
         ...current,
+        ...settledToolApprovalAlert(t, current),
         approvalId: undefined,
         actionable: false,
         done: true,
@@ -669,7 +672,7 @@ export const NotificationApprovalActions: Component<{
             : msg("Don't run {{tool}}"),
           { tool: props.entry.approvalTool || props.entry.title }
         )}
-        onClick={() => void runNotificationApproval(props.entry, "reject")}
+        onClick={() => void runNotificationApproval(props.entry, "reject", t)}
       >
         <NotificationActionLabel
           label={t(msg("Don't run"))}
@@ -1447,9 +1450,12 @@ const DrawerLoadingStatus: Component<{ visible: boolean }> = (props) => {
 /** The bell (or the compact header's menu trigger) that opens notifications. */
 function notificationsTrigger(): HTMLElement | null {
   return (
+    // The phone home covers the header while it is mounted.
+    document.querySelector<HTMLElement>(".mobile-home__bell") ??
     document.querySelector<HTMLElement>(
       '.shell-header[data-compact-agent-header="true"] .mobile-agent-menu-trigger'
-    ) ?? document.querySelector<HTMLElement>("button.card-indicator-toggle")
+    ) ??
+    document.querySelector<HTMLElement>("button.card-indicator-toggle")
   )
 }
 
@@ -1544,7 +1550,7 @@ export const NotificationsPopover: Component<{
       )
         return
       // A modal above the drawer owns Escape (it closes first).
-      if (hasActiveModalRoot()) return
+      if (hasActiveModalRoot(panelRef)) return
       event.preventDefault()
       event.stopPropagation()
       closeAndRestoreFocus()
@@ -1555,7 +1561,8 @@ export const NotificationsPopover: Component<{
       const target = event.target as Node
       if (
         panelRef?.contains(target) ||
-        (target instanceof Element && target.closest(".card-indicator-toggle"))
+        (target instanceof Element &&
+          target.closest(".card-indicator-toggle, .mobile-home__bell"))
       )
         return
       // These controls replace the drawer on click. Closing on pointerdown
@@ -1586,6 +1593,10 @@ export const NotificationsPopover: Component<{
       id="header-notifications-drawer"
       class="notifications-popover header-notifications-drawer top-drawer-history"
       data-active={active() ? "true" : "false"}
+      // The phone home is a modal layer. Stack above it, or it would take
+      // Escape and Tab from the open drawer.
+      data-modal-root={active() && mobileHomeOpen() ? "true" : undefined}
+      data-modal-z-index={active() && mobileHomeOpen() ? "1" : undefined}
       data-docked={notificationsDock() ? "true" : undefined}
       data-resized={notificationsDock()?.width ? "true" : undefined}
       style={{

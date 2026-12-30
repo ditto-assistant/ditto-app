@@ -225,8 +225,13 @@ function getActiveModalRoots() {
   )
 }
 
-export function hasActiveModalRoot() {
-  return getActiveModalRoots().length > 0
+/** `above`: count only modals stacked over this one. */
+export function hasActiveModalRoot(above?: HTMLElement) {
+  const roots = getActiveModalRoots()
+  if (above?.dataset.modalRoot !== "true") return roots.length > 0
+  return roots.some(
+    (root) => root !== above && getModalZIndex(root) >= getModalZIndex(above)
+  )
 }
 
 function getModalZIndex(element: HTMLElement) {
