@@ -21,8 +21,10 @@ export default function DesktopFilesPanel() {
   const refresh = async (uid: string) => {
     const result = await api?.filesStatus?.(uid).catch(() => undefined)
     if (auth.user()?.uid !== uid) return
-    if (result?.ok) setStatus(result.value)
-    else setNotice(t(msg("Couldn't read your folder list.")))
+    if (result?.ok) {
+      setStatus(result.value)
+      setNotice(null)
+    } else setNotice(t(msg("Couldn't read your folder list.")))
   }
 
   createEffect(

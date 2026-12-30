@@ -83,6 +83,23 @@ describe("DesktopFilesPanel", () => {
     expect(screen.queryByRole("status")).toBeNull()
   })
 
+  it("drops the read error once the list loads", async () => {
+    const api = window.dittoDesktop!.capabilities!
+    const status = api.filesStatus
+    let emit: (event: unknown) => void = () => {}
+    api.filesStatus = () => Promise.reject(new Error("offline"))
+    api.onEvent = (callback) => {
+      emit = callback as typeof emit
+      return () => {}
+    }
+    render(() => <DesktopFilesPanel />)
+    expect(await screen.findByRole("status")).toHaveTextContent(/Couldn't read/)
+    api.filesStatus = status
+    emit({ scope: "files", type: "folders" })
+    expect(await screen.findByText("Work")).toBeInTheDocument()
+    expect(screen.queryByRole("status")).toBeNull()
+  })
+
   it("still lets folders be removed once the feature is off", async () => {
     mocks.flag = false
     render(() => <DesktopFilesPanel />)

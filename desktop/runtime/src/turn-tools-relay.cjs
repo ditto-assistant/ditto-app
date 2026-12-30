@@ -234,7 +234,14 @@ class TurnToolsRelay {
         this.seen.delete(oldest)
       }
     }
-    if (this.socket !== socket || this.leaseID !== lease || !this.enabled()) return
+    if (this.socket !== socket || this.leaseID !== lease) return
+    // Access ended while this ran: say so, and send nothing that was read.
+    if (!this.enabled())
+      result = {
+        ok: false,
+        retryable: false,
+        error: `Access to local ${this.label} was turned off.`,
+      }
     let response = JSON.stringify({ id: frame.id, result })
     if (Buffer.byteLength(response) > 128 * 1024) {
       response = JSON.stringify({

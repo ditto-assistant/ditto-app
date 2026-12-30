@@ -261,6 +261,11 @@ test("the relay runs only the file tools, inside an open turn", async (t) => {
     (await ask("call", { name: "write_file", arguments: {} })).ok,
     false
   )
+  // Removed while the read is running: the turn hears why, not what was read.
+  const pending = ask("call", read)
   grant([])
-  assert.equal(await ask("call", read), undefined)
+  const late = await pending
+  assert.equal(late.ok, false)
+  assert.equal(late.result, undefined)
+  assert.match(late.error, /turned off/)
 })
