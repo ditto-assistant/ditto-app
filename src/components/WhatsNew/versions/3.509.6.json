@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep skill editing under your control",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from changing the wrong item",
+          "description": "In Skills, holding Enter while closing a folder no longer closes the next folder or starts typing in a newly created file."
+        }
+      ]
+    }
+  ]
+}
