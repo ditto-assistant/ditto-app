@@ -13020,6 +13020,8 @@
   "no spending limit": "利用限度額なし",
   "No spending limit": "利用限度額なし",
   "No standing approvals yet": "継続的な承認はまだありません",
+  "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": "「{{step}}」への分岐は条件が同じで先に確認されるため、この分岐に進むことはありません。",
+  "The earlier branches already cover every case, so this one is never taken.": "前の分岐ですべての場合が処理されるため、この分岐に進むことはありません。",
   "No step or input here is called “{{key}}”, so there is nothing to check.": "「{{key}}」という名前のステップや入力がないため、確認する対象がありません。",
   "No step uses this yet.": "まだこのステップでは使用されていません。",
   "No steps have run yet.": "まだステップは実行されていません。",

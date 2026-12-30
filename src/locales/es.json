@@ -13020,6 +13020,8 @@
   "no spending limit": "sin límite de gasto",
   "No spending limit": "Sin límite de gasto",
   "No standing approvals yet": "Aún no hay aprobaciones permanentes",
+  "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": "La rama hacia «{{step}}» tiene la misma condición y se comprueba antes, así que esta nunca se toma.",
+  "The earlier branches already cover every case, so this one is never taken.": "Las ramas anteriores ya cubren todos los casos, así que esta nunca se toma.",
   "No step or input here is called “{{key}}”, so there is nothing to check.": "Aquí no hay ningún paso ni entrada con el nombre «{{key}}», así que no hay nada que comprobar.",
   "No step uses this yet.": "Ningún paso usa esto todavía.",
   "No steps have run yet.": "Aún no se han ejecutado pasos.",
