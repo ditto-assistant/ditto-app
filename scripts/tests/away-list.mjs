@@ -77,6 +77,30 @@ async function walk(width) {
   await box.waitFor()
   await onScreen("the reply box", box)
   await box.fill("See you at 10")
+  // A pasted screenshot waits in the box and goes with the words.
+  await box.evaluate(async (el) => {
+    const canvas = Object.assign(document.createElement("canvas"), {
+      width: 320,
+      height: 200,
+    })
+    const paint = canvas.getContext("2d")
+    paint.fillStyle = "#3aa6b9"
+    paint.fillRect(0, 0, 320, 200)
+    const blob = await new Promise((done) => canvas.toBlob(done))
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([blob], "image.png", { type: blob.type }))
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+  })
+  await list.getByRole("img", { name: /^pasted-/ }).waitFor()
+  await onScreen("the box with an image", box)
+  if (process.env.SHOTS)
+    await page.screenshot({ path: `${process.env.SHOTS}/image-${width}.png` })
   await list.getByRole("button", { name: "Send", exact: true }).click()
   await headline("Three")
 

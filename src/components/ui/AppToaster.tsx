@@ -225,7 +225,9 @@ export function AppToaster(_props: {
                     hideChevron
                     onOpen={() => setReviewing(true)}
                     link={<ApprovalCardLink entry={entry()} />}
-                    actions={<NotificationApprovalActions entry={entry()} />}
+                    actions={
+                      <NotificationApprovalActions entry={entry()} peek />
+                    }
                   />
                 </Show>
                 <Show when={!entry().approvalId}>

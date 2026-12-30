@@ -69,6 +69,7 @@ import {
   notificationPreviewText,
   notificationScopeUserId,
   notificationsPopoverOpen,
+  onNotificationScopeReset,
   removeNotification,
   runNotificationAction,
   runNotificationTask,
@@ -147,6 +148,10 @@ import { useCachedFeature } from "@/hooks/useFeatures"
 import { isNativePlatform } from "@/lib/platform"
 import { isComposingKey } from "@/lib/isComposingKey"
 
+const ApprovalCard = lazy(
+  () => import("@/components/chat-message/ToolApprovalCard"),
+  { export: "ToolApprovalCard" }
+)
 /** Its form fields are only needed by a notification that asks a question. */
 const NotificationRunQuestion = lazy(
   () => import("@/components/workflows/NotificationRunQuestion"),
@@ -515,7 +520,135 @@ export async function runNotificationApproval(
   })
 }
 
+const [readingApproval, setReadingApproval] = createSignal<string>()
+onNotificationScopeReset(() => setReadingApproval(undefined))
+
+/** Whether the row shows the whole request. A closed list stays mounted. */
+const isReading = (props: {
+  entry: Notification
+  peek?: boolean
+  active?: boolean
+}): boolean =>
+  !props.peek &&
+  props.active !== false &&
+  !!props.entry.approvedAfterReading &&
+  !props.entry.approvedOnCardOnly &&
+  !!props.entry.approvalId &&
+  readingApproval() === props.entry.approvalId
+
+/** Opens the request itself. It is approved on its card, not from the row. */
+const ReviewApproval: Component<{
+  entry: Notification
+  peek?: boolean
+  active?: boolean
+}> = (props) => {
+  const t = useT()
+  const id = createUniqueId()
+  const open = () => isReading(props)
+  const tool = () => props.entry.approvalTool || props.entry.title
+  let host: HTMLDivElement | undefined
+  // The card goes once the request is decided, and with it the button that has
+  // the focus. Its row may go as well, so the neighbours are remembered.
+  createEffect(open, (isOpen) => {
+    if (!isOpen) return
+    const row = host?.closest("li")
+    const line = (item?: Element | null) =>
+      item?.querySelector<HTMLElement>(".approval-card-head, .notification-row")
+    const list = host?.closest(".notifications-list")
+    const targets = [
+      line(row),
+      line(row?.nextElementSibling),
+      line(row?.previousElementSibling),
+      host?.closest<HTMLElement>('[role="dialog"], [role="tabpanel"]'),
+    ]
+    return () => {
+      scheduleRestoreFocusIfDropped(() =>
+        // Its row may have moved to another part of the list.
+        [...targets.slice(0, 3), line(list), targets[3]].find(
+          (item) => item?.isConnected && !item.closest("[inert]")
+        )
+      )
+    }
+  })
+  return (
+    <>
+      <button
+        type="button"
+        class="notification-action is-primary"
+        aria-disabled={
+          isNotificationPending(props.entry.id) ? "true" : undefined
+        }
+        aria-label={t(
+          open()
+            ? msg("Hide request: {{tool}}")
+            : msg("Review request: {{tool}}"),
+          { tool: tool() }
+        )}
+        aria-expanded={props.peek ? undefined : open() ? "true" : "false"}
+        aria-controls={open() ? id : undefined}
+        onClick={() => {
+          if (isNotificationPending(props.entry.id)) return
+          setReadingApproval(open() ? undefined : props.entry.approvalId)
+          markNotificationSeen(props.entry.id)
+          if (!props.peek) return
+          dismissNotificationPeek(props.entry.id, "action")
+          toggleNotificationsPopover(true)
+        }}
+      >
+        {open() ? t(msg("Hide request")) : t(msg("Review request"))}
+      </button>
+      <Show when={open() && props.entry.approvalId} keyed>
+        {(approvalId) => (
+          <div
+            id={id}
+            class="order-last w-full min-w-0"
+            ref={(element) => (host = element)}
+          >
+            <OptionalLazyBoundary
+              name="NotificationApprovalCard"
+              fallback={(retry) => (
+                <p class="text-xs text-muted-foreground" role="status">
+                  {t(msg("Couldn't load this."))}{" "}
+                  <button
+                    type="button"
+                    class="min-h-11 underline underline-offset-4"
+                    onClick={() => retry()}
+                  >
+                    {t(msg("Retry"))}
+                  </button>
+                </p>
+              )}
+            >
+              <Loading
+                fallback={
+                  <div
+                    class="h-24 w-full animate-skeleton-pulse rounded-lg bg-muted/45"
+                    role="status"
+                    aria-label={t(msg("Loading…"))}
+                  />
+                }
+              >
+                <ApprovalCard
+                  fromDigest
+                  proposal={{
+                    kind: "tool_approval_proposal",
+                    spec: { approvalId, toolName: "" },
+                  }}
+                />
+              </Loading>
+            </OptionalLazyBoundary>
+          </div>
+        )}
+      </Show>
+    </>
+  )
+}
+
 export const NotificationApprovalActions: Component<{
+  /** Shown over the page for a moment, without room to read. */
+  peek?: boolean
+  /** False in a list that is closed but stays mounted. */
+  active?: boolean
   entry: Notification
 }> = (props) => {
   const t = useT()
@@ -554,29 +687,32 @@ export const NotificationApprovalActions: Component<{
             : t(msg("This request can't be approved from here."))}
         </p>
       </Show>
-      <button
-        type="button"
-        class="notification-action"
-        disabled={isNotificationPending(props.entry.id)}
-        aria-busy={
-          isNotificationActionPending(props.entry.id, "reject")
-            ? "true"
-            : "false"
-        }
-        aria-label={t(
-          isNotificationActionPending(props.entry.id, "reject")
-            ? msg("Declining {{tool}}…")
-            : msg("Don't run {{tool}}"),
-          { tool: props.entry.approvalTool || props.entry.title }
-        )}
-        onClick={() => void runNotificationApproval(props.entry, "reject", t)}
-      >
-        <NotificationActionLabel
-          label={t(msg("Don't run"))}
-          pendingLabel={t(msg("Declining…"))}
-          pending={isNotificationActionPending(props.entry.id, "reject")}
-        />
-      </button>
+      {/* The open card has its own Reject. */}
+      <Show when={!isReading(props)}>
+        <button
+          type="button"
+          class="notification-action"
+          disabled={isNotificationPending(props.entry.id)}
+          aria-busy={
+            isNotificationActionPending(props.entry.id, "reject")
+              ? "true"
+              : "false"
+          }
+          aria-label={t(
+            isNotificationActionPending(props.entry.id, "reject")
+              ? msg("Declining {{tool}}…")
+              : msg("Don't run {{tool}}"),
+            { tool: props.entry.approvalTool || props.entry.title }
+          )}
+          onClick={() => void runNotificationApproval(props.entry, "reject", t)}
+        >
+          <NotificationActionLabel
+            label={t(msg("Don't run"))}
+            pendingLabel={t(msg("Declining…"))}
+            pending={isNotificationActionPending(props.entry.id, "reject")}
+          />
+        </button>
+      </Show>
       <Show when={props.entry.approvedOnCardOnly}>
         <Show when={chat()}>
           {(target) => (
@@ -584,7 +720,22 @@ export const NotificationApprovalActions: Component<{
           )}
         </Show>
       </Show>
-      <Show when={!props.entry.approvedOnCardOnly}>
+      <Show
+        when={
+          props.entry.approvedAfterReading && !props.entry.approvedOnCardOnly
+        }
+      >
+        <ReviewApproval
+          entry={props.entry}
+          peek={props.peek}
+          active={props.active}
+        />
+      </Show>
+      <Show
+        when={
+          !props.entry.approvedAfterReading && !props.entry.approvedOnCardOnly
+        }
+      >
         <button
           type="button"
           class="notification-action is-primary"
@@ -649,6 +800,7 @@ export const NotificationApprovalActions: Component<{
       <Show
         when={
           !props.entry.approvedOnCardOnly &&
+          !props.entry.approvedAfterReading &&
           props.entry.approvalCanGrantScoped &&
           Boolean(
             props.entry.approvalTargetApp || props.entry.approvalTargetOrigin
@@ -856,8 +1008,8 @@ const ErrorNotificationDetail: Component<{
 const ApprovalItem: Component<{
   entry: Notification
   time: JSX.Element
-  /** Whether focus may still go to this list when the card leaves it. */
-  onGone: () => boolean
+  /** False in a list that is closed but stays mounted. */
+  active?: boolean
 }> = (props) => {
   let card: HTMLLIElement | undefined
   let hadFocus = false
@@ -866,12 +1018,17 @@ const ApprovalItem: Component<{
     const panel = card.closest<HTMLElement>(
       '[role="dialog"], [role="tabpanel"]'
     )
+    const target = ".approval-card-head, .notification-row"
+    const list = card.closest(".notifications-list")
     const next = (
       card.nextElementSibling ?? card.previousElementSibling
-    )?.querySelector<HTMLElement>(".approval-card-head, .notification-row")
+    )?.querySelector<HTMLElement>(target)
     scheduleRestoreFocusIfDropped(() => {
-      if (!untrack(props.onGone) || panel?.closest("[inert]")) return
-      return next?.isConnected ? next : panel
+      if (untrack(() => props.active) === false || panel?.closest("[inert]"))
+        return
+      return next?.isConnected
+        ? next
+        : (list?.querySelector<HTMLElement>(target) ?? panel)
     })
   })
   return (
@@ -897,7 +1054,12 @@ const ApprovalItem: Component<{
         unread={isNotificationUnread(props.entry.id)}
         onOpen={() => markNotificationSeen(props.entry.id)}
         link={<ApprovalCardLink entry={props.entry} />}
-        actions={<NotificationApprovalActions entry={props.entry} />}
+        actions={
+          <NotificationApprovalActions
+            entry={props.entry}
+            active={props.active}
+          />
+        }
       />
     </li>
   )
@@ -1611,7 +1773,7 @@ export const NotificationList: Component<{
                     <ApprovalItem
                       entry={entry()}
                       time={time(entry())}
-                      onGone={() => props.active !== false}
+                      active={props.active}
                     />
                   </Show>
                 )}

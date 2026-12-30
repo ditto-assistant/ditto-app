@@ -633,6 +633,7 @@ export type SettingsSurfaceTab =
   | "archived"
   | "ditto-code"
   | "local-computer"
+  | "launcher"
   | "models"
   | "voice"
   | "storage"
@@ -673,6 +674,7 @@ export const normalizeSettingsSurfaceTab = (
     case "archived":
     case "ditto-code":
     case "local-computer":
+    case "launcher":
     case "models":
     case "voice":
     case "storage":

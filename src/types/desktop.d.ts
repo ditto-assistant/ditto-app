@@ -4,6 +4,8 @@ import type {
   LauncherDictation,
   LauncherResult,
   LauncherSnapshot,
+  LauncherPreferences,
+  LauncherSettings,
 } from "../../desktop/launcher/model"
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
@@ -28,6 +30,12 @@ export interface DittoDesktopLauncherAPI {
   dictation(dictation: LauncherDictation): Promise<unknown>
   /** An unsent prompt goes back to the bar with `reason`. */
   promptDone(id: string, sent: boolean, reason?: string): Promise<unknown>
+  /** For the settings page. Absent on desktop builds without one. */
+  preferences?(): Promise<LauncherPreferences | false>
+  configure?(
+    patch: Partial<LauncherSettings>
+  ): Promise<LauncherPreferences | false>
+  openKeyboardSettings?(): Promise<unknown>
   onEvent(callback: (event: LauncherAppEvent) => void): () => void
 }
 

@@ -1,4 +1,5 @@
 import { type Component, For, Match, Show, Switch } from "solid-js"
+import { revealHiddenText } from "@/components/chat-message/toolApprovalNotices"
 import type { ReviewField, ReviewValue } from "./approvalReview"
 import "./ApprovalReview.css"
 
@@ -13,7 +14,7 @@ const FieldValue: Component<{ value: ReviewValue }> = (props) => {
       <Match when={text()}>
         {(value) => (
           <span dir="auto" title={value().exact}>
-            {value().text}
+            {revealHiddenText(value().text).text}
           </span>
         )}
       </Match>
@@ -37,7 +38,10 @@ const FieldValue: Component<{ value: ReviewValue }> = (props) => {
   )
 }
 
-/** Labels and values, as a person reads them. */
+/**
+ * Labels and values, as a person reads them. Characters nobody could see are
+ * written out, because somebody approves a call by what they read here.
+ */
 export const ReviewFields: Component<{
   fields: readonly ReviewField[]
   /** Keep each value to a few lines. */
@@ -48,7 +52,7 @@ export const ReviewFields: Component<{
       <For each={props.fields}>
         {(field) => (
           <div data-nested={field.value.kind === "group" ? "true" : undefined}>
-            <dt>{field.label}</dt>
+            <dt>{revealHiddenText(field.label).text}</dt>
             <dd>
               <FieldValue value={field.value} />
             </dd>

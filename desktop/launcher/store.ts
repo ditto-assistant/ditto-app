@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
+import type { Ran } from "./commands"
 import {
   LAUNCHER_SHORTCUTS,
   type LauncherSettings,
@@ -10,13 +11,18 @@ import {
 interface LauncherStoreData {
   settings: LauncherSettings
   usage: LauncherUsage
+  /** Commands run from the launcher, for when they are due again. */
+  ran: Ran[]
   /** Nicknames for browser profiles, by profile id. */
   nicknames: Record<string, string>
 }
 
+const MAX_RAN = 1000
+
 export function parseStore(value: unknown): LauncherStoreData {
   const data = (value && typeof value === "object" ? value : {}) as {
-    settings?: { shortcut?: unknown }
+    settings?: { shortcut?: unknown; commands?: unknown; terminal?: unknown }
+    ran?: unknown
     usage?: { items?: unknown; learned?: unknown }
     nicknames?: unknown
   }
@@ -32,13 +38,26 @@ export function parseStore(value: unknown): LauncherStoreData {
     if (typeof id === "string" && Number.isFinite(at))
       learned[query] = { id, at: at as number }
   }
+  const { shortcut, commands, terminal } = data.settings ?? {}
+  const ran = (Array.isArray(data.ran) ? data.ran : []).flatMap(
+    (entry: unknown): Ran[] => {
+      const { line, at } = (entry ?? {}) as { line?: unknown; at?: unknown }
+      return typeof line === "string" && Number.isFinite(at)
+        ? [{ line, at: at as number }]
+        : []
+    }
+  )
   const nicknames: Record<string, string> = {}
   for (const [id, nickname] of entries(data.nicknames))
     if (typeof nickname === "string" && nickname) nicknames[id] = nickname
-  const shortcut = data.settings?.shortcut
   return {
-    settings: { shortcut: isLauncherShortcut(shortcut) ? shortcut : null },
+    settings: {
+      shortcut: isLauncherShortcut(shortcut) ? shortcut : null,
+      commands: commands === true,
+      terminal: typeof terminal === "string" ? terminal : "Terminal",
+    },
     usage: { items, learned },
+    ran: ran.slice(-MAX_RAN),
     nicknames,
   }
 }
@@ -77,6 +96,10 @@ export class LauncherStore {
 
   get usage(): LauncherUsage {
     return this.data.usage
+  }
+
+  get ran(): Ran[] {
+    return this.data.ran
   }
 
   get nicknames(): Record<string, string> {

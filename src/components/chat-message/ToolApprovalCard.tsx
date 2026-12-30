@@ -41,6 +41,8 @@ import {
 import { grantToolStandingApproval } from "@/api/standingApprovals"
 import { StandingApprovalBar } from "./StandingApprovalBar"
 import { PageLinkApproval } from "./PageLinkApproval"
+import { JobMemoryRequestDetails } from "./JobMemoryRequest"
+import { isJobMemoryRow, jobMemoryRequest } from "@/lib/jobMemoryRequest"
 import {
   formatPasskeyError,
   isBundledDesktopPasskeyUnsupported,
@@ -696,16 +698,23 @@ export const ToolApprovalCard: Component<{
     return (
       operationTitle() ||
       row()?.toolTitle?.trim() ||
-      props.proposal.spec.toolTitle?.trim() ||
+      (isJobMemoryRow(row()) ? "" : props.proposal.spec.toolTitle?.trim()) ||
       row()?.toolName ||
       props.proposal.spec.toolName
     )
   }
 
+  // The envelope comes from the chat, so it says nothing on a job's card.
   const appName = () =>
-    chatAppRead()?.appName?.trim() ||
-    props.proposal.spec.app?.trim() ||
-    undefined
+    isJobMemoryRow(row())
+      ? undefined
+      : chatAppRead()?.appName?.trim() ||
+        props.proposal.spec.app?.trim() ||
+        undefined
+  // Drawn from the server's row only, never from the chat envelope.
+  const jobMemory = createMemo(() => jobMemoryRequest(row()))
+  // A request without readable text can be declined, not approved.
+  const jobMemoryUnreadable = () => isJobMemoryRow(row()) && !jobMemory()
   const isGitHubReview = () =>
     (row()?.toolName ?? props.proposal.spec.toolName) ===
     "personal_github_submit_review"
@@ -718,11 +727,12 @@ export const ToolApprovalCard: Component<{
       ? !isMemberTriggeredChatAppRead() && !isNonOwnerChatAppReadViewer()
       : !!props.proposal.spec.alwaysAllowKey) &&
     !row()?.requiresPasskey &&
+    !isJobMemoryRow(row()) &&
     !isGitHubReview() &&
     !isXWrite()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
-  const isSend = () => !!props.proposal.spec.continue
+  const isSend = () => !!props.proposal.spec.continue && !isJobMemoryRow(row())
 
   // Before the row loads the envelope fills the card so it does not jump, but
   // Approve stays disabled until the server's copy replaces it. A GitHub
@@ -840,6 +850,7 @@ export const ToolApprovalCard: Component<{
   // other argument the backend labelled, so an unfamiliar tool (a HighLevel
   // calendar lookup) still shows what it will do. Values are the server row's.
   const rows = createMemo(() => {
+    if (isJobMemoryRow(row())) return []
     if (isGitHubReview()) {
       return GITHUB_REVIEW_FIELDS.flatMap(([key, label]) => {
         const value = displayValue(args()[key])
@@ -1045,7 +1056,12 @@ export const ToolApprovalCard: Component<{
   // Why this card is closed without a result.
   const closedNotice = () =>
     state() === "failed"
-      ? (closedToolApprovalText(t, row()?.noteCode) ?? closedByAnswer())
+      ? (closedToolApprovalText(t, row()?.noteCode) ??
+        closedByAnswer() ??
+        // The server keeps no code on a job's card, only its English text.
+        (isJobMemoryRow(row()) && refusal()?.closed
+          ? refusal()?.notRun
+          : undefined))
       : undefined
 
   // A failed card asks for nothing any more, whether or not it says why.
@@ -1101,7 +1117,8 @@ export const ToolApprovalCard: Component<{
     send: { edits?: SendEdits; expectedSender?: string } = {}
   ) => {
     if (decisionInFlight || deciding() || state() !== "pending") return
-    if (decision !== "reject" && toolNotShown()) return
+    if (decision !== "reject" && (toolNotShown() || jobMemoryUnreadable()))
+      return
     if (decision !== "reject" && !markGuard.ready()) {
       // The same card can be on the page twice: the notice next to the click.
       const card = `[data-tool-approval="${CSS.escape(approvalId())}"]`
@@ -1120,6 +1137,7 @@ export const ToolApprovalCard: Component<{
     // What the person sees now. The row may change before the request goes out,
     // while a passkey is asked for, and the server compares this with the card.
     const shownMark = row()?.shownMark ?? NOT_SHOWN
+    const textShown = jobMemory() ? true : undefined
     setReviewAlways(false)
     decisionInFlight = true
     const generation = decisionGeneration
@@ -1204,6 +1222,7 @@ export const ToolApprovalCard: Component<{
           expectedSender: send.expectedSender,
           passkeyProof,
           shownMark,
+          textShown,
         }))
 
     // If the server responds 428 passkey_required or 400 passkey_always_not_allowed
@@ -1254,6 +1273,7 @@ export const ToolApprovalCard: Component<{
         expectedSender: send.expectedSender,
         passkeyProof,
         shownMark,
+        textShown,
       })
     }
     // Whatever the outcome, the server row moved (or was already settled), so
@@ -1332,6 +1352,9 @@ export const ToolApprovalCard: Component<{
       flush()
       const code = getErrorCode(response.err)
       if (code && uid && refusal()?.closed) {
+        // In a list of what is still open, the card and its row go at once.
+        const reason = refusal()?.notRun
+        if (reason && isJobMemoryRow(row())) toast.error(reason)
         closeListedApproval(id, code, uid)
         flush()
       }
@@ -1869,7 +1892,16 @@ export const ToolApprovalCard: Component<{
                         <Show
                           when={isGitHubReview()}
                           fallback={
-                            <T>Approved. Ditto is picking it up from here.</T>
+                            <Show
+                              when={isJobMemoryRow(row())}
+                              fallback={
+                                <T>
+                                  Approved. Ditto is picking it up from here.
+                                </T>
+                              }
+                            >
+                              <T>Approved and done</T>
+                            </Show>
                           }
                         >
                           {postedLabel()}
@@ -1889,6 +1921,10 @@ export const ToolApprovalCard: Component<{
           </Show>
         }
       >
+        <Show when={jobMemory()}>
+          {(request) => <JobMemoryRequestDetails request={request()} />}
+        </Show>
+
         <Show when={rows().length > 0}>
           <dl class="min-w-0 max-w-full space-y-2 rounded-md border border-border bg-muted/40 px-3 py-2 text-sm">
             <For each={rows()}>
@@ -2057,7 +2093,10 @@ export const ToolApprovalCard: Component<{
                                   when={isSend()}
                                   fallback={
                                     <Show
-                                      when={props.fromDigest}
+                                      when={
+                                        props.fromDigest ||
+                                        isJobMemoryRow(row())
+                                      }
                                       fallback={
                                         <T>
                                           Ditto is waiting for your answer and
@@ -2065,9 +2104,19 @@ export const ToolApprovalCard: Component<{
                                         </T>
                                       }
                                     >
-                                      <T>
-                                        Review this request before deciding.
-                                      </T>
+                                      <Show
+                                        when={isJobMemoryRow(row())}
+                                        fallback={
+                                          <T>
+                                            Review this request before deciding.
+                                          </T>
+                                        }
+                                      >
+                                        <T>
+                                          A Ditto Code job is asking for this.
+                                          Read it before you decide.
+                                        </T>
+                                      </Show>
                                     </Show>
                                   }
                                 >
@@ -2150,6 +2199,10 @@ export const ToolApprovalCard: Component<{
                     {t(note())}
                   </p>
                 )}
+              </Show>
+
+              <Show when={jobMemory()}>
+                {(request) => <JobMemoryRequestDetails request={request()} />}
               </Show>
 
               <Show when={rows().length > 0}>
@@ -2289,6 +2342,15 @@ export const ToolApprovalCard: Component<{
                     </T>
                   </p>
                 </Show>
+              </Show>
+
+              <Show when={state() === "pending" && jobMemoryUnreadable()}>
+                <p class="mt-2 text-xs text-destructive" role="alert">
+                  <T>
+                    Couldn't load the text of this request, so it can't be
+                    approved. You can still decline it.
+                  </T>
+                </p>
               </Show>
 
               <Show
@@ -2445,6 +2507,7 @@ export const ToolApprovalCard: Component<{
                     disabled={
                       state() !== "pending" ||
                       !githubReviewDetailsComplete() ||
+                      jobMemoryUnreadable() ||
                       toolNotShown()
                     }
                   >
@@ -2863,9 +2926,17 @@ export const ToolApprovalCard: Component<{
                               <Show
                                 when={isGitHubReview()}
                                 fallback={
-                                  <T>
-                                    Approved. Ditto is picking it up from here.
-                                  </T>
+                                  <Show
+                                    when={isJobMemoryRow(row())}
+                                    fallback={
+                                      <T>
+                                        Approved. Ditto is picking it up from
+                                        here.
+                                      </T>
+                                    }
+                                  >
+                                    <T>Approved and done</T>
+                                  </Show>
                                 }
                               >
                                 {postedLabel()}

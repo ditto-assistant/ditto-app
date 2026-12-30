@@ -4034,6 +4034,115 @@ describe("BotSidebar", () => {
     }
   })
 
+  describe("reordering mobile pins", () => {
+    const names = () =>
+      [...document.querySelectorAll(".home-pin__name")].map(
+        (el) => el.textContent
+      )
+    const tile = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-pin-id="${id}"]`)!
+    const renderPins = (ids: string[]) => {
+      mocks.agents = () =>
+        ids.map((id) => agent(id, { name: id, pinned: true }))
+      return render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+    }
+    const openMenu = (id: string) => {
+      fireEvent.keyDown(tile(id), { key: "F10", shiftKey: true })
+      flush()
+    }
+    const enter = (id: string) => {
+      openMenu(id)
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reorder pins" }))
+      flush()
+    }
+    const layOut = (ids: string[]) =>
+      ids.forEach((id, i) => {
+        tile(id).getBoundingClientRect = () => new DOMRect(i * 100, 0, 100, 100)
+      })
+
+    it("offers it only when there are two pins to swap", () => {
+      renderPins(["one"])
+      openMenu("one")
+      expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Reorder pins" })
+      ).toBeNull()
+    })
+
+    it("drags a pin, remembers the order and opens no chat or menu", () => {
+      const view = renderPins(["one", "two", "three"])
+      const [first, , last] = names().slice(1) as string[]
+      const start = names().slice(1) as string[]
+      enter(first)
+      layOut(start)
+      tile(first).dispatchEvent(
+        makeTouchPointer("pointerdown", { clientX: 50, clientY: 50 })
+      )
+      window.dispatchEvent(
+        makeTouchPointer("pointermove", { clientX: 250, clientY: 50 })
+      )
+      flush()
+      expect(tile(first)).toHaveAttribute("data-dragging")
+      expect(tile(last).style.order).toBe("2")
+      window.dispatchEvent(
+        makeTouchPointer("pointerup", { clientX: 250, clientY: 50 })
+      )
+      fireEvent.click(tile(first))
+      flush()
+      const moved = ["Ditto", start[1], start[2], first]
+      expect(names()).toEqual(moved)
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      expect(mocks.updateAgent).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Done" }))
+      flush()
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull()
+      view.unmount()
+      renderPins(["one", "two", "three"])
+      expect(names()).toEqual(moved)
+    })
+
+    it("puts the pin back when the touch is cancelled", () => {
+      renderPins(["one", "two"])
+      const start = names()
+      const first = start[1] as string
+      enter(first)
+      layOut(start.slice(1) as string[])
+      tile(first).dispatchEvent(
+        makeTouchPointer("pointerdown", { clientX: 50, clientY: 50 })
+      )
+      window.dispatchEvent(
+        makeTouchPointer("pointermove", { clientX: 150, clientY: 50 })
+      )
+      window.dispatchEvent(makeTouchPointer("pointercancel"))
+      flush()
+      expect(tile(first)).not.toHaveAttribute("data-dragging")
+      expect(names()).toEqual(start)
+    })
+
+    it("moves a pin with the arrow keys, keeps focus and leaves on Escape", () => {
+      renderPins(["one", "two"])
+      const [, first, second] = names() as string[]
+      enter(first)
+      tile(first).focus()
+      fireEvent.keyDown(tile(first), { key: "ArrowRight" })
+      flush()
+      expect(names()).toEqual(["Ditto", second, first])
+      expect(tile(first)).toHaveFocus()
+      expect(tile(first)).toHaveAccessibleName(`Reorder ${first}`)
+      fireEvent.keyDown(tile(first), { key: "Escape" })
+      flush()
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull()
+    })
+  })
+
   it("puts Ditto first and shows pinned agents only once on mobile", () => {
     mocks.agents = () => [
       agent("ops", { name: "Ops", pinned: true }),

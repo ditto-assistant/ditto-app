@@ -70,6 +70,23 @@ export function createMobileAgentPins(options: {
     refresh((n) => n + 1)
   }
 
+  function setOrder(ids: string[]) {
+    const key = options.scope()
+    const moved = new Set(ids)
+    const slots = ids.values()
+    // Refill only the slots of the pins on screen. IDs that haven't loaded yet
+    // keep theirs.
+    const next = [...new Set([...readOrder(key), ...ids])].map((id) =>
+      moved.has(id) ? slots.next().value! : id
+    )
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      return
+    }
+    refresh((n) => n + 1)
+  }
+
   // Pressing and holding a row only opens its menu. Dragging used to share that
   // gesture, so a finger that moved during the hold lost the menu.
   function handlers(open: MobileLongPressOpen, enabled: () => boolean) {
@@ -83,5 +100,5 @@ export function createMobileAgentPins(options: {
       },
     }
   }
-  return { pinned, handlers, setPinned }
+  return { pinned, handlers, setPinned, setOrder }
 }

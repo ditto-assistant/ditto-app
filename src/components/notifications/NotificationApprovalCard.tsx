@@ -119,7 +119,7 @@ export const NotificationApprovalCard: Component<{
           )}
         </Show>
       </div>
-      <Show when={review() && !open()}>
+      <Show when={review() && !open() && !props.entry.approvedAfterReading}>
         <button type="button" class="approval-card-more" onClick={toggle}>
           {t(msg("Review details"))}
         </button>
