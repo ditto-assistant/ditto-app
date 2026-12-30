@@ -804,3 +804,39 @@ describe("decision steps", () => {
     expect(screen.getByTestId("decision-answer-fields")).toBeTruthy()
   })
 })
+
+describe("RecipeForm keeps what it has no field for", () => {
+  it("sends back an input's choices and a question step's form", () => {
+    const topic = {
+      name: "topic",
+      label: "Topic",
+      type: "string" as const,
+      required: true,
+      description: "",
+      kind: "select" as const,
+      options: [{ value: "news", label: "News" }],
+      allowOther: true,
+    }
+    const control = { questions: [{ name: "ok", type: "string" as const }] }
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Ask first",
+            steps: [
+              { key: "q", name: "Ask", kind: "ask", control: control as never },
+            ],
+            inputSchema: [topic],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    const spec = handle!.spec()
+    expect(spec.inputSchema).toEqual([topic])
+    expect(spec.steps[0].control).toEqual(control)
+  })
+})

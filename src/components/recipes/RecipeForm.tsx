@@ -272,6 +272,22 @@ interface InputParamForm {
   required: boolean
   defaultText: string
   description: string
+  // The input as loaded, for what this editor has no field for.
+  original?: InputParam
+}
+
+// How an input is answered (a choice and its options, a date, a number's
+// bounds). It belongs to the type, so it goes when the type is changed.
+const keptAnswer = (p: InputParamForm): Partial<InputParam> => {
+  const o = p.original
+  if (!o || o.type !== p.type) return {}
+  return {
+    ...(o.kind ? { kind: o.kind } : {}),
+    ...(o.options ? { options: o.options } : {}),
+    ...(o.allowOther === undefined ? {} : { allowOther: o.allowOther }),
+    ...(o.min === undefined ? {} : { min: o.min }),
+    ...(o.max === undefined ? {} : { max: o.max }),
+  }
 }
 
 interface FormState {
@@ -446,19 +462,7 @@ function recipeToForm(r: Recipe): FormState {
       guard: conditionToForm(e.guard),
       maxIterations: e.maxIterations || 0,
     })),
-    inputSchema: r.inputSchema.map((p) => ({
-      name: p.name,
-      label: p.label ?? "",
-      type: p.type,
-      required: p.required,
-      defaultText:
-        p.default === undefined
-          ? ""
-          : typeof p.default === "string"
-            ? p.default
-            : JSON.stringify(p.default),
-      description: p.description ?? "",
-    })),
+    inputSchema: r.inputSchema.map(inputParamToForm),
   }
 }
 
@@ -489,6 +493,7 @@ function inputParamToForm(p: InputParam): InputParamForm {
           ? p.default
           : JSON.stringify(p.default),
     description: p.description ?? "",
+    original: p,
   }
 }
 
@@ -532,7 +537,8 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     outputSchema:
       callsAModel(s.kind) && s.outputSchema ? s.outputSchema : undefined,
     suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
-    control: isControlKind(s.kind) ? s.control : null,
+    // A question has no fields here either; it goes back as it was loaded.
+    control: isControlKind(s.kind) || s.kind === "ask" ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
   }
@@ -578,6 +584,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
       description: p.description.trim(),
+      ...keptAnswer(p),
     }))
   return {
     name: f.name.trim(),
