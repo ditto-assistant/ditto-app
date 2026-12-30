@@ -91789,6 +91789,42 @@
     "Pinned agents stay together on the mobile home when you open Ditto in a wide window.": {
       "hash": "5c9868e5217ddbd9",
       "source": "Pinned agents stay together on the mobile home when you open Ditto in a wide window."
+    },
+    "Choose folders Ditto may read in your chats.": {
+      "hash": "edc6febe27471346",
+      "source": "Choose folders Ditto may read in your chats."
+    },
+    "Couldn't read your folder list.": {
+      "hash": "e2c30b7794fe7469",
+      "source": "Couldn't read your folder list."
+    },
+    "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything.": {
+      "hash": "7626d99cc36eacb5",
+      "source": "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything."
+    },
+    "Folders Ditto can read": {
+      "hash": "c78346c0412be20b",
+      "source": "Folders Ditto can read"
+    },
+    "Moved or removed. Add it again.": {
+      "hash": "5effaf349b5312b0",
+      "source": "Moved or removed. Add it again."
+    },
+    "Remove a folder before you add another.": {
+      "hash": "99f5d933757a851f",
+      "source": "Remove a folder before you add another."
+    },
+    "Remove {{folder}}": {
+      "hash": "4d889a7cb451a0be",
+      "source": "Remove {{folder}}"
+    },
+    "That folder covers too much or holds private app data. Choose a folder inside your home folder, such as Documents.": {
+      "hash": "971b31b7b4492015",
+      "source": "That folder covers too much or holds private app data. Choose a folder inside your home folder, such as Documents."
+    },
+    "What Ditto reads is sent to the AI model that answers you, like a file you attach. Only text files can be read. Hidden files and keys are left out.": {
+      "hash": "97950d7bd32b120f",
+      "source": "What Ditto reads is sent to the AI model that answers you, like a file you attach. Only text files can be read. Hidden files and keys are left out."
     }
   }
 }
