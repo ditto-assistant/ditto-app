@@ -219,6 +219,7 @@ export function CustomizeAgentModal() {
                   }
                   size={88}
                   pixelLook={{ color: color(), shape: shape() }}
+                  still
                 />
               </div>
             )}

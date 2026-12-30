@@ -6,16 +6,16 @@ import type { Mouth } from "./faces"
 import { GUM, gum, gumMouth, gumOver, gumShut } from "./gum"
 
 /**
- * What Pixel does with itself when there is nothing to do.
+ * What a resting Pixel does when somebody points at it or taps it.
  *
- * A list of Pixels should feel alive without anybody thinking that one of them
- * wants something. Only a sign asks for you, so at ease a Pixel:
+ * Nobody should think that it wants something. Only a sign asks for you, so at
+ * ease a Pixel:
  *
  * - keeps its paws down, and never waves, jumps or spins;
  * - keeps to itself, and looks at what it is doing rather than at us;
  * - takes its time: a movement winds up, happens and settles where it began.
  *
- * In between it stands in one position, which costs nothing, and blinks.
+ * Otherwise it stands in one position, which costs nothing.
  */
 export type Move = {
   id: string
@@ -33,8 +33,6 @@ export type Move = {
   at?: (t: number, pose: Frame) => Partial<Frame>
   /** Something to play with, which says how the body goes too. */
   scene?: SceneMaker
-  /** Goes a certain way, so it is never mirrored. */
-  aimed?: boolean
 }
 
 const { clamp, lerp } = THREE.MathUtils
@@ -207,38 +205,6 @@ export const MOVES: Move[] = [
   },
 ]
 
-/** A blink, which every Pixel at ease does now and then. */
-export const BLINKING: Move = {
-  id: "blink",
-  label: "Blinks",
-  mood: "happy",
-  seconds: 0.2,
-}
-
-/**
- * Looks over at a neighbour that starts on something: `x` and `y` say which
- * way, from -1 to 1, right and down.
- */
-export const glanceAt = (x: number, y: number): Move => ({
-  id: "glance",
-  label: "Glances at a neighbour",
-  mood: "happy",
-  seconds: 2.8,
-  aimed: true,
-  // The eyes go first, and the body follows a little.
-  at: (t, p) => {
-    const eyes = hold(t, 0.1, 0.4, 1.7, 2.1)
-    const body = hold(t, 0.3, 1, 1.8, 2.6)
-    return {
-      gx: 5 * x * eyes,
-      gy: -4.5 * y * eyes,
-      turn: lerp(p.turn, 16 * x, body * Math.abs(x)),
-      nod: p.nod + 7 * y * body,
-      lean: p.lean + 2 * x * body,
-    }
-  },
-})
-
 /** The same moment seen in a mirror. */
 const flip = (f: Frame): Frame => ({
   ...f,
@@ -310,7 +276,7 @@ const BLINK = 0.1
 export function moving(move: Move, seed: number, t: number): AtEase {
   const rest = atEase(seed)
   // Every other one faces the other way, and so do its moves.
-  const mirrored = !move.aimed && scramble(scramble(Math.round(seed * 10))) % 2
+  const mirrored = scramble(scramble(Math.round(seed * 10))) % 2
   const side = mirrored ? flip : same
   const pose = side(rest)
   const doing = (at: number) => ({

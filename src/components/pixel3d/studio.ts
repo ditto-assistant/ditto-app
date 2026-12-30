@@ -2,18 +2,9 @@ import * as THREE from "three"
 import type { ChatEmoteMotion } from "@/lib/chatEmote"
 import { type Activity, activityById, calmClock } from "./activities"
 import { isCalm, noteLate, onCalm } from "./calm"
-import { idleMode } from "./idleMode"
 import { faceFor } from "./faces"
 import { type Frame, frame } from "./frames"
-import {
-  type AtEase,
-  atEase,
-  BLINKING,
-  glanceAt,
-  type Move,
-  moveFor,
-  moving,
-} from "./idle"
+import { type AtEase, atEase, type Move, moveFor, moving } from "./idle"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Smooth } from "./smooth"
@@ -28,9 +19,9 @@ import { Stage } from "./stage"
  * puts every Pixel on one sheet and hands that over once.
  *
  * - Pixels with something to do move, small ones at 15 frames a second.
- * - The others are drawn once and then left alone. They blink, and take turns
- *   to do one small thing. Only one is ever at it, so a page full of agents
- *   costs little more than a short list.
+ * - The others are drawn once and then left alone, so a page full of agents
+ *   costs nothing while they rest. One does a small thing (idle.ts) when
+ *   somebody points at it or taps it, and then rests again.
  * - Nothing moves while the device has more important things to do (calm.ts).
  */
 export type PixelWish = {
@@ -111,13 +102,8 @@ const TILE = { px: 768, reach: 86.25 }
 /** Pixels whose shadows are drawn together, in rows of `ACROSS`. */
 const ACROSS = 3
 const TOGETHER = ACROSS * ACROSS
-/** Quiet seconds after one Pixel's turn and before the next, at least and at most. */
-const LULL = idleMode === "busy" ? [0.1, 0.2] : [7, 13]
-/** Seconds from one blink of a Pixel to the next. */
-const BLINKS = [3, 9]
-/** How near somebody has to start on something to be noticed, in CSS pixels. */
-const NEAR = 160
-const between = ([least, most]: number[]) => lerp(least, most, Math.random())
+/** Milliseconds of pointing at a Pixel before it does something. */
+const DWELL = 120
 /** Too small to see it do anything, in CSS pixels. */
 const TINY = 30
 /** Seconds into a round after which more still ones wait for the next. */
@@ -222,8 +208,6 @@ class Studio {
   private readonly free = { x: 0, y: 0, row: 0 }
   /** Someone new has no picture yet, so the next round doesn't wait. */
   private newcomer = false
-  /** When the next Pixel at ease gets its turn. */
-  private turn = 0
   private readonly redrawAll = () => this.redraw()
   private readonly stopCalm: () => void
   /** Turning a phone or moving to another screen can change how it shows. */
@@ -363,7 +347,7 @@ class Studio {
     for (const seat of this.seats) seat.stale = true
     this.wake()
   }
-  private wake() {
+  wake() {
     clearTimeout(this.timer)
     if (!this.frame) this.frame = requestAnimationFrame(this.tick)
   }
@@ -406,8 +390,6 @@ class Studio {
       const then = seat.step(now)
       if (seat.visible) next = Math.min(next, then)
     }
-    // Last, as drawing one can be what puts it at ease.
-    next = Math.min(next, this.takeTurns(all, now))
     this.handOver()
     this.cost += (this.now() - now - this.cost) * 0.2
     if (next <= BEAT + EARLY) {
@@ -415,51 +397,6 @@ class Studio {
       this.due = now + rest
       this.sleep(now + rest - EARLY - this.now())
     } else if (next < Infinity) this.sleep(next)
-  }
-
-  /** Lets the Pixels at ease do something, one at a time, and blink. */
-  private takeTurns(all: Seat[], now: number): Next {
-    if (isCalm() || idleMode === "off") return NEVER
-    const free = all.filter((seat) => seat.atEase)
-    if (!free.length) return NEVER
-    let next: Next = NEVER
-    this.turn ||= now + between(LULL) / 3
-    if (free.some((seat) => seat.moving)) this.turn = now + between(LULL)
-    else if (now >= this.turn) {
-      this.turn = now + between(LULL)
-      // Whoever has waited longest is next.
-      const seat = free
-        .filter((seat) => !seat.covered)
-        .sort((a, b) => a.turned - b.turned)[0]
-      if (seat) {
-        seat.takeTurn(now)
-        next = 0
-      }
-    }
-    for (const seat of free) next = Math.min(next, seat.blinks(now))
-    return Math.min(next, this.turn - now)
-  }
-
-  /** The nearest Pixel at ease looks over at one that starts on something. */
-  notice(busy: Seat, now: number) {
-    if (isCalm() || idleMode === "off") return
-    const middle = ({ canvas }: Seat) => {
-      const { x, y, width, height } = canvas.getBoundingClientRect()
-      return [x + width / 2, y + height / 2]
-    }
-    const free = [...this.seats].filter((seat) => seat !== busy && seat.atEase)
-    if (!free.length || free.some((seat) => seat.moving)) return
-    const [x, y] = middle(busy)
-    const [first] = free
-      .map((seat) => {
-        const at = middle(seat)
-        const [dx, dy] = [x - at[0], y - at[1]]
-        return { seat, dx, dy, far: Math.hypot(dx, dy) }
-      })
-      .sort((a, b) => a.far - b.far)
-    const { seat, dx, dy, far } = first
-    if (!far || far > NEAR || seat.covered) return
-    seat.takeTurn(now, glanceAt(dx / far, dy / far))
   }
 
   /** Points the camera at a square picture `units` across. */
@@ -643,18 +580,36 @@ class Seat {
   private beat = -1
   /** What it is up to while at ease, since when, and how it stands. */
   private doing?: { move: Move; since: number; at?: AtEase }
-  /** How many turns it has had, and when the last one was. */
+  /** How many of them it has done. */
   private turns = 0
-  turned = Math.random() - 1
-  private blinkAt = 0
+  private dwell: ReturnType<typeof setTimeout> | undefined
 
   constructor(
     private readonly studio: Studio,
-    readonly canvas: HTMLCanvasElement,
+    private readonly canvas: HTMLCanvasElement,
     private wish: PixelWish
   ) {
     this.size()
     this.set(wish, performance.now() / 1000)
+    canvas.addEventListener("pointerenter", this.enter)
+    canvas.addEventListener("pointerleave", this.leave)
+    canvas.addEventListener("click", this.amuse)
+  }
+
+  // A finger enters whatever it scrolls from, so touch waits for the tap.
+  private readonly enter = (event: PointerEvent) => {
+    if (event.pointerType === "touch") return
+    clearTimeout(this.dwell)
+    this.dwell = setTimeout(this.amuse, DWELL)
+  }
+  private readonly leave = () => clearTimeout(this.dwell)
+  /** Does the next small thing, unless it is busy or has to hold still. */
+  private readonly amuse = () => {
+    clearTimeout(this.dwell)
+    if (!this.atEase || this.doing || isCalm()) return
+    const move = moveFor(this.wish.seed ?? 0, this.turns++)
+    this.doing = { move, since: performance.now() / 1000 }
+    this.studio.wake()
   }
 
   /** Fits the canvas to the wish and the screen. Returns whether that cleared it. */
@@ -681,7 +636,6 @@ class Seat {
       return
     }
     if (wish.activity) {
-      if (!this.player && !this.blank) this.studio.notice(this, now)
       this.until = Infinity
       this.player ??= new Player(
         this.studio,
@@ -701,7 +655,7 @@ class Seat {
   }
 
   /** Nothing to do, and free to move about. */
-  get atEase() {
+  private get atEase() {
     const { wish } = this
     return (
       this.visible &&
@@ -713,38 +667,12 @@ class Seat {
       wish.width >= TINY
     )
   }
-  get moving() {
-    return !!this.doing && this.doing.move !== BLINKING
-  }
-  /** Something is on top of it, such as New agent on a phone. */
-  get covered() {
-    const box = this.canvas.getBoundingClientRect()
-    const top = document
-      .elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
-      ?.closest("[role=dialog]")
-    return !!top && !top.contains(this.canvas)
-  }
   /** Back to how it stands, for when it is next seen. */
   stop() {
     if (!this.doing) return
     this.doing = undefined
     this.stale = true
   }
-  takeTurn(now: number, move = moveFor(this.wish.seed ?? 0, this.turns++)) {
-    this.doing = { move, since: now }
-    this.turned = now
-  }
-
-  /** Blinks when it is time to. Returns the seconds until then. */
-  blinks(now: number): Next {
-    if (this.doing) return NEVER
-    this.blinkAt ||= now + between(BLINKS)
-    if (now < this.blinkAt) return this.blinkAt - now
-    this.blinkAt = now + between(BLINKS)
-    this.doing = { move: BLINKING, since: now }
-    return 0
-  }
-
   /** Holding still, but yet to be drawn as it should be. */
   get unseen() {
     return this.stale && !this.player && !this.body
@@ -792,8 +720,6 @@ class Seat {
     }
     if (doing) {
       this.doing = undefined
-      // A move ends in a blink of its own.
-      this.blinkAt = now + between(BLINKS)
       this.stale = true
     }
     if (this.refresh()) studio.rest(wish, canvas)
@@ -807,6 +733,11 @@ class Seat {
   }
 
   dispose() {
+    clearTimeout(this.dwell)
+    const { canvas } = this
+    canvas.removeEventListener("pointerenter", this.enter)
+    canvas.removeEventListener("pointerleave", this.leave)
+    canvas.removeEventListener("click", this.amuse)
     this.player?.dispose()
     this.body?.dispose()
   }
