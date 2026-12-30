@@ -4194,6 +4194,10 @@ const RouterBranchesEditor: Component<{
           key
         )
       : []
+  // The lists below can change while a branch is open. A select applies its
+  // value once, so each option also says whether it is the chosen one; without
+  // that, a redrawn list falls back to its first option.
+  //
   // A decision picks a branch; it never loops back.
   const edgeKindOpts = () =>
     props.decision
@@ -4268,7 +4272,11 @@ const RouterBranchesEditor: Component<{
                   >
                     <For each={edgeKindOpts()}>
                       {(o) => (
-                        <option class={optionClass} value={o.value}>
+                        <option
+                          class={optionClass}
+                          value={o.value}
+                          selected={o.value === b.kind}
+                        >
                           {o.label}
                         </option>
                       )}
@@ -4362,7 +4370,11 @@ const RouterBranchesEditor: Component<{
                               </option>
                               <For each={guardValues(b.guard.key)}>
                                 {(v) => (
-                                  <option class={optionClass} value={v}>
+                                  <option
+                                    class={optionClass}
+                                    value={v}
+                                    selected={v === b.guard.value}
+                                  >
                                     {v}
                                   </option>
                                 )}
@@ -4415,7 +4427,11 @@ const RouterBranchesEditor: Component<{
                     >
                       <For each={targetsFor(b)}>
                         {(c) => (
-                          <option class={optionClass} value={c.key}>
+                          <option
+                            class={optionClass}
+                            value={c.key}
+                            selected={c.key === b.to}
+                          >
                             {c.label}
                           </option>
                         )}

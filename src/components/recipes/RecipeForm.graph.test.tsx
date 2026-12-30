@@ -1367,6 +1367,58 @@ describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
     expect(h.validationError()).toBeNull()
   })
 
+  it("keeps showing each branch's own step when others are added or removed (DITTO-4978)", () => {
+    const h = mount({
+      steps: [ask("a"), decide, ask("c"), ask("d"), ask("e")],
+    })
+    const shown = () =>
+      (screen.getAllByLabelText("Go to step") as HTMLSelectElement[]).map(
+        (el) => el.selectedOptions[0]?.textContent
+      )
+    const targets = () =>
+      (h.spec().edges ?? []).filter((e) => e.from === "b").map((e) => e.to)
+    for (let i = 0; i < 3; i++) {
+      fireEvent.click(addBranch()!)
+      flush()
+    }
+    expect(shown()).toEqual(["3. C", "4. D", "5. E"])
+
+    fireEvent.change(screen.getAllByLabelText("Go to step")[2], {
+      target: { value: "d" },
+    })
+    flush()
+    fireEvent.click(screen.getAllByLabelText("Remove connection")[0])
+    flush()
+    const labels: Record<string, string> = { c: "3. C", d: "4. D", e: "5. E" }
+    expect(shown()).toEqual(targets().map((to) => labels[to]))
+    expect(shown().length).toBeGreaterThan(0)
+  })
+
+  it("shows a branch's value again once it is an allowed value again (DITTO-4978)", () => {
+    const h = mount({ steps: [ask("a"), decide, ask("c")] })
+    fireEvent.click(screen.getAllByLabelText("Remove field")[0])
+    flush()
+    const allow = (value: string) => {
+      fireEvent.input(screen.getByLabelText("Allowed values"), {
+        target: { value },
+      })
+      flush()
+    }
+    allow("spam, ok")
+    fireEvent.click(addBranch()!)
+    flush()
+    const value = () =>
+      (screen.getByLabelText("Value") as HTMLSelectElement).value
+    expect(value()).toBe("spam")
+    allow("spa, ok")
+    expect(value()).toBe("")
+    allow("spam, ok")
+    expect(value()).toBe("spam")
+    expect(
+      (h.spec().edges ?? []).flatMap((e) => (e.guard ? [e.guard.value] : []))
+    ).toEqual(["spam"])
+  })
+
   it("still shows a branch that was saved pointing back, and says how to fix it", () => {
     const h = mount({
       steps: [ask("a"), decide, ask("c")],
