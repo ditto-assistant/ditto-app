@@ -10046,9 +10046,13 @@
       "hash": "2cd797034a9a6429",
       "source": "{{name}}: fan-out needs a source list (context key) to map over."
     },
-    "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations).": {
-      "hash": "33e89aea59c5776e",
-      "source": "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations)."
+    "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it.": {
+      "hash": "d51ac87f307d85ce",
+      "source": "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it."
+    },
+    "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back.": {
+      "hash": "bf0a3d4bfa63122d",
+      "source": "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back."
     },
     "{{name}}: unknown branch guard operator.": {
       "hash": "f67e3b3d3b7dbe50",
@@ -77558,6 +77562,18 @@
       "source": "Spaces found: {{count}}",
       "hash": "4c5fa6c178dc5bc4"
     },
+    "This workflow was already created": {
+      "hash": "1486029b4379a029",
+      "source": "This workflow was already created"
+    },
+    "It was created in another tab or on another device, so changes made here aren't saved. Copy anything you want to keep, then open the workflow.": {
+      "hash": "22f8c8d47facbdc3",
+      "source": "It was created in another tab or on another device, so changes made here aren't saved. Copy anything you want to keep, then open the workflow."
+    },
+    "Your changes here weren't saved.": {
+      "hash": "ed36f7e6ce4d249a",
+      "source": "Your changes here weren't saved."
+    },
     "Your unsaved changes to this workflow will be discarded.": {
       "source": "Your unsaved changes to this workflow will be discarded.",
       "hash": "e432894f4e06467d"
@@ -93505,6 +93521,14 @@
     "Repeat at most this many times": {
       "hash": "3dffb153f6e63744",
       "source": "Repeat at most this many times"
+    },
+    "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": {
+      "hash": "f5ac3956554a4fc3",
+      "source": "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken."
+    },
+    "The earlier branches already cover every case, so this one is never taken.": {
+      "hash": "8b990164b6951f57",
+      "source": "The earlier branches already cover every case, so this one is never taken."
     },
     "No step or input here is called “{{key}}”, so there is nothing to check.": {
       "hash": "8c128d9ca2f1c608",

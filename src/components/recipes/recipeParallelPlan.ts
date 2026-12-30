@@ -29,6 +29,34 @@ export type ParallelPlan<E extends ParallelEdge> =
       reason: "never" | "alone" | "conditional"
     }
 
+// A condition on `step`, or on a way on from it, that checks what `producer`
+// returns.
+export interface ConditionRead {
+  step: string
+  producer: string
+}
+
+// The first condition whose answer would no longer be ready when it is checked.
+export const brokenRead = (
+  before: ParallelEdge[],
+  after: ParallelEdge[],
+  reads: ConditionRead[]
+): ConditionRead | undefined =>
+  reads.find(
+    (r) =>
+      canReach(before, r.producer, r.step) &&
+      !canReach(after, r.producer, r.step)
+  )
+
+// Whether a step runs again when a loop does.
+export const inLoop = (edges: ParallelEdge[], key: string): boolean =>
+  edges.some(
+    (e) =>
+      e.kind === "loop_back" &&
+      canReach(edges, e.to, key) &&
+      canReach(edges, key, e.from)
+  )
+
 /**
  * planParallel works out how to make `to` start right after `from`, at the same
  * time as the other steps that follow `from`.
@@ -46,7 +74,8 @@ export function planParallel<E extends ParallelEdge>(
   from: string,
   to: string,
   kindOf: (key: string) => string | undefined,
-  makeEdge: (from: string, to: string, kind: EdgeKind) => E
+  makeEdge: (from: string, to: string, kind: EdgeKind) => E,
+  reads: ConditionRead[] = []
 ): ParallelPlan<E> {
   const picksOne = (key: string) => routesExclusively(kindOf(key) ?? "")
   // The new connection replaces a direct one between the two steps.
@@ -67,18 +96,11 @@ export function planParallel<E extends ParallelEdge>(
   const after = rest.filter((e) => e.from === to && forward(e))
 
   if (cut.length > 0) {
-    const inLoop = (key: string) =>
-      rest.some(
-        (e) =>
-          e.kind === "loop_back" &&
-          canReach(rest, e.to, key) &&
-          canReach(rest, key, e.from)
-      )
     if (
       picksOne(to) ||
       [...cut, ...after].some((e) => e.kind === "branch") ||
       freedFrom.some(picksOne) ||
-      [from, to, ...freedFrom].some(inLoop)
+      [from, to, ...freedFrom].some((key) => inLoop(rest, key))
     )
       return { ok: false, reason: "conditional" }
   }
@@ -97,6 +119,8 @@ export function planParallel<E extends ParallelEdge>(
     for (const { to: join } of after)
       if (!canReach(next, key, join)) next.push(makeEdge(key, join, "seq"))
   }
+  if (brokenRead(edges, next, reads))
+    return { ok: false, reason: "conditional" }
   return { ok: true, edges: next, freedFrom, alongside }
 }
 
@@ -110,6 +134,14 @@ function nameList(names: string[]): string {
     return names.join(", ")
   }
 }
+
+export const tiedNote = (to: string, t: TranslateFn): string =>
+  t(
+    msg(
+      "{{to}} is tied to a condition or a loop. Change its connections first."
+    ),
+    { to }
+  )
 
 // What choosing Parallel does, or why it can't be chosen.
 export function parallelNote<E extends ParallelEdge>(
@@ -126,13 +158,7 @@ export function parallelNote<E extends ParallelEdge>(
         msg("No other step after {{from}} can run at the same time."),
         names
       )
-    if (plan.reason === "conditional")
-      return t(
-        msg(
-          "{{to}} is tied to a condition or a loop. Change its connections first."
-        ),
-        names
-      )
+    if (plan.reason === "conditional") return tiedNote(names.to, t)
     return ""
   }
   return plan.freedFrom.length > 0

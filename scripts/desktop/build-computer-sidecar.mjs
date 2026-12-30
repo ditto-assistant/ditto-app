@@ -9,7 +9,8 @@
 //   node scripts/desktop/build-computer-sidecar.mjs --with-engine
 //                                                              also the pinned,
 //                                                              checksum-verified
-//                                                              cmux-cua engine app
+//                                                              cua-driver engine
+//                                                              inside its own app
 //
 // Local build output is ad-hoc signed so macOS can track its TCC identity during
 // development. Release builds (`scripts/stage-desktop-package.mjs --release`)
@@ -27,10 +28,10 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 const source = path.join(root, "desktop/runtime/native-src/computer-use")
 const bin = path.join(root, "desktop/runtime/native/bin")
 const icon = path.join(root, "public/icons/desktop/icon.png")
-const version = "0.8.12"
-const archiveName = `cmux-cua-${version}-darwin-universal-unsigned-binary.tar.gz`
+const version = "0.87.0"
+const archiveName = `cua-driver-rs-${version}-darwin-universal-binary.tar.gz`
 const sha256 =
-  "ec293fce3fec05622d167da058588c745c17a461506ec1c48352a7d6ad59f954"
+  "e76bb4bda0a75246a23b89bf8145975d622545f9a0c79b6e00ef2eba7d34a24d"
 const cache = path.join(root, ".tmp/computer-use")
 const archive = path.join(cache, archiveName)
 const app = path.join(bin, "Ditto Computer Use.app")
@@ -47,7 +48,7 @@ async function buildEngine() {
   fs.mkdirSync(cache, { recursive: true })
   if (!fs.existsSync(archive)) {
     const response = await fetch(
-      `https://github.com/manaflow-ai/cmux-cua/releases/download/cmux-cua-v${version}/${archiveName}`
+      `https://github.com/trycua/cua/releases/download/cua-driver-rs-v${version}/${archiveName}`
     )
     if (!response.ok)
       throw new Error(`Computer Use download failed (${response.status}).`)
@@ -63,25 +64,39 @@ async function buildEngine() {
       "Computer Use archive checksum mismatch; remove the cached archive and retry."
     )
   const contents = path.join(app, "Contents")
-  fs.mkdirSync(path.join(contents, "MacOS"), { recursive: true })
-  fs.mkdirSync(path.join(contents, "Resources"), { recursive: true })
+  // Rebuild from nothing so files from an earlier engine cannot stay behind.
+  fs.rmSync(app, { recursive: true, force: true })
+  for (const directory of ["MacOS", "Helpers", "Resources"])
+    fs.mkdirSync(path.join(contents, directory), { recursive: true })
   const unpack = fs.mkdtempSync(path.join(cache, "unpack-"))
   try {
-    execFileSync("tar", ["-xzf", archive, "-C", unpack, "cmux-cua"])
-    // The upstream cmux-branded name activates host-specific identity checks.
-    // This independently launched helper owns Ditto's bundle and TCC identity.
+    // Only the engine itself: the archive also holds SDK libraries, and the
+    // separately distributed perception extension (AGPL) must never ship here.
+    execFileSync("tar", ["-xzf", archive, "-C", unpack, "cua-driver"])
     // The archive is universal; ship only the slice this app can run.
     execFileSync("/usr/bin/lipo", [
-      path.join(unpack, "cmux-cua"),
+      path.join(unpack, "cua-driver"),
       "-thin",
       process.arch === "arm64" ? "arm64" : "x86_64",
       "-output",
-      path.join(contents, "MacOS", "DittoComputerUse"),
+      path.join(contents, "Helpers", "cua-driver"),
     ])
   } finally {
     fs.rmSync(unpack, { recursive: true, force: true })
   }
-  fs.chmodSync(path.join(contents, "MacOS", "DittoComputerUse"), 0o755)
+  fs.chmodSync(path.join(contents, "Helpers", "cua-driver"), 0o755)
+  // Ditto's host is the app macOS grants permissions to. The engine is its
+  // child, so it uses those grants and has no socket of its own.
+  execFileSync(
+    "/usr/bin/swiftc",
+    [
+      "-O",
+      path.join(source, "engine-host.swift"),
+      "-o",
+      path.join(contents, "MacOS", "DittoComputerUse"),
+    ],
+    { stdio: "inherit" }
+  )
   fs.copyFileSync(icon, path.join(contents, "Resources", "Ditto.png"))
   const icons = fs.mkdtempSync(path.join(cache, "icons-"))
   const iconset = path.join(icons, "Ditto.iconset")
@@ -116,10 +131,11 @@ async function buildEngine() {
   } finally {
     fs.rmSync(icons, { recursive: true, force: true })
   }
-  fs.copyFileSync(
-    path.join(source, "ENGINE-LICENSE"),
-    path.join(contents, "Resources", "ENGINE-LICENSE")
-  )
+  for (const file of ["ENGINE-LICENSE", "engine-policy.yaml"])
+    fs.copyFileSync(
+      path.join(source, file),
+      path.join(contents, "Resources", file)
+    )
   fs.writeFileSync(
     path.join(contents, "Info.plist"),
     `<?xml version="1.0" encoding="UTF-8"?>
@@ -139,6 +155,17 @@ async function buildEngine() {
 <key>NSScreenCaptureUsageDescription</key><string>Let Ditto agents see the app you ask them to use.</string>
 </dict></plist>`
   )
+  // Inside out: the outer signature seals the engine and its pointer policy.
+  execFileSync("/usr/bin/codesign", [
+    "--force",
+    "--sign",
+    "-",
+    "--options",
+    "runtime",
+    "--identifier",
+    "ai.heyditto.computer-use.engine",
+    path.join(contents, "Helpers", "cua-driver"),
+  ])
   execFileSync("/usr/bin/codesign", [
     "--force",
     "--sign",

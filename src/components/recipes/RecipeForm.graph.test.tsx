@@ -66,6 +66,8 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   priceLabel: () => "",
 }))
 
+import { toast } from "@/lib/toast"
+import { computeParallelRewire } from "./recipeParallel"
 import {
   listSetsOrder,
   RecipeForm,
@@ -1176,7 +1178,7 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     kind: "agentic" as const,
     goal: `Do ${name}.`,
   })
-  const mount = () => {
+  const mount = (last: Partial<RecipeWriteSpec["steps"][number]> = {}) => {
     // jsdom has no pointer capture.
     HTMLElement.prototype.setPointerCapture ??= () => {}
     HTMLElement.prototype.releasePointerCapture ??= () => {}
@@ -1187,7 +1189,11 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
           embedded
           initialSpec={{
             name: "Three steps",
-            steps: [step("a", "One"), step("b", "Two"), step("c", "Three")],
+            steps: [
+              step("a", "One"),
+              { ...step("b", "Two"), outputKey: "two" },
+              { ...step("c", "Three"), ...last },
+            ],
           }}
           onReady={(h) => (handle = h)}
           onDone={() => {}}
@@ -1225,6 +1231,15 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
   })
 
+  it("is off when the step's own condition reads what it would run beside", () => {
+    const { connect } = mount({
+      condition: { key: "two.ok", op: "truthy", value: "", otherwise: "skip" },
+    })
+    const parallel = connect(0, "c")
+    expect(parallel.getAttribute("aria-disabled")).toBe("true")
+    expect(parallel.textContent).toContain("tied to a condition")
+  })
+
   it("says why it can't be chosen, and then does nothing", () => {
     const { connect, edges } = mount()
     const before = edges()
@@ -1252,5 +1267,325 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     })
     flush()
     expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+})
+
+describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      worth_acting: { type: "boolean" },
+      reason: { type: "string" },
+    },
+    required: ["worth_acting", "reason"],
+  }
+  const guard = (key: string) => ({
+    key,
+    op: "truthy" as const,
+    value: "",
+    otherwise: "skip" as const,
+  })
+  const ask = (key: string) => ({
+    key,
+    name: key.toUpperCase(),
+    kind: "agentic" as const,
+    goal: "Do it",
+  })
+  const decide = {
+    key: "b",
+    name: "B",
+    kind: "decision" as const,
+    goal: "Worth it?",
+    outputKey: "step2",
+    outputSchema: schema,
+  }
+  const mount = (spec: Partial<RecipeWriteSpec>) => {
+    let handle!: RecipeFormHandle
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{ name: "W", steps: [], ...spec } as RecipeWriteSpec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    fireEvent.click(screen.getAllByText("B")[0])
+    flush()
+    return handle
+  }
+  const type = (el: Element, value: string) => {
+    fireEvent.input(el, { target: { value } })
+    flush()
+  }
+  const addBranch = () => screen.queryByRole("button", { name: "Add branch" })
+  const ends = (h: RecipeFormHandle) =>
+    (h.spec().edges ?? []).map((e) => `${e.from}>${e.to}:${e.kind}`)
+  const keys = (h: RecipeFormHandle) =>
+    (h.spec().edges ?? []).flatMap((e) => (e.guard ? [e.guard.key] : []))
+
+  it("adds branches to later steps only, then asks for more steps", () => {
+    const h = mount({ steps: [ask("a"), decide, ask("c"), ask("d")] })
+    fireEvent.click(addBranch()!)
+    flush()
+    fireEvent.click(addBranch()!)
+    flush()
+    expect(ends(h)).toEqual(["a>b:seq", "b>c:branch", "c>d:seq", "b>d:branch"])
+    expect(h.validationError()).toBeNull()
+    expect(addBranch()).toBeNull()
+    expect(screen.getByText("Add more steps to route to.")).toBeTruthy()
+    const target = screen.getAllByLabelText("Go to step")[0]
+    expect(
+      within(target)
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual(["3. C", "4. D"])
+  })
+
+  it("starts the second branch on no, and says when a branch is never taken (DITTO-4973)", () => {
+    const h = mount({ steps: [ask("a"), decide, ask("c"), ask("d")] })
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(addBranch()!)
+      flush()
+    }
+    expect(
+      (h.spec().edges ?? []).flatMap((e) => (e.guard ? [e.guard.op] : []))
+    ).toEqual(["truthy", "falsy"])
+    expect(screen.queryByText(/never taken/)).toBeNull()
+
+    fireEvent.change(screen.getAllByLabelText("Operator")[1], {
+      target: { value: "truthy" },
+    })
+    flush()
+    expect(
+      screen.getAllByText(/never taken/).map((n) => n.textContent)
+    ).toEqual([
+      "The branch to “3. C” has the same condition and is checked first, so this one is never taken.",
+    ])
+    // A note only: the workflow can still be saved.
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("still shows a branch that was saved pointing back, and says how to fix it", () => {
+    const h = mount({
+      steps: [ask("a"), decide, ask("c")],
+      edges: [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "c", kind: "seq" },
+        {
+          from: "b",
+          to: "a",
+          kind: "branch",
+          guard: guard("step2.worth_acting"),
+        },
+      ],
+    })
+    expect(h.validationError()).toBe(
+      "B leads back to A, which runs before it. Choose a later step for that connection, or remove it."
+    )
+    const back = screen.getAllByLabelText("Go to step")[1] as HTMLSelectElement
+    expect(back.value).toBe("a")
+  })
+
+  it("mentions a loop only for a step that can have one", () => {
+    const err = validateRecipeGraph(
+      [ask("a"), ask("b")],
+      [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "a", kind: "seq" },
+      ]
+    )
+    expect(err?.nodeKey).toBe("b")
+    expect(err?.message).toMatch(/or change it to loop back/)
+  })
+
+  const branched = () =>
+    mount({
+      steps: [
+        ask("a"),
+        decide,
+        { ...ask("c"), condition: guard("step2.worth_acting") },
+        ask("d"),
+      ],
+      edges: [
+        { from: "a", to: "b", kind: "seq" },
+        {
+          from: "b",
+          to: "c",
+          kind: "branch",
+          guard: guard("step2.worth_acting"),
+        },
+        { from: "b", to: "d", kind: "branch", guard: guard("step2.reason") },
+      ],
+    })
+  const field = (i: number) => screen.getAllByLabelText("Field name")[i]
+
+  it("renames an answer field in every branch and condition, letter by letter", () => {
+    const h = branched()
+    for (const v of ["g", "go"]) {
+      type(field(0), v)
+      expect(h.validationError()).toBeNull()
+    }
+    expect(keys(h)).toEqual(["step2.go", "step2.reason"])
+    expect(h.spec().steps[2].condition?.key).toBe("step2.go")
+  })
+
+  it("keeps two fields' branches apart while one name is empty or passes through the other", () => {
+    const h = branched()
+    for (const v of ["", "reason", "reasons"]) type(field(0), v)
+    expect(keys(h)).toEqual(["step2.reasons", "step2.reason"])
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("doesn't give a removed field's branch to a new field being named", () => {
+    const h = branched()
+    fireEvent.click(screen.getAllByLabelText("Remove field")[1])
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add field" }))
+    flush()
+    for (const v of ["reason", "reasonable"]) type(field(1), v)
+    fireEvent.blur(field(1))
+    flush()
+    expect(keys(h)).toEqual(["step2.worth_acting", "step2.reason"])
+    type(field(1), "why")
+    expect(keys(h)).toEqual(["step2.worth_acting", "step2.reason"])
+  })
+
+  it("follows a new output key, after it was emptied too", () => {
+    const h = branched()
+    const output = () => screen.getByLabelText("Output key")
+    type(output(), "")
+    expect(keys(h)).toEqual(["step2.worth_acting", "step2.reason"])
+    type(output(), "triage")
+    expect(keys(h)).toEqual(["triage.worth_acting", "triage.reason"])
+    expect(h.spec().steps[2].condition?.key).toBe("triage.worth_acting")
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("renames a branch that Undo brings back", () => {
+    const h = branched()
+    fireEvent.click(screen.getAllByText("C")[0])
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Remove step" }))
+    flush()
+    fireEvent.click(screen.getAllByText("B")[0])
+    flush()
+    type(field(0), "go")
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
+    expect(keys(h)).toContain("step2.go")
+    expect(h.spec().steps[2].condition?.key).toBe("step2.go")
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("still follows after a clashing output key and a change of type and back", () => {
+    const h = branched()
+    const output = () => screen.getByLabelText("Output key")
+    const kind = (value: string) => {
+      fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+        target: { value },
+      })
+      flush()
+    }
+    const taken = h.spec().steps[0].outputKey || "a"
+    fireEvent.click(screen.getAllByText("A")[0])
+    flush()
+    type(output(), taken)
+    fireEvent.click(screen.getAllByText("B")[0])
+    flush()
+    type(output(), taken)
+    kind("agentic")
+    kind("decision")
+    type(output(), "triage")
+    expect(keys(h)).toEqual(["triage.worth_acting", "triage.reason"])
+  })
+})
+
+describe("dragging a card beside a conditional one (DITTO-4966)", () => {
+  it("still makes a valid graph when a loop becomes the start", () => {
+    const edges = computeParallelRewire(
+      [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "c", kind: "seq" },
+        { from: "c", to: "d", kind: "seq" },
+        { from: "d", to: "x", kind: "seq" },
+        { from: "c", to: "b", kind: "loop_back" },
+      ],
+      [],
+      "a",
+      "x"
+    )!
+    const nodes = ["a", "b", "c", "d", "x"].map((key) => ({
+      key,
+      name: key,
+      kind: "agentic" as const,
+    }))
+    expect(
+      validateRecipeGraph(
+        nodes,
+        edges.map((e) => ({ ...e, maxIterations: 3 }))
+      )
+    ).toBeNull()
+  })
+
+  const step = (id: string, kind: "agentic" | "router" = "agentic") => ({
+    id,
+    key: id,
+    name: `Step ${id}`,
+    kind,
+    goal: kind === "agentic" ? `Do ${id}.` : "",
+  })
+  const guard = {
+    key: "a",
+    op: "truthy" as const,
+    value: "",
+    otherwise: "skip" as const,
+  }
+
+  it.each([
+    ["b", "c"],
+    ["c", "r"],
+  ])("keeps the condition and says why: %s beside %s", (dragged, target) => {
+    HTMLElement.prototype.setPointerCapture ??= () => {}
+    HTMLElement.prototype.releasePointerCapture ??= () => {}
+    const info = vi.spyOn(toast, "info")
+    let handle: RecipeFormHandle | undefined
+    const { container } = render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Branching",
+            steps: [step("a"), step("r", "router"), step("b"), step("c")],
+            edges: [
+              { from: "a", to: "r", kind: "seq" },
+              { from: "r", to: "b", kind: "seq" },
+              { from: "r", to: "c", kind: "branch", guard },
+            ],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    const before = JSON.stringify(handle!.spec().edges)
+    const card = (key: string) =>
+      container.querySelector<HTMLElement>(`[data-node-key="${key}"]`)!
+    const beside = {
+      pointerId: 1,
+      clientX: parseFloat(card(target).style.left) + 240,
+      clientY: parseFloat(card(target).style.top) + 20,
+    }
+    const reason = /tied to a condition or a loop/
+    fireEvent.pointerDown(card(dragged), { pointerId: 1 })
+    fireEvent.pointerMove(window, beside)
+    flush()
+    expect(screen.getByText(reason)).toBeTruthy()
+    fireEvent.pointerUp(window, beside)
+    flush()
+    expect(JSON.stringify(handle!.spec().edges)).toBe(before)
+    expect(info).toHaveBeenCalledWith(expect.stringMatching(reason))
+    info.mockRestore()
   })
 })

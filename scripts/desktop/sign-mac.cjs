@@ -45,6 +45,9 @@ const EMBEDDED_HELPER_APPS = Object.freeze([
     archiveName: "DittoBrowser.zip",
   }),
 ])
+// Code nested inside a helper app that needs its own signature first.
+const HELPER_ENGINE_REL = path.join("Contents", "Helpers", "cua-driver")
+const HELPER_ENGINE_ID = `${HELPER_BUNDLE_ID}.engine`
 const SIDECARS_REL = path.join("Contents", "Resources", "channel-sidecars")
 const SIDECAR_ENTITLEMENTS = path.resolve(
   __dirname,
@@ -396,6 +399,15 @@ async function signMac(opts) {
     const embeddedAppPath = path.join(opts.app, SIDECARS_REL, embedded.name)
     if (!existsSync(embeddedAppPath)) continue
     if (opts.identity && notaryCredentials) {
+      const engine = path.join(embeddedAppPath, HELPER_ENGINE_REL)
+      if (existsSync(engine))
+        signEmbeddedApp(engine, {
+          appName: `${embedded.name} engine`,
+          bundleId: HELPER_ENGINE_ID,
+          identity: opts.identity,
+          keychain: opts.keychain,
+          entitlements: SIDECAR_ENTITLEMENTS,
+        })
       signEmbeddedApp(embeddedAppPath, {
         appName: embedded.name,
         bundleId: embedded.bundleId,
@@ -444,6 +456,7 @@ module.exports.buildAdjustedSignOptions = buildAdjustedSignOptions
 module.exports.resolveNotaryCredentials = resolveNotaryCredentials
 module.exports.SIDECAR_ENTITLEMENTS = SIDECAR_ENTITLEMENTS
 module.exports.HELPER_BUNDLE_ID = HELPER_BUNDLE_ID
+module.exports.HELPER_ENGINE_ID = HELPER_ENGINE_ID
 module.exports.BROWSER_LAUNCHER_BUNDLE_ID = BROWSER_LAUNCHER_BUNDLE_ID
 module.exports.BROWSER_LAUNCHER_APP_NAME = BROWSER_LAUNCHER_APP_NAME
 module.exports.EMBEDDED_HELPER_APPS = EMBEDDED_HELPER_APPS

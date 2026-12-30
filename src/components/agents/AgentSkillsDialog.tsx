@@ -57,6 +57,7 @@ export function AgentSkillsDialog(props: {
     view: null,
   })
   const [selected, setSelected] = createSignal(-1)
+  let dialog: HTMLElement | undefined
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
   const [status, setStatus] = createSignal({ text: "", download: false })
@@ -390,8 +391,19 @@ export function AgentSkillsDialog(props: {
     >
       <DialogContent
         hideCloseButton={save.isPending}
-        class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
+        class="max-h-[90dvh] overflow-y-auto focus-visible:outline-none sm:max-w-3xl"
         data-testid="agent-skills-dialog"
+        ref={(element: HTMLElement) => {
+          dialog = element
+        }}
+        onOpenAutoFocus={(event) => {
+          // Start on the window. While the skills load, its first control is
+          // at the bottom, and the skills then push that out of view.
+          event.preventDefault()
+          // This can run after someone has already picked a control.
+          if (!dialog?.contains(document.activeElement))
+            dialog?.focus({ preventScroll: true })
+        }}
       >
         <DialogHeader>
           <DialogTitle>

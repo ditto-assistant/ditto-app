@@ -115,16 +115,11 @@ export class SpaceCloudEngine {
   }
 
   measure(): boolean {
-    const { sky, canvas } = this.host
+    const { sky } = this.host
     const changed =
       this.width !== sky.clientWidth || this.height !== sky.clientHeight
     this.width = sky.clientWidth
     this.height = sky.clientHeight
-    const density = window.devicePixelRatio || 1
-    if (changed) {
-      canvas.width = this.width * density
-      canvas.height = this.height * density
-    }
     return changed
   }
 
@@ -543,9 +538,16 @@ export class SpaceCloudEngine {
 
   /** The soft shape under each group, and the lines of the highlighted one. */
   private paintSky(): void {
-    const context = this.host.canvas.getContext("2d")
+    const { canvas } = this.host
+    const context = canvas.getContext("2d")
     if (!context) return
+    // Sized here, because a window moved to another display changes the density
+    // without resizing anything.
     const density = window.devicePixelRatio || 1
+    const width = Math.round(this.width * density)
+    const height = Math.round(this.height * density)
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
     context.setTransform(density, 0, 0, density, 0, 0)
     context.clearRect(0, 0, this.width, this.height)
     if (!this.clouds) return
