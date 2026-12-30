@@ -91545,6 +91545,18 @@
     "Smoother memory corrections": {
       "hash": "e3afd498083f25be",
       "source": "Smoother memory corrections"
+    },
+    "In Skills, holding Enter while closing a folder no longer closes the next folder or starts typing in a newly created file.": {
+      "hash": "d231c033e8faa781",
+      "source": "In Skills, holding Enter while closing a folder no longer closes the next folder or starts typing in a newly created file."
+    },
+    "Keep skill editing under your control": {
+      "hash": "d5d532af9f927228",
+      "source": "Keep skill editing under your control"
+    },
+    "Prevent held Enter from changing the wrong item": {
+      "hash": "7cbada6aecbb4020",
+      "source": "Prevent held Enter from changing the wrong item"
     }
   }
 }
