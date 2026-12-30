@@ -1519,49 +1519,19 @@ main#main-content:focus:not(:focus-visible) {
 }
 
 .friend-selection-mark {
-  position: relative;
-  display: block;
-  width: 116px;
-  height: 72px;
-  margin-bottom: 8px;
-}
-
-.friend-selection-mark > span {
-  position: absolute;
-  top: 8px;
   display: grid;
   width: 56px;
   height: 56px;
+  margin-bottom: 8px;
   place-items: center;
-  border: 2px solid var(--app-surface);
   border-radius: 50%;
   background: var(--app-raised);
   color: var(--app-ink);
-  font-size: 12px;
-  font-weight: 760;
 }
 
-.friend-selection-mark > span:first-child {
-  left: 4px;
-}
-
-.friend-selection-mark > span:nth-child(2) {
-  right: 4px;
-}
-
-.friend-selection-mark > .friend-selection-icon {
-  z-index: 2;
-  top: 26px;
-  left: 38px;
-  width: 40px;
-  height: 40px;
-  background: var(--app-ink);
-  color: var(--app-surface);
-}
-
-.friend-selection-icon .brand-icon {
-  width: 21px;
-  height: 21px;
+.friend-selection-mark .brand-icon {
+  width: 24px;
+  height: 24px;
 }
 
 @media (max-height: 640px) and (orientation: landscape) {

@@ -1254,6 +1254,10 @@
       "hash": "33275c3718349195",
       "source": "Add a friend"
     },
+    "Add a friend to see their profile here.": {
+      "hash": "e08be46c0a1c5ab6",
+      "source": "Add a friend to see their profile here."
+    },
     "Add a new remote MCP server named Ditto.": {
       "hash": "d444634db5c58c65",
       "source": "Add a new remote MCP server named Ditto."
@@ -25214,6 +25218,10 @@
       "hash": "75b3d49091342168",
       "source": "Find someone on Ditto to start connecting."
     },
+    "Find people": {
+      "hash": "17a85d8fc08ac58c",
+      "source": "Find people"
+    },
     "Find the existing High contrast option in More themes.": {
       "hash": "fa888082f6e13faa",
       "source": "Find the existing High contrast option in More themes."
@@ -26766,6 +26774,10 @@
       "hash": "ebf0ef172a08712e",
       "source": "No friends yet"
     },
+    "No profile to show yet": {
+      "hash": "dee064492c99a6f1",
+      "source": "No profile to show yet"
+    },
     "No matching Ditto profiles.": {
       "hash": "db68ac31ffff5d71",
       "source": "No matching Ditto profiles."
@@ -28269,6 +28281,10 @@
     "Search Ditto profiles": {
       "hash": "f1d32a11ffbbd0d0",
       "source": "Search Ditto profiles"
+    },
+    "Searching profiles…": {
+      "hash": "e48cdc2ec49052f2",
+      "source": "Searching profiles…"
     },
     "Search Ditto…": {
       "hash": "cf9b8850bc603822",
