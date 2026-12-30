@@ -69542,6 +69542,34 @@
       "hash": "772fd55b38c13d8f",
       "source": "{{name}}: a guarded connection only works out of a router or a decision — add a router to branch on a condition."
     },
+    "Choose a path": {
+      "hash": "140ac7ae079e25b1",
+      "source": "Choose a path"
+    },
+    "Enter a number to compare with.": {
+      "hash": "39509e92eb7958d7",
+      "source": "Enter a number to compare with."
+    },
+    "Enter a value to compare with.": {
+      "hash": "66be0c442e5b8ad7",
+      "source": "Enter a value to compare with."
+    },
+    "Connection from {{from}} to {{to}}: {{problem}}": {
+      "hash": "dcc7b9245b408065",
+      "source": "Connection from {{from}} to {{to}}: {{problem}}"
+    },
+    "A separate step does the choosing. If the check isn't met, this path is skipped.": {
+      "hash": "8ae3cff058b2a2e3",
+      "source": "A separate step does the choosing. If the check isn't met, this path is skipped."
+    },
+    "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others.": {
+      "hash": "f8a2f8f42fdaab48",
+      "source": "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others."
+    },
+    "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can.": {
+      "hash": "5f42c7c08ae92a6e",
+      "source": "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can."
+    },
     "{{route}} (heyditto profile {{profile}})": {
       "hash": "899a0a99939f3f93",
       "source": "{{route}} (heyditto profile {{profile}})"
@@ -93490,33 +93518,61 @@
       "hash": "ca6ececffe90037a",
       "source": "Keep the page responsive after confirming"
     },
-    "Choose a path": {
-      "hash": "140ac7ae079e25b1",
-      "source": "Choose a path"
+    "Know what CLI sign-in allows": {
+      "source": "Know what CLI sign-in allows",
+      "hash": "5488056022b68991"
     },
-    "Enter a number to compare with.": {
-      "hash": "39509e92eb7958d7",
-      "source": "Enter a number to compare with."
+    "Open an existing chat from a merged agent without triggering a page reload.": {
+      "source": "Open an existing chat from a merged agent without triggering a page reload.",
+      "hash": "8bb27bcbc851f93f"
     },
-    "Enter a value to compare with.": {
-      "hash": "66be0c442e5b8ad7",
-      "source": "Enter a value to compare with."
+    "Open chats after merging agents": {
+      "source": "Open chats after merging agents",
+      "hash": "6d345274b45c674b"
     },
-    "Connection from {{from}} to {{to}}: {{problem}}": {
-      "hash": "dcc7b9245b408065",
-      "source": "Connection from {{from}} to {{to}}: {{problem}}"
+    "Open chats from merged agents": {
+      "source": "Open chats from merged agents",
+      "hash": "b986c75fcaa9d97a"
     },
-    "This adds a step that picks which way to go. If the check isn't met, the workflow carries on as before.": {
-      "hash": "deabaef0a1383304",
-      "source": "This adds a step that picks which way to go. If the check isn't met, the workflow carries on as before."
+    "See CLI sign-in permissions more clearly": {
+      "source": "See CLI sign-in permissions more clearly",
+      "hash": "5b192196b71b9617"
     },
-    "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others.": {
-      "hash": "f8a2f8f42fdaab48",
-      "source": "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others."
+    "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.": {
+      "source": "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.",
+      "hash": "bff954f8388db748"
     },
-    "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can.": {
-      "hash": "5f42c7c08ae92a6e",
-      "source": "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can."
+    "Choose an agent merge target": {
+      "hash": "534a23a43cab9367",
+      "source": "Choose an agent merge target"
+    },
+    "Keep About you edits": {
+      "hash": "7d75cc31eaeb2839",
+      "source": "Keep About you edits"
+    },
+    "Keep corrections when switching memories": {
+      "hash": "2bd4e402b8afce66",
+      "source": "Keep corrections when switching memories"
+    },
+    "Keep unsaved About you changes when you switch to another memory row.": {
+      "hash": "561cb37500e83797",
+      "source": "Keep unsaved About you changes when you switch to another memory row."
+    },
+    "Review your merge choice": {
+      "hash": "35298a3af3d786d0",
+      "source": "Review your merge choice"
+    },
+    "See your main agent's name": {
+      "hash": "4a4b1c797729d10d",
+      "source": "See your main agent's name"
+    },
+    "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”": {
+      "hash": "4f5cc8745d3ff89c",
+      "source": "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”"
+    },
+    "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
+      "hash": "ba5101487a1db3be",
+      "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
     }
   }
 }

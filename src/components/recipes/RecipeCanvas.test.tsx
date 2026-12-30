@@ -199,9 +199,7 @@ describe("branching from an ordinary step (DITTO-4945)", () => {
     fireEvent.click(screen.getByRole("button", { name: /Branch if/ }))
     flush()
     const dialog = within(screen.getByRole("dialog"))
-    expect(
-      dialog.getByText(/adds a step that picks which way to go/)
-    ).toBeTruthy()
+    expect(dialog.getByText(/A separate step does the choosing/)).toBeTruthy()
     const connect = dialog.getByRole<HTMLButtonElement>("button", {
       name: "Connect",
     })

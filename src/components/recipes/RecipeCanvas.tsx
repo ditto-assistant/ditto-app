@@ -1748,8 +1748,8 @@ const ConnectPopover: Component<{
             <Show when={kind() === "branch" && props.addsRouter}>
               <p class="text-xs text-muted-foreground">
                 <T>
-                  This adds a step that picks which way to go. If the check
-                  isn't met, the workflow carries on as before.
+                  A separate step does the choosing. If the check isn't met,
+                  this path is skipped.
                 </T>
               </p>
             </Show>

@@ -36,7 +36,13 @@ describe("planBranch (DITTO-4945)", () => {
       isNew: false,
       edges,
     })
-    // Branching to where the router already goes changes that path.
+    // Branching to where the router already goes changes that path, as it
+    // does for a direct connection: it is taken only when the check is met.
+    expect(plan(edges, "a", "b", ["r"]).edges).toEqual([
+      e("a", "r"),
+      e("r", "c", "branch"),
+      e("b", "c"),
+    ])
     expect(plan(edges, "a", "c", ["r"]).edges).toEqual([
       e("a", "r"),
       e("r", "b"),
