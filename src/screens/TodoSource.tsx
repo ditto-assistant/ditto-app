@@ -1,6 +1,6 @@
 import { TodoGlyph } from "./TodoGlyph"
 import { todoEventTime } from "./todoEvent"
-import { createSignal, onCleanup, Show } from "solid-js"
+import { createMemo, createSignal, For, onCleanup, Show } from "solid-js"
 import { agentArtifactContentPath } from "@/api/agentArtifacts"
 import { originalIssue, type TodoSource } from "@/api/todos"
 import { Button } from "@/components/ui/button"
@@ -9,6 +9,7 @@ import { msg, T, useT } from "@/i18n"
 import { downloadBlob } from "@/lib/artifactDownloads"
 import { notifyError } from "@/lib/errors"
 import { fetchWithDittoHeadersForUser } from "@/lib/fetch"
+import { splitTextLinks } from "@/lib/textLinks"
 import {
   boundedAttachment,
   parseScreenshot,
@@ -355,13 +356,36 @@ export function CodeHandoff(props: {
   )
 }
 
+/** Plain text whose http(s) addresses open in a new tab. */
+export function LinkedText(props: { text: string }) {
+  const parts = createMemo(() => splitTextLinks(props.text))
+  return (
+    <For each={parts()} keyed={false}>
+      {(part) => (
+        <Show when={part().href} fallback={part().text}>
+          {(href) => (
+            <a
+              class="rounded-sm text-foreground underline underline-offset-2 hover:no-underline focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-hidden"
+              href={href()}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              {part().text}
+            </a>
+          )}
+        </Show>
+      )}
+    </For>
+  )
+}
+
 const adfBoundary = "\n\nOriginal Jira document (ADF)\n"
 export function SourceBody(props: { text: string; source?: TodoSource }) {
   const split = () =>
     props.source?.provider === "jira" ? props.text.indexOf(adfBoundary) : -1
   return (
-    <Show when={split() >= 0} fallback={props.text}>
-      {props.text.slice(0, split())}
+    <Show when={split() >= 0} fallback={<LinkedText text={props.text} />}>
+      <LinkedText text={props.text.slice(0, split())} />
       <details class="mt-2">
         <summary class="cursor-pointer">
           <T>Original Jira document</T>
