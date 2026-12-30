@@ -216,8 +216,16 @@ export function AppToaster(_props: {
                 }}
               >
                 <Show when={entry().approvalId}>
-                  <span class="sr-only" role="status">
+                  <span
+                    class="sr-only"
+                    role={entry().severity === "critical" ? "alert" : "status"}
+                    aria-atomic="true"
+                  >
                     {title()}
+                    <Show when={hasDescription()}>
+                      {" "}
+                      <NotificationPreview text={description()} />
+                    </Show>
                   </span>
                   <NotificationApprovalCard
                     entry={entry()}

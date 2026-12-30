@@ -203,12 +203,16 @@ export function shortFields(
   t: TranslateFn
 ): { fields: ReviewField[]; more: boolean } {
   const all = reviewFields(review, t)
+  // Two names can read the same, such as asked_by and askedBy. One with a value
+  // keeps the label.
+  const given = Object.entries(
+    (!review.presentation && review.arguments) || {}
+  ).map(([name, value]) => ({ label: readableName(name), value }))
+  const filled = new Set(
+    given.filter(({ value }) => !isBlank(value)).map(({ label }) => label)
+  )
   const blank = new Set(
-    review.presentation
-      ? []
-      : Object.entries(review.arguments ?? {})
-          .filter(([, value]) => isBlank(value))
-          .map(([name]) => readableName(name))
+    given.map(({ label }) => label).filter((label) => !filled.has(label))
   )
   const lines = all.flatMap(({ label, value }): ReviewField[] => {
     if (blank.has(label)) return []

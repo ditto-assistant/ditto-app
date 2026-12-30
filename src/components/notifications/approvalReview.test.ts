@@ -104,6 +104,14 @@ describe("the values of a held call", () => {
     )
   })
 
+  it("keeps a value when a blank one reads the same", () => {
+    const { fields } = shortFields(
+      { ...flag, arguments: { asked_by: "", askedBy: "omar" } },
+      t
+    )
+    expect(fields.map(({ value }) => plain(value))).toContain("omar")
+  })
+
   it("shows a described send in its own words", () => {
     const send = {
       ...flag,

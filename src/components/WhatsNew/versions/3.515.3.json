@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Write messages while suggestions are open",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use Shift+Enter to add a new line",
+          "description": "Shift+Enter now adds a new line in the composer, even while suggestions are open."
+        }
+      ]
+    }
+  ]
+}
