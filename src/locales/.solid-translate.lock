@@ -42674,6 +42674,54 @@
       "hash": "e0926fdac700b094",
       "source": "Terminal"
     },
+    "Another app is using this shortcut.": {
+      "hash": "74b0008e2282843b",
+      "source": "Another app is using this shortcut."
+    },
+    "Commands run without a window. Press ⌥ Return to run one here instead.": {
+      "hash": "7ee93ebd61887ea2",
+      "source": "Commands run without a window. Press ⌥ Return to run one here instead."
+    },
+    "Couldn’t load the launcher’s settings": {
+      "hash": "d0b442e6c20f0996",
+      "source": "Couldn’t load the launcher’s settings"
+    },
+    "Couldn’t save that. Try again.": {
+      "hash": "6701cf048af4f9db",
+      "source": "Couldn’t save that. Try again."
+    },
+    "Launcher": {
+      "hash": "22614ace1aef7766",
+      "source": "Launcher"
+    },
+    "Learns from your terminal history, which stays on this Mac. Commands that look like they hold a password or key are left out.": {
+      "hash": "a74d27f765e67287",
+      "source": "Learns from your terminal history, which stays on this Mac. Commands that look like they hold a password or key are left out."
+    },
+    "Open the launcher": {
+      "hash": "28d396e6323de4b4",
+      "source": "Open the launcher"
+    },
+    "Opens the launcher from any app.": {
+      "hash": "d8d7f07641ecca15",
+      "source": "Opens the launcher from any app."
+    },
+    "Spotlight still uses ⌘ Space": {
+      "hash": "3b0f7385011d1854",
+      "source": "Spotlight still uses ⌘ Space"
+    },
+    "Suggest commands you run often": {
+      "hash": "dc35509a2b553de5",
+      "source": "Suggest commands you run often"
+    },
+    "Terminal commands": {
+      "hash": "142fa9db5f3c9aff",
+      "source": "Terminal commands"
+    },
+    "Turn it off under Keyboard Shortcuts, Spotlight, Show Spotlight search.": {
+      "hash": "1ce4af1c38cac04b",
+      "source": "Turn it off under Keyboard Shortcuts, Spotlight, Show Spotlight search."
+    },
     "Terminal command": {
       "hash": "20afb9018c53a9a0",
       "source": "Terminal command"
@@ -92502,53 +92550,65 @@
       "hash": "6e78b46561b3bb7f",
       "source": "Workflow management"
     },
-    "Another app is using this shortcut.": {
-      "hash": "74b0008e2282843b",
-      "source": "Another app is using this shortcut."
+    "Close notifications": {
+      "hash": "25c57a5641632b2d",
+      "source": "Close notifications"
     },
-    "Commands run without a window. Press ⌥ Return to run one here instead.": {
-      "hash": "7ee93ebd61887ea2",
-      "source": "Commands run without a window. Press ⌥ Return to run one here instead."
+    "Notifications, {{count}} unread": {
+      "hash": "4713b8b129c00f30",
+      "source": "Notifications, {{count}} unread"
     },
-    "Couldn’t load the launcher’s settings": {
-      "hash": "d0b442e6c20f0996",
-      "source": "Couldn’t load the launcher’s settings"
+    "Ditto replied": {
+      "hash": "1a898adb42f348e5",
+      "source": "Ditto replied"
     },
-    "Couldn’t save that. Try again.": {
-      "hash": "6701cf048af4f9db",
-      "source": "Couldn’t save that. Try again."
+    "Ditto finished working": {
+      "hash": "43a1baea1d38cefd",
+      "source": "Ditto finished working"
     },
-    "Launcher": {
-      "hash": "22614ace1aef7766",
-      "source": "Launcher"
+    "Background task update couldn't be posted": {
+      "hash": "c7d1e028bd1494d0",
+      "source": "Background task update couldn't be posted"
     },
-    "Learns from your terminal history, which stays on this Mac. Commands that look like they hold a password or key are left out.": {
-      "hash": "a74d27f765e67287",
-      "source": "Learns from your terminal history, which stays on this Mac. Commands that look like they hold a password or key are left out."
+    "A message couldn't be answered": {
+      "hash": "5cc60e8ab03520ab",
+      "source": "A message couldn't be answered"
     },
-    "Open the launcher": {
-      "hash": "28d396e6323de4b4",
-      "source": "Open the launcher"
+    "Workflow is ready to review": {
+      "hash": "d738f3e6908f91f6",
+      "source": "Workflow is ready to review"
     },
-    "Opens the launcher from any app.": {
-      "hash": "d8d7f07641ecca15",
-      "source": "Opens the launcher from any app."
+    "Workflow change is ready to review": {
+      "hash": "c74562945c8b273a",
+      "source": "Workflow change is ready to review"
     },
-    "Spotlight still uses ⌘ Space": {
-      "hash": "3b0f7385011d1854",
-      "source": "Spotlight still uses ⌘ Space"
+    "Workflow authoring could not start": {
+      "hash": "bf186ed609c2e12f",
+      "source": "Workflow authoring could not start"
     },
-    "Suggest commands you run often": {
-      "hash": "dc35509a2b553de5",
-      "source": "Suggest commands you run often"
+    "Workflow authoring was interrupted": {
+      "hash": "11967851da5a24e3",
+      "source": "Workflow authoring was interrupted"
     },
-    "Terminal commands": {
-      "hash": "142fa9db5f3c9aff",
-      "source": "Terminal commands"
+    "Your message has a reply waiting.": {
+      "hash": "30ce241a09c9cdb0",
+      "source": "Your message has a reply waiting."
     },
-    "Turn it off under Keyboard Shortcuts, Spotlight, Show Spotlight search.": {
-      "hash": "1ce4af1c38cac04b",
-      "source": "Turn it off under Keyboard Shortcuts, Spotlight, Show Spotlight search."
+    "Open the chat to see the update.": {
+      "hash": "8263b454c54082d9",
+      "source": "Open the chat to see the update."
+    },
+    "Open the chat to see the result.": {
+      "hash": "36cd1be49017c278",
+      "source": "Open the chat to see the result."
+    },
+    "Open the chat for details.": {
+      "hash": "91180f34efded77e",
+      "source": "Open the chat for details."
+    },
+    "Open the chat to check its outcome.": {
+      "hash": "dfc676876b72c566",
+      "source": "Open the chat to check its outcome."
     }
   }
 }
