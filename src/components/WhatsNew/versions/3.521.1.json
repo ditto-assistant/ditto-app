@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent moves clear",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the chosen Space selected during a move",
+          "description": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose."
+        }
+      ]
+    }
+  ]
+}

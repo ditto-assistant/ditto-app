@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use notification groups more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Toggle groups once with Enter",
+          "description": "Holding Enter on a notification group now toggles it only once, instead of repeatedly changing its state."
+        }
+      ]
+    }
+  ]
+}
