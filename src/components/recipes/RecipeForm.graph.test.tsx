@@ -266,6 +266,29 @@ describe("validateRecipeGraph (finding #5)", () => {
     expect(err!.message).toMatch(/both write/i)
   })
 
+  it("says which step needs one after it when a loop has no exit", () => {
+    const steps = [
+      { key: "a", name: "Draft", kind: "agentic" as const },
+      { key: "b", name: "Review", kind: "agentic" as const },
+      { key: "c", name: "Send", kind: "agentic" as const },
+    ]
+    const edges = [
+      { from: "a", to: "b", kind: "seq" as const },
+      { from: "b", to: "a", kind: "loop_back" as const, maxIterations: 3 },
+    ]
+    const err = validateRecipeGraph(steps.slice(0, 2), edges)
+    expect(err?.nodeKey).toBe("b")
+    expect(err?.message).toBe(
+      "This workflow has no step to end on. Add a step after “Review” to run when the loop is over."
+    )
+    expect(
+      validateRecipeGraph(steps, [
+        ...edges,
+        { from: "b", to: "c", kind: "seq" as const },
+      ])
+    ).toBeNull()
+  })
+
   it("rejects a router with a loop_back out-edge", () => {
     const err = validateRecipeGraph(
       [

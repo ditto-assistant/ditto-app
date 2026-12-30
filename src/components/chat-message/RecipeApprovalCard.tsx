@@ -1090,7 +1090,7 @@ export const RecipeApprovalCard: Component<{
   // shape IS the information, and a numbered list cannot express it. A linear
   // proposal stays a numbered list, which reads better and costs less.
   const isGraph = createMemo(() => isGraphSpec(spec() as RecipeWriteSpec))
-  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec))
+  const canvas = createMemo(() => specToCanvas(spec() as RecipeWriteSpec, t))
   const schedule = () => props.proposal.schedule
 
   // Tools the synthesizer proposes running WITHOUT asking each time. Gated tools
