@@ -710,6 +710,9 @@ func (s *sidecar) statusLocked() statusResult {
 		} else {
 			result.Detail = "Waiting for Discord login approval."
 		}
+	} else if blocked := s.loginBlockLocked(); blocked != nil {
+		// Read the wait time now, so the message never shows an old one.
+		result.Detail = blocked.Error()
 	} else if s.connectionErr != "" {
 		result.Detail = s.connectionErr
 	} else {
@@ -1289,7 +1292,9 @@ func (s *sidecar) failLoginWithCode(generation uint64, code, message string) {
 		return
 	}
 	// Keep the failure event ordered with scanned-status emissions and cancellations.
-	s.connectionErr = message
+	if s.loginBlockLocked() == nil {
+		s.connectionErr = message
+	}
 	s.mu.Unlock()
 	data := map[string]string{"message": message}
 	if code != "" {

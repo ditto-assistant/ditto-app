@@ -56,6 +56,9 @@ func TestBlockedSignInPausesNewQRCodes(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "retry after ~10m") || errorCode(err) != "discord_blocked_40333" {
 		t.Fatalf("expected the remaining wait, got %v", err)
 	}
+	if detail := s.status().Detail; !strings.Contains(detail, "retry after ~10m") {
+		t.Fatalf("status shows an old wait: %q", detail)
+	}
 	if dials != 0 {
 		t.Fatal("a paused sign-in must not contact Discord")
 	}
@@ -64,6 +67,9 @@ func TestBlockedSignInPausesNewQRCodes(t *testing.T) {
 	}
 
 	now = now.Add(10 * time.Minute)
+	if detail := s.status().Detail; strings.Contains(detail, "blocked") {
+		t.Fatalf("status still shows a finished pause: %q", detail)
+	}
 	if _, err := s.startLogin(false); !errors.Is(err, errReached) {
 		t.Fatalf("expected a new sign-in after the pause, got %v", err)
 	}
