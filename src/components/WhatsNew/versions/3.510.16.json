@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Workflow management",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Delete workflows and schedules reliably",
+          "description": "Deleting a workflow now removes the workflow and its schedules, with clearer confirmation. Removing one schedule keeps other schedules for that workflow intact."
+        }
+      ]
+    }
+  ]
+}
