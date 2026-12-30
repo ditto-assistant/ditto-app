@@ -620,7 +620,15 @@ function Board(props: {
                   aria-label={t(msg("Project key"))}
                   placeholder={t(msg("e.g. ENG"))}
                   value={newKey()}
-                  onInput={(e) => setNewKey(e.currentTarget.value)}
+                  onInput={(e) => {
+                    const value = e.currentTarget.value
+                    const next = value.trim().toUpperCase()
+                    const epic = parentItem()
+                    // A removed option looks unselected in the native picker.
+                    if (epic && next && (epic.projectKey || "LIFE") !== next)
+                      setParent("")
+                    setNewKey(value)
+                  }}
                   maxlength={10}
                   disabled={adds.saving()}
                 />

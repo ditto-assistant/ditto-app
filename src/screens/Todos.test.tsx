@@ -872,6 +872,38 @@ describe("Space to-dos", () => {
       expectedUserID: "alice",
     })
   })
+  it("clears an incompatible parent when editing a new project key", () => {
+    mocks.query.data = {
+      items: [todo({ id: "epic", projectKey: "" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    const key = screen.getByLabelText("Project key")
+    const parent = screen.getByLabelText("Parent epic")
+    const title = screen.getByLabelText("New to-do")
+    fireEvent.input(title, { target: { value: "Ship" } })
+    fireEvent.change(parent, { target: { value: "epic" } })
+    flush()
+    fireEvent.input(key, { target: { value: " life " } })
+    flush()
+    expect(parent).toHaveValue("epic")
+    fireEvent.input(key, { target: { value: "WORK" } })
+    flush()
+    expect(parent).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled()
+    fireEvent.input(key, { target: { value: "LIFE" } })
+    flush()
+    fireEvent.submit(title.closest("form")!)
+    expect(mocks.create).toHaveBeenCalledWith({
+      title: "Ship",
+      projectKey: "LIFE",
+      expectedUserID: "alice",
+    })
+  })
   it("filters legacy empty project keys as LIFE and offers them as parents", () => {
     mocks.query.data = {
       items: [todo({ title: "Migrated", projectKey: "" })],
