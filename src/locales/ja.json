@@ -13080,6 +13080,7 @@
   "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive.": "暗号化されたSpace共有の通知で、汎用的なプレースホルダーテキストの代わりに、受信トレイの送信者と詳細が表示されるようになりました。通知を開くと共有されたアイテムに移動でき、完全な詳細が届いた後も利用可能なアクションが維持されます。",
   "Notifications for requests waiting on your response now use an alert icon, making them easier to distinguish from completed updates and errors.": "返信を待っているリクエストの通知にアラートアイコンが表示されるようになり、完了した更新やエラーと区別しやすくなりました。",
   "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too.": "翻訳の読み込みが後から行われる場合でも、通知には選択した言語が使われるようになりました。また、Dittoはパスキー承認のヒントも翻訳します。",
+  "Notifications, {{count}} unread": "通知、未読{{count}}件",
   "now": "今",
   "Now": "今すぐ",
   "Now powered by OpenAI's brand new GPT-image-1 model! Image generation is fully automated - simply describe what you want, and the AI will automatically choose the best orientation (widescreen, square, or vertical) based on your prompt. You can also specify orientation by including words like 'landscape', 'portrait', or 'square' in your description.": "OpenAIのまったく新しいGPT-image-1モデルを搭載しました！画像生成は完全に自動化されています。欲しいものを説明するだけで、AIがプロンプトに基づいて最適な向き（ワイドスクリーン、正方形、縦長）を自動的に選択します。説明に「landscape」「portrait」「square」などの単語を含めることで、向きを指定することもできます。",

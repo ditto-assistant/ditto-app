@@ -13080,6 +13080,7 @@
   "Notifications for encrypted Space shares now use the sender and details from your inbox instead of generic placeholder text. Open the notification to go to the shared item, and keep its available actions when the full details arrive.": "加密 Space 共享的通知现在会使用收件箱中的发送者和详细信息，而不是通用的占位文本。打开通知即可前往共享项目；完整详细信息加载后，通知仍会保留可用操作。",
   "Notifications for requests waiting on your response now use an alert icon, making them easier to distinguish from completed updates and errors.": "等待你回复的请求通知现在会使用警告图标，更容易与已完成的更新和错误区分开来。",
   "Notifications now use your selected language even when translations load later, and Ditto translates passkey approval hints too.": "即使翻译稍后才加载，通知现在也会使用你选择的语言，Ditto 也会翻译通行密钥审批提示。",
+  "Notifications, {{count}} unread": "通知，{{count}} 条未读",
   "now": "现在",
   "Now": "现在",
   "Now powered by OpenAI's brand new GPT-image-1 model! Image generation is fully automated - simply describe what you want, and the AI will automatically choose the best orientation (widescreen, square, or vertical) based on your prompt. You can also specify orientation by including words like 'landscape', 'portrait', or 'square' in your description.": "现已由 OpenAI 全新的 GPT-image-1 模型提供支持！图像生成已实现全自动化——只需描述你想要的内容，AI 就会根据你的提示自动选择最佳方向（宽屏、方形或竖屏）。你也可以在描述中加入“横向”“纵向”或“方形”等词来指定方向。",

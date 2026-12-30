@@ -3213,6 +3213,10 @@ describe("Shell desktop sidebar", () => {
     })
     expect(account).toBeVisible()
     expect(account).toHaveClass("is-compact")
+    // Home covers the chat bar, so notifications open from here too.
+    expect(
+      within(header).getByRole("button", { name: /^Notifications/ })
+    ).toBeVisible()
     expect(
       within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
