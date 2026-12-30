@@ -31,6 +31,7 @@ import {
   useCreateAgentTransfer,
 } from "@/hooks/useChatAgents"
 import { msg, T, useT, Var } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
 import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
@@ -112,6 +113,7 @@ export const TransferAgentDialog: Component<{
   )
 
   const pickHandle = (user: FriendUser) => {
+    if (create.isPending) return
     const handle = user.username ?? ""
     setRecipient({ target: `@${handle}`, label: handle })
     setQuery(`@${handle}`)
@@ -122,6 +124,7 @@ export const TransferAgentDialog: Component<{
     auth.accountSessions().filter((account) => account.uid !== auth.user()?.uid)
   )
   const pickAccount = (uid: string, label: string) => {
+    if (create.isPending) return
     setRecipient({ target: `uid:${uid}`, label })
     setQuery(label)
     setResults([])
@@ -197,7 +200,9 @@ export const TransferAgentDialog: Component<{
                     autocomplete="off"
                     placeholder={t(msg("Search by @handle"))}
                     value={query()}
+                    readonly={create.isPending}
                     onInput={(e) => {
+                      if (create.isPending) return
                       setQuery(e.currentTarget.value)
                       setRecipient(null)
                     }}
@@ -238,6 +243,7 @@ export const TransferAgentDialog: Component<{
                           <button
                             type="button"
                             class="flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left hover:bg-accent focus-visible:bg-accent focus-visible:outline-none"
+                            {...busyControlAttrs(create.isPending)}
                             onClick={() => pickHandle(user)}
                           >
                             <UserRound class="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -286,6 +292,7 @@ export const TransferAgentDialog: Component<{
                             )}
                             aria-pressed={active() ? "true" : "false"}
                             title={account.email ?? account.uid}
+                            {...busyControlAttrs(create.isPending)}
                             onClick={() => pickAccount(account.uid, label)}
                           >
                             <UserRound class="h-3.5 w-3.5" />
