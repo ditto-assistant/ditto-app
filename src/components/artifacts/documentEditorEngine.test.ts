@@ -1641,6 +1641,25 @@ const a_b = 1
     expect(reopens(editor)).toBe("New\n\n* a\n* b\n\nTwo\n***\n+ c\n")
   })
 
+  it.each([
+    ["One", "<!-- a -->\n\nOne!\n\n<!-- b -->\n\nTwo\n<!-- c -->\n"],
+    ["Two", "<!-- a -->\nOne\n\n<!-- b -->\n\nTwo!\n\n<!-- c -->\n"],
+  ])("keeps comments when the block %s next to them changes", (text, saved) => {
+    const file = "<!-- a -->\nOne\n\n<!-- b -->\n\nTwo\n<!-- c -->\n"
+    const editor = mount(file)
+    typeAfter(editor, text, "!")
+    expect(reopens(editor)).toBe(saved)
+  })
+
+  it("keeps every comment when all the text around them changes", () => {
+    const editor = mount("One\n\n<!-- b -->\n\nTwo\n\n<!-- c")
+    typeAfter(editor, "One", "!")
+    typeAfter(editor, "Two", "!")
+    expect(reopens(editor)).toBe("One!\n\nTwo!\n\n<!-- b -->\n\n<!-- c")
+    editor.commands.setContent("<p>New</p>")
+    expect(reopens(editor)).toBe("New\n\n<!-- b -->\n\n<!-- c")
+  })
+
   it("does not let an open fence take in text added after it", () => {
     const editor = mount("Intro\n\n```\ncode")
     editor.commands.insertContentAt(

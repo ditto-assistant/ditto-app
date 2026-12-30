@@ -91,6 +91,24 @@ export function writeDocumentMarkdown(
 ): string {
   let markdown = ""
   let previous: SourceBlock | undefined
+  // Text the editor does not show, such as a comment, sits between blocks. It
+  // stays next to a neighbor that is unchanged, and is never dropped.
+  const between = source
+    ? [...source.blocks.map((block) => block.gap), source.tail]
+    : []
+  const last = between.length - 1
+  const written = new Set<number>()
+  const separate = () => {
+    if (markdown) markdown += "\n\n"
+  }
+  const writeHidden = (index: number) => {
+    const hidden = between[index]!.trim()
+    if (written.has(index) || !hidden) return
+    separate()
+    markdown += hidden
+    written.add(index)
+  }
+
   for (let index = 0; index < doc.childCount; ) {
     const node = doc.child(index)
     const fits = (block: SourceBlock) =>
@@ -107,17 +125,31 @@ export function writeDocumentMarkdown(
         ? own
         : source?.byText.get(node.textContent)?.find((other) => fits(other))
 
-    if (block && previous && previous.index === block.index - 1)
+    const follows =
+      block && block.index === (index === 0 ? 0 : (previous?.index ?? NaN) + 1)
+    if (follows && !written.has(block.index)) {
       markdown += block.gap
-    else if (index > 0) markdown += "\n\n"
-    else if (block?.index === 0) markdown += block.gap
+      written.add(block.index)
+    } else {
+      // The start of the file stays at the start, and its end at the end.
+      if (index === 0 && last > 0) writeHidden(0)
+      if (previous && previous.index + 1 < last) writeHidden(previous.index + 1)
+      if (block)
+        for (let gap = 0; gap <= block.index; gap += 1) writeHidden(gap)
+      separate()
+    }
     markdown += block ? block.text : serializeBlock(node)
 
     previous = block
     index += block?.nodes.length ?? 1
   }
   if (!source) return markdown
+
+  const before = markdown.length
+  for (let gap = 0; gap < last; gap += 1) writeHidden(gap)
   const endsAsBefore =
-    previous !== undefined && previous.index === source.blocks.length - 1
-  return endsAsBefore || !source.tail.trim() ? markdown + source.tail : markdown
+    previous?.index === last - 1 && markdown.length === before
+  if (endsAsBefore || !source.tail.trim()) return markdown + source.tail
+  separate()
+  return markdown + source.tail.trimStart()
 }
