@@ -246,7 +246,12 @@ export function AwayReplyRow(props: {
       void client.invalidateQueries({
         queryKey: ["connector-messages", user.uid, session],
       })
-    if (attempt?.text !== body || attempt.files !== files)
+    // By file, not by list: a paste that was turned away leaves a new list.
+    const same =
+      attempt?.text === body &&
+      attempt.files.length === files.length &&
+      files.every((file, i) => file === attempt?.files[i])
+    if (!attempt || !same)
       attempt = { text: body, files, id: crypto.randomUUID() }
     inFlight = true
     setSending(true)

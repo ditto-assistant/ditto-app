@@ -252,6 +252,29 @@ describe("AwayActions", () => {
     expect(await screen.findByRole("alert")).toBeTruthy()
     // The image is still there to try again with.
     expect(screen.getByRole("img", { name: "map.png" })).toBeTruthy()
+    // A paste the app turns away changes nothing, so this is still a retry.
+    const huge = image("huge.png")
+    Object.defineProperty(huge, "size", { value: 100 * 1024 * 1024 })
+    const RealFile = File
+    vi.stubGlobal(
+      "File",
+      class extends RealFile {
+        constructor(
+          parts: BlobPart[],
+          name: string,
+          options?: FilePropertyBag
+        ) {
+          super(parts, name, options)
+          if (parts[0] === huge)
+            Object.defineProperty(this, "size", { value: huge.size })
+        }
+      }
+    )
+    paste(huge)
+    vi.unstubAllGlobals()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/too large/)
+    )
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(await screen.findByText("Replied to Dana")).toBeTruthy()
     const [first, second] = sendConnectorMessage.mock.calls
