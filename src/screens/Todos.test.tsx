@@ -654,6 +654,22 @@ describe("Todos", () => {
     expect(screen.queryByText(/Ditto adds to-dos/)).toBeNull()
   })
 
+  it("only says nothing matches when something was searched", () => {
+    mocks.query.data = { extractionEnabled: false, items: [] }
+    render(() => <Todos />)
+    const empty = () => screen.getByTestId("todos-empty").textContent
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    expect(empty()).toBe("Nothing to do yet.")
+    fireEvent.input(screen.getByLabelText("Search to-dos"), {
+      target: { value: "deck" },
+    })
+    flush()
+    expect(empty()).toContain("No matches.")
+  })
+
   it("announces how many to-dos a search or project leaves", () => {
     mocks.query.data = {
       extractionEnabled: false,

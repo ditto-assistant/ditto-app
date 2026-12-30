@@ -314,6 +314,14 @@ function Board(props: {
         : todos.isSuccess && total() === 0))
   const editable = () => props.writable && todos.isSuccess && !todos.isError
   const parentItem = () => parents().find((i) => i.id === parent())
+  // A chosen epic that was deleted or dropped, or is outside the project being
+  // typed, leaves the menu. Forget it too, or nothing more could be added.
+  createEffect(
+    () => todos.isSuccess && !todos.isError && !!parent() && !parentItem(),
+    (gone) => {
+      if (gone) setParent("")
+    }
+  )
   // Stays true while another page loads, so the add form isn't redrawn under
   // someone typing in it.
   const opened = createMemo<boolean>((was) => !!was || todos.isSuccess)
@@ -616,7 +624,7 @@ function Board(props: {
               </select>
               <Show when={project() === "+"}>
                 <Input
-                  class="w-36 uppercase"
+                  class="w-36 uppercase placeholder:normal-case"
                   aria-label={t(msg("Project key"))}
                   placeholder={t(msg("e.g. ENG"))}
                   value={newKey()}
@@ -839,14 +847,11 @@ function Board(props: {
               !props.issue &&
               active() === 0 &&
               // "No matches" would be wrong above a match in Won't do.
-              (total() === 0 || !(filter() || project()))
+              (total() === 0 || !filtering())
             }
           >
             <p class="text-sm text-muted-foreground" data-testid="todos-empty">
-              <Show
-                when={filter() || project()}
-                fallback={<T>Nothing to do yet.</T>}
-              >
+              <Show when={filtering()} fallback={<T>Nothing to do yet.</T>}>
                 <T>No matches. Clear the search or choose another project.</T>
               </Show>
             </p>

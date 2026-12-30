@@ -376,3 +376,51 @@ it("stays on the pressed control when the change fails", async () => {
   await waitFor(() => expect(notifyError).toHaveBeenCalled())
   expect(focusedName()).toBe("Mark Alpha as done")
 })
+
+const parentMenu = () => screen.getByLabelText<HTMLSelectElement>("Parent epic")
+const pickParent = (id: string) => {
+  fireEvent.change(parentMenu(), { target: { value: id } })
+  flush()
+  expect(parentMenu().value).toBe(id)
+}
+const addTodo = (title: string) => {
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  fireEvent.input(box, { target: { value: title } })
+  flush()
+  expect(screen.getByRole("button", { name: "Add" })).toBeEnabled()
+  fireEvent.submit(box.closest("form")!)
+}
+
+it.each([
+  ["deleted", () => deleteCard("Alpha")],
+  [
+    "marked Won't do",
+    async () => {
+      press("button", "Details for Alpha")
+      press("button", "Mark Alpha won't do")
+      await screen.findByRole("button", { name: "Won’t do (1)" })
+    },
+  ],
+])("adds a to-do after its chosen epic is %s", async (_name, leave) => {
+  pickParent("a")
+  await leave()
+  await waitFor(() => expect(parentMenu().value).toBe(""))
+  addTodo("Next one")
+  await screen.findByText("Next one")
+  expect(server.rows.at(-1)).not.toHaveProperty("parentId")
+})
+
+it("forgets the chosen epic when a new project is typed", async () => {
+  fireEvent.change(screen.getByLabelText("Project"), { target: { value: "+" } })
+  flush()
+  pickParent("a")
+  fireEvent.input(screen.getByLabelText("Project key"), {
+    target: { value: "eng" },
+  })
+  flush()
+  expect(parentMenu().value).toBe("")
+  addTodo("First in ENG")
+  await screen.findByText("First in ENG")
+  expect(server.rows.at(-1)).toMatchObject({ projectKey: "ENG" })
+  expect(server.rows.at(-1)).not.toHaveProperty("parentId")
+})
