@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Save skill folders with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep folder edits steady while saving",
+          "description": "While a skill folder is saving, Ditto temporarily disables file editing so the saved folder reflects the edits you submitted."
+        }
+      ]
+    }
+  ]
+}
