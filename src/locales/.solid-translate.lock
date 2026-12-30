@@ -94357,6 +94357,54 @@
     "See current items in your lists": {
       "hash": "0ca255191a185d26",
       "source": "See current items in your lists"
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.",
+      "hash": "b8ae4ab05c50bf7a"
+    },
+    "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.": {
+      "source": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.",
+      "hash": "67e690bd6ac17684"
+    },
+    "Keep the conversation flowing": {
+      "source": "Keep the conversation flowing",
+      "hash": "102ab4eee427bff7"
+    },
+    "Keep tool permissions open while holding Enter": {
+      "source": "Keep tool permissions open while holding Enter",
+      "hash": "fcd187ce32f17351"
+    },
+    "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.": {
+      "source": "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.",
+      "hash": "b993d9fcd775d025"
+    },
+    "Send a message while Ditto is replying": {
+      "source": "Send a message while Ditto is replying",
+      "hash": "fc2d300a94a3b21e"
+    },
+    "Smoother file editing": {
+      "source": "Smoother file editing",
+      "hash": "41eb6bc7b12dc030"
+    },
+    "Smoother tool selection": {
+      "source": "Smoother tool selection",
+      "hash": "1ddd400103be228e"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "source": "Switch between preview and source without disrupting edits",
+      "hash": "d1f1e1241a0ddba9"
+    },
+    "Search chat history": {
+      "hash": "e82222090987ca85",
+      "source": "Search chat history"
+    },
+    "See when older messages are loading": {
+      "hash": "85fe205a0b299562",
+      "source": "See when older messages are loading"
+    },
+    "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.": {
+      "hash": "1ca523f1157e7101",
+      "source": "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress."
     }
   }
 }
