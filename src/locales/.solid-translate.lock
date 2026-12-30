@@ -92102,6 +92102,10 @@
       "source": "Get help finding your agents",
       "hash": "54cc292792dfba76"
     },
+    "Go back to simple steps?": {
+      "hash": "5289ef8e4d37757e",
+      "source": "Go back to simple steps?"
+    },
     "If Ditto is open without an active session, the launcher now explains how to get to your agents.": {
       "source": "If Ditto is open without an active session, the launcher now explains how to get to your agents.",
       "hash": "909272a548c4f0d9"
@@ -92946,6 +92950,10 @@
       "source": "Read notification controls and replies in your language",
       "hash": "bb5bbf9383d627a9"
     },
+    "Remove and go back": {
+      "hash": "97b9011530bc92b0",
+      "source": "Remove and go back"
+    },
     "Reorder pinned agents on mobile": {
       "source": "Reorder pinned agents on mobile",
       "hash": "c1e5739fbd9c26cd"
@@ -93253,6 +93261,18 @@
     "See a draft's updated name in the list": {
       "hash": "6b928cbff4c88196",
       "source": "See a draft's updated name in the list"
+    },
+    "Simple steps run one after another. Branches, loops and parallel connections will be removed, and so will these steps: {{steps}}. Your other steps stay.": {
+      "hash": "dd26fee97a672fc8",
+      "source": "Simple steps run one after another. Branches, loops and parallel connections will be removed, and so will these steps: {{steps}}. Your other steps stay."
+    },
+    "Simple steps run one after another. Your steps stay, but branches, loops and parallel connections will be removed.": {
+      "hash": "14647b2701780506",
+      "source": "Simple steps run one after another. Your steps stay, but branches, loops and parallel connections will be removed."
+    },
+    "Stay in the graph editor": {
+      "hash": "6f4a490722e0cdc0",
+      "source": "Stay in the graph editor"
     },
     "The account merge wizard now gives the receiving account controls to decline a request, making the choice to merge clear.": {
       "hash": "f80bec297836bb4f",

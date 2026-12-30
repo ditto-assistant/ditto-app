@@ -210,6 +210,7 @@ import {
   RecipeForm,
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
+import { graphToSimpleSteps } from "./graphToSimpleSteps"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 import type { JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -538,24 +539,29 @@ export const WorkflowEditor: Component<{
   // INLINE on this same page — no navigation. The embedded RecipeForm reports its
   // live spec + validity through this handle; WorkflowEditor owns everything else.
   const [advanced, setAdvanced] = createSignal(!!props.seedAdvancedSpec)
-  // Once the graph editor has been opened it stays mounted (hidden) so toggling
-  // back to the simple list never discards graph work.
-  const [advEntered, setAdvEntered] = createSignal(!!props.seedAdvancedSpec)
   const [advSpec, setAdvSpec] = createSignal<RecipeWriteSpec | null>(
     props.seedAdvancedSpec ?? null
   )
   const [advHandle, setAdvHandle] = createSignal<RecipeFormHandle | null>(null)
   // The graph was opened by a change Ditto made, not on the steps as they were.
   let graphOpenedOnChange = false
+  // The graph was filled from the simple steps, so while nobody has changed it
+  // the list already says the same.
+  let graphFromList = false
+  // The steps live in one editor at a time: opening the graph fills it from
+  // the list (or from what Ditto drafted), and going back fills the list from
+  // the graph (see backToSimple).
   const goAdvanced = (spec?: RecipeWriteSpec) => {
-    // Seed the graph from an explicit spec, or (first time) from the simple steps.
-    // Re-entering keeps the graph the user already built.
-    if (spec) {
-      graphOpenedOnChange = true
-      setAdvSpec(spec)
-    } else if (!advSpec()) setAdvSpec(toRecipeSpec())
-    setAdvEntered(true)
+    if (spec) graphOpenedOnChange = true
+    graphFromList = !spec
+    setAdvSpec(spec ?? toRecipeSpec())
     setAdvanced(true)
+  }
+  const closeGraph = () => {
+    setAdvanced(false)
+    setAdvSpec(null)
+    setAdvHandle(null)
+    graphAtOpen = undefined
   }
 
   // Draft autosave (new workflows only — never mutate a live recipe mid-edit):
@@ -1722,6 +1728,7 @@ export const WorkflowEditor: Component<{
       advanced: boolean
       advSpec: RecipeWriteSpec | null
       description: string | undefined
+      graphOpenedOnChange: boolean
     }
   }
   const [usedFix, setUsedFix] = createSignal<UsedFix | null>(null)
@@ -1841,6 +1848,7 @@ export const WorkflowEditor: Component<{
       advanced: graph,
       advSpec: graph ? (advHandle()?.spec() ?? null) : null,
       description: untrack(description),
+      graphOpenedOnChange,
     }
     if (fix.draft.needsGraph || graph) {
       const h = advHandle()
@@ -1874,19 +1882,14 @@ export const WorkflowEditor: Component<{
     })
     setRemovedSteps([])
     setDescription(before.description)
-    if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
-    else {
-      setAdvanced(false)
-      // The draft was in the simple editor: the graph forgets the fix, so
-      // opening it later seeds it from the restored steps, not from what was
-      // undone. A draft that was in the graph keeps its graph.
-      if (!before.advanced) {
-        setAdvSpec(null)
-        setAdvEntered(false)
-        setAdvHandle(null)
-        graphOpenedOnChange = false
-        graphAtOpen = undefined
-      }
+    if (before.advanced && before.advSpec) {
+      const h = advanced() ? advHandle() : null
+      if (h) h.load(before.advSpec)
+      else goAdvanced(before.advSpec)
+    } else {
+      // The draft was in the simple editor, so the graph goes with the fix.
+      closeGraph()
+      graphOpenedOnChange = before.graphOpenedOnChange
     }
     setUsedFix(null)
     trackWorkflow({ action: "repair_undone" })
@@ -2035,8 +2038,8 @@ export const WorkflowEditor: Component<{
   // Changes to a workflow that already exists are never autosaved, so leaving
   // would lose them. The page is compared with how it opened, so typing
   // something and taking it back is not a change. The step list and the graph
-  // write the same steps in their own ways, and one keeps its work while the
-  // other shows, so each is compared with its own start.
+  // write the same steps in their own ways, so each is compared with its own
+  // start.
   const listContent = () =>
     JSON.stringify({
       spec: toRecipeSpec(),
@@ -2055,12 +2058,12 @@ export const WorkflowEditor: Component<{
     })
   const graphContent = (graph: RecipeFormHandle) =>
     JSON.stringify(graph.content())
-  const listAtOpen = untrack(listContent)
+  let listAtOpen = untrack(listContent)
   let graphAtOpen: string | undefined
   createEffect(
     () => advHandle(),
     (graph) => {
-      if (graph && !graphOpenedOnChange) graphAtOpen ??= graphContent(graph)
+      if (graph) graphAtOpen ??= graphContent(graph)
     }
   )
   const hasUnsavedEdits = (): boolean => {
@@ -2072,6 +2075,100 @@ export const WorkflowEditor: Component<{
       graphAtOpen !== undefined &&
       graphContent(graph) !== graphAtOpen
     )
+  }
+
+  // Back to the simple steps, with the graph's work in them. A list can't hold
+  // branches, loops or control steps, so losing those is asked first.
+  let backToSimpleEl: HTMLButtonElement | undefined
+  let openGraphEl: HTMLButtonElement | undefined
+  const openGraph = (event: MouseEvent) => {
+    goAdvanced()
+    // The pressed button is hidden with the list.
+    flush()
+    moveFocusFromPressed(event, { control: backToSimpleEl })
+  }
+  const showList = (event: MouseEvent) => {
+    closeGraph()
+    setStepsOpen(true)
+    flush()
+    moveFocusFromPressed(event, {
+      // The way back into the graph is there only with technical details on.
+      control: openGraphEl?.isConnected
+        ? openGraphEl
+        : document.getElementById("wf-steps-toggle"),
+    })
+  }
+  const backToSimple = async (event: MouseEvent) => {
+    const open = advHandle()
+    if (graphFromList && (!open || graphContent(open) === graphAtOpen)) {
+      showList(event)
+      return
+    }
+    // Plain data: nothing in the list stays linked to the graph's own store.
+    const read = (): RecipeWriteSpec | null => {
+      const spec = advHandle()?.content() ?? advSpec()
+      return spec && JSON.parse(JSON.stringify(spec))
+    }
+    const asked = read()
+    if (!asked) return
+    const { exact, dropped } = graphToSimpleSteps(asked)
+    if (!exact) {
+      const ok = await requestConfirmation({
+        title: t(msg("Go back to simple steps?")),
+        content: dropped.length
+          ? t(
+              msg(
+                "Simple steps run one after another. Branches, loops and parallel connections will be removed, and so will these steps: {{steps}}. Your other steps stay."
+              ),
+              { steps: andList(dropped, t) }
+            )
+          : t(
+              msg(
+                "Simple steps run one after another. Your steps stay, but branches, loops and parallel connections will be removed."
+              )
+            ),
+        confirmLabel: t(msg("Remove and go back")),
+        cancelLabel: t(msg("Stay in the graph editor")),
+        variant: "destructive",
+      })
+      if (!ok || disposed || !advanced()) return
+    }
+    // Read again: a draft may have landed in the graph while it was asked.
+    const spec = read()
+    if (!spec) return
+    const hadEdits = hasUnsavedEdits()
+    const flat = graphToSimpleSteps(spec)
+    const before: InputParam[] =
+      graphFromList && graphAtOpen
+        ? (JSON.parse(graphAtOpen).inputSchema ?? [])
+        : []
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b)
+    const params = spec.inputSchema ?? []
+    // Inputs the graph left alone stay as the list has them, half-typed
+    // choices and all.
+    const inputs =
+      graphFromList && same(params, before)
+        ? null
+        : params.map((p) => {
+            const mine = f.inputs.find((x) => x.name === p.name)
+            return mine && before.some((b) => same(b, p))
+              ? snapshot(mine)
+              : toEditorInput(p, nextInputId++)
+          })
+    if (inputs)
+      set((s) => {
+        s.inputs = inputs
+      })
+    set((s) => {
+      s.steps = flat.steps.length ? toWFSteps(flat.steps) : [blankStep()]
+    })
+    setRemovedSteps([])
+    setDescription(spec.description || undefined)
+    showList(event)
+    // The same workflow, shown as a list: looking at it is not an edit.
+    if (flat.exact && !hadEdits) listAtOpen = untrack(listContent)
+    else if (!flat.exact) graphOpenedOnChange = true
   }
 
   // At the plan's workflow limit no draft can be saved, however often it is
@@ -4055,8 +4152,7 @@ export const WorkflowEditor: Component<{
           </label>
         </Show>
 
-        {/* Simple step list. Stays mounted (hidden) under the graph editor so
-          switching back never loses the linear steps. */}
+        {/* Simple step list. Stays mounted (hidden) under the graph editor. */}
         <div class={[viewStack, { hidden: advanced() }]}>
           {/* The detail behind the outline, one tap away: the things that
               change each time (when there are none yet) and the steps. */}
@@ -4067,6 +4163,7 @@ export const WorkflowEditor: Component<{
                 open={!stepsFolded()}
                 aria-expanded={!stepsFolded() ? "true" : "false"}
                 aria-controls="wf-steps-body"
+                id="wf-steps-toggle"
                 data-testid="workflow-edit-steps"
                 onClick={() => setStepsOpen(stepsFolded())}
               >
@@ -4157,7 +4254,12 @@ export const WorkflowEditor: Component<{
                 {/* Branches/loops/parallel — the same page, inline, no navigation. */}
                 <Show when={technical()}>
                   <ActionRow>
-                    <TextAction onClick={() => goAdvanced()}>
+                    <TextAction
+                      ref={(el: HTMLButtonElement) => {
+                        openGraphEl = el
+                      }}
+                      onClick={openGraph}
+                    >
                       <T>Need branches or loops? Open the graph editor</T>
                     </TextAction>
                   </ActionRow>
@@ -4184,12 +4286,17 @@ export const WorkflowEditor: Component<{
           </section>
         </div>
 
-        {/* Graph editor: an in-place expansion of this same page. Mounted once
-          opened and toggled with the simple list via `hidden` so no work is lost. */}
-        <Show when={advEntered()}>
-          <div class={[sectionStack, { hidden: !advanced() }]}>
+        {/* Graph editor: an in-place expansion of this same page. Its work goes
+          into the simple steps on the way back (see backToSimple). */}
+        <Show when={advanced()}>
+          <div class={sectionStack}>
             <div class="flex items-center justify-between gap-2">
-              <BackAction onClick={() => setAdvanced(false)}>
+              <BackAction
+                ref={(el: HTMLButtonElement) => {
+                  backToSimpleEl = el
+                }}
+                onClick={(event) => void backToSimple(event)}
+              >
                 <T>Back to simple steps</T>
               </BackAction>
               <span class={cn("flex items-center gap-1.5", helperText)}>

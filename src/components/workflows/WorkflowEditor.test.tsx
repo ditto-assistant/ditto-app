@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { setShowTechnicalDetails } from "./technicalDetails"
 import { WorkflowEditor } from "./WorkflowEditor"
-import type { InputParam } from "@/api/recipes"
+import type { InputParam, RecipeWriteSpec } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
 import { setErrorActionHandlers } from "@/lib/errors"
@@ -32,6 +32,8 @@ const state = vi.hoisted(() => ({
   replan: vi.fn(),
   confirm: vi.fn(),
   graphReady: undefined as ((handle: unknown) => void) | undefined,
+  // The spec the graph editor was last opened with.
+  graphSpec: undefined as RecipeWriteSpec | undefined,
   // The schedule (automation) writes, and the hook options they were made with.
   createSchedule: vi.fn(),
   updateSchedule: vi.fn(),
@@ -142,8 +144,12 @@ vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
 vi.mock("@/components/recipes/RecipeForm", () => ({
-  RecipeForm: (props: { onReady?: (handle: unknown) => void }) => {
+  RecipeForm: (props: {
+    onReady?: (handle: unknown) => void
+    initialSpec?: RecipeWriteSpec
+  }) => {
     state.graphReady = props.onReady
+    state.graphSpec = props.initialSpec
     return null
   },
 }))
@@ -568,8 +574,133 @@ describe("workflow draft exits", () => {
     expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
     goal = "Changed in the graph"
     expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
-    // The simple list keeps the graph's work mounted, so it still counts.
+    // Its work goes into the simple list, so it still counts there.
     fireEvent.click(screen.getByRole("button", { name: /Back to simple/ }))
+    flush()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
+  })
+
+  // The graph editor with `spec` in it, as if the person had built it there.
+  const holdInGraph = (spec: () => Partial<RecipeWriteSpec>) => {
+    const content = () => ({ name: "", steps: [], edges: [], ...spec() })
+    state.graphReady!({
+      spec: content,
+      content,
+      validationError: () => null,
+      hasContent: () => true,
+      load: vi.fn(),
+    })
+    flush()
+  }
+  const press = (name: RegExp) => {
+    fireEvent.click(screen.getByRole("button", { name }))
+    flush()
+  }
+  const graphStep = (key: string, goal: string) => ({
+    key,
+    name: key,
+    kind: "agentic" as const,
+    goal,
+  })
+  const openGraphWith = (changed: Partial<RecipeWriteSpec>) => {
+    press(/Open the graph editor/)
+    let spec: Partial<RecipeWriteSpec> = {
+      steps: [graphStep("a", "Original goal")],
+    }
+    holdInGraph(() => spec)
+    spec = changed
+  }
+
+  it("brings the graph's steps into the simple list, and the list's into the graph", async () => {
+    setShowTechnicalDetails(true)
+    flush()
+    renderEditor()
+    openGraphWith({
+      steps: [graphStep("a", "Original goal"), graphStep("b", "Say done")],
+      edges: [{ from: "a", to: "b", kind: "seq" }],
+    })
+    press(/Back to simple/)
+    expect(screen.getByLabelText("Goal for step 2")).toHaveValue("Say done")
+    expect(state.confirm).not.toHaveBeenCalled()
+
+    fireEvent.input(screen.getByLabelText("Goal for step 1"), {
+      target: { value: "Changed in the list" },
+    })
+    flush()
+    press(/Open the graph editor/)
+    expect(state.graphSpec?.steps.map((s) => s.goal)).toEqual([
+      "Changed in the list",
+      "Say done",
+    ])
+  })
+
+  it("asks before a loop is lost, and keeps the steps either way", async () => {
+    setShowTechnicalDetails(true)
+    flush()
+    renderEditor()
+    openGraphWith({
+      steps: [graphStep("a", "Original goal"), graphStep("b", "Say done")],
+      edges: [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "a", kind: "loop_back", maxIterations: 3 },
+      ],
+    })
+    state.confirm.mockResolvedValueOnce(false)
+    press(/Back to simple/)
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Go back to simple steps?",
+      cancelLabel: "Stay in the graph editor",
+    })
+    await new Promise((done) => setTimeout(done, 0))
+    flush()
+    expect(screen.getByRole("button", { name: /Back to simple/ })).toBeVisible()
+
+    press(/Back to simple/)
+    await waitFor(() =>
+      expect(screen.getByLabelText("Goal for step 2")).toHaveValue("Say done")
+    )
+    expect(screen.queryByRole("button", { name: /Back to simple/ })).toBeNull()
+  })
+
+  it("names the steps only the graph can hold", async () => {
+    state.confirm.mockResolvedValue(false)
+    setShowTechnicalDetails(true)
+    flush()
+    renderEditor()
+    openGraphWith({
+      steps: [
+        graphStep("a", "Original goal"),
+        { key: "r", name: "Which way", kind: "router" },
+      ],
+      edges: [{ from: "a", to: "r", kind: "seq" }],
+    })
+    press(/Back to simple/)
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0].content).toContain("Which way")
+  })
+
+  it("shows a saved graph workflow as a list without calling that an edit", () => {
+    const steps = [graphStep("a", "First"), graphStep("b", "Second")]
+    const edges = [{ from: "a", to: "b", kind: "seq" as const }]
+    const seed = { name: "Saved", description: "What it is", steps, edges }
+    render(() => (
+      <WorkflowEditor
+        existing={{ recipeId: "active-recipe" }}
+        seedName="Saved"
+        seedAdvancedSpec={seed}
+        onDone={() => {}}
+      />
+    ))
+    flush()
+    holdInGraph(() => seed)
+    press(/Back to simple/)
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue("First")
+    expect(screen.getByLabelText("Goal for step 2")).toHaveValue("Second")
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
+    fireEvent.input(screen.getByLabelText("Goal for step 2"), {
+      target: { value: "Second, changed" },
+    })
     flush()
     expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
   })
