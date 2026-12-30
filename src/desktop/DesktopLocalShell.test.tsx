@@ -103,7 +103,7 @@ describe("DesktopLocalShell", () => {
     // Clicking a Ditto Cloud feature shows the inline prompt with single Sign in with Ditto button.
     await fireEvent.click(getByTestId("cloud-gate-workflows"))
     const inlinePrompt = getByTestId("cloud-feature-inline-prompt")
-    expect(inlinePrompt.textContent).toContain("Cloud Workflows")
+    expect(inlinePrompt.textContent).toContain("Cloud workflows")
     expect(inlinePrompt.textContent).toContain("Sign in with Ditto")
 
     // Native T3 Code CLI panel appears when t3Detected is true and dispatches tasks.

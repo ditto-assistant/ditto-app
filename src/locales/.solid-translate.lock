@@ -34822,6 +34822,10 @@
       "hash": "939c924ea53cd5f4",
       "source": "Authorization did not match this account. Try again."
     },
+    "Browse apps & services": {
+      "hash": "ffc24472ab6ee1d2",
+      "source": "Browse apps & services"
+    },
     "Browse Apps & services": {
       "hash": "05217e295ab83462",
       "source": "Browse Apps & services"
@@ -57870,6 +57874,10 @@
       "hash": "d89a97ebfb8f77a4",
       "source": "Local chat failed. Try again or switch engines."
     },
+    "Local chats": {
+      "hash": "ef8dc54d0d9ea141",
+      "source": "Local chats"
+    },
     "Local Chats": {
       "hash": "a2e186ed78b746d5",
       "source": "Local Chats"
@@ -57885,6 +57893,10 @@
     "Local inference engine": {
       "hash": "1169309dad660217",
       "source": "Local inference engine"
+    },
+    "Local memories": {
+      "hash": "6896e55bcdbd24f8",
+      "source": "Local memories"
     },
     "Local Memories": {
       "hash": "2c8b11d17acf3bcc",
@@ -80370,6 +80382,10 @@
       "source": "The saved value didn’t match. Keep your original copy and unlock again to check the item.",
       "hash": "0902c3d41c989fef"
     },
+    "Unlock vault": {
+      "hash": "75018776fbaa619d",
+      "source": "Unlock vault"
+    },
     "Unlock Vault": {
       "source": "Unlock Vault",
       "hash": "b41986e3f585d91d"
@@ -81346,6 +81362,10 @@
       "source": "Idle-only scheduling",
       "hash": "910ce875419fe2e5"
     },
+    "Install & enable sidecar": {
+      "hash": "7d29a48867d80dd3",
+      "source": "Install & enable sidecar"
+    },
     "Install & Enable Sidecar": {
       "source": "Install & Enable Sidecar",
       "hash": "b2175b6b886000e2"
@@ -81397,6 +81417,10 @@
     "Only accept compute leases while this Mac is idle.": {
       "source": "Only accept compute leases while this Mac is idle.",
       "hash": "6639503464745f84"
+    },
+    "Opt-in consent & risk acknowledgment": {
+      "hash": "1950e733aebc13fb",
+      "source": "Opt-in consent & risk acknowledgment"
     },
     "Opt-In Consent & Risk Acknowledgment": {
       "source": "Opt-In Consent & Risk Acknowledgment",
@@ -81470,6 +81494,10 @@
       "source": "Strict SHA-256 verification required before execution (release checksum pending pin)",
       "hash": "bf637b781018101c"
     },
+    "Tier 2 blocked": {
+      "hash": "66773756cc02f982",
+      "source": "Tier 2 blocked"
+    },
     "Tier 2 Blocked": {
       "source": "Tier 2 Blocked",
       "hash": "6e62d40d74e5ddac"
@@ -81478,9 +81506,17 @@
       "source": "Tier 2 isolation checks blocking confidential leases:",
       "hash": "5898f731f61f204d"
     },
+    "Tier 2 ready": {
+      "hash": "580997bc65878bd3",
+      "source": "Tier 2 ready"
+    },
     "Tier 2 Ready": {
       "source": "Tier 2 Ready",
       "hash": "26913be18eaf6e78"
+    },
+    "Uninstall sidecar": {
+      "hash": "315f8b76828fda09",
+      "source": "Uninstall sidecar"
     },
     "Uninstall Sidecar": {
       "source": "Uninstall Sidecar",
@@ -81558,6 +81594,10 @@
       "hash": "c10529851ad89bd3",
       "source": "Not synced yet"
     },
+    "Offline / sync error": {
+      "hash": "d3cbe8cfaef1ae0a",
+      "source": "Offline / sync error"
+    },
     "Offline / Sync Error": {
       "hash": "022ebf565a33c299",
       "source": "Offline / Sync Error"
@@ -81566,9 +81606,17 @@
       "hash": "e45ceb73ca49c698",
       "source": "Pending sync"
     },
+    "Pending Tier 2 verification": {
+      "hash": "7fde7e121fed2f2a",
+      "source": "Pending Tier 2 verification"
+    },
     "Pending Tier 2 Verification": {
       "hash": "4df707d620c444d1",
       "source": "Pending Tier 2 Verification"
+    },
+    "Re-attest & sync": {
+      "hash": "3d2bba1fa68eac8b",
+      "source": "Re-attest & sync"
     },
     "Re-attest & Sync": {
       "hash": "24151714371edb5d",
@@ -81621,6 +81669,10 @@
     "This Mac isn't enrolled yet": {
       "hash": "7bc533167a378497",
       "source": "This Mac isn't enrolled yet"
+    },
+    "Tier 2 verified": {
+      "hash": "ed885549788c455d",
+      "source": "Tier 2 verified"
     },
     "Tier 2 Verified": {
       "hash": "db99c6c5900ec539",
@@ -81769,6 +81821,10 @@
     "Ditto Chat": {
       "hash": "ce54048db2414d3e",
       "source": "Ditto Chat"
+    },
+    "Hybrid coding + chat": {
+      "hash": "946f00cec1cbce69",
+      "source": "Hybrid coding + chat"
     },
     "Hybrid Coding + Chat": {
       "hash": "d615345bdd3bd33f",

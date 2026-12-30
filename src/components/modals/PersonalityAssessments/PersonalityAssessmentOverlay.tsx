@@ -1007,7 +1007,7 @@ export default function PersonalityAssessmentOverlay() {
                         )}
                       >
                         <Sparkles class="h-5 w-5 mr-2" />
-                        <T>Update Ditto&apos;s Understanding</T>
+                        <T>Update Ditto&apos;s understanding</T>
                       </Button>
                     </div>
                   </Match>
@@ -1026,7 +1026,7 @@ export default function PersonalityAssessmentOverlay() {
                                 </div>
                                 <div class="min-w-0 flex-1">
                                   <h3 class="font-semibold text-base sm:text-lg text-foreground">
-                                    <T>Update Ditto&apos;s Understanding</T>
+                                    <T>Update Ditto&apos;s understanding</T>
                                   </h3>
                                   <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 text-xs sm:text-sm text-muted-foreground">
                                     <span>

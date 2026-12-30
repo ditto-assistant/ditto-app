@@ -119,7 +119,7 @@ const COMMANDS: {
   },
   {
     command: "new-chat",
-    title: "New Chat",
+    title: "New chat",
     icon: { type: "glyph", name: "chat" },
   },
   {
@@ -180,7 +180,7 @@ function settingsRow(settings: LauncherSettings): Row {
   )
   return {
     key: "settings",
-    title: chosen ? "Launcher Shortcut" : "Set a Launcher Shortcut",
+    title: chosen ? "Launcher shortcut" : "Set a launcher shortcut",
     detail: chosen?.label ?? "Open this bar from any app",
     icon: { type: "glyph", name: "keyboard" },
     kind: "Ditto",
@@ -245,7 +245,7 @@ function settingsView(input: ViewInput): View {
   if (shortcut)
     rows.push({
       key: "shortcut:",
-      title: "Turn Off",
+      title: "Turn off",
       detail: "",
       icon: { type: "glyph", name: "keyboard" },
       kind: "",

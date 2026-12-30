@@ -473,7 +473,7 @@ function DesktopSubscriptionLauncherInner(props: {
                     onClick={() => handleModeChange("coding")}
                   >
                     <span class="block text-sm font-medium text-foreground">
-                      <T>Hybrid Coding + Chat</T>
+                      <T>Hybrid coding + chat</T>
                     </span>
                     <span class="block text-[11px] text-muted-foreground">
                       {availableProjects().length > 0 ? (

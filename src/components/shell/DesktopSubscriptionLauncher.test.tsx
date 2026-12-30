@@ -233,7 +233,7 @@ describe("DesktopSubscriptionLauncher", () => {
     expect(request.endpoint).toBeUndefined()
   })
 
-  it("supports Hybrid Coding + Chat mode with project selection", async () => {
+  it("supports Hybrid coding + chat mode with project selection", async () => {
     const queryClient = new QueryClient()
     const [hosts] = createSignal<Host[]>([
       makeHost({
