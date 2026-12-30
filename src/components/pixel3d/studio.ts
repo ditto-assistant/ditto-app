@@ -7,6 +7,7 @@ import { type Frame, frame } from "./frames"
 import { atEase } from "./idle"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
+import { Smooth } from "./smooth"
 import { Stage } from "./stage"
 
 /**
@@ -87,6 +88,8 @@ const SETTLES = 20
 /** The same with nothing to express: just enough to finish what it was at. */
 const SETTLES_AT_EASE = 2.5
 const EASY = new Set(["happy", "warm", "bashful", "curious"])
+/** The most canvas pixels to use for each CSS pixel. */
+const SHARPEST = 4
 /** The sheet everything is drawn on, in device pixels. It grows if it has to. */
 const SHEET = { width: 512, height: 512 }
 /** The shadow of one Pixel and its props: its size, and half its width. */
@@ -128,7 +131,7 @@ export async function openStudio(
   try {
     renderer = new THREE.WebGLRenderer({
       alpha: true,
-      // Smooth edges come from drawing extra pixels. Built-in smoothing lets
+      // Smooth edges come from smooth.ts. Built-in smoothing lets
       // buried parts of the arms and legs sparkle through the surface.
       antialias: false,
       // Without a graphics card the flat Pixel is the better one.
@@ -202,6 +205,15 @@ class Studio {
   /** Someone new has no picture yet, so the next round doesn't wait. */
   private newcomer = false
   dark = isDark()
+  private readonly smooth: Smooth
+  /** Moving to another screen or zooming the page changes how sharp it is. */
+  private readonly resized = () => {
+    let any = false
+    for (const seat of this.seats) any = seat.size() || any
+    if (!any) return
+    this.newcomer = true
+    this.wake()
+  }
   private readonly redrawAll = () => this.redraw()
   private readonly stopCalm: () => void
   private readonly theme = new MutationObserver(() => {
@@ -219,6 +231,7 @@ class Studio {
     renderer.setPixelRatio(1)
     renderer.setSize(SHEET.width, SHEET.height, false)
     renderer.autoClear = false
+    this.smooth = new Smooth(renderer)
     const { scene } = this
     this.suns = {
       big: addLights(scene, 1024),
@@ -254,6 +267,7 @@ class Studio {
     this.nowhere.lookAt(0, 2e5, 1)
     this.theme.observe(document.documentElement, { attributeFilter: ["class"] })
     this.stopCalm = onCalm(this.redrawAll)
+    window.addEventListener("resize", this.resized)
     const sheet = renderer.domElement
     sheet.addEventListener("webglcontextlost", () => onGraphics?.(false))
     sheet.addEventListener("webglcontextrestored", () => {
@@ -271,6 +285,8 @@ class Studio {
   close() {
     this.theme.disconnect()
     this.stopCalm()
+    window.removeEventListener("resize", this.resized)
+    this.smooth.dispose()
     this.renderer.dispose()
     this.renderer.forceContextLoss()
   }
@@ -286,7 +302,7 @@ class Studio {
     this.scene.add(model.root)
     model.root.updateMatrixWorld()
     model.setDark(true)
-    await this.renderer.compileAsync(this.scene, this.camera)
+    await this.smooth.compile(this.scene, this.camera)
     this.scene.remove(model.root)
     stage.dispose()
   }
@@ -500,10 +516,7 @@ class Studio {
       const { x, y } = this.room(w, h)
       const { root } = model
       root.visible = true
-      renderer.setViewport(x, y, w, h)
-      renderer.setScissor(x, y, w, h)
-      renderer.clear()
-      renderer.render(scene, camera)
+      this.smooth.render(scene, camera, x, y, w, h)
       root.visible = false
       if (together) root.position.sub(this.apart[i])
       this.drawn.push({ canvas, x, y })
@@ -572,15 +585,18 @@ class Seat {
     this.set(wish, performance.now() / 1000)
   }
 
-  private size() {
+  /** Fits the canvas to the wish and the screen. Returns whether that cleared it. */
+  size() {
     const { canvas, wish } = this
-    const scale = Math.min(3, (window.devicePixelRatio || 1) * 2)
+    const scale = Math.min(SHARPEST, window.devicePixelRatio || 1)
     const w = Math.round(wish.width * scale)
     const h = Math.round(wish.height * scale)
-    if (canvas.width === w && canvas.height === h) return
+    if (canvas.width === w && canvas.height === h) return false
     canvas.width = w
     canvas.height = h
     this.blank = true
+    this.stale = true
+    return true
   }
 
   set(wish: PixelWish, now: number) {
