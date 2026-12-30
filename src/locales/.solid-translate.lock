@@ -8686,6 +8686,10 @@
       "hash": "95b2d7a709322fe5",
       "source": "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
     },
+    "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore.": {
+      "hash": "f5acabea2c73f8a3",
+      "source": "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
+    },
     "The paged preview could not render: {0}": {
       "hash": "8073ba3c1213f8fa",
       "source": "The paged preview could not render: {0}"

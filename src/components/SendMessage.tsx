@@ -250,6 +250,7 @@ import {
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import {
   type ComposeSubmitReceipt,
+  type MessageEditDraft,
   useComposeContext,
 } from "@/contexts/ComposeContext"
 import { msg, T, useT, Var } from "@/i18n"
@@ -2064,6 +2065,7 @@ export default function SendMessage(props: SendMessageProps) {
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
+    keepsMessageEdit,
     replyingTo = () => null,
     setReplyingTo = () => {},
     clearMessageReply = () => {},
@@ -4006,6 +4008,11 @@ export default function SendMessage(props: SendMessageProps) {
     data: RollbackData,
     mentions: ComposerContextMention[]
   ): number | null => {
+    // An edit that was not sent is still open in its chat; a second copy of
+    // the same text would only ask to be restored over it.
+    const edit =
+      activeSubmission?.data === data ? activeSubmission.edit : undefined
+    if (edit && keepsMessageEdit(edit, data.messageText)) return null
     const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
     if (
       uid !== authUser()?.uid ||
@@ -4053,6 +4060,8 @@ export default function SendMessage(props: SendMessageProps) {
     revision: ComposerRevision
     data: RollbackData
     mentions: ComposerContextMention[]
+    /** The message edit this send carries, if any. */
+    edit?: MessageEditDraft
     dispatched: boolean
     /** The server accepted the prompt (its reply stream opened). */
     streamOpened?: boolean
@@ -6516,6 +6525,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     let messageEditDeleted = false
+    let restoreDraftBehindEdit: (() => void) | null = null
     // On the legacy /prompt path without chat commands, block editing a sent
     // message while the active agent is still responding; non-edit follow-ups
     // proceed directly through /prompt instead of stranding in a clientless queue.
@@ -6852,6 +6862,7 @@ export default function SendMessage(props: SendMessageProps) {
       revision: submissionRevision,
       data: submittedDraft,
       mentions: submittedMentions,
+      ...(messageEdit ? { edit: messageEdit } : {}),
       dispatched: false,
       consumed: false,
       pairID: "",
@@ -7599,7 +7610,28 @@ export default function SendMessage(props: SendMessageProps) {
           // The destructive half happens only after consent and uploads have
           // succeeded. Finish the edit before clearing the composer so the
           // normal draft is cleared exactly like an ordinary successful send.
-          finishMessageEdit()
+          //
+          // Opening another page or chat and coming back ends this send's
+          // claim on the box. If the box still holds just this edit, take the
+          // claim up again, or the sent text would stay behind as a draft.
+          const current = observeComposerRevision()
+          if (
+            !composerRevisions.sameScope(submissionRevision, current) &&
+            editingMessage() === messageEdit &&
+            message() === submittedMessageText &&
+            images().length === submittedDraft.images.length &&
+            documents().length === submittedDraft.documents.length &&
+            audios().length === submittedDraft.audios.length
+          ) {
+            submissionRevision = current
+            ownedSubmission.revision = current
+          }
+          restoreDraftBehindEdit = finishMessageEdit(messageEdit, {
+            message: submittedMessageText,
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
+          })
           dispatchMemoryUpdated({
             memoryId: messageEdit.pairID,
             action: "deleted",
@@ -7687,6 +7719,10 @@ export default function SendMessage(props: SendMessageProps) {
           submissionRevision = observeComposerRevision()
           ownedSubmission.revision = submissionRevision
         }
+        // The draft set aside for an edit is newer than what was just sent:
+        // if the send fails, the edit is kept for recovery beside it.
+        restoreDraftBehindEdit?.()
+        flush()
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
@@ -8791,11 +8827,20 @@ export default function SendMessage(props: SendMessageProps) {
 
           const invalidReplyTarget = isInvalidReplyTargetError(error)
           if (messageEditDeleted) {
-            errorMessage = t(
-              msg(
-                "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
-              )
+            errorMessage = composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
             )
+              ? t(
+                  msg(
+                    "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+                  )
+                )
+              : t(
+                  msg(
+                    "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
+                  )
+                )
           } else if (invalidReplyTarget) {
             errorMessage = t(
               msg(
