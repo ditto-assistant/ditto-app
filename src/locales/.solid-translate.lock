@@ -93553,6 +93553,46 @@
     "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
       "hash": "ba5101487a1db3be",
       "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
+    },
+    "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back.": {
+      "source": "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back.",
+      "hash": "f04311d36abc9dfb"
+    },
+    "Keep avatar details visible while customizing": {
+      "source": "Keep avatar details visible while customizing",
+      "hash": "5085dfe6848173d0"
+    },
+    "Restore a removed workflow step": {
+      "source": "Restore a removed workflow step",
+      "hash": "857e69e249466366"
+    },
+    "See existing accessories in the preview": {
+      "source": "See existing accessories in the preview",
+      "hash": "57c27301b77dff92"
+    },
+    "Understand why a step stays put": {
+      "source": "Understand why a step stays put",
+      "hash": "07284831a77bf7d8"
+    },
+    "When the workflow editor blocks you from moving a step, it explains why the step must stay in place.": {
+      "source": "When the workflow editor blocks you from moving a step, it explains why the step must stay in place.",
+      "hash": "7ac33a15658a0786"
+    },
+    "When you customize an agent, its existing avatar accessories stay visible while you edit its name. They’re replaced when you change the avatar’s color or shape.": {
+      "source": "When you customize an agent, its existing avatar accessories stay visible while you edit its name. They’re replaced when you change the avatar’s color or shape.",
+      "hash": "7e69e0170d7c675a"
+    },
+    "See why Ditto can't merge an agent": {
+      "hash": "233325279462b396",
+      "source": "See why Ditto can't merge an agent"
+    },
+    "Understand agent merge limits": {
+      "hash": "ee3991a49d76eece",
+      "source": "Understand agent merge limits"
+    },
+    "When an agent has too many skills, Ditto now tells you why it can’t merge the agent.": {
+      "hash": "c480a909b64f373f",
+      "source": "When an agent has too many skills, Ditto now tells you why it can’t merge the agent."
     }
   }
 }
