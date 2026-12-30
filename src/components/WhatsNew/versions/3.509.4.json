@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit skill folders with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Protect unsaved folder edits",
+          "description": "Closing Skills now asks before discarding unsaved changes to existing skill folders. The editor also clears an outdated file selection when you switch folders, helping keep edits on the folder you intended."
+        }
+      ]
+    }
+  ]
+}

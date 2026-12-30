@@ -91521,6 +91521,18 @@
     "The Ditto Desktop launcher now shows your agents’ 3D avatars, matching the characters you see elsewhere in the app. Ditto now uses the updated look instead of paper-style avatars.": {
       "hash": "ec93909335ad0837",
       "source": "The Ditto Desktop launcher now shows your agents’ 3D avatars, matching the characters you see elsewhere in the app. Ditto now uses the updated look instead of paper-style avatars."
+    },
+    "Closing Skills now asks before discarding unsaved changes to existing skill folders. The editor also clears an outdated file selection when you switch folders, helping keep edits on the folder you intended.": {
+      "hash": "a426c46a8d93b0a8",
+      "source": "Closing Skills now asks before discarding unsaved changes to existing skill folders. The editor also clears an outdated file selection when you switch folders, helping keep edits on the folder you intended."
+    },
+    "Edit skill folders with confidence": {
+      "hash": "b6dabc90a031f77d",
+      "source": "Edit skill folders with confidence"
+    },
+    "Protect unsaved folder edits": {
+      "hash": "9ee0720a0c66a395",
+      "source": "Protect unsaved folder edits"
     }
   }
 }
