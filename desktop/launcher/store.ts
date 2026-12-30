@@ -10,12 +10,15 @@ import {
 interface LauncherStoreData {
   settings: LauncherSettings
   usage: LauncherUsage
+  /** Nicknames for browser profiles, by profile id. */
+  nicknames: Record<string, string>
 }
 
 export function parseStore(value: unknown): LauncherStoreData {
   const data = (value && typeof value === "object" ? value : {}) as {
     settings?: { shortcut?: unknown }
     usage?: { items?: unknown; learned?: unknown }
+    nicknames?: unknown
   }
   const items: Record<string, UsageEntry> = {}
   for (const [id, entry] of entries(data.usage?.items)) {
@@ -29,10 +32,14 @@ export function parseStore(value: unknown): LauncherStoreData {
     if (typeof id === "string" && Number.isFinite(at))
       learned[query] = { id, at: at as number }
   }
+  const nicknames: Record<string, string> = {}
+  for (const [id, nickname] of entries(data.nicknames))
+    if (typeof nickname === "string" && nickname) nicknames[id] = nickname
   const shortcut = data.settings?.shortcut
   return {
     settings: { shortcut: isLauncherShortcut(shortcut) ? shortcut : null },
     usage: { items, learned },
+    nicknames,
   }
 }
 
@@ -70,6 +77,10 @@ export class LauncherStore {
 
   get usage(): LauncherUsage {
     return this.data.usage
+  }
+
+  get nicknames(): Record<string, string> {
+    return this.data.nicknames
   }
 
   update(patch: Partial<LauncherStoreData>): Promise<void> {

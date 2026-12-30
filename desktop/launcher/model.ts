@@ -18,6 +18,21 @@ export interface LauncherApp {
   used?: UsageEntry
 }
 
+/** A browser profile, such as "Work" in Google Chrome. */
+export interface LauncherProfile {
+  id: string
+  /** The browser it belongs to. */
+  appId: string
+  browser: string
+  directory: string
+  name: string
+  email: string
+  /** What the person calls it here, or empty. */
+  nickname: string
+  /** When Chrome last used it, only for ordering. */
+  activeAt: number
+}
+
 export interface LauncherAgent {
   id: string
   name: string
@@ -137,6 +152,7 @@ export type LauncherPanelEvent =
   | {
       type: "state"
       apps: LauncherApp[]
+      profiles: LauncherProfile[]
       snapshot: LauncherSnapshot | null
       usage: LauncherUsage
       settings: LauncherSettings
