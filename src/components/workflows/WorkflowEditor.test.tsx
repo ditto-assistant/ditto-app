@@ -3594,3 +3594,77 @@ describe("bounded schedule run limits", () => {
     expect(state.promote).toHaveBeenCalledTimes(1)
   })
 })
+
+describe("removing a step", () => {
+  const goals = () =>
+    screen
+      .getAllByRole("textbox", { name: /Goal for step/ })
+      .map((el) => (el as HTMLTextAreaElement).value)
+  const press = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }))
+    flush()
+  }
+  const open = () =>
+    render(() => (
+      <WorkflowEditor
+        seedSteps={[
+          { type: "agentic", goal: "Find the news." },
+          { type: "agentic", goal: "Sum it up." },
+          { type: "agentic", goal: "" },
+        ]}
+        onDone={vi.fn()}
+      />
+    ))
+
+  it("offers the step back where it was, and focus follows", () => {
+    open()
+    press("Remove step 1")
+    expect(goals()).toEqual(["Sum it up.", ""])
+    expect(screen.getByText("Removed Step 1")).toBeTruthy()
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Undo" })
+    )
+
+    press("Undo")
+    expect(goals()).toEqual(["Find the news.", "Sum it up.", ""])
+    expect(screen.queryByText("Removed Step 1")).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Remove step 1" })
+    )
+  })
+
+  it("brings several back in turn, around a step added since", () => {
+    open()
+    press("Remove step 2")
+    press("Remove step 1")
+    press("Add step")
+    expect(goals()).toEqual(["", ""])
+
+    press("Undo")
+    expect(goals()).toEqual(["Find the news.", "", ""])
+    press("Undo")
+    expect(goals()).toEqual(["Find the news.", "Sum it up.", "", ""])
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("drops an empty step without a word and moves focus to Add step", () => {
+    open()
+    press("Remove step 3")
+    expect(goals()).toEqual(["Find the news.", "Sum it up."])
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Add step" })
+    )
+  })
+
+  it("ignores a held Enter, which would remove and undo in turn", () => {
+    open()
+    const button = screen.getByRole("button", { name: "Remove step 1" })
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(button, { key: "Enter", repeat: true })).toBe(
+      false
+    )
+    const field = screen.getByRole("textbox", { name: "Goal for step 1" })
+    expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(true)
+  })
+})
