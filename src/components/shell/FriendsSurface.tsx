@@ -45,12 +45,19 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { identityInitials } from "@/components/shell/displayIdentity"
 import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { toast } from "@/lib/toast"
 
 type SortDirection = "ascending" | "descending"
 const SEARCH_DEBOUNCE_MS = 250
+
+// Dismiss returns focus to the opener before Enter may be released.
+function preventSearchReopen(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 function initialsFor(user: FriendUser | null | undefined): string {
   return identityInitials(
@@ -279,6 +286,7 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
             ref={(element) => {
               addFriendTrigger = element
             }}
+            onKeyDown={preventSearchReopen}
             onClick={openSearch}
             aria-haspopup="dialog"
             aria-label={t(msg("Find friends"))}
@@ -298,6 +306,7 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
             ref={(element) => {
               addFriendTrigger = element
             }}
+            onKeyDown={preventSearchReopen}
             onClick={openSearch}
             aria-haspopup="dialog"
             aria-label={t(msg("Add friend"))}
@@ -594,6 +603,7 @@ function ContactsView(props: {
               </span>
               <button
                 type="button"
+                onKeyDown={preventSearchReopen}
                 onClick={props.onFindPeople}
                 aria-haspopup="dialog"
               >
