@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep paid-agent messages up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Check the current price before sending",
+          "description": "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending."
+        }
+      ]
+    }
+  ]
+}
