@@ -13,6 +13,9 @@ import { createMemo, createSignal, createUniqueId, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { SovereignStatus } from "@/api/sovereignMemory"
 import SovereignRestoreForm from "@/components/sovereign/SovereignRestoreForm"
+import SovereignSpaces, {
+  SovereignSpacesIntro,
+} from "@/components/sovereign/SovereignSpaces"
 import SovereignVaultSetupCard from "@/components/sovereign/SovereignVaultSetupCard"
 import { sovereignErrorMessage } from "@/components/sovereign/sovereignErrors"
 import { Badge } from "@/components/ui/badge"
@@ -91,12 +94,15 @@ export default function SovereignMemoryPanel() {
     status.isSuccess ? status.data : undefined
   )
   const sovereign = () => statusData()?.enrolled === true
-  const roster = useSovereignRoster(sovereign)
+  // Keys for sovereign spaces alone leave the account on Standard Protection.
+  const hasVault = () => sovereign() || statusData()?.spacesOnly === true
+  const roster = useSovereignRoster(hasVault)
   const local = useLocalSovereignDevice(() => true)
   const localData = createMemo(() => queryData(local))
   const revoke = useRevokeSovereignDevice()
   const { showConfirmationDialog } = useConfirmationDialog()
   const headingId = createUniqueId()
+  const [spacesSetup, setSpacesSetup] = createSignal(false)
   const [revoking, setRevoking] = createSignal<string | null>(null)
 
   const localDeviceId = () => localData()?.deviceId ?? null
@@ -239,9 +245,22 @@ export default function SovereignMemoryPanel() {
         <DataFlowContract sovereign={sovereign()} />
 
         <Show
-          when={sovereign()}
-          fallback={<SovereignVaultSetupCard onComplete={onEnrolled} />}
+          when={hasVault()}
+          fallback={
+            <>
+              <SovereignSpacesIntro
+                open={spacesSetup()}
+                onOpenChange={setSpacesSetup}
+              />
+              <Show when={!spacesSetup()}>
+                <SovereignVaultSetupCard onComplete={onEnrolled} />
+              </Show>
+            </>
+          }
         >
+          <Show when={localEnrolled()}>
+            <SovereignSpaces />
+          </Show>
           <Show when={localData()?.platform === "web"}>
             <div
               class="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground"

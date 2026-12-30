@@ -129,6 +129,19 @@ export function sovereignErrorMessage(
             "Your 24/7 enclave access can't move to new keys right now, so nothing was changed. Try again later."
           )
         )
+      case "bad_connect_code":
+        return t(
+          msg(
+            "That isn't a complete connect code. Copy all of it, from dac1_ to the end."
+          )
+        )
+      case "unknown_space":
+      case "no_epoch_key":
+        return t(
+          msg(
+            "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again."
+          )
+        )
       case "receipt_mismatch":
         return t(
           msg(
@@ -190,6 +203,8 @@ export function sovereignErrorMessage(
             "Your account uses Ditto's earlier encryption, which Sovereign Memory can't move yet. Nothing was changed."
           )
         )
+      case "sovereign_not_enrolled":
+        return t(msg("Set up keys for sovereign spaces first."))
       case "sovereign_mpc_unavailable":
       case "sovereign_mpc_quorum_unavailable":
         return t(
