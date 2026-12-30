@@ -301,9 +301,7 @@ describe("GenUI field controls", () => {
     flush()
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
     flush()
-    expect(
-      await view.findByText('Say what "other" means for Style.')
-    ).toBeInTheDocument()
+    expect(await view.findByText("Type your other answer.")).toBeInTheDocument()
     expect(seen).toHaveLength(0)
 
     fireEvent.input(view.getByLabelText(/Style — other/), {
@@ -338,9 +336,7 @@ describe("GenUI field controls", () => {
     fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
     flush()
 
-    expect(
-      await view.findByText("Bedrooms must be at most 6.")
-    ).toBeInTheDocument()
+    expect(await view.findByText("Enter 6 or less.")).toBeInTheDocument()
     expect(seen).toHaveLength(0)
   })
 
