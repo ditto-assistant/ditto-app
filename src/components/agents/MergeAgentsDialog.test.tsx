@@ -356,6 +356,28 @@ describe("MergeAgentsDialog", () => {
     expect(screen.getByRole("button", { name: "Merge agents" })).toBeDisabled()
   })
 
+  it("wraps long destination names with their identifying suffixes", async () => {
+    const name = "Research · " + "M".repeat(96)
+    const first = agent("agent-a123456", { name })
+    const second = agent("agent-b123456", { name })
+    render(() => (
+      <MergeAgentsDialog
+        agent={source}
+        candidates={[first, second]}
+        currentKgID=""
+        open
+        onOpenChange={mocks.onOpenChange}
+      />
+    ))
+    for (const suffix of ["a123456", "b123456"]) {
+      const label = screen.getByText(`${name} · ${suffix}`)
+      expect(label).not.toHaveClass("truncate")
+      expect(label).toHaveClass("[overflow-wrap:anywhere]")
+    }
+    await pick(`${name} · b123456`)
+    expect(screen.getByText(/jobs join/)).toHaveTextContent(`${name} · b123456`)
+  })
+
   it("distinguishes matching names and suffixes even when search hides a candidate", async () => {
     const first = agent("agent-a123456", { name: "Research" })
     const second = agent("agent-b123456", { name: "Research" })
