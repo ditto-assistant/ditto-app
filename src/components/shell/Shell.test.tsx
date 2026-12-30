@@ -84,6 +84,7 @@ import {
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
 import { PageHeading } from "./PageHeading"
+import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import Shell from "./Shell"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { useShellNavigation } from "./ShellNavigationContext"
@@ -4645,6 +4646,32 @@ describe("Shell desktop sidebar", () => {
       expect(document.title).toBe("Memories · Ditto")
     }
   )
+
+  it.each([
+    ["settings", "Einstellungen"],
+    ["todos", "Aufgaben"],
+    ["files", "Bibliothek"],
+    ["archived", "Archiviert"],
+  ])("names the %s page in the person's language", async (surface, name) => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "de")
+    try {
+      setIsDesktop(false)
+      setMainSurface(surface)
+      flush()
+      render(() => (
+        <AppTranslationProvider>
+          <Shell chatFeed={<div>Page</div>} />
+        </AppTranslationProvider>
+      ))
+
+      expect(
+        await within(screen.getByRole("banner")).findByRole("heading", { name })
+      ).toBeInTheDocument()
+      await waitFor(() => expect(document.title).toContain(`${name} · Ditto`))
+    } finally {
+      window.localStorage.removeItem(LOCALE_STORAGE_KEY)
+    }
+  })
 
   it("keeps the shared mobile header on every surface", () => {
     setIsDesktop(false)
