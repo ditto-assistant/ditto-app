@@ -94477,6 +94477,42 @@
     "Search chat media": {
       "hash": "6b7c68ddd299d82c",
       "source": "Search chat media"
+    },
+    "Bring Pixel to life": {
+      "source": "Bring Pixel to life",
+      "hash": "164670a6a4c106f5"
+    },
+    "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.": {
+      "source": "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.",
+      "hash": "528501cb07ec1bac"
+    },
+    "Keep Computer Use ready across updates": {
+      "source": "Keep Computer Use ready across updates",
+      "hash": "c763e6ec773af76d"
+    },
+    "Keep screen-capture permission through updates": {
+      "source": "Keep screen-capture permission through updates",
+      "hash": "1b199f0108aeeebd"
+    },
+    "Play a Pixel move on hover or tap": {
+      "source": "Play a Pixel move on hover or tap",
+      "hash": "f40aa471237a9f8a"
+    },
+    "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.": {
+      "source": "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.",
+      "hash": "a5c4ccb426edb0e7"
+    },
+    "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance.": {
+      "hash": "4ed2562cb69bc713",
+      "source": "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance."
+    },
+    "Keep your avatar details": {
+      "hash": "1087b31f83a633cf",
+      "source": "Keep your avatar details"
+    },
+    "Preserve existing details when saving an avatar": {
+      "hash": "0ef3bade63076306",
+      "source": "Preserve existing details when saving an avatar"
     }
   }
 }

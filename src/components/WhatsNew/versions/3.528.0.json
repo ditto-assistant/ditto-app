@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Bring Pixel to life",
+      "features": [
+        {
+          "type": "new",
+          "title": "Play a Pixel move on hover or tap",
+          "description": "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact."
+        }
+      ]
+    }
+  ]
+}
