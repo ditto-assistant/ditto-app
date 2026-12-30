@@ -8,3 +8,8 @@ export function formatFileSize(sizeBytes: number): string {
   const value = sizeBytes / 1024 ** unitIndex
   return `${value >= 10 || unitIndex === 0 ? Math.round(value) : value.toFixed(1)} ${units[unitIndex]}`
 }
+
+/** Empty when the size isn't known, which the server sends as zero. */
+export function knownFileSize(sizeBytes: number | undefined): string {
+  return sizeBytes ? formatFileSize(sizeBytes) : ""
+}

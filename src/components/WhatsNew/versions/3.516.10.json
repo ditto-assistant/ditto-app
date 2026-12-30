@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the Add friend dialog from reopening",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated friend requests",
+          "description": "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly."
+        }
+      ]
+    }
+  ]
+}

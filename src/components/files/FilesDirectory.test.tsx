@@ -15,6 +15,11 @@ import {
   getNotification,
   runNotificationAction,
 } from "@/components/notifications/notificationList"
+import {
+  readRecentFiles,
+  RECENT_FILES_LIMIT,
+  recordRecentFile,
+} from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
 import { DittoBackendError } from "@/types/errors"
 import { DittoHTTPError } from "@/types/errors"
@@ -35,6 +40,7 @@ import {
   setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
+import { FilesSidebarDirectory } from "./FilesSurface"
 import Library from "./Library"
 import type { ProjectSummary } from "./filesState"
 
@@ -2043,6 +2049,56 @@ describe("FilesDirectory", () => {
     flush()
   })
 
+  it.each([
+    ["the whole list is loaded", true],
+    ["more pages remain", false],
+    ["a search narrows the list", false],
+    ["a kind narrows the list", false],
+  ] as const)(
+    "judges deleted files in a full opened list only when %s",
+    (state, known) => {
+      const more = { items: [otherArtifact] }
+      mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+      mocks.feed.remaining = state === "more pages remain" ? [more] : []
+      mocks.feed.bump()
+      recordRecentFile("user-1", "", otherArtifact, 1)
+      for (let index = 2; index <= RECENT_FILES_LIMIT; index += 1)
+        recordRecentFile(
+          "user-1",
+          "",
+          { agentId: "main", id: `gone-${index}` },
+          index
+        )
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory(
+        state === "a kind narrows the list" ? "docs" : "all"
+      )
+      if (state === "a search narrows the list") directory.setQuery("brief")
+      flush()
+
+      directory.openArtifact(artifact)
+      flush()
+
+      const opened = readRecentFiles("user-1", "").map(
+        (entry) => entry.artifactId
+      )
+      expect(opened).toHaveLength(RECENT_FILES_LIMIT)
+      expect(opened[0]).toBe(artifact.id)
+      // The oldest entry is a file that still exists.
+      expect(opened.includes(otherArtifact.id)).toBe(known)
+      expect(opened.includes("gone-2")).toBe(!known)
+    }
+  )
+
   describe("project navigation ownership", () => {
     const project: ProjectSummary = {
       agentId: "agent-9",
@@ -3144,6 +3200,76 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Project brief,Meeting notes,Shared roadmap"
     )
+  })
+
+  it("shows a file's size in Docs only when it is known", () => {
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 0 }] }]
+    mocks.feed.bump()
+    const { container } = render(() => (
+      <FilesDirectoryProvider>
+        <FileDirectoryList variant="main" />
+      </FilesDirectoryProvider>
+    ))
+    expect(container).toHaveTextContent("Project brief")
+    expect(container).not.toHaveTextContent("0 KB")
+
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 44_032 }] }]
+    mocks.feed.bump()
+    flush()
+    expect(container).toHaveTextContent("43 KB")
+  })
+
+  it("keeps the sidebar's Docs count whatever the filters or search show", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <FilesSidebarDirectory />
+      }
+      mocks.feed.loaded = [
+        {
+          items: [artifact, { ...otherArtifact, path: "Notes/Meeting.md" }],
+        },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("docs")
+      flush()
+      const docs = screen.getByRole("button", { name: "Open Docs folder" })
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.selectFolderFilter("Notes")
+      flush()
+      expect(directory.artifacts()).toHaveLength(1)
+      expect(docs).toHaveTextContent("2 items")
+      directory.selectFolderFilter(null)
+
+      // The server answers a search with only the files that match it.
+      directory.setQuery("brief")
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+      vi.advanceTimersByTime(250)
+      mocks.feed.loaded = [{ items: [artifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.setQuery("")
+      flush()
+      expect(docs).toHaveTextContent("1 item")
+
+      mocks.feed.remaining = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("1+ items")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("renders the same directory truth through main and sidebar adapters", () => {

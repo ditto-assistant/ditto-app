@@ -654,6 +654,22 @@ describe("Todos", () => {
     expect(screen.queryByText(/Ditto adds to-dos/)).toBeNull()
   })
 
+  it("only says nothing matches when something was searched", () => {
+    mocks.query.data = { extractionEnabled: false, items: [] }
+    render(() => <Todos />)
+    const empty = () => screen.getByTestId("todos-empty").textContent
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    expect(empty()).toBe("Nothing to do yet.")
+    fireEvent.input(screen.getByLabelText("Search to-dos"), {
+      target: { value: "deck" },
+    })
+    flush()
+    expect(empty()).toContain("No matches.")
+  })
+
   it("announces how many to-dos a search or project leaves", () => {
     mocks.query.data = {
       extractionEnabled: false,
@@ -871,6 +887,71 @@ describe("Space to-dos", () => {
       projectKey: "ENG",
       expectedUserID: "alice",
     })
+  })
+  it("clears an incompatible parent when editing a new project key", () => {
+    mocks.query.data = {
+      items: [todo({ id: "epic", projectKey: "" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    const key = screen.getByLabelText("Project key")
+    const parent = screen.getByLabelText("Parent epic")
+    const title = screen.getByLabelText("New to-do")
+    fireEvent.input(title, { target: { value: "Ship" } })
+    fireEvent.change(parent, { target: { value: "epic" } })
+    flush()
+    for (const value of ["l", "li", "lif", " life "]) {
+      fireEvent.input(key, { target: { value } })
+      flush()
+      expect(parent).toHaveValue("epic")
+    }
+    fireEvent.blur(key)
+    flush()
+    expect(parent).toHaveValue("epic")
+    fireEvent.input(key, { target: { value: "WORK" } })
+    flush()
+    expect(parent).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled()
+    fireEvent.input(key, { target: { value: "LIFE" } })
+    flush()
+    fireEvent.submit(title.closest("form")!)
+    expect(mocks.create).toHaveBeenCalledWith({
+      title: "Ship",
+      projectKey: "LIFE",
+      expectedUserID: "alice",
+    })
+  })
+  it("does not submit a partial match and clears it on project key blur", () => {
+    mocks.create.mockClear()
+    mocks.query.data = {
+      items: [todo({ id: "epic", projectKey: "LIFE" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    const key = screen.getByLabelText("Project key")
+    const parent = screen.getByLabelText("Parent epic")
+    const title = screen.getByLabelText("New to-do")
+    fireEvent.input(title, { target: { value: "Ship" } })
+    fireEvent.change(parent, { target: { value: "epic" } })
+    flush()
+    fireEvent.input(key, { target: { value: "LI" } })
+    flush()
+    expect(parent).toHaveValue("epic")
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled()
+    fireEvent.submit(title.closest("form")!)
+    expect(mocks.create).not.toHaveBeenCalled()
+    fireEvent.blur(key)
+    flush()
+    expect(parent).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled()
   })
   it("filters legacy empty project keys as LIFE and offers them as parents", () => {
     mocks.query.data = {

@@ -13,6 +13,7 @@ import type { OutlineBlock } from "@/api/recipes"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
+import { hasBlockingSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import type { JSX } from "@solidjs/web"
 
 const rh = vi.hoisted(() => ({
@@ -72,6 +73,9 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => false,
   useReducedMotion: () => () => rh.reducedMotion,
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ requestConfirmation: vi.fn() }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
@@ -174,10 +178,15 @@ const compareOutline: OutlineBlock[] = [
 
 const source = { sessionId: "chat-1", pairIds: ["pair-1"] }
 
-function renderDraft(fromChat = true, providers?: string[] | null) {
+function renderDraft(
+  fromChat = true,
+  providers?: string[] | null,
+  existing?: { recipeId: string }
+) {
   render(() => (
     <WorkflowEditor
       fromChat={fromChat}
+      existing={existing}
       seedName="Vector DB pricing"
       seedInputs={[
         {
@@ -955,6 +964,28 @@ describe("a fix Ditto has is an offer", () => {
     })
     // None of it started another try.
     expect(rh.start).toHaveBeenCalledTimes(1)
+  })
+
+  it("counts as a change to an existing workflow until it is undone", async () => {
+    renderDraft(false, undefined, { recipeId: "r-1" })
+    startTry()
+    const fix = withFix()
+    // A branch, so the fix opens in the graph editor.
+    const repairedSpec = {
+      ...fix.repairedSpec!,
+      edges: [{ from: "gathered", to: "comparison", kind: "seq" }],
+    } as typeof fix.repairedSpec
+    rh.ctl!.settle("done", { ...fix, repairedSpec })
+    flush()
+    const useFix = await screen.findByRole("button", { name: "Use fix" })
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
+    fireEvent.click(useFix)
+    flush()
+    expect(screen.getByText("Graph editor")).toBeInTheDocument()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
   })
 
   it("is not offered once the draft has been edited", async () => {

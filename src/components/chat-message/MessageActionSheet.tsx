@@ -16,6 +16,7 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { useOptionalQueryClient } from "@/lib/autoDecision"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { EnclosingDialogContext } from "@/lib/overlayMount"
 import { getTopDrawerPortalRoot } from "@/lib/topDrawer"
 import MarkdownRenderer from "../MarkdownRenderer"
@@ -25,6 +26,12 @@ import "./MessageActionSheet.css"
 const DISMISS_DISTANCE = 96
 /** A downward flick this fast (px/ms) closes the sheet at any distance. */
 const DISMISS_VELOCITY = 0.5
+
+// Opening the sheet or selecting text moves focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 export interface MessageActionSheetProps {
   open: boolean
@@ -247,6 +254,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                               replyAction = element
                             }}
                             data-testid="message-action-sheet-reply"
+                            onKeyDown={preventRepeatedEnter}
                             onClick={() => {
                               triggerHaptic(HapticPattern.Light)
                               track("conversation", {
@@ -270,6 +278,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                             firstAction = element
                           }}
                           data-testid="message-action-sheet-copy"
+                          onKeyDown={preventRepeatedEnter}
                           onClick={() => void copy()}
                         >
                           <Show
@@ -288,6 +297,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                           type="button"
                           class="message-action-sheet-item"
                           data-testid="message-action-sheet-select"
+                          onKeyDown={preventRepeatedEnter}
                           onClick={() => {
                             setMode("select")
                             // The button that held focus is gone with the list.
@@ -305,6 +315,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                           type="button"
                           class="message-action-sheet-item"
                           data-testid="message-action-sheet-report"
+                          onKeyDown={preventRepeatedEnter}
                           onClick={() => {
                             triggerHaptic(HapticPattern.Light)
                             props.onReport?.()
@@ -340,6 +351,7 @@ export default function MessageActionSheet(props: MessageActionSheetProps) {
                   }}
                   class="message-action-sheet-done"
                   data-testid="message-action-sheet-done"
+                  onKeyDown={preventRepeatedEnter}
                   onClick={close}
                 >
                   <T>Done</T>

@@ -57,6 +57,8 @@ const mocks = vi.hoisted(() => ({
   downloading: vi.fn(),
   download: vi.fn(),
   update: vi.fn(),
+  create: vi.fn(),
+  viewArtifact: vi.fn(),
   remove: vi.fn(),
   readArtifact: vi.fn(),
   mintStreamToken: vi.fn(),
@@ -271,7 +273,7 @@ vi.mock("@/hooks/useDocumentAssistant", () => ({
 }))
 
 vi.mock("@/hooks/useArtifactViewer", () => ({
-  useArtifactViewer: () => ({ viewArtifact: vi.fn() }),
+  useArtifactViewer: () => ({ viewArtifact: mocks.viewArtifact }),
 }))
 
 vi.mock("@/hooks/useMemoryViewer", () => ({
@@ -378,6 +380,7 @@ vi.mock("@/hooks/useAgentArtifacts", async () => ({
         networkMode: options?.failOffline ? "always" : "online",
       }))
   })(),
+  useCreateAgentArtifact: () => ({ isPending: false, mutate: mocks.create }),
   useRenameAgentArtifact: () => ({ isPending: false, mutate: mocks.rename }),
   useDeleteAgentArtifact: (options?: {
     onFailure?: (message: string) => void
@@ -1535,7 +1538,11 @@ describe("FilePreview", () => {
   })
 
   it("keeps focused desktop documents inside the app shell", () => {
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    const originalMatchMedia = window.matchMedia
+    onTestFinished(() => {
+      window.matchMedia = originalMatchMedia
+    })
+    window.matchMedia = vi.fn((query) => ({
       matches: query === "(min-width: 1024px)",
       media: query,
       onchange: null,
@@ -1825,7 +1832,7 @@ describe("FilePreview", () => {
     expect(owner.scrollTop).toBe(528)
     expect(shell.scrollTop).toBe(90)
     expect(document.activeElement).toBe(editor)
-    expect(window.getSelection()?.anchorNode).toBe(heading)
+    expect(heading.contains(window.getSelection()!.anchorNode)).toBe(true)
     expect(targets[1]).toHaveAttribute("aria-current", "location")
 
     await fireEvent.click(
@@ -2072,6 +2079,113 @@ describe("FilePreview", () => {
         expect.objectContaining({ content: edited })
       )
     )
+  })
+
+  const openEditedInPreview = async (name: string) => {
+    const csv = name.endsWith(".csv")
+    const content = csv ? "city,visits\nOslo,1" : '{"status":"ok"}'
+    const file = {
+      ...artifact,
+      title: name,
+      path: name,
+      artifactType: csv ? "csv" : "unknown",
+      fileType: csv ? "csv" : "json",
+      contentType: csv ? "text/csv" : "application/json",
+      content,
+    } as AgentArtifact
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: file, content, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+    mocks.update.mockResolvedValue({ ...file, revision: 2 })
+    const user = {
+      click: async (element: HTMLElement) => {
+        element.focus()
+        await fireEvent.click(element)
+      },
+    }
+    renderPreview()
+    expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+    await user.click(screen.getByRole("button", { name: "Show file source" }))
+    const edited = content.replace("ok", "done").replace("Oslo", "Rome")
+    await fireEvent.input(
+      screen.getByRole("textbox", { name: `Edit ${name}` }),
+      {
+        target: { value: edited },
+      }
+    )
+    await user.click(screen.getByRole("button", { name: "Show file preview" }))
+    expect(screen.getByText("Unsaved changes")).toBeVisible()
+    return { user, edited }
+  }
+
+  it.each(["qa.csv", "qa.json"])(
+    "saves unsaved changes to %s from its preview",
+    async (name) => {
+      const { user, edited } = await openEditedInPreview(name)
+
+      await user.click(screen.getByRole("button", { name: "Save" }))
+
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Save" })).toBeNull()
+      )
+      expect(mocks.update).toHaveBeenCalledOnce()
+      expect(mocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({ content: edited, baseRevision: 1 })
+      )
+      expect(screen.queryByText("Unsaved changes")).toBeNull()
+      // Save went away with the focus on it.
+      await waitFor(() =>
+        expect(document.activeElement).not.toBe(document.body)
+      )
+    }
+  )
+
+  it.each(["metaKey", "ctrlKey"])(
+    "saves a preview with the %s+S shortcut",
+    async (modifier) => {
+      const { edited } = await openEditedInPreview("qa.csv")
+      const toggle = screen.getByRole("button", { name: "Show file source" })
+
+      expect(fireEvent.keyDown(toggle, { key: "s", [modifier]: true })).toBe(
+        false
+      )
+      await waitFor(() =>
+        expect(mocks.update).toHaveBeenCalledWith(
+          expect.objectContaining({ content: edited })
+        )
+      )
+      await waitFor(() =>
+        expect(screen.queryByText("Unsaved changes")).toBeNull()
+      )
+      // Nothing left to save: no second write, and no browser save dialog.
+      expect(
+        fireEvent.keyDown(document.body, { key: "s", metaKey: true })
+      ).toBe(false)
+      expect(mocks.update).toHaveBeenCalledOnce()
+    }
+  )
+
+  it("leaves the save shortcut to a field outside the file", async () => {
+    await openEditedInPreview("qa.csv")
+    const outside = document.createElement("input")
+    document.body.append(outside)
+
+    expect(fireEvent.keyDown(outside, { key: "s", metaKey: true })).toBe(true)
+    expect(mocks.update).not.toHaveBeenCalled()
+    outside.remove()
+  })
+
+  it("keeps Save in the preview when a save fails", async () => {
+    const { user } = await openEditedInPreview("qa.csv")
+    mocks.update.mockRejectedValueOnce(new Error("offline"))
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+
+    expect(await screen.findByText("Save failed")).toBeVisible()
+    expect(screen.getByRole("button", { name: "Save" })).toBeEnabled()
   })
 
   it("edits rendered Markdown in place with a source-mode escape hatch", async () => {
@@ -3872,6 +3986,177 @@ describe("FilePreview", () => {
     }
   )
 
+  const missingFile = () =>
+    new DittoHTTPError(404, "HTTP 404", {
+      payload: { code: "artifact_not_found", status: 404 },
+    })
+  const documentText = () =>
+    screen.getByRole("textbox", { name: "Document content" })
+  const loadLatestOverMyEdit = async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: { artifact, content: "Their version", revision: 4 },
+      isSuccess: true,
+    })
+    renderPreview()
+    await editDraft("My edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    const load = await screen.findByRole("button", { name: "Load latest" })
+    load.focus()
+    await fireEvent.click(load)
+    await waitFor(() =>
+      expect(documentText()).toHaveTextContent("Their version")
+    )
+  }
+
+  it("keeps the edits that Load latest replaced, and swaps them back in", async () => {
+    await loadLatestOverMyEdit()
+    expect(screen.getByText(/^Latest version loaded\./)).toBeVisible()
+
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Restore my edits" })
+    )
+    await waitFor(() => expect(documentText()).toHaveTextContent("My edit"))
+    // Saved on top of the version that was just loaded.
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(mocks.update).toHaveBeenLastCalledWith(
+      expect.objectContaining({ content: "My edit", baseRevision: 4 })
+    )
+
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Switch back" })
+    )
+    await waitFor(() =>
+      expect(documentText()).toHaveTextContent("Their version")
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "Dismiss" }))
+    expect(screen.queryByText(/^Latest version loaded\./)).toBeNull()
+  })
+
+  it.each([
+    ["desktop", true],
+    ["a phone", false],
+  ])("keeps focus in the file after Load latest on %s", async (_, desktop) => {
+    const originalMatchMedia = window.matchMedia
+    onTestFinished(() => {
+      window.matchMedia = originalMatchMedia
+    })
+    window.matchMedia = vi.fn(
+      (media) =>
+        ({
+          matches: desktop,
+          media,
+          addEventListener: () => {},
+          removeEventListener: () => {},
+          addListener: () => {},
+          removeListener: () => {},
+        }) as unknown as MediaQueryList
+    )
+    await loadLatestOverMyEdit()
+    await waitFor(() => {
+      if (desktop) expect(documentText()).toHaveFocus()
+      else expect(document.activeElement).toContainElement(documentText())
+    })
+  })
+
+  it("saves the text as a new file when the file was deleted elsewhere", async () => {
+    mocks.update.mockRejectedValueOnce(missingFile())
+    mocks.create.mockRejectedValueOnce(new Error("offline"))
+    renderPreview()
+    await editDraft("My edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This file was deleted"
+    )
+    expect(screen.getByText("Not saved")).toBeVisible()
+    expect(screen.queryByRole("button", { name: "Retry save" })).toBeNull()
+
+    const saveAsNew = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: "Save as a new file" })
+      )
+    await saveAsNew()
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "The new file could not be saved."
+      )
+    )
+    expect(readFileDraft(scope)?.content).toBe("My edit")
+    expect(mocks.viewArtifact).not.toHaveBeenCalled()
+
+    let finish!: (value: unknown) => void
+    mocks.create.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finish = resolve
+      })
+    )
+    await saveAsNew()
+    await editDraft("My edit, continued")
+    finish({ ...artifact, id: "artifact-new", revision: 1 })
+    await waitFor(() =>
+      expect(mocks.viewArtifact).toHaveBeenCalledWith("artifact-new", "agent-9")
+    )
+    expect(mocks.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        agentId: "agent-9",
+        kg: "",
+        path: "docs/Project brief.md",
+        title: "Project brief",
+        artifactType: "markdown",
+        content: "My edit",
+        keepBoth: true,
+      })
+    )
+    expect(readFileDraft(scope)).toBeNull()
+    expect(
+      readFileDraft({ ...scope, artifactId: "artifact-new" })
+    ).toMatchObject({
+      content: "My edit, continued",
+      sourceContent: "My edit",
+      baseRevision: 1,
+    })
+  })
+
+  it("leaves a deleted file by saving the text as a new one", async () => {
+    mocks.update.mockRejectedValueOnce(missingFile())
+    mocks.create.mockResolvedValueOnce({ ...artifact, id: "artifact-new" })
+    const onBack = renderPreview()
+    await editDraft("My edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await screen.findByRole("alert")
+    await back()
+    const dialog = screen.getByRole("dialog")
+    expect(
+      within(dialog).queryByRole("button", { name: "Save and leave" })
+    ).toBeNull()
+    await fireEvent.click(
+      within(dialog).getByRole("button", { name: "Save as a new file" })
+    )
+    await waitFor(() => expect(onBack).toHaveBeenCalledOnce())
+    expect(mocks.update).toHaveBeenCalledTimes(1)
+    expect(readFileDraft(scope)).toBeNull()
+  })
+
+  it("says the file is gone when it was deleted during a conflict", async () => {
+    mocks.update.mockRejectedValueOnce(new DittoHTTPError(409, "Conflict"))
+    mocks.refetch.mockResolvedValueOnce({
+      data: mocks.read.data,
+      error: missingFile(),
+      isSuccess: false,
+    })
+    renderPreview()
+    await editDraft("My edit")
+    await fireEvent.click(screen.getByRole("button", { name: "Save" }))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Keep my edits" })
+    )
+    expect(
+      await screen.findByRole("button", { name: "Save as a new file" })
+    ).toBeVisible()
+    expect(screen.queryByText("Save conflict")).toBeNull()
+    expect(documentText()).toHaveTextContent("My edit")
+  })
+
   const openSource = async () => {
     await fireEvent.click(
       screen.getByRole("button", { name: "Show file source" })
@@ -4749,7 +5034,11 @@ describe("FilePreview", () => {
   })
 
   it("exposes desktop fullscreen toggle, Open in Library, and layered Escape for embedded chat previews", async () => {
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    const originalMatchMedia = window.matchMedia
+    onTestFinished(() => {
+      window.matchMedia = originalMatchMedia
+    })
+    window.matchMedia = vi.fn((query) => ({
       matches: query === "(min-width: 1024px)",
       media: query,
       onchange: null,
@@ -4823,7 +5112,11 @@ describe("FilePreview", () => {
   })
 
   it("preserves fullscreen mode across artifact metadata updates such as rename", async () => {
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    const originalMatchMedia = window.matchMedia
+    onTestFinished(() => {
+      window.matchMedia = originalMatchMedia
+    })
+    window.matchMedia = vi.fn((query) => ({
       matches: query === "(min-width: 1024px)",
       media: query,
       onchange: null,

@@ -303,6 +303,14 @@ const personalSpaceName = (account: SimulatorAccount) =>
 
 let requests: SimRequest[] = []
 let requestCounter = 0
+interface SimDecline {
+  id: string
+  targetUid: string
+  sourceUid: string
+  createdAt: string
+}
+let declines: SimDecline[] = []
+let declineCounter = 0
 
 const isoIn = (ms: number) => new Date(Date.now() + ms).toISOString()
 
@@ -386,6 +394,8 @@ export function resetAccountMergeSimulatorState(
 ): void {
   requests = seedRequests(extraFlags ? new Set(extraFlags) : undefined)
   requestCounter = 0
+  declines = []
+  declineCounter = 0
 }
 resetAccountMergeSimulatorState()
 
@@ -519,15 +529,17 @@ const sameEmail = (a: unknown, b: string) =>
   a.trim() !== "" &&
   a.trim().toLowerCase() === b.trim().toLowerCase()
 
-const live = (uid: string) =>
+const hasRunningOrFinishFailed = (uid: string) =>
   requests.some(
     (r) =>
       (r.sourceUid === uid || r.targetUid === uid) &&
-      (advance(r).status === "pending" ||
-        r.status === "running" ||
+      (advance(r).status === "running" ||
         // A merge whose last step needs finishing still holds both accounts.
         (r.status === "failed" && r.errorCode === "finish_failed"))
   )
+
+const hasOutgoingPending = (uid: string) =>
+  requests.some((r) => r.sourceUid === uid && advance(r).status === "pending")
 
 export const accountMergeRoutes: SimulatorRoute[] = [
   // ----- Space merge -----
@@ -635,11 +647,16 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     if (simulatorMergeFlag("requests-error"))
       return coded(500, "account_merge_failed", "Simulated failure")
     const uid = actingUid(ctx)
+    const visible = requests
+      .filter((r) => r.sourceUid === uid || r.targetUid === uid)
+      .map((r) => requestJSON(r, uid))
+      .reverse()
+    const pendingIncomingCount = visible.filter(
+      (r) => r.role === "target" && r.status === "pending"
+    ).length
     return {
-      requests: requests
-        .filter((r) => r.sourceUid === uid || r.targetUid === uid)
-        .map((r) => requestJSON(r, uid))
-        .reverse(),
+      requests: visible,
+      pendingIncomingCount,
     }
   }),
   route("POST", "/api/v5/account-merge", (ctx) => {
@@ -680,16 +697,22 @@ export const accountMergeRoutes: SimulatorRoute[] = [
           : "account_merge_confirm_private_chats",
         "Not confirmed"
       )
-    if (live(uid) || live(targetUid))
+    if (hasOutgoingPending(uid) || hasRunningOrFinishFailed(uid))
       return coded(409, "account_merge_in_progress", "In progress")
     const plan = normalizePlan(uid, targetUid, body.plan)
     if (!plan) return coded(400, "account_merge_invalid", "Invalid plan")
+    // Match production blind-start behavior: when the target declined this
+    // sender for good, return a normal 200 pending row to the starter with
+    // targetUid cleared so the request is never delivered to the target.
+    const declinedForGood = declines.some(
+      (d) => d.targetUid === targetUid && d.sourceUid === uid
+    )
     requestCounter += 1
     const request: SimRequest = {
       id: `sim-merge-${requestCounter}`,
       sourceUid: uid,
-      targetUid,
-      targetEmail: known?.email ?? byEmail,
+      targetUid: declinedForGood ? "" : targetUid,
+      targetEmail: declinedForGood ? byEmail : (known?.email ?? byEmail),
       plan,
       status: "pending",
       stage: "requested",
@@ -715,6 +738,11 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       return coded(400, "account_merge_invalid", "Invalid plan")
     if (blockers(request.sourceUid).length > 0)
       return coded(409, "account_merge_blocked", "Blocked")
+    if (
+      hasRunningOrFinishFailed(request.sourceUid) ||
+      hasRunningOrFinishFailed(request.targetUid)
+    )
+      return coded(409, "account_merge_in_progress", "In progress")
     request.status = "running"
     request.stage = "data_moved"
     request.targetApprovedAt = new Date().toISOString()
@@ -756,6 +784,74 @@ export const accountMergeRoutes: SimulatorRoute[] = [
     if (!request || advance(request).status !== "pending")
       return coded(404, "account_merge_not_found", "Not found")
     request.status = "cancelled"
+    if (
+      uid === request.targetUid &&
+      ctx.body &&
+      ctx.body.forGood === true &&
+      !declines.some(
+        (d) => d.targetUid === uid && d.sourceUid === request.sourceUid
+      )
+    ) {
+      declineCounter += 1
+      declines.push({
+        id: `sim-decline-${declineCounter}`,
+        targetUid: uid,
+        sourceUid: request.sourceUid,
+        createdAt: new Date().toISOString(),
+      })
+    }
+    return { ok: true }
+  }),
+  route("POST", "/api/v5/account-merge/decline-all", (ctx) => {
+    const uid = actingUid(ctx)
+    let count = 0
+    for (const r of requests) {
+      if (r.targetUid === uid && advance(r).status === "pending") {
+        r.status = "cancelled"
+        count += 1
+        if (
+          ctx.body &&
+          ctx.body.forGood === true &&
+          !declines.some(
+            (d) => d.targetUid === uid && d.sourceUid === r.sourceUid
+          )
+        ) {
+          declineCounter += 1
+          declines.push({
+            id: `sim-decline-${declineCounter}`,
+            targetUid: uid,
+            sourceUid: r.sourceUid,
+            createdAt: new Date().toISOString(),
+          })
+        }
+      }
+    }
+    return { ok: true, declined: count }
+  }),
+  route("GET", "/api/v5/account-merge/declines", (ctx) => {
+    const uid = actingUid(ctx)
+    return {
+      declines: declines
+        .filter((d) => d.targetUid === uid)
+        .map((d) => {
+          const src = accountFor(d.sourceUid)
+          return {
+            id: d.id,
+            email: src.email,
+            displayName: src.displayName,
+            createdAt: d.createdAt,
+          }
+        })
+        .reverse(),
+    }
+  }),
+  route("DELETE", "/api/v5/account-merge/declines/:id", (ctx) => {
+    const uid = actingUid(ctx)
+    const idx = declines.findIndex(
+      (d) => d.id === ctx.params.id && d.targetUid === uid
+    )
+    if (idx < 0) return coded(404, "account_merge_not_found", "Not found")
+    declines.splice(idx, 1)
     return { ok: true }
   }),
 ]

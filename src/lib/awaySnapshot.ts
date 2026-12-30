@@ -8,6 +8,18 @@ const actionSchema = z.object({
   failed: z.boolean().optional(),
   state: z.enum(["skipped", "opened"]).optional(),
 })
+/**
+ * One email thread waiting for an answer, or a draft they never sent. With
+ * both set, they have started that answer.
+ */
+const emailSchema = z.object({
+  account: z.string().min(1),
+  thread: z.string().min(1),
+  draft: z.string().optional(),
+  label: z.string().optional(),
+  waiting: z.boolean().optional(),
+  state: z.enum(["skipped"]).optional(),
+})
 const workflowSchema = z.object({
   recipeId: z.string().min(1),
   runId: z.string().optional(),
@@ -32,6 +44,8 @@ const updateSchema = z.object({
 export const digestSchema = z.object({
   awaySince: z.string().min(1),
   actions: z.array(actionSchema).max(61).default([]),
+  // From their own inbox. A choice about one counts into this list.
+  emails: z.array(emailSchema).optional().catch(undefined),
   // What ran while they were away. A list this build cannot read is left out
   // rather than taking the decisions down with it.
   workflows: z.array(workflowSchema).optional().catch(undefined),
@@ -48,11 +62,13 @@ export const digestSchema = z.object({
 
 export type AwaySnapshot = z.infer<typeof digestSchema>
 export type AwayAction = z.infer<typeof actionSchema>
+export type AwayEmail = z.infer<typeof emailSchema>
 export type AwayWorkflow = z.infer<typeof workflowSchema>
 
 /** Whether the summary has rows of its own, and so replaces the written text. */
 export const hasAwayRows = (snapshot: AwaySnapshot | undefined): boolean =>
   !!snapshot &&
   (snapshot.actions.length > 0 ||
+    (snapshot.emails?.length ?? 0) > 0 ||
     (snapshot.workflows?.length ?? 0) > 0 ||
     (snapshot.updates?.length ?? 0) > 0)

@@ -47,6 +47,22 @@ function isRecentFileEntry(value: unknown): value is RecentFileEntry {
   )
 }
 
+function writeRecentFiles(
+  userId: string,
+  kgID: string,
+  entries: RecentFileEntry[],
+  storage: RecentFileStorage
+): void {
+  try {
+    storage.setItem(
+      recentFilesStorageKey(userId, kgID),
+      JSON.stringify(entries)
+    )
+  } catch (error) {
+    console.warn("Failed to write V2 recent files:", error)
+  }
+}
+
 export function readRecentFiles(
   userId: string,
   kgID: string,
@@ -82,12 +98,41 @@ export function readRecentFiles(
   }
 }
 
+/**
+ * Drops entries until the list fits. `listed` holds the keys of every file the
+ * Library shows, and only when it was read to its end without a filter. A file
+ * missing from it is probably deleted, so its entry makes room first. Missing
+ * is not proof (the Library leaves out some files, such as those in a
+ * repository archive), so those entries stay while there is room.
+ */
+function fitRecentFiles(
+  entries: RecentFileEntry[],
+  listed: ReadonlySet<string> | null
+): RecentFileEntry[] {
+  let excess = entries.length - RECENT_FILES_LIMIT
+  if (excess <= 0) return entries
+  const unlisted = new Set<RecentFileEntry>()
+  if (listed) {
+    // The first entry is the file being opened; it always stays.
+    for (let index = entries.length - 1; index > 0 && excess > 0; index -= 1) {
+      const entry = entries[index]
+      if (listed.has(`${entry.agentId}:${entry.artifactId}`)) continue
+      unlisted.add(entry)
+      excess -= 1
+    }
+  }
+  return entries
+    .filter((entry) => !unlisted.has(entry))
+    .slice(0, RECENT_FILES_LIMIT)
+}
+
 export function recordRecentFile(
   userId: string,
   kgID: string,
   artifact: Pick<AgentArtifact, "agentId" | "id">,
   accessedAt = Date.now(),
-  storage: RecentFileStorage | null = browserStorage()
+  storage: RecentFileStorage | null = browserStorage(),
+  listed: ReadonlySet<string> | null = null
 ): RecentFileEntry[] {
   if (!storage || !userId.trim() || !artifact.id.trim()) return []
 
@@ -97,22 +142,34 @@ export function recordRecentFile(
     accessedAt,
   }
   const key = `${entry.agentId}:${entry.artifactId}`
-  const entries = [
-    entry,
-    ...readRecentFiles(userId, kgID, storage).filter(
-      (item) => `${item.agentId}:${item.artifactId}` !== key
-    ),
-  ].slice(0, RECENT_FILES_LIMIT)
-
-  try {
-    storage.setItem(
-      recentFilesStorageKey(userId, kgID),
-      JSON.stringify(entries)
-    )
-  } catch (error) {
-    console.warn("Failed to write V2 recent files:", error)
-  }
+  const entries = fitRecentFiles(
+    [
+      entry,
+      ...readRecentFiles(userId, kgID, storage).filter(
+        (item) => `${item.agentId}:${item.artifactId}` !== key
+      ),
+    ],
+    listed
+  )
+  writeRecentFiles(userId, kgID, entries, storage)
   return entries
+}
+
+/** A deleted file gives its place back to files that still exist. */
+export function forgetRecentFile(
+  userId: string,
+  kgID: string,
+  artifact: Pick<AgentArtifact, "agentId" | "id">,
+  storage: RecentFileStorage | null = browserStorage()
+): void {
+  if (!storage || !userId.trim()) return
+  const key = recentFileKey(artifact)
+  const entries = readRecentFiles(userId, kgID, storage)
+  const kept = entries.filter(
+    (entry) => `${entry.agentId}:${entry.artifactId}` !== key
+  )
+  if (kept.length < entries.length)
+    writeRecentFiles(userId, kgID, kept, storage)
 }
 
 export function recentFileAccessedAt(

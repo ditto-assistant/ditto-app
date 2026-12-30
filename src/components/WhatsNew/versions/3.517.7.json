@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Recover document edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your work when a file changes elsewhere",
+          "description": "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file."
+        }
+      ]
+    }
+  ]
+}

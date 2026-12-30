@@ -72,6 +72,7 @@ export const PINNED_MERGE_VERDICTS: ReadonlySet<string> = new Set([
   "agent_transfer_stored_files",
   "company_merge_private_chats",
   "agent_move_private_memories",
+  "agent_merge_too_many_skills",
   "space_merge_encrypted",
   "space_merge_encryption_unavailable",
   "account_merge_encryption_unavailable",
@@ -207,6 +208,15 @@ export function mergeRefusal(
         t(
           msg(
             "The memories from its private chats can't move to another Space yet. Nothing was changed."
+          )
+        )
+      )
+    case "agent_merge_too_many_skills":
+      return refused(
+        t(msg("These agents have too many skills to merge")),
+        t(
+          msg(
+            "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
           )
         )
       )

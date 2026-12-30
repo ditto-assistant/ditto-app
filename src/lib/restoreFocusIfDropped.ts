@@ -119,3 +119,17 @@ export function moveFocusFromPressed(
   const target = targets.control ?? (isKeyboard ? targets.field : null)
   target?.focus({ preventScroll: !isKeyboard })
 }
+
+/**
+ * For `onKeyDown` around buttons that hand focus to each other, such as Remove
+ * and its Undo: without it, an Enter held down would press them in turn.
+ */
+export function ignoreHeldEnter(event: KeyboardEvent): void {
+  if (
+    event.repeat &&
+    event.key === "Enter" &&
+    event.target instanceof Element &&
+    event.target.closest("button")
+  )
+    event.preventDefault()
+}

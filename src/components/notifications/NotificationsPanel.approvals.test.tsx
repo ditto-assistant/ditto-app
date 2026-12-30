@@ -119,7 +119,11 @@ describe("V2 notification tool approvals", () => {
       toggleNotificationsPopover(true)
       flush()
       render(() => <NotificationList compact />)
-      fireEvent.click(screen.getByText("Approval needed: Delete page"))
+      if (!pending) {
+        fireEvent.click(screen.getByText("1 approval already handled"))
+        flush()
+      }
+      fireEvent.click(screen.getByText(/Delete page/))
       flush()
       expect(isNotificationUnread("srv:notification-1")).toBe(false)
       expect(notificationsPopoverOpen()).toBe(true)
@@ -487,10 +491,12 @@ describe("V2 notification tool approvals", () => {
     seedApproval({ ...closed, outcomeUnknown: true })
     flush()
     render(() => <NotificationList />)
+    const handled = "1 approval already handled"
     expect(screen.queryByText("No action needed")).toBeNull()
+    expect(screen.queryByText(handled)).toBeNull()
     seedApproval(closed)
     flush()
-    expect(screen.getByText("No action needed")).toBeInTheDocument()
+    expect(screen.getByText(handled)).toBeInTheDocument()
   })
 })
 

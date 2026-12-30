@@ -33,6 +33,7 @@ export interface WebPushTap {
 
 export function isWebPushSupported(): boolean {
   if (typeof window === "undefined" || isNativePlatform()) return false
+  if (import.meta.env.MODE === "chrome-extension") return false
   if (import.meta.env.VITE_SIMULATOR === "true") return false
   return (
     getPlatformInfo().isPWA &&

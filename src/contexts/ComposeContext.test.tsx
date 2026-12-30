@@ -321,6 +321,13 @@ describe("ComposeProvider callback registration", () => {
   })
 })
 
+const sentEdit = (message: string, documents: File[] = []) => ({
+  message,
+  images: [],
+  documents,
+  audios: [],
+})
+
 describe("ComposeProvider message editing", () => {
   it("restores the prior draft and attachments when an edit is canceled", () => {
     const compose = renderComposeProvider()
@@ -386,26 +393,92 @@ describe("ComposeProvider message editing", () => {
     )
   })
 
-  it("finishes an edit without restoring the previous composer state", () => {
+  it("brings the draft, its files and its reply back after an edit is sent", () => {
     const compose = renderComposeProvider()
-
+    const image = new File(["image"], "draft.png", { type: "image/png" })
+    const document = new File(["document"], "draft.pdf")
+    const audio = new File(["audio"], "draft.wav")
+    const reply = { pairID: "pair-1", role: "user" as const, preview: "hello" }
+    compose().beginMessageReply(reply)
     compose().setMessage("draft")
+    compose().setImages([image])
+    compose().setDocuments([document])
+    compose().setAudios([audio])
     flush()
 
     compose().beginMessageEdit("pair-2", "old text")
     flush()
-
     compose().setMessage("new text")
     flush()
 
-    compose().finishMessageEdit()
-    flush()
-
+    const restore = compose().finishMessageEdit(
+      compose().editingMessage()!,
+      sentEdit("new text")
+    )
     flush()
     expect(compose().editingMessage()).toBeNull()
-
-    flush()
     expect(compose().message()).toBe("new text")
+
+    compose().setMessage("")
+    restore?.()
+    flush()
+    expect(compose().message()).toBe("draft")
+    expect(compose().images()).toEqual([image])
+    expect(compose().documents()).toEqual([document])
+    expect(compose().audios()).toEqual([audio])
+    expect(compose().replyingTo()).toEqual(reply)
+    expect(promptStorageMock.savePrompt).toHaveBeenLastCalledWith(
+      "draft",
+      expect.objectContaining({ replyTo: expect.anything() })
+    )
+  })
+
+  it("keeps text typed while the edit was being sent, after the draft", () => {
+    const compose = renderComposeProvider()
+    compose().setMessage("draft")
+    flush()
+    compose().beginMessageEdit("pair-2", "old text")
+    flush()
+    const restore = compose().finishMessageEdit(
+      compose().editingMessage()!,
+      sentEdit("old text")
+    )
+    compose().setMessage("typed since")
+    restore?.()
+    flush()
+    expect(compose().message()).toBe("draft\n\ntyped since")
+  })
+
+  it("does not bring the sent text or files back with what was added since", () => {
+    const compose = renderComposeProvider()
+    const sentFile = new File(["sent"], "sent.pdf")
+    const newFile = new File(["new"], "new.pdf")
+    compose().setMessage("draft")
+    flush()
+    compose().beginMessageEdit("pair-2", "old text")
+    flush()
+    compose().setMessage("new text and more")
+    compose().setDocuments([sentFile, newFile])
+    flush()
+    compose().finishMessageEdit(
+      compose().editingMessage()!,
+      sentEdit("new text", [sentFile])
+    )?.()
+    flush()
+    expect(compose().message()).toBe("draft\n\nand more")
+    expect(compose().documents()).toEqual([newFile])
+  })
+
+  it("has nothing to bring back when there was no draft", () => {
+    const compose = renderComposeProvider()
+    compose().beginMessageEdit("pair-2", "old text")
+    flush()
+    expect(
+      compose().finishMessageEdit(
+        compose().editingMessage()!,
+        sentEdit("old text")
+      )
+    ).toBeNull()
   })
 
   it("captures the concrete knowledge graph for a shared-message edit", () => {
@@ -818,22 +891,177 @@ describe("ComposeProvider attachment draft ownership", () => {
     expect(compose().documents()).toEqual([b])
   })
 
-  it("leaves an edit's original attachment draft in its own chat", () => {
+  it("keeps an unsent edit, and the draft behind it, with its own chat", () => {
     const { compose, setScope } = scopedComposer()
     const original = file("draft.pdf")
+    const added = file("edit.pdf")
+    compose().setMessage("half a thought")
     compose().setDocuments([original])
     flush()
     compose().beginMessageEdit("pair-a", "old message")
     flush()
-    compose().setDocuments([file("edit.pdf")])
+    const edit = compose().editingMessage()!
+    compose().setMessage("new message")
+    compose().setDocuments([added])
+    flush()
+    promptStorageMock.savePrompt.mockClear()
+
+    setScope("chat-b")
+    flush()
+    expect(compose().message()).toBe("")
+    expect(compose().documents()).toEqual([])
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().keepsMessageEdit(edit, "new message")).toBe(true)
+    expect(compose().keepsMessageEdit(edit, "other")).toBe(false)
+
+    setScope("chat-a")
+    flush()
+    expect(compose().editingMessage()).toBe(edit)
+    expect(compose().message()).toBe("new message")
+    expect(compose().documents()).toEqual([added])
+    expect(promptStorageMock.savePrompt).not.toHaveBeenCalled()
+
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().message()).toBe("half a thought")
+    expect(compose().documents()).toEqual([original])
+
+    setScope("chat-b")
+    flush()
+    setScope("chat-a")
+    flush()
+    expect(compose().editingMessage()).toBeNull()
+  })
+
+  it("keeps the edit over the chat's saved draft, which cancel brings back", () => {
+    const { compose, setScope } = scopedComposer()
+    compose().setMessage("half a thought")
+    flush()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    compose().setMessage("new message")
     flush()
     setScope("chat-b")
     flush()
-    expect(compose().documents()).toEqual([])
-    expect(compose().editingMessage()).toBeNull()
+    promptStorageMock.hydration = {
+      prompt: "half a thought",
+      updatedAt: 3,
+      source: "local",
+    }
     setScope("chat-a")
     flush()
-    expect(compose().documents()).toEqual([original])
+    expect(compose().message()).toBe("new message")
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().message()).toBe("half a thought")
+  })
+
+  it("ends an edit sent from its chat without touching the chat now open", () => {
+    const { compose, setScope } = scopedComposer()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    const sent = compose().editingMessage()!
+    setScope("chat-b")
+    flush()
+    compose().beginMessageEdit("pair-b", "another message")
+    flush()
+
+    expect(
+      compose().finishMessageEdit(sent, sentEdit("old message"))
+    ).toBeNull()
+    flush()
+    expect(compose().editingMessage()?.pairID).toBe("pair-b")
+    expect(compose().message()).toBe("another message")
+
+    setScope("chat-a")
+    flush()
+    expect(compose().editingMessage()).toBeNull()
+  })
+
+  it("keeps a document that finishes validating after its edit's chat was left", () => {
+    const { compose, setScope } = scopedComposer()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    const attach = compose().captureDocumentAttachmentTarget()
+    setScope("chat-b")
+    flush()
+    const late = file("late.pdf")
+    attach([late])
+    flush()
+    expect(compose().documents()).toEqual([])
+    setScope("chat-a")
+    flush()
+    expect(compose().documents()).toEqual([late])
+  })
+
+  it.each(["before", "after"])(
+    "keeps a document checked %s its edit was sent from another chat",
+    (when) => {
+      const { compose, setScope } = scopedComposer()
+      const sentFile = file("sent.pdf")
+      const late = file("late.pdf")
+      compose().beginMessageEdit("pair-a", "old message")
+      flush()
+      compose().setDocuments([sentFile])
+      flush()
+      const edit = compose().editingMessage()!
+      const attach = compose().captureDocumentAttachmentTarget()
+      setScope("chat-b")
+      flush()
+      if (when === "before") attach([late])
+      compose().finishMessageEdit(edit, sentEdit("old message", [sentFile]))
+      if (when === "after") attach([late])
+      flush()
+      expect(compose().documents()).toEqual([])
+      setScope("chat-a")
+      flush()
+      expect(compose().editingMessage()).toBeNull()
+      expect(compose().documents()).toEqual([late])
+    }
+  )
+
+  it("brings an edit back after a temporary chat", () => {
+    const [temporary, setTemporary] = createSignal(false)
+    attachmentSurface.temporary = temporary
+    const { compose } = scopedComposer()
+    compose().setMessage("half a thought")
+    flush()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    setTemporary(true)
+    flush()
+    expect(compose().editingMessage()).toBeNull()
+    expect(compose().message()).toBe("half a thought")
+    setTemporary(false)
+    flush()
+    expect(compose().message()).toBe("old message")
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().message()).toBe("half a thought")
+  })
+
+  it("puts text forwarded to a chat with an open edit in the draft behind it", () => {
+    const { compose, setScope } = scopedComposer()
+    promptStorageMock.hydration = {
+      prompt: "",
+      updatedAt: 0,
+      source: "none",
+    }
+    compose().setMessage("half a thought")
+    flush()
+    compose().beginMessageEdit("pair-a", "old message")
+    flush()
+    setScope("chat-b")
+    flush()
+    queueComposerPrefill("user-a", "main", "forwarded", {
+      onBlocked: "append",
+    })
+    setScope("chat-a")
+    flush()
+    expect(compose().message()).toBe("old message")
+    compose().cancelMessageEdit()
+    flush()
+    expect(compose().message()).toBe("half a thought\n\nforwarded")
   })
 
   it("hides saved files while the destination graph is still resolving", () => {

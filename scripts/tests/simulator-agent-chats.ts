@@ -1610,7 +1610,7 @@ export async function runSpaceMainAgentChat(page: Page) {
   const description = "Keep drafts concise and preserve the author's voice."
   const chooseSpace = async (label: string) => {
     // The space switcher heads the agents: the desktop pane, or the phone's
-    // app menu. Its choices open in a portaled menu of radio items.
+    // app menu. It opens the Space switcher.
     const mobile = (page.viewportSize()?.width ?? 1440) < 1024
     if (mobile) await openMobileAppMenu(page)
     const scope = page.locator(
@@ -1626,12 +1626,10 @@ export async function runSpaceMainAgentChat(page: Page) {
       return
     }
     await trigger.click()
-    const choice = page.locator(".workspace-menu").getByRole("menuitemradio", {
-      name: new RegExp(`^${label}`),
-    })
-    // The menu enters with a scale animation; keyboard activation selects
-    // without chasing the moving item (as the chat filter above does).
-    await choice.press("Enter")
+    // The bubbles glide in; the search field selects without chasing them.
+    const search = page.locator(".space-switcher").getByRole("combobox")
+    await search.fill(label)
+    await search.press("Enter")
     try {
       await scope
         .getByRole("button", {

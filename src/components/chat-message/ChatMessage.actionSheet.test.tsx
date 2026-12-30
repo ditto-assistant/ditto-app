@@ -184,6 +184,52 @@ describe("ChatMessage phone action sheet (DITTO-2635)", () => {
     expect(focusMainInput).toHaveBeenCalledTimes(1)
   })
 
+  it("returns to the keyboard trigger after Done without reopening on repeat", async () => {
+    setPhone(true)
+    renderReply()
+    const trigger = screen.getByTestId("message-action-sheet-trigger")
+    trigger.focus()
+    trigger.click()
+    await settle()
+    screen.getByTestId("message-action-sheet-select").click()
+    await settle()
+    const done = screen.getByTestId("message-action-sheet-done")
+    done.focus()
+    done.click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(trigger).toHaveFocus()
+    const enter = (repeat: boolean, isComposing = false) =>
+      trigger.dispatchEvent(
+        new KeyboardEvent("keydown", {
+          key: "Enter",
+          bubbles: true,
+          cancelable: true,
+          repeat,
+          isComposing,
+        })
+      )
+    expect(enter(true)).toBe(false)
+    expect(enter(false)).toBe(true)
+    expect(enter(true, true)).toBe(true)
+  })
+
+  it("leaves focus on the reply composer when the sheet closes", async () => {
+    setPhone(true)
+    const { container } = renderReply({ canReplyToMessage: true })
+    const composer = document.createElement("textarea")
+    container.append(composer)
+    focusMainInput.mockImplementationOnce(() => composer.focus())
+    const trigger = screen.getByTestId("message-action-sheet-trigger")
+    trigger.focus()
+    trigger.click()
+    await settle()
+    screen.getByTestId("message-action-sheet-reply").click()
+    await settle()
+    await vi.advanceTimersByTimeAsync(50)
+    expect(composer).toHaveFocus()
+  })
+
   it("opens on a held touch, with a haptic, and swallows the lift's click", async () => {
     setPhone(true)
     renderReply()

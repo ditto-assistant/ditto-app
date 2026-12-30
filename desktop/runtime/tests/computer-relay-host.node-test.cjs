@@ -298,7 +298,7 @@ test("live screen uses the enabled helper alone over an authenticated relay", { 
       call: async (name, args) => {
         calls++;
         assert.equal(name, "computer_get_desktop_state");
-        assert.deepEqual(args, {});
+        assert.deepEqual(args, { max_image_dimension: 1280 });
         return { content: [{type: "image", mimeType: "image/png", data: "cG5n"}], structuredContent: {scale_factor: 2} };
       },
     }),

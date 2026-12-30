@@ -22,11 +22,11 @@ import { ViewPlansButton } from "@/components/billing/ViewPlansButton"
 import { Button } from "@/components/ui/button"
 import { Switch } from "@/components/ui/switch"
 import { useAuth } from "@/hooks/useAuth"
-import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
 import { queryData } from "@/lib/queryData"
+import { openHandleField } from "@/lib/settingsDeepLinks"
 import { toast } from "@/lib/toast"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 
@@ -52,8 +52,8 @@ function parseAllowlistText(raw: string): string[] {
  */
 export const AgentEmailSection: Component<{
   agentId: string
-  /** Closes the editor hosting this section, then opens Plans & usage. */
-  onViewPlans?: (open: () => void) => void
+  /** Closes the editor hosting this section, then opens a Settings page. */
+  leave?: (open: () => void) => void
 }> = (props) => {
   const t = useT()
   const auth = useAuth()
@@ -354,7 +354,11 @@ export const AgentEmailSection: Component<{
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => requestSettings()}
+                    onClick={() =>
+                      props.leave
+                        ? props.leave(openHandleField)
+                        : openHandleField()
+                    }
                   >
                     <T>Set handle</T>
                   </Button>
@@ -396,7 +400,7 @@ export const AgentEmailSection: Component<{
                     </Show>
                     <Show when={canUpgrade()}>
                       <div class="mt-2">
-                        <ViewPlansButton leave={props.onViewPlans} />
+                        <ViewPlansButton leave={props.leave} />
                       </div>
                     </Show>
                   </div>

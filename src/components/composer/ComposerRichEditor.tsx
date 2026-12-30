@@ -472,9 +472,16 @@ export function ComposerRichEditor(props: ComposerRichEditorProps) {
 
           const currentProps = readProps()
 
-          // When the @ mention / skill picker is open, delegate navigation/selection/Esc to SendMessage first.
+          // Shift+Enter still belongs to the editor's normal line splitting.
+          const lineBreak =
+            event.key === "Enter" &&
+            event.shiftKey &&
+            !event.ctrlKey &&
+            !event.metaKey &&
+            !event.altKey
           if (
             currentProps.mentionActive &&
+            !lineBreak &&
             ["ArrowUp", "ArrowDown", "Enter", "Tab", "Escape"].includes(
               event.key
             )

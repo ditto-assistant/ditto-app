@@ -1521,7 +1521,12 @@ async function waitForConnectorDrawerClearance(page: Page): Promise<boolean> {
               (frame) =>
                 (!click || frame.t >= click.t) &&
                 frame.drawer > 0 &&
-                (frame.clearance > 0 || frame.width < record.frames[0].width)
+                // Full-screen details cover the chat without resizing it.
+                (frame.clearance > 0 ||
+                  frame.width < record.frames[0].width ||
+                  !!document.querySelector(
+                    ".header-context-drawer[data-active='true'][data-fill-screen]"
+                  ))
             )
             if (settled) after = 5
           } else if (--after <= 0) {
@@ -7156,6 +7161,13 @@ async function main() {
               const b = element.getBoundingClientRect()
               return {
                 presentation: element.getAttribute("data-presentation"),
+                fillsScreen: element.hasAttribute("data-fill-screen"),
+                uncovered: Math.max(
+                  Math.abs(b.left),
+                  Math.abs(b.top),
+                  Math.abs(innerWidth - b.right),
+                  Math.abs(innerHeight - b.bottom)
+                ),
                 leftDelta: Math.abs(a.left - b.left),
                 rightDelta: Math.abs(a.right - b.right),
                 width: b.width,
@@ -7167,8 +7179,8 @@ async function main() {
                   .length,
               }
             })
-            // Desktop: a pane down the right edge under the bar. Narrower:
-            // the sheet attached to the bar's lower edge.
+            // Desktop: a pane down the right edge under the bar. Phones:
+            // the whole screen.
             const side = geometry.presentation === "side"
             if (side !== viewport.width >= 1024)
               throw new Error(
@@ -7181,9 +7193,11 @@ async function main() {
                   Math.abs(geometry.seam - 6) > 1 ||
                   geometry.bottomGap < 0 ||
                   geometry.bottomGap > 24
-                : geometry.leftDelta > 2 ||
-                  geometry.rightDelta > 2 ||
-                  Math.abs(geometry.seam + 6) > 1) ||
+                : geometry.fillsScreen
+                  ? geometry.uncovered > 1
+                  : geometry.leftDelta > 2 ||
+                    geometry.rightDelta > 2 ||
+                    Math.abs(geometry.seam + 6) > 1) ||
               geometry.layout !== "context" ||
               geometry.role !== "region" ||
               geometry.paneCount !== 1
@@ -7205,15 +7219,23 @@ async function main() {
             await assertStable("escape")
 
             await openDetails()
-            await trigger.click()
+            // The bar is covered on a phone, so its own button closes it.
+            if (geometry.fillsScreen)
+              await drawer
+                .getByRole("button", {
+                  name: "Close chat details",
+                  exact: true,
+                })
+                .click()
+            else await trigger.click()
             await drawer.waitFor({ state: "detached" })
             await assertStable("toggle-closed")
             await openDetails()
             await assertStable("toggle-reopened")
 
-            for (const [name, selector] of [
-              ["notifications", ".card-indicator-toggle"],
-            ] as const) {
+            for (const [name, selector] of geometry.fillsScreen
+              ? []
+              : ([["notifications", ".card-indicator-toggle"]] as const)) {
               await header.locator(selector).click()
               await page.waitForFunction(
                 (layout) =>
@@ -7317,6 +7339,10 @@ async function main() {
               )!
               return {
                 side: pane.getAttribute("data-presentation") === "side",
+                fillsScreen: pane.hasAttribute("data-fill-screen"),
+                paneTop: pane.getBoundingClientRect().top,
+                bottomGap:
+                  window.innerHeight - pane.getBoundingClientRect().bottom,
                 stageWidth: stage.getBoundingClientRect().width,
                 headerWidth: header.getBoundingClientRect().width,
                 paneWidth: pane.getBoundingClientRect().width,
@@ -7334,17 +7360,21 @@ async function main() {
                 viewportWidth: window.innerWidth,
               }
             })
-            // Desktop details is a pane at the right edge; narrower widths
-            // keep the sheet attached across the bar.
+            // Desktop details is a pane at the right edge; phones give it the
+            // whole screen.
             if (
               (geometry.side
                 ? geometry.paneWidth > 401 ||
                   Math.abs(geometry.headerRight - geometry.paneRight - 12) >
                     2 ||
                   Math.abs(geometry.headerSeam - 6) > 1
-                : Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
-                  Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
-                  Math.abs(geometry.headerSeam + 6) > 1) ||
+                : geometry.fillsScreen
+                  ? Math.abs(geometry.paneWidth - geometry.viewportWidth) > 1 ||
+                    Math.abs(geometry.paneTop) > 1 ||
+                    Math.abs(geometry.bottomGap) > 1
+                  : Math.abs(geometry.paneWidth - geometry.headerWidth) > 2 ||
+                    Math.abs(geometry.paneLeft - geometry.headerLeft) > 2 ||
+                    Math.abs(geometry.headerSeam + 6) > 1) ||
               !geometry.attachedToHeader ||
               geometry.stageScrollWidth > geometry.stageClientWidth + 2 ||
               geometry.pageScrollWidth > geometry.viewportWidth + 2
@@ -8593,8 +8623,8 @@ async function main() {
               )
             }
 
-            // Chat details, opened from the chat's name, is the sheet that
-            // hangs from the bar and reserves its height above the history.
+            // Chat details, opened from the chat's name, covers a phone's
+            // screen and must leave the history behind it where it was.
             // Tablets have room for it beside the chat: the narrower history
             // rewraps, so scrollTop must change to keep the same row in place.
             const besideChat = viewport.id === "tablet"

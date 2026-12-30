@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Manage account merge requests",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose whether to accept a merge request",
+          "description": "The account merge wizard now gives the receiving account controls to decline a request, making the choice to merge clear."
+        }
+      ]
+    },
+    {
+      "title": "Keep your drafts and profile up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See a draft's updated name in the list",
+          "description": "After you rename a workflow, recipe, or automation draft and close it, its list entry now shows the name you entered instead of “Untitled draft.”"
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your profile description when validation runs",
+          "description": "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears."
+        }
+      ]
+    }
+  ]
+}

@@ -39,10 +39,11 @@ import { useMoveChatAgent } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { latestQueryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import { moveInRadioList } from "@/lib/radioListKeys"
 import { cn } from "@/lib/utils"
-import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
  * "Move to another Space…": re-homes an agent (and everything attached to it)
@@ -88,11 +89,7 @@ export const MoveAgentDialog: Component<{
 
   const agentName = () =>
     props.displayName ||
-    chatAgentDisplayName(
-      props.agent,
-      t(msg("Main Agent")),
-      t(msg("Untitled agent"))
-    )
+    chatAgentDisplayName(props.agent, t(msg("Ditto")), t(msg("Untitled agent")))
 
   const groups = createMemo<GraphSwitcherGroup[]>(() => {
     const data = latestQueryData(graphs)
@@ -104,26 +101,6 @@ export const MoveAgentDialog: Component<{
   const target = createMemo(() =>
     destinations().find((g) => moveTargetKg(g) === targetKg())
   )
-
-  // The group headings are visual. All destinations share one radio group.
-  const navigateDestinations = (
-    event: KeyboardEvent & { currentTarget: HTMLDivElement }
-  ) => {
-    if (isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey)
-      return
-    const forward = event.key === "ArrowDown" || event.key === "ArrowRight"
-    if (!forward && event.key !== "ArrowUp" && event.key !== "ArrowLeft") return
-    const buttons = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-    )
-    const index = buttons.findIndex((button) => button === event.target)
-    if (index < 0) return
-    event.preventDefault()
-    const next =
-      buttons[(index + (forward ? 1 : -1) + buttons.length) % buttons.length]
-    next?.focus()
-    next?.click()
-  }
 
   const groupLabel = (group: GraphSwitcherGroup): string => {
     switch (group.kind) {
@@ -236,9 +213,12 @@ export const MoveAgentDialog: Component<{
               </p>
             </Match>
             <Match when={destinations().length > 0}>
+              {/* The group headings are visual. All destinations share one radio group. */}
               <div
                 role="radiogroup"
-                onKeyDown={navigateDestinations}
+                onKeyDown={(event) => {
+                  if (!move.isPending) moveInRadioList(event)
+                }}
                 aria-labelledby={`move-agent-${props.agent.id}`}
                 class="max-h-64 space-y-2 overflow-y-auto rounded-md border border-border p-1.5"
               >
@@ -258,6 +238,7 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
+                              {...busyControlAttrs(move.isPending)}
                               tabindex={
                                 (target() ?? destinations()[0]) === graph
                                   ? 0
@@ -265,7 +246,11 @@ export const MoveAgentDialog: Component<{
                               }
                               aria-checked={selected() ? "true" : "false"}
                               data-testid={`move-agent-destination-${graph.alias}`}
-                              onClick={() => setTargetKg(moveTargetKg(graph))}
+                              onClick={() => {
+                                if (!move.isPending) {
+                                  setTargetKg(moveTargetKg(graph))
+                                }
+                              }}
                               class={cn(
                                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
                                 "hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

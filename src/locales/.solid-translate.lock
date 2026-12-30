@@ -6,6 +6,10 @@
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
     },
+    "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed.": {
+      "hash": "ac6fc1c2f4c3b1d9",
+      "source": "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
+    },
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
@@ -13,6 +17,10 @@
     "That name is taken": {
       "hash": "3c1863d35eba3107",
       "source": "That name is taken"
+    },
+    "These agents have too many skills to merge": {
+      "hash": "7e872650bf493e61",
+      "source": "These agents have too many skills to merge"
     },
     "This file already exists. Choose a different path.": {
       "hash": "788b5def249a6558",
@@ -3390,6 +3398,10 @@
       "hash": "ae9e10026615c184",
       "source": "Discard recording"
     },
+    "Discard removes your unsaved edits from this device.": {
+      "hash": "2523671aa1393dce",
+      "source": "Discard removes your unsaved edits from this device."
+    },
     "Discarded that draft.": {
       "hash": "755599c54936bde1",
       "source": "Discarded that draft."
@@ -4873,6 +4885,10 @@
     "Latest Models": {
       "hash": "99d8a6cb779957d0",
       "source": "Latest Models"
+    },
+    "Latest version loaded. Your edits are kept here until you leave this file.": {
+      "hash": "ce5eb8b366ad9f32",
+      "source": "Latest version loaded. Your edits are kept here until you leave this file."
     },
     "Layout": {
       "hash": "a511909161e1b84f",
@@ -7218,9 +7234,25 @@
       "hash": "0f58b06d19e43089",
       "source": "Runs at most once per minute."
     },
-    "runs in parallel with {{name}}": {
-      "hash": "712354897dbcdacc",
-      "source": "runs in parallel with {{name}}"
+    "{{to}} starts right after {{from}}, without waiting for {{others}}.": {
+      "hash": "8c0267e39ff45592",
+      "source": "{{to}} starts right after {{from}}, without waiting for {{others}}."
+    },
+    "{{to}} starts right after {{from}}, at the same time as {{others}}.": {
+      "hash": "4edca527a3eff7d8",
+      "source": "{{to}} starts right after {{from}}, at the same time as {{others}}."
+    },
+    "No other step after {{from}} can run at the same time.": {
+      "hash": "328400078463438e",
+      "source": "No other step after {{from}} can run at the same time."
+    },
+    "{{to}} is tied to a condition or a loop. Change its connections first.": {
+      "hash": "fb24a7204c30c2da",
+      "source": "{{to}} is tied to a condition or a loop. Change its connections first."
+    },
+    "starts {{name}} alongside its other next steps": {
+      "hash": "d6d6fd69d2b2e22e",
+      "source": "starts {{name}} alongside its other next steps"
     },
     "Runs in this workspace. Memory, artifacts, and tasks stay scoped to it.": {
       "hash": "44688da3b0492d18",
@@ -8334,6 +8366,10 @@
       "hash": "245c0043b3badbcd",
       "source": "Switch artifact workspace"
     },
+    "Switch back": {
+      "hash": "fe080e0fb7e6fea9",
+      "source": "Switch back"
+    },
     "Switch Ditto": {
       "hash": "ddfad22b855c6bfd",
       "source": "Switch Ditto"
@@ -8650,6 +8686,10 @@
       "hash": "95b2d7a709322fe5",
       "source": "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
     },
+    "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore.": {
+      "hash": "f5acabea2c73f8a3",
+      "source": "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
+    },
     "The paged preview could not render: {0}": {
       "hash": "8073ba3c1213f8fa",
       "source": "The paged preview could not render: {0}"
@@ -8817,6 +8857,10 @@
     "This file type is not editable": {
       "hash": "45f02a59e9def7d2",
       "source": "This file type is not editable"
+    },
+    "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": {
+      "hash": "797797f271dbf78e",
+      "source": "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it."
     },
     "This folder is empty": {
       "hash": "3043f9fa4d316295",
@@ -9830,6 +9874,10 @@
       "hash": "8a3d184bbfd08659",
       "source": "Your Prompt"
     },
+    "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": {
+      "hash": "1bf8b1c1591f9184",
+      "source": "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model."
+    },
     "Your provider keys don't run any {{provider}} models.": {
       "hash": "3cb810f4a69fe0f4",
       "source": "Your provider keys don't run any {{provider}} models."
@@ -10002,9 +10050,13 @@
       "hash": "2cd797034a9a6429",
       "source": "{{name}}: fan-out needs a source list (context key) to map over."
     },
-    "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations).": {
-      "hash": "33e89aea59c5776e",
-      "source": "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations)."
+    "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it.": {
+      "hash": "d51ac87f307d85ce",
+      "source": "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it."
+    },
+    "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back.": {
+      "hash": "bf0a3d4bfa63122d",
+      "source": "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back."
     },
     "{{name}}: unknown branch guard operator.": {
       "hash": "f67e3b3d3b7dbe50",
@@ -11917,6 +11969,10 @@
     "A document already exists at that path": {
       "hash": "9c6a8691292371ef",
       "source": "A document already exists at that path"
+    },
+    "A draft you haven’t sent": {
+      "hash": "936120e29ae7e887",
+      "source": "A draft you haven’t sent"
     },
     "A goal is required for agentic automations.": {
       "hash": "8eb6282d9ffb5cc6",
@@ -15581,6 +15637,10 @@
     "No workspace subscriptions yet.": {
       "hash": "9ad0462b5a761688",
       "source": "No workspace subscriptions yet."
+    },
+    "Nobody is waiting on you.": {
+      "hash": "1d4e3b160b90b0b2",
+      "source": "Nobody is waiting on you."
     },
     "None": {
       "hash": "dc937b59892604f5",
@@ -19982,9 +20042,9 @@
       "hash": "2df1c626aac7d855",
       "source": "Choose how Ditto sounds and responds in Live mode."
     },
-    "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes.": {
-      "hash": "4ff8f9f4be18b005",
-      "source": "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes."
+    "Everything in {{source}} moves to the agent you choose. Then {{source}} is removed for good. This can't be undone.": {
+      "hash": "ba6ce36aa6c87112",
+      "source": "Everything in {{source}} moves to the agent you choose. Then {{source}} is removed for good. This can't be undone."
     },
     "Compress tool descriptions": {
       "hash": "c7616cd55a147f76",
@@ -20249,6 +20309,10 @@
     "{{harness}} is waiting for you": {
       "hash": "128287e69cbc9f8a",
       "source": "{{harness}} is waiting for you"
+    },
+    "Has an attachment": {
+      "hash": "15c2c24c97ea6b1c",
+      "source": "Has an attachment"
     },
     "{{host}} is offline.": {
       "hash": "aa0b836319eb6d7a",
@@ -21549,6 +21613,10 @@
     "This change isn't available right now. Please contact support.": {
       "hash": "6838ccc90f1f0f57",
       "source": "This change isn't available right now. Please contact support."
+    },
+    "This changed in Gmail. Check it again before you send it.": {
+      "hash": "f85fb7685e311366",
+      "source": "This changed in Gmail. Check it again before you send it."
     },
     "This file changed. Try Smart name again.": {
       "hash": "8591447ef2106bf1",
@@ -27962,6 +28030,10 @@
       "hash": "f26b91a3798e2fc5",
       "source": "Restore message"
     },
+    "Restore my edits": {
+      "hash": "2e9d04ea62155484",
+      "source": "Restore my edits"
+    },
     "Restored unsaved edits from this device. Save to update the file.": {
       "hash": "536194388bb904d7",
       "source": "Restored unsaved edits from this device. Save to update the file."
@@ -30477,6 +30549,10 @@
     "Your message wasn't sent": {
       "hash": "edbacba001e149ed",
       "source": "Your message wasn't sent"
+    },
+    "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": {
+      "hash": "e88e9c99371bf8d0",
+      "source": "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again."
     },
     "Your name and steps autosave as a draft.": {
       "hash": "b5440d607186f72e",
@@ -41078,6 +41154,10 @@
       "hash": "dbc9d4f2455dd7dc",
       "source": "Sent to Channels. Waiting for Claude to acknowledge receipt."
     },
+    "Sent to {{name}}": {
+      "hash": "f627808b2012f38f",
+      "source": "Sent to {{name}}"
+    },
     "Tell {{harness}} what to do next…": {
       "hash": "d5d1fd1e9bfd97dc",
       "source": "Tell {{harness}} what to do next…"
@@ -41469,6 +41549,10 @@
     "Emails from Ditto": {
       "hash": "705aa7116a90f912",
       "source": "Emails from Ditto"
+    },
+    "Emails you haven’t sent": {
+      "hash": "5acc5a73bc99f632",
+      "source": "Emails you haven’t sent"
     },
     "Find your agents and chats in one place": {
       "hash": "637c121e3f520d29",
@@ -46485,6 +46569,94 @@
     "Connect HighLevel with OAuth": {
       "source": "Connect HighLevel with OAuth",
       "hash": "dadd35e60e9d7d8e"
+    },
+    "{{name}} replied": {
+      "hash": "d6019ddb3eaa93cb",
+      "source": "{{name}} replied"
+    },
+    "{{count}} notifications": {
+      "hash": "5c4f2732b21e9ae6",
+      "source": "{{count}} notifications"
+    },
+    "Dismiss all from {{name}}": {
+      "hash": "c192f35827f507ac",
+      "source": "Dismiss all from {{name}}"
+    },
+    "1 approval already handled": {
+      "hash": "059f4a1f46ef331c",
+      "source": "1 approval already handled"
+    },
+    "{{count}} approvals already handled": {
+      "hash": "d6dae0b424a78c01",
+      "source": "{{count}} approvals already handled"
+    },
+    "An agent": {
+      "hash": "ea6a03636c62be3a",
+      "source": "An agent"
+    },
+    "Review details": {
+      "hash": "1640b0da3e699184",
+      "source": "Review details"
+    },
+    "Your feedback": {
+      "hash": "cdb1c0a5f34f5f4f",
+      "source": "Your feedback"
+    },
+    "Problems": {
+      "hash": "a7b182f8c24ea564",
+      "source": "Problems"
+    },
+    "Yourself": {
+      "hash": "0ce655a18782957b",
+      "source": "Yourself"
+    },
+    "In": {
+      "hash": "8bc1d53cc57c24b7",
+      "source": "In"
+    },
+    "CC": {
+      "hash": "a56362a10c816abf",
+      "source": "CC"
+    },
+    "BCC": {
+      "hash": "6f911a667d634c19",
+      "source": "BCC"
+    },
+    "{{action}} in {{app}}?": {
+      "hash": "967b636e89539cbc",
+      "source": "{{action}} in {{app}}?"
+    },
+    "{{action}}?": {
+      "hash": "2c928f856c5662e2",
+      "source": "{{action}}?"
+    },
+    "via {{endpoint}}": {
+      "hash": "20c4b4435694fe85",
+      "source": "via {{endpoint}}"
+    },
+    "via one of your endpoints": {
+      "hash": "bd5289083084be86",
+      "source": "via one of your endpoints"
+    },
+    "for {{person}}": {
+      "hash": "992ff9ffb1ed6dbc",
+      "source": "for {{person}}"
+    },
+    "Asked from": {
+      "hash": "1228012dabe28082",
+      "source": "Asked from"
+    },
+    "Session": {
+      "hash": "6959b4159575d8dd",
+      "source": "Session"
+    },
+    "Person": {
+      "hash": "6007db63e18e532c",
+      "source": "Person"
+    },
+    "Asked at": {
+      "hash": "d0294bcf38379405",
+      "source": "Asked at"
     },
     "Connect the apps you use": {
       "source": "Connect the apps you use",
@@ -56310,6 +56482,10 @@
       "hash": "ae46614c6d648b06",
       "source": "{{name}} ({{n}} of {{total}})"
     },
+    "{{name}} (missing)": {
+      "hash": "285b3d076d29ce3a",
+      "source": "{{name}} (missing)"
+    },
     "{{name}} actions": {
       "hash": "67f4f83d6322e443",
       "source": "{{name}} actions"
@@ -58181,6 +58357,14 @@
     "No logins yet": {
       "hash": "7b08c18d6816fca3",
       "source": "No logins yet"
+    },
+    "No longer a draft: {{name}}": {
+      "hash": "565b0cab4cdc47c5",
+      "source": "No longer a draft: {{name}}"
+    },
+    "No longer in your inbox: {{name}}": {
+      "hash": "0a09f2482a75c401",
+      "source": "No longer in your inbox: {{name}}"
     },
     "No matching skills or workflows": {
       "hash": "ee323ccde73c6c54",
@@ -60178,6 +60362,10 @@
       "hash": "12bd6f4b890797de",
       "source": "Your Ed25519 coldkey signs a fixed derivation message to derive your vault wrapping key ephemerally without typing a passphrase. Your private key never leaves your wallet, the signature is never stored, and you'll get a one-time recovery kit next."
     },
+    "Your edits are back. The version they replaced is kept here until you leave this file.": {
+      "hash": "b3887a2d1b8284de",
+      "source": "Your edits are back. The version they replaced is kept here until you leave this file."
+    },
     "Your email": {
       "hash": "33fe95ce02091218",
       "source": "Your email"
@@ -60873,6 +61061,10 @@
     "Saved and active workflows are now unlimited on every plan.": {
       "hash": "2edee7e22f9b2258",
       "source": "Saved and active workflows are now unlimited on every plan."
+    },
+    "Saved as a new file: {{name}}": {
+      "hash": "11f42565f9ec99dc",
+      "source": "Saved as a new file: {{name}}"
     },
     "See account merge status updates": {
       "hash": "3ab0f389d09833a0",
@@ -62897,6 +63089,10 @@
     "To {{recipient}} · from {{sender}}": {
       "source": "To {{recipient}} · from {{sender}}",
       "hash": "cd56286519942556"
+    },
+    "To: {{recipients}}": {
+      "hash": "78f804a719192b0f",
+      "source": "To: {{recipients}}"
     },
     "After you approve a Gmail message, Ditto shows a sent receipt and updates the chat status so you can confirm the outcome.": {
       "hash": "1a5a7327eeea7490",
@@ -69442,6 +69638,34 @@
       "hash": "772fd55b38c13d8f",
       "source": "{{name}}: a guarded connection only works out of a router or a decision — add a router to branch on a condition."
     },
+    "Choose a path": {
+      "hash": "140ac7ae079e25b1",
+      "source": "Choose a path"
+    },
+    "Enter a number to compare with.": {
+      "hash": "39509e92eb7958d7",
+      "source": "Enter a number to compare with."
+    },
+    "Enter a value to compare with.": {
+      "hash": "66be0c442e5b8ad7",
+      "source": "Enter a value to compare with."
+    },
+    "Connection from {{from}} to {{to}}: {{problem}}": {
+      "hash": "dcc7b9245b408065",
+      "source": "Connection from {{from}} to {{to}}: {{problem}}"
+    },
+    "A separate step does the choosing. If the check isn't met, this path is skipped.": {
+      "hash": "8ae3cff058b2a2e3",
+      "source": "A separate step does the choosing. If the check isn't met, this path is skipped."
+    },
+    "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others.": {
+      "hash": "f8a2f8f42fdaab48",
+      "source": "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others."
+    },
+    "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can.": {
+      "hash": "5f42c7c08ae92a6e",
+      "source": "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can."
+    },
     "{{route}} (heyditto profile {{profile}})": {
       "hash": "899a0a99939f3f93",
       "source": "{{route}} (heyditto profile {{profile}})"
@@ -71826,6 +72050,10 @@
       "hash": "cf7e967bf6e580f1",
       "source": "Save another account"
     },
+    "Save as a new file": {
+      "hash": "ee4a3377fe2ac753",
+      "source": "Save as a new file"
+    },
     "Save email settings": {
       "hash": "62e9e14986b3a757",
       "source": "Save email settings"
@@ -72273,6 +72501,10 @@
     "The file changed or a file already uses that path. Refresh the Library and try again.": {
       "hash": "3d4106f8ccc23e60",
       "source": "The file changed or a file already uses that path. Refresh the Library and try again."
+    },
+    "The original already has this name. Choose a different name or folder.": {
+      "hash": "06390c9ae52ad29b",
+      "source": "The original already has this name. Choose a different name or folder."
     },
     "The file changed or that path is already taken. Refresh the Library or choose a different name.": {
       "hash": "81e0f921974fa104",
@@ -76442,6 +76674,10 @@
       "source": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.",
       "hash": "d5bb92194a6a8c2e"
     },
+    "Every CLI sign-in can also:": {
+      "source": "Every CLI sign-in can also:",
+      "hash": "9c45da6fb3a2a898"
+    },
     "This sign-in also asks to:": {
       "source": "This sign-in also asks to:",
       "hash": "4082cfd8da276958"
@@ -77345,6 +77581,74 @@
     "Your unsaved changes to this Ditto will be discarded.": {
       "source": "Your unsaved changes to this Ditto will be discarded.",
       "hash": "6f9d50e564819d8b"
+    },
+    "Some changes won't be kept": {
+      "hash": "d763d94c555d11db",
+      "source": "Some changes won't be kept"
+    },
+    "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet.": {
+      "hash": "6e69983870d0caae",
+      "source": "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
+    },
+    "Current Space": {
+      "source": "Current Space",
+      "hash": "ff06147fa4c907ea"
+    },
+    "Search Spaces": {
+      "source": "Search Spaces",
+      "hash": "283586dda9d57d7e"
+    },
+    "Show as list": {
+      "source": "Show as list",
+      "hash": "4659d26d4a088646"
+    },
+    "No Spaces available.": {
+      "source": "No Spaces available.",
+      "hash": "c637132a35291a3c"
+    },
+    "Couldn’t load Spaces.": {
+      "source": "Couldn’t load Spaces.",
+      "hash": "ff764a74381dba4b"
+    },
+    "Create “{{name}}”": {
+      "source": "Create “{{name}}”",
+      "hash": "ed5a76ffda7ff47d"
+    },
+    "You are here": {
+      "source": "You are here",
+      "hash": "b0b52ce074f3c6d0"
+    },
+    "Copy link to {{name}}": {
+      "source": "Copy link to {{name}}",
+      "hash": "1a56d267437da7c3"
+    },
+    "Recent Spaces": {
+      "source": "Recent Spaces",
+      "hash": "1b1b3f3e4e6457eb"
+    },
+    "Upgrade to {{plan}}": {
+      "source": "Upgrade to {{plan}}",
+      "hash": "7044a04ec2e363e8"
+    },
+    "Spaces found: {{count}}": {
+      "source": "Spaces found: {{count}}",
+      "hash": "4c5fa6c178dc5bc4"
+    },
+    "This workflow was already created": {
+      "hash": "1486029b4379a029",
+      "source": "This workflow was already created"
+    },
+    "It was created in another tab or on another device, so changes made here aren't saved. Copy anything you want to keep, then open the workflow.": {
+      "hash": "22f8c8d47facbdc3",
+      "source": "It was created in another tab or on another device, so changes made here aren't saved. Copy anything you want to keep, then open the workflow."
+    },
+    "Your changes here weren't saved.": {
+      "hash": "ed36f7e6ce4d249a",
+      "source": "Your changes here weren't saved."
+    },
+    "Your unsaved changes to this workflow will be discarded.": {
+      "source": "Your unsaved changes to this workflow will be discarded.",
+      "hash": "e432894f4e06467d"
     },
     "App search": {
       "hash": "6b573b42d61a2144",
@@ -86578,6 +86882,10 @@
       "hash": "e9ff992f0148fa70",
       "source": "You skipped this"
     },
+    "You started a reply: {{subject}}": {
+      "hash": "9c1452d8bfd978a7",
+      "source": "You started a reply: {{subject}}"
+    },
     "Ditto could not skip this question.": {
       "hash": "86faadcb14f6a08d",
       "source": "Ditto could not skip this question."
@@ -87513,6 +87821,10 @@
     "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog.": {
       "source": "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog.",
       "hash": "79725f7d57438621"
+    },
+    "The new file could not be saved. Your edits are still here.": {
+      "hash": "fb7563129c1fcfce",
+      "source": "The new file could not be saved. Your edits are still here."
     },
     "Download and rename files more smoothly": {
       "hash": "3127d0e183d2f8c2",
@@ -92026,6 +92338,10 @@
       "source": "Get help finding your agents",
       "hash": "54cc292792dfba76"
     },
+    "Go back to simple steps?": {
+      "hash": "5289ef8e4d37757e",
+      "source": "Go back to simple steps?"
+    },
     "If Ditto is open without an active session, the launcher now explains how to get to your agents.": {
       "source": "If Ditto is open without an active session, the launcher now explains how to get to your agents.",
       "hash": "909272a548c4f0d9"
@@ -92753,6 +93069,1110 @@
     "Couldn't load the text of this request, so it can't be approved. You can still decline it.": {
       "hash": "7d364619887af34d",
       "source": "Couldn't load the text of this request, so it can't be approved. You can still decline it."
+    },
+    "A notification bell is now available on the phone home screen, so you can open your notifications there.": {
+      "source": "A notification bell is now available on the phone home screen, so you can open your notifications there.",
+      "hash": "65a1da86a0dc00f9"
+    },
+    "Arrange your pinned agents": {
+      "source": "Arrange your pinned agents",
+      "hash": "780ff868e6dc0b79"
+    },
+    "Away summary replies": {
+      "source": "Away summary replies",
+      "hash": "1691d5aed90af6e1"
+    },
+    "Cancel without opening a chat": {
+      "source": "Cancel without opening a chat",
+      "hash": "5f067781710ac28b"
+    },
+    "Choose a Chrome profile": {
+      "source": "Choose a Chrome profile",
+      "hash": "70e9e8b1bfe91dd6"
+    },
+    "Choose Reorder pins from a pinned agent’s menu to move agents in the mobile home grid, then select Done. You can drag agents only in reorder mode, so menu gestures stay separate.": {
+      "source": "Choose Reorder pins from a pinned agent’s menu to move agents in the mobile home grid, then select Done. You can drag agents only in reorder mode, so menu gestures stay separate.",
+      "hash": "6ed2f787a71e20ff"
+    },
+    "Create a chat with the keyboard": {
+      "source": "Create a chat with the keyboard",
+      "hash": "14a91d92820e6558"
+    },
+    "Holding Enter after choosing Cancel in the sidebar no longer opens an agent chat by accident.": {
+      "source": "Holding Enter after choosing Cancel in the sidebar no longer opens an agent chat by accident.",
+      "hash": "d54d0280b7b41cc3"
+    },
+    "If the keyboard needs another try to open, agent search now stays open so you can continue without reopening it.": {
+      "source": "If the keyboard needs another try to open, agent search now stays open so you can continue without reopening it.",
+      "hash": "703d72accf6fd4e5"
+    },
+    "If you hold Enter while choosing Skills or Projects in the new chat dialog, the selection no longer reopens the panel after it closes.": {
+      "source": "If you hold Enter while choosing Skills or Projects in the new chat dialog, the selection no longer reopens the panel after it closes.",
+      "hash": "7d6c27dd06fe96e5"
+    },
+    "Include images in an away reply": {
+      "source": "Include images in an away reply",
+      "hash": "74b0f654e0cb22ba"
+    },
+    "Keep agent search open after a keyboard retry": {
+      "source": "Keep agent search open after a keyboard retry",
+      "hash": "34b8f8bf48176d33"
+    },
+    "Keep your place while answering questions": {
+      "source": "Keep your place while answering questions",
+      "hash": "085f56568519f8e1"
+    },
+    "Keyboard focus stays in a question card as you work through its fields, and the link back to the card is easier to spot.": {
+      "source": "Keyboard focus stays in a question card as you work through its fields, and the link back to the card is easier to spot.",
+      "hash": "b2982f094fb4eace"
+    },
+    "Launch commands from your shell history": {
+      "source": "Launch commands from your shell history",
+      "hash": "06418be1d4913180"
+    },
+    "Mobile chat list": {
+      "source": "Mobile chat list",
+      "hash": "db7fed7b2e140ca5"
+    },
+    "Mobile notifications": {
+      "source": "Mobile notifications",
+      "hash": "85b8160d7bb9924d"
+    },
+    "Mobile search": {
+      "source": "Mobile search",
+      "hash": "b67d84976d41cdfe"
+    },
+    "Notifications in your language": {
+      "source": "Notifications in your language",
+      "hash": "95bc545ca9fefa8f"
+    },
+    "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel opens its menu without starting a drag. Drag and drop remains available on desktop.": {
+      "source": "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel opens its menu without starting a drag. Drag and drop remains available on desktop.",
+      "hash": "67ed463583926964"
+    },
+    "Open links and edit to-dos in place": {
+      "source": "Open links and edit to-dos in place",
+      "hash": "42b755ae0efa5027"
+    },
+    "Open notifications from the phone home": {
+      "source": "Open notifications from the phone home",
+      "hash": "177bb0ce2fdee14a"
+    },
+    "Open row actions more reliably": {
+      "source": "Open row actions more reliably",
+      "hash": "296298699fe972f9"
+    },
+    "Page names in the top bar and tab titles now use your selected language. The “Open to-dos” label also correctly describes opening the to-do board.": {
+      "source": "Page names in the top bar and tab titles now use your selected language. The “Open to-dos” label also correctly describes opening the to-do board.",
+      "hash": "dbcd66a4f884ee1d"
+    },
+    "Paste images into your reply in the away summary and send them together with your text as one message.": {
+      "source": "Paste images into your reply in the away summary and send them together with your text as one message.",
+      "hash": "2d90bdca283799d2"
+    },
+    "Pick a profile when launching Chrome": {
+      "source": "Pick a profile when launching Chrome",
+      "hash": "da7d60395d71b0af"
+    },
+    "Prevent repeated Enter from reopening Skills and Projects": {
+      "source": "Prevent repeated Enter from reopening Skills and Projects",
+      "hash": "5eb09675d709fc05"
+    },
+    "Question cards": {
+      "source": "Question cards",
+      "hash": "511cbadeb0de6a05"
+    },
+    "Read notification controls and replies in your language": {
+      "source": "Read notification controls and replies in your language",
+      "hash": "bb5bbf9383d627a9"
+    },
+    "Remove and go back": {
+      "hash": "97b9011530bc92b0",
+      "source": "Remove and go back"
+    },
+    "Reorder pinned agents on mobile": {
+      "source": "Reorder pinned agents on mobile",
+      "hash": "c1e5739fbd9c26cd"
+    },
+    "Resolved approvals no longer reappear as requests for your attention.": {
+      "source": "Resolved approvals no longer reappear as requests for your attention.",
+      "hash": "3bb3d9f836672dc2"
+    },
+    "Review memory changes before approval": {
+      "source": "Review memory changes before approval",
+      "hash": "724a893f645f0e55"
+    },
+    "Richer away replies": {
+      "source": "Richer away replies",
+      "hash": "34210459ccb95747"
+    },
+    "Run frequent commands from the launcher": {
+      "source": "Run frequent commands from the launcher",
+      "hash": "769c12f2fc70e98a"
+    },
+    "See page names in your selected language": {
+      "source": "See page names in your selected language",
+      "hash": "013b014ff6d91ab2"
+    },
+    "See what a job will do with a memory": {
+      "source": "See what a job will do with a memory",
+      "hash": "9551fe09a02e5c27"
+    },
+    "See your full drafted reply": {
+      "source": "See your full drafted reply",
+      "hash": "2adcfa232d536d84"
+    },
+    "Sidebar keyboard controls": {
+      "source": "Sidebar keyboard controls",
+      "hash": "9375dd1ab75def55"
+    },
+    "Stop settled approvals from asking again": {
+      "source": "Stop settled approvals from asking again",
+      "hash": "4028a994091adbbd"
+    },
+    "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account.": {
+      "source": "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account.",
+      "hash": "8fada7f698f16de5"
+    },
+    "The notifications panel, its controls, and supported reply messages now use your selected language, including notifications that arrive before translations finish loading. Labels also distinguish To-dos from Tasks.": {
+      "source": "The notifications panel, its controls, and supported reply messages now use your selected language, including notifications that arrive before translations finish loading. Labels also distinguish To-dos from Tasks.",
+      "hash": "d3c505f10d3bcbd3"
+    },
+    "The reply box in the away summary now expands to show the whole draft, with a Send button styled to match the main message bar.": {
+      "source": "The reply box in the away summary now expands to show the whole draft, with a Send button styled to match the main message bar.",
+      "hash": "a2a67721cab6a451"
+    },
+    "To-do improvements": {
+      "source": "To-do improvements",
+      "hash": "3ab66224505bf727"
+    },
+    "Translated navigation": {
+      "source": "Translated navigation",
+      "hash": "0529c69676677ac8"
+    },
+    "Turn on command suggestions in Launcher settings to find commands you often use, with suggestions informed by when and what you typically run together. Run a command without opening a window, or press Option–Return to open the selected terminal.": {
+      "source": "Turn on command suggestions in Launcher settings to find commands you often use, with suggestions informed by when and what you typically run together. Run a command without opening a window, or press Option–Return to open the selected terminal.",
+      "hash": "cc9beef000355cfc"
+    },
+    "Web addresses in to-do activity now open as links, and editing a to-do keeps you in place instead of moving you away from it.": {
+      "source": "Web addresses in to-do activity now open as links, and editing a to-do keeps you in place instead of moving you away from it.",
+      "hash": "72801f845c964989"
+    },
+    "When a Ditto Code job asks to change a memory, the approval details show the requested changes, affected content, and any privacy-check findings so you can review them before deciding.": {
+      "source": "When a Ditto Code job asks to change a memory, the approval details show the requested changes, affected content, and any privacy-check findings so you can review them before deciding.",
+      "hash": "d5ad90f3892017e0"
+    },
+    "Checklist item text now appears beside its checkbox in documents, and empty checkboxes are easier to distinguish from checked ones.": {
+      "hash": "12a97d93f9cc1f61",
+      "source": "Checklist item text now appears beside its checkbox in documents, and empty checkboxes are easier to distinguish from checked ones."
+    },
+    "Document checklists": {
+      "hash": "d91189bb398b84a8",
+      "source": "Document checklists"
+    },
+    "Keep checklist text beside its checkbox": {
+      "hash": "23a670aa6afa9142",
+      "source": "Keep checklist text beside its checkbox"
+    },
+    "Shift+Enter now adds a new line in the composer, even while suggestions are open.": {
+      "source": "Shift+Enter now adds a new line in the composer, even while suggestions are open.",
+      "hash": "81cb0e4db9d56248"
+    },
+    "Use Shift+Enter to add a new line": {
+      "source": "Use Shift+Enter to add a new line",
+      "hash": "36d07003b50c36f9"
+    },
+    "Write messages while suggestions are open": {
+      "source": "Write messages while suggestions are open",
+      "hash": "31fdc0dc8d4ca421"
+    },
+    "Keep the new name after moving": {
+      "hash": "8163187d326e5098",
+      "source": "Keep the new name after moving"
+    },
+    "Move items with their new name": {
+      "hash": "e59faf938f2973b9",
+      "source": "Move items with their new name"
+    },
+    "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row.": {
+      "hash": "e3ed70f0d356038a",
+      "source": "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row."
+    },
+    "Browse files with clearer details": {
+      "hash": "35686b728b6436b6",
+      "source": "Browse files with clearer details"
+    },
+    "If reloading skill folders fails, your unsaved edits stay in the editor so you can continue working without losing them.": {
+      "hash": "997dfff681394e64",
+      "source": "If reloading skill folders fails, your unsaved edits stay in the editor so you can continue working without losing them."
+    },
+    "Keep skill edits when a reload fails": {
+      "hash": "3ee53056fb0050cd",
+      "source": "Keep skill edits when a reload fails"
+    },
+    "Keep the Docs count and file sizes accurate": {
+      "hash": "68891c2b0453ed9f",
+      "source": "Keep the Docs count and file sizes accurate"
+    },
+    "Preserve unsaved folder changes": {
+      "hash": "079cd2386588fee9",
+      "source": "Preserve unsaved folder changes"
+    },
+    "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB.": {
+      "hash": "6b61fa99f8edc04f",
+      "source": "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB."
+    },
+    "Add links in documents": {
+      "source": "Add links in documents",
+      "hash": "8241b4434413a904"
+    },
+    "Create links from typed addresses": {
+      "source": "Create links from typed addresses",
+      "hash": "d4afa2f45de42121"
+    },
+    "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": {
+      "source": "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.",
+      "hash": "c3315a64e00f3581"
+    },
+    "Keep keyboard focus on message actions": {
+      "hash": "88cd957d14644258",
+      "source": "Keep keyboard focus on message actions"
+    },
+    "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message.": {
+      "hash": "795b12b5841585f2",
+      "source": "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message."
+    },
+    "Another account": {
+      "hash": "6b8873e8a8d9e553",
+      "source": "Another account"
+    },
+    "Before merging, make sure both accounts have encryption set up if either has encrypted Spaces, and that neither account has a running deletion.": {
+      "hash": "f586e53aa2df705c",
+      "source": "Before merging, make sure both accounts have encryption set up if either has encrypted Spaces, and that neither account has a running deletion."
+    },
+    "Couldn't decline incoming merge requests": {
+      "hash": "195d94a04ab19a95",
+      "source": "Couldn't decline incoming merge requests"
+    },
+    "Couldn't decline the merge request": {
+      "hash": "5367f2a6c8a4d485",
+      "source": "Couldn't decline the merge request"
+    },
+    "Couldn't load declined merge senders": {
+      "hash": "52287a257d462d41",
+      "source": "Couldn't load declined merge senders"
+    },
+    "Couldn't undo that decline": {
+      "hash": "e65d017050e76090",
+      "source": "Couldn't undo that decline"
+    },
+    "Decline all": {
+      "hash": "40e5737c2c4124c5",
+      "source": "Decline all"
+    },
+    "Decline for good": {
+      "hash": "79e2787313954c72",
+      "source": "Decline for good"
+    },
+    "Declined for good {0}. Future merge requests from this account are hidden.": {
+      "hash": "d542eede4c313908",
+      "source": "Declined for good {0}. Future merge requests from this account are hidden."
+    },
+    "Declined merge senders": {
+      "hash": "71d582ad7c8ecb6b",
+      "source": "Declined merge senders"
+    },
+    "Future merge requests from this account are hidden.": {
+      "hash": "9d5cf5bf6d506a71",
+      "source": "Future merge requests from this account are hidden."
+    },
+    "If this account exists, the request is waiting there for 24 hours. Check the spelling. Ditto deletes {0} after {1} approves. Nothing moves until then.": {
+      "hash": "a484a5095b4dfcaa",
+      "source": "If this account exists, the request is waiting there for 24 hours. Check the spelling. Ditto deletes {0} after {1} approves. Nothing moves until then."
+    },
+    "Incoming merge requests declined": {
+      "hash": "5d68e64f27496dac",
+      "source": "Incoming merge requests declined"
+    },
+    "Merge request declined for good": {
+      "hash": "81099eae49baef6e",
+      "source": "Merge request declined for good"
+    },
+    "Merge sender unblocked": {
+      "hash": "63749735c01cc15e",
+      "source": "Merge sender unblocked"
+    },
+    "Newest requests appear first. Decline any you don't expect.": {
+      "hash": "02b198a3df8a4bb5",
+      "source": "Newest requests appear first. Decline any you don't expect."
+    },
+    "Request sent to {0}. If this account exists, the request is waiting there for 24 hours. Check the spelling.": {
+      "hash": "7fe08a2a323384ff",
+      "source": "Request sent to {0}. If this account exists, the request is waiting there for 24 hours. Check the spelling."
+    },
+    "Showing the newest {0} of {1} incoming merge requests": {
+      "hash": "11b62981292dbb07",
+      "source": "Showing the newest {0} of {1} incoming merge requests"
+    },
+    "Sign in to that account, open Settings › Account › Merge or delete account, and approve the request. Ditto deletes {0} after approval. Nothing moves until then, and you can cancel the request from the same page.": {
+      "hash": "663e2ae41cdef5dd",
+      "source": "Sign in to that account, open Settings › Account › Merge or delete account, and approve the request. Ditto deletes {0} after approval. Nothing moves until then, and you can cancel the request from the same page."
+    },
+    "Try again to view or unblock accounts you declined.": {
+      "hash": "ca9d25c6142afac8",
+      "source": "Try again to view or unblock accounts you declined."
+    },
+    "{0} incoming merge requests": {
+      "hash": "cb224d70c26b0dd6",
+      "source": "{0} incoming merge requests"
+    },
+    "Avoid accidental retries after a transfer error": {
+      "source": "Avoid accidental retries after a transfer error",
+      "hash": "f2c9db98049a6093"
+    },
+    "Edit workflow steps with confidence": {
+      "source": "Edit workflow steps with confidence",
+      "hash": "74f35e54973257d9"
+    },
+    "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly.": {
+      "source": "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly.",
+      "hash": "f0ff4f7e4018eea4"
+    },
+    "Keep your place and undo removed steps": {
+      "source": "Keep your place and undo removed steps",
+      "hash": "a3595bf990c83d52"
+    },
+    "Navigate and edit tables more clearly": {
+      "source": "Navigate and edit tables more clearly",
+      "hash": "7339ea3f5ee4e8ab"
+    },
+    "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.": {
+      "source": "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.",
+      "hash": "ba611f20c1cb5a61"
+    },
+    "Review requests in Notifications": {
+      "source": "Review requests in Notifications",
+      "hash": "e6b90c9de762711b"
+    },
+    "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.": {
+      "source": "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.",
+      "hash": "de96f81270ed07ff"
+    },
+    "See who is asking and what they want to do": {
+      "source": "See who is asking and what they want to do",
+      "hash": "5ee3133c27b8d664"
+    },
+    "The step list stays in place while you type, even as the workflow details above it appear. If you remove a step with content, you can undo the change and restore it where it was.": {
+      "source": "The step list stays in place while you type, even as the workflow details above it appear. If you remove a step with content, you can undo the change and restore it where it was.",
+      "hash": "1b3fef8ec3e0460e"
+    },
+    "Transfer agents with confidence": {
+      "source": "Transfer agents with confidence",
+      "hash": "668c5746583a7c1e"
+    },
+    "Work with document tables": {
+      "source": "Work with document tables",
+      "hash": "3dc9e64ea18d3f5c"
+    },
+    "After you rename a workflow, recipe, or automation draft and close it, its list entry now shows the name you entered instead of “Untitled draft.”": {
+      "hash": "44a8066dbee87060",
+      "source": "After you rename a workflow, recipe, or automation draft and close it, its list entry now shows the name you entered instead of “Untitled draft.”"
+    },
+    "Choose whether to accept a merge request": {
+      "hash": "c76bb0ce4df46c28",
+      "source": "Choose whether to accept a merge request"
+    },
+    "Keep your drafts and profile up to date": {
+      "hash": "9871a87f1b2f4b55",
+      "source": "Keep your drafts and profile up to date"
+    },
+    "Keep your profile description when validation runs": {
+      "hash": "9fe445be926122bd",
+      "source": "Keep your profile description when validation runs"
+    },
+    "Manage account merge requests": {
+      "hash": "aaedff0f4092ec15",
+      "source": "Manage account merge requests"
+    },
+    "See a draft's updated name in the list": {
+      "hash": "6b928cbff4c88196",
+      "source": "See a draft's updated name in the list"
+    },
+    "Simple steps run one after another. Branches, loops and parallel connections will be removed, and so will these steps: {{steps}}. Your other steps stay.": {
+      "hash": "dd26fee97a672fc8",
+      "source": "Simple steps run one after another. Branches, loops and parallel connections will be removed, and so will these steps: {{steps}}. Your other steps stay."
+    },
+    "Simple steps run one after another. Your steps stay, but branches, loops and parallel connections will be removed.": {
+      "hash": "14647b2701780506",
+      "source": "Simple steps run one after another. Your steps stay, but branches, loops and parallel connections will be removed."
+    },
+    "Stay in the graph editor": {
+      "hash": "6f4a490722e0cdc0",
+      "source": "Stay in the graph editor"
+    },
+    "The account merge wizard now gives the receiving account controls to decline a request, making the choice to merge clear.": {
+      "hash": "f80bec297836bb4f",
+      "source": "The account merge wizard now gives the receiving account controls to decline a request, making the choice to merge clear."
+    },
+    "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears.": {
+      "hash": "9cd46f9938457022",
+      "source": "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears."
+    },
+    "is equal to": {
+      "hash": "cb9f40319a5334e0",
+      "source": "is equal to"
+    },
+    "is not equal to": {
+      "hash": "f3bab6c4fffd2963",
+      "source": "is not equal to"
+    },
+    "does not contain": {
+      "hash": "80ccd8c9b9af87ac",
+      "source": "does not contain"
+    },
+    "does not exist": {
+      "hash": "79847c6c39a89a70",
+      "source": "does not exist"
+    },
+    "is greater than": {
+      "hash": "4ccdd13ee51ec57c",
+      "source": "is greater than"
+    },
+    "is less than": {
+      "hash": "ebc99a61d4ae18f2",
+      "source": "is less than"
+    },
+    "is yes or not empty": {
+      "hash": "994f8a365684c000",
+      "source": "is yes or not empty"
+    },
+    "is no or empty": {
+      "hash": "5c9a4d911a84d046",
+      "source": "is no or empty"
+    },
+    "Condition": {
+      "hash": "39b36d38d6eb03c8",
+      "source": "Condition"
+    },
+    "Uses credits for each item.": {
+      "hash": "cb204a09d5c9149e",
+      "source": "Uses credits for each item."
+    },
+    "Uses credits for each item, up to 1 item.": {
+      "hash": "970d728c0ae16055",
+      "source": "Uses credits for each item, up to 1 item."
+    },
+    "Uses credits for each item, up to {{max}} items.": {
+      "hash": "bf63bc5260d241c8",
+      "source": "Uses credits for each item, up to {{max}} items."
+    },
+    "Cost depends on the workflow this step runs.": {
+      "hash": "66ddf332cfe2b254",
+      "source": "Cost depends on the workflow this step runs."
+    },
+    "Script step — deterministic, runs with no model cost.": {
+      "hash": "297f5123a682c922",
+      "source": "Script step — deterministic, runs with no model cost."
+    },
+    "This step has no model cost.": {
+      "hash": "f8216c700ae4e80c",
+      "source": "This step has no model cost."
+    },
+    "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run.": {
+      "hash": "be75e1849224e83b",
+      "source": "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run."
+    },
+    "Cost varies": {
+      "hash": "f85ebe4716e68bcc",
+      "source": "Cost varies"
+    },
+    "e.g. {{example}}": {
+      "hash": "02c0cc5d15b0814f",
+      "source": "e.g. {{example}}"
+    },
+    "Step result or input to check": {
+      "hash": "e85490c02d47e58a",
+      "source": "Step result or input to check"
+    },
+    "Repeat at most this many times": {
+      "hash": "3dffb153f6e63744",
+      "source": "Repeat at most this many times"
+    },
+    "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": {
+      "hash": "f5ac3956554a4fc3",
+      "source": "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken."
+    },
+    "The earlier branches already cover every case, so this one is never taken.": {
+      "hash": "8b990164b6951f57",
+      "source": "The earlier branches already cover every case, so this one is never taken."
+    },
+    "No step or input here is called “{{key}}”, so there is nothing to check.": {
+      "hash": "8c128d9ca2f1c608",
+      "source": "No step or input here is called “{{key}}”, so there is nothing to check."
+    },
+    "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over.": {
+      "hash": "c4768b6d462d110e",
+      "source": "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over."
+    },
+    "{{name}}: a loop needs a limit of at least 1 repeat.": {
+      "hash": "ab19103f7ab08025",
+      "source": "{{name}}: a loop needs a limit of at least 1 repeat."
+    },
+    "Connections set the order of these steps. To run this step earlier or later, change its connections.": {
+      "hash": "c254010edaa4b15b",
+      "source": "Connections set the order of these steps. To run this step earlier or later, change its connections."
+    },
+    "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.": {
+      "source": "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.",
+      "hash": "8dc73881db446bb0"
+    },
+    "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly.": {
+      "source": "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly.",
+      "hash": "75daeb69c09026fb"
+    },
+    "Avoid repeated friend requests": {
+      "source": "Avoid repeated friend requests",
+      "hash": "8bc311e82dea363b"
+    },
+    "Avoid repeated merge attempts after a failure": {
+      "source": "Avoid repeated merge attempts after a failure",
+      "hash": "1b6bcbc288f6b5fd"
+    },
+    "Check the current price before sending": {
+      "source": "Check the current price before sending",
+      "hash": "fa4c72b213620d6d"
+    },
+    "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.": {
+      "source": "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.",
+      "hash": "2919798fd9796adf"
+    },
+    "Edit workflow inputs with confidence": {
+      "source": "Edit workflow inputs with confidence",
+      "hash": "978ccdaa9076687f"
+    },
+    "Get a warning before leaving unsaved changes": {
+      "source": "Get a warning before leaving unsaved changes",
+      "hash": "4d8567b819b073d3"
+    },
+    "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it.": {
+      "source": "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it.",
+      "hash": "7e5dcdc2864b0c25"
+    },
+    "Jump straight to your Ditto handle": {
+      "source": "Jump straight to your Ditto handle",
+      "hash": "a6f8f14248fc332a"
+    },
+    "Keep input names in sync across workflow steps": {
+      "source": "Keep input names in sync across workflow steps",
+      "hash": "42e743ebed1d809a"
+    },
+    "Keep paid-agent messages up to date": {
+      "source": "Keep paid-agent messages up to date",
+      "hash": "855f708e83ca6b63"
+    },
+    "Keep the Add friend dialog from reopening": {
+      "source": "Keep the Add friend dialog from reopening",
+      "hash": "0fb3e6e79b288dd1"
+    },
+    "Keep the workflow outline in view": {
+      "source": "Keep the workflow outline in view",
+      "hash": "1f42f6dd3c6e7ba3"
+    },
+    "Keep workflow details when changing editors": {
+      "source": "Keep workflow details when changing editors",
+      "hash": "275909b127eaaec6"
+    },
+    "Make agent settings easier to update": {
+      "source": "Make agent settings easier to update",
+      "hash": "eeef8f1197f8c8d6"
+    },
+    "Make Ditto name errors easier to fix": {
+      "source": "Make Ditto name errors easier to fix",
+      "hash": "288dcd3de7b597dc"
+    },
+    "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.": {
+      "source": "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.",
+      "hash": "5f4814628df4a10b"
+    },
+    "Prevent repeated agent merge attempts": {
+      "source": "Prevent repeated agent merge attempts",
+      "hash": "646cddef44276aea"
+    },
+    "Protect workflow edits": {
+      "source": "Protect workflow edits",
+      "hash": "8eea2a72cbfc556e"
+    },
+    "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.": {
+      "source": "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.",
+      "hash": "c36e5d45677ccb8c"
+    },
+    "See reserved-name errors beside the name field": {
+      "source": "See reserved-name errors beside the name field",
+      "hash": "46b28a19a799bd69"
+    },
+    "See the full workflow in the graph editor": {
+      "source": "See the full workflow in the graph editor",
+      "hash": "b8cd5c7ca51750b8"
+    },
+    "See the full workflow when an input is missing": {
+      "source": "See the full workflow when an input is missing",
+      "hash": "47f310c09602041a"
+    },
+    "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent.": {
+      "source": "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent.",
+      "hash": "688ba273ab6fd00e"
+    },
+    "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost.": {
+      "source": "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost.",
+      "hash": "e0fb707ae240cf33"
+    },
+    "Understand model choices for your plan": {
+      "source": "Understand model choices for your plan",
+      "hash": "c9ada700fe2e11e1"
+    },
+    "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.": {
+      "source": "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.",
+      "hash": "feb8a4b1c822cb17"
+    },
+    "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.": {
+      "source": "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.",
+      "hash": "a3e863f4c5d67f51"
+    },
+    "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.": {
+      "source": "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.",
+      "hash": "a754669d4e33323a"
+    },
+    "Workflows are easier to review and edit": {
+      "source": "Workflows are easier to review and edit",
+      "hash": "2ff0e96033eb3309"
+    },
+    "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating.": {
+      "hash": "c42edf90420ef4e9",
+      "source": "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating."
+    },
+    "Continue using the page after a confirmation": {
+      "hash": "56bdd9470d329dc6",
+      "source": "Continue using the page after a confirmation"
+    },
+    "Keep the page responsive after confirming": {
+      "hash": "ca6ececffe90037a",
+      "source": "Keep the page responsive after confirming"
+    },
+    "Know what CLI sign-in allows": {
+      "source": "Know what CLI sign-in allows",
+      "hash": "5488056022b68991"
+    },
+    "Open an existing chat from a merged agent without triggering a page reload.": {
+      "source": "Open an existing chat from a merged agent without triggering a page reload.",
+      "hash": "8bb27bcbc851f93f"
+    },
+    "Open chats after merging agents": {
+      "source": "Open chats after merging agents",
+      "hash": "6d345274b45c674b"
+    },
+    "Open chats from merged agents": {
+      "source": "Open chats from merged agents",
+      "hash": "b986c75fcaa9d97a"
+    },
+    "See CLI sign-in permissions more clearly": {
+      "source": "See CLI sign-in permissions more clearly",
+      "hash": "5b192196b71b9617"
+    },
+    "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.": {
+      "source": "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.",
+      "hash": "bff954f8388db748"
+    },
+    "Choose an agent merge target": {
+      "hash": "534a23a43cab9367",
+      "source": "Choose an agent merge target"
+    },
+    "Keep About you edits": {
+      "hash": "7d75cc31eaeb2839",
+      "source": "Keep About you edits"
+    },
+    "Keep corrections when switching memories": {
+      "hash": "2bd4e402b8afce66",
+      "source": "Keep corrections when switching memories"
+    },
+    "Keep unsaved About you changes when you switch to another memory row.": {
+      "hash": "561cb37500e83797",
+      "source": "Keep unsaved About you changes when you switch to another memory row."
+    },
+    "Review your merge choice": {
+      "hash": "35298a3af3d786d0",
+      "source": "Review your merge choice"
+    },
+    "See your main agent's name": {
+      "hash": "4a4b1c797729d10d",
+      "source": "See your main agent's name"
+    },
+    "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”": {
+      "hash": "4f5cc8745d3ff89c",
+      "source": "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”"
+    },
+    "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
+      "hash": "ba5101487a1db3be",
+      "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
+    },
+    "Add a todo after its parent epic is removed": {
+      "source": "Add a todo after its parent epic is removed",
+      "hash": "ffe1874bb9b7d1f6"
+    },
+    "Add todos to projects": {
+      "source": "Add todos to projects",
+      "hash": "f81b8ab47f7d2c1c"
+    },
+    "Arrange parallel workflow steps": {
+      "source": "Arrange parallel workflow steps",
+      "hash": "03a5e3c8715db325"
+    },
+    "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes.": {
+      "source": "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes.",
+      "hash": "82eb344625818d10"
+    },
+    "Browse app connections": {
+      "source": "Browse app connections",
+      "hash": "a60b4f5ff6abf381"
+    },
+    "Build workflows": {
+      "source": "Build workflows",
+      "hash": "e234f6ed12c72bb8"
+    },
+    "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key.": {
+      "source": "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key.",
+      "hash": "cb1fa8a2d9e32ef8"
+    },
+    "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop.": {
+      "source": "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop.",
+      "hash": "e509833e0352dbe1"
+    },
+    "Computer Use now works with a selected window without moving your Mac’s pointer. If an action fails, Ditto can refocus the window before continuing.": {
+      "source": "Computer Use now works with a selected window without moving your Mac’s pointer. If an action fails, Ditto can refocus the window before continuing.",
+      "hash": "0e4026110f138373"
+    },
+    "Connect workflow steps": {
+      "source": "Connect workflow steps",
+      "hash": "59cc9c1e131fc4df"
+    },
+    "Create branches from any step": {
+      "source": "Create branches from any step",
+      "hash": "5b49fdffa2b8b01d"
+    },
+    "Customize agents": {
+      "source": "Customize agents",
+      "hash": "269dfd816369435e"
+    },
+    "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it.": {
+      "source": "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it.",
+      "hash": "a80cfc85d555a2af"
+    },
+    "Ditto keeps the selected recipient visible while it sends an agent transfer.": {
+      "source": "Ditto keeps the selected recipient visible while it sends an agent transfer.",
+      "hash": "3696b5134d0b3b6d"
+    },
+    "Edit documents": {
+      "source": "Edit documents",
+      "hash": "c06bd912bae68342"
+    },
+    "Edit workflow branches": {
+      "source": "Edit workflow branches",
+      "hash": "88e08d31b45fd8ec"
+    },
+    "Edit workflow decisions": {
+      "source": "Edit workflow decisions",
+      "hash": "5d40f75c3b77103d"
+    },
+    "Edit workflows across tabs": {
+      "source": "Edit workflows across tabs",
+      "hash": "79444b9a8dc1d37c"
+    },
+    "Edit workflows with confidence": {
+      "source": "Edit workflows with confidence",
+      "hash": "b364a10879f9948e"
+    },
+    "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change.": {
+      "source": "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change.",
+      "hash": "77cc226960fe8f0e"
+    },
+    "Exclude removed files from the recent list": {
+      "source": "Exclude removed files from the recent list",
+      "hash": "c4157c079a332dee"
+    },
+    "Explore Spaces in a searchable cloud": {
+      "source": "Explore Spaces in a searchable cloud",
+      "hash": "cb5c8f1c5a265d6d"
+    },
+    "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.": {
+      "source": "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.",
+      "hash": "eaa7474ca4724585"
+    },
+    "Find recently opened files": {
+      "source": "Find recently opened files",
+      "hash": "22a35e26f5611269"
+    },
+    "Find your way between Spaces": {
+      "source": "Find your way between Spaces",
+      "hash": "a8d95d4a4647affa"
+    },
+    "Give each branch its own condition": {
+      "source": "Give each branch its own condition",
+      "hash": "f2fb9c755640ff98"
+    },
+    "Identify long destination names": {
+      "source": "Identify long destination names",
+      "hash": "8d07360d0dd8d4bf"
+    },
+    "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file.": {
+      "source": "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file.",
+      "hash": "4e464e24fa1ee567"
+    },
+    "If another tab creates a workflow from the same draft, Ditto stops saving the draft, keeps your typed changes, and offers to open the created workflow.": {
+      "source": "If another tab creates a workflow from the same draft, Ditto stops saving the draft, keeps your typed changes, and offers to open the created workflow.",
+      "hash": "8bd6cb41b01234bd"
+    },
+    "If Gmail cannot confirm whether a message sent, the away summary now tells you instead of leaving the result unclear.": {
+      "source": "If Gmail cannot confirm whether a message sent, the away summary now tells you instead of leaving the result unclear.",
+      "hash": "421323e7ad10a693"
+    },
+    "If the selected parent epic is removed or no longer matches the project, Ditto clears that selection so you can add the todo. “New project…” no longer appears as a search result on an empty board.": {
+      "source": "If the selected parent epic is removed or no longer matches the project, Ditto clears that selection so you can add the todo. “New project…” no longer appears as a search result on an empty board.",
+      "hash": "7521b704351602e1"
+    },
+    "Keep computer actions focused on one window": {
+      "source": "Keep computer actions focused on one window",
+      "hash": "c01d6bda33d92d5b"
+    },
+    "Keep decision branches working as answers change": {
+      "source": "Keep decision branches working as answers change",
+      "hash": "6bf320bed2939fbe"
+    },
+    "Keep edits when another tab creates a workflow": {
+      "source": "Keep edits when another tab creates a workflow",
+      "hash": "ac77b4427a34932c"
+    },
+    "Keep existing avatar accessories in the preview": {
+      "source": "Keep existing avatar accessories in the preview",
+      "hash": "7be121ac2cd1ed94"
+    },
+    "Keep parent selections in sync with the project": {
+      "source": "Keep parent selections in sync with the project",
+      "hash": "969ca718d056dd32"
+    },
+    "Keep Save available while previewing a file": {
+      "source": "Keep Save available while previewing a file",
+      "hash": "4648e5183c8d85db"
+    },
+    "Keep the connection form open when choosing a suggestion": {
+      "source": "Keep the connection form open when choosing a suggestion",
+      "hash": "fbf38aa30896c497"
+    },
+    "Keep the notice in view while editing": {
+      "source": "Keep the notice in view while editing",
+      "hash": "c21228405ab3c2cf"
+    },
+    "Keep the recipient visible while sending": {
+      "source": "Keep the recipient visible while sending",
+      "hash": "3a1a6f7551dd13c8"
+    },
+    "Keep the selected destination visible": {
+      "source": "Keep the selected destination visible",
+      "hash": "d23460b55e08c701"
+    },
+    "Keep workflow drafts": {
+      "source": "Keep workflow drafts",
+      "hash": "14ec9c1b9ab2aced"
+    },
+    "Keep workflow drafts safe across tabs": {
+      "source": "Keep workflow drafts safe across tabs",
+      "hash": "c49891e0c2b391fd"
+    },
+    "Keep workflow logic intact when rearranging steps": {
+      "source": "Keep workflow logic intact when rearranging steps",
+      "hash": "34aba9f9f5a1bc01"
+    },
+    "Keep your original text and formatting": {
+      "source": "Keep your original text and formatting",
+      "hash": "4fc86da5b3efd7e7"
+    },
+    "Keep your work when a file changes elsewhere": {
+      "source": "Keep your work when a file changes elsewhere",
+      "hash": "90b7869101de6502"
+    },
+    "Know when Gmail cannot confirm a send": {
+      "source": "Know when Gmail cannot confirm a send",
+      "hash": "6f1b2e8bb0c8fe81"
+    },
+    "Lay out workflow loops": {
+      "source": "Lay out workflow loops",
+      "hash": "46c280286dc03c49"
+    },
+    "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents.": {
+      "source": "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents.",
+      "hash": "d20c8063dbbb6ef9"
+    },
+    "Make workflow decision branches easier to follow": {
+      "source": "Make workflow decision branches easier to follow",
+      "hash": "f7b55afeb53aaa82"
+    },
+    "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run.": {
+      "source": "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run.",
+      "hash": "63100b3d9b374868"
+    },
+    "Open the Skills window at the top": {
+      "source": "Open the Skills window at the top",
+      "hash": "9b7c3141a0cbe6af"
+    },
+    "Organize your todos": {
+      "source": "Organize your todos",
+      "hash": "45ee81815edc0bc0"
+    },
+    "Preserve conditions and loops when moving steps": {
+      "source": "Preserve conditions and loops when moving steps",
+      "hash": "10896fecfff1daeb"
+    },
+    "Recover document edits": {
+      "source": "Recover document edits",
+      "hash": "65ed7882bf99c483"
+    },
+    "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave.": {
+      "source": "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave.",
+      "hash": "aea3ed4574d25383"
+    },
+    "Reply to email from your away summary": {
+      "source": "Reply to email from your away summary",
+      "hash": "1a3787c4e07a137e"
+    },
+    "Restore removed steps and understand blocked moves": {
+      "source": "Restore removed steps and understand blocked moves",
+      "hash": "78076d08e07b1d6d"
+    },
+    "Return to search after closing connection details": {
+      "source": "Return to search after closing connection details",
+      "hash": "c85a8546ff58ffca"
+    },
+    "Review and answer waiting email": {
+      "source": "Review and answer waiting email",
+      "hash": "1c9d54a3ff9e2811"
+    },
+    "Run parallel connections side by side": {
+      "source": "Run parallel connections side by side",
+      "hash": "63cf1d62daad6e48"
+    },
+    "Save changes to reopened drafts": {
+      "source": "Save changes to reopened drafts",
+      "hash": "6cd08a24f53ef331"
+    },
+    "Save files from previews": {
+      "source": "Save files from previews",
+      "hash": "93c5367f0cca9b6c"
+    },
+    "See costs for fan out and sub-workflow steps": {
+      "source": "See costs for fan out and sub-workflow steps",
+      "hash": "468120c20f9d720d"
+    },
+    "See the current skills when opening the Skills window": {
+      "source": "See the current skills when opening the Skills window",
+      "hash": "3c38ad00001835bd"
+    },
+    "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection.": {
+      "source": "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection.",
+      "hash": "1213eef5fe2aeddf"
+    },
+    "Show loop paths beside the steps they pass": {
+      "source": "Show loop paths beside the steps they pass",
+      "hash": "89094c2422ba4658"
+    },
+    "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it.": {
+      "source": "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it.",
+      "hash": "c439b8c8e1c39348"
+    },
+    "The “while you were away” list now includes emails waiting for a reply and Gmail drafts you have not sent. Review each message and its recipients, then send it with a tap.": {
+      "source": "The “while you were away” list now includes emails waiting for a reply and Gmail drafts you have not sent. Review each message and its recipients, then send it with a tap.",
+      "hash": "1048f4ef2adc807e"
+    },
+    "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes.": {
+      "source": "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes.",
+      "hash": "7bca30a52e468fe0"
+    },
+    "The destination you chose stays visible while an agent merge is in progress.": {
+      "source": "The destination you chose stays visible while an agent merge is in progress.",
+      "hash": "6afa2cde0a90867a"
+    },
+    "The recently opened list omits files after deletion, so it only shows files that are still available to open.": {
+      "source": "The recently opened list omits files after deletion, so it only shows files that are still available to open.",
+      "hash": "61085212df4aa16e"
+    },
+    "The Save action remains available in file previews, and the download action is easier to recognize.": {
+      "source": "The Save action remains available in file previews, and the download action is easier to recognize.",
+      "hash": "940173b8bfa2fa22"
+    },
+    "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load.": {
+      "source": "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load.",
+      "hash": "cab88c0d116a02f3"
+    },
+    "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals.": {
+      "source": "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals.",
+      "hash": "6e76499f853642b3"
+    },
+    "The Space switcher now groups Spaces by owner in a cloud, with search, keyboard navigation, recent Spaces, and a list view. On phones, use the crown to move between Spaces, with reduced motion settings respected.": {
+      "source": "The Space switcher now groups Spaces by owner in a cloud, with search, keyboard navigation, recent Spaces, and a list view. On phones, use the crown to move between Spaces, with reduced motion settings respected.",
+      "hash": "30d951ed6437f5ae"
+    },
+    "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow.": {
+      "source": "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow.",
+      "hash": "7ed405949a0f994f"
+    },
+    "Transfer agents": {
+      "source": "Transfer agents",
+      "hash": "f3d520548a748fc0"
+    },
+    "Understand why a merge cannot proceed": {
+      "source": "Understand why a merge cannot proceed",
+      "hash": "c320b6f46d17a41d"
+    },
+    "Understand workflow costs": {
+      "source": "Understand workflow costs",
+      "hash": "4b17fb58629fdef3"
+    },
+    "Use Computer Use on Mac": {
+      "source": "Use Computer Use on Mac",
+      "hash": "8372ed0046bf8dca"
+    },
+    "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable.": {
+      "source": "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable.",
+      "hash": "6fb236e27190aed2"
+    },
+    "When another tab creates a workflow from the same draft, the notice explaining that Ditto has stopped saving changes now stays visible as you edit steps further down the form.": {
+      "source": "When another tab creates a workflow from the same draft, the notice explaining that Ditto has stopped saving changes now stays visible as you edit steps further down the form.",
+      "hash": "35fd5c28b67b6ae2"
+    },
+    "When searching for another app closes the current connection details, focus returns to the app search field if it was inside the details panel.": {
+      "source": "When searching for another app closes the current connection details, focus returns to the app search field if it was inside the details panel.",
+      "hash": "7d66b5970dd8089c"
+    },
+    "You can undo removing a workflow step. The editor now explains why it cannot move a step.": {
+      "source": "You can undo removing a workflow step. The editor now explains why it cannot move a step.",
+      "hash": "c20676f0ce205766"
+    },
+    "Keep branch settings when adding or removing branches": {
+      "hash": "9fa34021bedb7311",
+      "source": "Keep branch settings when adding or removing branches"
+    },
+    "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch.": {
+      "hash": "8a4a239f48dc064a",
+      "source": "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch."
+    },
+    "Keep your draft while editing a message": {
+      "hash": "2b238b88d089a450",
+      "source": "Keep your draft while editing a message"
+    },
+    "Return to your draft after sending an edit": {
+      "hash": "45b82e76d72f359c",
+      "source": "Return to your draft after sending an edit"
+    },
+    "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later.": {
+      "hash": "1bd5a547984ebb8a",
+      "source": "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later."
     }
   }
 }

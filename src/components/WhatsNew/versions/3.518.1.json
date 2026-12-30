@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflow branches",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep branch settings when adding or removing branches",
+          "description": "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch."
+        }
+      ]
+    }
+  ]
+}

@@ -94,12 +94,25 @@ vi.mock("@/components/threads/AgentModelField", () => ({
   AgentModelField: () => null,
 }))
 vi.mock("@/components/agents/AgentPublishSection", () => ({
-  AgentPublishSection: () => null,
+  AgentPublishSection: (props: {
+    leave?: (open: () => void) => void
+    onUnsavedChange?: (unsaved: boolean) => void
+  }) => (
+    <>
+      <button type="button" onClick={() => props.onUnsavedChange?.(true)}>
+        Edit publish text
+      </button>
+      <button type="button" onClick={() => props.leave?.(openHandle)}>
+        Claim a handle
+      </button>
+    </>
+  ),
 }))
 const openPlans = vi.hoisted(() => vi.fn())
+const openHandle = vi.hoisted(() => vi.fn())
 vi.mock("@/components/agents/AgentEmailSection", () => ({
-  AgentEmailSection: (props: { onViewPlans?: (open: () => void) => void }) => (
-    <button type="button" onClick={() => props.onViewPlans?.(openPlans)}>
+  AgentEmailSection: (props: { leave?: (open: () => void) => void }) => (
+    <button type="button" onClick={() => props.leave?.(openPlans)}>
       View plans
     </button>
   ),
@@ -316,6 +329,32 @@ describe("NewThreadModal discard confirmation with real Modal and focus manageme
       await screen.findByRole("button", { name: "Discard changes" })
     )
     await waitFor(() => expect(openPlans).toHaveBeenCalledTimes(2))
+    expect(modalOpen()).toBe(false)
+  })
+
+  it("closes before opening the handle field, and asks first about publish text that isn't saved (DITTO-4931)", async () => {
+    openHandle.mockReset()
+    mountWithOpener()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Claim a handle" })
+    )
+    flush()
+    expect(openHandle).toHaveBeenCalledOnce()
+    expect(modalOpen()).toBe(false)
+
+    setModalOpen(true)
+    flush()
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit publish text" })
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Claim a handle" }))
+    flush()
+    const discard = await screen.findByRole("button", {
+      name: "Discard changes",
+    })
+    expect(openHandle).toHaveBeenCalledOnce()
+    fireEvent.click(discard)
+    await waitFor(() => expect(openHandle).toHaveBeenCalledTimes(2))
     expect(modalOpen()).toBe(false)
   })
 })

@@ -121,6 +121,14 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       wants_endpoint: false,
       client_unverified: true,
       requested_ip: "203.0.113.9",
+      also_granted: [
+        {
+          id: "profile:read",
+          group: "account",
+          title: "Read your profile",
+          description: "Your name and plan.",
+        },
+      ],
       permissions: [
         {
           id: "files:read",
@@ -185,6 +193,7 @@ describe("heyditto CLI device sign-in (DITTO-3976)", () => {
       hostname: "studio-mac",
       clientUnverified: true,
       networkMismatch: false,
+      alsoGranted: [{ id: "profile:read", title: "Read your profile" }],
       permissions: [
         {
           id: "files:read",

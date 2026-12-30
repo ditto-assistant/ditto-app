@@ -243,7 +243,7 @@ describe("ToolApprovalCard with a lookalike privilege envelope", () => {
         toolName: "propose_channel_privilege_change",
       },
     })
-    const term = await screen.findByText("To", { selector: "dt" })
+    const [term] = await screen.findAllByText("To", { selector: "dt" })
     expect(term.nextElementSibling?.textContent).toContain("alice@example.com")
     expect(screen.queryByText("Change to", { selector: "dt" })).toBeNull()
   })

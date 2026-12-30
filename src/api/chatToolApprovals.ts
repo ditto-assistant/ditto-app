@@ -36,6 +36,22 @@ export const ChatAppReadInfoSchema = z.object({
 export type ChatAppReadInfo = z.infer<typeof ChatAppReadInfoSchema>
 
 /**
+ * Who asked, in names the reader may see. `client` is what the calling program
+ * says it is; nothing checks it. Absent on a server that does not send it.
+ */
+export const RequestedBySchema = z
+  .object({
+    client: z.string().nullish(),
+    agent: z.string().nullish(),
+    endpoint: z.string().nullish(),
+    workflow: z.string().nullish(),
+    session: z.string().nullish(),
+    person: z.string().nullish(),
+  })
+  .nullish()
+  .catch(undefined)
+
+/**
  * The server's row. `toolName` and `arguments` are what approving executes, so
  * the card renders them rather than the chat envelope: a tool result can carry
  * any JSON, including a lookalike envelope that reuses a real approval id.
@@ -97,6 +113,8 @@ export const ToolApprovalSchema = z.object({
   chatAppRead: ChatAppReadInfoSchema.nullish().catch(undefined),
   /** Actor UID who triggered this approval when distinct from the owner. */
   calledByUid: z.string().nullish().catch(undefined),
+  requestedBy: RequestedBySchema,
+  endpointId: z.string().nullish().catch(undefined),
   /** Local computer approval metadata (DITTO-3258). */
   surface: z.string().nullish().catch(undefined),
   computerId: z.string().nullish().catch(undefined),

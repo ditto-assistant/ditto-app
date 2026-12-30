@@ -336,7 +336,7 @@ export const RecipeRunDetail: Component<{
     showFlow() ? recipeToCanvasNodes(recipeData()!, t) : []
   )
   const canvasEdges = createMemo(() =>
-    showFlow() ? recipeToCanvasEdges(recipeData()!) : []
+    showFlow() ? recipeToCanvasEdges(recipeData()!, t) : []
   )
   const pending = createMemo(() =>
     actions().filter((a) => a.status === "pending")

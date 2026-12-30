@@ -46,13 +46,26 @@ const initial: AgentSkillsView = {
   ],
 }
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
-    isSuccess: true,
-    isPending: false,
-    isError: false,
-    data: createStore(structuredClone(initial))[0],
-    refetch: mocks.refetch,
-  }),
+  useDittoQuery: () => {
+    const [failed, setFailed] = createSignal(false)
+    return {
+      get isSuccess() {
+        return !failed()
+      },
+      isPending: false,
+      isPaused: false,
+      isFetchedAfterMount: true,
+      get isError() {
+        return failed()
+      },
+      data: createStore(structuredClone(initial))[0],
+      refetch: async (...args: unknown[]) => {
+        const result = await mocks.refetch(...args)
+        setFailed(!!result.isError)
+        return result
+      },
+    }
+  },
 }))
 vi.mock("@/api/agentSkills", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentSkills")>()),
@@ -539,6 +552,36 @@ describe("AgentSkillsDialog", () => {
         expect.any(AbortSignal)
       )
     )
+  })
+  it("retains folder edits and discard protection across a failed reload", async () => {
+    initial.folders = [
+      {
+        id: "report",
+        owner: "user-a",
+        home: "user_memories_user-a",
+        revision: 1,
+        skill: { ...initial.skills[0], name: "report" },
+        files: { "SKILL.md": "Saved" },
+      },
+    ]
+    mocks.refetch.mockResolvedValueOnce({ data: initial, isError: true })
+    mocks.refetch.mockResolvedValue({ data: initial })
+    show()
+    await fireEvent.click(await screen.findByText(/\/report/))
+    await fireEvent.click(screen.getByRole("button", { name: "Edit files" }))
+    await fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: "Unsaved report" },
+    })
+    const reload = screen.getByRole("button", { name: "Reload saved skills" })
+    await fireEvent.click(reload)
+    await screen.findByText("Couldn't load the saved skills. Try again.")
+    expect(screen.getByLabelText("SKILL.md")).toHaveValue("Unsaved report")
+    await fireEvent.click(reload)
+    await screen.findByText("Loaded the latest saved skills.")
+    expect(screen.getByLabelText("SKILL.md")).toHaveValue("Unsaved report")
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await screen.findByRole("button", { name: "Keep editing" })
+    expect(mocks.closed).not.toHaveBeenCalled()
   })
   it("reports reload failures and preserves the loaded draft", async () => {
     mocks.refetch.mockResolvedValue({ data: initial, isError: true })

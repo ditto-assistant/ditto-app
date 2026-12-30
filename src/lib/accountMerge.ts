@@ -316,10 +316,28 @@ export function mergeHistory(
     )
 }
 
+/** Incoming pending requests, newest first. */
+export function incomingPendingMergeRequests(
+  requests: readonly AccountMergeRequest[],
+  now = Date.now()
+): AccountMergeRequest[] {
+  return visibleMergeRequests(requests, now)
+    .filter((r) => r.role === "target" && r.status === "pending")
+    .sort((a, b) => {
+      const timeB =
+        Date.parse(b.sourceApprovedAt ?? "") || Date.parse(b.expiresAt) || 0
+      const timeA =
+        Date.parse(a.sourceApprovedAt ?? "") || Date.parse(a.expiresAt) || 0
+      return timeB - timeA
+    })
+}
+
 /**
- * What an open request locks: another account merge can't start while one
- * is pending, running or waiting to finish again, and Spaces shouldn't be
- * rearranged while an account merge moves them.
+ * What an open request locks: another account merge can't start while this
+ * account has an outgoing pending request, a running merge, or one waiting to
+ * finish again. Incoming pending requests from other accounts never lock
+ * starting your own merge, and Spaces shouldn't be rearranged while an account
+ * merge is running.
  */
 export function mergeLocks(
   requests: readonly AccountMergeRequest[],
@@ -331,9 +349,13 @@ export function mergeLocks(
   return {
     accountMergeOpen: requests.some(
       (r) =>
+        // Only this account's own outgoing pending request locks starting
+        // another; an incoming pending request never blocks your own merge.
         // An expired request is hidden (visibleMergeRequests), so it must
         // not lock anything the person can't see to cancel.
-        (r.status === "pending" && Date.parse(r.expiresAt) > now) ||
+        (r.role === "source" &&
+          r.status === "pending" &&
+          Date.parse(r.expiresAt) > now) ||
         r.status === "running" ||
         // As long as it is shown (visibleMergeRequests), with its retry.
         (r.status === "failed" &&

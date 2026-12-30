@@ -161,6 +161,11 @@ interface FilesDirectory {
   artifacts: Accessor<AgentArtifact[]>
   folderArtifacts: Accessor<AgentArtifact[]>
   projects: Accessor<ProjectSummary[]>
+  /**
+   * How many files the open folder holds, whatever the search or filters show.
+   * `more` means older files aren't loaded yet; null means not known.
+   */
+  folderTotal: Accessor<{ count: number; more: boolean } | null>
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
@@ -1019,6 +1024,46 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return sortProjects(matchingProjects, sort())
   }
 
+  const folderTotalScope = () =>
+    `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}:${category()}`
+  // A search replaces the loaded files with its results, so the total from
+  // before the search is kept until the search is cleared.
+  const heldFolderTotal = createMemo(
+    (
+      previous?: { scope: string; count: number; more: boolean } | null
+    ): { scope: string; count: number; more: boolean } | null => {
+      const scope = folderTotalScope()
+      if (searchTerm()) return previous?.scope === scope ? previous : null
+      if (
+        artifactsQuery.isPending ||
+        (category() === "projects" && projectsQuery.isPending)
+      )
+        return null
+      const files = fetchedArtifacts()
+      const more = !!artifactsQuery.hasNextPage
+      if (category() === "projects") {
+        const count =
+          files.filter(isLegacyAppArtifact).length +
+          (queryData(projectsQuery) ?? []).length
+        return { scope, count, more }
+      }
+      const opened =
+        category() === "recents"
+          ? new Set(
+              recentFiles().map(
+                (entry) => `${entry.agentId}:${entry.artifactId}`
+              )
+            )
+          : null
+      const count = files.filter(
+        (artifact) =>
+          artifactMatchesCategory(artifact, category()) &&
+          (!opened || opened.has(recentFileKey(artifact)))
+      ).length
+      return { scope, count, more }
+    }
+  )
+
   /**
    * Category, search and project-ness are narrowed IN SQL. Agent and source
    * cannot be: /api/v5/artifacts/recent takes no agent param, and
@@ -1212,6 +1257,24 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const recentAccessedAt = (artifact: AgentArtifact): number =>
     recentFileAccessedAt(artifact, recentFiles())
 
+  /**
+   * The keys of every file in this space, or null while that isn't known: the
+   * list is loading, searched, narrowed to a kind, or has more pages.
+   */
+  const everyListedFile = (): ReadonlySet<string> | null => {
+    if (
+      !directoryActive() ||
+      !["recents", "favorites", "folders", "all"].includes(category()) ||
+      searchTerm() ||
+      artifactsQuery.isPending ||
+      artifactsQuery.isFetching ||
+      artifactsQuery.isError ||
+      artifactsQuery.hasNextPage
+    )
+      return null
+    return new Set(fetchedArtifacts().map(recentFileKey))
+  }
+
   const noteOpenedArtifact = (
     artifact: AgentArtifact,
     refresh = true
@@ -1219,7 +1282,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const userId = user()?.uid
     const kgID = activeGraphKgID()
     if (!userId || kgID === undefined) return
-    recordRecentFile(userId, kgID, artifact)
+    recordRecentFile(
+      userId,
+      kgID,
+      artifact,
+      undefined,
+      undefined,
+      everyListedFile()
+    )
     if (refresh) setRecentRevision((revision) => revision + 1)
   }
 
@@ -1780,6 +1850,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             matchesAgent(artifact.agentId)
           ),
         projects,
+        folderTotal: heldFolderTotal,
         categoryLabel,
         categoryPending,
         categoryError,

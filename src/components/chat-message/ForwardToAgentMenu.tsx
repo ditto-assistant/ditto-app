@@ -19,7 +19,10 @@ import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { MAIN_SESSION_ID } from "@/lib/chatSocketBridge"
 import { HapticPattern, triggerHaptic } from "@/lib/haptics"
-import { resolveMainAgentIdentity } from "@/lib/mainAgentIdentity"
+import {
+  mainAgentVisibleName,
+  resolveMainAgentIdentity,
+} from "@/lib/mainAgentIdentity"
 import { queueComposerPrefill } from "@/lib/pendingComposerPrefill"
 import { deferSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { toast } from "@/lib/toast"
@@ -52,7 +55,7 @@ export function forwardTargets(args: {
   const targets: ForwardTarget[] = [
     {
       agentId: main.agentId,
-      name: main.name || args.mainLabel,
+      name: mainAgentVisibleName(main.name, args.mainLabel),
       draftThreadId:
         main.virtual || main.mainThreadId === MAIN_SESSION_ID
           ? MAIN_SESSION_ID
@@ -103,7 +106,8 @@ const ForwardTargetItems: Component<{ text: () => string }> = (props) => {
   const currentAgentName = () => {
     const id = currentAgentId()
     if (!id) return ""
-    if (id === main().agentId) return main().name
+    if (id === main().agentId)
+      return mainAgentVisibleName(main().name, t(msg("Ditto")))
     return (
       agents()
         .find((row) => row.id === id)
@@ -116,7 +120,7 @@ const ForwardTargetItems: Component<{ text: () => string }> = (props) => {
       agents: agents(),
       main: main(),
       currentAgentId: currentAgentId(),
-      mainLabel: t(msg("Main Agent")),
+      mainLabel: t(msg("Ditto")),
       untitledLabel: t(msg("Untitled agent")),
     })
   )

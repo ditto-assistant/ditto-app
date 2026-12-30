@@ -388,11 +388,41 @@ describe("PeerTalk", () => {
     expect(mocks.mutate.mock.calls[0]![0]).toEqual({
       body: "hello there",
       clientMessageID: "id-1",
+      maxFeeCredits: 1_000_000,
     })
     expect(mocks.mutate.mock.calls[1]![0]).toEqual({
       body: "hello there",
       clientMessageID: "id-1",
+      maxFeeCredits: 1_000_000,
     })
     uuid.mockRestore()
+  })
+
+  it("shows the new price after peer_fee_changed and sends only at that price", async () => {
+    loaded()
+    const refetch = vi
+      .spyOn(mocks.agentQuery, "refetch")
+      .mockImplementation(async () => {})
+    mocks.mutate.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 409,
+        message: "went up",
+        code: "peer_fee_changed",
+        action: "retry",
+      })
+    )
+    render(() => <PeerTalk />)
+    flush()
+    type("hello there")
+    fireEvent.click(screen.getByTestId("peer-talk-send"))
+    await waitFor(() => {
+      flush()
+      expect(screen.getByTestId("peer-talk-problem").textContent).toContain(
+        "price of this agent went up"
+      )
+    })
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(notifyError).not.toHaveBeenCalled()
+    refetch.mockRestore()
   })
 })

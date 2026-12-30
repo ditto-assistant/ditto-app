@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest"
 import { type Session, SessionSchema } from "@/api/sessions"
-import { foldedThreadMarkers, isFoldedChat } from "./foldedThreads"
+import {
+  foldedThreadMarkers,
+  isFoldedChat,
+  mainChatAgentId,
+} from "./foldedThreads"
 
 const session = (over: Record<string, unknown>): Session =>
   SessionSchema.parse({
@@ -115,5 +119,30 @@ describe("isFoldedChat", () => {
     expect(isFoldedChat(session({ status: "archived" }))).toBe(true)
     // A thread of unknown kind gets no pill, so it stays in the sidebar.
     expect(isFoldedChat(session({ threadKind: undefined }))).toBe(false)
+  })
+})
+
+describe("mainChatAgentId", () => {
+  const agents = [
+    { id: "kept", mainThreadId: "kept-main" },
+    { id: "gone", mainThreadId: "gone" },
+    { id: "legacy", mainThreadId: "" },
+  ]
+
+  it("finds the agent by its main thread, or by its own id without one", () => {
+    expect(mainChatAgentId("kept-main", agents, [])).toBe("kept")
+    expect(mainChatAgentId("legacy", agents, [])).toBe("legacy")
+    expect(mainChatAgentId("kept", agents, [])).toBe("")
+  })
+
+  it("reads a merged agent's old chat as an ordinary one, although the agent is still loaded", () => {
+    const merged = session({ id: "gone", agentId: "kept" })
+    expect(mainChatAgentId("gone", agents, [merged])).toBe("")
+  })
+
+  it("keeps the agent while the chat's row still names it", () => {
+    const own = session({ id: "gone", agentId: "gone", threadKind: "main" })
+    expect(mainChatAgentId("gone", agents, [own])).toBe("gone")
+    expect(mainChatAgentId("gone", [], [own])).toBe("gone")
   })
 })

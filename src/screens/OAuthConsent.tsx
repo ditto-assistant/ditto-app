@@ -50,6 +50,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { getAPIBaseURL, trustedLinkAPIBaseURL } from "@/lib/apiBase"
 import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
@@ -338,7 +339,10 @@ export default function OAuthConsent() {
     const main = rows.find((agent) => agent.id === MAIN_AGENT_ID)
     // The backend provisions Main at consent time for a fresh account.
     return [
-      { id: MAIN_AGENT_ID, name: main?.name || t(msg("Main Agent")) },
+      {
+        id: MAIN_AGENT_ID,
+        name: mainAgentVisibleName(main?.name, t(msg("Ditto"))),
+      },
       ...rows.filter(
         (agent) => agent.status === "active" && agent.id !== MAIN_AGENT_ID
       ),

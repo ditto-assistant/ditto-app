@@ -250,6 +250,7 @@ import {
 import { useChatSocket } from "@/contexts/ChatSocketContext"
 import {
   type ComposeSubmitReceipt,
+  type MessageEditDraft,
   useComposeContext,
 } from "@/contexts/ComposeContext"
 import { msg, T, useT, Var } from "@/i18n"
@@ -311,7 +312,10 @@ import {
 import { isAutoModel } from "@/lib/autoModel"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
-import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  mainAgentDisplayName,
+  mainAgentVisibleName,
+} from "@/lib/mainAgentIdentity"
 import {
   cancelQueuedConversationMoveIf,
   conversationMoveScope,
@@ -536,6 +540,7 @@ import {
   extractStructuredMentions,
   fuzzyFileScore,
   githubRepoMentionToken,
+  legacyMainAgentMentions,
   rehydrateDisplayMentions,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -2060,6 +2065,7 @@ export default function SendMessage(props: SendMessageProps) {
     editingMessage,
     cancelMessageEdit,
     finishMessageEdit,
+    keepsMessageEdit,
     replyingTo = () => null,
     setReplyingTo = () => {},
     clearMessageReply = () => {},
@@ -3125,7 +3131,7 @@ export default function SendMessage(props: SendMessageProps) {
             : [
                 {
                   id: MAIN_SESSION_ID,
-                  name: t(msg("Main Agent")),
+                  name: "",
                   kind: "main",
                   mainThreadId: MAIN_SESSION_ID,
                   kgId: scopeKg,
@@ -3142,8 +3148,9 @@ export default function SendMessage(props: SendMessageProps) {
             .map((agent) => ({
               agent,
               displayName:
-                agent.name.trim() ||
-                (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
+                agent.kind === "main"
+                  ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+                  : agent.name.trim() || agent.id,
             }))
             .sort((a, b) => {
               const aCurrent =
@@ -3167,7 +3174,7 @@ export default function SendMessage(props: SendMessageProps) {
                 displayLabel: displayName,
                 detail:
                   agent.kind === "main"
-                    ? t(msg("Main Ditto agent"))
+                    ? t(msg("Your main agent"))
                     : t(msg("Ditto agent")),
                 trailing: isCurrent ? t(msg("Current")) : undefined,
                 token,
@@ -4001,6 +4008,11 @@ export default function SendMessage(props: SendMessageProps) {
     data: RollbackData,
     mentions: ComposerContextMention[]
   ): number | null => {
+    // An edit that was not sent is still open in its chat; a second copy of
+    // the same text would only ask to be restored over it.
+    const edit =
+      activeSubmission?.data === data ? activeSubmission.edit : undefined
+    if (edit && keepsMessageEdit(edit, data.messageText)) return null
     const [uid, accountVersion] = JSON.parse(revision.scope) as [string, number]
     if (
       uid !== authUser()?.uid ||
@@ -4048,6 +4060,8 @@ export default function SendMessage(props: SendMessageProps) {
     revision: ComposerRevision
     data: RollbackData
     mentions: ComposerContextMention[]
+    /** The message edit this send carries, if any. */
+    edit?: MessageEditDraft
     dispatched: boolean
     /** The server accepted the prompt (its reply stream opened). */
     streamOpened?: boolean
@@ -6511,6 +6525,7 @@ export default function SendMessage(props: SendMessageProps) {
       }
     }
     let messageEditDeleted = false
+    let restoreDraftBehindEdit: (() => void) | null = null
     // On the legacy /prompt path without chat commands, block editing a sent
     // message while the active agent is still responding; non-edit follow-ups
     // proceed directly through /prompt instead of stranding in a clientless queue.
@@ -6754,24 +6769,25 @@ export default function SendMessage(props: SendMessageProps) {
       // rehydrate display-token mentions from the live agent/member catalog so
       // the turn still sends structured mention IDs and serialized tokens even
       // when the `@` picker was never opened after reload.
+      const displayMentionCandidates = liveAddressableCatalog.flatMap((item) =>
+        item.contextMention &&
+        (item.contextMention.type === "agent" ||
+          item.contextMention.type === "user")
+          ? [
+              {
+                displayToken: composerMentionDisplayToken(
+                  item.displayLabel ?? item.label
+                ),
+                mention: item.contextMention,
+              },
+            ]
+          : []
+      )
       const rehydratedDisplayMentions = agentMentionsEnabled()
-        ? rehydrateDisplayMentions(
-            submittedMessageText,
-            liveAddressableCatalog.flatMap((item) =>
-              item.contextMention &&
-              (item.contextMention.type === "agent" ||
-                item.contextMention.type === "user")
-                ? [
-                    {
-                      displayToken: composerMentionDisplayToken(
-                        item.displayLabel ?? item.label
-                      ),
-                      mention: item.contextMention,
-                    },
-                  ]
-                : []
-            )
-          )
+        ? rehydrateDisplayMentions(submittedMessageText, [
+            ...displayMentionCandidates,
+            ...legacyMainAgentMentions(displayMentionCandidates),
+          ])
         : []
       const spaceMentionsAllowed =
         spaceMentionsEnabled() &&
@@ -6846,6 +6862,7 @@ export default function SendMessage(props: SendMessageProps) {
       revision: submissionRevision,
       data: submittedDraft,
       mentions: submittedMentions,
+      ...(messageEdit ? { edit: messageEdit } : {}),
       dispatched: false,
       consumed: false,
       pairID: "",
@@ -7593,7 +7610,28 @@ export default function SendMessage(props: SendMessageProps) {
           // The destructive half happens only after consent and uploads have
           // succeeded. Finish the edit before clearing the composer so the
           // normal draft is cleared exactly like an ordinary successful send.
-          finishMessageEdit()
+          //
+          // Opening another page or chat and coming back ends this send's
+          // claim on the box. If the box still holds just this edit, take the
+          // claim up again, or the sent text would stay behind as a draft.
+          const current = observeComposerRevision()
+          if (
+            !composerRevisions.sameScope(submissionRevision, current) &&
+            editingMessage() === messageEdit &&
+            message() === submittedMessageText &&
+            images().length === submittedDraft.images.length &&
+            documents().length === submittedDraft.documents.length &&
+            audios().length === submittedDraft.audios.length
+          ) {
+            submissionRevision = current
+            ownedSubmission.revision = current
+          }
+          restoreDraftBehindEdit = finishMessageEdit(messageEdit, {
+            message: submittedMessageText,
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
+          })
           dispatchMemoryUpdated({
             memoryId: messageEdit.pairID,
             action: "deleted",
@@ -7681,6 +7719,10 @@ export default function SendMessage(props: SendMessageProps) {
           submissionRevision = observeComposerRevision()
           ownedSubmission.revision = submissionRevision
         }
+        // The draft set aside for an edit is newer than what was just sent:
+        // if the send fails, the edit is kept for recovery beside it.
+        restoreDraftBehindEdit?.()
+        flush()
 
         // Construct complete input array for optimistic display
         const optimisticInput: PromptV2Content[] = []
@@ -8785,11 +8827,20 @@ export default function SendMessage(props: SendMessageProps) {
 
           const invalidReplyTarget = isInvalidReplyTargetError(error)
           if (messageEditDeleted) {
-            errorMessage = t(
-              msg(
-                "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
-              )
+            errorMessage = composerRevisions.owns(
+              submissionRevision,
+              observeComposerRevision()
             )
+              ? t(
+                  msg(
+                    "The original message was removed, but the edit was not sent. Your revised text is back in the composer."
+                  )
+                )
+              : t(
+                  msg(
+                    "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
+                  )
+                )
           } else if (invalidReplyTarget) {
             errorMessage = t(
               msg(
@@ -9574,7 +9625,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const plainTab =
         e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
-      if (e.key === "Enter" || plainTab) {
+      const lineBreak = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+      if ((e.key === "Enter" && !lineBreak) || plainTab) {
         e.preventDefault()
         const item = mentionFiltered()[mentionIndex()]
         if (item) handleMentionSelect(item)

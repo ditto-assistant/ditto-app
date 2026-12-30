@@ -406,7 +406,8 @@ vi.mock("@/hooks/useThreads", () => ({
       sessions: () => {
         threadSearchSignals.version()
         const term = query().trim().toLowerCase()
-        if (term === "ditto") return mockSessions
+        // "chats" finds the two chats without the main agent, also named Ditto.
+        if (term === "ditto" || term === "chats") return mockSessions
         return mockThreadSearchState.sessions
       },
       agents: () => {
@@ -652,7 +653,7 @@ describe("QuickSearch keyboard navigation", () => {
       ))
       await Promise.resolve()
       const input = searchInput()
-      fireEvent.input(input, { target: { value: "ditto" } })
+      fireEvent.input(input, { target: { value: "chats" } })
       flush()
       const handled = !fireEvent.keyDown(input, { key, keyCode: 229 })
       flush()
@@ -671,7 +672,7 @@ describe("QuickSearch keyboard navigation", () => {
     render(() => <QuickSearch isOpen onClose={mockOnClose} />)
     await Promise.resolve()
     const input = searchInput()
-    fireEvent.input(input, { target: { value: "ditto" } })
+    fireEvent.input(input, { target: { value: "chats" } })
     flush()
     input.focus()
     expect(fireEvent.keyDown(input, { key: "Enter", repeat: true })).toBe(false)
@@ -692,7 +693,7 @@ describe("QuickSearch keyboard navigation", () => {
     await Promise.resolve()
 
     const input = searchInput()
-    fireEvent.input(input, { target: { value: "ditto" } })
+    fireEvent.input(input, { target: { value: "chats" } })
     flush()
     fireEvent.keyDown(input, { key: "Enter" })
     flush()
@@ -706,12 +707,25 @@ describe("QuickSearch keyboard navigation", () => {
     })
   })
 
+  it("lists the main agent as Ditto, the name the sidebar shows", async () => {
+    render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
+    await Promise.resolve()
+
+    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    flush()
+
+    expect(
+      screen.getByRole("option", { name: /^Ditto(?! (Features|Debug))/ })
+    ).toBe(screen.getAllByRole("option")[0])
+    expect(screen.queryByText("Main Agent")).toBeNull()
+  })
+
   it("moves through agent results with ArrowDown before Enter", async () => {
     render(() => <QuickSearch isOpen={true} onClose={mockOnClose} />)
     await Promise.resolve()
 
     const input = searchInput()
-    fireEvent.input(input, { target: { value: "ditto" } })
+    fireEvent.input(input, { target: { value: "chats" } })
     flush()
     fireEvent.keyDown(input, { key: "ArrowDown" })
     flush()
@@ -1949,7 +1963,7 @@ describe("QuickSearch keyboard navigation", () => {
     ))
     await Promise.resolve()
 
-    fireEvent.input(searchInput(), { target: { value: "ditto" } })
+    fireEvent.input(searchInput(), { target: { value: "chats" } })
     flush()
     fireEvent.keyDown(searchInput(), { key: "Enter" })
     flush()

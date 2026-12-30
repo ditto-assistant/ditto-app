@@ -1,0 +1,542 @@
+/* The Space switcher: a cloud of the Spaces a person can open. */
+#v2-top-drawer-root .top-drawer-dialog.space-switcher {
+  --space-cloud-x: 50%;
+  --space-cloud-y: 0px;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(760px, calc(100vw - 20px)) !important;
+  max-width: none !important;
+  height: min(660px, calc(100dvh - 20px));
+  max-height: none !important;
+  overflow: hidden;
+  padding: 0;
+  border: 1px solid var(--app-line) !important;
+  border-radius: 22px !important;
+  font-size: 15px;
+  outline: none;
+  animation: space-cloud-open 420ms var(--app-ease-out-expo) both;
+}
+
+#v2-top-drawer-root .top-drawer-dialog.space-switcher[data-anchor="window"] {
+  top: calc(env(safe-area-inset-top, 0px) + min(8dvh, 72px)) !important;
+  left: calc(50vw - min(380px, 50vw - 10px)) !important;
+  height: min(660px, calc(100dvh - 20px - min(8dvh, 72px)));
+}
+
+#v2-top-drawer-root .top-drawer-dialog.space-switcher[data-anchor="sidebar"] {
+  top: calc(env(safe-area-inset-top, 0px) + 10px) !important;
+  left: 10px !important;
+}
+
+@keyframes space-cloud-open {
+  from {
+    clip-path: circle(0 at var(--space-cloud-x) var(--space-cloud-y));
+  }
+  to {
+    clip-path: circle(150% at var(--space-cloud-x) var(--space-cloud-y));
+  }
+}
+
+/* Set once as it opens. Following the live input mode here would replay the
+   opening under the first click after typing. */
+#v2-top-drawer-root .top-drawer-dialog.space-switcher[data-instant] {
+  animation: none;
+}
+
+.space-switcher :is(button, input) {
+  font: inherit;
+}
+
+.space-switcher button {
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+}
+
+.space-switcher :is(button, [role="slider"]):focus-visible {
+  outline: 2px solid var(--app-ink);
+  outline-offset: -2px;
+}
+
+.space-cloud-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 1px solid var(--app-line);
+}
+
+.space-cloud-head h2 {
+  margin: 0 auto 0 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.space-cloud-search {
+  display: flex;
+  min-width: 0;
+  min-height: 44px;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  color: var(--app-muted);
+}
+
+.space-cloud-search .brand-icon {
+  flex: none;
+}
+
+.space-switcher .space-cloud-search input {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: var(--app-ink);
+  font-size: 16px;
+  /* The caret shows where typing goes; the panel has no other field. */
+  outline: none !important;
+  box-shadow: none !important;
+}
+
+.space-cloud-search input::placeholder {
+  color: var(--app-muted);
+  opacity: 1;
+}
+
+.space-cloud-icon-button {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: transparent;
+}
+
+.space-cloud-icon-button:is(:hover, [aria-pressed="true"]) {
+  background: var(--app-raised);
+}
+
+.space-cloud-sky {
+  position: relative;
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+  /* The colour of the lines; the canvas has the colour of the clouds. */
+  color: var(--app-ink);
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.space-cloud-sky[hidden] {
+  display: none;
+}
+
+.space-cloud-sky[data-dragging] {
+  cursor: grabbing;
+}
+
+.space-cloud-sky canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: color-mix(in oklab, var(--app-raised) 70%, var(--app-surface));
+  pointer-events: none;
+}
+
+.space-cloud-bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  will-change: transform;
+}
+
+.space-cloud-face {
+  position: absolute;
+  top: -36px;
+  left: -36px;
+  display: grid;
+  width: 72px;
+  height: 72px;
+  place-items: center;
+  border-radius: 50%;
+  /* The bubbles keep their colours in every theme, so their ink does too. */
+  color: #14141c;
+  cursor: pointer;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.space-cloud-face > .brand-icon {
+  width: 40px;
+  height: 40px;
+}
+
+/* The ring fills as you zoom in, until the Space opens. */
+.space-cloud-face::before {
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  background: conic-gradient(
+    var(--app-ink) var(--space-cloud-progress, 100%),
+    transparent 0
+  );
+  content: "";
+  mask: radial-gradient(
+    farthest-side,
+    transparent calc(100% - 4px),
+    #000 calc(100% - 3px)
+  );
+  opacity: 0;
+}
+
+.space-cloud-bubble[data-highlighted] .space-cloud-face::before {
+  opacity: 1;
+}
+
+.space-cloud-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--app-ink);
+  color: var(--app-surface);
+}
+
+.space-cloud-badge.is-quiet {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.space-cloud-badge .brand-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.space-cloud-name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--app-ink);
+  font-size: 13px;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+  text-align: center;
+}
+
+.space-cloud-bubble:is([data-highlighted], [aria-current]) .space-cloud-name {
+  font-weight: 600;
+}
+
+.space-cloud-heading {
+  position: absolute;
+  z-index: 60;
+  top: 0;
+  left: 0;
+  color: var(--app-muted);
+  font-size: 14px;
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  text-shadow:
+    0 0 5px var(--app-surface),
+    0 0 3px var(--app-surface);
+  transition: opacity 150ms;
+  white-space: nowrap;
+}
+
+.space-cloud-crown {
+  position: absolute;
+  z-index: 100;
+  top: 50%;
+  right: 0;
+  width: 44px;
+  height: 190px;
+  margin-top: -95px;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.space-cloud-crown::before {
+  position: absolute;
+  top: 10px;
+  right: 5px;
+  bottom: 10px;
+  width: 12px;
+  border-radius: 7px;
+  background: repeating-linear-gradient(
+    var(--app-muted) 0 2px,
+    var(--app-raised) 2px 7px
+  );
+  background-position-y: var(--space-cloud-crown, 0);
+  content: "";
+  opacity: 0.75;
+}
+
+.space-cloud-list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 4px 10px 12px;
+}
+
+.space-cloud-list-heading {
+  margin: 14px 10px 4px;
+  color: var(--app-muted);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.space-cloud-row {
+  display: flex;
+  min-height: 48px;
+  align-items: center;
+  gap: 12px;
+  border-radius: 12px;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.space-cloud-row[data-highlighted] {
+  background: var(--app-selection);
+}
+
+.space-cloud-row-name {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-cloud-row small {
+  overflow: hidden;
+  color: var(--app-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-mark {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  color: #14141c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.space-mark .brand-icon {
+  width: 18px;
+  height: 18px;
+}
+
+.space-cloud-row .space-mark,
+.space-mark.is-large {
+  width: 32px;
+  height: 32px;
+  font-size: 12px;
+}
+
+.space-cloud-status {
+  position: absolute;
+  z-index: 2;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  width: min(320px, 80%);
+  justify-items: center;
+  gap: 12px;
+  color: var(--app-muted);
+  text-align: center;
+  transform: translate(-50%, -50%);
+}
+
+.space-cloud-status p {
+  max-width: 100%;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.space-cloud-button {
+  max-width: 100%;
+  min-height: 44px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 12px;
+  padding: 0 16px;
+  background: var(--app-raised);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-switcher .space-cloud-button.is-primary {
+  background: var(--app-action);
+  color: var(--app-action-ink);
+}
+
+.space-cloud-button[aria-busy="true"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.space-cloud-card {
+  display: flex;
+  min-height: 65px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  border-top: 1px solid var(--app-line);
+  padding: 10px 12px 10px 16px;
+}
+
+.space-cloud-card-text {
+  min-width: 0;
+  flex: 1;
+}
+
+.space-cloud-card-text :is(b, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-cloud-card-text b {
+  font-weight: 600;
+}
+
+.space-cloud-card-text small {
+  color: var(--app-muted);
+  font-size: 13px;
+}
+
+.space-cloud-recents {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 0 12px 8px;
+  scrollbar-width: none;
+}
+
+.space-cloud-recents button {
+  display: flex;
+  max-width: 190px;
+  min-height: 44px;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  border-radius: 99px;
+  padding: 0 14px 0 8px;
+  background: var(--app-raised);
+  font-size: 14px;
+}
+
+.space-cloud-recents button > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.space-cloud-create {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 0 8px 8px;
+}
+
+.space-cloud-create button {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  border-radius: 12px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--app-muted);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.space-cloud-create button:hover {
+  background: var(--app-raised);
+  color: var(--app-ink);
+}
+
+.space-cloud-wash {
+  position: fixed;
+  z-index: 4001;
+  width: 80px;
+  height: 80px;
+  margin: -40px;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+/* On a phone it is the whole screen, with the controls by the thumb. */
+@media (max-width: 719px) {
+  #v2-top-drawer-root .top-drawer-dialog.space-switcher[data-anchor] {
+    top: 0 !important;
+    left: 0 !important;
+    width: 100vw !important;
+    height: 100dvh;
+    border: 0 !important;
+    border-radius: 0 !important;
+    padding: env(safe-area-inset-top, 0px) 0
+      max(env(safe-area-inset-bottom, 0px), var(--space-cloud-keyboard, 0px));
+    background: var(--app-canvas) !important;
+    --app-surface: var(--app-canvas);
+  }
+
+  .space-switcher :is(.space-cloud-head, .space-cloud-card) {
+    border: 0;
+  }
+
+  .space-switcher > .space-cloud-search {
+    flex: none;
+    margin: 0 12px 4px;
+    border-radius: 99px;
+    padding: 0 16px;
+    background: var(--app-raised);
+  }
+
+  .space-cloud-create {
+    justify-content: center;
+    gap: 2px;
+    padding-inline: 4px;
+  }
+
+  .space-cloud-create button {
+    gap: 4px;
+    padding: 0 6px;
+    font-size: 13px;
+  }
+}
