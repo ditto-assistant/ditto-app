@@ -117,6 +117,7 @@ import {
   declineToolApproval,
 } from "@/hooks/toolApprovalDecisions"
 import { msg, type TranslateFn, useT } from "@/i18n"
+import { replyNotificationText } from "@/components/notifications/replyNotificationText"
 import { createRetainedOpen } from "@/lib/deferredOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { hasActiveModalRoot } from "@/lib/modal-accessibility"
@@ -313,9 +314,9 @@ const usesRelativeTime = (entry: Notification) =>
   (entry.serverKind !== "workflow_needs_you" &&
     entry.serverKind !== "workflow_run_finished")
 
-const timeAgo = (timestamp: number, now: number): string => {
+const timeAgo = (timestamp: number, now: number, t: TranslateFn): string => {
   const seconds = Math.max(0, Math.floor((now - timestamp) / 1000))
-  if (seconds < 60) return "now"
+  if (seconds < 60) return t(msg("now"))
   const minutes = Math.floor(seconds / 60)
   if (minutes < 60) return `${minutes}m`
   const hours = Math.floor(minutes / 60)
@@ -1246,7 +1247,7 @@ export const NotificationList: Component<{
                       {closedWorkflowRequest(entry())
                         ? t(msg("Workflow run"))
                         : (getNotificationContent(entry().id)?.title ??
-                          entry().title)}
+                          replyNotificationText(entry(), entry().title, t))}
                     </strong>
                     <Show when={!expanded()}>
                       <span id={previewId}>
@@ -1256,7 +1257,11 @@ export const NotificationList: Component<{
                               ? historicalWorkflowName(entry())
                               : (getNotificationContent(entry().id)
                                   ?.description ??
-                                notificationPreviewText(entry()))
+                                replyNotificationText(
+                                  entry(),
+                                  notificationPreviewText(entry()),
+                                  t
+                                ))
                           }
                         />
                       </span>
@@ -1291,12 +1296,12 @@ export const NotificationList: Component<{
                       title={new Date(entry().timestamp).toLocaleString()}
                     >
                       {usesRelativeTime(entry())
-                        ? timeAgo(entry().timestamp, now())
+                        ? timeAgo(entry().timestamp, now(), t)
                         : requestTime.format(entry().timestamp)}
                     </time>
                     <Show when={isNotificationUnread(entry().id)}>
                       <span class="notification-unread-dot">
-                        <span class="sr-only">Unread</span>
+                        <span class="sr-only">{t(msg("Unread"))}</span>
                       </span>
                     </Show>
                   </span>
@@ -1404,7 +1409,9 @@ export const NotificationList: Component<{
                     type="button"
                     class="notification-dismiss"
                     disabled={isNotificationPending(entry().id)}
-                    aria-label={`Dismiss: ${entry().title}`}
+                    aria-label={t(msg("Dismiss: {{title}}"), {
+                      title: replyNotificationText(entry(), entry().title, t),
+                    })}
                     aria-describedby={expanded() ? undefined : previewId}
                     onClick={(event) => {
                       if (revision !== getNotificationScopeRevision()) return
@@ -1593,7 +1600,7 @@ export const NotificationsPopover: Component<{
       aria-hidden={active() ? undefined : "true"}
       role="dialog"
       tabindex={-1}
-      aria-label="Notifications"
+      aria-label={t(msg("Notifications"))}
     >
       <Show when={notificationsDock()}>
         {(dock) => (
@@ -1605,11 +1612,11 @@ export const NotificationsPopover: Component<{
         )}
       </Show>
       <header class="notifications-header">
-        <h2>Notifications</h2>
+        <h2>{t(msg("Notifications"))}</h2>
         <button
           type="button"
           class="top-drawer-icon-button"
-          aria-label="Close notifications"
+          aria-label={t(msg("Close notifications"))}
           onClick={closeAndRestoreFocus}
         >
           <X size={18} aria-hidden="true" />
@@ -1626,7 +1633,7 @@ export const NotificationsPopover: Component<{
                 markAllNotificationsSeen()
               }}
             >
-              Mark all read
+              {t(msg("Mark all read"))}
             </button>
           </Show>
           <button
@@ -1644,7 +1651,7 @@ export const NotificationsPopover: Component<{
               requestSurfaceFocus()
             }}
           >
-            View all
+            {t(msg("View all"))}
           </button>
         </div>
       </header>

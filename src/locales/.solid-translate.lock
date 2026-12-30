@@ -92501,6 +92501,66 @@
     "Workflow management": {
       "hash": "6e78b46561b3bb7f",
       "source": "Workflow management"
+    },
+    "Close notifications": {
+      "hash": "25c57a5641632b2d",
+      "source": "Close notifications"
+    },
+    "Notifications, {{count}} unread": {
+      "hash": "4713b8b129c00f30",
+      "source": "Notifications, {{count}} unread"
+    },
+    "Ditto replied": {
+      "hash": "1a898adb42f348e5",
+      "source": "Ditto replied"
+    },
+    "Ditto finished working": {
+      "hash": "43a1baea1d38cefd",
+      "source": "Ditto finished working"
+    },
+    "Background task update couldn't be posted": {
+      "hash": "c7d1e028bd1494d0",
+      "source": "Background task update couldn't be posted"
+    },
+    "A message couldn't be answered": {
+      "hash": "5cc60e8ab03520ab",
+      "source": "A message couldn't be answered"
+    },
+    "Workflow is ready to review": {
+      "hash": "d738f3e6908f91f6",
+      "source": "Workflow is ready to review"
+    },
+    "Workflow change is ready to review": {
+      "hash": "c74562945c8b273a",
+      "source": "Workflow change is ready to review"
+    },
+    "Workflow authoring could not start": {
+      "hash": "bf186ed609c2e12f",
+      "source": "Workflow authoring could not start"
+    },
+    "Workflow authoring was interrupted": {
+      "hash": "11967851da5a24e3",
+      "source": "Workflow authoring was interrupted"
+    },
+    "Your message has a reply waiting.": {
+      "hash": "30ce241a09c9cdb0",
+      "source": "Your message has a reply waiting."
+    },
+    "Open the chat to see the update.": {
+      "hash": "8263b454c54082d9",
+      "source": "Open the chat to see the update."
+    },
+    "Open the chat to see the result.": {
+      "hash": "36cd1be49017c278",
+      "source": "Open the chat to see the result."
+    },
+    "Open the chat for details.": {
+      "hash": "91180f34efded77e",
+      "source": "Open the chat for details."
+    },
+    "Open the chat to check its outcome.": {
+      "hash": "dfc676876b72c566",
+      "source": "Open the chat to check its outcome."
     }
   }
 }

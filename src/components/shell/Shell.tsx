@@ -2408,8 +2408,8 @@ function ShellHeader(props: {
         <button
           type="button"
           class="studio-icon-button header-search-trigger"
-          aria-label="Search Ditto"
-          title="Search Ditto"
+          aria-label={t(msg("Search Ditto"))}
+          title={t(msg("Search Ditto"))}
           aria-expanded={headerSearchOpen() ? "true" : "false"}
           onClick={props.onOpenQuickSearch}
         >
@@ -2504,7 +2504,11 @@ function ShellHeader(props: {
           <button
             type="button"
             class="studio-icon-button"
-            aria-label={props.isDesktop ? "Expand sidebar" : "Open app menu"}
+            aria-label={
+              props.isDesktop
+                ? t(msg("Expand sidebar"))
+                : t(msg("Open app menu"))
+            }
             aria-haspopup={props.isDesktop ? undefined : "dialog"}
             aria-expanded={
               (props.isDesktop ? false : shellNavigation.sidebarOpen())
@@ -2681,7 +2685,7 @@ function ShellHeader(props: {
                     <button
                       type="button"
                       class="icon-action quick-search-close"
-                      aria-label="Close search"
+                      aria-label={t(msg("Close search"))}
                       onClick={props.onDismissQuickSearch}
                     >
                       <BrandIcon name="close" />
