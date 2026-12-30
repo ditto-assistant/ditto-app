@@ -1564,7 +1564,7 @@ describe("LiveModeProvider websocket setup", () => {
     flush()
     expect(webSockets).toHaveLength(0)
     expect(liveMode().isActive()).toBe(false)
-    expect(toast.error).toHaveBeenCalledWith("Microphone Permission Needed", {
+    expect(toast.error).toHaveBeenCalledWith("Microphone permission needed", {
       description:
         "Microphone access is disabled for Ditto. Enable it in your system settings, then try again.",
     })
@@ -1587,7 +1587,7 @@ describe("LiveModeProvider websocket setup", () => {
 
     flush()
     expect(toast.error).toHaveBeenCalledWith(
-      "Microphone Permission Needed",
+      "Microphone permission needed",
       expect.objectContaining({
         description:
           "Microphone access is disabled for Ditto. Open Settings to grant microphone permission.",
@@ -1597,7 +1597,7 @@ describe("LiveModeProvider websocket setup", () => {
 
     const permissionToast = vi
       .mocked(toast.error)
-      .mock.calls.find(([title]) => title === "Microphone Permission Needed")
+      .mock.calls.find(([title]) => title === "Microphone permission needed")
     const options = permissionToast?.[1] as
       | { action?: { onClick?: () => void } }
       | undefined
@@ -4735,7 +4735,7 @@ describe("Live camera connection safety", () => {
     mocks.camera.flipCamera.mockRejectedValueOnce(
       new CameraCaptureError({
         reason: "unknown",
-        title: "Camera Switch Unavailable",
+        title: "Camera switch unavailable",
         message:
           "This browser can't reliably switch cameras. Camera sharing is still on.",
         canOpenSettings: false,
@@ -4744,7 +4744,7 @@ describe("Live camera connection safety", () => {
     await live.flipCamera()
 
     flush()
-    expect(toast.error).toHaveBeenCalledWith("Camera Switch Unavailable", {
+    expect(toast.error).toHaveBeenCalledWith("Camera switch unavailable", {
       description: expect.stringContaining("Camera sharing is still on"),
     })
 

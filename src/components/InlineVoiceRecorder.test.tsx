@@ -773,7 +773,7 @@ describe("InlineVoiceRecorder", () => {
       "Microphone access is disabled for Ditto. Open Settings to grant microphone permission."
     mockPermissionError = {
       reason: "denied",
-      title: "Microphone Permission Needed",
+      title: "Microphone permission needed",
       message: mockRecorderError,
       canOpenSettings: true,
     }

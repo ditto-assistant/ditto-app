@@ -951,8 +951,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       src={props.isUser ? avatar() : DITTO_AVATAR}
                       alt={
                         props.isUser
-                          ? t(msg("User Avatar"))
-                          : t(msg("Ditto Avatar"))
+                          ? t(msg("User avatar"))
+                          : t(msg("Ditto avatar"))
                       }
                       class="object-cover"
                       draggable={false}

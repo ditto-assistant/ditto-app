@@ -172,7 +172,7 @@ export function MemoryResultCard(props: MemoryResultCardProps) {
               aria-expanded={isExpanded() ? "true" : "false"}
             >
               <FileText size={12} />
-              {isExpanded() ? <T>Hide Content</T> : <T>View Content</T>}
+              {isExpanded() ? <T>Hide content</T> : <T>View content</T>}
             </button>
           </Show>
         </div>

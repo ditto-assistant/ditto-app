@@ -1121,7 +1121,7 @@ export function CloudDiscordPane(props: {
           <Show when={showDMsSection()}>
             <section
               class="ditto-discord-section ditto-discord-section--dms"
-              aria-label={t(msg("Discord Direct Messages"))}
+              aria-label={t(msg("Discord direct messages"))}
               data-testid="discord-dm-section"
             >
               <div class="ditto-discord-section-head">
@@ -1238,7 +1238,7 @@ export function CloudDiscordPane(props: {
           <Show when={!showingBotOnly() && directory().servers.length > 0}>
             <section
               class="ditto-discord-section ditto-discord-section--servers"
-              aria-label={t(msg("Discord Servers"))}
+              aria-label={t(msg("Discord servers"))}
               data-testid="discord-servers-section"
             >
               <div class="ditto-discord-section-head">

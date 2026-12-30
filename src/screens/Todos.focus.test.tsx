@@ -272,7 +272,7 @@ it("follows a card moved back from won't do", async () => {
   press("button", "Mark Bravo won't do")
   await screen.findByRole("button", { name: "Won’t do (1)" })
   press("button", "Won’t do (1)")
-  press("button", "Move Bravo back to To Do")
+  press("button", "Move Bravo back to To do")
   await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
   expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
 })

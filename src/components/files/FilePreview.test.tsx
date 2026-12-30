@@ -634,7 +634,7 @@ describe("FilePreview", () => {
       }
       await fireEvent.click(action!)
       await fireEvent.click(
-        await screen.findByRole("button", { name: "Move to Trash" })
+        await screen.findByRole("button", { name: "Move to trash" })
       )
       expect(mocks.remove).toHaveBeenCalledWith({
         agentId: file.agentId,

@@ -58,7 +58,7 @@ export function WordAttachmentCard(props: { part: ContentV2 }) {
     >
       <FileText size={20} class="text-muted-foreground shrink-0" />
       <div class="flex-1 min-w-0">
-        <p class="text-sm font-medium">{t(msg("Word Document"))}</p>
+        <p class="text-sm font-medium">{t(msg("Word document"))}</p>
         <p class="text-xs text-muted-foreground truncate">{filename()}</p>
       </div>
       {downloading() ? (

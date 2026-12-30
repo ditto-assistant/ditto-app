@@ -297,7 +297,7 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
     renderRows([file("a", { kgId: "app_1_owner" })])
     await choose("a.txt", "Delete")
     await inDialog("dialog", "Move to Space Trash?")
-    await fireEvent.click(await inDialog("button", "Move to Trash"))
+    await fireEvent.click(await inDialog("button", "Move to trash"))
 
     await waitFor(() =>
       expect(mocks.trash).toHaveBeenCalledExactlyOnceWith(

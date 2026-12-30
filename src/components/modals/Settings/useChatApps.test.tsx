@@ -156,7 +156,7 @@ describe("native chat history authorization", () => {
  * mark them errored, and the tab then READ those resources while rendering.
  * Reading an errored Solid resource re-throws, and with no boundary short of
  * the chat-level one the whole settings surface was replaced with the
- * "Something went wrong — Reload Chat" screen (Safari report: Settings → Apps
+ * "Something went wrong — Reload chat" screen (Safari report: Settings → Apps
  * flashes, then dies, on every reload). The hook must expose the failure as
  * state (error + retry) instead of ever letting an errored resource read throw.
  */

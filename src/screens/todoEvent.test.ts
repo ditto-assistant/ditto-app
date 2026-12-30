@@ -15,7 +15,7 @@ describe("todoEventText", () => {
     ["created", "", "user", "Created this to-do"],
     ["created", "", "agent", "Created this to-do with an agent"],
     ["created", "", "extracted", "Found this to-do in a memory"],
-    ["status", "open", "doing", "Changed status from To Do to In Progress"],
+    ["status", "open", "doing", "Changed status from To do to In progress"],
     ["status", "done", "dropped", "Changed status from Done to Won’t do"],
     ["priority", "3", "1", "Changed priority from Medium to Highest"],
     ["project", "LIFE-1", "WORK-4", "Changed the key from LIFE-1 to WORK-4"],

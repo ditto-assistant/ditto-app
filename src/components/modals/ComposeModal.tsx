@@ -183,7 +183,7 @@ export default function ComposeModal() {
               )}
             </Button>
             <DialogTitle class="sr-only">
-              <T>Compose Message</T>
+              <T>Compose message</T>
             </DialogTitle>
             <DialogDescription class="sr-only">
               <T>Type your message in the text area below and press Send.</T>

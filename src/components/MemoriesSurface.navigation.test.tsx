@@ -262,7 +262,7 @@ describe("MemoriesSurface V2 navigation", () => {
     expect(
       screen.queryByRole("heading", { name: "Knowledge graphs" })
     ).toBeNull()
-    await fireEvent.click(screen.getByRole("button", { name: "Back to Files" }))
+    await fireEvent.click(screen.getByRole("button", { name: "Back to files" }))
     expect(mocks.openFiles).toHaveBeenCalledWith({ workspaceId: null })
   })
 

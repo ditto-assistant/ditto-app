@@ -1187,7 +1187,7 @@ function MediaViewer(props: MediaViewerProps) {
                   e.stopPropagation()
                   handleZoomOut()
                 }}
-                title={t(msg("Zoom Out"))}
+                title={t(msg("Zoom out"))}
                 aria-label={t(msg("Zoom out"))}
               >
                 <ZoomOut size={18} />
@@ -1209,7 +1209,7 @@ function MediaViewer(props: MediaViewerProps) {
                   e.stopPropagation()
                   handleZoomIn()
                 }}
-                title={t(msg("Zoom In"))}
+                title={t(msg("Zoom in"))}
                 aria-label={t(msg("Zoom in"))}
               >
                 <ZoomIn size={18} />

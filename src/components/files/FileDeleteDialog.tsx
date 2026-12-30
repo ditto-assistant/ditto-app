@@ -77,7 +77,7 @@ export default function FileDeleteDialog(props: {
             {props.pending
               ? t(msg("Deleting…"))
               : props.inSpace
-                ? t(msg("Move to Trash"))
+                ? t(msg("Move to trash"))
                 : t(msg("Delete"))}
           </Button>
         </DialogFooter>

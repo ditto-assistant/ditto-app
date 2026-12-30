@@ -680,7 +680,7 @@ describe("files and app routes", () => {
     const seeded = (await projects()).find(
       (project) => project.projectDir === "sim-chat-agent"
     )
-    // The Live App view refuses anything but a Cloud Run-shaped URL
+    // The Live app view refuses anything but a Cloud Run-shaped URL
     // (DITTO-400); a seed it refuses leaves the simulator without that view.
     expect(deployedAppFrameURL(seeded?.serviceURL)).not.toBe("")
     // ArtifactsModal's Unpublish reads the Cloud Run service name off the URL.

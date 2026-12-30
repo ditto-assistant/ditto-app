@@ -186,7 +186,7 @@ const ImageViewerSkeletonModal = () => {
   return (
     <Modal
       id={ModalId.imageViewer}
-      title={t(msg("Image Preview"))}
+      title={t(msg("Image preview"))}
       headerRightContent={
         <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
       }
