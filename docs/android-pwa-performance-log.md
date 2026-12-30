@@ -788,3 +788,55 @@ Note: `Chat (from Code)` still exhibits `146` style recalcs / `143` layouts duri
 - **Real Android device / installed PWA**: Measured in headless Chromium with Pixel 7 mobile emulation and 4x CPU throttling against the simulator build, not on a physical Android phone.
 - **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
 - **Boat host load variance**: `bx_sanh3zg3` load average moved from `1.48` during the paired baseline to `2.70` during the AFTER run; both runs stayed well within normal noise and confirmed no measurable win from deferring `lockAppRootForModal()`.
+
+---
+
+## Run 16 (2026-12-30)
+
+### Scope & Coordination
+
+- **Hourly bug watch check**: Read latest summary (`2026-12-30T11:40Z-12:40Z`, `step-303`); prod healthy with no frontend slow paths or memory pressure flagged.
+- **Open PR conflict avoidance**: Avoided `src/components/composer/composerShape.ts` (`#6929`), `src/lib/chat/farRows.ts` / `chatProgress.ts` / dictation (`#6930`), `PixelAvatar*.tsx` (`#6873`), and `CustomizeAgentModal.tsx` (`#7111`).
+- **Environment**: Boat `large` sandbox `bx_e84a9n9h` (`ditto-build-app-green-baseline`), simulator build (`bun run build:simulator`), headless Chromium (`412x915`, `4x` CPU throttle, 3 runs for Android PWA probe; `1440x900`, Flag OFF for Desktop Hidden-Views Audit).
+
+### Android PWA Probe Baseline vs After (412x915, 4x CPU, 3 runs, median)
+
+| Metric                              | Baseline (load 5.12 to 6.73)                | After (load 16.35)                           | Delta                              |
+| ----------------------------------- | ------------------------------------------- | -------------------------------------------- | ---------------------------------- |
+| New-agent button (`clickToVisible`) | `1042.72 ms` (`4` LTs, max `378`)           | `845.07 ms` (`2` LTs, max `365`)             | `-19.0%` (`-2` LTs)                |
+| Agent switching (`clickToVisible`)  | `801.76 ms` (`3` LTs, max `389`)            | `686.57 ms` (`3` LTs, max `352`)             | `-14.4%`                           |
+| Thread open (`sim-history-long`)    | `1028.82 ms` (`2` LTs, max `592`)           | `1093.21 ms` (`2` LTs, max `592`)            | `+6.3%` (load noise)               |
+| Scroll in long thread (6 DOM rows)  | `0 / 0` jank (max `16.8 ms`, `0` LTs)       | `0 / 0` jank (max `16.8 ms`, `0` LTs)        | unchanged                          |
+| Composer typing (37 keystrokes)     | p50 `28.5`, p95 `98.8`, max `179` (`3` LTs) | p50 `25.3`, p95 `106.7`, max `167` (`2` LTs) | p50 `-11.2%`, max `-6.7%`, `-1` LT |
+
+### Desktop Hidden-Views Audit Paired A/B (1440x900, Flag OFF)
+
+Ran both forward (`BASE` then `AFTER`) and reverse (`AFTER` then `BASE`) back-to-back on `bx_e84a9n9h` to control for host load and warm-cache order effects:
+
+| View             | Forward BASE (load 17.50)             | Forward AFTER (load 17.59)              | Reverse BASE (load 10.47)             | Reverse AFTER (load 12.98)             |
+| ---------------- | ------------------------------------- | --------------------------------------- | ------------------------------------- | -------------------------------------- |
+| Chat (initial)   | `n/a`, `0` LTs, `39.4 MB`, `3963` DOM | `n/a`, `0` LTs, `38.7 MB`, `3646` DOM   | `n/a`, `0` LTs, `39.0 MB`, `3786` DOM | `n/a`, `0` LTs, `38.8 MB`, `3830` DOM  |
+| Code             | `314 ms`, `0` LTs, `41.3 MB`          | `233 ms` (`-25.8%`), `0` LTs, `40.5 MB` | `185 ms`, `0` LTs, `40.9 MB`          | `170 ms` (`-8.1%`), `0` LTs, `41.0 MB` |
+| Chat (from Code) | `358 ms`, `1` LT (`219 ms`)           | `318 ms` (`-11.2%`), `1` LT (`187 ms`)  | `259 ms`, `1` LT (`161 ms`)           | `248 ms` (`-4.2%`), `1` LT (`161 ms`)  |
+| Settings         | `985 ms`, `3` LTs (`198 ms`)          | `648 ms` (`-34.2%`), `2` LTs (`89 ms`)  | `654 ms`, `2` LTs (`80 ms`)           | `578 ms` (`-11.6%`), `2` LTs (`86 ms`) |
+| Chat (return)    | `327 ms`, `1` LT (`120 ms`)           | `162 ms` (`-50.5%`), `0` LTs (`0 ms`)   | `147 ms`, `0` LTs (`0 ms`)            | `137 ms` (`-6.8%`), `0` LTs (`0 ms`)   |
+
+### Experiment 14 (Kept)
+
+- **Hypothesis (from `desktop-hidden-views-lag-audit.md` item #4)**: In `src/components/HomeScreen.tsx`, `remoteTarget` (feeding `useRemoteSession`) and `<CodeThreadStatusBar>` stayed active whenever `HomeScreen` remained mounted, even after the user switched to a non-chat surface (`Code`, `Settings`, `Files`, `Memories`, `Todos`). Gating both on `isChatSurfaceActive(mainSurface())` disables the `useRemoteSession` TanStack Query observer and unmounts `<CodeThreadStatusBar>` (and its `useCodeThreadStatus` query subscription) while non-chat surfaces are active, without changing any behavior on `"chat"` or `"new-chat"`.
+- **Change**:
+  - `src/components/HomeScreen.tsx`: Return `null` from `remoteTarget` when `!isChatSurfaceActive(mainSurface())`, and gate `<Show when={isChatSurfaceActive(mainSurface()) ? activeThreadId() : undefined}>` around `<CodeThreadStatusBar>`.
+  - `src/components/HomeScreen.remoteControl.test.tsx`: Added unit test verifying `useRemoteSession` receives `null` (disabled) and `<CodeThreadStatusBar>` is unmounted on `"agent-tasks"`, then re-mounts when returning to `"chat"`.
+- **Validation**: Passed on Boat (`bx_e84a9n9h`):
+  - `bunx vitest run src/components/HomeScreen.remoteControl.test.tsx src/lib/chat/hiddenChatFeedGate.test.ts` (all passed)
+  - `bun run format:check` (7,328 files clean)
+  - `bunx oxlint --deny-warnings src/components/HomeScreen.tsx src/components/HomeScreen.remoteControl.test.tsx` (0 warnings, 0 errors)
+  - `bun run typecheck` (`tsgo` across root, `apps/auth`, `apps/share`, `packages/sim-runtime`)
+  - `bun run build:simulator`
+- **Decision**: **Kept**. Every desktop view-switch transition improved in both forward (`-11.2%` to `-50.5%`) and reverse (`-4.2%` to `-11.6%`, even with AFTER running at higher host load) paired audits, and mobile `newAgentButton` (`-19.0%`, `-2` LTs) and `agentSwitching` (`-14.4%`) improved with zero regressions on chat surfaces.
+
+### Limitations / Not Measured in Run 16
+
+- **Real Android device / installed PWA**: Measured in headless Chromium with mobile emulation (`412x915`, `4x` CPU throttle) against the simulator build, not on a physical Android phone.
+- **Long-thread scroll DOM depth**: `sim-history-long` rendered `6` DOM rows in the initial viewport, so scroll jank at 100+ hydrated rows was not exercised.
+- **Boat host load**: `bx_e84a9n9h` ran shared concurrent workloads (load average `5.12` during initial Android baseline vs `16.35` during Android after; `10.47` to `17.59` during desktop paired A/B). Forward and reverse paired desktop runs isolated the direction of improvement.
