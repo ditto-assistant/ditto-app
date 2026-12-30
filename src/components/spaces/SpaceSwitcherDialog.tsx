@@ -1012,7 +1012,7 @@ export default function SpaceSwitcherDialog(
             <Show when={spaces().length}>
               <p class="sr-only" role="status">
                 {searching()
-                  ? t(msg("{{count}} Spaces found"), {
+                  ? t(msg("Spaces found: {{count}}"), {
                       count: String(matches().length),
                     })
                   : ""}
