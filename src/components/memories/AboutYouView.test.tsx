@@ -191,6 +191,41 @@ describe("AboutYouView", () => {
     }
   )
 
+  it("blocks only repeated Enter outside composition in a correction", () => {
+    mount([fact({})])
+    fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
+    flush()
+    const input = screen.getByLabelText("Corrected value")
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(input, held)).toBe(false)
+    expect(fireEvent.keyDown(input, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(input, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(input, { ...held, keyCode: 229 })).toBe(true)
+  })
+
+  it.each(["Denver", " Denver "])(
+    "returns focus after submitting an unchanged correction (%s)",
+    async (value) => {
+      mount([
+        fact({ id: "other", topic: "name", value: "Theo" }),
+        fact({ id: "home" }),
+      ])
+      const trigger = () =>
+        screen.getByRole("button", { name: "Correct: Denver" })
+      fireEvent.click(trigger())
+      flush()
+      await Promise.resolve()
+      const input = screen.getByLabelText("Corrected value")
+      fireEvent.input(input, { target: { value } })
+      flush()
+      fireEvent.submit(input.closest("form")!)
+      flush()
+      await waitFor(() => expect(trigger()).toHaveFocus())
+      expect(state.save).not.toHaveBeenCalled()
+      expect(state.remove).not.toHaveBeenCalled()
+    }
+  )
+
   it("corrects a fact in place", async () => {
     mount([fact({})])
     fireEvent.click(screen.getByRole("button", { name: "Correct: Denver" }))
