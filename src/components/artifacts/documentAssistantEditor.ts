@@ -677,7 +677,7 @@ export function createDocumentAssistantEditorBridge(
         throw new DocumentAssistantEditError(
           "This proposal does not change the document."
         )
-      const afterMarkdown = serializeDocumentEditorNode(transform.doc)
+      const afterMarkdown = serializeDocumentEditorNode(transform.doc, editor)
       // A proposal must survive the same persistence path as a manual edit.
       const roundTrip = parseDocumentEditorContent(editor, afterMarkdown)
       if (!roundTrip.eq(transform.doc))
