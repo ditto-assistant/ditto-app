@@ -273,6 +273,7 @@ export function CustomizeAgentModal() {
                       pickedOutfit() ??
                       storedPixelLook(current().agent.metadata.avatar)?.outfit,
                   }}
+                  still
                 />
                 <Show when={canChangeClothes()}>
                   <Button
