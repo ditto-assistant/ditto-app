@@ -2,7 +2,7 @@
 
 With away_digest enabled, each new summary is a short list. The headline counts what still needs you. Each row says who it is from and what it is about, and has one button:
 
-- **Reply** opens a box in the row with a draft in your voice (respond_as_v2). Edit it and tap Send. Nothing is sent before that. Without a draft the box is empty. Open chat goes to the original conversation.
+- **Reply** opens a box in the row with a draft in your voice (respond_as_v2). Edit it and tap Send. Nothing is sent before that. Without a draft the box is empty. Paste images and they go in the same message; they are not kept if the page reloads. Open chat goes to the original conversation.
 - **Review** opens the live approval card in the row. Approving and rejecting happen only there.
 - **View job** opens a job that failed.
 
