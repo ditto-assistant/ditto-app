@@ -42,6 +42,7 @@ export const storePageSchema = z.object({
                 .object({
                   color: z.string().optional(),
                   shape: z.string().optional(),
+                  outfit: z.string().optional(),
                   variant: z.number().int().min(0).max(13439),
                 })
                 .optional(),

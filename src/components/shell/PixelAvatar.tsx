@@ -10,6 +10,7 @@ import {
   PIXEL_AUTO_SHAPES,
   type PixelAvatarCustomization,
   type PixelColor,
+  type PixelProp,
   type PixelShape,
 } from "./pixelAvatarCustomization"
 import type { PaperLook } from "./storedPaperLook"
@@ -17,10 +18,12 @@ import "./PixelAvatar.css"
 
 export {
   PIXEL_COLORS,
+  PIXEL_PROPS,
   PIXEL_SHAPES,
   storedPixelLook,
   type PixelAvatarCustomization,
   type PixelColor,
+  type PixelProp,
   type PixelShape,
 } from "./pixelAvatarCustomization"
 
@@ -32,22 +35,6 @@ export {
  * cues in their name/description, and a deterministic hash of their id.
  * Both sizes share a flat silhouette and ink face. Large avatars add role props.
  */
-
-export const PIXEL_PROPS = [
-  "none",
-  "headset",
-  "readers",
-  "beret",
-  "cansmax",
-  "bowtie",
-  "scholar",
-  "tie",
-  "hoodie",
-  "toque",
-  "hardhat",
-] as const
-
-export type PixelProp = (typeof PIXEL_PROPS)[number]
 
 export type PixelLook = {
   color: PixelColor
@@ -279,7 +266,9 @@ const ROLE_HINTS: readonly {
 ]
 
 // Weighted props so untitled/generic agents keep a calm mix (roughly half
-// unadorned).
+// unadorned). Costumes that name a job (chef, builder, graduate) are only for
+// agents with that job, or a life coach turns up in a chef's hat. The list
+// keeps its length, so everyone else keeps their clothes.
 const HASH_PROPS: readonly PixelProp[] = [
   "none",
   "none",
@@ -291,11 +280,11 @@ const HASH_PROPS: readonly PixelProp[] = [
   "hoodie",
   "cansmax",
   "beret",
-  "scholar",
+  "readers",
   "bowtie",
   "tie",
-  "hardhat",
-  "toque",
+  "cansmax",
+  "hoodie",
 ]
 
 function mapLegacyPaperProp(paper?: Partial<PaperLook>): PixelProp | undefined {
@@ -372,7 +361,10 @@ export function pixelLookFor(opts: {
     (isCanonicalSingleWord ? hint?.shape : undefined) ??
     PIXEL_AUTO_SHAPES[h % PIXEL_AUTO_SHAPES.length]
   const prop: PixelProp =
-    storedProp ?? hint?.prop ?? HASH_PROPS[(h >>> 7) % HASH_PROPS.length]
+    opts.pixelLook?.outfit ??
+    storedProp ??
+    hint?.prop ??
+    HASH_PROPS[(h >>> 7) % HASH_PROPS.length]
 
   return { color, shape, prop }
 }
@@ -757,7 +749,7 @@ export interface PixelAvatarProps {
   name?: string
   description?: string
   paperLook?: Partial<PaperLook>
-  /** Explicit user-selected Pixel color/shape override. */
+  /** Explicit user-selected Pixel color/shape/outfit override. */
   /** Public template variant, projected from the original agent without sharing its ID. */
   variant?: number
   pixelLook?: PixelAvatarCustomization

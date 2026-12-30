@@ -242,7 +242,9 @@ function parseSimulatorPixelAvatar(
     typeof record.color === "string" ? record.color.trim().toLowerCase() : ""
   const shape =
     typeof record.shape === "string" ? record.shape.trim().toLowerCase() : ""
-  if (!color && !shape) return { error: "avatar must specify color or shape" }
+  const outfit = storedPixelLook(record)?.outfit
+  if (!color && !shape && !outfit)
+    return { error: "avatar must specify color, shape or outfit" }
   if (color && !(PIXEL_COLORS as readonly string[]).includes(color)) {
     return { error: `unsupported avatar color "${color}"` }
   }
@@ -253,6 +255,7 @@ function parseSimulatorPixelAvatar(
     ok: {
       ...(color ? { color: color as PixelAvatarCustomization["color"] } : {}),
       ...(shape ? { shape: shape as PixelAvatarCustomization["shape"] } : {}),
+      ...(outfit ? { outfit } : {}),
     },
   }
 }
@@ -617,6 +620,7 @@ export function handleMockChatAgents(
       mergedAvatar = {
         ...(existing?.color ? { color: existing.color } : {}),
         ...(existing?.shape ? { shape: existing.shape } : {}),
+        ...(existing?.outfit ? { outfit: existing.outfit } : {}),
         ...validAvatar,
       }
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }

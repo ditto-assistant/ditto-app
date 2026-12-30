@@ -37,8 +37,13 @@ export function normalizeSimulatorPixelAvatar(
     shapeRaw && (PIXEL_SHAPES as readonly string[]).includes(shapeRaw)
       ? (shapeRaw as PixelShape)
       : undefined
-  if (!color && !shape) return undefined
-  return { ...(color ? { color } : {}), ...(shape ? { shape } : {}) }
+  const outfit = storedPixelLook(record)?.outfit
+  if (!color && !shape && !outfit) return undefined
+  return {
+    ...(color ? { color } : {}),
+    ...(shape ? { shape } : {}),
+    ...(outfit ? { outfit } : {}),
+  }
 }
 
 function readCustomizations(): Record<string, SavedAgentCustomization> {
