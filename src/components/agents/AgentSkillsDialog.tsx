@@ -414,7 +414,9 @@ export function AgentSkillsDialog(props: {
           <fieldset disabled={busy()} class="space-y-4">
             <Show when={sameScope() && principal}>
               <SpaceSkills
-                folders={query.isSuccess ? (query.data.folders ?? []) : []}
+                // A failed refresh retains the last data. Unmounting the
+                // folder editors would also discard their local drafts.
+                folders={query.isPending ? [] : (query.data?.folders ?? [])}
                 kg={initialGraph}
                 principal={requirePrincipal}
                 sameScope={sameScope}
