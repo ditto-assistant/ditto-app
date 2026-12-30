@@ -3695,9 +3695,15 @@ button.search-result {
   font-size: 11px;
 }
 
-.gen-ui-field-error {
+/* Beats the help text rule above, which matches the error line too. */
+.gen-ui-field > .gen-ui-field-error {
   color: var(--app-danger, oklch(63% 0.2 25));
   font-weight: 600;
+}
+
+/* A tap moves focus to the whole question, which is not a control. */
+.gen-ui-field:focus {
+  outline: none;
 }
 
 /* An ungrouped run of fields must lay out exactly as it did before groups
@@ -4099,6 +4105,52 @@ button.search-result {
 .gen-ui-minimized-open svg {
   width: 14px;
   height: 14px;
+}
+
+/* The link from an answer back to the card it answered. */
+.chat-message-card .gen-ui-provenance {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding: 5px 10px;
+  border: 1px solid var(--app-control-border);
+  border-radius: 999px;
+  background: var(--app-control-rest);
+  color: var(--app-muted);
+  font-size: 12.5px;
+  line-height: 1.4;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-message-card .gen-ui-provenance:hover {
+  background: var(--app-control-hover);
+  color: var(--app-ink);
+}
+
+.chat-message-card .gen-ui-provenance:focus-visible {
+  outline: 2px solid currentcolor;
+  outline-offset: 2px;
+}
+
+.gen-ui-provenance svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.gen-ui-provenance span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (pointer: coarse) {
+  .chat-message-card .gen-ui-provenance {
+    min-height: 44px;
+  }
 }
 
 /* What the user already said, on the card itself. */

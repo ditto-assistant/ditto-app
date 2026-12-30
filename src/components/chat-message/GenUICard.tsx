@@ -11,6 +11,7 @@ import {
   createMemo,
   createSignal,
   Errored,
+  flush,
   For,
   lazy,
   Loading,
@@ -24,6 +25,7 @@ import { Dynamic } from "@solidjs/web"
 import type { ComposeSubmitReceipt } from "@/contexts/ComposeContext"
 import { GmailRecall, recallSource } from "./GmailRecall"
 import { track } from "@/lib/analytics"
+import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import {
   GEN_UI_SKIP_ACTION_ID,
@@ -37,6 +39,7 @@ import {
 } from "@/lib/genUIDrafts"
 import { findAction, runAction } from "@/a2ui/actions/registry"
 import { useActionHost } from "./useActionHost"
+import { focusGenUIField } from "./genUIFieldFocus"
 import {
   buildA2UIClientAction,
   GEN_UI_OTHER_VALUE,
@@ -241,7 +244,6 @@ const seedValuesFor = (input: GenUIInput): string[] => {
 
 export const GenUICard: Component<{
   value: GenUICardValue
-  showHeader?: boolean
   pageQuestions?: boolean
   conversationThreadID?: string
   onItemActivate?: (itemId: string) => void
@@ -399,7 +401,17 @@ export const GenUICard: Component<{
       (section) => section.type === "checklist" || section.type === "facts"
     )
   const last = () => !paged() || index() === props.value.inputs.length - 1
-  const move = (delta: number) => {
+  let cardRef: HTMLElement | undefined
+  /**
+   * Puts focus on a question once the state that shows it has rendered. A
+   * swipe has no event, and must not pull focus out of the composer.
+   */
+  const focusField = (id: string, event?: MouseEvent) => {
+    flush()
+    if (cardRef && (event || isFocusDropped()))
+      focusGenUIField(cardRef, id, event)
+  }
+  const move = (delta: number, event?: MouseEvent) => {
     if (!paged() || sending() || sent() || activeAction()) return
     const next = index() + delta
     if (next < 0 || next >= props.value.inputs.length) return
@@ -408,12 +420,16 @@ export const GenUICard: Component<{
       const problem = validateFields()[id]
       if (problem) {
         setFieldErrors({ [id]: problem })
+        focusField(id, event)
         return
       }
     }
     setError("")
     setConfirmationAction(undefined)
+    // Next, Back and Start replace or disable each other between steps, so the
+    // pressed button can't keep focus.
     setPage(next)
+    focusField(props.value.inputs[next].id, event)
   }
   const [start, setStart] = createSignal<Touch>()
   const endSwipe = (event: TouchEvent) => {
@@ -583,7 +599,7 @@ export const GenUICard: Component<{
     if (sent()) clearGenUIDraft(props.value.uiId)
   })
 
-  const submit = async () => {
+  const submit = async (event?: MouseEvent) => {
     if (
       sending() ||
       sent() ||
@@ -594,10 +610,11 @@ export const GenUICard: Component<{
       return
     const problems = validateFields()
     setFieldErrors(problems)
-    if (Object.keys(problems).length > 0) {
-      if (paged())
-        setPage(props.value.inputs.findIndex((input) => problems[input.id]))
+    const invalid = props.value.inputs.findIndex((input) => problems[input.id])
+    if (invalid >= 0) {
+      if (paged()) setPage(invalid)
       setError("Fill in the highlighted fields first.")
+      focusField(props.value.inputs[invalid].id, event)
       return
     }
     const action = selectedAction()
@@ -766,6 +783,9 @@ export const GenUICard: Component<{
 
   return (
     <article
+      ref={(element) => {
+        cardRef = element
+      }}
       class="gen-ui-card"
       data-paged={paged() && !isResolved() ? "true" : undefined}
       onTouchStart={(event) => {
@@ -785,26 +805,19 @@ export const GenUICard: Component<{
       }}
       data-gen-ui-presentation={props.value.presentation}
       data-gen-ui-state={props.value.state}
-      aria-labelledby={
-        props.showHeader !== false
-          ? `gen-ui-title-${props.value.uiId}`
-          : undefined
-      }
-      aria-label={props.showHeader === false ? props.value.title : undefined}
+      aria-label={props.value.title}
     >
-      <Show when={props.showHeader !== false}>
-        <header class="gen-ui-header">
-          <div>
-            <Show when={props.value.eyebrow}>
-              <p class="gen-ui-eyebrow">{props.value.eyebrow}</p>
-            </Show>
-            <h3 id={`gen-ui-title-${props.value.uiId}`}>{props.value.title}</h3>
-          </div>
-          <span class="gen-ui-state" data-state={props.value.state}>
-            {props.value.state}
-          </span>
-        </header>
-      </Show>
+      <header class="gen-ui-header">
+        <div>
+          <Show when={props.value.eyebrow}>
+            <p class="gen-ui-eyebrow">{props.value.eyebrow}</p>
+          </Show>
+          <h3>{props.value.title}</h3>
+        </div>
+        <span class="gen-ui-state" data-state={props.value.state}>
+          {props.value.state}
+        </span>
+      </header>
 
       <Show when={props.value.summary}>
         <p class="gen-ui-summary">{props.value.summary}</p>
@@ -967,7 +980,7 @@ export const GenUICard: Component<{
               disabled={
                 index() === 0 || sending() || sent() || !!activeAction()
               }
-              onClick={() => move(-1)}
+              onClick={(event) => move(-1, event)}
             >
               <T>Back</T>
             </button>
@@ -985,7 +998,7 @@ export const GenUICard: Component<{
                 type="button"
                 class="gen-ui-action"
                 data-style="primary"
-                onClick={() => move(1)}
+                onClick={(event) => move(1, event)}
               >
                 <T>Next</T>
                 <ArrowRight aria-hidden="true" />
@@ -997,7 +1010,7 @@ export const GenUICard: Component<{
               class="gen-ui-action"
               data-style={selectedAction()?.style ?? "primary"}
               disabled={sending() || sent() || !!activeAction()}
-              onClick={() => void submit()}
+              onClick={(event) => void submit(event)}
             >
               <span>
                 {sent()
