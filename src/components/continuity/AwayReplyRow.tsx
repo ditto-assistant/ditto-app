@@ -1,3 +1,4 @@
+import { ArrowUp, Loader2 } from "lucide-solid"
 import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
@@ -8,9 +9,14 @@ import {
   ConnectorReplyDraftSchema,
   sendConnectorMessage,
 } from "@/api/connectors"
+import { composerAgentActionColors } from "@/components/composer/composerShape"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { resolvePixelLookForThread } from "@/components/live/livePixelLook"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { useThreads } from "@/hooks/useThreads"
 import { msg, useAppLocale } from "@/i18n"
 import type { AwayAction } from "@/lib/awaySnapshot"
 import { awayMoment } from "@/lib/awayDigestTime"
@@ -24,7 +30,7 @@ import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { cn } from "@/lib/utils"
-import { awayPrimary, awayQuiet, AwayRow } from "./AwayRow"
+import { awayQuiet, AwayRow } from "./AwayRow"
 
 /** The newest message, read from the conversation itself each time. */
 const latestKey = (sessionID: string) => ["away-latest-message", sessionID]
@@ -45,6 +51,14 @@ export function AwayReplyRow(props: {
   const { t, locale } = useAppLocale()
   const auth = useAuth()
   const client = useQueryClient()
+  const { sessions, sidebarAgents } = useThreads()
+  const kgID = useActiveGraphKgID()
+  // Send wears Main Ditto's color, as it does in the message bar below.
+  const palette = createMemo(() =>
+    composerAgentActionColors(
+      resolvePixelLookForThread(null, sessions(), sidebarAgents(), kgID()).color
+    )
+  )
   const page = useDittoQuery({
     queryKey: () => latestKey(props.item.id),
     url: (uid) =>
@@ -166,17 +180,13 @@ export function AwayReplyRow(props: {
   }
 
   let box: HTMLTextAreaElement | undefined
-  const fit = () => {
-    if (!box) return
-    box.style.height = "auto"
-    box.style.height = `${Math.min(box.scrollHeight, 200)}px`
-  }
-  createEffect(
-    () => [value(), props.open] as const,
-    () => {
-      fit()
-    }
-  )
+  // The whole draft shows, since it is read before it is sent. CSS sizes the
+  // box where it can; elsewhere this does, and max-h still caps it.
+  useAutoResizeTextarea(() => box ?? null, {
+    value: () => (props.open ? value() : ""),
+    maxHeight: Infinity,
+    debounceMs: 0,
+  })
   const fieldId = () => `away-reply-${props.item.id}`
 
   return (
@@ -235,13 +245,13 @@ export function AwayReplyRow(props: {
               <span role="status">{hint()}</span>
             </Show>
           </label>
-          <div class="flex items-end gap-1.5 rounded-[26px] border border-border bg-card py-1 pr-1 pl-4 focus-within:border-ring">
+          {/* The message bar's own size, edge and round button. */}
+          <div class="flex items-end gap-1.5 rounded-[26px] border border-[var(--app-bar-border,var(--app-line))] bg-[var(--app-header-surface,var(--app-surface))] px-1 py-[3px] focus-within:border-[color-mix(in_oklch,var(--app-ink)_28%,var(--app-line))]">
             <textarea
               id={fieldId()}
               ref={(element) => {
                 box = element
                 queueMicrotask(() => {
-                  fit()
                   // A tap on a phone opens the row, not the keyboard.
                   if (window.matchMedia?.("(pointer: fine)").matches)
                     element.focus({ preventScroll: true })
@@ -250,7 +260,7 @@ export function AwayReplyRow(props: {
               rows={1}
               value={value()}
               readonly={sending()}
-              class="min-h-11 min-w-0 flex-1 resize-none bg-transparent p-0! py-2.5! text-base leading-6 [box-shadow:none]! outline-none!"
+              class="field-sizing-content max-h-[60vh] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-[11px]! pr-0! pl-3! text-base/[22px]! [box-shadow:none]! outline-none!"
               onInput={(event) =>
                 saveGenUIDraft(draftKey(), {
                   reply: event.currentTarget.value,
@@ -269,12 +279,32 @@ export function AwayReplyRow(props: {
             />
             <button
               type="button"
-              class={awayPrimary}
+              class="inline-flex size-11 shrink-0 items-center justify-center rounded-full border-4 border-transparent bg-(--away-send) bg-clip-padding p-0 text-(--away-send-ink)! transition-[background-color,transform] duration-150 not-aria-disabled:hover:bg-(--away-send-hover) focus-visible:outline-2 focus-visible:outline-ring not-aria-disabled:active:scale-[0.94] aria-disabled:bg-[color-mix(in_oklch,var(--app-ink)_11%,var(--app-surface))] aria-disabled:text-muted-foreground!"
+              style={{
+                "--away-send": palette().bg,
+                "--away-send-hover": palette().hoverBg,
+                "--away-send-ink": palette().ink,
+              }}
+              aria-label={sending() ? t(msg("Sending…")) : t(msg("Send"))}
               aria-disabled={sending() || !value().trim() ? "true" : undefined}
               aria-busy={sending() ? "true" : undefined}
               onClick={() => void send()}
             >
-              {sending() ? t(msg("Sending…")) : t(msg("Send"))}
+              <Show
+                when={!sending()}
+                fallback={
+                  <Loader2
+                    class="size-[18px] animate-spin"
+                    aria-hidden="true"
+                  />
+                }
+              >
+                <ArrowUp
+                  class="size-[18px]"
+                  stroke-width={2.2}
+                  aria-hidden="true"
+                />
+              </Show>
             </button>
           </div>
           <Show when={failure()}>

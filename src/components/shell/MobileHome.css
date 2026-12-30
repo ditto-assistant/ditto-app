@@ -135,7 +135,11 @@
 .studio-sidebar.is-mobile .bot-app-tile,
 .studio-sidebar.is-mobile .bot-app-tile *,
 .studio-sidebar.is-mobile .bot-thread__open,
-.studio-sidebar.is-mobile .bot-thread__open * {
+.studio-sidebar.is-mobile .bot-thread__open *,
+.studio-sidebar.is-mobile .ditto-discord-server-header,
+.studio-sidebar.is-mobile .ditto-discord-server-header *,
+.studio-sidebar.is-mobile .ditto-discord-row-btn,
+.studio-sidebar.is-mobile .ditto-discord-row-btn * {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -580,34 +584,8 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home-pin[data-long-pressing],
-[data-lifted] {
+.home-pin[data-long-pressing] {
   opacity: 0.6;
-}
-.home-pins[data-dragging] {
-  outline: 2px dashed var(--app-action);
-  outline-offset: -2px;
-  border-radius: 16px;
-}
-.home-pin[data-drop] {
-  background: var(--app-raised);
-}
-.home-pin-ghost {
-  position: fixed;
-  pointer-events: none;
-  z-index: 150;
-  transform: translate(-50%, -100%);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 75vw;
-  border-radius: 24px;
-  background: var(--app-raised);
-  color: var(--app-ink);
-  padding: 4px 16px 4px 6px;
-  box-shadow: 0 6px 18px #0003;
-  overflow: hidden;
-  white-space: nowrap;
 }
 .home-apps-overlay {
   position: fixed;

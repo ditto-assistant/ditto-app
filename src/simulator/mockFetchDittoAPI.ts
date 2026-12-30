@@ -5871,7 +5871,9 @@ const handleSimulatorRequest = (
     const drafts: Record<string, { draft: string; needsDecision?: boolean }> = {
       "external:whatsapp-away-1": { draft: "Yes, 10 works. See you then." },
       "external:telegram-away-2": {
-        draft: "Still deciding, I'll tell you by tonight.",
+        // Long enough to wrap to many lines, so the box has to grow for it.
+        draft:
+          "Still deciding, I'll tell you by tonight. It is between the lake house and the hotel by the station. The lake house has more room and a proper kitchen, but the hotel is easier for anyone who comes by train. Do you know how many people are staying both nights? If it is more than twelve I will go with the lake house and sort out a shuttle from the station.",
         needsDecision: true,
       },
     }

@@ -1212,6 +1212,16 @@ describe("mobile pane omits deprecated Home row", () => {
       expect(input).toHaveValue("Ditto")
       expect(retry).not.toBeInTheDocument()
       expect(moved ? cancel : input).toHaveFocus()
+      if (!moved) {
+        fireEvent.keyDown(input, { key: "Enter", repeat: true })
+        flush()
+        expect(mocks.search).not.toHaveBeenCalled()
+        expect(input).toHaveFocus()
+        fireEvent.keyUp(input, { key: "Enter" })
+        fireEvent.keyDown(input, { key: "Enter" })
+        flush()
+        expect(mocks.search).toHaveBeenCalledExactlyOnceWith("Ditto")
+      }
     }
   )
 

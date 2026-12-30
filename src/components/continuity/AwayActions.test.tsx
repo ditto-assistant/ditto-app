@@ -38,6 +38,12 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({ requestAgentTask }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ sessions: () => [], sidebarAgents: () => [] }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => undefined,
+}))
 vi.mock("@/components/chat-message/feedCards", () => ({
   ToolApprovalCard: () => <p>The approval card</p>,
 }))
@@ -165,6 +171,24 @@ describe("AwayActions", () => {
     const [first, second] = sendConnectorMessage.mock.calls
     expect(second.slice(0, 3)).toEqual(["t1", "See you at 10", first[2]])
     expect(screen.getByRole("heading").textContent).toBe("One thing needs you.")
+  })
+
+  it("grows the box to the whole draft where CSS cannot", async () => {
+    // jsdom has no layout: one 20px line for every ten characters.
+    const height = vi
+      .spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get")
+      .mockImplementation(function (this: HTMLTextAreaElement) {
+        return Math.ceil(this.value.length / 10) * 20
+      })
+    const draft = "A long draft. ".repeat(30).trim()
+    server.draft = () => ({ ok: { draft, needsDecision: true } })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() => expect(box.value).toBe(draft))
+    await vi.waitFor(() => expect(box.style.height).toBe("840px"))
+    height.mockRestore()
   })
 
   it("keeps what the person typed when the draft arrives late", async () => {
