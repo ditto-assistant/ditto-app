@@ -44,6 +44,8 @@ import {
   COMPACT_DIMS,
   layoutRecipe,
   type PlacedNode,
+  loopPath,
+  loopRoutes,
   skipLanes,
   skipPath,
 } from "./recipeCanvasLayout"
@@ -126,6 +128,10 @@ export interface CanvasContext {
 // Room right of a lane for its label (max-w-[9.5rem]) and remove button.
 const SKIP_LABEL_ROOM = 196
 const SKIP_BUTTON_ROOM = 20
+// Room left of a loop: the narrower label (max-w-[7rem]) and remove button of
+// one that passes a step, or just the button.
+const LOOP_LABEL_ROOM = 146
+const LOOP_BUTTON_ROOM = 44
 
 const CONTEXT_FOOTER_H = 30 // extra card height when the Context lens is on
 
@@ -237,23 +243,6 @@ export const RecipeCanvas: Component<{
   }
   onCleanup(() => contentObserver?.disconnect())
 
-  // Loop-back edges bend to negative x (left of their node). Reserve a left
-  // gutter proportional to how many there are, and give each a distinct index
-  // so co-located loops arc at different depths instead of stacking. Implicit
-  // spine connectors are always seq, so loop edges only ever come from props.
-  const loopEdges = createMemo(() =>
-    props.edges.filter((e) => e.from && e.to && e.kind === "loop_back")
-  )
-  const loopIndexOf = createMemo(() => {
-    const m = new Map<string, number>()
-    loopEdges().forEach((e, i) => m.set(`${e.from}>${e.to}`, i))
-    return m
-  })
-  const loopGutter = createMemo(() => {
-    const n = loopEdges().length
-    return n > 0 ? 30 + 24 * n : 0
-  })
-
   const model = createMemo(() => {
     const nodes: CanvasNode[] = props.nodes.map((n) => ({
       key: n.key,
@@ -262,7 +251,17 @@ export const RecipeCanvas: Component<{
     const edges: CanvasEdge[] = props.edges
       .filter((e) => e.from && e.to)
       .map((e) => ({ from: e.from, to: e.to, kind: e.kind }))
-    const layout = layoutRecipe(nodes, edges, dims(), loopGutter())
+    // Loops run left of the cards, so the cards move right to make room.
+    let gutter = 0
+    for (const loop of loopRoutes(
+      layoutRecipe(nodes, edges, dims()),
+      edges
+    ).values())
+      gutter = Math.max(
+        gutter,
+        (loop.passes ? LOOP_LABEL_ROOM : LOOP_BUTTON_ROOM) - loop.x
+      )
+    const layout = layoutRecipe(nodes, edges, dims(), gutter)
     // Connections that pass a step run beside it; make room for them.
     const lanes = skipLanes(layout, edges)
     let width = layout.width
@@ -274,7 +273,7 @@ export const RecipeCanvas: Component<{
           lane.x + (hasEdgeLabel(e) ? SKIP_LABEL_ROOM : SKIP_BUTTON_ROOM)
         )
     }
-    return { ...layout, width, lanes }
+    return { ...layout, width, lanes, loops: loopRoutes(layout, edges) }
   })
 
   const vmByKey = createMemo(() => new Map(props.nodes.map((n) => [n.key, n])))
@@ -360,12 +359,6 @@ export const RecipeCanvas: Component<{
   // A drag just fired, so the trailing click on the node must not select it.
   let clickSuppressed = false
 
-  // Absolute x where a loop-back arc/label bends, left of the node. Each loop is
-  // pushed further left by its index so co-located loops don't overlap.
-  const loopBendX = (a: PlacedNode, b: PlacedNode, e: CanvasEdgeVM) => {
-    const idx = loopIndexOf().get(`${e.from}>${e.to}`) ?? 0
-    return Math.min(a.x, b.x) - (30 + 24 * idx)
-  }
   const seqPath = (a: PlacedNode, b: PlacedNode) => {
     const x1 = a.x + a.w / 2
     const y1 = a.y + a.h
@@ -374,21 +367,16 @@ export const RecipeCanvas: Component<{
     const my = (y1 + y2) / 2
     return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`
   }
-  const loopPath = (a: PlacedNode, b: PlacedNode, e: CanvasEdgeVM) => {
-    const x1 = a.x + 6
-    const y1 = a.y + a.h / 2
-    const x2 = b.x + 6
-    const y2 = b.y + b.h / 2
-    const bend = loopBendX(a, b, e)
-    return `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`
-  }
   const laneOf = (e: CanvasEdgeVM) =>
     e.kind === "loop_back" ? undefined : model().lanes.get(`${e.from}>${e.to}`)
+  const loopOf = (e: CanvasEdgeVM) =>
+    e.kind === "loop_back" ? model().loops.get(`${e.from}>${e.to}`) : undefined
   const edgePath = (e: CanvasEdgeVM): string => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
     if (!a || !b) return ""
-    if (e.kind === "loop_back") return loopPath(a, b, e)
+    const loop = loopOf(e)
+    if (loop) return loopPath(a, b, loop)
     const lane = laneOf(e)
     return lane ? skipPath(a, b, lane.x, dims().gapY) : seqPath(a, b)
   }
@@ -458,18 +446,19 @@ export const RecipeCanvas: Component<{
   }
 
   // Where an edge's delete button and label go. `side` marks one that runs
-  // beside the steps: a loop on the left, or one that passes a step on the right.
+  // beside the steps: a loop on the left ("outside" when it passes a step, so its
+  // label goes left of the line), or one that passes a step on the right.
   const edgeMid = (e: CanvasEdgeVM) => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
     if (!a || !b) return { x: 0, y: 0, side: undefined }
-    if (e.kind === "loop_back") {
+    const loop = loopOf(e)
+    if (loop)
       return {
-        x: loopBendX(a, b, e),
-        y: (a.y + b.y) / 2 + a.h / 2,
-        side: "left" as const,
+        x: loop.x,
+        y: loop.labelY,
+        side: loop.passes ? ("outside" as const) : ("left" as const),
       }
-    }
     const lane = laneOf(e)
     if (lane) return { x: lane.x, y: lane.labelY, side: "right" as const }
     return {
@@ -959,7 +948,8 @@ export const RecipeCanvas: Component<{
                       class={[
                         "pointer-events-none absolute z-[8] w-max",
                         {
-                          // Loop labels sit at the bend in the left gutter, and
+                          // Loop labels sit at the bend in the left gutter, or
+                          // left of the line when the loop passes a step, and
                           // the label of a connection that passes a step sits
                           // right of its line; both are left-aligned so they
                           // read outward into open space. In-gap labels are
@@ -968,6 +958,8 @@ export const RecipeCanvas: Component<{
                           // connection down the middle.
                           "max-w-[8.5rem] -translate-y-1/2 text-left":
                             m().side === "left",
+                          "-ml-1.5 max-w-[7rem] -translate-x-full -translate-y-1/2 text-left":
+                            m().side === "outside",
                           "ml-1.5 max-w-[9.5rem] -translate-y-1/2 text-left":
                             m().side === "right",
                           "max-w-[9.5rem] -translate-x-1/2 -translate-y-1/2 text-center":
@@ -976,7 +968,7 @@ export const RecipeCanvas: Component<{
                       ]}
                       style={{
                         left: `${m().x}px`,
-                        top: `${m().y + (m().side === "right" ? 0 : labelDY(e()))}px`,
+                        top: `${m().y + (m().side === "right" || m().side === "outside" ? 0 : labelDY(e()))}px`,
                       }}
                     >
                       <div
