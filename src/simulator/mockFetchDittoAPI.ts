@@ -3713,6 +3713,7 @@ const handleSimulatorRequest = (
             task: "Review launch milestones",
             project: "Example " + id.slice(-1),
           },
+          createdAt: new Date(Date.now() - 50 * 60_000).toISOString(),
           expiresAt: new Date(Date.now() + 3600000).toISOString(),
         },
       }
@@ -5847,6 +5848,26 @@ const handleSimulatorRequest = (
       body: listSimulatorConnectorSendOrigins(
         decodeURIComponent(connectorSendOriginsMatch[1])
       ),
+    }
+  }
+  // A drafted reply to the newest message. Theo's asks for something only the
+  // person can decide; other chats answer without a draft.
+  const draftReplyMatch = path.match(
+    /\/api\/v5\/users\/[^/]+\/connector-threads\/([^/?]+)\/draft-reply$/
+  )
+  if (method === "POST" && draftReplyMatch) {
+    const sessionId = decodeURIComponent(draftReplyMatch[1])
+    const drafts: Record<string, { draft: string; needsDecision?: boolean }> = {
+      "external:whatsapp-away-1": { draft: "Yes, 10 works. See you then." },
+      "external:telegram-away-2": {
+        draft: "Still deciding, I'll tell you by tonight.",
+        needsDecision: true,
+      },
+    }
+    return {
+      handled: true,
+      status: 200,
+      body: drafts[sessionId] ?? { draft: "" },
     }
   }
   const connectorThreadMessagesMatch = path.match(

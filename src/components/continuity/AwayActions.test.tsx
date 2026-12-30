@@ -1,97 +1,257 @@
-import { render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { describe, expect, it, vi } from "vitest"
-import AwayActions, { digestSchema } from "./AwayActions"
+import { flush } from "solid-js"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  type AwaySnapshot,
+  digestSchema,
+  hasAwayRows,
+} from "@/lib/awaySnapshot"
+import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
+import AwayActions from "./AwayActions"
 
 const fetchDittoAPI = vi.hoisted(() => vi.fn())
-vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPI }))
+vi.mock("@/lib/fetchDittoAPI", () => ({
+  fetchDittoAPI,
+  // Queries read the same fake server as writes.
+  fetchDittoAPIOrThrow: async (...args: unknown[]) => {
+    const res = await fetchDittoAPI(...args)
+    if (res.err) throw res.err
+    return res.ok
+  },
+}))
+const sendConnectorMessage = vi.hoisted(() => vi.fn())
+vi.mock("@/api/connectors", async (original) => ({
+  ...(await original<object>()),
+  sendConnectorMessage,
+}))
 const openWorkflowTarget = vi.hoisted(() => vi.fn())
 vi.mock("@/components/workflows/workflowNavigation", () => ({
   openWorkflowTarget,
 }))
-
+const openThread = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useSurfaceCoordinator", () => ({
+  useSurfaceCoordinator: () => ({ openThread }),
+}))
+const requestAgentTask = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useAgentTaskNavigation", () => ({ requestAgentTask }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
-vi.mock("@/hooks/useSurfaceCoordinator", () => ({
-  useSurfaceCoordinator: () => ({ openThread: vi.fn() }),
-}))
-vi.mock("@/hooks/useAgentTaskNavigation", () => ({
-  requestAgentTask: vi.fn(),
-}))
 vi.mock("@/components/chat-message/feedCards", () => ({
-  ToolApprovalCard: () => null,
+  ToolApprovalCard: () => <p>The approval card</p>,
 }))
 
+const incoming = (text: string, extra = {}) => ({
+  id: "m1",
+  messageId: "m1",
+  senderName: "Dana",
+  senderAvatarUrl: "",
+  text,
+  sentAt: "2026-12-22T11:00:00Z",
+  isFromSelf: false,
+  attachments: [],
+  ...extra,
+})
+
+/** The parts of the server a row reads, by path. */
+let server: {
+  messages: Record<string, object[]>
+  draft: () => unknown
+  approvals: Record<string, object>
+}
+beforeEach(() => {
+  server = {
+    messages: { t1: [incoming("Still on for 10?")] },
+    draft: () => ({ ok: { draft: "Yes, 10 works", needsDecision: false } }),
+    approvals: {},
+  }
+  fetchDittoAPI.mockImplementation(
+    async (url: string | ((uid: string) => string)) => {
+      const path = typeof url === "function" ? url("u1") : url
+      if (path === "/api/v5/home/away-digest") return { ok: { state: "saved" } }
+      const thread = path.match(/connector-threads\/([^/]+)\/(messages|draft)/)
+      if (thread?.[2] === "messages")
+        return {
+          ok: { messages: server.messages[thread[1]] ?? [], hasMore: false },
+        }
+      if (thread) return server.draft()
+      const approval = path.match(/tool-approvals\/(.+)$/)
+      if (approval) return { ok: server.approvals[approval[1]] }
+      throw new Error(`unexpected request ${path}`)
+    }
+  )
+})
+afterEach(() => {
+  clearAllGenUIDrafts()
+  vi.clearAllMocks()
+})
+
+const since = "2026-12-22T08:00:00Z"
 function mount(
-  snapshot: {
-    awaySince: string
-    actions: { kind: "reply"; id: string; provider?: string }[]
-    workflows?: {
-      recipeId: string
-      runId: string
-      name: string
-      headline: string
-      runs: number
-      failures?: number
-      failing?: boolean
-    }[]
-    dismissed: boolean
-  },
-  client = new QueryClient()
+  snapshot: Partial<AwaySnapshot>,
+  client = new QueryClient(),
+  onCollapse = () => {}
 ) {
   return render(() => (
     <QueryClientProvider client={client}>
       <AwayActions
-        snapshot={snapshot}
+        snapshot={digestSchema.parse({ awaySince: since, ...snapshot })}
         owner="u1"
         pair="p1"
-        onCollapse={() => {}}
+        onCollapse={onCollapse}
       />
     </QueryClientProvider>
   ))
 }
+const reply = (id: string, label = "Dana") => ({
+  kind: "reply" as const,
+  id,
+  label,
+  provider: "whatsapp",
+})
+const choices = () =>
+  fetchDittoAPI.mock.calls
+    .filter(([url]) => url === "/api/v5/home/away-digest")
+    .map(([, , options]) => [options.body.choice, options.body.index])
+const requested = (part: string) =>
+  fetchDittoAPI.mock.calls.filter(([url]) =>
+    (typeof url === "function" ? url("u1") : url).includes(part)
+  ).length
 
 describe("AwayActions", () => {
-  it("shows a small labeled toggle, not an empty card, when nothing needs you", () => {
-    const { container, unmount } = mount({
-      awaySince: "2026-12-22T12:00:00Z",
-      actions: [],
-      dismissed: false,
-    })
-    const toggle = screen.getByRole("button", { name: "Hide summary" })
-    expect(toggle.querySelector("svg")).not.toBeNull()
-    expect(screen.queryByRole("button", { name: "Dismiss" })).toBeNull()
-    const section = container.querySelector("section")!
-    expect(section.className).not.toContain("border")
-    unmount()
-  })
-
-  it("offers Show summary once dismissed", () => {
-    const { unmount } = mount({
-      awaySince: "2026-12-22T12:00:00Z",
-      actions: [{ kind: "reply", id: "t1", provider: "Telegram" }],
-      dismissed: true,
-    })
-    expect(screen.getByRole("button", { name: "Show summary" })).toBeTruthy()
-    unmount()
-  })
-
-  it("keeps the card when there are actions to page through", () => {
-    const { container, unmount } = mount({
-      awaySince: "2026-12-22T12:00:00Z",
-      actions: [{ kind: "reply", id: "t1", provider: "Telegram" }],
-      dismissed: false,
-    })
-    expect(container.querySelector("section")!.className).toContain("border")
+  it("shows a small toggle, not an empty list, when nothing needs you", () => {
+    const { container } = mount({})
     expect(screen.getByRole("button", { name: "Hide summary" })).toBeTruthy()
-    unmount()
+    expect(container.querySelector("[data-away-list]")).toBeNull()
   })
 
-  it("lists the workflows that ran and opens a run", () => {
-    const { unmount } = mount({
-      awaySince: "2026-12-22T12:00:00Z",
-      actions: [],
+  it("offers Show summary for one that was put away", () => {
+    mount({ actions: [reply("t1")], dismissed: true })
+    expect(screen.getByRole("button", { name: "Show summary" })).toBeTruthy()
+    expect(screen.queryByRole("heading")).toBeNull()
+  })
+
+  it("shows who is waiting and what they said, read from the chat", async () => {
+    mount({ actions: [reply("t1")] })
+    expect(screen.getByRole("heading").textContent).toBe("One thing needs you.")
+    expect(await screen.findByText("Still on for 10?")).toBeTruthy()
+    // No draft is written until the person asks for one.
+    expect(requested("draft-reply")).toBe(0)
+  })
+
+  it("drafts on Reply, sends the edited words once, and counts down", async () => {
+    sendConnectorMessage.mockResolvedValueOnce({ err: new Error("offline") })
+    sendConnectorMessage.mockResolvedValueOnce({
+      ok: incoming("See you at 10", { isFromSelf: true }),
+    })
+    mount({ actions: [reply("t1"), reply("t2", "Theo")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() => expect(box.value).toBe("Yes, 10 works"))
+    expect(sendConnectorMessage).not.toHaveBeenCalled()
+
+    fireEvent.input(box, { target: { value: "See you at 10" } })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    // What they wrote is still there, and a retry is the same message.
+    expect(box.value).toBe("See you at 10")
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    const [first, second] = sendConnectorMessage.mock.calls
+    expect(second.slice(0, 3)).toEqual(["t1", "See you at 10", first[2]])
+    expect(screen.getByRole("heading").textContent).toBe("One thing needs you.")
+  })
+
+  it("keeps what the person typed when the draft arrives late", async () => {
+    let answer = (_: unknown) => {}
+    server.draft = () => new Promise((resolve) => (answer = resolve))
+    const client = new QueryClient()
+    const drafted = Promise.withResolvers<void>()
+    client.getQueryCache().subscribe(({ query }) => {
+      if (query.queryKey[0] === "away-reply-draft" && query.state.data)
+        drafted.resolve()
+    })
+    mount({ actions: [reply("t1")] }, client)
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    fireEvent.input(box, { target: { value: "On my way" } })
+    answer({ ok: { draft: "Yes, 10 works" } })
+    await drafted.promise
+    flush()
+    expect(box.value).toBe("On my way")
+  })
+
+  it("leaves an empty box when no draft can be written", async () => {
+    server.draft = () => ({ err: new Error("nope") })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() =>
+      expect(screen.queryByText("Ditto is drafting a reply…")).toBeNull()
+    )
+    expect(box.value).toBe("")
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(sendConnectorMessage).not.toHaveBeenCalled()
+  })
+
+  it("knows a chat that was answered somewhere else", async () => {
+    server.messages.t1 = [incoming("on my way", { isFromSelf: true })]
+    mount({ actions: [reply("t1")] })
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    expect(screen.getByRole("heading").textContent).toBe("You are caught up.")
+  })
+
+  it("opens the approval itself, and never decides from the row", async () => {
+    server.approvals.a1 = {
+      id: "a1",
+      status: "pending",
+      toolName: "gmail_send",
+      toolTitle: "Send email",
+      summary: "Launch timeline",
+    }
+    mount({ actions: [{ kind: "approval", id: "a1" }] })
+    expect(await screen.findByText("Launch timeline")).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: "Review: Send email" }))
+    expect(await screen.findByText("The approval card")).toBeTruthy()
+    expect(choices()).toEqual([])
+  })
+
+  it("says how an approval ended", async () => {
+    server.approvals.a1 = {
+      id: "a1",
+      status: "rejected",
+      toolName: "gmail_send",
+      toolTitle: "Send email",
+    }
+    mount({ actions: [{ kind: "approval", id: "a1" }] })
+    expect(await screen.findByText("Rejected: Send email")).toBeTruthy()
+    expect(screen.getByRole("heading").textContent).toBe("You are caught up.")
+  })
+
+  it("skips one row by its place in the saved list, and undoes it", async () => {
+    server.messages.t2 = [incoming("Which venue?")]
+    mount({ actions: [{ kind: "approval", id: "a1" }, reply("t2", "Theo")] })
+    fireEvent.click(await screen.findByRole("button", { name: "Skip: Theo" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
+    expect(
+      await screen.findByRole("button", { name: "Reply: Theo" })
+    ).toBeTruthy()
+    expect(choices()).toEqual([
+      ["skip", 1],
+      ["restore", 1],
+    ])
+  })
+
+  it("lists what else happened below, and opens it", async () => {
+    const opened = Promise.withResolvers<unknown>()
+    requestAgentTask.mockImplementationOnce(opened.resolve)
+    mount({
+      actions: [{ kind: "job", id: "j1", label: "Q4 plan" }],
+      counts: { agentSends: 2 },
       workflows: [
         {
           recipeId: "r1",
@@ -103,36 +263,53 @@ describe("AwayActions", () => {
           failing: true,
         },
       ],
-      dismissed: false,
     })
+    // Finished work is news, not something waiting on them.
+    expect(screen.getByRole("heading").textContent).toBe("You are caught up.")
     expect(screen.getByText("Failed 3 times in a row")).toBeTruthy()
-    screen.getByRole("button", { name: /Inbox triage/ }).click()
+    expect(
+      screen.getByText("Your agents sent 2 messages for you.")
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole("button", { name: /Inbox triage/ }))
     expect(openWorkflowTarget).toHaveBeenCalledWith({
       recipeId: "r1",
       runId: "run-1",
     })
-    unmount()
+    fireEvent.click(screen.getByRole("button", { name: /Q4 plan/ }))
+    expect(await opened.promise).toEqual({
+      userId: "u1",
+      kgID: "",
+      jobId: "j1",
+    })
+  })
+
+  it("holds a long list to five rows until asked", async () => {
+    const ids = ["t1", "t2", "t3", "t4", "t5", "t6", "t7"]
+    mount({ actions: ids.map((id) => reply(id, id)) })
+    expect(screen.getByRole("heading").textContent).toBe("7 things need you.")
+    expect(screen.getAllByRole("button", { name: /^Reply:/ })).toHaveLength(5)
+    fireEvent.click(screen.getByRole("button", { name: "Show 2 more" }))
+    await vi.waitFor(() =>
+      expect(screen.getAllByRole("button", { name: /^Reply:/ })).toHaveLength(7)
+    )
   })
 
   it("keeps the decisions when the workflow list is unreadable", () => {
     const parsed = digestSchema.parse({
-      awaySince: "2026-12-22T12:00:00Z",
+      awaySince: since,
       actions: [{ kind: "reply", id: "t1" }],
       workflows: "soon",
     })
     expect(parsed.actions).toHaveLength(1)
     expect(parsed.workflows).toBeUndefined()
+    expect(hasAwayRows(parsed)).toBe(true)
   })
 
   it("saves a choice on the cached turn without refreshing the chat", async () => {
-    fetchDittoAPI.mockResolvedValue({ ok: { state: "saved" } })
     const key = ["conversations", "u1", "", "main"]
     const awayDigest = {
-      awaySince: "2026-12-22T12:00:00Z",
-      actions: [
-        { kind: "reply" as const, id: "t1", provider: "Telegram" },
-        { kind: "reply" as const, id: "t2", provider: "Telegram" },
-      ],
+      awaySince: since,
+      actions: [reply("t1"), reply("t2", "Theo")],
       dismissed: false,
     }
     const client = new QueryClient()
@@ -153,8 +330,8 @@ describe("AwayActions", () => {
       client.getQueryData<{ pages: { items: { metadata: unknown }[] }[] }>(key)
         ?.pages[0].items[0].metadata
 
-    const { unmount } = mount(awayDigest, client)
-    screen.getByRole("button", { name: "Skip" }).click()
+    mount(awayDigest, client)
+    fireEvent.click(screen.getByRole("button", { name: "Skip: Dana" }))
     // Fields this build does not know about stay.
     await vi.waitFor(() =>
       expect(digest()).toEqual({
@@ -170,6 +347,5 @@ describe("AwayActions", () => {
       })
     )
     expect(client.getQueryState(key)?.isInvalidated).toBe(false)
-    unmount()
   })
 })

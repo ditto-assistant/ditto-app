@@ -625,6 +625,21 @@ export function listConnectorMessages(
   )
 }
 
+/** A suggested reply for the reply box. Empty means: write your own. */
+export const ConnectorReplyDraftSchema = z.object({
+  draft: z
+    .string()
+    .nullish()
+    .transform((v) => v ?? ""),
+  needsDecision: z
+    .boolean()
+    .nullish()
+    .transform((v) => v ?? false),
+})
+
+export const connectorReplyDraftPath = (uid: string, sessionID: string) =>
+  `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(sessionID)}/draft-reply`
+
 export const WhatsAppBackfillResultSchema = z.object({ imported: z.number() })
 
 /** Ask the linked primary phone for an empty WhatsApp chat's recent history. */

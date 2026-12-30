@@ -247,6 +247,11 @@ interface ChatMessageProps {
    */
   afterReply?: JSX.Element
   /**
+   * Drawn in place of the reply's saved text (the "while you were away"
+   * list). The sender line, with `note` beside the name, and the ⋯ menu stay.
+   */
+  answer?: { note: string; render: () => JSX.Element }
+  /**
    * This turn came from the bounded v5 feed (DITTO-2802): its parts are only
    * those shown by default, and the summary says where to read the rest.
    */
@@ -1357,6 +1362,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     hideToolDetails={isAssistantBubble()}
                                     liveProgress={liveProgress()}
                                     answerBubble={isAssistantBubble()}
+                                    answer={props.answer?.render}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     feed={feedFor("output")}
@@ -1391,6 +1397,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                               {props.respondingAgent?.name ||
                                                 assistantDisplayName()}
                                             </span>
+                                            <Show when={props.answer?.note}>
+                                              <span class="font-normal text-muted-foreground">
+                                                {props.answer?.note}
+                                              </span>
+                                            </Show>
                                             <Show
                                               when={
                                                 props.mentionChain

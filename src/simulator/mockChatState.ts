@@ -1990,9 +1990,15 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                         { kind: "approval", id: "sim-away-2" },
                         {
                           kind: "reply",
-                          id: "external:telegram-sim-1",
-                          provider: "Telegram",
-                          label: "Launch crew",
+                          id: "external:whatsapp-away-1",
+                          provider: "whatsapp",
+                          label: "Dana Ellis",
+                        },
+                        {
+                          kind: "reply",
+                          id: "external:telegram-away-2",
+                          provider: "telegram",
+                          label: "Theo Marsh",
                         },
                         {
                           kind: "job",
@@ -2009,6 +2015,23 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                           ? "opened"
                           : undefined,
                   })),
+                  ...(new URLSearchParams(window.location.search).get(
+                    "awayDigest"
+                  ) === "empty"
+                    ? {}
+                    : {
+                        counts: { agentSends: 2, waitingChats: 2 },
+                        workflows: [
+                          {
+                            recipeId: "sim-away-recipe",
+                            runId: "sim-away-run",
+                            name: "GitHub digest",
+                            headline:
+                              "One pull request was approved, and nine others had activity.",
+                            runs: 1,
+                          },
+                        ],
+                      }),
                 },
               },
             },
@@ -3936,6 +3959,54 @@ if (
       new Date(Date.now() - 60 * 60 * 1000).toISOString()
     ),
   ])
+}
+
+// ?awayDigest=actions: two people waiting on a reply (docs/away-actions.md).
+if (
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).get("awayDigest") === "actions"
+) {
+  for (const [id, provider, connector, name, text, minutes] of [
+    [
+      "external:whatsapp-away-1",
+      "whatsapp",
+      "WhatsApp",
+      "Dana Ellis",
+      "Are we still good for 10 tomorrow? I can move it if not.",
+      25,
+    ],
+    [
+      "external:telegram-away-2",
+      "telegram",
+      "Telegram",
+      "Theo Marsh",
+      "Which venue did you pick for the offsite?",
+      40,
+    ],
+  ] as const) {
+    const at = new Date(Date.now() - minutes * 60_000).toISOString()
+    simulatorSessions.push({
+      id,
+      type: "chat",
+      title: name,
+      status: "active",
+      pinned: false,
+      metadata: {
+        source: provider,
+        provider,
+        logoKey: provider,
+        connector,
+        chat: name,
+        threadId: `user:${id}`,
+        threadKind: "dm",
+      },
+      createdAt: at,
+      updatedAt: at,
+    })
+    simulatorConnectorThreadMessages.set(id, [
+      cm(id, `U-${id}`, name, text, at),
+    ])
+  }
 }
 
 // ?scenario=large-account: a heavy user's directory (scenarios/largeAccount.ts).

@@ -1046,6 +1046,8 @@ interface MessagePartsRendererProps {
    * card; memories, Details and cards stay unframed above it (compact only).
    */
   answerBubble?: boolean
+  /** Drawn in place of the saved answer; the header and footer stay. */
+  answer?: () => import("@solidjs/web").JSX.Element
   /** The reply's ⋯ menu owns pricing, so no billing row is drawn under it. */
   usageInMenu?: boolean
   /**
@@ -5440,8 +5442,12 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
           </Show>
 
           {/* Render non-image parts, grouping activity details into one compact row. */}
+          <Show when={props.answer}>{(answer) => answer()()}</Show>
           <SendProgress>
-            <For each={answerItems()} keyed={(item) => item.key}>
+            <For
+              each={props.answer ? [] : answerItems()}
+              keyed={(item) => item.key}
+            >
               {(item) => {
                 const activity = () => {
                   const value = item()

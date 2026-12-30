@@ -73,6 +73,7 @@ const WorkflowQuestionCard = lazy(
   () => import("@/components/workflows/WorkflowQuestionCard"),
   { export: "WorkflowQuestionCard" }
 )
+const AwayActions = lazy(() => import("@/components/continuity/AwayActions"))
 const DiscordEventView = lazy(() => import("./chat-message/DiscordEventView"))
 const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
@@ -249,7 +250,8 @@ import {
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
-import AwayActions, { digestSchema } from "@/components/continuity/AwayActions"
+import { digestSchema, hasAwayRows } from "@/lib/awaySnapshot"
+import { awayMoment, awaySpan } from "@/lib/awayDigestTime"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import {
@@ -335,7 +337,7 @@ import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { retryFailedTurn } from "@/lib/retryFailedTurn"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
@@ -3846,6 +3848,7 @@ function resolveReplySpeakerLabel(
 
 const MessageRow: Component<MessageRowProps> = (props) => {
   const t = useT()
+  const { locale } = useAppLocale()
   const assistantDisplayName = useThinkingAgentName()
   const replySpeakerLabel = createMemo(() =>
     resolveReplySpeakerLabel(
@@ -3935,6 +3938,50 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return digestSchema.safeParse(props.message.metadata?.awayDigest).data
   })
   const [collapsed, setCollapsed] = createSignal<boolean>()
+  const awayCollapsed = () => collapsed() ?? snapshot()?.dismissed ?? false
+  // With rows to act on, the list stands in for the written summary: the same
+  // turn, sender line and menu. A summary with nothing to act on keeps its
+  // text, and so does one from before rows were saved.
+  const awayList = createMemo(() => hasAwayRows(snapshot()) && !awayCollapsed())
+  const awayNote = () => {
+    const at = props.message.timestamp
+    const time = awayMoment(at, locale())
+    const span = awaySpan(snapshot()?.awaySince ?? "", at)
+    if (!span || !time) return time
+    const values = { time, count: span.count }
+    if (span.unit === "minutes")
+      return t(msg("{{time}}, after {{count}} min away"), values)
+    if (span.unit === "days")
+      return t(msg("{{time}}, after {{count}} days away"), values)
+    return span.count === 1
+      ? t(msg("{{time}}, after an hour away"), { time })
+      : t(msg("{{time}}, after {{count}} hours away"), values)
+  }
+  const awayActions = () => (
+    <OptionalLazyBoundary
+      name="AwayActions"
+      fallback={(retry) => <CardUnavailable onRetry={retry} />}
+    >
+      <Loading
+        fallback={
+          <p class="text-sm text-muted-foreground" role="status">
+            {t(msg("Loading…"))}
+          </p>
+        }
+      >
+        <Show when={snapshot()}>
+          {(value) => (
+            <AwayActions
+              snapshot={value()}
+              owner={props.actorUID!}
+              pair={props.message.id}
+              onCollapse={(v) => setCollapsed(v)}
+            />
+          )}
+        </Show>
+      </Loading>
+    </OptionalLazyBoundary>
+  )
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
       getMemoryText(props.message).prompt,
@@ -4302,6 +4349,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       feed={isPending() ? undefined : props.message.feed}
       respondingAgent={respondingAgent()}
       mentionChain={mentionChain()}
+      answer={
+        awayList() ? { note: awayNote(), render: awayActions } : undefined
+      }
       afterReply={
         <>
           <Show when={!collapseCrossAgentEligible() && mentionHopCapNotice()}>
@@ -4388,11 +4438,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   )
   // Assistant message: one instance whether streaming or finished.
   const replyMessage = () => (
-    <Show
-      when={
-        showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
-      }
-    >
+    <Show when={showReply() && !(snapshot() && awayCollapsed())}>
       <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
         <CrossAgentReplyPreview
           agentName={respondingAgent()?.name || assistantDisplayName()}
@@ -4452,7 +4498,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
-      <Show when={awayDigest()}>
+      <Show when={awayDigest() && !awayList()}>
         <p class="app-connected-marker" data-away-digest-marker>
           <BotIcon size={14} aria-hidden="true" />
           <span>
@@ -4535,16 +4581,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </OptionalLazyBoundary>
         )}
       </Show>
-      <Show when={snapshot()}>
-        {(value) => (
-          <AwayActions
-            snapshot={value()}
-            owner={props.actorUID!}
-            pair={props.message.id}
-            onCollapse={(v) => setCollapsed(v)}
-          />
-        )}
-      </Show>
+      <Show when={snapshot() && !awayList()}>{awayActions()}</Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
       </Show>
