@@ -7234,9 +7234,25 @@
       "hash": "0f58b06d19e43089",
       "source": "Runs at most once per minute."
     },
-    "runs in parallel with {{name}}": {
-      "hash": "712354897dbcdacc",
-      "source": "runs in parallel with {{name}}"
+    "{{to}} starts right after {{from}}, without waiting for {{others}}.": {
+      "hash": "8c0267e39ff45592",
+      "source": "{{to}} starts right after {{from}}, without waiting for {{others}}."
+    },
+    "{{to}} starts right after {{from}}, at the same time as {{others}}.": {
+      "hash": "4edca527a3eff7d8",
+      "source": "{{to}} starts right after {{from}}, at the same time as {{others}}."
+    },
+    "No other step after {{from}} can run at the same time.": {
+      "hash": "328400078463438e",
+      "source": "No other step after {{from}} can run at the same time."
+    },
+    "{{to}} is tied to a condition or a loop. Change its connections first.": {
+      "hash": "fb24a7204c30c2da",
+      "source": "{{to}} is tied to a condition or a loop. Change its connections first."
+    },
+    "starts {{name}} alongside its other next steps": {
+      "hash": "d6d6fd69d2b2e22e",
+      "source": "starts {{name}} alongside its other next steps"
     },
     "Runs in this workspace. Memory, artifacts, and tasks stay scoped to it.": {
       "hash": "44688da3b0492d18",

@@ -110,6 +110,7 @@ import {
   RecipeCanvas,
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
+import { parallelNote, planParallel } from "./recipeParallelPlan"
 import { ContextKeyPicker } from "./ContextKeyPicker"
 import {
   CONDITION_OP_LABELS,
@@ -2029,6 +2030,18 @@ export const RecipeForm: Component<{
     setSelectedKey(null)
   }
   // Patch the currently selected edge in place.
+  // Whether the inspector can offer Parallel, and what it would disconnect.
+  const selectedEdgeParallel = (edge: EdgeForm) => {
+    const plan = parallelPlan(edge.from, edge.to)
+    return {
+      enabled: plan.ok,
+      note:
+        plan.ok && plan.freedFrom.length > 0
+          ? parallelNote(plan, edge.from, edge.to, stepLabelByKey, t)
+          : "",
+    }
+  }
+
   const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
     const cur = selectedEdge()
     if (!cur) return
@@ -2038,6 +2051,10 @@ export const RecipeForm: Component<{
       const router = branchFrom(cur.from, to, { ...guard })
       // Keep the branch open, so its condition can be filled in.
       selectEdge(router, to)
+      return
+    }
+    if (patch.kind === "parallel") {
+      runInParallel(cur.from, cur.to)
       return
     }
     set((state) => {
@@ -2165,6 +2182,30 @@ export const RecipeForm: Component<{
     selectNode(created.key)
   }
 
+  // The connections as a graph: a linear workflow's chain written out.
+  const explicitEdges = (): EdgeForm[] =>
+    f.edges.length > 0
+      ? f.edges
+      : f.steps.slice(1).map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
+
+  const parallelPlan = (from: string, to: string) =>
+    planParallel(
+      explicitEdges(),
+      from,
+      to,
+      (key) => f.steps.find((s) => s.key === key)?.kind,
+      blankEdge
+    )
+
+  // Start `to` right after `from`, beside the other steps that follow `from`.
+  const runInParallel = (from: string, to: string) => {
+    const plan = parallelPlan(from, to)
+    if (!plan.ok) return
+    set((state) => {
+      state.edges = plan.edges.map((e) => ({ ...e, guard: { ...e.guard } }))
+    })
+  }
+
   // Branch from a step that can't pick a path itself, by way of a router right
   // after it. Returns the key of the router the branch leaves from.
   const branchFrom = (
@@ -2172,14 +2213,8 @@ export const RecipeForm: Component<{
     to: string,
     guard: ConditionForm
   ): string => {
-    const chain =
-      f.edges.length > 0
-        ? f.edges
-        : f.steps
-            .slice(1)
-            .map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
     const plan = planBranch(
-      chain,
+      explicitEdges(),
       from,
       to,
       (key) => f.steps.find((s) => s.key === key)?.kind === "router",
@@ -2218,6 +2253,10 @@ export const RecipeForm: Component<{
     const source = f.steps.find((s) => s.key === from)
     if (kind === "branch" && source && !routesExclusively(source.kind)) {
       branchFrom(from, to, conditionToForm(guard))
+      return
+    }
+    if (kind === "parallel") {
+      runInParallel(from, to)
       return
     }
     set((state) => {
@@ -2906,6 +2945,7 @@ export const RecipeForm: Component<{
                 fromLabel={stepLabelByKey(edge.from)}
                 toLabel={stepLabelByKey(edge.to)}
                 contextKeys={allContextKeys()}
+                parallel={selectedEdgeParallel(edge)}
                 onChange={patchSelectedEdge}
                 onRemove={removeSelectedEdge}
                 onClose={() => setSelectedEdgeKey(null)}
@@ -4182,7 +4222,7 @@ const EDGE_KIND_OPTS: { value: EdgeKind; label: string; hint: string }[] = [
   {
     value: "parallel",
     label: "Parallel",
-    hint: "Runs alongside the node's other parallel targets, then joins.",
+    hint: "Starts alongside the other steps that come next. If something else also leads to it, it waits for that too.",
   },
 ]
 
@@ -4195,6 +4235,7 @@ const EdgeInspector: Component<{
   fromLabel: string
   toLabel: string
   contextKeys: string[]
+  parallel: { enabled: boolean; note: string }
   onChange: (patch: Partial<EdgeForm>) => void
   onRemove: () => void
   onClose: () => void
@@ -4252,7 +4293,15 @@ const EdgeInspector: Component<{
             >
               <For each={EDGE_KIND_OPTS}>
                 {(o) => (
-                  <option class={optionClass} value={o.value}>
+                  <option
+                    class={optionClass}
+                    value={o.value}
+                    disabled={
+                      o.value === "parallel" &&
+                      e().kind !== "parallel" &&
+                      !props.parallel.enabled
+                    }
+                  >
                     {o.label}
                   </option>
                 )}
@@ -4263,6 +4312,12 @@ const EdgeInspector: Component<{
         <p class="text-xs text-muted-foreground">
           {EDGE_KIND_OPTS.find((o) => o.value === e().kind)?.hint}
         </p>
+        {/* Parallel cuts what makes the step wait, so say so beforehand. */}
+        <Show when={e().kind !== "parallel" && props.parallel.note}>
+          <p class="text-xs text-muted-foreground">
+            {t(msg("Parallel"))}: {props.parallel.note}
+          </p>
+        </Show>
 
         <Show when={needsGuard()}>
           <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
