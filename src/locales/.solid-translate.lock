@@ -91790,6 +91790,30 @@
       "hash": "5c9868e5217ddbd9",
       "source": "Pinned agents stay together on the mobile home when you open Ditto in a wide window."
     },
+    "Review waiting replies and requests in a list": {
+      "source": "Review waiting replies and requests in a list",
+      "hash": "7d2e0d7cfa684880"
+    },
+    "Take action from your away summary": {
+      "source": "Take action from your away summary",
+      "hash": "4f427e6881540342"
+    },
+    "The “While you were away” summary now gives each item that needs your attention its own row, with the message or request and a Reply or Review action. Completed work appears below, making it easier to focus on what still needs you.": {
+      "source": "The “While you were away” summary now gives each item that needs your attention its own row, with the message or request and a Reply or Review action. Completed work appears below, making it easier to focus on what still needs you.",
+      "hash": "7c0fc746c8a95d4d"
+    },
+    "Keep file review open while you hold Enter": {
+      "hash": "c1beee060a22aa85",
+      "source": "Keep file review open while you hold Enter"
+    },
+    "Opening a file-organization notification with Enter no longer closes the review while you continue holding the key. You can now review the suggestions before approving or dismissing them.": {
+      "hash": "08f86d8447d8c29f",
+      "source": "Opening a file-organization notification with Enter no longer closes the review while you continue holding the key. You can now review the suggestions before approving or dismissing them."
+    },
+    "Review file suggestions without interruption": {
+      "hash": "77018ffc2069b107",
+      "source": "Review file suggestions without interruption"
+    },
     "Choose folders Ditto may read in your chats.": {
       "hash": "edc6febe27471346",
       "source": "Choose folders Ditto may read in your chats."

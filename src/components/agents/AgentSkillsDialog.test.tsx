@@ -373,6 +373,33 @@ describe("AgentSkillsDialog", () => {
       expect(field).toBeValid()
     }
   )
+  it("clears download feedback when switching or creating skills", async () => {
+    show()
+    const click = async (name: string) =>
+      fireEvent.click(await screen.findByRole("button", { name }))
+    await click("New skill")
+    await fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "INVALID" },
+    })
+    await click("Download SKILL.md")
+    const warning = /Choose a lowercase skill name/
+    expect(screen.getByText(warning)).toBeVisible()
+    await click("meeting-prep")
+    expect(screen.queryByText(warning)).toBeNull()
+    await click("INVALID")
+    expect(screen.queryByText(warning)).toBeNull()
+    await click("Download SKILL.md")
+    expect(screen.getByText(warning)).toBeVisible()
+    await click("New skill")
+    expect(screen.queryByText(warning)).toBeNull()
+
+    await click("meeting-prep")
+    vi.spyOn(skillMarkdown, "downloadSkill").mockReturnValue(undefined)
+    await click("Download SKILL.md")
+    expect(screen.getByText(/Downloaded SKILL.md/)).toBeVisible()
+    await click("INVALID")
+    expect(screen.queryByText(/Downloaded SKILL.md/)).toBeNull()
+  })
   it("downloads the skill only once per Enter press", async () => {
     const download = vi
       .spyOn(skillMarkdown, "downloadSkill")
@@ -500,7 +527,12 @@ describe("AgentSkillsDialog", () => {
     await fireEvent.click(
       await screen.findByRole("button", { name: "Reload saved skills" })
     )
-    await screen.findByText("Couldn't load the saved skills. Try again.")
+    const error = await screen.findByText(
+      "Couldn't load the saved skills. Try again."
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+    await fireEvent.click(screen.getByRole("button", { name: "meeting-prep" }))
+    expect(error).toBeVisible()
     expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
       "Read notes"
     )
