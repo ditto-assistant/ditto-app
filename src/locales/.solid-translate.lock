@@ -94357,6 +94357,34 @@
     "See current items in your lists": {
       "hash": "0ca255191a185d26",
       "source": "See current items in your lists"
+    },
+    "This field is required.": {
+      "hash": "68cadcee19d24b1a",
+      "source": "This field is required."
+    },
+    "Type your other answer.": {
+      "hash": "b17a5de21f7569bd",
+      "source": "Type your other answer."
+    },
+    "Enter a number.": {
+      "hash": "7b2968fb595b02f1",
+      "source": "Enter a number."
+    },
+    "Enter {{min}} or more.": {
+      "hash": "d817d86da9327b4d",
+      "source": "Enter {{min}} or more."
+    },
+    "Enter {{max}} or less.": {
+      "hash": "dec33f7d909ad26f",
+      "source": "Enter {{max}} or less."
+    },
+    "Fill in the highlighted fields first.": {
+      "hash": "c68508568e43eb74",
+      "source": "Fill in the highlighted fields first."
+    },
+    "Fill in the form first.": {
+      "hash": "704ddd08ef2b9517",
+      "source": "Fill in the form first."
     }
   }
 }
