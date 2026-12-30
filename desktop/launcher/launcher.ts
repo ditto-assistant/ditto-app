@@ -617,7 +617,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const { chat } = prompt
         if (chat && chat.app.id !== EMAIL_APP) {
           // Sent from behind the bar, which stays to say whether it went.
-          remember(chatKey(chat.id), "")
+          // The name it was found by finds it first the next time.
+          remember(chatKey(chat.id), args[1])
           const id = randomUUID()
           unconfirmed.set(id, prompt)
           deliver({ type: "prompt", id, prompt }, false)

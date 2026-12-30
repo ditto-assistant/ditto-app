@@ -34,7 +34,14 @@ import {
   parsePrompt,
   parseSnapshot,
 } from "./model"
-import { appKey, frequentApps, matchScore, rankApps, recordUsage } from "./rank"
+import {
+  appKey,
+  chatKey,
+  frequentApps,
+  matchScore,
+  rankApps,
+  recordUsage,
+} from "./rank"
 import { spotlightConflict } from "./spotlight"
 import { parseStore } from "./store"
 import { buildView, type ViewInput } from "./view"
@@ -323,6 +330,49 @@ describe("sending to a chat", () => {
     expect(pick("slack")[0]).toEqual(["Slack", "Choose a chat"])
     expect(pick("maya", chats.apps[0])).toEqual([["Maya Chen", "Slack"]])
     expect(pick("nobody")).toEqual([])
+  })
+
+  const search = (text: string, more: Partial<ViewInput> = {}) =>
+    view({ text, chats, ...more })
+  const named = (text: string, more: Partial<ViewInput> = {}) =>
+    (
+      search(text, more).groups.find((group) => group.label === "Message")
+        ?.rows ?? []
+    ).map((row) => [row.title, row.detail, row.kind])
+
+  it("lists each app a person can be reached in when their name is typed", () => {
+    const { mode, groups } = search("maya")
+    expect(mode).toBe("search")
+    expect(groups[0].label).toBe("Message")
+    expect(named("maya")).toEqual([
+      ["Maya Chen", "Sends as @me", "Telegram"],
+      ["Maya Chen", "Sends as @me", "Slack"],
+    ])
+    expect(named("slack maya").map((row) => row[2])).toEqual(["Slack"])
+    // Enter and Tab write the message; neither sends the name.
+    const [row] = groups[0].rows
+    expect(row.action).toEqual({ type: "write-chat", chat: chats.chats[2] })
+    expect(row.tab?.action).toBe(row.action)
+  })
+
+  it("leaves apps, requests and files as they were", () => {
+    const slack = search("slack")
+    expect(slack.groups[0].rows[0].action.type).toBe("open-app")
+    expect(named("slack")).toEqual([])
+    // An app of the same name stays first.
+    const same = { ...chats, chats: [chat("Slack", "Safari")] }
+    expect(search("safari", { chats: same }).groups[0].label).toBe("Results")
+    expect(named("m")).toEqual([])
+    expect(named("ask maya about the launch")).toEqual([])
+    expect(search("ask maya about the launch").mode).toBe("prompt")
+    const files = [{ name: "a.png", size: 1 }]
+    expect(named("maya", { files })).toEqual([])
+  })
+
+  it("puts the app last used for a name first", () => {
+    const key = chatKey(chats.chats[1].id)
+    const usage = recordUsage(none, key, "maya", NOW)
+    expect(named("maya", { usage })[0][2]).toBe("Slack")
   })
 
   it("offers email only for a whole address", () => {
