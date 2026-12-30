@@ -53,7 +53,8 @@ export function parseStore(value: unknown): LauncherStoreData {
   return {
     settings: {
       shortcut: isLauncherShortcut(shortcut) ? shortcut : null,
-      commands: commands === true,
+      // On unless it was turned off.
+      commands: commands !== false,
       terminal: typeof terminal === "string" ? terminal : "Terminal",
     },
     usage: { items, learned },

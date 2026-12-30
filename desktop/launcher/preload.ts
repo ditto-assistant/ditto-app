@@ -57,7 +57,7 @@ const state = {
   usage: { items: {}, learned: {} } as LauncherUsage,
   settings: {
     shortcut: null,
-    commands: false,
+    commands: true,
     terminal: "Terminal",
   } as LauncherSettings,
   shortcutActive: false,

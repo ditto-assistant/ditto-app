@@ -249,9 +249,17 @@ describe("launcher input from other windows", () => {
     ).toEqual([{ name: "file", type: "", bytes: small }])
   })
 
+  it("suggests commands unless that was turned off", () => {
+    const on = (settings: object) => parseStore({ settings }).settings.commands
+    // Saved before there was a choice.
+    expect(on({ shortcut: "Command+Space" })).toBe(true)
+    expect(on({ commands: true })).toBe(true)
+    expect(on({ commands: false })).toBe(false)
+  })
+
   it("reads a damaged settings file as empty", () => {
     const empty = {
-      settings: { shortcut: null, commands: false, terminal: "Terminal" },
+      settings: { shortcut: null, commands: true, terminal: "Terminal" },
       usage: none,
       ran: [],
       nicknames: {},
