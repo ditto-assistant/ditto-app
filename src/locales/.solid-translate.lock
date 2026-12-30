@@ -93261,6 +93261,86 @@
     "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears.": {
       "hash": "9cd46f9938457022",
       "source": "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears."
+    },
+    "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.": {
+      "source": "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.",
+      "hash": "8dc73881db446bb0"
+    },
+    "Avoid repeated merge attempts after a failure": {
+      "source": "Avoid repeated merge attempts after a failure",
+      "hash": "1b6bcbc288f6b5fd"
+    },
+    "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.": {
+      "source": "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.",
+      "hash": "2919798fd9796adf"
+    },
+    "Edit workflow inputs with confidence": {
+      "source": "Edit workflow inputs with confidence",
+      "hash": "978ccdaa9076687f"
+    },
+    "Get a warning before leaving unsaved changes": {
+      "source": "Get a warning before leaving unsaved changes",
+      "hash": "4d8567b819b073d3"
+    },
+    "Jump straight to your Ditto handle": {
+      "source": "Jump straight to your Ditto handle",
+      "hash": "a6f8f14248fc332a"
+    },
+    "Keep input names in sync across workflow steps": {
+      "source": "Keep input names in sync across workflow steps",
+      "hash": "42e743ebed1d809a"
+    },
+    "Make agent settings easier to update": {
+      "source": "Make agent settings easier to update",
+      "hash": "eeef8f1197f8c8d6"
+    },
+    "Prevent repeated agent merge attempts": {
+      "source": "Prevent repeated agent merge attempts",
+      "hash": "646cddef44276aea"
+    },
+    "Protect workflow edits": {
+      "source": "Protect workflow edits",
+      "hash": "8eea2a72cbfc556e"
+    },
+    "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.": {
+      "source": "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.",
+      "hash": "c36e5d45677ccb8c"
+    },
+    "Understand model choices for your plan": {
+      "source": "Understand model choices for your plan",
+      "hash": "c9ada700fe2e11e1"
+    },
+    "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.": {
+      "source": "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.",
+      "hash": "a3e863f4c5d67f51"
+    },
+    "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.": {
+      "source": "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.",
+      "hash": "a754669d4e33323a"
+    },
+    "Check the current price before sending": {
+      "hash": "fa4c72b213620d6d",
+      "source": "Check the current price before sending"
+    },
+    "Keep paid-agent messages up to date": {
+      "hash": "855f708e83ca6b63",
+      "source": "Keep paid-agent messages up to date"
+    },
+    "Keep the workflow outline in view": {
+      "hash": "1f42f6dd3c6e7ba3",
+      "source": "Keep the workflow outline in view"
+    },
+    "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.": {
+      "hash": "5f4814628df4a10b",
+      "source": "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending."
+    },
+    "See the full workflow when an input is missing": {
+      "hash": "47f310c09602041a",
+      "source": "See the full workflow when an input is missing"
+    },
+    "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.": {
+      "hash": "feb8a4b1c822cb17",
+      "source": "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs."
     }
   }
 }
