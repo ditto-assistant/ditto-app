@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep your draft while editing a message",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Return to your draft after sending an edit",
+          "description": "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later."
+        }
+      ]
+    }
+  ]
+}

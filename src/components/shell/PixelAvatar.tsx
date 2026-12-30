@@ -1,5 +1,6 @@
 import { createMemo, createSignal, Match, Show, Switch } from "solid-js"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
+import { LISTED } from "@/components/pixel3d/listed"
 import Pixel3D from "@/components/pixel3d/Pixel3D"
 import type { PixelActivity } from "@/components/pixel3d/activityFor"
 import { pixelIsFlat } from "@/components/pixel3d/pixelState"
@@ -773,6 +774,8 @@ export interface PixelAvatarProps {
   pose?: string
   /** Live emotive mood override (e.g. from Jev stream on Main Ditto). */
   mood?: ChatEmoteMood
+  /** One of a list of agents: a thin outline, equal faces, always dressed. */
+  listed?: boolean
 }
 
 /** The 3D Pixel with this look, with nothing on and nothing to do. */
@@ -822,6 +825,10 @@ export default function PixelAvatar(props: PixelAvatarProps) {
     `-${((fnv1a(props.id || "main") % 58) / 10).toFixed(1)}s`
   const outfits = () => !compact() && !props.hideProp
   const outfit = () => (outfits() ? look().prop : "none")
+  // In 3D, clothes read well at every size that lists use.
+  const outfit3D = () =>
+    props.listed && !props.hideProp ? look().prop : outfit()
+  const canvasSize = () => props.size * (props.listed ? LISTED.room : 1)
   const viewBox = () => (compact() ? "-4 -4 108 108" : "-14 -20 128 136")
 
   return (
@@ -833,6 +840,7 @@ export default function PixelAvatar(props: PixelAvatarProps) {
           "pixel-avatar--compact": compact(),
           "pixel-avatar--working": !!props.working,
           "pixel-avatar--active": !!props.active,
+          "pixel-avatar--listed": !!props.listed,
         },
       ]}
       data-pixel-color={look().color}
@@ -846,6 +854,8 @@ export default function PixelAvatar(props: PixelAvatarProps) {
         width: `${props.size}px`,
         height: `${props.size}px`,
         "--px-accent": palette().accent,
+        "--px-side": `${(props.size * (1 - LISTED.room)) / 2}px`,
+        "--px-below": `${-props.size * LISTED.below}px`,
         "--px-blink-delay": blinkDelay(),
       }}
       aria-hidden="true"
@@ -853,8 +863,9 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       <Pixel3D
         class="pixel-avatar__3d"
         wish={{
-          ...restingPixel(look(), props.pose || props.id, props.size),
-          outfit: outfit(),
+          ...restingPixel(look(), props.pose || props.id, canvasSize()),
+          listed: props.listed,
+          outfit: outfit3D(),
           mood: props.mood ?? "happy",
           activity: props.working ? (props.activity ?? "thinking") : undefined,
         }}

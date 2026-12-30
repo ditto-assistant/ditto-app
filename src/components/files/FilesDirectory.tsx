@@ -1257,6 +1257,24 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
   const recentAccessedAt = (artifact: AgentArtifact): number =>
     recentFileAccessedAt(artifact, recentFiles())
 
+  /**
+   * The keys of every file in this space, or null while that isn't known: the
+   * list is loading, searched, narrowed to a kind, or has more pages.
+   */
+  const everyListedFile = (): ReadonlySet<string> | null => {
+    if (
+      !directoryActive() ||
+      !["recents", "favorites", "folders", "all"].includes(category()) ||
+      searchTerm() ||
+      artifactsQuery.isPending ||
+      artifactsQuery.isFetching ||
+      artifactsQuery.isError ||
+      artifactsQuery.hasNextPage
+    )
+      return null
+    return new Set(fetchedArtifacts().map(recentFileKey))
+  }
+
   const noteOpenedArtifact = (
     artifact: AgentArtifact,
     refresh = true
@@ -1264,7 +1282,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     const userId = user()?.uid
     const kgID = activeGraphKgID()
     if (!userId || kgID === undefined) return
-    recordRecentFile(userId, kgID, artifact)
+    recordRecentFile(
+      userId,
+      kgID,
+      artifact,
+      undefined,
+      undefined,
+      everyListedFile()
+    )
     if (refresh) setRecentRevision((revision) => revision + 1)
   }
 

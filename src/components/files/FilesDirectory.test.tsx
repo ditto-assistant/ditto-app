@@ -15,6 +15,11 @@ import {
   getNotification,
   runNotificationAction,
 } from "@/components/notifications/notificationList"
+import {
+  readRecentFiles,
+  RECENT_FILES_LIMIT,
+  recordRecentFile,
+} from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
 import { DittoBackendError } from "@/types/errors"
 import { DittoHTTPError } from "@/types/errors"
@@ -2043,6 +2048,56 @@ describe("FilesDirectory", () => {
     setRightSidebarOpen(false)
     flush()
   })
+
+  it.each([
+    ["the whole list is loaded", true],
+    ["more pages remain", false],
+    ["a search narrows the list", false],
+    ["a kind narrows the list", false],
+  ] as const)(
+    "judges deleted files in a full opened list only when %s",
+    (state, known) => {
+      const more = { items: [otherArtifact] }
+      mocks.feed.loaded = [{ items: [artifact, otherArtifact] }]
+      mocks.feed.remaining = state === "more pages remain" ? [more] : []
+      mocks.feed.bump()
+      recordRecentFile("user-1", "", otherArtifact, 1)
+      for (let index = 2; index <= RECENT_FILES_LIMIT; index += 1)
+        recordRecentFile(
+          "user-1",
+          "",
+          { agentId: "main", id: `gone-${index}` },
+          index
+        )
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <div />
+      }
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory(
+        state === "a kind narrows the list" ? "docs" : "all"
+      )
+      if (state === "a search narrows the list") directory.setQuery("brief")
+      flush()
+
+      directory.openArtifact(artifact)
+      flush()
+
+      const opened = readRecentFiles("user-1", "").map(
+        (entry) => entry.artifactId
+      )
+      expect(opened).toHaveLength(RECENT_FILES_LIMIT)
+      expect(opened[0]).toBe(artifact.id)
+      // The oldest entry is a file that still exists.
+      expect(opened.includes(otherArtifact.id)).toBe(known)
+      expect(opened.includes("gone-2")).toBe(!known)
+    }
+  )
 
   describe("project navigation ownership", () => {
     const project: ProjectSummary = {

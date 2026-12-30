@@ -47,6 +47,14 @@ const BEHIND_CLOTHES = 40
 const HEADROOM = 113
 /** Extra room for a hat and what floats beside it. */
 const HAT_ROOM = 14
+/** How much darker a line is than what it goes round, when it isn't ink. */
+const TINTED = -0.42
+type Line = {
+  material: THREE.ShaderMaterial
+  ink: THREE.Color
+  /** What it goes round. Pixel's own colour if not given. */
+  color?: string
+}
 type TubeSpec = {
   radius: number
   /** Roundness of the hand or foot end. */
@@ -1058,8 +1066,11 @@ export class PixelModel {
   private readonly light: THREE.MeshToonMaterial
   private readonly deep: THREE.MeshToonMaterial
   private readonly shell: THREE.ShaderMaterial
-  /** Outlines for things made of several parts, by how far back they sit. */
-  private readonly joinedLines = new Map<number, THREE.ShaderMaterial>()
+  /** Outlines by how far back they sit and the colour of what they go round. */
+  private readonly lines = new Map<string, Line>()
+  private readonly lineOf = new Map<THREE.Material, Line>()
+  /** Each line is a darker take on what it goes round, instead of ink. */
+  private tinted = false
   /** The body's own outline, which stays behind the arms and legs. */
   private readonly bodyShell: THREE.ShaderMaterial
   /** A lighter line outside the outline, so it still reads on dark. */
@@ -1116,6 +1127,7 @@ export class PixelModel {
     this.light = this.toon(false)
     this.deep = this.toon(false)
     this.shell = shellMaterial(this.ink, OUTLINE)
+    this.lineOf.set(this.shell, { material: this.shell, ink: this.ink })
     this.bodyShell = shellMaterial(this.ink, OUTLINE, BEHIND_LIMBS)
     this.bodyShell.uniforms.width = this.shell.uniforms.width
     this.glow = shellMaterial(this.glowInk, OUTLINE + 0.8, 120)
@@ -1187,6 +1199,46 @@ export class PixelModel {
     this.glow.uniforms.width.value = width + 0.8
   }
 
+  /**
+   * Lines in the colour of what they go round, for Pixels among other things
+   * on a page. Ink is close to black, and would look like a gap on dark.
+   */
+  setTinted(tinted: boolean) {
+    if (tinted === this.tinted) return
+    this.tinted = tinted
+    this.colourLines()
+  }
+
+  private colourLines() {
+    const { tinted, headColor, ink } = this
+    if (!headColor) return
+    if (tinted) ink.set(tone(headColor, TINTED))
+    else ink.copy(coloursFor(headColor).ink)
+    for (const line of this.lines.values())
+      if (line.color)
+        if (tinted) line.ink.set(tone(line.color, TINTED))
+        else line.ink.copy(ink)
+    const { sleeveColor, sleeveInk } = this.limbs.uniforms
+    sleeveInk.value.copy(sleeveColor.value).lerp(ink, 0.6)
+  }
+
+  /** The line round something of a colour, or of Pixel's own. */
+  private lineFor(behind: number, color?: string) {
+    const key = `${behind}|${color ?? ""}`
+    let line = this.lines.get(key)
+    if (!line) {
+      const ink = color ? new THREE.Color() : this.ink
+      if (color && this.tinted) ink.set(tone(color, TINTED))
+      else ink.copy(this.ink)
+      const material = shellMaterial(ink, OUTLINE, behind)
+      material.uniforms.width = this.shell.uniforms.width
+      line = { material, ink, color }
+      this.lines.set(key, line)
+      this.lineOf.set(material, line)
+    }
+    return line.material
+  }
+
   /** Something for Pixel to hold, in the same drawn style. */
   propPart(geo: THREE.BufferGeometry, color: string, outlined = true) {
     let skin = this.propSkins.get(color)
@@ -1194,7 +1246,8 @@ export class PixelModel {
       skin = new THREE.MeshToonMaterial({ gradientMap: this.ramp, color })
       this.propSkins.set(color, skin)
     }
-    if (outlined) return this.part(geo, skin, joinedShell(geo))
+    if (outlined)
+      return this.part(geo, skin, joinedShell(geo), this.lineFor(0, color))
     const g = new THREE.Group()
     g.add(new THREE.Mesh(geo, skin))
     return g
@@ -1202,7 +1255,8 @@ export class PixelModel {
 
   /** A prop shaded, lit and outlined exactly like Pixel's own body. */
   softPart(geo: THREE.BufferGeometry, color: string) {
-    return this.part(geo, this.softSkin(color), joinedShell(geo))
+    const line = this.lineFor(0, color)
+    return this.part(geo, this.softSkin(color), joinedShell(geo), line)
   }
 
   /** `lit` is off for a fold in cloth, which would catch light on the inside. */
@@ -1228,15 +1282,10 @@ export class PixelModel {
    * covers its outline.
    */
   joinParts<T extends THREE.Object3D>(o: T, behind: number) {
-    let line = this.joinedLines.get(behind)
-    if (!line) {
-      line = shellMaterial(this.ink, OUTLINE, behind)
-      line.uniforms.width = this.shell.uniforms.width
-      this.joinedLines.set(behind, line)
-    }
     o.traverse((part) => {
-      if (part instanceof THREE.Mesh && part.material === this.shell)
-        part.material = line
+      if (!(part instanceof THREE.Mesh)) return
+      const line = this.lineOf.get(part.material)
+      if (line) part.material = this.lineFor(behind, line.color)
     })
     return o
   }
@@ -1368,12 +1417,10 @@ export class PixelModel {
         i,
         { geometry, color, outlined, eyewear },
       ] of made.garments.entries()) {
-        const skin = this.softSkin(
-          clothColor(color, headColor),
-          outlined || !!color
-        )
+        const cloth = clothColor(color, headColor)
+        const skin = this.softSkin(cloth, outlined || !!color)
         const piece = outlined
-          ? this.part(geometry, skin, made.shells[i])
+          ? this.part(geometry, skin, made.shells[i], this.lineFor(0, cloth))
           : new THREE.Mesh(geometry, skin)
         if (eyewear) piece.name = "eyewear"
         group.add(piece)
@@ -1400,13 +1447,13 @@ export class PixelModel {
   private setHead(headPath: string, headColor: string) {
     if (headColor !== this.headColor) {
       this.headColor = headColor
-      const { skin, rim, ink, glow } = coloursFor(headColor)
+      const { skin, rim, glow } = coloursFor(headColor)
       this.skin.color.copy(skin)
       this.bodySkin.color.copy(skin)
       this.light.color.set(tone(headColor, 0.45))
       this.deep.color.set(tone(headColor, -0.24))
       this.rim.value.copy(rim)
-      this.ink.copy(ink)
+      this.colourLines()
       this.glowInk.copy(glow)
     }
     if (headPath === this.headPath) return
@@ -1825,7 +1872,7 @@ export class PixelModel {
     this.deep.dispose()
     this.shell.dispose()
     this.bodyShell.dispose()
-    for (const line of this.joinedLines.values()) line.dispose()
+    for (const { material } of this.lines.values()) material.dispose()
     this.glow.dispose()
     this.ramp.dispose()
     this.face?.map.dispose()

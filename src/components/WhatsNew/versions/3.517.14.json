@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow drafts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save changes to reopened drafts",
+          "description": "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave."
+        }
+      ]
+    }
+  ]
+}

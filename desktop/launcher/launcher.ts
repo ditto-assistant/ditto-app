@@ -466,6 +466,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       window.destroy()
     })
     void refreshApps()
+    // Not before: someone who never opens the launcher has no use for it.
+    if (store.settings.commands && !unwatchHistory) followHistory()
     return window
   }
 
@@ -803,7 +805,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (settings.commands !== before.commands) {
       // Turning it off also forgets what was run from here.
       if (!settings.commands) void store.update({ ran: [] })
-      followHistory()
+      if (panel || !settings.commands) followHistory()
     }
     await refreshSpotlight()
     sendState()
@@ -930,7 +932,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     open: show,
     async start() {
       await store.load()
-      if (store.settings.commands) followHistory()
       applyShortcut()
       if (store.settings.shortcut && !shortcutActive)
         options.logError("The launcher shortcut is taken by another app")

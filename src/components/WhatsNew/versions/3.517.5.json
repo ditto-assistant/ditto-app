@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit documents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep your original text and formatting",
+          "description": "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change."
+        }
+      ]
+    }
+  ]
+}

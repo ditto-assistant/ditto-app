@@ -1110,6 +1110,9 @@ export const NotificationList: Component<{
     ),
     ...(openGroups().has("handled") ? handled() : []),
   ]
+  const preventGroupRepeat = (event: KeyboardEvent) => {
+    if (event.key === "Enter" && event.repeat) event.preventDefault()
+  }
   const toggleGroup = (id: string) =>
     setOpenGroups((open) => {
       const next = new Set(open)
@@ -1430,6 +1433,7 @@ export const NotificationList: Component<{
             data-unread={unread() > 0 ? "true" : "false"}
             aria-expanded={open() ? "true" : "false"}
             aria-controls={open() ? groupId : undefined}
+            onKeyDown={preventGroupRepeat}
             onClick={() => toggleGroup(sender().id)}
           >
             <span class="notification-icon">
@@ -1810,6 +1814,7 @@ export const NotificationList: Component<{
               type="button"
               class="notifications-handled-toggle"
               aria-expanded={openGroups().has("handled") ? "true" : "false"}
+              onKeyDown={preventGroupRepeat}
               onClick={() => toggleGroup("handled")}
             >
               <Check aria-hidden="true" />

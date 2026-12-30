@@ -65,6 +65,7 @@ import {
   untrack,
 } from "solid-js"
 import { Dynamic } from "@solidjs/web"
+import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast, type ToastId } from "@/lib/toast"
 import {
   getNotificationScopeRevision,
@@ -7121,6 +7122,7 @@ ${instruction}`
       if (!artifactWriteTargetStillActive(writeTarget)) return
       try {
         await deleteAgentArtifact(artifact.agentId || agentId(), artifact.id)
+        if (uid) forgetRecentFile(uid, writeTarget.kgID, artifact)
         deleted++
       } catch {
         // continue deleting remaining files

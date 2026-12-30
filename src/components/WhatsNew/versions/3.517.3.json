@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep existing avatar accessories in the preview",
+          "description": "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes."
+        }
+      ]
+    }
+  ]
+}

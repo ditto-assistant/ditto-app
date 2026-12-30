@@ -10,6 +10,7 @@ import {
 } from "@tanstack/solid-query"
 import type { Accessor } from "solid-js"
 import { notifyError } from "@/lib/errors"
+import { forgetRecentFile } from "@/lib/recentFiles"
 import { toast } from "@/lib/toast"
 import {
   type AgentProject,
@@ -1433,6 +1434,7 @@ export function useDeleteAgentArtifact(
   options: { onFailure?: (message: string) => void } = {}
 ) {
   const t = useT()
+  const { user: authUser } = useAuth()
   const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
@@ -1441,6 +1443,8 @@ export function useDeleteAgentArtifact(
     artifactId: string
     kg?: string
     retention?: { uid: string; revision: number }
+    /** Whose list of opened files drops the file; set when the delete starts. */
+    openedBy?: string
   }
   const mutation = useMutation(() => ({
     mutationFn: async (input: Removal) => {
@@ -1465,6 +1469,11 @@ export function useDeleteAgentArtifact(
     onSuccess: (_, input) => {
       const agentId = normalizedAgentId(input.agentId)
       removeArtifactFromListCaches(queryClient, agentId, input.artifactId)
+      if (input.openedBy)
+        forgetRecentFile(input.openedBy, input.kg ?? "", {
+          agentId,
+          id: input.artifactId,
+        })
       queryClient.invalidateQueries({
         queryKey: ["agent-artifacts"],
       })
@@ -1495,6 +1504,7 @@ export function useDeleteAgentArtifact(
         const scopedInput = {
           ...input,
           kg: resolvedArtifactMutationKG(input.kg, activeKgID()),
+          openedBy: authUser()?.uid,
         }
         const agentId = normalizedAgentId(input.agentId)
         await queryClient.cancelQueries({
