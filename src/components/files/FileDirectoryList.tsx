@@ -10,7 +10,7 @@ import {
   formatFileUpdatedAt,
   formatFileUsedAt,
 } from "@/components/files/FileDirectoryControls"
-import { formatFileSize } from "@/components/files/fileSize"
+import { knownFileSize } from "@/components/files/fileSize"
 import { useFilesDirectory } from "@/components/files/FilesDirectory"
 import { fileFolder, fileIdentity } from "@/lib/filePreferences"
 import type { FileCategory } from "@/components/files/filesState"
@@ -197,7 +197,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
 
   const artifactDetail = (artifact: AgentArtifact): string =>
     directory.sort() === "size"
-      ? formatFileSize(artifact.sizeBytes)
+      ? knownFileSize(artifact.sizeBytes) || "—"
       : directory.category() === "recents"
         ? formatFileUsedAt(directory.recentAccessedAt(artifact), t)
         : formatFileUpdatedAt(artifact.updatedAt || artifact.createdAt, t)
@@ -219,7 +219,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
                   artifact().createdByName ||
                     directory.agentDisplayName(artifact().agentId),
                   fileKind(artifact()),
-                  formatFileSize(artifact().sizeBytes),
+                  knownFileSize(artifact().sizeBytes),
                 ]
                   .filter(Boolean)
                   .join(" · ")
