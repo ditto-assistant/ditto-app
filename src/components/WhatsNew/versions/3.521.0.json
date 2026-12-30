@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See chat details on your phone",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open chat details full screen",
+          "description": "On phones, chat details now fill the screen and have a close button for an easier-to-read view. Tablets and desktop keep the side pane."
+        }
+      ]
+    }
+  ]
+}

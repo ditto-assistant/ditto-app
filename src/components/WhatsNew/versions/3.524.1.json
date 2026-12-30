@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reply to messages with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Know when a replied-to message is unavailable",
+          "description": "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable."
+        }
+      ]
+    }
+  ]
+}

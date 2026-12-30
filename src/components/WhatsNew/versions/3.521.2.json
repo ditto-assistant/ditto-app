@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use notification groups with the keyboard",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated group toggles",
+          "description": "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose."
+        }
+      ]
+    }
+  ]
+}

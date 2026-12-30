@@ -94,6 +94,18 @@ export function replyDraftKey(
   return reply ? `${reply.pairID}:${reply.role}` : ""
 }
 
+/** The same target once its message is gone; nothing quoted is kept. */
+export function unavailableReplyDraft(
+  draft: MessageReplyDraft
+): MessageReplyDraft {
+  return {
+    pairID: draft.pairID,
+    role: draft.role,
+    preview: "",
+    available: false,
+  }
+}
+
 export function replyDraftToRef(
   draft: MessageReplyDraft | null | undefined
 ): MessageReplyRef | undefined {

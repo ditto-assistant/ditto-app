@@ -5,7 +5,10 @@ import type { Memory } from "@/types/memory"
 import type { TranscriptMessage } from "@/lib/connectorTranscript"
 import ConnectorTranscript from "../chat-message/ConnectorTranscript"
 
-const state = vi.hoisted(() => ({ nodeData: null as Memory | null }))
+const state = vi.hoisted(() => ({
+  nodeData: null as Memory | null,
+}))
+const close = vi.hoisted(() => vi.fn())
 vi.mock("@/hooks/useMemoryNodeViewer", () => ({
   createMemoryNodeViewer: () => ({
     nodeData: () => null,
@@ -17,7 +20,7 @@ vi.mock("@/hooks/useMemoryNodeViewer", () => ({
 }))
 vi.mock("@/hooks/useModal", () => ({
   ModalId: { memoryNodeViewer: "memory" },
-  useModal: () => ({ createCloseHandler: () => vi.fn() }),
+  useModal: () => ({ createCloseHandler: () => close }),
 }))
 vi.mock("./Modal", () => ({
   default: (props: { children: JSX.Element; title: string }) => (
@@ -69,6 +72,7 @@ vi.mock("../chat-message/MessagePartsRenderer", () => ({
     </div>
   ),
 }))
+import { dispatchMemoryUpdated } from "@/lib/memoryEvents"
 import MemoryNodeModal from "./MemoryNodeModal"
 import type { JSX } from "@solidjs/web"
 
@@ -177,5 +181,23 @@ describe("memory detail presentation", () => {
       "data-source",
       "chat:telegram:group"
     )
+  })
+
+  it("closes once the memory it shows is deleted, and only then", () => {
+    state.nodeData = {
+      id: "shown",
+      timestamp: new Date(),
+      input: [{ type: "text", content: "My question" }],
+      output: [{ type: "text", content: "My answer" }],
+    }
+    const { unmount } = render(() => <MemoryNodeModal />)
+    dispatchMemoryUpdated({ memoryId: "other", action: "deleted" })
+    dispatchMemoryUpdated({ memoryId: "shown", action: "updated" })
+    expect(close).not.toHaveBeenCalled()
+    dispatchMemoryUpdated({ memoryId: "shown", action: "deleted" })
+    expect(close).toHaveBeenCalledOnce()
+    unmount()
+    dispatchMemoryUpdated({ memoryId: "shown", action: "deleted" })
+    expect(close).toHaveBeenCalledOnce()
   })
 })

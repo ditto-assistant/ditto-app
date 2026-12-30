@@ -4,6 +4,7 @@ import {
   Archive,
   ArrowRightLeft,
   BellOff,
+  BellRing,
   EyeOff,
   GitMerge,
   Move,
@@ -12,7 +13,10 @@ import {
 } from "lucide-solid"
 import { createEffect, getOwner, onCleanup, runWithOwner } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
-import { setConnectorThreadMemorySaving } from "@/api/connectors"
+import {
+  setConnectorThreadMemorySaving,
+  setConnectorThreadNotificationChannel,
+} from "@/api/connectors"
 import { FLAG_FOLD_THREADS, FLAG_THREAD_MUTE } from "@/api/features"
 import {
   listMutedThreads,
@@ -300,6 +304,49 @@ export function useSidebarContextMenus() {
       }
       notifyError(error, t, {
         operation: t(msg("Could not change memory saving for this chat")),
+      })
+    }
+  }
+
+  const notificationChannelSeq = new Map<string, number>()
+
+  const toggleNotificationChannel = async (session: Session) => {
+    const deps = getDeps()
+    const principal = deps.auth.user()
+    const scope = deps.threads.captureThreadWriteScope()
+    if (!principal || !scope || !isConnectedChatSession(session)) return
+    const previous = session.notificationChannel ?? false
+    const seq = (notificationChannelSeq.get(session.id) ?? 0) + 1
+    notificationChannelSeq.set(session.id, seq)
+    scope.patch(session.id, { notificationChannel: !previous })
+    try {
+      const result = await setConnectorThreadNotificationChannel(
+        session.id,
+        !previous,
+        principal
+      )
+      if (result.err) throw result.err
+      if (notificationChannelSeq.get(session.id) !== seq) return
+      const marked = result.ok.notificationChannel
+      scope.patch(session.id, { notificationChannel: marked })
+      toast.success(
+        marked
+          ? t(
+              msg(
+                "Marked as a notification channel. Your summaries list it as updates."
+              )
+            )
+          : t(msg("No longer a notification channel."))
+      )
+      void deps.queryClient.invalidateQueries({
+        queryKey: ["sessions", scope.kgID, scope.uid],
+      })
+    } catch (error) {
+      if (notificationChannelSeq.get(session.id) === seq) {
+        scope.patch(session.id, { notificationChannel: previous })
+      }
+      notifyError(error, t, {
+        operation: t(msg("Could not change this notification channel")),
       })
     }
   }
@@ -1142,87 +1189,8 @@ export function useSidebarContextMenus() {
       }
     }
 
-    const entries: ContextMenuEntry[] = [
-      {
-        kind: "header",
-        label: title,
-      },
-      ...(unread
-        ? [
-            {
-              kind: "item" as const,
-              id: "mark-read",
-              label: t(msg("Mark as read")),
-              icon: () => <BrandIcon name="check" />,
-              onSelect: async () => {
-                try {
-                  const ok = await deps.threads.markSidebarThreadRead(session)
-                  if (ok) toast.success(t(msg("Marked as read")))
-                } catch (error) {
-                  notifyError(error, t, {
-                    operation: t(msg("Could not mark chat as read")),
-                  })
-                }
-              },
-            },
-          ]
-        : []),
-      ...(options?.onOpen
-        ? [
-            {
-              kind: "item" as const,
-              id: "open-thread",
-              label: t(msg("Open chat")),
-              icon: () => <BrandIcon name="chat" />,
-              onSelect: () => options.onOpen?.(),
-            },
-          ]
-        : []),
-      ...(canPopOutThread(session.id)
-        ? [
-            {
-              kind: "item" as const,
-              id: "open-thread-window",
-              label: t(msg("Open in new window")),
-              icon: () => <AppWindow size={15} />,
-              onSelect: () => popOutThread(session.id),
-            },
-          ]
-        : []),
-      {
-        kind: "item",
-        id: "toggle-pin",
-        label: session.pinned ? t(msg("Unpin")) : t(msg("Pin")),
-        icon: () => <BrandIcon name="pin" />,
-        onSelect: togglePinned,
-      },
-      ...(!isMain && !connected
-        ? [
-            {
-              kind: "item" as const,
-              id: "rename-thread",
-              label: t(msg("Rename")),
-              icon: () => <BrandIcon name="edit" />,
-              onSelect: () => {
-                deps.threads.setEditingSession(session)
-                deps.modal.createOpenHandler(ModalId.newThread)()
-              },
-            },
-          ]
-        : []),
-      ...(connected
-        ? [
-            {
-              kind: "item" as const,
-              id: "toggle-memory-saving",
-              label: t(msg("Save to Ditto memories")),
-              icon: () => <BrandIcon name="memory-settings" />,
-              checked: session.memorySaving ?? true,
-              onSelect: () => toggleMemorySaving(session),
-            },
-          ]
-        : []),
-      ...((connected ||
+    const muteEntries: ContextMenuSubmenuChildEntry[] =
+      (connected ||
         (session.type === "chat" &&
           session.id !== "main" &&
           !session.id.startsWith("main:"))) &&
@@ -1321,7 +1289,106 @@ export function useSidebarContextMenus() {
               },
             ]
           })()
+        : []
+
+    const entries: ContextMenuEntry[] = [
+      {
+        kind: "header",
+        label: title,
+      },
+      ...(unread
+        ? [
+            {
+              kind: "item" as const,
+              id: "mark-read",
+              label: t(msg("Mark as read")),
+              icon: () => <BrandIcon name="check" />,
+              onSelect: async () => {
+                try {
+                  const ok = await deps.threads.markSidebarThreadRead(session)
+                  if (ok) toast.success(t(msg("Marked as read")))
+                } catch (error) {
+                  notifyError(error, t, {
+                    operation: t(msg("Could not mark chat as read")),
+                  })
+                }
+              },
+            },
+          ]
         : []),
+      ...(options?.onOpen
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread",
+              label: t(msg("Open chat")),
+              icon: () => <BrandIcon name="chat" />,
+              onSelect: () => options.onOpen?.(),
+            },
+          ]
+        : []),
+      ...(canPopOutThread(session.id)
+        ? [
+            {
+              kind: "item" as const,
+              id: "open-thread-window",
+              label: t(msg("Open in new window")),
+              icon: () => <AppWindow size={15} />,
+              onSelect: () => popOutThread(session.id),
+            },
+          ]
+        : []),
+      {
+        kind: "item",
+        id: "toggle-pin",
+        label: session.pinned ? t(msg("Unpin")) : t(msg("Pin")),
+        icon: () => <BrandIcon name="pin" />,
+        onSelect: togglePinned,
+      },
+      ...(!isMain && !connected
+        ? [
+            {
+              kind: "item" as const,
+              id: "rename-thread",
+              label: t(msg("Rename")),
+              icon: () => <BrandIcon name="edit" />,
+              onSelect: () => {
+                deps.threads.setEditingSession(session)
+                deps.modal.createOpenHandler(ModalId.newThread)()
+              },
+            },
+          ]
+        : []),
+      // One entry for a connected chat, so the menu stays short.
+      ...(connected
+        ? [
+            {
+              kind: "submenu" as const,
+              id: "memory-and-notifications",
+              label: t(msg("Memory and notifications")),
+              icon: () => <BrandIcon name="memory-settings" />,
+              items: [
+                {
+                  kind: "item" as const,
+                  id: "toggle-memory-saving",
+                  label: t(msg("Save to Ditto memories")),
+                  icon: () => <BrandIcon name="memory-settings" />,
+                  checked: session.memorySaving ?? true,
+                  onSelect: () => toggleMemorySaving(session),
+                },
+                {
+                  kind: "item" as const,
+                  id: "toggle-notification-channel",
+                  label: t(msg("Notification channel")),
+                  icon: () => <BellRing size={15} />,
+                  checked: session.notificationChannel ?? false,
+                  onSelect: () => toggleNotificationChannel(session),
+                },
+                ...muteEntries,
+              ],
+            },
+          ]
+        : muteEntries),
       {
         kind: "item",
         id: "copy-link",
