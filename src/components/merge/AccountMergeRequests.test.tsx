@@ -10,13 +10,21 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConfirmCancelledError } from "@/lib/confirmIdentity"
-import type { AccountMergeRequest } from "@/api/accountMerge"
+import type {
+  AccountMergeDecline,
+  AccountMergeRequest,
+} from "@/api/accountMerge"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { MergeStoreSubscriptionNotice } from "@/components/merge/mergeParts"
 
 const state = vi.hoisted(() => ({
   requests: [] as AccountMergeRequest[],
+  pendingIncomingCount: undefined as number | undefined,
+  declines: [] as AccountMergeDecline[],
   approveMutate: vi.fn(),
+  cancelMutate: vi.fn(async () => {}),
+  declineAllMutate: vi.fn(async () => ({ declined: 0 })),
+  undoDeclineMutate: vi.fn(async () => {}),
   removeAccount: vi.fn(async () => {}),
   accountSessions: [] as { id: string; uid: string }[],
 }))
@@ -45,7 +53,17 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useAccountMerge")>()),
   useAccountMergeRequests: () => ({
     get data() {
-      return { requests: state.requests }
+      return {
+        requests: state.requests,
+        pendingIncomingCount: state.pendingIncomingCount,
+      }
+    },
+    isSuccess: true,
+    isError: false,
+  }),
+  useAccountMergeDeclines: () => ({
+    get data() {
+      return { declines: state.declines }
     },
     isSuccess: true,
     isError: false,
@@ -54,7 +72,18 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
     isPending: false,
     mutate: state.approveMutate,
   }),
-  useCancelAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
+  useCancelAccountMerge: () => ({
+    isPending: false,
+    mutate: state.cancelMutate,
+  }),
+  useDeclineAllAccountMerges: () => ({
+    isPending: false,
+    mutate: state.declineAllMutate,
+  }),
+  useUndoAccountMergeDecline: () => ({
+    isPending: false,
+    mutate: state.undoDeclineMutate,
+  }),
   useRetryAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
@@ -104,8 +133,13 @@ function renderRequests() {
 
 beforeEach(() => {
   state.requests = []
+  state.pendingIncomingCount = undefined
+  state.declines = []
   state.accountSessions = []
   state.approveMutate.mockReset()
+  state.cancelMutate.mockReset().mockResolvedValue(undefined)
+  state.declineAllMutate.mockReset().mockResolvedValue({ declined: 0 })
+  state.undoDeclineMutate.mockReset().mockResolvedValue(undefined)
   state.removeAccount.mockReset().mockResolvedValue(undefined)
   clearSeenMergeRequestStatesForTest()
 })
@@ -485,5 +519,64 @@ describe("useAccountMerge reconciliation and error classification", () => {
     expect(isPostMoveMergeState("running", "requested")).toBe(false)
     expect(isPostMoveMergeState("running", "data_moved")).toBe(true)
     expect(isPostMoveMergeState("completed", "deletion_requested")).toBe(true)
+  })
+
+  it("orders incoming pending requests newest first, offers Decline all and Decline for good, and lets declined senders be undone", async () => {
+    state.requests = [
+      makeRequest({
+        id: "req-older",
+        status: "pending",
+        stage: "",
+        role: "target",
+        source: { uid: "src-1", email: "older@example.com", displayName: "" },
+        sourceApprovedAt: "2026-12-30T01:00:00Z",
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-newer",
+        status: "pending",
+        stage: "",
+        role: "target",
+        source: { uid: "src-2", email: "newer@example.com", displayName: "" },
+        sourceApprovedAt: "2026-12-30T05:00:00Z",
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+    ]
+    state.pendingIncomingCount = 12
+    state.declines = [
+      {
+        id: "dec-1",
+        email: "blocked@example.com",
+        displayName: "Blocked User",
+        createdAt: "2026-12-29T10:00:00Z",
+      },
+    ]
+
+    renderRequests()
+    expect(
+      screen.getByText(/Showing the newest 2 of 12 incoming merge requests/)
+    ).toBeInTheDocument()
+
+    const html = document.body.innerHTML
+    expect(html.indexOf("newer@example.com")).toBeLessThan(
+      html.indexOf("older@example.com")
+    )
+
+    await fireEvent.click(screen.getByTestId("merge-decline-all"))
+    expect(state.declineAllMutate).toHaveBeenCalledWith({})
+
+    const forGoodButtons = screen.getAllByTestId("merge-decline-for-good")
+    await fireEvent.click(forGoodButtons[0])
+    expect(state.cancelMutate).toHaveBeenCalledWith({
+      id: "req-newer",
+      decline: true,
+      forGood: true,
+    })
+
+    expect(screen.getByText("blocked@example.com")).toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId("merge-decline-undo"))
+    expect(state.undoDeclineMutate).toHaveBeenCalledWith({ id: "dec-1" })
   })
 })

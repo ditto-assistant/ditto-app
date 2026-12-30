@@ -163,6 +163,23 @@ export type AccountMergeRequest = z.infer<typeof AccountMergeRequestSchema>
 
 export const AccountMergeRequestsSchema = z.object({
   requests: list(AccountMergeRequestSchema),
+  pendingIncomingCount: z.number().int().nonnegative().optional(),
+})
+
+const AccountMergeDeclineSchema = z.object({
+  id: z.string(),
+  email: z.string().catch(""),
+  displayName: z.string().catch(""),
+  createdAt: z.string().catch(""),
+})
+export type AccountMergeDecline = z.infer<typeof AccountMergeDeclineSchema>
+
+export const AccountMergeDeclinesSchema = z.object({
+  declines: list(AccountMergeDeclineSchema),
+})
+
+const DeclineAllAccountMergesResponseSchema = z.object({
+  declined: z.number().int().nonnegative().catch(0),
 })
 
 /**
@@ -247,10 +264,49 @@ export async function retryAccountMerge(
   )
 }
 
-export async function cancelAccountMerge(id: string): Promise<Result<unknown>> {
+export async function cancelAccountMerge(
+  id: string,
+  options?: { forGood?: boolean }
+): Promise<Result<unknown>> {
   return fetchDittoAPI(
     `${ACCOUNT_MERGE_PATH}/${encodeURIComponent(id)}/cancel`,
     z.unknown(),
-    { method: "POST", body: {} }
+    {
+      method: "POST",
+      body: options?.forGood ? { forGood: true } : {},
+    }
+  )
+}
+
+export async function declineAllAccountMerges(options?: {
+  forGood?: boolean
+}): Promise<Result<{ declined: number }>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/decline-all`,
+    DeclineAllAccountMergesResponseSchema,
+    {
+      method: "POST",
+      body: options?.forGood ? { forGood: true } : {},
+    }
+  )
+}
+
+export async function listAccountMergeDeclines(
+  signal?: AbortSignal
+): Promise<Result<{ declines: AccountMergeDecline[] }>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/declines`,
+    AccountMergeDeclinesSchema,
+    { signal }
+  )
+}
+
+export async function undoAccountMergeDecline(
+  id: string
+): Promise<Result<unknown>> {
+  return fetchDittoAPI(
+    `${ACCOUNT_MERGE_PATH}/declines/${encodeURIComponent(id)}`,
+    z.unknown(),
+    { method: "DELETE" }
   )
 }

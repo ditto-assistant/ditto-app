@@ -26,15 +26,19 @@ import { Input } from "@/components/ui/input"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import {
   isMergeConnectionInterrupted,
+  useAccountMergeDeclines,
   useAccountMergeRequests,
   useApproveAccountMerge,
   useCancelAccountMerge,
+  useDeclineAllAccountMerges,
   useRetryAccountMerge,
+  useUndoAccountMergeDecline,
 } from "@/hooks/useAccountMerge"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   emailsMatch,
+  incomingPendingMergeRequests,
   mergeHistory,
   visibleMergeRequests,
 } from "@/lib/accountMerge"
@@ -104,17 +108,32 @@ function AccountMergeRequests() {
   const t = useT()
   const auth = useAuth()
   const requestsQuery = useAccountMergeRequests()
+  const declinesQuery = useAccountMergeDeclines()
   const cancel = useCancelAccountMerge()
+  const declineAll = useDeclineAllAccountMerges()
+  const undoDecline = useUndoAccountMergeDecline()
   const retry = useRetryAccountMerge()
   const [reviewing, setReviewing] = createSignal<AccountMergeRequest | null>(
     null
   )
-  const requests = createMemo(() =>
-    visibleMergeRequests(queryData(requestsQuery)?.requests ?? [])
+  const rawRequests = () => queryData(requestsQuery)?.requests ?? []
+  const incomingPending = createMemo(() =>
+    incomingPendingMergeRequests(rawRequests())
   )
-  const history = createMemo(() =>
-    mergeHistory(queryData(requestsQuery)?.requests ?? [])
+  const otherRequests = createMemo(() =>
+    visibleMergeRequests(rawRequests()).filter(
+      (r) => !(r.role === "target" && r.status === "pending")
+    )
   )
+  const totalPendingIncoming = createMemo(() =>
+    Math.max(
+      queryData(requestsQuery)?.pendingIncomingCount ?? 0,
+      incomingPending().length
+    )
+  )
+  const requests = createMemo(() => [...otherRequests(), ...incomingPending()])
+  const history = createMemo(() => mergeHistory(rawRequests()))
+  const declines = createMemo(() => queryData(declinesQuery)?.declines ?? [])
 
   createEffect(
     () => [queryData(requestsQuery)?.requests, reviewing()] as const,
@@ -133,7 +152,14 @@ function AccountMergeRequests() {
     requestsQuery.isError && queryData(requestsQuery) === undefined
 
   return (
-    <Show when={requests().length > 0 || loadFailed() || history().length > 0}>
+    <Show
+      when={
+        requests().length > 0 ||
+        loadFailed() ||
+        history().length > 0 ||
+        declines().length > 0
+      }
+    >
       <Show when={history().length > 0}>
         <SettingsGroup
           title={<T>Merge history</T>}
@@ -182,19 +208,110 @@ function AccountMergeRequests() {
               }
             />
           </Show>
+          <Show when={totalPendingIncoming() > 1}>
+            <SettingsRow
+              title={
+                <Show
+                  when={totalPendingIncoming() > incomingPending().length}
+                  fallback={
+                    <T>
+                      <Var name="total">{totalPendingIncoming()}</Var> incoming
+                      merge requests
+                    </T>
+                  }
+                >
+                  <T>
+                    Showing the newest{" "}
+                    <Var name="shown">{incomingPending().length}</Var> of{" "}
+                    <Var name="total">{totalPendingIncoming()}</Var> incoming
+                    merge requests
+                  </T>
+                </Show>
+              }
+              description={
+                <T>
+                  Newest requests appear first. Decline any you don't expect.
+                </T>
+              }
+              action={
+                <ModalButton
+                  variant="outline"
+                  class={rowButton}
+                  disabled={
+                    cancel.isPending || declineAll.isPending || retry.isPending
+                  }
+                  onClick={() => void declineAll.mutate({}).catch(() => {})}
+                  data-testid="merge-decline-all"
+                >
+                  <T>Decline all</T>
+                </ModalButton>
+              }
+            />
+          </Show>
           <For each={requests()} keyed={(request) => request.id}>
             {(request) => (
               <MergeRequestRow
                 request={request()}
-                busy={cancel.isPending || retry.isPending}
+                busy={
+                  cancel.isPending || declineAll.isPending || retry.isPending
+                }
                 onReview={() => setReviewing(snapshot(request()))}
-                onCancel={(decline) =>
+                onCancel={(decline, forGood) =>
                   void cancel
-                    .mutate({ id: request().id, decline })
+                    .mutate({ id: request().id, decline, forGood })
                     .catch(() => {})
                 }
                 onRetry={() =>
                   void retry.mutate({ id: request().id }).catch(() => {})
+                }
+              />
+            )}
+          </For>
+        </SettingsGroup>
+      </Show>
+      <Show when={declines().length > 0}>
+        <SettingsGroup
+          title={<T>Declined merge senders</T>}
+          class="account-merge-declines"
+        >
+          <For each={declines()} keyed={(entry) => entry.id}>
+            {(entry) => (
+              <SettingsRow
+                title={
+                  entry().email ||
+                  entry().displayName ||
+                  t(msg("Another account"))
+                }
+                description={
+                  <Show
+                    when={entry().createdAt}
+                    fallback={
+                      <T>Future merge requests from this account are hidden.</T>
+                    }
+                  >
+                    {(at) => (
+                      <T>
+                        Declined for good{" "}
+                        <Var name="when">{formatMergeTime(at())}</Var>. Future
+                        merge requests from this account are hidden.
+                      </T>
+                    )}
+                  </Show>
+                }
+                action={
+                  <ModalButton
+                    variant="outline"
+                    class={rowButton}
+                    disabled={undoDecline.isPending}
+                    onClick={() =>
+                      void undoDecline
+                        .mutate({ id: entry().id })
+                        .catch(() => {})
+                    }
+                    data-testid="merge-decline-undo"
+                  >
+                    <T>Undo</T>
+                  </ModalButton>
                 }
               />
             )}
@@ -229,7 +346,7 @@ function MergeRequestRow(props: {
   request: AccountMergeRequest
   busy: boolean
   onReview: () => void
-  onCancel: (decline: boolean) => void
+  onCancel: (decline: boolean, forGood?: boolean) => void
   onRetry: () => void
 }) {
   const t = useT()
@@ -419,7 +536,9 @@ function MergeRequestRow(props: {
             description={
               <>
                 <T>
-                  Ditto deletes <Var name="source">{sourceText()}</Var> after{" "}
+                  If this account exists, the request is waiting there for 24
+                  hours. Check the spelling. Ditto deletes{" "}
+                  <Var name="source">{sourceText()}</Var> after{" "}
                   <Var name="target">{targetText()}</Var> approves. Nothing
                   moves until then.
                 </T>{" "}
@@ -464,9 +583,18 @@ function MergeRequestRow(props: {
                 variant="outline"
                 class={rowButton}
                 disabled={props.busy}
-                onClick={() => props.onCancel(true)}
+                onClick={() => props.onCancel(true, false)}
               >
                 <T>Decline</T>
+              </ModalButton>
+              <ModalButton
+                variant="outline"
+                class={rowButton}
+                disabled={props.busy}
+                onClick={() => props.onCancel(true, true)}
+                data-testid="merge-decline-for-good"
+              >
+                <T>Decline for good</T>
               </ModalButton>
               <ModalButton class={rowButton} onClick={() => props.onReview()}>
                 <T>Review</T>
