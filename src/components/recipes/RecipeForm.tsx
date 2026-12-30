@@ -167,6 +167,26 @@ function stepCostLabel(step: StepForm, models: LLMModel[]): string {
   return cost === 0 ? "Free" : `${formatCostPerPrompt(cost)} / run (est.)`
 }
 
+// stepCostNote says what a step without a model picker costs. A fan-out runs AI
+// jobs for its items, and a sub-workflow costs what its own steps cost.
+function stepCostNote(step: StepForm, t: TranslateFn): string {
+  switch (step.kind) {
+    case "fanout": {
+      const max = step.control?.maxItems
+      if (!max || max <= 0) return t(msg("Uses credits for each item."))
+      return max === 1
+        ? t(msg("Uses credits for each item, up to 1 item."))
+        : t(msg("Uses credits for each item, up to {{max}} items."), { max })
+    }
+    case "subrecipe":
+      return t(msg("Cost depends on the workflow this step runs."))
+    case "script":
+      return t(msg("Script step — deterministic, runs with no model cost."))
+    default:
+      return t(msg("This step has no model cost."))
+  }
+}
+
 const csv = (s: string) =>
   s
     .split(",")
@@ -2081,6 +2101,7 @@ export const RecipeForm: Component<{
       const cost = callsAModel(s.kind)
         ? stepCostLabel(s, models.allModels()).replace(" / run (est.)", "")
         : undefined
+      const runsOtherWork = s.kind === "fanout" || s.kind === "subrecipe"
       return {
         key: s.key,
         kind: s.kind,
@@ -2090,12 +2111,16 @@ export const RecipeForm: Component<{
         ifLabel: conditionLabel(s.condition, t) || undefined,
         // The card has room for one short line; the full sentence is its tooltip.
         costLabel:
-          cost === AUTO_COST_LABEL
+          runsOtherWork || cost === AUTO_COST_LABEL
             ? t(msg("Cost varies"))
             : cost && cost !== "No model cost"
               ? cost
               : undefined,
-        costTitle: cost === AUTO_COST_LABEL ? AUTO_COST_LABEL : undefined,
+        costTitle: runsOtherWork
+          ? stepCostNote(s, t)
+          : cost === AUTO_COST_LABEL
+            ? AUTO_COST_LABEL
+            : undefined,
         perItem: s.kind === "fanout",
       }
     })
@@ -3292,9 +3317,7 @@ const StepInspector: Component<{
         <Show
           when={callsAModel(s().kind)}
           fallback={
-            <p class="text-xs text-muted-foreground">
-              Script step — deterministic, runs with no model cost.
-            </p>
+            <p class="text-xs text-muted-foreground">{stepCostNote(s(), t)}</p>
           }
         >
           <StepModelField

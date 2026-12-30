@@ -93394,6 +93394,30 @@
       "hash": "39b36d38d6eb03c8",
       "source": "Condition"
     },
+    "Uses credits for each item.": {
+      "hash": "cb204a09d5c9149e",
+      "source": "Uses credits for each item."
+    },
+    "Uses credits for each item, up to 1 item.": {
+      "hash": "970d728c0ae16055",
+      "source": "Uses credits for each item, up to 1 item."
+    },
+    "Uses credits for each item, up to {{max}} items.": {
+      "hash": "bf63bc5260d241c8",
+      "source": "Uses credits for each item, up to {{max}} items."
+    },
+    "Cost depends on the workflow this step runs.": {
+      "hash": "66ddf332cfe2b254",
+      "source": "Cost depends on the workflow this step runs."
+    },
+    "Script step — deterministic, runs with no model cost.": {
+      "hash": "297f5123a682c922",
+      "source": "Script step — deterministic, runs with no model cost."
+    },
+    "This step has no model cost.": {
+      "hash": "f8216c700ae4e80c",
+      "source": "This step has no model cost."
+    },
     "Cost varies": {
       "hash": "f85ebe4716e68bcc",
       "source": "Cost varies"
