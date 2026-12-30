@@ -23219,6 +23219,7 @@
   "Your unsaved changes to this agent will be discarded.": "您对该智能体所做的未保存更改将被放弃。",
   "Your unsaved changes to this chat will be discarded.": "您对该聊天所做的未保存更改将被放弃。",
   "Your unsaved changes to this Ditto will be discarded.": "您对该 Ditto 所做的未保存更改将被放弃。",
+  "Your unsaved changes to this workflow will be discarded.": "您对该工作流所做的未保存更改将被放弃。",
   "Your unsent message was restored. Re-attach: {{names}}": "你的未发送消息已恢复。重新添加附件：{{names}}",
   "Your updated balance now appears when you return from checkout, without needing to reload Ditto.": "从结账页面返回后，现在无需重新加载 Ditto 即可看到更新后的余额。",
   "Your updates, questions and approvals will appear here.": "你的更新、问题和审批将在此处显示。",

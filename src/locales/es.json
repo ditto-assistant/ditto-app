@@ -23219,6 +23219,7 @@
   "Your unsaved changes to this agent will be discarded.": "Se descartarán los cambios sin guardar de este agente.",
   "Your unsaved changes to this chat will be discarded.": "Se descartarán los cambios sin guardar de este chat.",
   "Your unsaved changes to this Ditto will be discarded.": "Se descartarán los cambios sin guardar de este Ditto.",
+  "Your unsaved changes to this workflow will be discarded.": "Se descartarán los cambios sin guardar de este flujo de trabajo.",
   "Your unsent message was restored. Re-attach: {{names}}": "Tu mensaje no enviado se ha restaurado. Vuelve a adjuntar: {{names}}",
   "Your updated balance now appears when you return from checkout, without needing to reload Ditto.": "Tu saldo actualizado ahora aparece cuando vuelves del proceso de pago, sin necesidad de recargar Ditto.",
   "Your updates, questions and approvals will appear here.": "Tus actualizaciones, preguntas y aprobaciones aparecerán aquí.",

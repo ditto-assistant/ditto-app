@@ -73,6 +73,9 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => false,
   useReducedMotion: () => () => rh.reducedMotion,
 }))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ requestConfirmation: vi.fn() }),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))

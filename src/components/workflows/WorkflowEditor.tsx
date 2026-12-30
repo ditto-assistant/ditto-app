@@ -172,6 +172,7 @@ import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { LOW_DRAFT_CREDITS, useDraftCredits } from "@/hooks/useDraftCredits"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -495,6 +496,7 @@ export const WorkflowEditor: Component<{
     disposed = true
   })
   const queryClient = useQueryClient()
+  const { requestConfirmation } = useConfirmationDialog()
   // A workflow the backend won't save as written comes back as a sentence
   // shown next to Create (serverError), not as a toast. Creating opens the new
   // workflow's page, which is the confirmation; a toast would cover its title.
@@ -541,11 +543,15 @@ export const WorkflowEditor: Component<{
     props.seedAdvancedSpec ?? null
   )
   const [advHandle, setAdvHandle] = createSignal<RecipeFormHandle | null>(null)
+  // The graph was opened by a change Ditto made, not on the steps as they were.
+  let graphOpenedOnChange = false
   const goAdvanced = (spec?: RecipeWriteSpec) => {
     // Seed the graph from an explicit spec, or (first time) from the simple steps.
     // Re-entering keeps the graph the user already built.
-    if (spec) setAdvSpec(spec)
-    else if (!advSpec()) setAdvSpec(toRecipeSpec())
+    if (spec) {
+      graphOpenedOnChange = true
+      setAdvSpec(spec)
+    } else if (!advSpec()) setAdvSpec(toRecipeSpec())
     setAdvEntered(true)
     setAdvanced(true)
   }
@@ -1965,6 +1971,47 @@ export const WorkflowEditor: Component<{
     { defer: true }
   )
 
+  // Changes to a workflow that already exists are never autosaved, so leaving
+  // would lose them. The page is compared with how it opened, so typing
+  // something and taking it back is not a change. The step list and the graph
+  // write the same steps in their own ways, and one keeps its work while the
+  // other shows, so each is compared with its own start.
+  const listContent = () =>
+    JSON.stringify({
+      spec: toRecipeSpec(),
+      plan: keptPlan(),
+      owner: owner()?.agentId,
+      outputRouting: outputRouting(),
+      runMode: f.runMode,
+      // Only the settings the chosen way of running uses.
+      schedule: [
+        f.runMode === "cron" && f.cronExpr,
+        f.runMode === "once" && f.runAt,
+        scheduled() && [f.timezone, f.maxRuns, f.expiresAt],
+      ],
+      // A change described but not drafted yet is the person's text too.
+      request: (pendingQuestion()?.request ?? prompt()).trim(),
+    })
+  const graphContent = (graph: RecipeFormHandle) => JSON.stringify(graph.spec())
+  const listAtOpen = untrack(listContent)
+  let graphAtOpen: string | undefined
+  createEffect(
+    () => advHandle(),
+    (graph) => {
+      if (graph && !graphOpenedOnChange) graphAtOpen ??= graphContent(graph)
+    }
+  )
+  const hasUnsavedEdits = (): boolean => {
+    if (!isEdit()) return false
+    if (graphOpenedOnChange || listContent() !== listAtOpen) return true
+    const graph = advHandle()
+    return (
+      !!graph &&
+      graphAtOpen !== undefined &&
+      graphContent(graph) !== graphAtOpen
+    )
+  }
+
   // At the plan's workflow limit no draft can be saved, however often it is
   // retried: say so, and what lifts it.
   const draftLimit = createMemo(() => {
@@ -1990,6 +2037,16 @@ export const WorkflowEditor: Component<{
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
+    if (hasUnsavedEdits())
+      return requestConfirmation({
+        title: t(msg("Discard unsaved changes?")),
+        content: t(
+          msg("Your unsaved changes to this workflow will be discarded.")
+        ),
+        confirmLabel: t(msg("Discard changes")),
+        cancelLabel: t(msg("Keep editing")),
+        variant: "destructive",
+      })
     if (isEdit() || !draft.pending()) return true
     setLeaving(true)
     try {
@@ -2015,10 +2072,21 @@ export const WorkflowEditor: Component<{
     shouldBlock: () =>
       !submitted &&
       !leavingUnsaved &&
-      (submitting() || (!isEdit() && draft.pending())),
+      (submitting() || hasUnsavedEdits() || (!isEdit() && draft.pending())),
     beforeLeave: saveDraftBeforeLeave,
   })
   onCleanup(unregisterLeaveGuard)
+  // Closing or reloading the tab can only be asked about by the browser.
+  onSettled(() => {
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (submitted || user()?.uid !== editorUserID || !hasUnsavedEdits())
+        return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", warnBeforeUnload)
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload)
+  })
   createEffect(
     () => user()?.uid,
     (uid) => {
@@ -3354,7 +3422,9 @@ export const WorkflowEditor: Component<{
           </div>
           <Show when={isEdit() && props.onViewRuns}>
             <ActionRow class="shrink-0">
-              <TextAction onClick={() => props.onViewRuns?.()}>
+              <TextAction
+                onClick={() => runAfterSurfaceLeave(() => props.onViewRuns?.())}
+              >
                 <T>View runs</T>
               </TextAction>
             </ActionRow>
