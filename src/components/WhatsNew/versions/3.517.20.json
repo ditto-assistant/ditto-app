@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Add todos to projects",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Add a todo after its parent epic is removed",
+          "description": "If the selected parent epic is removed or no longer matches the project, Ditto clears that selection so you can add the todo. “New project…” no longer appears as a search result on an empty board."
+        }
+      ]
+    }
+  ]
+}
