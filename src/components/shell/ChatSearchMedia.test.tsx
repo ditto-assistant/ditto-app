@@ -52,10 +52,16 @@ vi.mock("@/hooks/useAgentArtifacts", () => ({
     return {
       isPending: false,
       get isError() {
-        return mocks.error() === "Files"
+        return ["Files", "media", "page"].includes(mocks.error())
       },
       refetch: mocks.refetch,
-      isSuccess: true,
+      get isSuccess() {
+        return !this.isError
+      },
+      get isFetchNextPageError() {
+        return mocks.error() === "page"
+      },
+      isFetching: false,
       get hasNextPage() {
         return mocks.hasMoreMedia()
       },
@@ -424,6 +430,44 @@ describe("ChatSearchMedia", () => {
     expect(screen.getByRole("button", { name: "Files" })).toBeVisible()
     expect(screen.queryByText("1 match")).toBeNull()
   })
+
+  it.each(["media", "page"])(
+    "retries the failed media request and keeps earlier images (%s)",
+    async (failure) => {
+      const [error, setError] = createSignal(failure)
+      mocks.error = error
+      const paging = failure === "page"
+      mocks.hasMoreMedia = () => error() === "page"
+      if (paging)
+        mocks.artifacts = [artifact("img", "seal.png", "image/png", "png")]
+      const request = Promise.withResolvers<void>()
+      const retry = paging ? mocks.fetchMoreMedia : mocks.refetch
+      retry.mockReturnValueOnce(request.promise)
+      render(() => <ChatSearchMedia threadId="thread-1" />)
+      const media = screen.getByRole("button", { name: "Media" })
+      fireEvent.click(media)
+      flush()
+      expect(screen.getByRole("alert")).toBeVisible()
+      if (paging)
+        expect(
+          screen.getByRole("button", { name: "Open seal.png" })
+        ).toBeVisible()
+      const button = screen.getByRole("button", { name: "Try again" })
+      button.focus()
+      fireEvent.click(button)
+      expect(retry).toHaveBeenCalledOnce()
+      expect(
+        paging ? mocks.refetch : mocks.fetchMoreMedia
+      ).not.toHaveBeenCalled()
+      setError("")
+      flush()
+      request.resolve()
+      await request.promise
+      await new Promise(requestAnimationFrame)
+      expect(screen.queryByRole("alert")).toBeNull()
+      expect(media).toHaveFocus()
+    }
+  )
 
   it.each(["last", "more", "pointer", "moved", "switched"])(
     "restores dropped keyboard focus after loading media (%s)",
