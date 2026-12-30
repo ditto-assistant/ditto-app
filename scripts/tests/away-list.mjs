@@ -58,7 +58,7 @@ async function walk(width) {
   }
 
   await list.waitFor()
-  await headline("Four")
+  await headline("Five")
 
   // A long draft is read before it is sent, so none of it may be cut off.
   await list.getByRole("button", { name: "Reply: Theo Marsh" }).click()
@@ -102,7 +102,22 @@ async function walk(width) {
   if (process.env.SHOTS)
     await page.screenshot({ path: `${process.env.SHOTS}/image-${width}.png` })
   await list.getByRole("button", { name: "Send", exact: true }).click()
+  await headline("Four")
+
+  // An email: its answer names where it goes, and a draft is shown whole.
+  await list.getByRole("button", { name: "Reply: Priya Raman" }).click()
+  await list.getByText("To: priya@northwind.example").waitFor()
+  const answer = list.getByRole("textbox")
+  await answer.fill("Thursday at 2 works")
+  await onScreen("the email reply box", answer)
+  await list.getByRole("button", { name: "Send", exact: true }).click()
+  await list.getByText("Replied to Priya Raman").waitFor()
   await headline("Three")
+  await list.getByRole("button", { name: "Review: Sam Okafor" }).click()
+  const sendDraft = list.getByRole("button", { name: "Send", exact: true })
+  await onScreen("the unsent draft", sendDraft)
+  await sendDraft.click()
+  await list.getByText("Sent to Sam Okafor").waitFor()
 
   await list
     .getByRole("button", { name: /^Review:/ })
@@ -113,6 +128,8 @@ async function walk(width) {
   await onScreen("the approval", approve)
   await approve.click()
   await headline("Two")
+  const wide = await list.evaluate((el) => el.scrollWidth - el.clientWidth)
+  if (wide > 0) failures.push(`${width}: the list is ${wide}px too wide`)
   await page.close()
 }
 
