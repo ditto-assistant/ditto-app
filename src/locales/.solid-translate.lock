@@ -76514,6 +76514,10 @@
       "source": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.",
       "hash": "d5bb92194a6a8c2e"
     },
+    "Every CLI sign-in can also:": {
+      "source": "Every CLI sign-in can also:",
+      "hash": "9c45da6fb3a2a898"
+    },
     "This sign-in also asks to:": {
       "source": "This sign-in also asks to:",
       "hash": "4082cfd8da276958"

@@ -105,6 +105,12 @@ describe("heyditto CLI device sign-in page (DITTO-3976, DITTO-4008)", () => {
           permissions: [],
           alsoGranted: [
             { id: "memories:read", title: "Read memories", description: "" },
+            {
+              id: "spaces:write",
+              title: "Change spaces",
+              description: "",
+              risk: "sensitive",
+            },
           ],
         })}
       />
@@ -112,6 +118,8 @@ describe("heyditto CLI device sign-in page (DITTO-3976, DITTO-4008)", () => {
     const basics = screen.getByTestId("auth-cli-device-basics")
     expect(basics.textContent).toContain("Read memories")
     expect(basics.querySelector("input")).toBeNull()
+    expect(basics.querySelectorAll("[data-risk]")).toHaveLength(1)
+    expect(basics.querySelector('[data-risk="sensitive"]')).not.toBeNull()
   })
 
   it("leaves out the permissions section when the CLI asked for none", () => {
