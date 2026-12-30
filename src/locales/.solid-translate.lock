@@ -91581,6 +91581,18 @@
     "Starting sign-in for an MCP server now preserves the browser session needed to finish authorization, so you can complete the connection and return to Ditto.": {
       "hash": "f22dc909ca7e82a9",
       "source": "Starting sign-in for an MCP server now preserves the browser session needed to finish authorization, so you can complete the connection and return to Ditto."
+    },
+    "Keep folder edits steady while saving": {
+      "hash": "555071ae32d21898",
+      "source": "Keep folder edits steady while saving"
+    },
+    "Save skill folders with confidence": {
+      "hash": "1ca64b9eb2e7f199",
+      "source": "Save skill folders with confidence"
+    },
+    "While a skill folder is saving, Ditto temporarily disables file editing so the saved folder reflects the edits you submitted.": {
+      "hash": "42f220802515ff79",
+      "source": "While a skill folder is saving, Ditto temporarily disables file editing so the saved folder reflects the edits you submitted."
     }
   }
 }
