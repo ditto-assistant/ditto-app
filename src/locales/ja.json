@@ -23575,5 +23575,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Choose where notifications go": "通知の送信先を選択",
+  "Set a connected chat as a notification channel": "接続済みのチャットを通知チャンネルに設定",
+  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "接続済みのチャットのメニューから、メモリへの保存やミュートのオプションと同様に、そのチャットを通知チャンネルとして設定できるようになりました。"
 }

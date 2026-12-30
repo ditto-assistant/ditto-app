@@ -23575,5 +23575,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Choose where notifications go": "选择通知的发送位置",
+  "Set a connected chat as a notification channel": "将已连接的聊天设为通知渠道",
+  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "现在，您可以从已连接聊天的菜单中将其标记为通知渠道，菜单中还提供保存记忆和静音选项。"
 }

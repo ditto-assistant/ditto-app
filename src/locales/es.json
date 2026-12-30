@@ -23575,5 +23575,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Choose where notifications go": "Elige dónde van las notificaciones",
+  "Set a connected chat as a notification channel": "Establece un chat conectado como canal de notificaciones",
+  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "Ahora puedes marcar un chat conectado como canal de notificaciones desde su menú, junto con las opciones para guardar recuerdos y silenciarlo."
 }

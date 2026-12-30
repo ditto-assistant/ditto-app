@@ -94309,6 +94309,18 @@
     "Use notification groups with the keyboard": {
       "hash": "95ff87757f36b0f3",
       "source": "Use notification groups with the keyboard"
+    },
+    "Choose where notifications go": {
+      "source": "Choose where notifications go",
+      "hash": "03e36c4b913f6cd8"
+    },
+    "Set a connected chat as a notification channel": {
+      "source": "Set a connected chat as a notification channel",
+      "hash": "c7524057b7e51f50"
+    },
+    "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
+      "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.",
+      "hash": "7b7fa5c743c6f71b"
     }
   }
 }
