@@ -59,7 +59,7 @@ describe("native iOS selection policy", () => {
           'class="mobile-sidebar is-app-menu"',
           'class={["shell-header",',
           'class="header-context-drawer"',
-          "<ContextRightPane headerDrawer />",
+          "<ContextRightPane\n              headerDrawer\n",
         ],
       ],
       [
