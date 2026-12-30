@@ -3142,10 +3142,6 @@
       "hash": "70ddc8217e8bda5f",
       "source": "Delete app"
     },
-    "Delete automation \"{{name}}\"?": {
-      "hash": "41e7d5ea7b65d6ae",
-      "source": "Delete automation \"{{name}}\"?"
-    },
     "Delete draft": {
       "hash": "46495379257b35b7",
       "source": "Delete draft"
@@ -3205,6 +3201,14 @@
     "Delete workflow \"{{name}}\"?": {
       "hash": "6091d4db1d5bf15a",
       "source": "Delete workflow \"{{name}}\"?"
+    },
+    "Delete workflow \"{{name}}\"? Its schedule and past runs are deleted too. This can't be undone.": {
+      "hash": "2ff792317801f36a",
+      "source": "Delete workflow \"{{name}}\"? Its schedule and past runs are deleted too. This can't be undone."
+    },
+    "Delete workflow \"{{name}}\"? Its schedules and past runs are deleted too. This can't be undone.": {
+      "hash": "12589eb8c2c47e8e",
+      "source": "Delete workflow \"{{name}}\"? Its schedules and past runs are deleted too. This can't be undone."
     },
     "Delete workspace": {
       "hash": "55f033dbcb29d608",
@@ -16073,6 +16077,10 @@
     "Remove Slack workspace": {
       "hash": "41ebce9d59baedbd",
       "source": "Remove Slack workspace"
+    },
+    "Remove schedule": {
+      "hash": "55a702c6cb961c78",
+      "source": "Remove schedule"
     },
     "Renamed artifact": {
       "hash": "cbad31fe3423beb6",
@@ -58697,6 +58705,10 @@
     "Remove this login?": {
       "hash": "0b9c18fcd4fb6625",
       "source": "Remove this login?"
+    },
+    "Remove this schedule from \"{{name}}\"? The workflow and its other schedules stay.": {
+      "hash": "8b4a7fe0254edae1",
+      "source": "Remove this schedule from \"{{name}}\"? The workflow and its other schedules stay."
     },
     "Rename agent": {
       "hash": "4efce05f5d7f85ab",

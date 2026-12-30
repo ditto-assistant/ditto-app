@@ -828,7 +828,7 @@ export default function ScreenFixtures(props: { id: string }) {
             writable={false}
             onBack={noop}
             onSelectRun={noop}
-            onDeleted={noop}
+            onDelete={noop}
           />
         </Panel>
       </Match>

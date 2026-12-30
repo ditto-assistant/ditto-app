@@ -50,6 +50,7 @@ const state = vi.hoisted(() => ({
   runAutomation: vi.fn(),
   setRecipeArchived: vi.fn(),
   deleteAutomation: vi.fn(),
+  deleteWorkflow: vi.fn(),
   recommendations: [] as unknown[],
   draftRecommendation: vi.fn(),
   answerRecommendation: vi.fn(),
@@ -287,6 +288,10 @@ vi.mock("@/hooks/useRecipes", async (importOriginal) => {
   return {
     ...actual,
     useDeleteRecipe: mutation,
+    useDeleteScheduledWorkflow: () => ({
+      mutate: state.deleteWorkflow,
+      isPending: false,
+    }),
     useRunRecipeNow: mutation,
     useSetRecipeArchived: () => ({
       mutate: state.setRecipeArchived,
@@ -310,10 +315,14 @@ vi.mock("@/components/automations/AutomationDetail", () => ({
   AutomationDetail: (props: {
     automation: { name: string }
     onBack?: () => void
+    onDelete?: () => void
   }) => (
     <>
       <button type="button" onClick={() => props.onBack?.()}>
         Back to workflows
+      </button>
+      <button type="button" onClick={() => props.onDelete?.()}>
+        Page deletes
       </button>
       <p data-testid="automation-page">{props.automation.name}</p>
     </>
@@ -2064,9 +2073,9 @@ describe("focus after the pressed button goes away", () => {
   ])("deleting the %s row moves it to the %s", async (gone, next) => {
     const client = new QueryClient()
     state.automationsOverride = { automations: three }
-    state.deleteAutomation.mockImplementation(async (id: string) => {
+    state.deleteWorkflow.mockImplementation(async ({ automationId }) => {
       state.automationsOverride = {
-        automations: three.filter((a) => a.id !== id),
+        automations: three.filter((a) => a.id !== automationId),
       }
       void client.invalidateQueries({ queryKey: ["automations"] })
     })
@@ -2081,7 +2090,7 @@ describe("focus after the pressed button goes away", () => {
   it("deleting the last workflow moves it to New workflow", async () => {
     const client = new QueryClient()
     state.automationsOverride = { automations: three.slice(0, 1) }
-    state.deleteAutomation.mockImplementation(async () => {
+    state.deleteWorkflow.mockImplementation(async () => {
       state.automationsOverride = { automations: [] }
       void client.invalidateQueries({ queryKey: ["automations"] })
     })
@@ -2091,6 +2100,93 @@ describe("focus after the pressed button goes away", () => {
     await deleteRow("First")
     await waitFor(() => expect(screen.queryByText("First brief")).toBeNull())
     await focusLandsOn("New workflow")
+  })
+})
+
+// DITTO-4897: deleting a scheduled workflow removed only its schedule.
+describe("deleting a scheduled workflow", () => {
+  const scheduled = {
+    ...automation,
+    executionMode: "recipe" as const,
+    recipeId: "recipe-edit",
+    name: "Research workflow",
+  }
+  const press = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name }))
+    flush()
+  }
+  const show = (rows: unknown[]) => {
+    state.showRecipes = true
+    state.deleteWorkflow.mockReset().mockResolvedValue({ deleted: true })
+    state.deleteAutomation.mockReset().mockResolvedValue({ deleted: true })
+    state.automationsOverride = { automations: rows }
+    renderSurface(new QueryClient())
+    flush()
+  }
+  const wholeWorkflow =
+    'Delete workflow "Research workflow"? Its schedule and past runs are deleted too. This can\'t be undone.'
+  const target = { automationId: "automation-1", recipeId: "recipe-edit" }
+
+  it("deletes the whole workflow from its row, and says so first", async () => {
+    show([scheduled])
+    await press("Delete Research workflow")
+    expect(await screen.findByText(wholeWorkflow)).toBeVisible()
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
+
+    await press("Delete")
+    await waitFor(() =>
+      expect(state.deleteWorkflow).toHaveBeenCalledWith(target)
+    )
+    expect(state.deleteAutomation).not.toHaveBeenCalled()
+  })
+
+  it("deletes the whole workflow from its own page, then shows the list", async () => {
+    show([scheduled])
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research workflow/ })
+    )
+    flush()
+    await press("Page deletes")
+    expect(await screen.findByText(wholeWorkflow)).toBeVisible()
+
+    await press("Delete")
+    await waitFor(() =>
+      expect(state.deleteWorkflow).toHaveBeenCalledWith(target)
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId("automation-page")).toBeNull()
+    )
+  })
+
+  it("removes one schedule and keeps the workflow another schedule runs", async () => {
+    show([
+      scheduled,
+      { ...scheduled, id: "automation-2", name: "Evening research" },
+    ])
+    await press("Delete Evening research")
+    expect(
+      await screen.findByText(
+        'Remove this schedule from "Evening research"? The workflow and its other schedules stay.'
+      )
+    ).toBeVisible()
+
+    await press("Remove")
+    await waitFor(() =>
+      expect(state.deleteAutomation).toHaveBeenCalledWith("automation-2")
+    )
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
+  })
+
+  it("discarding a draft schedule keeps the saved workflow", async () => {
+    show([{ ...scheduled, status: "draft" }])
+    await press("Delete Research workflow")
+    expect(await screen.findByText("Delete this draft?")).toBeVisible()
+
+    await press("Delete")
+    await waitFor(() =>
+      expect(state.deleteAutomation).toHaveBeenCalledWith("automation-1")
+    )
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
   })
 })
 

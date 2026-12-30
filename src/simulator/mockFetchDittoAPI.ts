@@ -66,7 +66,10 @@ import {
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
 import { simulatorTemplateProjects } from "./routes/agentsAppTemplates"
-import { simulatorAutomationList } from "./routes/agentsAutomations"
+import {
+  removeSimulatorRecipeAutomations,
+  simulatorAutomationList,
+} from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
 import {
@@ -3165,7 +3168,15 @@ const handleSimulatorRequest = (
   const agentSettings = handleMockAgentSettings(path, options)
   if (agentSettings) return agentSettings
   const recipe = handleMockRecipes(path, options)
-  if (recipe) return recipe
+  if (recipe) {
+    const deletedId =
+      method === "DELETE" && recipe.status === 200
+        ? /\/recipes\/([^/?]+)$/.exec(path)?.[1]
+        : undefined
+    if (deletedId)
+      removeSimulatorRecipeAutomations(decodeURIComponent(deletedId))
+    return recipe
+  }
 
   const sidebar = handleMockChatSidebar(path, {
     method,

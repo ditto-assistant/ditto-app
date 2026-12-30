@@ -42,7 +42,6 @@ import {
   useAutomation,
   useAutomationsList,
   useAutomationTools,
-  useDeleteAutomation,
   useMainAutomationsList,
   useRunAutomationNow,
   useSetAutomationEnabled,
@@ -99,6 +98,7 @@ import {
   simpleSeedSteps,
 } from "./workflowEditSeed"
 import { recipeSchedules } from "./recipeSchedules"
+import { useDeleteWorkflowDialog } from "./useDeleteWorkflowDialog"
 import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
@@ -229,7 +229,7 @@ const WorkflowsSurface: Component = () => {
 
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
-  const delAutomation = useDeleteAutomation()
+  const deleteDialog = useDeleteWorkflowDialog()
   // Hide write affordances on a read-only workspace (parity with the retired
   // AutomationsSurface); the backend rejects the write anyway.
   const isWritable = useSelectedKgWritable()
@@ -960,6 +960,24 @@ const WorkflowsSurface: Component = () => {
     await remove()
     holdFocusOnRow(index)
   }
+  const askToDelete = (
+    automation: Automation,
+    run: (remove: () => Promise<unknown>) => unknown
+  ) =>
+    deleteDialog(
+      {
+        automation,
+        recipe: recipesData()?.recipes.find(
+          (r) => r.id === automation.recipeId
+        ),
+        schedules: recipeSchedules(
+          automation.recipeId,
+          mainAutomationsData()?.automations,
+          automationsData()?.automations
+        ),
+      },
+      run
+    )
   const restoreRow = async (row: WorkflowRow, recipeId: string) => {
     const index = rows().indexOf(row)
     try {
@@ -1260,7 +1278,15 @@ const WorkflowsSurface: Component = () => {
                                 automation={selectedAutomation() as Automation}
                                 onBack={() => openAutomation(null)}
                                 onSelectRun={openRun}
-                                onDeleted={() => openAutomation(null)}
+                                onDelete={() =>
+                                  askToDelete(
+                                    selectedAutomation() as Automation,
+                                    async (remove) => {
+                                      await remove()
+                                      openAutomation(null)
+                                    }
+                                  )
+                                }
                                 writable={isWritable()}
                                 onEdit={editSelectedAutomation()}
                               />
@@ -1672,9 +1698,14 @@ const WorkflowsSurface: Component = () => {
                                           onRestore={(recipeId) =>
                                             void restoreRow(row, recipeId)
                                           }
-                                          onDelete={(id) =>
-                                            deleteRow(row, () =>
-                                              delAutomation.mutate(id)
+                                          onDelete={() =>
+                                            askToDelete(
+                                              (
+                                                row as {
+                                                  automation: Automation
+                                                }
+                                              ).automation,
+                                              (remove) => deleteRow(row, remove)
                                             )
                                           }
                                         />
@@ -1920,7 +1951,7 @@ const AutomationRow: Component<{
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
   onRestore: (recipeId: string) => void
-  onDelete: (id: string) => void | Promise<void>
+  onDelete: () => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
@@ -1930,7 +1961,6 @@ const AutomationRow: Component<{
   const completedByLimit = () => isCompletedByLimit(a())
   const hasFinalRun = () =>
     Boolean((a().finalRecipeRunId && a().recipeId) || a().finalRunId)
-  const { showConfirmationDialog } = useConfirmationDialog()
   // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
   // the automation row is only the ~25ms dispatch and always reads "completed".
   const runState = () => runStateForAutomation(props.automation, props.recipe)
@@ -2101,20 +2131,7 @@ const AutomationRow: Component<{
           <DeleteAction
             title={t(msg("Delete {{name}}"), { name: name() })}
             aria-label={t(msg("Delete {{name}}"), { name: name() })}
-            onClick={() => {
-              const label =
-                a().status === "draft"
-                  ? t(msg("this draft"))
-                  : t(msg('workflow "{{name}}"'), { name: a().name })
-              const id = a().id
-              showConfirmationDialog({
-                title: t(msg("Delete workflow")),
-                content: t(msg("Delete {{label}}?"), { label }),
-                confirmLabel: t(msg("Delete")),
-                variant: "destructive",
-                onConfirm: () => props.onDelete(id),
-              })
-            }}
+            onClick={() => props.onDelete()}
           />
         </ActionRow>
       </Show>

@@ -96,6 +96,7 @@ import { showTechnicalDetails } from "@/components/workflows/technicalDetails"
 import { stepKindLabel, triggerLabel } from "./recipeLabels"
 import { WorkflowEditor } from "@/components/workflows/WorkflowEditor"
 import { WorkflowStatusCard } from "@/components/workflows/WorkflowStatusCard"
+import { deleteWorkflowText } from "@/components/workflows/deleteWorkflowText"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import { RecipeWarnings } from "./RecipeWarnings"
@@ -556,9 +557,11 @@ export const RecipeDetail: Component<{
                   const id = props.recipe.id
                   showConfirmationDialog({
                     title: t(msg("Delete workflow")),
-                    content: t(msg('Delete workflow "{{name}}"?'), {
-                      name: props.recipe.name,
-                    }),
+                    content: deleteWorkflowText(
+                      t,
+                      props.recipe.name,
+                      props.schedules?.length ?? 0
+                    ),
                     confirmLabel: t(msg("Delete")),
                     variant: "destructive",
                     onConfirm: async () => {

@@ -21,7 +21,6 @@ import type { Automation } from "@/api/automations"
 import { Button } from "@/components/ui/button"
 import {
   useAutomationRuns,
-  useDeleteAutomation,
   useRunAutomationNow,
   useSetAutomationEnabled,
 } from "@/hooks/useAutomations"
@@ -54,7 +53,6 @@ import {
   isCompletedByLimit,
   runsLeftLabel,
 } from "@/components/workflows/runBudget"
-import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 
 /**
  * AutomationDetail exposes every aspect of one automation: its full
@@ -66,7 +64,8 @@ export const AutomationDetail: Component<{
   automation: Automation
   onBack: () => void
   onSelectRun: (runId: string) => void
-  onDeleted: () => void
+  // Asks first, then deletes.
+  onDelete: () => void
   writable: boolean
   // Open the workflow editor for this workflow. When given, the pencil goes
   // there, the same place "Configure" in the list goes, instead of to the
@@ -75,7 +74,6 @@ export const AutomationDetail: Component<{
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
-  const { showConfirmationDialog } = useConfirmationDialog()
   const runs = useAutomationRuns(() => props.automation.id)
   // Newest first unless the person picks another order. The list shows when
   // each run was queued, so that is what it sorts by.
@@ -91,7 +89,6 @@ export const AutomationDetail: Component<{
   )
   const setEnabled = useSetAutomationEnabled()
   const runNow = useRunAutomationNow()
-  const del = useDeleteAutomation()
   const [editing, setEditing] = createSignal(false)
   // Closing the editor removes the button that was pressed. Focus goes back to
   // Edit, which mounts again with this page, instead of falling to <body>.
@@ -331,21 +328,7 @@ export const AutomationDetail: Component<{
                 variant="ghost"
                 title={t(msg("Delete"))}
                 aria-label={t(msg("Delete workflow"))}
-                onClick={() => {
-                  const id = a().id
-                  showConfirmationDialog({
-                    title: t(msg("Delete workflow")),
-                    content: t(msg('Delete automation "{{name}}"?'), {
-                      name: a().name,
-                    }),
-                    confirmLabel: t(msg("Delete")),
-                    variant: "destructive",
-                    onConfirm: async () => {
-                      await del.mutate(id)
-                      props.onDeleted()
-                    },
-                  })
-                }}
+                onClick={() => props.onDelete()}
               >
                 <Trash2 size={15} class="text-destructive" />
               </Button>
