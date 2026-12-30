@@ -23146,6 +23146,7 @@
   "Your message was not sent. Check the connection and try again.": "メッセージは送信されませんでした。接続を確認して、もう一度お試しください。",
   "Your message was sent after all.": "結局、メッセージは送信されました。",
   "Your message wasn't sent": "メッセージを送信できませんでした",
+  "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": "このエージェントの料金が上がったため、メッセージは送信されませんでした。上に表示されている新しい料金を確認してから、もう一度送信してください。",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "あなたのメッセージ、最近のチャット、このコンピューター上のファイル、チャット、保存した記憶からの抜粋（最大4件）が{{engine}}に送信されます。",
   "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": "メッセージ、リクエストしたフィールド名、返信はチャット内に残ります。タスクが完了するまで、このウィンドウを開いたままにしてください。",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "あなたのメッセージ、このチャットの{{engine}}の履歴、このコンピューター上のファイル、チャット、保存した記憶からの抜粋（最大4件）が、{{engine}}が使用するプロバイダーに送信されます。{{engine}}はファイルを自分で開いて編集することもできます。",

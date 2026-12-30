@@ -4,8 +4,10 @@ import { msg, useT } from "@/i18n"
 import { type EarlierStep, goalPieces } from "./workflowInputs"
 
 const tokenClass = "rounded bg-muted px-1 py-px font-medium text-foreground"
+// Outlined inside its own box: a border makes it taller than a line of small
+// text, and a clamped paragraph cuts that off.
 const missingClass =
-  "rounded border border-dashed border-current px-1 font-medium text-amber-700 dark:text-amber-400"
+  "rounded px-1 font-medium text-amber-700 outline-1 -outline-offset-1 outline-dashed outline-current dark:text-amber-400"
 
 /**
  * An AI step's goal for reading: each input it refers to (`inputs.repository`
