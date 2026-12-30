@@ -163,6 +163,63 @@ describe("space skill folders", () => {
       expect(screen.getByLabelText("Reference path")).toHaveFocus()
     }
   })
+  it.each([
+    ["New skill folder", "Create folder"],
+    ["Edit files", "Save everywhere"],
+  ])(
+    "freezes the draft during %s and restores it after failure",
+    async (open, submit) => {
+      mount("here", "person")
+      fireEvent.click(screen.getByText(open))
+      flush()
+      const markdown = screen.getByLabelText("SKILL.md")
+      const path = screen.getByLabelText("Reference path")
+      const add = screen.getByText("Add file")
+      const file = "references/style.md"
+      fireEvent.input(markdown, { target: { value: "Alpha" } })
+      fireEvent.input(path, { target: { value: file } })
+      flush()
+      fireEvent.click(add)
+      flush()
+      const reference = screen.getByLabelText(file)
+      const remove = screen.getByText("Remove file")
+      const cancel = screen.getByText("Cancel")
+      fireEvent.input(path, { target: { value: "references/next.md" } })
+      flush()
+      expect(add).toBeEnabled()
+
+      const pending = Promise.withResolvers<{ ok: true }>()
+      vi.mocked(writeSkillFolder).mockReturnValueOnce(pending.promise)
+      fireEvent.click(screen.getByText(submit))
+      flush()
+      for (const field of [markdown, reference, path]) {
+        expect(field).toHaveAttribute("readonly")
+      }
+      for (const button of [add, remove, cancel]) expect(button).toBeDisabled()
+
+      pending.reject(new Error("Save failed"))
+      await screen.findByText("Save failed")
+      expect(markdown).toHaveValue("Alpha")
+      for (const field of [markdown, reference, path]) {
+        expect(field).not.toHaveAttribute("readonly")
+      }
+      for (const button of [add, remove, cancel]) expect(button).toBeEnabled()
+
+      fireEvent.input(markdown, { target: { value: "Bravo" } })
+      flush()
+      fireEvent.click(screen.getByText(submit))
+      await waitFor(() =>
+        expect(screen.queryByLabelText("SKILL.md")).toBeNull()
+      )
+      expect(writeSkillFolder).toHaveBeenLastCalledWith(
+        "here",
+        { uid: "person" },
+        expect.objectContaining({
+          files: { "SKILL.md": "Bravo", [file]: "" },
+        })
+      )
+    }
+  )
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))
