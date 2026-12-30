@@ -334,7 +334,7 @@ export default function PersonalitySidebarContent() {
             <div class="flex items-start justify-between mb-4 gap-3">
               <div class="min-w-0 flex-1">
                 <h2 class="text-lg font-bold text-foreground">
-                  <T>How Well Does Ditto Know You?</T>
+                  <T>How well does Ditto know you?</T>
                 </h2>
                 <p class="text-muted-foreground text-sm">
                   <T>Based on your conversations and shared experiences</T>
@@ -371,7 +371,7 @@ export default function PersonalitySidebarContent() {
                       </div>
                       <div class="flex-1 min-w-0">
                         <h3 class="font-bold text-sm text-foreground">
-                          <T>Ditto is Learning...</T>
+                          <T>Ditto is learning...</T>
                         </h3>
                         <p class="text-xs text-muted-foreground truncate">
                           {syncStatus() ||
@@ -392,7 +392,7 @@ export default function PersonalitySidebarContent() {
                     <Brain class="h-8 w-8 text-primary-foreground" />
                   </div>
                   <h3 class="font-bold text-foreground mb-2">
-                    <T>Help Ditto Know You</T>
+                    <T>Help Ditto know you</T>
                   </h3>
                   <p class="text-muted-foreground text-sm mb-4">
                     {hasEnoughMessages() ? (
@@ -410,7 +410,7 @@ export default function PersonalitySidebarContent() {
                       disabled={!lastSyncStatus()?.canSync}
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
-                      <T>Start Analysis</T>
+                      <T>Start analysis</T>
                     </Button>
                   </Show>
                 </div>
@@ -638,7 +638,7 @@ export default function PersonalitySidebarContent() {
                     >
                       <Sparkles class="h-4 w-4 mr-2" />
                       {lastSyncStatus()?.canSync ? (
-                        <T>Update Ditto's Understanding</T>
+                        <T>Update Ditto's understanding</T>
                       ) : (
                         <T>
                           Available in{" "}
