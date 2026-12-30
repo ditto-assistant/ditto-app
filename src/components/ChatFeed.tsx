@@ -152,6 +152,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   type FoldedThreadMarker,
   foldedThreadMarkers,
+  mainChatAgentId,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
 import {
@@ -1941,6 +1942,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     feedScroll?.toLatest({ reason: "send" })
   })
 
+  // The chat opened from a pill, and the main chat its Back returns to.
+  const [openedFromPill, setOpenedFromPill] = createSignal<{
+    threadId: string
+    mainThreadId: string
+  } | null>(null)
   // The agent whose main chat is on screen, or "" on any other thread. A
   // thread id is not an agent id: an agent's main thread can have its own.
   // A Space's Main is its own agent (`main:<kg>`), never personal Main.
@@ -1952,16 +1958,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         // Personal Main is "main"; a Space's waits for its agent to load.
         (activeKgID() ? "" : MAIN_SESSION_ID)
       )
-    const agent = sidebarAgents().find(
-      (candidate) =>
-        candidate.mainThreadId === active ||
-        (!candidate.mainThreadId && candidate.id === active)
-    )
-    if (agent) return agent.id
-    const session = sessions().find((candidate) => candidate.id === active)
-    return session?.threadKind === "main" && session.agentId
-      ? session.agentId
-      : ""
+    // A pill is never a main chat, whatever stale rows still say about it.
+    if (openedFromPill()?.threadId === active) return ""
+    return mainChatAgentId(active, sidebarAgents(), sessions())
   })
   const agentAllThreads = useChatAgentAllThreads(
     foldedAgentID,
@@ -1977,10 +1976,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     void agentAllThreads.dataUpdatedAt
     return foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
   })
-  const [openedFromPill, setOpenedFromPill] = createSignal<{
-    threadId: string
-    mainThreadId: string
-  } | null>(null)
   const openFoldedThread = (threadId: string): void => {
     const thread = queryData(agentAllThreads)?.items.find(
       (item) => item.id === threadId

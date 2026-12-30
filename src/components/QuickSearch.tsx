@@ -1,3 +1,4 @@
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { useNavigate } from "@solidjs/router"
 import { FileText, Loader2 } from "lucide-solid"
@@ -407,13 +408,16 @@ const QuickSearch: Component<QuickSearchProps> = (props) => {
 
     const mainThread: QuickSearchThreadResult = {
       id: null,
-      title: t(msg("Main Agent")),
+      title: mainAgentVisibleName(
+        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
+        t(msg("Ditto"))
+      ),
       type: "chat",
       updatedAt: "",
       description: t(msg("All conversations")),
     }
 
-    // Order: Main Agent first, then the user's pinned agents, then the rest by
+    // Order: the main agent first, then the user's pinned agents, then the rest by
     // recency (newest first). Within each group we sort by recency. The render
     // inserts "Pinned"/"Recent" section labels at the group boundaries.
     const byRecency = (

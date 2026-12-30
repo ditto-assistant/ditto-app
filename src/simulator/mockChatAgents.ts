@@ -377,7 +377,7 @@ export function handleMockChatAgents(
     return { handled: true, status: 200, body: { participants: [] } }
   }
   const match = url.pathname.match(
-    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
+    /^\/api\/v5\/chat-agents(?:\/([^/]+)(?:\/(threads|connections|sessions|placement|merge)(?:\/([^/]+)\/(title|move|move-back))?)?)?$/
   )
   if (!match) return null
   const body = (options.body ?? {}) as Record<string, unknown>
@@ -642,6 +642,42 @@ export function handleMockChatAgents(
       body: simulatorChatAgentsForGraph(kg).find(
         (candidate) => candidate.id === id
       ),
+    }
+  }
+  if (sub === "merge") {
+    // POST /merge — the sources' threads join this agent and the sources are
+    // gone. A source's main chat becomes an ordinary one, as on the backend.
+    if (method !== "POST") return { handled: true, status: 405, body: {} }
+    const requested = Array.isArray(body.sourceAgentIds)
+      ? body.sourceAgentIds.map(String)
+      : []
+    const sources = requested.map((sourceId) =>
+      simulatorChatAgentsForGraph(kg).find((row) => row.id === sourceId)
+    )
+    if (sources.length === 0 || requested.includes(agent.id))
+      return { handled: true, status: 400, body: { error: "invalid sources" } }
+    if (sources.some((source) => !source || source.kind === "main"))
+      return { handled: true, status: 404, body: { error: "agent not found" } }
+    let threads = 0
+    for (const session of simulatorSessions) {
+      const owner = simulatorSessionAgentId(session)
+      if (!owner || !requested.includes(owner)) continue
+      session.agentId = agent.id
+      if (session.threadKind === "main") session.threadKind = "normal"
+      threads++
+    }
+    for (const sourceId of requested) {
+      const index = simulatorChatAgentRows.findIndex(
+        (row) => row.id === sourceId
+      )
+      if (index >= 0) simulatorChatAgentRows.splice(index, 1)
+      createdAgents.delete(sourceId)
+    }
+    persistCreatedChats()
+    return {
+      handled: true,
+      status: 200,
+      body: { agent, moved: { threads, agents: requested.length } },
     }
   }
   if (sub === "connections" && method === "GET")

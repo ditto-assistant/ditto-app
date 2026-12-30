@@ -141,11 +141,7 @@ export const TransferAgentDialog: Component<{
 
   const agentName = () =>
     props.displayName ||
-    chatAgentDisplayName(
-      props.agent,
-      t(msg("Main Agent")),
-      t(msg("Untitled agent"))
-    )
+    chatAgentDisplayName(props.agent, t(msg("Ditto")), t(msg("Untitled agent")))
   const pending = createMemo<AgentTransfer | null>(
     () => queryData(pendingQuery) ?? null
   )

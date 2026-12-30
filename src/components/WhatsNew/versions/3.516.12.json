@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make Ditto name errors easier to fix",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See reserved-name errors beside the name field",
+          "description": "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it."
+        }
+      ]
+    }
+  ]
+}

@@ -63,6 +63,25 @@ function permissionRisk(
   return permission.risk ?? "standard"
 }
 
+function RiskBadge(props: { risk: AuthDevicePermissionRisk }) {
+  return (
+    <>
+      <Show when={props.risk === "sensitive"}>
+        <span class="auth-perm-badge" data-risk="sensitive">
+          <TriangleAlert class="h-3 w-3 shrink-0" aria-hidden="true" />
+          <T>Sensitive</T>
+        </span>
+      </Show>
+      <Show when={props.risk === "high"}>
+        <span class="auth-perm-badge" data-risk="high">
+          <ShieldAlert class="h-3 w-3 shrink-0" aria-hidden="true" />
+          <T>High impact</T>
+        </span>
+      </Show>
+    </>
+  )
+}
+
 /**
  * The heyditto CLI's device sign-in on auth.heyditto.ai (DITTO-3976, DITTO-4008).
  * `heyditto login` opens /device?code=XXXX-XXXX; the person compares the code
@@ -408,30 +427,7 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
                                               {permission.title ||
                                                 permission.id}
                                             </span>
-                                            <Show when={risk() === "sensitive"}>
-                                              <span
-                                                class="auth-perm-badge"
-                                                data-risk="sensitive"
-                                              >
-                                                <TriangleAlert
-                                                  class="h-3 w-3 shrink-0"
-                                                  aria-hidden="true"
-                                                />
-                                                <T>Sensitive</T>
-                                              </span>
-                                            </Show>
-                                            <Show when={risk() === "high"}>
-                                              <span
-                                                class="auth-perm-badge"
-                                                data-risk="high"
-                                              >
-                                                <ShieldAlert
-                                                  class="h-3 w-3 shrink-0"
-                                                  aria-hidden="true"
-                                                />
-                                                <T>High impact</T>
-                                              </span>
-                                            </Show>
+                                            <RiskBadge risk={risk()} />
                                           </span>
                                           <Show when={permission.description}>
                                             <span class="block text-xs leading-relaxed text-muted-foreground">
@@ -454,6 +450,30 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
                           without the rest.
                         </T>
                       </p>
+                    </section>
+                  </Show>
+                  <Show when={(pending().alsoGranted ?? []).length > 0}>
+                    <section
+                      class="space-y-1.5 pt-1 text-xs leading-relaxed text-muted-foreground"
+                      aria-labelledby="cli-device-basics-heading"
+                      data-testid="auth-cli-device-basics"
+                    >
+                      <h2
+                        id="cli-device-basics-heading"
+                        class="font-semibold text-foreground"
+                      >
+                        <T>Every CLI sign-in can also:</T>
+                      </h2>
+                      <ul class="list-disc space-y-0.5 pl-4">
+                        <For each={pending().alsoGranted ?? []}>
+                          {(permission) => (
+                            <li>
+                              {permission.title || permission.id}{" "}
+                              <RiskBadge risk={permissionRisk(permission)} />
+                            </li>
+                          )}
+                        </For>
+                      </ul>
                     </section>
                   </Show>
                   <div class="flex flex-col gap-2.5 pt-1 sm:flex-row sm:gap-3">

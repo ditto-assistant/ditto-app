@@ -1,6 +1,7 @@
 import { z } from "zod"
 import { type Session, SessionListSchema } from "@/api/sessions"
 import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { Result } from "@/types/common"
 
 /**
@@ -431,12 +432,16 @@ export function agentInferenceEndpointId(
   return conn?.refId || null
 }
 
-/** Sidebar / picker label for an agent. The Main Agent is always "Main Agent". */
+/**
+ * Sidebar / picker label for an agent. The main agent shows the name the user
+ * gave it, or `mainLabel` ("Ditto") while it still has its default name.
+ */
 export function chatAgentDisplayName(
   agent: Pick<ChatAgent, "id" | "name">,
   mainLabel: string,
   untitledLabel: string
 ): string {
-  if (agent.id === "main") return mainLabel
+  if (isMainAgentID(agent.id))
+    return mainAgentVisibleName(agent.name, mainLabel)
   return agent.name.trim() || untitledLabel
 }

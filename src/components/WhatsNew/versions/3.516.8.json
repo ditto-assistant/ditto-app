@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See the full workflow when an input is missing",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the workflow outline in view",
+          "description": "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs."
+        }
+      ]
+    }
+  ]
+}
