@@ -13,6 +13,8 @@ interface LauncherStoreData {
   usage: LauncherUsage
   /** Commands run from the launcher, for when they are due again. */
   ran: Ran[]
+  /** Nicknames for browser profiles, by profile id. */
+  nicknames: Record<string, string>
 }
 
 const MAX_RAN = 1000
@@ -22,6 +24,7 @@ export function parseStore(value: unknown): LauncherStoreData {
     settings?: { shortcut?: unknown; commands?: unknown; terminal?: unknown }
     ran?: unknown
     usage?: { items?: unknown; learned?: unknown }
+    nicknames?: unknown
   }
   const items: Record<string, UsageEntry> = {}
   for (const [id, entry] of entries(data.usage?.items)) {
@@ -44,6 +47,9 @@ export function parseStore(value: unknown): LauncherStoreData {
         : []
     }
   )
+  const nicknames: Record<string, string> = {}
+  for (const [id, nickname] of entries(data.nicknames))
+    if (typeof nickname === "string" && nickname) nicknames[id] = nickname
   return {
     settings: {
       shortcut: isLauncherShortcut(shortcut) ? shortcut : null,
@@ -52,6 +58,7 @@ export function parseStore(value: unknown): LauncherStoreData {
     },
     usage: { items, learned },
     ran: ran.slice(-MAX_RAN),
+    nicknames,
   }
 }
 
@@ -93,6 +100,10 @@ export class LauncherStore {
 
   get ran(): Ran[] {
     return this.data.ran
+  }
+
+  get nicknames(): Record<string, string> {
+    return this.data.nicknames
   }
 
   update(patch: Partial<LauncherStoreData>): Promise<void> {

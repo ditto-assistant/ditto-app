@@ -363,6 +363,19 @@ describe("GenUI field controls", () => {
     expect(group).not.toContainElement(view.getByLabelText(/Anything else/))
   })
 
+  it("names a yes or no question by its label", () => {
+    const view = render(() => (
+      <GenUICard
+        value={cardWith([
+          input({ id: "pets", label: "Have pets", kind: "boolean" }),
+        ])}
+      />
+    ))
+    expect(
+      view.getByRole("radiogroup", { name: "Have pets" })
+    ).toBeInTheDocument()
+  })
+
   it("keeps a structured answer through a close and reopen", () => {
     listen()
     const card = cardWith(

@@ -7,6 +7,7 @@ import {
   type LauncherChatApp,
   type LauncherChats,
   type LauncherCommand,
+  type LauncherProfile,
   type LauncherResult,
   type LauncherSettings,
   type LauncherUsage,
@@ -34,10 +35,22 @@ import {
 } from "./rank"
 import { calculate } from "./calculate"
 import { commandMatch, isDue, rhythmText } from "./commands"
+import {
+  linkGroup,
+  parseLink,
+  profileGroups,
+  profileHits,
+  profilesOf,
+  profilesTab,
+  type ProfileStep,
+} from "./profiles"
 
 export type RowAction =
   | { type: "open-app"; id: string }
   | { type: "run"; line: string; terminal: boolean }
+  | { type: "open-profile"; id: string; url: string | null }
+  | { type: "pick-profile"; appId: string }
+  | { type: "name-profile"; id: string; nickname: string }
   | { type: "copy"; text: string }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
@@ -78,6 +91,8 @@ export interface Row {
   kind: string
   badge?: { text: string; urgent: boolean }
   action: RowAction
+  /** Where Tab and Right arrow go from this row, instead of sending to a chat. */
+  tab?: { label: string; action: RowAction }
 }
 
 export interface Group {
@@ -96,6 +111,9 @@ export interface ViewInput {
   to: Destination | null
   chats: LauncherChats
   apps: readonly LauncherApp[]
+  profiles: readonly LauncherProfile[]
+  /** Set while choosing or naming a browser profile. */
+  profileStep: ProfileStep | null
   agents: readonly LauncherAgent[]
   /** A signed-in Ditto window is telling the bar about its agents. */
   connected: boolean
@@ -110,7 +128,7 @@ export interface ViewInput {
 }
 
 export interface View {
-  mode: "search" | "prompt" | "settings" | "pick" | "chat"
+  mode: "search" | "prompt" | "settings" | "pick" | "chat" | "profiles"
   groups: Group[]
 }
 
@@ -168,14 +186,18 @@ function agentRow(agent: LauncherAgent, action: RowAction): Row {
   }
 }
 
-const appRow = (app: LauncherApp): Row => ({
-  key: `app:${app.id}`,
-  title: app.name,
-  detail: "",
-  icon: { type: "app", id: app.id },
-  kind: "App",
-  action: { type: "open-app", id: app.id },
-})
+function appRow(app: LauncherApp, profiles: readonly LauncherProfile[]): Row {
+  const own = profilesOf(app.id, profiles).length
+  return {
+    key: `app:${app.id}`,
+    title: app.name,
+    detail: own ? `${own} profiles` : "",
+    icon: { type: "app", id: app.id },
+    kind: "App",
+    action: { type: "open-app", id: app.id },
+    tab: own ? profilesTab(app.id) : undefined,
+  }
+}
 
 function shellRow(command: ShellCommand, input: ViewInput): Row {
   const { line, every, terminal } = command
@@ -342,7 +364,9 @@ function settingsView(input: ViewInput): View {
 
 export function buildView(input: ViewInput): View {
   if (input.settingsOpen) return settingsView(input)
-  const { apps, agents, usage, now, to } = input
+  const { apps, agents, profiles, usage, now, to } = input
+  if (input.profileStep)
+    return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
   if (to?.step === "pick")
     return { mode: "pick", groups: pickerGroups(to.app, input) }
   if (to) {
@@ -373,7 +397,9 @@ export function buildView(input: ViewInput): View {
       },
       {
         label: "Apps",
-        rows: frequentApps(apps, usage, now, shownApps).map(appRow),
+        rows: frequentApps(apps, usage, now, shownApps).map((app) =>
+          appRow(app, profiles)
+        ),
       },
       {
         label: "Your agents",
@@ -404,11 +430,10 @@ export function buildView(input: ViewInput): View {
   }
 
   const settings = settingsRow(input.settings)
+  const found = rankApps(apps, query, usage, now, MATCHES)
   const scored = [
-    ...rankApps(apps, query, usage, now, MATCHES).map((hit) => ({
-      ...hit,
-      row: appRow(hit.item),
-    })),
+    ...found.map((hit) => ({ ...hit, row: appRow(hit.item, profiles) })),
+    ...profileHits(query, found[0], input),
     ...rankAgents(agents, query, usage, now, MATCHES).map((hit) => ({
       ...hit,
       row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
@@ -452,6 +477,17 @@ export function buildView(input: ViewInput): View {
       ),
     }
   }
+  const link = input.asking || hasFiles ? null : parseLink(input.text)
+  if (link && profiles.length > 0)
+    return {
+      mode: "search",
+      groups: [
+        linkGroup(link, input),
+        matches,
+        resultGroup(input.results),
+        ask,
+      ].filter((group) => group.rows.length > 0),
+    }
   if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
     const others = input.asking || hasFiles ? [] : [matches]
     return {

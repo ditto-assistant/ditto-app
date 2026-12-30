@@ -79,6 +79,8 @@ const view = (input: Partial<ViewInput>) =>
     to: null,
     chats: { apps: [], chats: [], loading: false },
     apps,
+    profiles: [],
+    profileStep: null,
     agents,
     results: [],
     usage: none,
@@ -252,6 +254,7 @@ describe("launcher input from other windows", () => {
       settings: { shortcut: null, commands: false, terminal: "Terminal" },
       usage: none,
       ran: [],
+      nicknames: {},
     }
     expect(parseStore("nope")).toEqual(empty)
     expect(

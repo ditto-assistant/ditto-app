@@ -15,6 +15,7 @@ import {
   type LauncherChats,
   type LauncherFile,
   type LauncherPanelEvent,
+  type LauncherProfile,
   type LauncherResult,
   type LauncherSettings,
   type LauncherSnapshot,
@@ -25,6 +26,7 @@ import {
   type ShellRun,
   type SpotlightConflict,
 } from "./model"
+import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
 import { buildView, type Row, type RowAction, type View } from "./view"
 
@@ -48,6 +50,9 @@ const NO_CHATS: LauncherChats = { apps: [], chats: [], loading: false }
 
 const state = {
   apps: [] as LauncherApp[],
+  profiles: [] as LauncherProfile[],
+  /** Choosing or naming a browser profile, with what to go back to. */
+  profileSteps: [] as { step: ProfileStep; text: string }[],
   snapshot: null as LauncherSnapshot | null,
   usage: { items: {}, learned: {} } as LauncherUsage,
   settings: {
@@ -204,6 +209,10 @@ function run(ui: Elements) {
   const selectedRow = () =>
     rows.find((row) => row.key === state.selected) ?? rows[0]
 
+  /** On an untouched bar, Tab keeps meaning "Send to a chat". */
+  const tabOf = (row: Row | undefined): Row["tab"] =>
+    input.value || state.selected ? row?.tab : undefined
+
   const highlight = (scroll: boolean) => {
     const selected = selectedRow()
     for (const node of ui.list.querySelectorAll<HTMLElement>(".row")) {
@@ -225,7 +234,8 @@ function run(ui: Elements) {
         ? "Send"
         : selected.action.type === "open-agent"
           ? "Open chat"
-          : selected.action.type === "open-app"
+          : selected.action.type === "open-app" ||
+              selected.action.type === "open-profile"
             ? "Open"
             : selected.action.type === "copy"
               ? "Copy"
@@ -238,11 +248,16 @@ function run(ui: Elements) {
       return node
     }
     const hints: Node[] = []
+    const tab = tabOf(selected)
     if (selected?.action.type === "open-agent") hints.push(hint("→", "Write"))
     if (selected?.action.type === "run" && !selected.action.terminal)
       hints.push(hint("⌥↵", `Run in ${state.settings.terminal}`))
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
-    if (view.mode === "pick") hints.push(hint("esc", "Back"))
+    if (selected?.action.type === "open-profile")
+      hints.push(hint("⌘E", "Nickname"))
+    if (view.mode === "pick" || view.mode === "profiles")
+      hints.push(hint("esc", "Back"))
+    else if (tab) hints.push(hint("⇥", tab.label))
     else if (view.mode === "chat") hints.push(hint("⇥", "Change chat"))
     else if (view.mode === "prompt" || !input.value)
       hints.push(hint("⇥", "Send to a chat"))
@@ -262,6 +277,8 @@ function run(ui: Elements) {
       to: state.to,
       chats: state.chats,
       apps: state.apps,
+      profiles: state.profiles,
+      profileStep: state.profileSteps.at(-1)?.step ?? null,
       agents: state.snapshot?.agents ?? [],
       connected: state.snapshot !== null,
       results:
@@ -328,6 +345,8 @@ function run(ui: Elements) {
         )
       )
     }
+    if (view.mode === "profiles" && rows.length === 0 && input.value)
+      ui.list.append(element("div", "empty", "No profile by that name"))
     highlight(false)
   }
 
@@ -335,6 +354,9 @@ function run(ui: Elements) {
     const { to } = state
     if (state.settingsOpen) return "Choose a shortcut"
     if (state.dictation !== "off") return "Listening…"
+    const step = state.profileSteps.at(-1)?.step
+    if (step?.step === "pick") return "Find a profile"
+    if (step?.step === "name") return "Nickname"
     if (to?.step === "chat")
       return `Message ${to.chat.title} on ${to.chat.app.name}`
     if (to?.app?.id === EMAIL_APP) return "Email address"
@@ -359,6 +381,7 @@ function run(ui: Elements) {
     ui.list.scrollTop = 0
     clearTimeout(searchTimer)
     const query = normalizeQuery(input.value)
+    if (state.profileSteps.length) return
     if (state.to) {
       if (state.to.step === "pick")
         searchTimer = setTimeout(() => void findChats(), 120)
@@ -421,6 +444,30 @@ function run(ui: Elements) {
     show(previous && { step: "chat", chat: previous }, state.message)
   }
 
+  const enterProfiles = (step: ProfileStep, text = "") => {
+    state.profileSteps.push({ step, text: input.value })
+    state.selected = null
+    input.value = text
+    edited()
+    input.select()
+  }
+
+  const leaveProfiles = () => {
+    const last = state.profileSteps.pop()
+    if (!last) return
+    input.value = last.text
+    edited()
+    // Back on the profile that was being named.
+    if (last.step.step === "name") {
+      state.selected = `profile:${last.step.id}`
+      highlight(true)
+    }
+  }
+  /** Out of the profiles altogether, for something else to use the field. */
+  const closeProfiles = () => {
+    while (state.profileSteps.length) leaveProfiles()
+  }
+
   const drawFiles = () => {
     ui.attachments.replaceChildren(
       ...files.map((attached) => {
@@ -448,6 +495,7 @@ function run(ui: Elements) {
 
   const attach = async (picked: File[]) => {
     if (state.sending) return
+    closeProfiles()
     for (const file of picked) {
       if (files.length >= MAX_FILES) {
         say(`Up to ${MAX_FILES} files at a time`)
@@ -485,6 +533,7 @@ function run(ui: Elements) {
     input.value = ""
     input.readOnly = false
     state.sending = null
+    state.profileSteps = []
     state.to = null
     doneListing()
     state.message = ""
@@ -520,6 +569,7 @@ function run(ui: Elements) {
     input.focus()
     // What is said is the message, not the name of a chat.
     while (state.to?.step === "pick") back()
+    closeProfiles()
     if (state.dictation === "off") {
       dictationBase = input.value.trim()
       say("")
@@ -592,6 +642,7 @@ function run(ui: Elements) {
   }
 
   const openSettings = () => {
+    closeProfiles()
     state.settingsOpen = true
     state.selected = null
     draw()
@@ -623,6 +674,18 @@ function run(ui: Elements) {
       case "run":
         clear()
         await invoke("run", action.line, query, inTerminal || action.terminal)
+        return
+      case "open-profile":
+        clear()
+        await invoke("open-profile", action.id, query, action.url)
+        return
+      case "pick-profile":
+        enterProfiles({ step: "pick", appId: action.appId })
+        return
+      case "name-profile":
+        if (await invoke("name-profile", action.id, action.nickname))
+          leaveProfiles()
+        else say("That profile is gone from Chrome")
         return
       case "open-agent":
         clear()
@@ -681,7 +744,8 @@ function run(ui: Elements) {
       say("")
       draw()
       fit()
-    } else if (state.to) back()
+    } else if (state.profileSteps.length) leaveProfiles()
+    else if (state.to) back()
     else if (input.value || files.length || state.asking) {
       clear()
     } else {
@@ -702,9 +766,11 @@ function run(ui: Elements) {
       input.selectionStart === input.value.length &&
       input.selectionEnd === input.value.length
     const row = selectedRow()
+    const step = state.profileSteps.at(-1)?.step
+    const tab = tabOf(row)
     let handled = true
     // With a chat chosen, no key sends the message anywhere else.
-    if (event.key === "Enter" && command && !state.to) {
+    if (event.key === "Enter" && command && !state.to && !step) {
       const agents = state.snapshot?.agents ?? []
       void ask(agents.find((agent) => agent.main)?.id ?? null)
     } else if (event.key === "Enter" && !event.shiftKey) {
@@ -722,6 +788,30 @@ function run(ui: Elements) {
       row?.action.type === "open-agent"
     )
       startAsking(row.action.id)
+    else if (
+      event.key === "ArrowRight" &&
+      atEnd &&
+      !command &&
+      !event.shiftKey &&
+      !step &&
+      tab
+    )
+      void act(tab.action)
+    else if (
+      event.metaKey &&
+      event.key === "e" &&
+      row?.action.type === "open-profile"
+    ) {
+      const { id } = row.action
+      const nickname = state.profiles.find((one) => one.id === id)?.nickname
+      enterProfiles({ step: "name", id }, nickname)
+    } else if (
+      (event.key === "Backspace" || event.key === "ArrowLeft") &&
+      !input.value &&
+      !event.repeat &&
+      step
+    )
+      leaveProfiles()
     else if (
       (event.key === "Backspace" || event.key === "ArrowLeft") &&
       !input.value &&
@@ -747,7 +837,12 @@ function run(ui: Elements) {
       if (event.repeat || state.dictation !== "off") {
         // Held down, it would run through the picker and choose for you.
       } else if (event.shiftKey) {
-        if (state.to) back()
+        if (step) leaveProfiles()
+        else if (state.to) back()
+      } else if (step) {
+        if (step.step === "pick") move(1)
+      } else if (tab) {
+        void act(tab.action)
       } else if (state.to?.step !== "pick") pick(null)
       else if (row) void act(row.action)
     } else handled = false
@@ -853,6 +948,7 @@ function run(ui: Elements) {
       switch (message.type) {
         case "state":
           state.apps = message.apps
+          state.profiles = message.profiles
           state.snapshot = message.snapshot
           // Signed out: the last account's chats must not linger either.
           if (!message.snapshot) state.chats = NO_CHATS
@@ -920,6 +1016,7 @@ function run(ui: Elements) {
           }
           if (state.sending) clear()
           while (state.to?.step === "pick") back()
+          closeProfiles()
           const typed = input.value
           const mixed = !!typed || files.length > 0
           // Two messages in one field: the person says again where it goes.

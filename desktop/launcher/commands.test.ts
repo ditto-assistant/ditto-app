@@ -155,6 +155,8 @@ describe("commands in the list", () => {
       spotlight: "none",
       commands: learnCommands(daily(BOTH), NOW),
       runs: {},
+      profiles: [],
+      profileStep: null,
       now: NOW,
       ...input,
     }).groups

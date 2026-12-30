@@ -1049,6 +1049,7 @@ describe("gen UI provenance chip", () => {
     expect(chip).not.toBeNull()
     expect(chip?.textContent).toContain("Review the launch checklist")
     expect(chip?.textContent).toContain("Hold")
+    expect(chip).toHaveAttribute("title", "Open Review the launch checklist")
   })
 
   it("labels an echo without display copy from history, else generically", () => {
