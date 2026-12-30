@@ -17,6 +17,7 @@ async function fixture(
   let config;
   let server;
   const terminated = [];
+  const lease = { taken: 0, released: 0 };
   // Never the person's own Ditto data, which is the default.
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "computer-service-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
@@ -24,7 +25,17 @@ async function fixture(
     dataDir,
     // Fixture sessions must never launch the Mac input watcher.
     monitor: () => () => {},
-    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    install: async () => {
+      let held = true;
+      ++lease.taken;
+      return {
+        app: "/fixture/user-data/computer-use/current/Ditto Computer Use.app",
+        release() {
+          if (held) ++lease.released;
+          held = false;
+        },
+      };
+    },
     resolveTarget: ({ pid }) =>
       pid === 42
         ? { appName: "Calculator", appBundleId: "com.apple.calculator" }
@@ -92,7 +103,7 @@ async function fixture(
     await service.stop();
     if (server) await new Promise((resolve) => server.close(resolve));
   });
-  return { service, requests, terminated, config: () => config };
+  return { service, requests, terminated, lease, config: () => config };
 }
 
 test("setup runs independently with private authentication and cannot enable missing permissions", async (t) => {
@@ -100,7 +111,7 @@ test("setup runs independently with private authentication and cannot enable mis
   await assert.rejects(f.service.createSession(), /Enable Computer Use/);
   assert.equal(f.config(), undefined);
   await f.service.prepare();
-  assert.equal(f.config().app, "/fixture/user-data/computer-use/digest/Ditto Computer Use.app");
+  assert.equal(f.config().app, "/fixture/user-data/computer-use/current/Ditto Computer Use.app");
   assert.equal(f.service.paths.app, f.config().app);
   assert.deepEqual(Object.keys(f.config().environment).sort(), [
     "DITTO_CU_HOST_TOKEN",
@@ -373,7 +384,10 @@ test("PID-, window-, and coordinate-targeted actions enforce local denied-app po
   const service = new ComputerService({
     monitor: () => () => {},
     dataDir,
-    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    install: async () => ({
+      app: "/fixture/user-data/computer-use/current/Ditto Computer Use.app",
+      release() {},
+    }),
     terminate: () => {
       for (const socket of connections) socket.destroy();
     },
@@ -538,7 +552,10 @@ test("revalidates PID and window IDs before every action so PID/window reuse can
   const service = new ComputerService({
     monitor: () => () => {},
     dataDir,
-    install: async () => "/fixture/user-data/computer-use/digest/Ditto Computer Use.app",
+    install: async () => ({
+      app: "/fixture/user-data/computer-use/current/Ditto Computer Use.app",
+      release() {},
+    }),
     terminate: () => {
       for (const socket of connections) socket.destroy();
     },
@@ -771,4 +788,39 @@ test("voice approval cannot substitute for macOS permissions", async (t) => {
   assert.equal(f.config(), undefined);
   await assert.rejects(f.service.prepareLiveCall(() => true), /Allow Accessibility/);
   assert.equal(f.service.enabled, false);
+});
+
+test("holds the helper lease while it runs and drops it on stop, failure or a dead helper", async (t) => {
+  const f = await fixture(t);
+  await f.service.prepare();
+  assert.deepEqual(f.lease, { taken: 1, released: 0 });
+  await f.service.stop();
+  assert.deepEqual(f.lease, { taken: 1, released: 1 });
+
+  f.service.launch = async () => {
+    throw new Error("launch failed");
+  };
+  await assert.rejects(f.service.prepare(), /launch failed/);
+  assert.deepEqual(f.lease, { taken: 2, released: 2 });
+
+  const dead = await fixture(t);
+  await dead.service.prepare();
+  dead.service.runtime.pid = 2 ** 30; // No such process.
+  dead.service.request = async () => {
+    throw new Error("connection lost");
+  };
+  assert.equal((await dead.service.status()).running, false);
+  assert.deepEqual(dead.lease, { taken: 1, released: 1 });
+});
+
+test("drops the helper lease when Stop arrives during installation", async (t) => {
+  const f = await fixture(t);
+  const install = f.service.install;
+  let installed;
+  f.service.install = () => new Promise((resolve) => (installed = () => resolve(install())));
+  const starting = assert.rejects(f.service.prepare(), /was stopped/);
+  const stopping = f.service.stop();
+  installed();
+  await Promise.all([starting, stopping]);
+  assert.deepEqual(f.lease, { taken: 1, released: 1 });
 });
