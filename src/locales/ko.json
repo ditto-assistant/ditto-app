@@ -23219,6 +23219,7 @@
   "Your unsaved changes to this agent will be discarded.": "이 에이전트에 저장하지 않은 변경 사항이 취소됩니다.",
   "Your unsaved changes to this chat will be discarded.": "이 채팅에 저장하지 않은 변경 사항이 취소됩니다.",
   "Your unsaved changes to this Ditto will be discarded.": "이 Ditto에 저장하지 않은 변경 사항이 취소됩니다.",
+  "Your unsaved changes to this workflow will be discarded.": "이 워크플로에 저장하지 않은 변경 사항이 취소됩니다.",
   "Your unsent message was restored. Re-attach: {{names}}": "전송하지 않은 메시지가 복원되었습니다. 다시 첨부하세요: {{names}}",
   "Your updated balance now appears when you return from checkout, without needing to reload Ditto.": "이제 Ditto를 새로 고치지 않아도 결제 화면에서 돌아오면 업데이트된 잔액이 표시됩니다.",
   "Your updates, questions and approvals will appear here.": "업데이트, 질문 및 승인 요청이 여기에 표시됩니다.",

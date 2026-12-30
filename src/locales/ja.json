@@ -23219,6 +23219,7 @@
   "Your unsaved changes to this agent will be discarded.": "このエージェントへの保存されていない変更は破棄されます。",
   "Your unsaved changes to this chat will be discarded.": "このチャットへの保存されていない変更は破棄されます。",
   "Your unsaved changes to this Ditto will be discarded.": "このDittoへの保存されていない変更は破棄されます。",
+  "Your unsaved changes to this workflow will be discarded.": "このワークフローへの保存されていない変更は破棄されます。",
   "Your unsent message was restored. Re-attach: {{names}}": "未送信のメッセージが復元されました。再添付: {{names}}",
   "Your updated balance now appears when you return from checkout, without needing to reload Ditto.": "チェックアウトから戻ると更新後の残高が表示されるようになり、Dittoを再読み込みする必要がなくなりました。",
   "Your updates, questions and approvals will appear here.": "更新、質問、承認がここに表示されます。",

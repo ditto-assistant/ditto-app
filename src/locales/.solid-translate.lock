@@ -77406,6 +77406,10 @@
       "source": "Your unsaved changes to this Ditto will be discarded.",
       "hash": "6f9d50e564819d8b"
     },
+    "Your unsaved changes to this workflow will be discarded.": {
+      "source": "Your unsaved changes to this workflow will be discarded.",
+      "hash": "e432894f4e06467d"
+    },
     "App search": {
       "hash": "6b573b42d61a2144",
       "source": "App search"

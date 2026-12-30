@@ -15,6 +15,11 @@ import type { InputParam } from "@/api/recipes"
 import { DittoHTTPError } from "@/types/errors"
 import * as home from "@/hooks/useHomeScreen"
 import { setErrorActionHandlers } from "@/lib/errors"
+import {
+  hasBlockingSurfaceLeaveGuard,
+  hasPendingSurfaceLeaveTransaction,
+  runAfterSurfaceLeave,
+} from "@/lib/surfaceLeaveGuard"
 import type { JSX } from "@solidjs/web"
 
 const state = vi.hoisted(() => ({
@@ -25,6 +30,8 @@ const state = vi.hoisted(() => ({
   brief: vi.fn(),
   check: vi.fn(),
   replan: vi.fn(),
+  confirm: vi.fn(),
+  graphReady: undefined as ((handle: unknown) => void) | undefined,
   // The schedule (automation) writes, and the hook options they were made with.
   createSchedule: vi.fn(),
   updateSchedule: vi.fn(),
@@ -40,6 +47,9 @@ const state = vi.hoisted(() => ({
   // Credits left to draft with (undefined: not known).
   draftCredits: undefined as number | undefined,
   graph: { alias: "main", kgID: "", ready: true, canWrite: true },
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ requestConfirmation: state.confirm }),
 }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: state.uid }) }),
@@ -131,7 +141,12 @@ vi.mock("./ConnectAppButton", () => ({
 vi.mock("@/components/automations/CronBuilder", () => ({
   CronBuilder: () => null,
 }))
-vi.mock("@/components/recipes/RecipeForm", () => ({ RecipeForm: () => null }))
+vi.mock("@/components/recipes/RecipeForm", () => ({
+  RecipeForm: (props: { onReady?: (handle: unknown) => void }) => {
+    state.graphReady = props.onReady
+    return null
+  },
+}))
 vi.mock("@/lib/chat/scrollController", () => ({
   rememberChatSurfaceDeparture: vi.fn(),
 }))
@@ -157,6 +172,7 @@ beforeEach(() => {
   state.update.mockReset().mockResolvedValue({ ok: { id: "draft-1" } })
   state.promote.mockReset().mockResolvedValue({ id: "draft-1" })
   state.synthesize.mockReset()
+  state.confirm.mockReset().mockResolvedValue(true)
   // No plan endpoint unless a test gives one: the editor goes straight to the
   // steps, as it does against a backend that has no plans.
   state.brief.mockReset().mockResolvedValue({ err: new Error("no plan") })
@@ -485,10 +501,89 @@ describe("workflow draft exits", () => {
     editGoal("Unsubmitted active edit")
     fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
     flush()
-    expect(closed).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).toHaveBeenCalledTimes(1)
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
     expect(state.promote).not.toHaveBeenCalled()
+  })
+
+  it("stays on an edited workflow until the person agrees to discard", async () => {
+    state.confirm.mockResolvedValue(false)
+    const closed = renderEditor({ recipeId: "active-recipe" })
+    editGoal("Not saved yet")
+    const elsewhere = vi.fn()
+    runAfterSurfaceLeave(elsewhere)
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Discard unsaved changes?",
+      confirmLabel: "Discard changes",
+      cancelLabel: "Keep editing",
+    })
+    await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
+    expect(elsewhere).not.toHaveBeenCalled()
+    expect(closed).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue("Not saved yet")).toBeInTheDocument()
+
+    state.confirm.mockResolvedValue(true)
+    runAfterSurfaceLeave(elsewhere)
+    await waitFor(() => expect(elsewhere).toHaveBeenCalledTimes(1))
+  })
+
+  it("leaves a workflow with nothing to lose without asking", () => {
+    const closed = renderEditor({ recipeId: "active-recipe" })
+    editGoal("Changed my mind")
+    fireEvent.input(screen.getByDisplayValue("Changed my mind"), {
+      target: { value: "Original goal" },
+    })
+    flush()
+    fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    flush()
+    expect(closed).toHaveBeenCalledTimes(1)
+    expect(state.confirm).not.toHaveBeenCalled()
+  })
+
+  it("asks about graph changes, not about opening the graph", async () => {
+    state.confirm.mockResolvedValue(false)
+    let goal = "Original goal"
+    let model = "a-manual-model"
+    setShowTechnicalDetails(true)
+    flush()
+    renderEditor({ recipeId: "active-recipe" })
+    fireEvent.click(
+      screen.getByRole("button", { name: /Open the graph editor/ })
+    )
+    flush()
+    state.graphReady!({
+      spec: () => ({ name: "", steps: [{ key: "graph-key", goal, model }] }),
+      content: () => ({ name: "", steps: [{ key: "graph-key", goal }] }),
+      validationError: () => null,
+      hasContent: () => true,
+      load: vi.fn(),
+    })
+    flush()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
+    // Plan limits load later and take the model out; nobody edited anything.
+    model = ""
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
+    goal = "Changed in the graph"
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
+    // The simple list keeps the graph's work mounted, so it still counts.
+    fireEvent.click(screen.getByRole("button", { name: /Back to simple/ }))
+    flush()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(true)
+  })
+
+  it("has the browser ask before an edited workflow's tab closes", () => {
+    renderEditor({ recipeId: "active-recipe" })
+    const closeTab = () => {
+      const event = new Event("beforeunload", { cancelable: true })
+      window.dispatchEvent(event)
+      return event.defaultPrevented
+    }
+    expect(closeTab()).toBe(false)
+    editGoal("Not saved yet")
+    expect(closeTab()).toBe(true)
   })
 })
 
