@@ -93786,10 +93786,6 @@
       "source": "Add todos to projects",
       "hash": "f81b8ab47f7d2c1c"
     },
-    "Adding or removing a branch no longer resets its selected step, allowed values, or value type. Each branch keeps the choices you made in the editor.": {
-      "source": "Adding or removing a branch no longer resets its selected step, allowed values, or value type. Each branch keeps the choices you made in the editor.",
-      "hash": "8c85553ff8359396"
-    },
     "Arrange parallel workflow steps": {
       "source": "Arrange parallel workflow steps",
       "hash": "03a5e3c8715db325"
@@ -93862,6 +93858,10 @@
       "source": "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change.",
       "hash": "77cc226960fe8f0e"
     },
+    "Exclude removed files from the recent list": {
+      "source": "Exclude removed files from the recent list",
+      "hash": "c4157c079a332dee"
+    },
     "Explore Spaces in a searchable cloud": {
       "source": "Explore Spaces in a searchable cloud",
       "hash": "cb5c8f1c5a265d6d"
@@ -93869,6 +93869,10 @@
     "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.": {
       "source": "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.",
       "hash": "eaa7474ca4724585"
+    },
+    "Find recently opened files": {
+      "source": "Find recently opened files",
+      "hash": "22a35e26f5611269"
     },
     "Find your way between Spaces": {
       "source": "Find your way between Spaces",
@@ -93905,10 +93909,6 @@
     "Keep decision branches working as answers change": {
       "source": "Keep decision branches working as answers change",
       "hash": "6bf320bed2939fbe"
-    },
-    "Keep each branch's selections when editing": {
-      "source": "Keep each branch's selections when editing",
-      "hash": "f2e8e3fc38d23cfb"
     },
     "Keep edits when another tab creates a workflow": {
       "source": "Keep edits when another tab creates a workflow",
@@ -94062,6 +94062,10 @@
       "source": "The destination you chose stays visible while an agent merge is in progress.",
       "hash": "6afa2cde0a90867a"
     },
+    "The recently opened list omits files after deletion, so it only shows files that are still available to open.": {
+      "source": "The recently opened list omits files after deletion, so it only shows files that are still available to open.",
+      "hash": "61085212df4aa16e"
+    },
     "The Save action remains available in file previews, and the download action is easier to recognize.": {
       "source": "The Save action remains available in file previews, and the download action is easier to recognize.",
       "hash": "940173b8bfa2fa22"
@@ -94114,17 +94118,13 @@
       "source": "You can undo removing a workflow step. The editor now explains why it cannot move a step.",
       "hash": "c20676f0ce205766"
     },
-    "Exclude removed files from the recent list": {
-      "hash": "c4157c079a332dee",
-      "source": "Exclude removed files from the recent list"
+    "Keep branch settings when adding or removing branches": {
+      "hash": "9fa34021bedb7311",
+      "source": "Keep branch settings when adding or removing branches"
     },
-    "Find recently opened files": {
-      "hash": "22a35e26f5611269",
-      "source": "Find recently opened files"
-    },
-    "The recently opened list omits files after deletion, so it only shows files that are still available to open.": {
-      "hash": "61085212df4aa16e",
-      "source": "The recently opened list omits files after deletion, so it only shows files that are still available to open."
+    "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch.": {
+      "hash": "8a4a239f48dc064a",
+      "source": "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch."
     }
   }
 }

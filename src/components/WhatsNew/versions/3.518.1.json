@@ -5,8 +5,8 @@
       "features": [
         {
           "type": "fixed",
-          "title": "Keep each branch's selections when editing",
-          "description": "Adding or removing a branch no longer resets its selected step, allowed values, or value type. Each branch keeps the choices you made in the editor."
+          "title": "Keep branch settings when adding or removing branches",
+          "description": "The “Go to step” choice and branch answer settings now stay selected when you add or remove a branch."
         }
       ]
     }
