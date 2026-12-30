@@ -381,6 +381,7 @@
   "{{n}}d ago": "{{n}}d ago",
   "{{n}}h ago": "{{n}}h ago",
   "{{n}}m ago": "{{n}}m ago",
+  "{{name}} (missing)": "{{name}} (missing)",
   "{{name}} ({{n}} of {{total}})": "{{name}} ({{n}} of {{total}})",
   "{{name}} actions": "{{name}} actions",
   "{{name}} API key": "{{name}} API key",

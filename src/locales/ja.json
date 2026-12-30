@@ -381,6 +381,7 @@
   "{{n}}d ago": "{{n}}日前",
   "{{n}}h ago": "{{n}}時間前",
   "{{n}}m ago": "{{n}}分前",
+  "{{name}} (missing)": "{{name}}（見つかりません）",
   "{{name}} ({{n}} of {{total}})": "{{name}}（{{n}}/{{total}}）",
   "{{name}} actions": "{{name}}のアクション",
   "{{name}} API key": "{{name}}のAPIキー",

@@ -1812,28 +1812,169 @@ describe("things that change each time", () => {
     ])
   })
 
-  it("fixes a new input's name once the person leaves the field", async () => {
+  const typeName = (n: number, label: string) => {
+    const field = within(section()).getAllByLabelText("Name")[n]
+    fireEvent.input(field, { target: { value: label } })
+    flush()
+    fireEvent.blur(field)
+    flush()
+  }
+  const insertInto1 = (label: string) => {
+    fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
+    flush()
+    fireEvent.click(
+      within(
+        screen.getByRole("group", { name: "Insert an input into step 1" })
+      ).getByRole("button", { name: label })
+    )
+    flush()
+  }
+
+  it("keeps a step's text on the names typed when a new input is renamed", async () => {
     const closed = renderInputs()
     fireEvent.click(screen.getByRole("button", { name: "Add one" }))
     flush()
-    const name = within(section()).getByLabelText("Name")
-    fireEvent.input(name, { target: { value: "Repo" } })
+    typeName(0, "Topic")
+    insertInto1("Topic")
+    typeName(0, "Subject")
+    fireEvent.click(screen.getByRole("button", { name: "Add another" }))
     flush()
-    fireEvent.blur(name)
+    typeName(1, "Topic")
+    insertInto1("Topic")
+    const goal = screen.getByLabelText<HTMLTextAreaElement>("Goal for step 1")
+    expect(goal.value.match(/inputs\.\w+/g)?.sort()).toEqual([
+      "inputs.subject",
+      "inputs.topic",
+    ])
+    expect(screen.getByText("Uses: Subject, Topic")).toBeVisible()
+
+    // Removed, the second one is marked, under the name it was given.
+    fireEvent.click(screen.getByRole("button", { name: "Done" }))
     flush()
-    fireEvent.input(name, { target: { value: "GitHub repository" } })
+    fireEvent.click(screen.getByRole("button", { name: "Remove “Topic”" }))
     flush()
+    fireEvent.click(
+      within(screen.getByRole("alert")).getByRole("button", {
+        name: "Remove “Topic”",
+      })
+    )
+    flush()
+    expect(screen.getByText("Topic (missing)")).toBeVisible()
+    expect(
+      screen.getByText("Mentions an input that no longer exists: Topic")
+    ).toBeVisible()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
-    expect(savedSpec().inputSchema).toEqual([
-      {
-        name: "repo",
-        label: "GitHub repository",
-        type: "string",
-        required: false,
-        description: "",
-      },
+    expect(savedSpec().inputSchema).toMatchObject([
+      { name: "subject", label: "Subject" },
     ])
+  })
+
+  it("gives a second Topic its plain name once the first is renamed", () => {
+    renderInputs()
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
+    typeName(0, "Topic")
+    fireEvent.click(screen.getByRole("button", { name: "Add another" }))
+    flush()
+    typeName(1, "Topic")
+    typeName(0, "Subject")
+    insertInto1("Topic")
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
+      "Original goal inputs.topic"
+    )
+  })
+
+  it("renames the input in a removed step that Undo brings back", () => {
+    renderInputs({ goals: ["First", "Second"] })
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
+    typeName(0, "Topic")
+    fireEvent.input(screen.getByLabelText("Goal for step 2"), {
+      target: { value: "Post inputs.topic" },
+    })
+    flush()
+    openStep(2)
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 2" }))
+    flush()
+    typeName(0, "Subject")
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
+    expect(screen.getByLabelText("Goal for step 2")).toHaveValue(
+      "Post inputs.subject"
+    )
+  })
+
+  it("keeps a name that a removed step's code can't follow", () => {
+    renderInputs({ goals: ["First inputs.topic", "Second"] })
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
+    typeName(0, "Topic")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show technical details" })
+    )
+    flush()
+    fireEvent.click(screen.getAllByRole("button", { name: "Code" }).at(-1)!)
+    flush()
+    fireEvent.input(screen.getByLabelText("Code for step 2"), {
+      target: { value: "const { topic } = context.inputs" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 2" }))
+    flush()
+    typeName(0, "Subject")
+    openStep(1)
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
+      "First inputs.topic"
+    )
+    expect(screen.getByText("Uses: Subject (inputs.topic)")).toBeVisible()
+  })
+
+  it("asks for a new input's name and choices only once they are left empty", async () => {
+    renderInputs()
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
+    const s = within(section())
+    const name = s.getByLabelText("Name")
+    await waitFor(() => expect(name).toHaveFocus())
+    expect(s.queryByText("Give this input a name.")).toBeNull()
+    expect(name).toHaveAttribute("aria-invalid", "false")
+    expect(
+      screen.getByRole("button", { name: "Create workflow" })
+    ).toBeDisabled()
+
+    const kind = s.getByLabelText("Kind")
+    kind.focus()
+    await waitFor(() =>
+      expect(s.getByText("Give this input a name.")).toBeVisible()
+    )
+    fireEvent.change(kind, { target: { value: "select" } })
+    flush()
+    const noChoices = "Add at least one choice, separated by commas."
+    expect(s.queryByText(noChoices)).toBeNull()
+    const choices = s.getByLabelText("Choices")
+    choices.focus()
+    choices.blur()
+    await waitFor(() => expect(s.getByText(noChoices)).toBeVisible())
+  })
+
+  it("waits for a press to end before saying a name is missing", async () => {
+    renderInputs()
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
+    const s = within(section())
+    const name = s.getByLabelText("Name")
+    await waitFor(() => expect(name).toHaveFocus())
+    // The message would push the pressed button away from the pointer.
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Add another" }))
+    name.blur()
+    await new Promise((done) => setTimeout(done, 20))
+    flush()
+    expect(s.queryByText("Give this input a name.")).toBeNull()
+    fireEvent.pointerUp(screen.getByRole("button", { name: "Add another" }))
+    await waitFor(() =>
+      expect(s.getByText("Give this input a name.")).toBeVisible()
+    )
   })
 
   it("explains a usual value that does not fit, and blocks saving", () => {
@@ -1914,7 +2055,8 @@ describe("things that change each time", () => {
     expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
       "Research inputs.topic"
     )
-    expect(screen.getByText("Uses: Subject")).toBeVisible()
+    // The box has the saved name, so the line under it says whose it is.
+    expect(screen.getByText("Uses: Subject (inputs.topic)")).toBeVisible()
     submit()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(savedSpec().inputSchema).toEqual([{ ...topic, label: "Subject" }])
@@ -1946,7 +2088,9 @@ describe("things that change each time", () => {
     })
     expect(within(section()).getByLabelText("Name")).toHaveValue("Repository")
     openStep(1)
-    expect(screen.getByText("Uses: Repository")).toBeVisible()
+    expect(
+      screen.getByText("Uses: Repository (inputs.repo_name)")
+    ).toBeVisible()
     fireEvent.click(screen.getByRole("button", { name: "Insert an input" }))
     flush()
     expect(
@@ -2015,7 +2159,7 @@ describe("things that change each time", () => {
       flush()
       expect(within(section()).queryByLabelText("Name")).toBeNull()
       expect(
-        screen.getAllByText("Mentions an input that no longer exists: topic")
+        screen.getAllByText("Mentions an input that no longer exists: Topic")
       ).toHaveLength(2)
     })
   })

@@ -381,6 +381,7 @@
   "{{n}}d ago": "{{n}}天前",
   "{{n}}h ago": "{{n}}小时前",
   "{{n}}m ago": "{{n}}分钟前",
+  "{{name}} (missing)": "{{name}}（缺失）",
   "{{name}} ({{n}} of {{total}})": "{{name}}（第 {{n}} 个，共 {{total}} 个）",
   "{{name}} actions": "{{name}} 操作",
   "{{name}} API key": "{{name}} API 密钥",

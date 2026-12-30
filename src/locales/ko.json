@@ -381,6 +381,7 @@
   "{{n}}d ago": "{{n}}일 전",
   "{{n}}h ago": "{{n}}시간 전",
   "{{n}}m ago": "{{n}}분 전",
+  "{{name}} (missing)": "{{name}} (없음)",
   "{{name}} ({{n}} of {{total}})": "{{name}} ({{total}}개 중 {{n}}번째)",
   "{{name}} actions": "{{name}} 작업",
   "{{name}} API key": "{{name}} API 키",
