@@ -1,0 +1,37 @@
+{
+  "addNamespace": {
+    "deviceId": "dev_11111111111111111111111111111111",
+    "signature": "0SaZW5EySD+G3GPDkkKtdLEzZHveHwLv+m1a6t6mTxM3RUZJdSnuYIHtYA39mELCWx42xe0qAWzM3KEy+WkoAQ==",
+    "namespaceId": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+    "keybags": [
+      {
+        "targetDeviceId": "dev_11111111111111111111111111111111",
+        "hpkeEnc": "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI=",
+        "hpkeCt": "AwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMD",
+        "recoveryWrappedEk": "BAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQ="
+      }
+    ]
+  },
+  "grant": {
+    "agentId": "dev_22222222222222222222222222222222",
+    "grantorDeviceId": "dev_11111111111111111111111111111111",
+    "namespaceId": "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=",
+    "signPub": "BQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQU=",
+    "kemPub": "BgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgYGBgY=",
+    "hpkeEnc": "BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc=",
+    "hpkeCt": "CAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI",
+    "keyHash": "4OBtLNEOEulf2KDbw+K6AErgcoJjzKg4L23wIAUVkCE=",
+    "signature": "62r6cO3DctACOImspiq1LBdzMNJ5cd6AXGzRt+Zeihkk+IrjtWUeYE1hZeDqC7grlKCKsdaUtyxi+vCRRwE6AA==",
+    "epoch": 3
+  },
+  "request": {
+    "agentId": "dev_22222222222222222222222222222222",
+    "body": "{\"envelopes\":[\"AA==\"]}",
+    "method": "POST",
+    "signature": "rmQwBK+V7RJkYLAvEzMQnNvCUnUu7sPW1lhqSKANirwzCMJUdWDfYLQGNb14O5mcOFJWHJgt7cO82x6f0Us6BA==",
+    "target": "/api/v6/sovereign/agent/sync/push?x=1",
+    "timestamp": 1798650000000
+  },
+  "signerPub": "/RckOFqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hg=",
+  "uid": "user-1"
+}
