@@ -77518,6 +77518,18 @@
       "hash": "6e69983870d0caae",
       "source": "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
     },
+    "This workflow was already created": {
+      "hash": "1486029b4379a029",
+      "source": "This workflow was already created"
+    },
+    "It was created in another tab or on another device, so changes made here aren't saved. Copy anything you want to keep, then open the workflow.": {
+      "hash": "22f8c8d47facbdc3",
+      "source": "It was created in another tab or on another device, so changes made here aren't saved. Copy anything you want to keep, then open the workflow."
+    },
+    "Your changes here weren't saved.": {
+      "hash": "ed36f7e6ce4d249a",
+      "source": "Your changes here weren't saved."
+    },
     "Your unsaved changes to this workflow will be discarded.": {
       "source": "Your unsaved changes to this workflow will be discarded.",
       "hash": "e432894f4e06467d"

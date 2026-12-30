@@ -1094,13 +1094,17 @@ const WorkflowsSurface: Component = () => {
   // than dropping the person back on the list to hunt for it. The list refetch
   // races the navigation, so hold a short "Opening…" state until it lands.
   const [openingCreated, setOpeningCreated] = createSignal(false)
-  const afterSave = (saved: { recipeId: string; automationId?: string }) => {
+  const afterSave = (saved: {
+    recipeId: string
+    automationId?: string
+    open?: boolean
+  }) => {
     const created = !editorSeed()?.existing
     const refetched = Promise.allSettled([
       automationsQ.refetch(),
       recipesQ.refetch(),
     ])
-    if (!created) return
+    if (!created && !saved.open) return
     setOpeningCreated(true)
     if (saved.automationId) openAutomation(saved.automationId)
     else openRecipe(saved.recipeId)
