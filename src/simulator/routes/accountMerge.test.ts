@@ -3,7 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import { z } from "zod"
 import { getErrorCode, getErrorStatus } from "@/types/errors"
 import { fetchDittoAPI } from "../mockFetchDittoAPI"
-import { SIM_GMAIL_ACCOUNT, SIM_PRIMARY_ACCOUNT } from "../simulatorAccounts"
+import {
+  SIM_GMAIL_ACCOUNT,
+  SIM_PRIMARY_ACCOUNT,
+  SIM_REMOTE_ACCOUNT,
+} from "../simulatorAccounts"
 import { resetAccountMergeSimulatorState } from "./accountMerge"
 import {
   personalGraphs,
@@ -139,7 +143,8 @@ it("allows starting a merge while an incoming pending request exists and support
   )
   expect(started.err).toBeUndefined()
 
-  // Decline incoming for good, list declines, and undo.
+  // Decline incoming for good, list declines, verify a repeat request stays
+  // hidden from the target (blind start), then undo and verify delivery resumes.
   const declined = await fetchDittoAPI(
     `/api/v5/account-merge/${incomingId}/cancel`,
     z.object({ ok: z.boolean() }),
@@ -154,12 +159,60 @@ it("allows starting a merge while an incoming pending request exists and support
   expect(declines.err).toBeUndefined()
   expect(declines.ok!.declines).toHaveLength(1)
 
+  const repeatWhileDeclined = await fetchDittoAPI(
+    "/api/v5/account-merge",
+    z.object({ id: z.string() }).passthrough(),
+    {
+      method: "POST",
+      body: {
+        targetEmail: SIM_PRIMARY_ACCOUNT.email,
+        confirmEmail: SIM_REMOTE_ACCOUNT.email,
+        plan: { spaces: [] },
+      },
+      user: { uid: SIM_REMOTE_ACCOUNT.uid } as User,
+    }
+  )
+  expect(repeatWhileDeclined.err).toBeUndefined()
+  const listedWhileDeclined = await fetchDittoAPI(
+    "/api/v5/account-merge",
+    z.object({ pendingIncomingCount: z.number() })
+  )
+  expect(listedWhileDeclined.err).toBeUndefined()
+  expect(listedWhileDeclined.ok!.pendingIncomingCount).toBe(0)
+
   const undone = await fetchDittoAPI(
     `/api/v5/account-merge/declines/${declines.ok!.declines[0]!.id}`,
     z.object({ ok: z.boolean() }),
     { method: "DELETE" }
   )
   expect(undone.err).toBeUndefined()
+
+  // Cancel the blind outgoing request, then confirm a fresh request delivers now that decline was undone.
+  await fetchDittoAPI(
+    `/api/v5/account-merge/${repeatWhileDeclined.ok!.id}/cancel`,
+    z.object({ ok: z.boolean() }),
+    { method: "POST", body: {}, user: { uid: SIM_REMOTE_ACCOUNT.uid } as User }
+  )
+  const repeatAfterUndo = await fetchDittoAPI(
+    "/api/v5/account-merge",
+    z.object({ id: z.string() }).passthrough(),
+    {
+      method: "POST",
+      body: {
+        targetEmail: SIM_PRIMARY_ACCOUNT.email,
+        confirmEmail: SIM_REMOTE_ACCOUNT.email,
+        plan: { spaces: [] },
+      },
+      user: { uid: SIM_REMOTE_ACCOUNT.uid } as User,
+    }
+  )
+  expect(repeatAfterUndo.err).toBeUndefined()
+  const listedAfterUndo = await fetchDittoAPI(
+    "/api/v5/account-merge",
+    z.object({ pendingIncomingCount: z.number() })
+  )
+  expect(listedAfterUndo.err).toBeUndefined()
+  expect(listedAfterUndo.ok!.pendingIncomingCount).toBe(1)
 
   // Decline-all clears open incoming requests and returns { ok: true, declined }.
   resetAccountMergeSimulatorState(["incoming"])

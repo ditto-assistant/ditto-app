@@ -701,12 +701,18 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       return coded(409, "account_merge_in_progress", "In progress")
     const plan = normalizePlan(uid, targetUid, body.plan)
     if (!plan) return coded(400, "account_merge_invalid", "Invalid plan")
+    // Match production blind-start behavior: when the target declined this
+    // sender for good, return a normal 200 pending row to the starter with
+    // targetUid cleared so the request is never delivered to the target.
+    const declinedForGood = declines.some(
+      (d) => d.targetUid === targetUid && d.sourceUid === uid
+    )
     requestCounter += 1
     const request: SimRequest = {
       id: `sim-merge-${requestCounter}`,
       sourceUid: uid,
-      targetUid,
-      targetEmail: known?.email ?? byEmail,
+      targetUid: declinedForGood ? "" : targetUid,
+      targetEmail: declinedForGood ? byEmail : (known?.email ?? byEmail),
       plan,
       status: "pending",
       stage: "requested",
