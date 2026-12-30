@@ -94153,6 +94153,18 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "Keep agent moves clear": {
+      "hash": "93ec9f2732952617",
+      "source": "Keep agent moves clear"
+    },
+    "Keep the chosen Space selected during a move": {
+      "hash": "7b17f08e8bb3838f",
+      "source": "Keep the chosen Space selected during a move"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "hash": "c25a348c4900a949",
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose."
     }
   }
 }
