@@ -93733,6 +93733,318 @@
     "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
       "hash": "ba5101487a1db3be",
       "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
+    },
+    "Add a todo after its parent epic is removed": {
+      "source": "Add a todo after its parent epic is removed",
+      "hash": "ffe1874bb9b7d1f6"
+    },
+    "Add todos to projects": {
+      "source": "Add todos to projects",
+      "hash": "f81b8ab47f7d2c1c"
+    },
+    "Adding or removing a branch no longer resets its selected step, allowed values, or value type. Each branch keeps the choices you made in the editor.": {
+      "source": "Adding or removing a branch no longer resets its selected step, allowed values, or value type. Each branch keeps the choices you made in the editor.",
+      "hash": "8c85553ff8359396"
+    },
+    "Arrange parallel workflow steps": {
+      "source": "Arrange parallel workflow steps",
+      "hash": "03a5e3c8715db325"
+    },
+    "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes.": {
+      "source": "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes.",
+      "hash": "82eb344625818d10"
+    },
+    "Browse app connections": {
+      "source": "Browse app connections",
+      "hash": "a60b4f5ff6abf381"
+    },
+    "Build workflows": {
+      "source": "Build workflows",
+      "hash": "e234f6ed12c72bb8"
+    },
+    "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key.": {
+      "source": "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key.",
+      "hash": "cb1fa8a2d9e32ef8"
+    },
+    "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop.": {
+      "source": "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop.",
+      "hash": "e509833e0352dbe1"
+    },
+    "Computer Use now works with a selected window without moving your Mac’s pointer. If an action fails, Ditto can refocus the window before continuing.": {
+      "source": "Computer Use now works with a selected window without moving your Mac’s pointer. If an action fails, Ditto can refocus the window before continuing.",
+      "hash": "0e4026110f138373"
+    },
+    "Connect workflow steps": {
+      "source": "Connect workflow steps",
+      "hash": "59cc9c1e131fc4df"
+    },
+    "Create branches from any step": {
+      "source": "Create branches from any step",
+      "hash": "5b49fdffa2b8b01d"
+    },
+    "Customize agents": {
+      "source": "Customize agents",
+      "hash": "269dfd816369435e"
+    },
+    "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it.": {
+      "source": "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it.",
+      "hash": "a80cfc85d555a2af"
+    },
+    "Ditto keeps the selected recipient visible while it sends an agent transfer.": {
+      "source": "Ditto keeps the selected recipient visible while it sends an agent transfer.",
+      "hash": "3696b5134d0b3b6d"
+    },
+    "Edit documents": {
+      "source": "Edit documents",
+      "hash": "c06bd912bae68342"
+    },
+    "Edit workflow branches": {
+      "source": "Edit workflow branches",
+      "hash": "88e08d31b45fd8ec"
+    },
+    "Edit workflow decisions": {
+      "source": "Edit workflow decisions",
+      "hash": "5d40f75c3b77103d"
+    },
+    "Edit workflows with confidence": {
+      "source": "Edit workflows with confidence",
+      "hash": "b364a10879f9948e"
+    },
+    "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change.": {
+      "source": "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change.",
+      "hash": "77cc226960fe8f0e"
+    },
+    "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.": {
+      "source": "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.",
+      "hash": "eaa7474ca4724585"
+    },
+    "Give each branch its own condition": {
+      "source": "Give each branch its own condition",
+      "hash": "f2fb9c755640ff98"
+    },
+    "Identify long destination names": {
+      "source": "Identify long destination names",
+      "hash": "8d07360d0dd8d4bf"
+    },
+    "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file.": {
+      "source": "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file.",
+      "hash": "4e464e24fa1ee567"
+    },
+    "If another tab creates a workflow from the same draft, Ditto stops saving the draft, keeps your typed changes, and offers to open the created workflow.": {
+      "source": "If another tab creates a workflow from the same draft, Ditto stops saving the draft, keeps your typed changes, and offers to open the created workflow.",
+      "hash": "8bd6cb41b01234bd"
+    },
+    "If the selected parent epic is removed or no longer matches the project, Ditto clears that selection so you can add the todo. “New project…” no longer appears as a search result on an empty board.": {
+      "source": "If the selected parent epic is removed or no longer matches the project, Ditto clears that selection so you can add the todo. “New project…” no longer appears as a search result on an empty board.",
+      "hash": "7521b704351602e1"
+    },
+    "Keep computer actions focused on one window": {
+      "source": "Keep computer actions focused on one window",
+      "hash": "c01d6bda33d92d5b"
+    },
+    "Keep decision branches working as answers change": {
+      "source": "Keep decision branches working as answers change",
+      "hash": "6bf320bed2939fbe"
+    },
+    "Keep each branch's selections when editing": {
+      "source": "Keep each branch's selections when editing",
+      "hash": "f2e8e3fc38d23cfb"
+    },
+    "Keep edits when another tab creates a workflow": {
+      "source": "Keep edits when another tab creates a workflow",
+      "hash": "ac77b4427a34932c"
+    },
+    "Keep existing avatar accessories in the preview": {
+      "source": "Keep existing avatar accessories in the preview",
+      "hash": "7be121ac2cd1ed94"
+    },
+    "Keep parent selections in sync with the project": {
+      "source": "Keep parent selections in sync with the project",
+      "hash": "969ca718d056dd32"
+    },
+    "Keep the connection form open when choosing a suggestion": {
+      "source": "Keep the connection form open when choosing a suggestion",
+      "hash": "fbf38aa30896c497"
+    },
+    "Keep the recipient visible while sending": {
+      "source": "Keep the recipient visible while sending",
+      "hash": "3a1a6f7551dd13c8"
+    },
+    "Keep the selected destination visible": {
+      "source": "Keep the selected destination visible",
+      "hash": "d23460b55e08c701"
+    },
+    "Keep workflow drafts": {
+      "source": "Keep workflow drafts",
+      "hash": "14ec9c1b9ab2aced"
+    },
+    "Keep workflow drafts safe across tabs": {
+      "source": "Keep workflow drafts safe across tabs",
+      "hash": "c49891e0c2b391fd"
+    },
+    "Keep workflow logic intact when rearranging steps": {
+      "source": "Keep workflow logic intact when rearranging steps",
+      "hash": "34aba9f9f5a1bc01"
+    },
+    "Keep your original text and formatting": {
+      "source": "Keep your original text and formatting",
+      "hash": "4fc86da5b3efd7e7"
+    },
+    "Keep your work when a file changes elsewhere": {
+      "source": "Keep your work when a file changes elsewhere",
+      "hash": "90b7869101de6502"
+    },
+    "Lay out workflow loops": {
+      "source": "Lay out workflow loops",
+      "hash": "46c280286dc03c49"
+    },
+    "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents.": {
+      "source": "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents.",
+      "hash": "d20c8063dbbb6ef9"
+    },
+    "Make workflow decision branches easier to follow": {
+      "source": "Make workflow decision branches easier to follow",
+      "hash": "f7b55afeb53aaa82"
+    },
+    "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run.": {
+      "source": "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run.",
+      "hash": "63100b3d9b374868"
+    },
+    "Open the Skills window at the top": {
+      "source": "Open the Skills window at the top",
+      "hash": "9b7c3141a0cbe6af"
+    },
+    "Organize your todos": {
+      "source": "Organize your todos",
+      "hash": "45ee81815edc0bc0"
+    },
+    "Preserve conditions and loops when moving steps": {
+      "source": "Preserve conditions and loops when moving steps",
+      "hash": "10896fecfff1daeb"
+    },
+    "Recover document edits": {
+      "source": "Recover document edits",
+      "hash": "65ed7882bf99c483"
+    },
+    "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave.": {
+      "source": "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave.",
+      "hash": "aea3ed4574d25383"
+    },
+    "Restore removed steps and understand blocked moves": {
+      "source": "Restore removed steps and understand blocked moves",
+      "hash": "78076d08e07b1d6d"
+    },
+    "Return to search after closing connection details": {
+      "source": "Return to search after closing connection details",
+      "hash": "c85a8546ff58ffca"
+    },
+    "Run parallel connections side by side": {
+      "source": "Run parallel connections side by side",
+      "hash": "63cf1d62daad6e48"
+    },
+    "Save changes to reopened drafts": {
+      "source": "Save changes to reopened drafts",
+      "hash": "6cd08a24f53ef331"
+    },
+    "See costs for fan out and sub-workflow steps": {
+      "source": "See costs for fan out and sub-workflow steps",
+      "hash": "468120c20f9d720d"
+    },
+    "See the current skills when opening the Skills window": {
+      "source": "See the current skills when opening the Skills window",
+      "hash": "3c38ad00001835bd"
+    },
+    "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection.": {
+      "source": "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection.",
+      "hash": "1213eef5fe2aeddf"
+    },
+    "Show loop paths beside the steps they pass": {
+      "source": "Show loop paths beside the steps they pass",
+      "hash": "89094c2422ba4658"
+    },
+    "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it.": {
+      "source": "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it.",
+      "hash": "c439b8c8e1c39348"
+    },
+    "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes.": {
+      "source": "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes.",
+      "hash": "7bca30a52e468fe0"
+    },
+    "The destination you chose stays visible while an agent merge is in progress.": {
+      "source": "The destination you chose stays visible while an agent merge is in progress.",
+      "hash": "6afa2cde0a90867a"
+    },
+    "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load.": {
+      "source": "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load.",
+      "hash": "cab88c0d116a02f3"
+    },
+    "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals.": {
+      "source": "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals.",
+      "hash": "6e76499f853642b3"
+    },
+    "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow.": {
+      "source": "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow.",
+      "hash": "7ed405949a0f994f"
+    },
+    "Transfer agents": {
+      "source": "Transfer agents",
+      "hash": "f3d520548a748fc0"
+    },
+    "Understand why a merge cannot proceed": {
+      "source": "Understand why a merge cannot proceed",
+      "hash": "c320b6f46d17a41d"
+    },
+    "Understand workflow costs": {
+      "source": "Understand workflow costs",
+      "hash": "4b17fb58629fdef3"
+    },
+    "Use Computer Use on Mac": {
+      "source": "Use Computer Use on Mac",
+      "hash": "8372ed0046bf8dca"
+    },
+    "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable.": {
+      "source": "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable.",
+      "hash": "6fb236e27190aed2"
+    },
+    "When searching for another app closes the current connection details, focus returns to the app search field if it was inside the details panel.": {
+      "source": "When searching for another app closes the current connection details, focus returns to the app search field if it was inside the details panel.",
+      "hash": "7d66b5970dd8089c"
+    },
+    "You can undo removing a workflow step. The editor now explains why it cannot move a step.": {
+      "source": "You can undo removing a workflow step. The editor now explains why it cannot move a step.",
+      "hash": "c20676f0ce205766"
+    },
+    "If Gmail cannot confirm whether a message sent, the away summary now tells you instead of leaving the result unclear.": {
+      "hash": "421323e7ad10a693",
+      "source": "If Gmail cannot confirm whether a message sent, the away summary now tells you instead of leaving the result unclear."
+    },
+    "Keep Save available while previewing a file": {
+      "hash": "4648e5183c8d85db",
+      "source": "Keep Save available while previewing a file"
+    },
+    "Know when Gmail cannot confirm a send": {
+      "hash": "6f1b2e8bb0c8fe81",
+      "source": "Know when Gmail cannot confirm a send"
+    },
+    "Reply to email from your away summary": {
+      "hash": "1a3787c4e07a137e",
+      "source": "Reply to email from your away summary"
+    },
+    "Review and answer waiting email": {
+      "hash": "1c9d54a3ff9e2811",
+      "source": "Review and answer waiting email"
+    },
+    "Save files from previews": {
+      "hash": "93c5367f0cca9b6c",
+      "source": "Save files from previews"
+    },
+    "The “while you were away” list now includes emails waiting for a reply and Gmail drafts you have not sent. Review each message and its recipients, then send it with a tap.": {
+      "hash": "1048f4ef2adc807e",
+      "source": "The “while you were away” list now includes emails waiting for a reply and Gmail drafts you have not sent. Review each message and its recipients, then send it with a tap."
+    },
+    "The Save action remains available in file previews, and the download action is easier to recognize.": {
+      "hash": "940173b8bfa2fa22",
+      "source": "The Save action remains available in file previews, and the download action is easier to recognize."
     }
   }
 }

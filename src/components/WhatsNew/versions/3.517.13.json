@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Lay out workflow loops",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show loop paths beside the steps they pass",
+          "description": "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow."
+        }
+      ]
+    }
+  ]
+}

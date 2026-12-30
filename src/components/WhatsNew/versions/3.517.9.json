@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage agent skills",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the current skills when opening the Skills window",
+          "description": "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand workflow costs",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See costs for fan out and sub-workflow steps",
+          "description": "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work."
+        }
+      ]
+    }
+  ]
+}
