@@ -10,10 +10,10 @@ import {
   markNotificationSeen,
   needsYouList,
   notificationList as notificationListSignal,
+  notificationMembers,
   notificationPeekQueue as notificationPeekQueueSignal,
   notificationPeek as notificationPeekSignal,
   notificationPreviewText,
-  othersInGroup,
   removeNotification,
   replaceNotificationIdentity,
   replaceServerNotifications,
@@ -1137,7 +1137,9 @@ describe("notificationPreviewText (DITTO-1792)", () => {
     // Quiet, while the last one is unread: that one stays the row.
     runFrame("b", 2, { quiet: true })
     expect(notificationList().map((row) => row.id)).toEqual(["srv:a"])
-    expect(othersInGroup("srv:a")).toBe(1)
+    expect(
+      notificationMembers(notificationList()[0]).map((run) => run.id)
+    ).toEqual(["srv:b", "srv:a"])
     expect(notificationPeek()?.id).toBe("srv:a")
     expect(unreadNotificationCount()).toBe(1)
     // Once it is read, a quiet run is the row, unread, without popping up.

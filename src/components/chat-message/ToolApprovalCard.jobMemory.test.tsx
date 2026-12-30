@@ -154,8 +154,11 @@ describe("ToolApprovalCard for a job's request about a memory", () => {
         },
       })
     )
+    // The folded details repeat it, so look where the person decides.
     expect(
-      await screen.findByText("content contains possible phone number")
+      await screen.findByText("content contains possible phone number", {
+        selector: "[data-job-memory-request] *",
+      })
     ).toBeTruthy()
     expect(screen.getByLabelText("Text of the memory").textContent).toContain(
       "Call Ana"
@@ -221,7 +224,11 @@ describe("ToolApprovalCard for a job's request about a memory", () => {
     expect(
       (await screen.findByLabelText("Text of the memory")).textContent
     ).toContain("[U+FEFF]")
-    expect(screen.getByText(/New\[U\+202E\] sentence/)).toBeTruthy()
+    expect(
+      screen.getByText(/New\[U\+202E\] sentence/, {
+        selector: "[data-job-memory-request] *",
+      })
+    ).toBeTruthy()
     const files = screen.getByLabelText("Attachments").textContent
     expect(files).toContain("Untitled")
     expect(files).toContain("a.png")

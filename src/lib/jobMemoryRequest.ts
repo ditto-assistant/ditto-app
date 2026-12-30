@@ -67,7 +67,7 @@ const PLACED = new Set([
 
 // Shown as the old and the new text already.
 const SHOWN_AS_TEXT = new Set(["content", "edits"])
-// Says nothing to a person. "Review exact arguments" has it.
+// Says nothing to a person. "Review details" has it.
 const TECHNICAL = new Set(["baseRevision"])
 
 /** Undefined when the row is no such request, or has no text to decide about. */

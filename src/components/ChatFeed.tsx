@@ -424,6 +424,10 @@ import {
   refreshNotificationInbox,
   useNotificationInbox,
 } from "@/hooks/useNotificationInbox"
+import {
+  chatAgentNamesOf,
+  publishChatAgentNames,
+} from "@/components/notifications/notificationSenders"
 import { useConnectorAttention } from "@/hooks/useConnectorAttention"
 import {
   cardSurfaceView,
@@ -1248,6 +1252,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // the app-wide boundary and remount `#main-content`, losing scroll and focus
   // on every surface at once.
   useNotificationInbox()
+  createEffect(
+    () => chatAgentNamesOf(sessions(), sidebarAgents()),
+    publishChatAgentNames
+  )
   // Broken chat-app connections surface in the same inbox. Client-derived
   // from durable connection state, refreshed by connection events —
   // see useConnectorAttention. Mounted here for the same reason as the inbox:

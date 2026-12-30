@@ -1,3 +1,5 @@
+import { valueFields } from "@/components/notifications/approvalReview"
+import { ReviewFields } from "@/components/notifications/ReviewFields"
 import { useWaiting } from "@/components/pixel3d/waiting"
 import { useOptionalComposeContext } from "@/contexts/ComposeContext"
 import { activePersonalPRThreadId } from "@/lib/codeThreads"
@@ -938,7 +940,6 @@ export const ToolApprovalCard: Component<{
     })
   }
 
-  const argumentsJSON = createMemo(() => JSON.stringify(args(), null, 2))
   const isWhatsAppSend = () => row()?.toolName === "whatsapp_send_message"
   const whatsAppSendConfirmed = () => {
     const result = row()?.result
@@ -1994,14 +1995,14 @@ export const ToolApprovalCard: Component<{
           }
         >
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-            <T>Review exact arguments</T>
+            <T>Review details</T>
           </summary>
-          <pre
+          <div
             tabindex="0"
-            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm [overflow-wrap:anywhere] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {argumentsJSON()}
-          </pre>
+            <ReviewFields fields={valueFields(args(), t)} />
+          </div>
         </details>
       </DecidedApprovalShell>
     )
@@ -2274,14 +2275,14 @@ export const ToolApprovalCard: Component<{
 
               <details class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  <T>Review exact arguments</T>
+                  <T>Review details</T>
                 </summary>
-                <pre
+                <div
                   tabindex="0"
-                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm [overflow-wrap:anywhere] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {argumentsJSON()}
-                </pre>
+                  <ReviewFields fields={valueFields(args(), t)} />
+                </div>
               </details>
 
               <Show

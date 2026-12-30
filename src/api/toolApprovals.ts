@@ -1,5 +1,6 @@
 import { z } from "zod"
-import type { ShownMark } from "@/api/chatToolApprovals"
+import { RequestedBySchema, type ShownMark } from "@/api/chatToolApprovals"
+import { SendPresentationSchema } from "@/api/sendPresentation"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
 
 /**
@@ -68,6 +69,9 @@ const ToolApprovalSchema = z.object({
     .object({ graphId: z.string(), sessionId: z.string().trim().min(1) })
     .nullish()
     .catch(undefined),
+  requestedBy: RequestedBySchema,
+  /** A send in words, as its chat card shows it. */
+  presentation: SendPresentationSchema.nullish().catch(undefined),
 })
 
 export type ToolApproval = z.infer<typeof ToolApprovalSchema>

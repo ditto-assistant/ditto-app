@@ -169,8 +169,8 @@ describe("V2 notification workflow questions", () => {
     expect(screen.getAllByRole("button", { name: "Send answer" })).toHaveLength(
       1
     )
-    expect(screen.getByText(/Dec 15.*9:30/)).toBeVisible()
-    expect(screen.getByText(/Dec 16.*9:30:47/)).toBeVisible()
+    expect(screen.getByTitle(/12\/15\/2026.*9:30/)).toBeVisible()
+    expect(screen.getByTitle(/12\/16\/2026.*9:30:47/)).toBeVisible()
   })
 
   it("does not reopen an accepted answer on stale inbox replay", async () => {
