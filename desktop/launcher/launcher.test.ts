@@ -79,6 +79,8 @@ const view = (input: Partial<ViewInput>) =>
     to: null,
     chats: { apps: [], chats: [], loading: false },
     apps,
+    profiles: [],
+    profileStep: null,
     agents,
     results: [],
     usage: none,
@@ -242,7 +244,11 @@ describe("launcher input from other windows", () => {
   })
 
   it("reads a damaged settings file as empty", () => {
-    const empty = { settings: { shortcut: null }, usage: none }
+    const empty = {
+      settings: { shortcut: null },
+      usage: none,
+      nicknames: {},
+    }
     expect(parseStore("nope")).toEqual(empty)
     expect(
       parseStore({

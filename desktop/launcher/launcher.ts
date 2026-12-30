@@ -12,6 +12,7 @@ import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
+import { openProfile, readProfiles } from "./chrome"
 import { readAppHistory } from "./history"
 import {
   EMAIL_APP,
@@ -31,6 +32,7 @@ import {
   parseSnapshot,
   type SpotlightConflict,
 } from "./model"
+import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage } from "./rank"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
@@ -100,6 +102,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let panelReady = false
   let openWhenReady = false
   let apps: LauncherApp[] = []
+  let profiles: Awaited<ReturnType<typeof readProfiles>> = []
   let snapshot: LauncherSnapshot | null = null
   let shortcutActive = false
   let registered: string | null = null
@@ -124,6 +127,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     send({
       type: "state",
       apps,
+      profiles: profiles.map((profile) => ({
+        ...profile,
+        nickname: store.nicknames[profile.id] ?? "",
+      })),
       snapshot,
       usage: store.usage,
       settings: store.settings,
@@ -142,6 +149,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     sendState()
   }
 
+  const refreshProfiles = async () => {
+    profiles = await readProfiles(apps)
+    sendState()
+  }
+
   let scanning: Promise<void> | null = null
   const refreshApps = () => {
     scanning ??= scanApps(roots)
@@ -151,6 +163,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         sendState()
         await Promise.all([
           refreshHistory(),
+          refreshProfiles(),
           icons.load(found, (loaded) => send({ type: "icons", icons: loaded })),
         ])
       })
@@ -170,6 +183,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     // While hidden, so the list never reorders under the person's hand.
     if (!scanning && performance.now() - historyAt > HISTORY_MS)
       void refreshHistory()
+    if (!scanning) void refreshProfiles()
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
     resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
@@ -394,6 +408,35 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           return false
         }
         remember(appKey(found.id), args[1])
+        return true
+      }
+      case "open-profile": {
+        const [id, query, link] = args
+        const profile = profiles.find((row) => row.id === id)
+        const url = typeof link === "string" ? parseLink(link) : null
+        if (!profile || (link !== null && !url)) return false
+        hide()
+        if (!(await openProfile(profile, url))) {
+          options.logError("Could not open a browser profile")
+          void refreshApps()
+          show()
+          send({ type: "notice", text: `${profile.name} could not be opened.` })
+          return false
+        }
+        if (url) remember(linkKey(url, profile.id), "")
+        remember(profileKey(profile.id), url ? "" : query)
+        return true
+      }
+      case "name-profile": {
+        const [id, nickname] = args
+        if (typeof nickname !== "string") return false
+        if (!profiles.some((row) => row.id === id)) return false
+        const { [id as string]: _old, ...rest } = store.nicknames
+        const name = nickname.trim().slice(0, MAX_NICKNAME)
+        void store.update({
+          nicknames: name ? { ...rest, [id as string]: name } : rest,
+        })
+        sendState()
         return true
       }
       case "open-agent": {
