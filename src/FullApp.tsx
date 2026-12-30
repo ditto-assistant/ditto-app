@@ -173,7 +173,7 @@ const PersonalitySkeletonModal = () => {
   return (
     <Modal
       id={ModalId.personalityAssessments}
-      title={t(msg("Ditto's Personality"))}
+      title={t(msg("Ditto's personality"))}
       icon={<UserCheck class="h-5 w-5 text-purple-500" />}
     >
       <PersonalitySkeleton />

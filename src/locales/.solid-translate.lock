@@ -2006,6 +2006,10 @@
       "hash": "7f2e1e4284eb7c9f",
       "source": "Be my daily companion"
     },
+    "Be naturally yourself": {
+      "hash": "a651ccd0118117e8",
+      "source": "Be naturally yourself"
+    },
     "Be Naturally Yourself": {
       "hash": "d86db6f8553c9946",
       "source": "Be Naturally Yourself"
@@ -2018,6 +2022,10 @@
       "hash": "edf8d3f1781f32f0",
       "source": "Behavior"
     },
+    "Big Five personality pentagon chart": {
+      "hash": "bc01ab579a3b9a6a",
+      "source": "Big Five personality pentagon chart"
+    },
     "Big Five Personality Pentagon Chart": {
       "hash": "b3dfcc858de3b545",
       "source": "Big Five Personality Pentagon Chart"
@@ -2025,6 +2033,10 @@
     "Big Five personality pentagon showing scores: {{scores}}": {
       "hash": "d07a98a0480447cf",
       "source": "Big Five personality pentagon showing scores: {{scores}}"
+    },
+    "Big Five personality results": {
+      "hash": "5d9bc5dd3cbb7c51",
+      "source": "Big Five personality results"
     },
     "Big Five Personality Results": {
       "hash": "3e92ec2fdf1a9c68",
@@ -3250,6 +3262,10 @@
       "hash": "9bd88f2485acbb94",
       "source": "Desktop"
     },
+    "Detailed analysis": {
+      "hash": "df95c58ef896bbbc",
+      "source": "Detailed analysis"
+    },
     "Detailed Analysis": {
       "hash": "4578276a76ca7999",
       "source": "Detailed Analysis"
@@ -3282,9 +3298,17 @@
       "hash": "63b8e3ca38a0e5d9",
       "source": "Device verification code"
     },
+    "Dimension breakdown": {
+      "hash": "1e6f7acf00969e44",
+      "source": "Dimension breakdown"
+    },
     "Dimension Breakdown": {
       "hash": "0df716eaf7b6e15f",
       "source": "Dimension Breakdown"
+    },
+    "Dimension scores": {
+      "hash": "8813e4d40a54b98e",
+      "source": "Dimension scores"
     },
     "Dimension Scores": {
       "hash": "7edb59628a05dda7",
@@ -3305,6 +3329,10 @@
     "Disabled": {
       "hash": "75081b593d15cf6e",
       "source": "Disabled"
+    },
+    "DISC personality results": {
+      "hash": "fc5efe28fcee390b",
+      "source": "DISC personality results"
     },
     "DISC Personality Results": {
       "hash": "b0cf91c1dcaaa358",
@@ -3494,6 +3522,10 @@
       "hash": "6704f5411ee7f817",
       "source": "Ditto is already processing a request."
     },
+    "Ditto is getting to know you better": {
+      "hash": "58b968f165eab726",
+      "source": "Ditto is getting to know you better"
+    },
     "Ditto is Getting to Know You Better": {
       "hash": "3f06818c29e2964a",
       "source": "Ditto is Getting to Know You Better"
@@ -3501,6 +3533,10 @@
     "Ditto is getting to know you better! Check back in a few minutes.": {
       "hash": "7daff7d7753cf87a",
       "source": "Ditto is getting to know you better! Check back in a few minutes."
+    },
+    "Ditto is learning...": {
+      "hash": "bcbf4d096f77f563",
+      "source": "Ditto is learning..."
     },
     "Ditto is Learning...": {
       "hash": "ef5f4ca5b2faf44d",
@@ -3593,6 +3629,10 @@
     "Ditto: {{name}}. Activate to switch or create a Ditto.": {
       "hash": "7f5c799ebf0b9d56",
       "source": "Ditto: {{name}}. Activate to switch or create a Ditto."
+    },
+    "Ditto's personality": {
+      "hash": "61cd5991aa9931d6",
+      "source": "Ditto's personality"
     },
     "Ditto's Personality": {
       "hash": "be185afb289a1b37",
@@ -5218,6 +5258,10 @@
       "hash": "1037697c8c1cd5ee",
       "source": "Max turns"
     },
+    "MBTI personality results": {
+      "hash": "3e19546a260965fb",
+      "source": "MBTI personality results"
+    },
     "MBTI Personality Results": {
       "hash": "4dfed23b921a0243",
       "source": "MBTI Personality Results"
@@ -6130,6 +6174,10 @@
       "hash": "95a295627e54e34a",
       "source": "Personality"
     },
+    "Personality dimensions": {
+      "hash": "24aca607c5fac803",
+      "source": "Personality dimensions"
+    },
     "Personality Dimensions": {
       "hash": "77409c1cf35ef179",
       "source": "Personality Dimensions"
@@ -6137,6 +6185,10 @@
     "Personality insights available": {
       "hash": "4d4e82bace1167a9",
       "source": "Personality insights available"
+    },
+    "Personality summary": {
+      "hash": "40461af7913e3039",
+      "source": "Personality summary"
     },
     "Personality Summary": {
       "hash": "9c6893780e1ceb99",
@@ -6193,6 +6245,10 @@
     "Pro": {
       "hash": "957b0b874524d09a",
       "source": "Pro"
+    },
+    "Pro tip": {
+      "hash": "8265040ceee7e264",
+      "source": "Pro tip"
     },
     "Pro Tip": {
       "hash": "676ead35fcfed355",
@@ -7334,6 +7390,10 @@
       "hash": "62f2ccfffcc5103e",
       "source": "Secondary"
     },
+    "Secondary style": {
+      "hash": "3d8428d602fc7aec",
+      "source": "Secondary style"
+    },
     "Secondary Style": {
       "hash": "5a6a853f4c2f9ef6",
       "source": "Secondary Style"
@@ -7530,6 +7590,10 @@
       "hash": "ac58227109f506c3",
       "source": "Share {0} more conversations"
     },
+    "Share goals & aspirations": {
+      "hash": "aafd63c8dfbb5a7c",
+      "source": "Share goals & aspirations"
+    },
     "Share Goals & Aspirations": {
       "hash": "3243fddae4177bbd",
       "source": "Share Goals & Aspirations"
@@ -7553,6 +7617,10 @@
     "Share with people and Dittos": {
       "hash": "c353bef78a149cec",
       "source": "Share with people and Dittos"
+    },
+    "Share your daily life": {
+      "hash": "aaff59732968f3be",
+      "source": "Share your daily life"
     },
     "Share Your Daily Life": {
       "hash": "5f337467e7265208",
@@ -7893,6 +7961,10 @@
     "Start a chat": {
       "hash": "d80b18887aa96fc3",
       "source": "Start a chat"
+    },
+    "Start analysis": {
+      "hash": "fd46355dd422d985",
+      "source": "Start analysis"
     },
     "Start Analysis": {
       "hash": "f42900d778c8a6c3",
@@ -8261,6 +8333,10 @@
     "Take this branch if…": {
       "hash": "53f57511617ccd0f",
       "source": "Take this branch if…"
+    },
+    "Talk about relationships": {
+      "hash": "663882a42da1e20c",
+      "source": "Talk about relationships"
     },
     "Talk About Relationships": {
       "hash": "4012e4292414dd2e",
@@ -9050,6 +9126,10 @@
       "hash": "d0984c675df9b323",
       "source": "View files"
     },
+    "View full details": {
+      "hash": "d4d3a809a114bb2c",
+      "source": "View full details"
+    },
     "View Full Details": {
       "hash": "cdd2b6f8e5fe2184",
       "source": "View Full Details"
@@ -9562,9 +9642,17 @@
       "hash": "b2b7c5b885d19850",
       "source": "Your CI/agent key is ready. Copy it now because"
     },
+    "Your connection style": {
+      "hash": "2c834a229c76a31c",
+      "source": "Your connection style"
+    },
     "Your Connection Style": {
       "hash": "5bc7ded71df9940d",
       "source": "Your Connection Style"
+    },
+    "Your core nature": {
+      "hash": "64f8dcf171f351d9",
+      "source": "Your core nature"
     },
     "Your Core Nature": {
       "hash": "35da85b7385d7c91",
@@ -9577,6 +9665,10 @@
     "Your current model's separate data-retention notice still applies. This permission only covers sending data so Ditto can function.": {
       "hash": "68e46672eb3a4f49",
       "source": "Your current model's separate data-retention notice still applies. This permission only covers sending data so Ditto can function."
+    },
+    "Your DISC profile": {
+      "hash": "f524f38834f14f44",
+      "source": "Your DISC profile"
     },
     "Your DISC Profile": {
       "hash": "ebf0e9141e752e1d",
@@ -9622,9 +9714,17 @@
       "hash": "f69da1d3235d9f92",
       "source": "your other apps' workspaces"
     },
+    "Your personality": {
+      "hash": "db037b3a6a64bb01",
+      "source": "Your personality"
+    },
     "Your Personality": {
       "hash": "8da0a8be514d6064",
       "source": "Your Personality"
+    },
+    "Your personality type": {
+      "hash": "8247e1c1148df033",
+      "source": "Your personality type"
     },
     "Your Personality Type": {
       "hash": "b83168cbd4176c31",
@@ -9669,6 +9769,10 @@
     "Your Slack account is linked. Head back to Slack and keep chatting with Ditto there.": {
       "hash": "45ddb3bba714e23d",
       "source": "Your Slack account is linked. Head back to Slack and keep chatting with Ditto there."
+    },
+    "Your strongest qualities": {
+      "hash": "7901303457906854",
+      "source": "Your strongest qualities"
     },
     "Your Strongest Qualities": {
       "hash": "d01cf58896c6ac21",
@@ -10138,9 +10242,17 @@
       "hash": "2c40793b1e9e8066",
       "source": "Build Default"
     },
+    "Building a meaningful friendship with Ditto": {
+      "hash": "1e37811130114176",
+      "source": "Building a meaningful friendship with Ditto"
+    },
     "Building a Meaningful Friendship with Ditto": {
       "hash": "4ccf0f8aab467ba8",
       "source": "Building a Meaningful Friendship with Ditto"
+    },
+    "Building your connection with Ditto": {
+      "hash": "4c4fbb895f66e407",
+      "source": "Building your connection with Ditto"
     },
     "Building Your Connection with Ditto": {
       "hash": "ae1c66e880325213",
@@ -10538,9 +10650,17 @@
       "hash": "f9a9058c0c22e511",
       "source": "Header value"
     },
+    "Help Ditto know you": {
+      "hash": "3bf6a8909fffdfcd",
+      "source": "Help Ditto know you"
+    },
     "Help Ditto Know You": {
       "hash": "52a8d1645d308d80",
       "source": "Help Ditto Know You"
+    },
+    "Help Ditto understand you better": {
+      "hash": "9daded767c9ff22a",
+      "source": "Help Ditto understand you better"
     },
     "Help Ditto Understand You Better": {
       "hash": "32ebb74a75f5b398",
@@ -10618,6 +10738,10 @@
       "hash": "a4b83208723b0700",
       "source": "How confident Ditto is in this suggestion"
     },
+    "How Ditto answered": {
+      "hash": "1d6749de6568954c",
+      "source": "How Ditto answered"
+    },
     "How Ditto Answered": {
       "hash": "e50e4c2aaa06f69b",
       "source": "How Ditto Answered"
@@ -10642,6 +10766,10 @@
       "hash": "a0ea76aa08a836b8",
       "source": "How varied your personality dimensions are"
     },
+    "How well does Ditto know you?": {
+      "hash": "dc14c752ad5756d3",
+      "source": "How well does Ditto know you?"
+    },
     "How Well Does Ditto Know You?": {
       "hash": "6620be5de663ed16",
       "source": "How Well Does Ditto Know You?"
@@ -10653,6 +10781,10 @@
     "How you process the world and make decisions": {
       "hash": "ff13dd08df6ff709",
       "source": "How you process the world and make decisions"
+    },
+    "How you see the world": {
+      "hash": "fc73690246093d82",
+      "source": "How you see the world"
     },
     "How You See the World": {
       "hash": "4213bf8a770dd024",
@@ -11314,6 +11446,10 @@
       "hash": "efe10c80ec8a9f38",
       "source": "Primary"
     },
+    "Primary style": {
+      "hash": "715fe35fb90d9ce6",
+      "source": "Primary style"
+    },
     "Primary Style": {
       "hash": "b49c80530a720be8",
       "source": "Primary Style"
@@ -11593,6 +11729,10 @@
     "/ million tokens": {
       "hash": "06db575e8b0223ec",
       "source": "/ million tokens"
+    },
+    "← Back to your insights": {
+      "hash": "a2a9da71bb2861b4",
+      "source": "← Back to your insights"
     },
     "← Back to Your Insights": {
       "hash": "529f2fadddcd17c0",
@@ -12333,6 +12473,10 @@
     "Update": {
       "hash": "c1c1009d3f37ec05",
       "source": "Update"
+    },
+    "Update Ditto's understanding": {
+      "hash": "9b8123d2a9a7e38b",
+      "source": "Update Ditto's understanding"
     },
     "Update Ditto's Understanding": {
       "hash": "96dd67fed3a1a9f1",

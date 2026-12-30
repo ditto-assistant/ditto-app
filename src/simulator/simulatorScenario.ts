@@ -88,7 +88,7 @@ import { isSimulatorTermsName, type SimulatorTermsName } from "./termsState"
  * apps, for the "Publish a link" demo video (.ditto/videos/publish-a-link).
  *
  * `?scenario=personality-read` is Maya's account before Ditto has read her
- * personality: Insights → Personality starts empty, and Start Analysis runs a
+ * personality: Insights → Personality starts empty, and Start analysis runs a
  * short job that completes with Big Five, DISC and MBTI results (see
  * scenarios/personalityRead.ts).
  *
