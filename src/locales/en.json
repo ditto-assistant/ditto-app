@@ -23159,6 +23159,7 @@
   "Your prompt": "Your prompt",
   "Your Prompt": "Your Prompt",
   "Your provider keys": "Your provider keys",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.",
   "Your provider keys don't run any {{provider}} models.": "Your provider keys don't run any {{provider}} models.",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.",
   "Your public files live under this handle.": "Your public files live under this handle.",

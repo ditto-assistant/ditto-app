@@ -23160,6 +23160,7 @@
   "Your prompt": "Tu mensaje",
   "Your Prompt": "Tu Mensaje",
   "Your provider keys": "Tus claves de proveedores",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "Tus claves de proveedor no ejecutan ningún modelo de esta lista. Usa Auto o pásate a Pro para elegir cualquier modelo.",
   "Your provider keys don't run any {{provider}} models.": "Tus claves de proveedor no ejecutan ningún modelo de {{provider}}.",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "Tus claves de proveedor ahora se encuentran en Personalizar, en Modelos, donde eliges qué modelos usar. Puedes abrir la configuración de las claves desde las opciones de modelos y facturación, así como desde la configuración de las tareas de programación.",
   "Your public files live under this handle.": "Tus archivos públicos se encuentran bajo este identificador.",

@@ -74,6 +74,7 @@ import { useUserAvatar } from "@/hooks/useUserAvatar"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { isNativeIOSPlatform } from "@/lib/platform"
 import { handleRefusalMessage, notifyError } from "@/lib/errors"
+import { DITTO_HANDLE_FIELD_ID } from "@/lib/settingsDeepLinks"
 import { getErrorMessage } from "@/types/errors"
 
 const MAX_PROFILE_DESCRIPTION_LENGTH = 280
@@ -666,6 +667,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
               ref={(element) => {
                 handleInput = element
               }}
+              id={DITTO_HANDLE_FIELD_ID}
               value={profileForm.handle}
               onInput={(event) => {
                 // Drop a typed "@" here so it never counts against the cap.

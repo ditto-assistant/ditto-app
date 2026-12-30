@@ -23160,6 +23160,7 @@
   "Your prompt": "你的提示",
   "Your Prompt": "你的提示",
   "Your provider keys": "你的提供商密钥",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "您的供应商密钥无法运行此列表中的任何模型。请使用“自动”，或升级到 Pro 以选择任意模型。",
   "Your provider keys don't run any {{provider}} models.": "你的提供商密钥无法运行任何 {{provider}} 模型。",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "你的提供商密钥现在位于“自定义”的“模型”下，你可以在这里选择要使用的模型。你可以从模型和账单选项以及编码任务设置中打开密钥设置。",
   "Your public files live under this handle.": "您的公共文件在此句柄下。",

@@ -1,5 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/solid-query"
-import { type Component, createMemo, createSignal, Show } from "solid-js"
+import {
+  type Component,
+  createMemo,
+  createSignal,
+  Match,
+  Show,
+  Switch,
+} from "solid-js"
 import {
   type AgentModel,
   AgentModelSchema,
@@ -12,14 +19,18 @@ import {
 } from "@/api/accessibleKnowledgeGraphs"
 import { canMoveChatAgent } from "@/components/agents/agentMoveMerge"
 import MoveAgentDialog from "@/components/agents/MoveAgentDialog"
+import { flexiblePlanRestricts, hasOwnModelKey } from "@/api/billingResources"
 import { AutoModelControl } from "@/components/model-preferences/AutoModelControl"
 import { ModelPicker } from "@/components/model-preferences/ModelPicker"
 import { Button } from "@/components/ui/button"
 import { useAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useAuth } from "@/hooks/useAuth"
 import { CHAT_AGENTS_QUERY_KEY, useChatAgents } from "@/hooks/useChatAgents"
+import { requestSettings } from "@/hooks/useHomeScreen"
+import { useSavedKeys, useUserKeyStorage } from "@/hooks/useKeyStorage"
 import { useModelPreferences } from "@/hooks/useModelPreferences"
 import { useModelsSync } from "@/hooks/useModelsSync"
+import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
 import {
   autoLevelOf,
@@ -49,6 +60,8 @@ export const AgentModelField: Component<{
   threadId: string
   /** The graph the editor is scoped to ("" = main memory). */
   kgId: string
+  /** Closes the editor hosting this field, then opens a Settings page. */
+  leave?: (open: () => void) => void
   /** Called after the agent moves to another Space. */
   onMoved?: () => void
 }> = (props) => {
@@ -60,6 +73,27 @@ export const AgentModelField: Component<{
   const models = useModelsSync()
   const graphs = useAccessibleKnowledgeGraphs()
   const agents = useChatAgents()
+  // The model list and the backend's check both go by the person's own plan and
+  // keys, whichever space the agent lives in.
+  const billing = useResourceBilling()
+  const keyQuery = useUserKeyStorage()
+  const savedKeys = useSavedKeys()
+  // Free, Flex and Plus pick Auto, or a model their own provider keys run.
+  const pickAccess = createMemo(() => {
+    const plan = billing.snapshot()
+    if (!plan) return billing.query.isError ? "unknown" : "checking"
+    if (!flexiblePlanRestricts(plan, "manualModels")) return "all"
+    const keys = savedKeys()
+    if (!keys) return keyQuery.isError ? "unknown" : "checking"
+    return hasOwnModelKey(keys) ? "own_keys" : "locked"
+  })
+  // This list holds OpenRouter's catalog, which some keys run nothing from.
+  const ownKeysRunNothingHere = () =>
+    pickAccess() === "own_keys" &&
+    !teeOnly() &&
+    !models.isLoading() &&
+    !models.isError() &&
+    models.allModels().length === 0
   const [picking, setPicking] = createSignal(false)
   const [moving, setMoving] = createSignal(false)
 
@@ -287,8 +321,11 @@ export const AgentModelField: Component<{
             <Show when={picking()}>
               <div class="space-y-3">
                 <AutoModelControl
-                  level={autoLevelOf(current().agentModel)}
+                  // What the agent runs on, its own choice or the account's, so
+                  // the switch agrees with the row above.
+                  level={autoLevelOf(current().model)}
                   offByPickingModel
+                  lockedToAuto={pickAccess() === "locked"}
                   teeOnly={teeOnly()}
                   disabled={save.isPending}
                   onChange={(level) => {
@@ -298,22 +335,89 @@ export const AgentModelField: Component<{
                     msg("Ditto picks the model for each message to this agent")
                   )}
                 />
-                <ModelPicker
-                  value={
-                    autoLevelOf(current().agentModel) ||
-                    (teeOnly() && !isAllowedInTee(current().agentModel))
-                      ? ""
-                      : current().agentModel
-                  }
-                  // Without a model of its own the agent runs on the account's.
-                  savedValue={current().model}
-                  teeOnly={teeOnly()}
-                  onSelect={choose}
-                  hideSelectedSummary
-                  defaultLabel={t(msg("Account default ({{model}})"), {
-                    model: modelLabel(current().accountModel),
-                  })}
-                />
+                <Switch>
+                  <Match when={pickAccess() === "checking"}>
+                    <p class="text-sm text-muted-foreground" role="status">
+                      <T>Checking model access…</T>
+                    </p>
+                  </Match>
+                  <Match when={pickAccess() === "unknown"}>
+                    <div class="space-y-2">
+                      <p class="text-sm" role="status">
+                        <T>Could not check model access. Please try again.</T>
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={async () => {
+                          await Promise.all([
+                            billing.query.isError && billing.query.refetch(),
+                            keyQuery.isError && keyQuery.refetch(),
+                          ])
+                          // An answer replaces this button.
+                          scheduleRestoreFocusIfDropped(() => changeButton)
+                        }}
+                      >
+                        <T>Retry</T>
+                      </Button>
+                    </div>
+                  </Match>
+                  <Match
+                    when={pickAccess() === "locked" || ownKeysRunNothingHere()}
+                  >
+                    <div class="space-y-2" data-testid="agent-model-plan-limit">
+                      <p class="text-sm">
+                        <Show
+                          when={pickAccess() === "locked"}
+                          fallback={
+                            <T>
+                              Your provider keys don't run any model in this
+                              list. Use Auto, or upgrade to Pro to pick any
+                              model.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Your plan uses Auto to choose the model. Add your
+                            own provider key to pick its models, or upgrade to
+                            Pro to pick any model.
+                          </T>
+                        </Show>
+                      </p>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => {
+                          const open = () => requestSettings("usage")
+                          if (props.leave) props.leave(open)
+                          else open()
+                        }}
+                      >
+                        <T>Compare plans</T>
+                      </Button>
+                    </div>
+                  </Match>
+                  <Match when={true}>
+                    <ModelPicker
+                      value={
+                        autoLevelOf(current().agentModel) ||
+                        (teeOnly() && !isAllowedInTee(current().agentModel))
+                          ? ""
+                          : current().agentModel
+                      }
+                      // Without a model of its own the agent runs on the account's.
+                      savedValue={current().model}
+                      teeOnly={teeOnly()}
+                      onSelect={choose}
+                      hideSelectedSummary
+                      defaultLabel={t(msg("Account default ({{model}})"), {
+                        model: modelLabel(current().accountModel),
+                      })}
+                    />
+                  </Match>
+                </Switch>
               </div>
             </Show>
             <div
