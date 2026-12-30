@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Run frequent commands from the launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "Launch commands from your shell history",
+          "description": "Turn on command suggestions in Launcher settings to find commands you often use, with suggestions informed by when and what you typically run together. Run a command without opening a window, or press Option–Return to open the selected terminal."
+        }
+      ]
+    }
+  ]
+}

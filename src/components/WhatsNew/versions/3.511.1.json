@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Notifications in your language",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read notification controls and replies in your language",
+          "description": "The notifications panel, its controls, and supported reply messages now use your selected language, including notifications that arrive before translations finish loading. Labels also distinguish To-dos from Tasks."
+        }
+      ]
+    }
+  ]
+}
