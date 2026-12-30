@@ -93257,6 +93257,42 @@
     "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears.": {
       "hash": "9cd46f9938457022",
       "source": "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears."
+    },
+    "Get a warning before leaving unsaved changes": {
+      "source": "Get a warning before leaving unsaved changes",
+      "hash": "4d8567b819b073d3"
+    },
+    "Protect workflow edits": {
+      "source": "Protect workflow edits",
+      "hash": "8eea2a72cbfc556e"
+    },
+    "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.": {
+      "source": "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.",
+      "hash": "a3e863f4c5d67f51"
+    },
+    "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.": {
+      "hash": "8dc73881db446bb0",
+      "source": "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts."
+    },
+    "Avoid repeated merge attempts after a failure": {
+      "hash": "1b6bcbc288f6b5fd",
+      "source": "Avoid repeated merge attempts after a failure"
+    },
+    "Edit workflow inputs with confidence": {
+      "hash": "978ccdaa9076687f",
+      "source": "Edit workflow inputs with confidence"
+    },
+    "Keep input names in sync across workflow steps": {
+      "hash": "42e743ebed1d809a",
+      "source": "Keep input names in sync across workflow steps"
+    },
+    "Prevent repeated agent merge attempts": {
+      "hash": "646cddef44276aea",
+      "source": "Prevent repeated agent merge attempts"
+    },
+    "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.": {
+      "hash": "c36e5d45677ccb8c",
+      "source": "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty."
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Protect workflow edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Get a warning before leaving unsaved changes",
+          "description": "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits."
+        }
+      ]
+    }
+  ]
+}
