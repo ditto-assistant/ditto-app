@@ -40,6 +40,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { moveInRadioList } from "@/lib/radioListKeys"
@@ -293,6 +294,11 @@ export const MoveAgentDialog: Component<{
           <Button
             data-testid="move-agent-confirm"
             disabled={!target() || !movable() || move.isPending}
+            onKeyDown={(event) => {
+              // A failed move can re-enable the button before keyup.
+              if (event.key !== "Enter" || !event.repeat) return
+              if (!isComposingKey(event)) event.preventDefault()
+            }}
             onClick={confirm}
           >
             <ArrowRightLeft class="h-4 w-4" />
