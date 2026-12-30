@@ -3398,6 +3398,10 @@
       "hash": "ae9e10026615c184",
       "source": "Discard recording"
     },
+    "Discard removes your unsaved edits from this device.": {
+      "hash": "2523671aa1393dce",
+      "source": "Discard removes your unsaved edits from this device."
+    },
     "Discarded that draft.": {
       "hash": "755599c54936bde1",
       "source": "Discarded that draft."
@@ -4881,6 +4885,10 @@
     "Latest Models": {
       "hash": "99d8a6cb779957d0",
       "source": "Latest Models"
+    },
+    "Latest version loaded. Your edits are kept here until you leave this file.": {
+      "hash": "ce5eb8b366ad9f32",
+      "source": "Latest version loaded. Your edits are kept here until you leave this file."
     },
     "Layout": {
       "hash": "a511909161e1b84f",
@@ -8342,6 +8350,10 @@
       "hash": "245c0043b3badbcd",
       "source": "Switch artifact workspace"
     },
+    "Switch back": {
+      "hash": "fe080e0fb7e6fea9",
+      "source": "Switch back"
+    },
     "Switch Ditto": {
       "hash": "ddfad22b855c6bfd",
       "source": "Switch Ditto"
@@ -8825,6 +8837,10 @@
     "This file type is not editable": {
       "hash": "45f02a59e9def7d2",
       "source": "This file type is not editable"
+    },
+    "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it.": {
+      "hash": "797797f271dbf78e",
+      "source": "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it."
     },
     "This folder is empty": {
       "hash": "3043f9fa4d316295",
@@ -27973,6 +27989,10 @@
     "Restore message": {
       "hash": "f26b91a3798e2fc5",
       "source": "Restore message"
+    },
+    "Restore my edits": {
+      "hash": "2e9d04ea62155484",
+      "source": "Restore my edits"
     },
     "Restored unsaved edits from this device. Save to update the file.": {
       "hash": "536194388bb904d7",
@@ -60286,6 +60306,10 @@
       "hash": "12bd6f4b890797de",
       "source": "Your Ed25519 coldkey signs a fixed derivation message to derive your vault wrapping key ephemerally without typing a passphrase. Your private key never leaves your wallet, the signature is never stored, and you'll get a one-time recovery kit next."
     },
+    "Your edits are back. The version they replaced is kept here until you leave this file.": {
+      "hash": "b3887a2d1b8284de",
+      "source": "Your edits are back. The version they replaced is kept here until you leave this file."
+    },
     "Your email": {
       "hash": "33fe95ce02091218",
       "source": "Your email"
@@ -60981,6 +61005,10 @@
     "Saved and active workflows are now unlimited on every plan.": {
       "hash": "2edee7e22f9b2258",
       "source": "Saved and active workflows are now unlimited on every plan."
+    },
+    "Saved as a new file: {{name}}": {
+      "hash": "11f42565f9ec99dc",
+      "source": "Saved as a new file: {{name}}"
     },
     "See account merge status updates": {
       "hash": "3ab0f389d09833a0",
@@ -71961,6 +71989,10 @@
     "Save another account": {
       "hash": "cf7e967bf6e580f1",
       "source": "Save another account"
+    },
+    "Save as a new file": {
+      "hash": "ee4a3377fe2ac753",
+      "source": "Save as a new file"
     },
     "Save email settings": {
       "hash": "62e9e14986b3a757",
@@ -87629,6 +87661,10 @@
     "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog.": {
       "source": "The New agent dialog now places focus in the name field, so you can enter a name right away without accidentally closing the dialog.",
       "hash": "79725f7d57438621"
+    },
+    "The new file could not be saved. Your edits are still here.": {
+      "hash": "fb7563129c1fcfce",
+      "source": "The new file could not be saved. Your edits are still here."
     },
     "Download and rename files more smoothly": {
       "hash": "3127d0e183d2f8c2",
