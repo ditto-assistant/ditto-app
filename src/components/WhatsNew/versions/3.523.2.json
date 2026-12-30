@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep agent moves under control",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent a held key from retrying a move",
+          "description": "After an agent move fails, holding Enter no longer starts the move again."
+        }
+      ]
+    }
+  ]
+}

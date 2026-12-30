@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner Apps list",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Remove the extra count from Apps",
+          "description": "The Apps row no longer includes the extra count. Use Edit apps to open the app editor."
+        }
+      ]
+    }
+  ]
+}
