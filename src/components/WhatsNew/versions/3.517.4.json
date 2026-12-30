@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand agent merge limits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See why Ditto can't merge an agent",
+          "description": "When an agent has too many skills, Ditto now tells you why it can’t merge the agent."
+        }
+      ]
+    }
+  ]
+}
