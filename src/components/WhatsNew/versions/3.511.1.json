@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More translated notifications",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read the notifications panel in your language",
+          "description": "The notifications panel, reply labels, and related top-bar text now follow your selected language. Longer translated button labels also fit more clearly in the docked panel."
+        }
+      ]
+    }
+  ]
+}

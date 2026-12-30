@@ -92561,6 +92561,102 @@
     "Open the chat to check its outcome.": {
       "hash": "dfc676876b72c566",
       "source": "Open the chat to check its outcome."
+    },
+    "Choose a Chrome profile": {
+      "source": "Choose a Chrome profile",
+      "hash": "70e9e8b1bfe91dd6"
+    },
+    "Clearer away replies": {
+      "source": "Clearer away replies",
+      "hash": "052442f855622a0e"
+    },
+    "Clearer navigation labels": {
+      "source": "Clearer navigation labels",
+      "hash": "ab8d514dcdde8ada"
+    },
+    "Keep Cancel from opening an agent chat": {
+      "source": "Keep Cancel from opening an agent chat",
+      "hash": "378a9bace6ebc49b"
+    },
+    "Keep focus in question cards": {
+      "source": "Keep focus in question cards",
+      "hash": "e5cb0de1b881f2cc"
+    },
+    "More translated notifications": {
+      "source": "More translated notifications",
+      "hash": "03cefeb069626c50"
+    },
+    "Moving through a question card now keeps keyboard focus in the right place. Links back to questions are also easier to spot.": {
+      "source": "Moving through a question card now keeps keyboard focus in the right place. Links back to questions are also easier to spot.",
+      "hash": "b601c1097904c843"
+    },
+    "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board.": {
+      "source": "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board.",
+      "hash": "4865dc0a8dab7e1d"
+    },
+    "Pick a profile when launching Chrome": {
+      "source": "Pick a profile when launching Chrome",
+      "hash": "da7d60395d71b0af"
+    },
+    "Pressing Cancel while focused on a sidebar item no longer opens its agent chat if Enter is still held.": {
+      "source": "Pressing Cancel while focused on a sidebar item no longer opens its agent chat if Enter is still held.",
+      "hash": "cdcb02e68a6450a1"
+    },
+    "Read the notifications panel in your language": {
+      "source": "Read the notifications panel in your language",
+      "hash": "8d8dea0e68c547dc"
+    },
+    "See translated page names and to-dos": {
+      "source": "See translated page names and to-dos",
+      "hash": "b7820f5424c9f9f1"
+    },
+    "See your full drafted reply": {
+      "source": "See your full drafted reply",
+      "hash": "2adcfa232d536d84"
+    },
+    "Sidebar keyboard controls": {
+      "source": "Sidebar keyboard controls",
+      "hash": "9375dd1ab75def55"
+    },
+    "Smoother question cards": {
+      "source": "Smoother question cards",
+      "hash": "34b5b130d7a7fc09"
+    },
+    "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account.": {
+      "source": "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account.",
+      "hash": "8fada7f698f16de5"
+    },
+    "The notifications panel, reply labels, and related top-bar text now follow your selected language. Longer translated button labels also fit more clearly in the docked panel.": {
+      "source": "The notifications panel, reply labels, and related top-bar text now follow your selected language. Longer translated button labels also fit more clearly in the docked panel.",
+      "hash": "3506a031d7227f12"
+    },
+    "The reply box in the away summary now expands to show your full draft, with its Send button styled to match the main message bar.": {
+      "source": "The reply box in the away summary now expands to show your full draft, with its Send button styled to match the main message bar.",
+      "hash": "cb874192ee36ce98"
+    },
+    "If the keyboard needs to be retried while searching for an agent on mobile, the search stays open so you can continue.": {
+      "hash": "1ee3d4087cda4b6d",
+      "source": "If the keyboard needs to be retried while searching for an agent on mobile, the search stays open so you can continue."
+    },
+    "Keep mobile agent search ready": {
+      "hash": "b1215c4bab5c7729",
+      "source": "Keep mobile agent search ready"
+    },
+    "Keep search open after retrying the keyboard": {
+      "hash": "f41dc9e132b6307d",
+      "source": "Keep search open after retrying the keyboard"
+    },
+    "Mobile sidebar menus": {
+      "hash": "1465793c7388719a",
+      "source": "Mobile sidebar menus"
+    },
+    "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel now opens its menu without also starting a drag.": {
+      "hash": "91c308c1fc4b36af",
+      "source": "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel now opens its menu without also starting a drag."
+    },
+    "Open sidebar menus without starting a drag": {
+      "hash": "98bb167d3f478657",
+      "source": "Open sidebar menus without starting a drag"
     }
   }
 }

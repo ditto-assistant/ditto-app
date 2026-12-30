@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile sidebar menus",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open sidebar menus without starting a drag",
+          "description": "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel now opens its menu without also starting a drag."
+        }
+      ]
+    }
+  ]
+}
