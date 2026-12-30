@@ -43,9 +43,9 @@ import {
   type CanvasNode,
   COMPACT_DIMS,
   layoutRecipe,
-  type PlacedNode,
   loopPath,
   loopRoutes,
+  type PlacedNode,
   skipLanes,
   skipPath,
 } from "./recipeCanvasLayout"

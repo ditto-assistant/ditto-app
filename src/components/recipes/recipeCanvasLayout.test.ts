@@ -7,10 +7,10 @@ import {
   type CanvasEdge,
   type CanvasNode,
   layoutRecipe,
-  skipLanes,
-  skipPath,
   loopPath,
   loopRoutes,
+  skipLanes,
+  skipPath,
 } from "./recipeCanvasLayout"
 
 describe("layoutRecipe", () => {
