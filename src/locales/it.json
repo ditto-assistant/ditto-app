@@ -23376,5 +23376,6 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Connections set the order of these steps. To run this step earlier or later, change its connections.": "Le connessioni stabiliscono l’ordine di questi passaggi. Per eseguire questo passaggio prima o dopo, modifica le sue connessioni."
 }

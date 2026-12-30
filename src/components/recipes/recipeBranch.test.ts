@@ -52,6 +52,10 @@ describe("planBranch (DITTO-4945)", () => {
   it("leaves paths that start together, and loops, on the step", () => {
     const edges = [e("a", "b", "parallel"), e("a", "c", "parallel")]
     expect(plan(edges, "a", "d").edges).toEqual(edges)
+    // One "parallel" connection alone is just the way on, as at run time.
+    expect(plan([e("a", "b", "parallel")], "a", "d").edges).toEqual([
+      e("new", "b"),
+    ])
     const loop = e("a", "z", "loop_back")
     expect(plan([loop, e("a", "b")], "a", "c").edges).toEqual([
       loop,

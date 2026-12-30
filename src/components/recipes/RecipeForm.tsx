@@ -17,10 +17,13 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
+  onCleanup,
   onSettled,
   Show,
   snapshot,
+  untrack,
 } from "solid-js"
 import { createStore, reconcile } from "solid-js"
 import { Dynamic } from "@solidjs/web"
@@ -86,6 +89,12 @@ import {
   estimateCostPerPrompt,
   formatCostPerPrompt,
 } from "@/lib/model-families"
+import {
+  holdFocusWhileDropped,
+  ignoreHeldEnter,
+  moveFocusFromPressed,
+} from "@/lib/restoreFocusIfDropped"
+import { TextAction } from "@/components/workflows/WorkflowActions"
 import { suggestNextStepsToSend } from "@/components/workflows/simpleStepSpec"
 import { RECIPE_TIPS } from "./recipeTemplates"
 import {
@@ -641,6 +650,53 @@ export function restitchEdgesAfterRemoval(
     for (const s of succs)
       if (p !== s && !has(p, s)) kept.push(blankEdge(p, s, "seq"))
   return kept
+}
+
+type EdgeEnds = { from: string; to: string }
+const edgeId = (e: EdgeEnds) => `${e.from}>${e.to}`
+
+// chainEdges spells out the order a workflow without edges runs in.
+const chainEdges = (keys: string[]): EdgeForm[] =>
+  keys.slice(1).map((key, i) => blankEdge(keys[i], key, "seq"))
+
+// listSetsOrder: moving a step in the list changes when it runs. True without
+// edges, and when the edges only repeat the list order as one plain chain.
+export function listSetsOrder(edges: EdgeForm[], keys: string[]): boolean {
+  if (edges.length === 0) return true
+  if (edges.length !== keys.length - 1) return false
+  const seq = new Set(edges.filter((e) => e.kind === "seq").map(edgeId))
+  return keys.slice(1).every((key, i) => seq.has(`${keys[i]}>${key}`))
+}
+
+// restoreEdgesAfterUndo puts a removed step's connections back. `before` is the
+// graph when the step was removed. Connections changed since then stay as they
+// are now; only the untouched ones that bridged the gap go.
+export function restoreEdgesAfterUndo(
+  current: EdgeForm[],
+  before: EdgeForm[],
+  removedKey: string,
+  stepKeys: string[]
+): EdgeForm[] {
+  const keys = new Set(stepKeys)
+  const now = new Map(current.map((e) => [edgeId(e), e]))
+  const known = new Set(before.map(edgeId))
+  const bridges = new Set(
+    restitchEdgesAfterRemoval(before, removedKey)
+      .map(edgeId)
+      .filter((id) => !known.has(id))
+  )
+  // In the old order, because a router tries its branches in edge order.
+  const restored = before.flatMap((e) => {
+    if (e.from === removedKey || e.to === removedKey)
+      return keys.has(e.from) && keys.has(e.to) ? [e] : []
+    const kept = now.get(edgeId(e))
+    return kept ? [kept] : []
+  })
+  const added = current.filter(
+    (e) =>
+      !known.has(edgeId(e)) && !(bridges.has(edgeId(e)) && e.kind === "seq")
+  )
+  return [...restored, ...added]
 }
 
 // --- client-side graph validation ---
@@ -1602,6 +1658,7 @@ export const RecipeForm: Component<{
     set((state) => {
       state.inputSchema = draft.inputSchema
     })
+    setRemovedSteps([])
     const errs = data.issues.filter((i) => i.severity === "error").length
     setGenNote(
       data.ok
@@ -1610,18 +1667,87 @@ export const RecipeForm: Component<{
     )
   }
 
-  const removeStep = (i: number) => {
+  // Steps taken out, newest last, each with the graph as it was for Undo.
+  interface RemovedStep {
+    step: StepForm
+    title: string
+    above: string[]
+    below: string[]
+    edges: EdgeForm[]
+  }
+  const [removedSteps, setRemovedSteps] = createSignal<RemovedStep[]>([])
+  const lastRemoved = createMemo(() => removedSteps().at(-1))
+  const removedNoteId = createUniqueId()
+  let undoRemoveEl: HTMLButtonElement | undefined
+  let flowEl: HTMLDivElement | undefined
+  let cancelFocusHold: (() => void) | undefined
+  onCleanup(() => cancelFocusHold?.())
+
+  const removeStep = (i: number, event: MouseEvent) => {
     // Capture the key before the store mutation so we can prune the deleted
     // step's edges. Without this the edges would reference a step that no longer
     // exists (dangling endpoints → save fails), and the tail would orphan.
-    const removed = f.steps[i]
+    const removed = f.steps[i] && snapshot(f.steps[i])
+    if (!removed || f.steps.length < 2) return
+    const keys = f.steps.map((s) => s.key)
+    const entry: RemovedStep = {
+      step: removed,
+      title: removed.name.trim() || `Step ${i + 1}`,
+      above: keys.slice(0, i),
+      below: keys.slice(i + 1),
+      edges: snapshot(f.edges).map((e) => ({ ...e })),
+    }
+    setRemovedSteps((all) => [...all, entry])
     set((state) => {
       state.steps = state.steps.filter((_, idx) => idx !== i)
     })
-    if (removed && f.edges.length > 0)
+    if (f.edges.length > 0)
       set((state) => {
         state.edges = restitchEdgesAfterRemoval(state.edges, removed.key)
       })
+    // The pressed button goes with its step. On a phone its drawer closes too,
+    // and lets go of focus only after that.
+    flush()
+    moveFocusFromPressed(event, { control: undoRemoveEl })
+    cancelFocusHold?.()
+    cancelFocusHold = holdFocusWhileDropped(() => undoRemoveEl)
+  }
+
+  const undoRemoveStep = (event: MouseEvent) => {
+    const removed = untrack(lastRemoved)
+    if (!removed) return
+    const { step, above, below } = removed
+    const keys = untrack(() => f.steps.map((s) => s.key))
+    const at = keys.findLastIndex((key) => above.includes(key)) + 1
+    // A list has no edges of its own. If only one of the two moments had any,
+    // spell out the order the other ran in, so that nothing ends up unconnected.
+    const current = untrack(() => snapshot(f.edges))
+    const isList = current.length === 0 && removed.edges.length === 0
+    const before =
+      removed.edges.length > 0
+        ? removed.edges
+        : chainEdges([...above, step.key, ...below])
+    const now = current.length > 0 ? current : chainEdges(keys)
+    set((state) => {
+      state.steps.splice(at, 0, { ...step })
+      if (!isList)
+        state.edges = restoreEdgesAfterUndo(
+          now.map((e) => ({ ...e })),
+          before.map((e) => ({ ...e })),
+          step.key,
+          [...keys, step.key]
+        )
+    })
+    setRemovedSteps((all) => all.slice(0, -1))
+    // On a phone, selecting would open the settings drawer over the graph.
+    if (!untrack(isSheet)) selectNode(step.key)
+    flush()
+    cancelFocusHold?.()
+    moveFocusFromPressed(event, {
+      control: flowEl?.querySelector<HTMLElement>(
+        `[data-node-key="${CSS.escape(step.key)}"]`
+      ),
+    })
   }
 
   // Edit one field of the selected step. When a step's kind first becomes
@@ -1686,14 +1812,22 @@ export const RecipeForm: Component<{
     })
   }
 
+  const canMoveSteps = createMemo(() =>
+    listSetsOrder(
+      f.edges,
+      f.steps.map((s) => s.key)
+    )
+  )
   const moveStep = (i: number, dir: -1 | 1) => {
     const j = i + dir
-    if (j < 0 || j >= f.steps.length) return
+    if (j < 0 || j >= f.steps.length || !canMoveSteps()) return
     set((state) => {
       const steps = state.steps
 
       const [s] = steps.splice(i, 1)
       steps.splice(j, 0, s)
+      if (state.edges.length > 0)
+        state.edges = chainEdges(steps.map((step) => step.key))
     })
   }
 
@@ -2207,6 +2341,7 @@ export const RecipeForm: Component<{
         set((state) => {
           state.inputSchema = form.inputSchema
         })
+        setRemovedSteps([])
         setSelectedKey(form.steps[0]?.key ?? null)
         setSelectedEdgeKey(null)
       },
@@ -2217,6 +2352,7 @@ export const RecipeForm: Component<{
     <Dynamic
       component={props.embedded ? "div" : "form"}
       class="flex flex-col gap-6"
+      onKeyDown={ignoreHeldEnter}
       onSubmit={props.embedded ? undefined : save}
       // Leaving any field flushes the pending draft immediately, so autosave
       // doesn't hinge on the trailing debounce (no-op when nothing changed).
@@ -2642,23 +2778,29 @@ export const RecipeForm: Component<{
           </div>
         </Show>
 
-        <RecipeCanvas
-          nodes={nodeVMs()}
-          edges={edgeVMs()}
-          selectedKey={selectedKey()}
-          selectedEdge={selectedEdgeKey()}
-          density={density()}
-          contextKeys={allContextKeys()}
-          context={contextModel()}
-          showContext={showContext()}
-          onSelect={selectNode}
-          onSelectEdge={selectEdge}
-          onAddAfter={addStepAfter}
-          onConnect={connectEdge}
-          onRemoveEdge={removeEdge}
-          onReorder={reorderStep}
-          onMakeParallel={makeParallel}
-        />
+        <div
+          ref={(el: HTMLDivElement) => {
+            flowEl = el
+          }}
+        >
+          <RecipeCanvas
+            nodes={nodeVMs()}
+            edges={edgeVMs()}
+            selectedKey={selectedKey()}
+            selectedEdge={selectedEdgeKey()}
+            density={density()}
+            contextKeys={allContextKeys()}
+            context={contextModel()}
+            showContext={showContext()}
+            onSelect={selectNode}
+            onSelectEdge={selectEdge}
+            onAddAfter={addStepAfter}
+            onConnect={connectEdge}
+            onRemoveEdge={removeEdge}
+            onReorder={reorderStep}
+            onMakeParallel={makeParallel}
+          />
+        </div>
 
         <div class="flex flex-wrap items-center gap-2">
           <Button
@@ -2675,6 +2817,28 @@ export const RecipeForm: Component<{
               : "Steps run top to bottom. Drag a step's bottom dot onto another step to branch, loop, or run in parallel."}
           </span>
         </div>
+
+        <Show when={lastRemoved()}>
+          {(removed) => (
+            <div
+              class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"
+              data-testid="graph-step-removed"
+            >
+              <span id={removedNoteId} class="min-w-0 break-words">
+                {t(msg("Removed {{name}}"), { name: removed().title })}
+              </span>
+              <TextAction
+                ref={(el: HTMLButtonElement) => {
+                  undoRemoveEl = el
+                }}
+                aria-describedby={removedNoteId}
+                onClick={undoRemoveStep}
+              >
+                <T>Undo</T>
+              </TextAction>
+            </div>
+          )}
+        </Show>
 
         {/* Mobile inspectors share the header drawer; desktop inspectors stay
             alongside the workflow canvas. */}
@@ -2719,7 +2883,8 @@ export const RecipeForm: Component<{
                 }
                 onRemoveBranch={(to) => removeEdge(sel.key, to)}
                 onField={setStepField}
-                onRemove={() => removeStep(selectedIndex())}
+                canMove={canMoveSteps()}
+                onRemove={(event) => removeStep(selectedIndex(), event)}
                 onMove={(dir) => moveStep(selectedIndex(), dir)}
                 onClose={() => setSelectedKey(null)}
                 onCompleteScript={requestStepCompletion}
@@ -2811,7 +2976,9 @@ const StepInspector: Component<{
   onRetargetBranch: (oldTo: string, newTo: string) => void
   onRemoveBranch: (to: string) => void
   onField<K extends keyof StepForm>(key: K, value: StepForm[K]): void
-  onRemove: () => void
+  // False when connections, not the list, decide when each step runs.
+  canMove: boolean
+  onRemove: (event: MouseEvent) => void
   onMove: (dir: -1 | 1) => void
   onClose: () => void
   onCompleteScript: (
@@ -2822,6 +2989,8 @@ const StepInspector: Component<{
   ) => Promise<string | null>
 }> = (props) => {
   const s = () => props.step
+  const t = useT()
+  const orderNoteId = createUniqueId()
   const [docsOpen, setDocsOpen] = createSignal(false)
   return (
     <div class="rounded-lg border border-primary/40 bg-card shadow-sm">
@@ -2842,7 +3011,8 @@ const StepInspector: Component<{
             variant="ghost"
             title="Move up"
             aria-label="Move step up"
-            disabled={props.index <= 0}
+            aria-describedby={props.canMove ? undefined : orderNoteId}
+            disabled={!props.canMove || props.index <= 0}
             onClick={() => props.onMove(-1)}
           >
             ↑
@@ -2853,7 +3023,8 @@ const StepInspector: Component<{
             variant="ghost"
             title="Move down"
             aria-label="Move step down"
-            disabled={props.index === props.total - 1}
+            aria-describedby={props.canMove ? undefined : orderNoteId}
+            disabled={!props.canMove || props.index === props.total - 1}
             onClick={() => props.onMove(1)}
           >
             ↓
@@ -2883,6 +3054,15 @@ const StepInspector: Component<{
       </div>
 
       <div class="flex flex-col gap-3 p-3">
+        <Show when={!props.canMove}>
+          <p id={orderNoteId} class="text-xs text-muted-foreground">
+            {t(
+              msg(
+                "Connections set the order of these steps. To run this step earlier or later, change its connections."
+              )
+            )}
+          </p>
+        </Show>
         <Grid>
           <Field label="Name">
             {(id) => (

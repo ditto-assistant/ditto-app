@@ -23376,5 +23376,6 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Connections set the order of these steps. To run this step earlier or later, change its connections.": "これらのステップの順序は接続で決まります。このステップの実行順を変えるには、接続を変更してください。"
 }
