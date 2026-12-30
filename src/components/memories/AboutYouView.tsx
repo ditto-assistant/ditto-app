@@ -115,8 +115,8 @@ interface FactGroup {
   past: MemoryFactPast[]
 }
 
-// Cancel may return focus to the trigger while Enter is still held.
-function preventRepeatOpen(event: KeyboardEvent) {
+// Focus may move between the trigger and editor while Enter is still held.
+function preventRepeatEnter(event: KeyboardEvent) {
   if (event.key === "Enter" && event.repeat) event.preventDefault()
 }
 
@@ -223,12 +223,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
     }
   }
 
-  const correct = async (fact: MemoryFact, value: string) => {
-    const next = value.trim()
-    if (!next || next === fact.value) {
-      setEditingId(null)
-      return
-    }
+  const correct = async (fact: MemoryFact, next: string) => {
     setRowBusy(true)
     try {
       const input = { topic: fact.topic, entity: fact.entity, value: next }
@@ -340,7 +335,7 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                   ref={(el) => {
                     addButton = el
                   }}
-                  onKeyDown={preventRepeatOpen}
+                  onKeyDown={preventRepeatEnter}
                   onClick={() => setAdding(true)}
                 >
                   <Plus />
@@ -575,7 +570,7 @@ const FactRow: Component<{
               }}
               aria-label={t(msg("Correct: {{fact}}"), { fact: described() })}
               title={t(msg("Correct"))}
-              onKeyDown={preventRepeatOpen}
+              onKeyDown={preventRepeatEnter}
               onClick={() => {
                 setDraft(props.fact.value)
                 props.onEdit()
@@ -600,7 +595,10 @@ const FactRow: Component<{
           class="flex w-full items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault()
-            if (!props.busy) props.onSave(draft())
+            if (props.busy) return
+            const next = draft().trim()
+            if (!next || next === props.fact.value) cancelEdit()
+            else props.onSave(next)
           }}
         >
           <Show when={about()}>
@@ -622,12 +620,9 @@ const FactRow: Component<{
             aria-label={t(msg("Corrected value"))}
             onInput={(event) => setDraft(event.currentTarget.value)}
             onKeyDown={(event) => {
-              if (
-                !props.busy &&
-                event.key === "Escape" &&
-                !isComposingKey(event)
-              )
-                cancelEdit()
+              if (isComposingKey(event)) return
+              preventRepeatEnter(event)
+              if (!props.busy && event.key === "Escape") cancelEdit()
             }}
           />
           <Button
