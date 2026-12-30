@@ -3588,7 +3588,13 @@ export const WorkflowEditor: Component<{
       }}
       onSubmit={save}
       onKeyDown={holdEnterWhileTryLeads}
-      class={viewStack}
+      class={cn(
+        viewStack,
+        // Room for the notice that stays at the top, so moving focus back up
+        // doesn't stop with the control behind it.
+        createdElsewhere() &&
+          "[&_:is(a,button,input,select,textarea)]:scroll-mt-40"
+      )}
     >
       <fieldset disabled={leaving() || submitting()} class="contents">
         <BackAction onClick={requestClose}>
@@ -3796,7 +3802,9 @@ export const WorkflowEditor: Component<{
             tabindex={-1}
             role="alert"
             data-testid="workflow-created-elsewhere"
-            class="flex flex-col gap-1 rounded-lg border border-border bg-muted p-3 text-sm"
+            // Stays in view while typing further down: nothing else there says
+            // that the text is no longer saved.
+            class="sticky top-0 z-20 flex flex-col gap-1 rounded-lg border border-border bg-muted p-3 text-sm shadow-md"
           >
             <p class="font-medium">
               <T>This workflow was already created</T>
