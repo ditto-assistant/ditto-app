@@ -17282,6 +17282,10 @@
       "hash": "d59fc366ed9a5c17",
       "source": "{{pct}}% from cache"
     },
+    "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate.": {
+      "hash": "8e0cb4642fc4f2f5",
+      "source": "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate."
+    },
     "{{prefix}} image": {
       "hash": "c06624aa7f858c19",
       "source": "{{prefix}} image"
