@@ -43,6 +43,7 @@ const suggestion: FolderMergeSuggestion = {
 
 function renderReview(
   options: {
+    onDone?: () => void
     canWrite?: boolean
     accessState?: "pending" | "available" | "unavailable" | "unknown"
   } = {}
@@ -53,7 +54,7 @@ function renderReview(
       workspaceName="Project memory"
       canWrite={options.canWrite ?? true}
       accessState={options.accessState ?? "available"}
-      onDone={vi.fn()}
+      onDone={options.onDone ?? vi.fn()}
     />
   ))
 }
@@ -61,6 +62,24 @@ function renderReview(
 describe("V2 file organization review", () => {
   afterEach(() => {
     vi.clearAllMocks()
+  })
+
+  it("ignores held Enter and closes on a fresh press", async () => {
+    mocks.list.mockResolvedValue([suggestion])
+    const onDone = vi.fn()
+    renderReview({ onDone })
+    const close = await screen.findByRole("button", { name: "Close review" })
+    close.focus()
+    const enter = async (repeat: boolean) => {
+      if (fireEvent.keyDown(close, { key: "Enter", repeat }))
+        await fireEvent.click(close, { detail: 0 })
+    }
+
+    await enter(true)
+    expect(onDone).not.toHaveBeenCalled()
+    await fireEvent.keyUp(close, { key: "Enter" })
+    await enter(false)
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 
   it("shows affected folders and waits for explicit approval", async () => {

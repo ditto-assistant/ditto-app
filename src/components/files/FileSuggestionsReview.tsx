@@ -343,6 +343,10 @@ export const FileSuggestionsReview: Component<{
           type="button"
           class="surface-return-button"
           autofocus
+          onKeyDown={(event) => {
+            // Enter may still be held from opening the notification.
+            if (event.key === "Enter" && event.repeat) event.preventDefault()
+          }}
           onClick={props.onDone}
         >
           <BrandIcon name="back" />
