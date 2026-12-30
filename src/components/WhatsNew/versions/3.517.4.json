@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Merge agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Understand why a merge cannot proceed",
+          "description": "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable."
+        }
+      ]
+    }
+  ]
+}

@@ -93681,6 +93681,226 @@
     "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
       "hash": "ba5101487a1db3be",
       "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
+    },
+    "Give each branch its own condition": {
+      "source": "Give each branch its own condition",
+      "hash": "f2fb9c755640ff98"
+    },
+    "Keep workflow logic intact when rearranging steps": {
+      "source": "Keep workflow logic intact when rearranging steps",
+      "hash": "34aba9f9f5a1bc01"
+    },
+    "Make workflow decision branches easier to follow": {
+      "source": "Make workflow decision branches easier to follow",
+      "hash": "f7b55afeb53aaa82"
+    },
+    "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run.": {
+      "source": "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run.",
+      "hash": "63100b3d9b374868"
+    },
+    "Preserve conditions and loops when moving steps": {
+      "source": "Preserve conditions and loops when moving steps",
+      "hash": "10896fecfff1daeb"
+    },
+    "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it.": {
+      "source": "Sideways moves in the graph editor now keep existing conditions and loops intact. If a move would put a condition before the result it needs, Ditto explains why the step can’t move; you can also move a step beside the one immediately after it.",
+      "hash": "c439b8c8e1c39348"
+    },
+    "Understand workflow costs": {
+      "source": "Understand workflow costs",
+      "hash": "4b17fb58629fdef3"
+    },
+    "Arrange parallel workflow steps": {
+      "hash": "03a5e3c8715db325",
+      "source": "Arrange parallel workflow steps"
+    },
+    "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes.": {
+      "hash": "82eb344625818d10",
+      "source": "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes."
+    },
+    "Build workflows": {
+      "hash": "e234f6ed12c72bb8",
+      "source": "Build workflows"
+    },
+    "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key.": {
+      "hash": "cb1fa8a2d9e32ef8",
+      "source": "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key."
+    },
+    "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop.": {
+      "hash": "e509833e0352dbe1",
+      "source": "Choosing Parallel now removes the old dependency that made a step wait. Parallel paths rejoin at the next step, and the editor warns when making a connection parallel would disrupt a condition or loop."
+    },
+    "Connect workflow steps": {
+      "hash": "59cc9c1e131fc4df",
+      "source": "Connect workflow steps"
+    },
+    "Create branches from any step": {
+      "hash": "5b49fdffa2b8b01d",
+      "source": "Create branches from any step"
+    },
+    "Customize agents": {
+      "hash": "269dfd816369435e",
+      "source": "Customize agents"
+    },
+    "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it.": {
+      "hash": "a80cfc85d555a2af",
+      "source": "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it."
+    },
+    "Ditto keeps the selected recipient visible while it sends an agent transfer.": {
+      "hash": "3696b5134d0b3b6d",
+      "source": "Ditto keeps the selected recipient visible while it sends an agent transfer."
+    },
+    "Edit documents": {
+      "hash": "c06bd912bae68342",
+      "source": "Edit documents"
+    },
+    "Edit workflow decisions": {
+      "hash": "5d40f75c3b77103d",
+      "source": "Edit workflow decisions"
+    },
+    "Edit workflows with confidence": {
+      "hash": "b364a10879f9948e",
+      "source": "Edit workflows with confidence"
+    },
+    "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change.": {
+      "hash": "77cc226960fe8f0e",
+      "source": "Editing a document no longer treats the marks inside words as formatting or rewrites tables and lists you leave untouched. Edits also keep hidden comments beside the content you change."
+    },
+    "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work.": {
+      "hash": "eaa7474ca4724585",
+      "source": "Fan out and sub-workflow steps now show that their costs vary instead of saying they have no model cost. Projected workflow costs also account for fan out work."
+    },
+    "Identify long destination names": {
+      "hash": "8d07360d0dd8d4bf",
+      "source": "Identify long destination names"
+    },
+    "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file.": {
+      "hash": "4e464e24fa1ee567",
+      "source": "If a document changes while you are editing, you can load the latest version and restore the text it replaces. If someone deletes the file, Ditto lets you save your text as a new file instead of retrying the missing file."
+    },
+    "Keep decision branches working as answers change": {
+      "hash": "6bf320bed2939fbe",
+      "source": "Keep decision branches working as answers change"
+    },
+    "Keep existing avatar accessories in the preview": {
+      "hash": "7be121ac2cd1ed94",
+      "source": "Keep existing avatar accessories in the preview"
+    },
+    "Keep parent selections in sync with the project": {
+      "hash": "969ca718d056dd32",
+      "source": "Keep parent selections in sync with the project"
+    },
+    "Keep the connection form open when choosing a suggestion": {
+      "hash": "fbf38aa30896c497",
+      "source": "Keep the connection form open when choosing a suggestion"
+    },
+    "Keep the recipient visible while sending": {
+      "hash": "3a1a6f7551dd13c8",
+      "source": "Keep the recipient visible while sending"
+    },
+    "Keep the selected destination visible": {
+      "hash": "d23460b55e08c701",
+      "source": "Keep the selected destination visible"
+    },
+    "Keep workflow drafts": {
+      "hash": "14ec9c1b9ab2aced",
+      "source": "Keep workflow drafts"
+    },
+    "Keep your original text and formatting": {
+      "hash": "4fc86da5b3efd7e7",
+      "source": "Keep your original text and formatting"
+    },
+    "Keep your work when a file changes elsewhere": {
+      "hash": "90b7869101de6502",
+      "source": "Keep your work when a file changes elsewhere"
+    },
+    "Lay out workflow loops": {
+      "hash": "46c280286dc03c49",
+      "source": "Lay out workflow loops"
+    },
+    "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents.": {
+      "hash": "d20c8063dbbb6ef9",
+      "source": "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents."
+    },
+    "Open the Skills window at the top": {
+      "hash": "9b7c3141a0cbe6af",
+      "source": "Open the Skills window at the top"
+    },
+    "Organize your todos": {
+      "hash": "45ee81815edc0bc0",
+      "source": "Organize your todos"
+    },
+    "Recover document edits": {
+      "hash": "65ed7882bf99c483",
+      "source": "Recover document edits"
+    },
+    "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave.": {
+      "hash": "aea3ed4574d25383",
+      "source": "Reopened drafts now autosave, including edits made while a save is in progress. Before leaving a created workflow with an unsaved schedule, Ditto asks whether you want to leave."
+    },
+    "Restore removed steps and understand blocked moves": {
+      "hash": "78076d08e07b1d6d",
+      "source": "Restore removed steps and understand blocked moves"
+    },
+    "Run parallel connections side by side": {
+      "hash": "63cf1d62daad6e48",
+      "source": "Run parallel connections side by side"
+    },
+    "Save changes to reopened drafts": {
+      "hash": "6cd08a24f53ef331",
+      "source": "Save changes to reopened drafts"
+    },
+    "See costs for fan out and sub-workflow steps": {
+      "hash": "468120c20f9d720d",
+      "source": "See costs for fan out and sub-workflow steps"
+    },
+    "See the current skills when opening the Skills window": {
+      "hash": "3c38ad00001835bd",
+      "source": "See the current skills when opening the Skills window"
+    },
+    "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection.": {
+      "hash": "1213eef5fe2aeddf",
+      "source": "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection."
+    },
+    "Show loop paths beside the steps they pass": {
+      "hash": "89094c2422ba4658",
+      "source": "Show loop paths beside the steps they pass"
+    },
+    "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes.": {
+      "hash": "7bca30a52e468fe0",
+      "source": "The Customize preview now retains legacy avatar accessories, so your agent looks the same while you make changes."
+    },
+    "The destination you chose stays visible while an agent merge is in progress.": {
+      "hash": "6afa2cde0a90867a",
+      "source": "The destination you chose stays visible while an agent merge is in progress."
+    },
+    "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load.": {
+      "hash": "cab88c0d116a02f3",
+      "source": "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load."
+    },
+    "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals.": {
+      "hash": "6e76499f853642b3",
+      "source": "The Skills window now uses the latest skill list, so skills added by a merge are not mistaken for removals."
+    },
+    "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow.": {
+      "hash": "7ed405949a0f994f",
+      "source": "The workflow graph now places loop connections that pass a step beside that step, making the route through the workflow easier to follow."
+    },
+    "Transfer agents": {
+      "hash": "f3d520548a748fc0",
+      "source": "Transfer agents"
+    },
+    "Understand why a merge cannot proceed": {
+      "hash": "c320b6f46d17a41d",
+      "source": "Understand why a merge cannot proceed"
+    },
+    "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable.": {
+      "hash": "6fb236e27190aed2",
+      "source": "When an agent has too many skills to merge, Ditto now explains why the merge is unavailable."
+    },
+    "You can undo removing a workflow step. The editor now explains why it cannot move a step.": {
+      "hash": "c20676f0ce205766",
+      "source": "You can undo removing a workflow step. The editor now explains why it cannot move a step."
     }
   }
 }

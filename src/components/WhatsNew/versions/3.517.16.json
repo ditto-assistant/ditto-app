@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Manage agent skills",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open the Skills window at the top",
+          "description": "The Skills window now opens at the beginning of the list instead of jumping to the bottom as skills load."
+        }
+      ]
+    }
+  ]
+}

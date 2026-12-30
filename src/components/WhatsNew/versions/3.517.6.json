@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Build workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Create branches from any step",
+          "description": "Branching from a regular step now adds the routing step it needs. Comparisons ask for a value to compare, and the graph places a skip connection beside the step it passes."
+        }
+      ]
+    },
+    {
+      "title": "Merge agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the selected destination visible",
+          "description": "The destination you chose stays visible while an agent merge is in progress."
+        }
+      ]
+    }
+  ]
+}

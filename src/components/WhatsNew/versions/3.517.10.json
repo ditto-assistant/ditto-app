@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Merge agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Identify long destination names",
+          "description": "Long merge destination names remain readable, including the identifying suffix that distinguishes similar agents."
+        }
+      ]
+    }
+  ]
+}
