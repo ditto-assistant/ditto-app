@@ -53,6 +53,8 @@ vi.mock("@/lib/useDittoQuery", () => ({
         return !failed()
       },
       isPending: false,
+      isPaused: false,
+      isFetchedAfterMount: true,
       get isError() {
         return failed()
       },
