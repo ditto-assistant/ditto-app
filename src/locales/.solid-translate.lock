@@ -93489,6 +93489,78 @@
     "Keep the page responsive after confirming": {
       "hash": "ca6ececffe90037a",
       "source": "Keep the page responsive after confirming"
+    },
+    "Choose an agent merge target": {
+      "source": "Choose an agent merge target",
+      "hash": "534a23a43cab9367"
+    },
+    "Keep About you edits": {
+      "source": "Keep About you edits",
+      "hash": "7d75cc31eaeb2839"
+    },
+    "Keep corrections when switching memories": {
+      "source": "Keep corrections when switching memories",
+      "hash": "2bd4e402b8afce66"
+    },
+    "Keep unsaved About you changes when you switch to another memory row.": {
+      "source": "Keep unsaved About you changes when you switch to another memory row.",
+      "hash": "561cb37500e83797"
+    },
+    "Know what CLI sign-in allows": {
+      "source": "Know what CLI sign-in allows",
+      "hash": "5488056022b68991"
+    },
+    "Open an existing chat from a merged agent without triggering a page reload.": {
+      "source": "Open an existing chat from a merged agent without triggering a page reload.",
+      "hash": "8bb27bcbc851f93f"
+    },
+    "Open chats after merging agents": {
+      "source": "Open chats after merging agents",
+      "hash": "6d345274b45c674b"
+    },
+    "Open chats from merged agents": {
+      "source": "Open chats from merged agents",
+      "hash": "b986c75fcaa9d97a"
+    },
+    "Review your merge choice": {
+      "source": "Review your merge choice",
+      "hash": "35298a3af3d786d0"
+    },
+    "See CLI sign-in permissions more clearly": {
+      "source": "See CLI sign-in permissions more clearly",
+      "hash": "5b192196b71b9617"
+    },
+    "See your main agent's name": {
+      "source": "See your main agent's name",
+      "hash": "4a4b1c797729d10d"
+    },
+    "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”": {
+      "source": "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”",
+      "hash": "4f5cc8745d3ff89c"
+    },
+    "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
+      "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.",
+      "hash": "ba5101487a1db3be"
+    },
+    "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.": {
+      "source": "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.",
+      "hash": "bff954f8388db748"
+    },
+    "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back.": {
+      "hash": "f04311d36abc9dfb",
+      "source": "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back."
+    },
+    "Restore a removed workflow step": {
+      "hash": "857e69e249466366",
+      "source": "Restore a removed workflow step"
+    },
+    "Understand why a step stays put": {
+      "hash": "07284831a77bf7d8",
+      "source": "Understand why a step stays put"
+    },
+    "When the workflow editor blocks you from moving a step, it explains why the step must stay in place.": {
+      "hash": "7ac33a15658a0786",
+      "source": "When the workflow editor blocks you from moving a step, it explains why the step must stay in place."
     }
   }
 }

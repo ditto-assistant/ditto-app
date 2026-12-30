@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflow steps with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Restore a removed workflow step",
+          "description": "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back."
+        },
+        {
+          "type": "improved",
+          "title": "Understand why a step stays put",
+          "description": "When the workflow editor blocks you from moving a step, it explains why the step must stay in place."
+        }
+      ]
+    }
+  ]
+}
