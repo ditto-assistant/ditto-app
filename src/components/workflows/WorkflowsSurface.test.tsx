@@ -828,6 +828,34 @@ describe("workflow edit loading", () => {
     ).toMatchObject({ schedule: { runMode: "cron", cronExpr: "0 9 * * 1" } })
   })
 
+  it("reopens a draft as it is now, not as it was last read", async () => {
+    // Autosave writes the draft without touching the copy kept here, and the
+    // editor would then save the old steps over the new ones.
+    const base = state.fetch.getMockImplementation()
+    const draft = { ...recipe, status: "draft" }
+    state.fetch.mockImplementation((url) =>
+      url === "/api/v2/users/workflow-user/recipes"
+        ? Promise.resolve({ recipes: [draft] })
+        : base
+          ? base(url)
+          : Promise.resolve({})
+    )
+    const fresh = deferred<unknown>()
+    state.recipeDetail.mockReturnValue(fresh.promise)
+    const queryClient = client()
+    queryClient.setQueryData(["recipe", "recipe-edit"], draft, {
+      updatedAt: Date.now() - 1_000,
+    })
+    params.reset({ draft: "recipe-edit" })
+    renderSurface(queryClient)
+    await waitFor(() => expect(state.recipeDetail).toHaveBeenCalled())
+    flush()
+    expect(screen.queryByText(/^Editor:/)).toBeNull()
+
+    fresh.resolve({ ...draft, name: "Renamed last time" })
+    expect(await screen.findByText("Editor: Renamed last time")).toBeVisible()
+  })
+
   it("says so when a draft link points at a workflow a fresh list lacks too", async () => {
     const said = vi.spyOn(toast, "error").mockImplementation(() => "")
     params.reset({ draft: "gone" })
