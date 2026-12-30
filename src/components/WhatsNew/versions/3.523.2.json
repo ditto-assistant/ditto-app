@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Move agents with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated move attempts",
+          "description": "After a move fails, holding Enter no longer retries it repeatedly."
+        }
+      ]
+    }
+  ]
+}

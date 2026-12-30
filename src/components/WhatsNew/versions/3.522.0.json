@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A more polished look for agent Pixels",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See consistent Pixel outlines and faces",
+          "description": "Agent Pixels now have a subtle outline that matches their surrounding color and consistently sized faces across Home, search, and navigation. Their outfits also appear at desktop sizes."
+        }
+      ]
+    }
+  ]
+}

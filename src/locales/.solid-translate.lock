@@ -94153,6 +94153,78 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "A cleaner Apps row": {
+      "source": "A cleaner Apps row",
+      "hash": "6b64f74965fec4cf"
+    },
+    "A more polished look for agent Pixels": {
+      "source": "A more polished look for agent Pixels",
+      "hash": "833416bb603ed606"
+    },
+    "Agent Pixels now have a subtle outline that matches their surrounding color and consistently sized faces across Home, search, and navigation. Their outfits also appear at desktop sizes.": {
+      "source": "Agent Pixels now have a subtle outline that matches their surrounding color and consistently sized faces across Home, search, and navigation. Their outfits also appear at desktop sizes.",
+      "hash": "35a4b2a52cf648ec"
+    },
+    "Find terminal commands faster": {
+      "source": "Find terminal commands faster",
+      "hash": "03f83dc0b43933f9"
+    },
+    "Get command suggestions in the launcher": {
+      "source": "Get command suggestions in the launcher",
+      "hash": "7c88b408d4e8099d"
+    },
+    "Holding Enter on a notification group now toggles it only once, so the group won’t switch back and forth for as long as you hold the key.": {
+      "source": "Holding Enter on a notification group now toggles it only once, so the group won’t switch back and forth for as long as you hold the key.",
+      "hash": "002c6a1c74d979e8"
+    },
+    "Keep agent moves clear": {
+      "source": "Keep agent moves clear",
+      "hash": "93ec9f2732952617"
+    },
+    "Keep the chosen Space selected during a move": {
+      "source": "Keep the chosen Space selected during a move",
+      "hash": "7b17f08e8bb3838f"
+    },
+    "See a simpler Apps row": {
+      "source": "See a simpler Apps row",
+      "hash": "67b6e38c19d98f58"
+    },
+    "See consistent Pixel outlines and faces": {
+      "source": "See consistent Pixel outlines and faces",
+      "hash": "62150d44887bb500"
+    },
+    "The Apps row no longer shows a count. Use Edit apps beside it to open the app editor.": {
+      "source": "The Apps row no longer shows a count. Use Edit apps beside it to open the app editor.",
+      "hash": "a9d469e9235c3313"
+    },
+    "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.": {
+      "source": "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.",
+      "hash": "5242af2cc8096b47"
+    },
+    "Toggle a group once when holding Enter": {
+      "source": "Toggle a group once when holding Enter",
+      "hash": "77077aaf9bba4ff7"
+    },
+    "Use notification groups with the keyboard": {
+      "source": "Use notification groups with the keyboard",
+      "hash": "95ff87757f36b0f3"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.",
+      "hash": "c25a348c4900a949"
+    },
+    "After a move fails, holding Enter no longer retries it repeatedly.": {
+      "hash": "5ff1498912ed6b80",
+      "source": "After a move fails, holding Enter no longer retries it repeatedly."
+    },
+    "Move agents with confidence": {
+      "hash": "cc10f1a13deafd41",
+      "source": "Move agents with confidence"
+    },
+    "Prevent repeated move attempts": {
+      "hash": "b9a419e727b39fec",
+      "source": "Prevent repeated move attempts"
     }
   }
 }
