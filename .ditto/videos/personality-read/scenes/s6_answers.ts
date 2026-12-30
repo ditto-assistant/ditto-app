@@ -23,7 +23,7 @@ export const steps = [
   },
   {
     scroll: {
-      text: "How Ditto Answered",
+      text: "How Ditto answered",
       exact: true,
     },
     block: "start",
@@ -61,7 +61,7 @@ export default async function scene({
   await s.click(page.getByText("MBTI", { exact: true }).first(), 800)
   await s.hold(1200)
   await lib.scrollTo(
-    page.getByText("How Ditto Answered", { exact: true }).first(),
+    page.getByText("How Ditto answered", { exact: true }).first(),
     "start"
   )
   await s.hold(1300)
