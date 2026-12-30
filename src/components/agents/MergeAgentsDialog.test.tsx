@@ -391,6 +391,27 @@ describe("MergeAgentsDialog", () => {
     expect(mocks.onOpenChange).toHaveBeenCalledWith(false)
   })
 
+  it("blocks held Enter from retrying a failed merge", async () => {
+    renderDialog()
+    mocks.merge.mockRejectedValueOnce(new Error("merge failed"))
+    const button = screen.getByRole("button", { name: "Merge agents" })
+    const enter = { key: "Enter" }
+    const held = { ...enter, repeat: true }
+    expect(await fireEvent.keyDown(button, enter)).toBe(true)
+    await fireEvent.click(button)
+    await Promise.resolve()
+    await Promise.resolve()
+    expect(await fireEvent.keyDown(button, held)).toBe(false)
+    expect(await fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(
+      true
+    )
+    expect(mocks.merge).toHaveBeenCalledTimes(1)
+    await fireEvent.keyUp(button, enter)
+    expect(await fireEvent.keyDown(button, enter)).toBe(true)
+    await fireEvent.click(button)
+    expect(mocks.merge).toHaveBeenCalledTimes(2)
+  })
+
   it("reports a finished merge before closing, and not a failed one", async () => {
     const order: string[] = []
     mocks.onMerged.mockImplementation(() => order.push("merged"))
