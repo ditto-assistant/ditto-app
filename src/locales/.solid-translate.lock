@@ -94333,6 +94333,18 @@
     "See current items in your lists": {
       "hash": "0ca255191a185d26",
       "source": "See current items in your lists"
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "hash": "b8ae4ab05c50bf7a",
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily."
+    },
+    "Smoother file editing": {
+      "hash": "41eb6bc7b12dc030",
+      "source": "Smoother file editing"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "hash": "d1f1e1241a0ddba9",
+      "source": "Switch between preview and source without disrupting edits"
     }
   }
 }

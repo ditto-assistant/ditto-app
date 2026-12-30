@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother file editing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Switch between preview and source without disrupting edits",
+          "description": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily."
+        }
+      ]
+    }
+  ]
+}
