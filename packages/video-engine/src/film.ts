@@ -28,6 +28,42 @@ const TYPES: Record<string, string> = {
   ".png": "image/png",
   ".jpg": "image/jpeg",
   ".woff2": "font/woff2",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
+}
+
+/** Parses a single HTTP Range header (`bytes=start-end`) against `size` bytes. */
+export function parseByteRange(
+  header: string | undefined,
+  size: number
+): { start: number; end: number } | "invalid" | null {
+  if (!header) return null
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!m) return "invalid"
+  const [, rawStart, rawEnd] = m
+  if (rawStart === "" && rawEnd === "") return "invalid"
+  if (size <= 0) return "invalid"
+  let start: number
+  let end: number
+  if (rawStart === "") {
+    const suffix = Number(rawEnd)
+    if (!Number.isInteger(suffix) || suffix <= 0) return "invalid"
+    start = Math.max(0, size - suffix)
+    end = size - 1
+  } else {
+    start = Number(rawStart)
+    end = rawEnd === "" ? size - 1 : Math.min(size - 1, Number(rawEnd))
+    if (
+      !Number.isInteger(start) ||
+      !Number.isInteger(end) ||
+      start >= size ||
+      start > end
+    ) {
+      return "invalid"
+    }
+  }
+  return { start, end }
 }
 
 interface Stage {
@@ -109,11 +145,29 @@ async function main() {
     try {
       if (!file) throw new Error("outside the mounts")
       const body = readFileSync(file)
-      res
-        .writeHead(200, {
-          "Content-Type": TYPES[extname(file)] ?? "application/octet-stream",
+      const contentType = TYPES[extname(file)] ?? "application/octet-stream"
+      const range = parseByteRange(req.headers.range, body.length)
+      if (range === "invalid") {
+        res.writeHead(416, { "Content-Range": `bytes */${body.length}` }).end()
+        return
+      }
+      if (range) {
+        const chunk = body.subarray(range.start, range.end + 1)
+        res.writeHead(206, {
+          "Content-Type": contentType,
+          "Accept-Ranges": "bytes",
+          "Content-Range": `bytes ${range.start}-${range.end}/${body.length}`,
+          "Content-Length": String(chunk.length),
         })
-        .end(body)
+        res.end(req.method === "HEAD" ? undefined : chunk)
+        return
+      }
+      res.writeHead(200, {
+        "Content-Type": contentType,
+        "Accept-Ranges": "bytes",
+        "Content-Length": String(body.length),
+      })
+      res.end(req.method === "HEAD" ? undefined : body)
     } catch {
       res.writeHead(404).end()
     }

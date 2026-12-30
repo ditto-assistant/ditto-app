@@ -22,6 +22,10 @@
  *   data-cursor="card.send"  a cursor clicks that lift's part. data-at is the
  *                         click (default: just before the cut), data-name the tag
  *   data-bleed            this lift runs off the frame on purpose
+ *   data-plate            a pre-rendered <video data-plate src="..."> plate
+ *                         stepped deterministically frame-by-frame via currentTime;
+ *                         optional data-at (start in scene, s), data-offset (trim-in, s),
+ *                         data-rate (speed multiplier, default 1), data-loop
  *   data-event="success"  a sound event at data-at (see the skill's sfx list)
  */
 export const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x))
@@ -42,6 +46,88 @@ export function schedule(scenes, bpm) {
     start += dur
     return row
   })
+}
+
+/** Deterministic media timestamp (seconds) for a <video data-plate> at scene time `t`. */
+export function plateTime(
+  sceneTime,
+  { at = 0, offset = 0, rate = 1, loop = false, duration = Infinity } = {}
+) {
+  const elapsed = Math.max(0, sceneTime - at) * rate
+  const raw = Math.max(0, offset + elapsed)
+  if (!Number.isFinite(duration) || duration <= 0) return raw
+  if (loop) return raw % duration
+  // Stay 1 ms before exact EOF so decoders hold the final visible frame instead of blanking.
+  const lastFrame = Math.max(0, duration - 1e-3)
+  return Math.min(raw, lastFrame)
+}
+
+/** Waits until a <video data-plate> has decoded its first frame and metadata. */
+function readyPlate(video) {
+  video.muted = true
+  video.playsInline = true
+  video.autoplay = false
+  video.loop = false
+  video.preload = "auto"
+  video.pause()
+  if (video.readyState >= 2) return Promise.resolve()
+  return new Promise((resolve, reject) => {
+    const src = video.getAttribute("src") ?? video.currentSrc ?? ""
+    const cleanup = () => {
+      video.removeEventListener("loadeddata", onReady)
+      video.removeEventListener("canplay", onReady)
+      video.removeEventListener("error", onError)
+    }
+    const onReady = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = () => {
+      cleanup()
+      reject(new Error(`video plate "${src}" failed to load`))
+    }
+    video.addEventListener("loadeddata", onReady, { once: true })
+    video.addEventListener("canplay", onReady, { once: true })
+    video.addEventListener("error", onError, { once: true })
+    if (video.readyState === 0) video.load()
+  })
+}
+
+/** Deterministically seeks a paused <video> to `target` seconds and resolves once decoded. */
+export async function seekVideoElement(video, target) {
+  video.pause()
+  if (Math.abs(video.currentTime - target) <= 1e-4 && video.readyState >= 2) {
+    return false
+  }
+  await new Promise((resolve, reject) => {
+    const src = video.getAttribute("src") ?? video.currentSrc ?? ""
+    const cleanup = () => {
+      video.removeEventListener("seeked", onSeeked)
+      video.removeEventListener("error", onError)
+    }
+    const onSeeked = () => {
+      cleanup()
+      resolve()
+    }
+    const onError = () => {
+      cleanup()
+      reject(
+        new Error(
+          `video plate "${src}" failed while seeking to ${target.toFixed(3)}s`
+        )
+      )
+    }
+    video.addEventListener("seeked", onSeeked, { once: true })
+    video.addEventListener("error", onError, { once: true })
+    video.currentTime = target
+    // If the media element clamped target to its existing frame without starting a seek,
+    // no `seeked` event will fire — resolve immediately.
+    if (!video.seeking && video.readyState >= 2) {
+      cleanup()
+      resolve()
+    }
+  })
+  return true
 }
 
 const num = (el, key, fallback) => {
@@ -201,6 +287,7 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
       inner,
       events: [],
       updates: [],
+      plates: [],
       click: null,
     }
     scenes.push(scene)
@@ -238,6 +325,22 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
     }
     for (const l of inner.querySelectorAll("[data-lift]"))
       scene.updates.push(await buildLift(l, lifts))
+    for (const v of inner.querySelectorAll("video[data-plate]")) {
+      v.classList.add("film-plate")
+      const at = num(v, "at", 0)
+      const offset = num(v, "offset", 0)
+      const rate = num(v, "rate", 1)
+      if (!(rate > 0))
+        throw new Error(`scene "${scene.name}": data-rate must be > 0`)
+      await readyPlate(v)
+      scene.plates.push({
+        el: v,
+        at,
+        offset,
+        rate,
+        loop: "loop" in v.dataset,
+      })
+    }
     for (const e of inner.querySelectorAll("[data-event]"))
       scene.events.push({ t: num(e, "at", 0), type: e.dataset.event })
   }
@@ -245,7 +348,8 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
   let duration = 0
   for (const s of scenes) duration = s.start + s.dur
 
-  function seek(time) {
+  function seek(time, { syncOnly = false } = {}) {
+    const activePlates = []
     scenes.forEach((s, i) => {
       const t = time - s.start
       const next = scenes[i + 1]
@@ -255,6 +359,14 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
       s.el.style.visibility = on ? "visible" : "hidden"
       if (!on) return
       for (const u of s.updates) u(t)
+      if (!syncOnly && s.plates.length) {
+        for (const p of s.plates) {
+          activePlates.push([
+            p.el,
+            plateTime(t, { ...p, duration: p.el.duration }),
+          ])
+        }
+      }
       const e = i ? easeInOut(t / IN) : 1
       s.el.style.clipPath = ""
       s.el.style.translate = ""
@@ -270,6 +382,14 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
       }
       if (next?.kind === "push" && t > s.dur)
         s.el.style.translate = `0 ${-easeInOut((t - s.dur) / IN) * 360}px`
+    })
+    if (syncOnly || !activePlates.length) return Promise.resolve()
+    return Promise.all(
+      activePlates.map(([el, target]) => seekVideoElement(el, target))
+    ).then((moved) => {
+      if (moved.some(Boolean) && typeof requestAnimationFrame === "function") {
+        return new Promise((resolve) => requestAnimationFrame(() => resolve()))
+      }
     })
   }
 
@@ -292,7 +412,7 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
         height: "0",
       })
       lift.append(probe)
-      seek(s.start + at)
+      seek(s.start + at, { syncOnly: true })
       const base = root.getBoundingClientRect()
       const place = () => {
         const box = probe.getBoundingClientRect()
@@ -331,7 +451,7 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
   function check() {
     const issues = []
     for (const s of scenes) {
-      seek(s.start + s.dur - 0.13)
+      seek(s.start + s.dur - 0.13, { syncOnly: true })
       // Text is measured by its glyphs: a centred headline's box spans the frame.
       for (const el of s.inner.querySelectorAll(".film-line, p, [data-lift]")) {
         if ("bleed" in el.dataset) continue
@@ -349,10 +469,10 @@ export async function mount(root, { bpm, lifts = "/work/lifts" }) {
           )
       }
     }
-    seek(0)
+    seek(0, { syncOnly: true })
     return issues
   }
-  seek(0)
+  await seek(0)
   return {
     seek,
     check,
