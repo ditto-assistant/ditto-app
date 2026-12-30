@@ -106,8 +106,14 @@ export function AgentSkillsDialog(props: {
     refetchOnWindowFocus: false,
     staleTime: 0,
   })
+  // The list saved in the browser can be older than the server's, for example
+  // after a merge. Only the answer to this opening's own request may start the
+  // draft, because the draft then stays put to protect edits.
   createEffect(
-    () => (sameScope() && query.isSuccess ? query.data : undefined),
+    () =>
+      sameScope() && query.isSuccess && query.isFetchedAfterMount
+        ? query.data
+        : undefined,
     (view) => {
       if (!view || draft.view !== null) return
       setDraft((draft) => {
@@ -116,6 +122,8 @@ export function AgentSkillsDialog(props: {
       setSelected(view.skills.length ? 0 : -1)
     }
   )
+  // Offline, the request waits instead of failing.
+  const loadFailed = () => query.isError || query.isPaused
   const requirePrincipal = () => {
     if (!sameScope() || !principal)
       throw new Error("Account or workspace changed. Reopen Skills.")
@@ -397,7 +405,7 @@ export function AgentSkillsDialog(props: {
             </T>
           </DialogDescription>
         </DialogHeader>
-        <Show when={query.isError && !draft.view}>
+        <Show when={loadFailed() && !draft.view}>
           <p role="alert">
             <T>Couldn't load skills.</T>
           </p>
@@ -405,7 +413,7 @@ export function AgentSkillsDialog(props: {
             <T>Retry</T>
           </Button>
         </Show>
-        <Show when={query.isPending && !draft.view}>
+        <Show when={!loadFailed() && !draft.view}>
           <p role="status">
             <T>Loading skills…</T>
           </p>
