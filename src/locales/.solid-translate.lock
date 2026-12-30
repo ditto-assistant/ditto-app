@@ -92349,6 +92349,38 @@
     "Use sentence case across desktop": {
       "hash": "77c68889f1c60156",
       "source": "Use sentence case across desktop"
+    },
+    "Edit agent instructions with confidence": {
+      "source": "Edit agent instructions with confidence",
+      "hash": "ff3f147ef5502016"
+    },
+    "Keep Enter from changing instructions during validation": {
+      "source": "Keep Enter from changing instructions during validation",
+      "hash": "8076f6ab3efd26dc"
+    },
+    "While Ditto validates agent instructions, holding Enter no longer starts editing them.": {
+      "source": "While Ditto validates agent instructions, holding Enter no longer starts editing them.",
+      "hash": "170c2d10a945b7e5"
+    },
+    "Keep both files when names match": {
+      "hash": "237d459ff92da7a5",
+      "source": "Keep both files when names match"
+    },
+    "More clarity when chatting and uploading files": {
+      "hash": "6c4f7bb63f88369e",
+      "source": "More clarity when chatting and uploading files"
+    },
+    "See when a reply uses the long-chat rate": {
+      "hash": "86884a07086cc6d1",
+      "source": "See when a reply uses the long-chat rate"
+    },
+    "Token usage details now indicate when Ditto applies the long-chat rate to a reply, so you can better understand its usage.": {
+      "hash": "bc6dfc64048fe6e0",
+      "source": "Token usage details now indicate when Ditto applies the long-chat rate to a reply, so you can better understand its usage."
+    },
+    "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file.": {
+      "hash": "98c5b2ec753571db",
+      "source": "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file."
     }
   }
 }
