@@ -137,7 +137,11 @@ export function handleMockChatSidebar(
   if (itemMatch) {
     const itemId = decodeURIComponent(itemMatch[1] ?? "")
     if (method === "GET" && !itemMatch[2]) {
-      const item = scopedSessions(userId, kgID).find((s) => s.id === itemId)
+      // The backend serves one chat by id whatever list it is in; only a
+      // deleted one is not found.
+      const item = simulatorSessionsForGraph(kgID).find(
+        (s) => s.id === itemId && s.status !== "deleted" && chatAppEnabled(s)
+      )
       return item
         ? {
             handled: true,

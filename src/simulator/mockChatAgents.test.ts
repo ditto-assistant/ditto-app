@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import {
+  ChatAgentMoveResultSchema,
   ChatAgentSchema,
   ChatAgentThreadSchema,
   ChatAgentThreadsResponseSchema,
@@ -628,5 +629,40 @@ describe("simulator agent thread filtering", () => {
       )?.body
     )
     expect(mcpOnly.items.map((row) => row.id)).toEqual(["sim-thread-mcp"])
+  })
+})
+
+describe("simulator agent merge", () => {
+  it("hands the source's chats to the target and removes the source", () => {
+    const create = (name: string) =>
+      ChatAgentSchema.parse(
+        handleMockChatAgents("/api/v5/chat-agents", {
+          method: "POST",
+          body: { name },
+        })?.body
+      )
+    const target = create("Merge target")
+    const source = create("Merge source")
+    const merge = (sourceAgentIds: string[]) =>
+      handleMockChatAgents(`/api/v5/chat-agents/${target.id}/merge`, {
+        method: "POST",
+        body: { sourceAgentIds },
+      })
+    expect(merge([target.id])?.status).toBe(400)
+    expect(merge(["no-such-agent"])?.status).toBe(404)
+
+    const merged = merge([source.id])
+    expect(merged?.status).toBe(200)
+    expect(ChatAgentMoveResultSchema.parse(merged?.body).moved.threads).toBe(1)
+    const threads = (id: string) =>
+      handleMockChatAgents(
+        `/api/v5/chat-agents/${id}/threads?status=all&thread_kind=normal&limit=500`
+      )
+    expect(threads(source.id)?.status).toBe(404)
+    expect(
+      ChatAgentThreadsResponseSchema.parse(threads(target.id)?.body).items.map(
+        (row) => row.id
+      )
+    ).toEqual([source.mainThreadId])
   })
 })
