@@ -91533,6 +91533,18 @@
     "Protect unsaved folder edits": {
       "hash": "9ee0720a0c66a395",
       "source": "Protect unsaved folder edits"
+    },
+    "Keep corrections open while you edit": {
+      "hash": "9bee7ebef48ffd8c",
+      "source": "Keep corrections open while you edit"
+    },
+    "Pressing Enter while a correction is still open no longer closes it. Saving without changing your answer returns focus to the correction, so you can continue editing.": {
+      "hash": "982cbba86ca1268f",
+      "source": "Pressing Enter while a correction is still open no longer closes it. Saving without changing your answer returns focus to the correction, so you can continue editing."
+    },
+    "Smoother memory corrections": {
+      "hash": "e3afd498083f25be",
+      "source": "Smoother memory corrections"
     }
   }
 }

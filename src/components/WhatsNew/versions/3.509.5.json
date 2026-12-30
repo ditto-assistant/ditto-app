@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother memory corrections",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep corrections open while you edit",
+          "description": "Pressing Enter while a correction is still open no longer closes it. Saving without changing your answer returns focus to the correction, so you can continue editing."
+        }
+      ]
+    }
+  ]
+}
