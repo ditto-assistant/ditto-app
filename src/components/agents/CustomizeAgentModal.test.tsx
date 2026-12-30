@@ -413,6 +413,34 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it("previews legacy headwear until the avatar itself changes", () => {
+    mountModal()
+    openCustomizeAgentModal({
+      ...customAgent,
+      id: "sim-chat-agent-ops",
+      name: "Ops agent",
+      metadata: { avatar: { body: 2, tint: 1, headwear: 6 } },
+    })
+    flush()
+    const prop = () =>
+      screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")
+        ?.getAttribute("data-pixel-prop")
+    expect(prop()).toBe("scholar")
+    fireEvent.input(screen.getByTestId("customize-agent-name-input"), {
+      target: { value: "Writer" },
+    })
+    flush()
+    expect(prop()).toBe("scholar")
+    fireEvent.click(screen.getByTestId("pixel-color-rose"))
+    flush()
+    expect(prop()).toBe("readers")
+    fireEvent.click(screen.getByTestId("pixel-color-signal"))
+    flush()
+    expect(prop()).toBe("scholar")
+  })
+
   it("keeps Save disabled until the name, shape or color changes", () => {
     mountModal()
     openCustomizeAgentModal(customAgent, { focusField: "avatar" })
