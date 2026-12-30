@@ -60,6 +60,17 @@ async function walk(width) {
   await list.waitFor()
   await headline("Four")
 
+  // A long draft is read before it is sent, so none of it may be cut off.
+  await list.getByRole("button", { name: "Reply: Theo Marsh" }).click()
+  const long = list.getByRole("textbox")
+  await page.waitForFunction(
+    () => document.querySelector("[data-away-list] textarea")?.value
+  )
+  await onScreen("the long draft", long)
+  const size = await long.evaluate((el) => [el.scrollHeight, el.clientHeight])
+  if (size[1] < 100 || size[0] > size[1] + 1)
+    failures.push(`${width}: a ${size[0]}px draft is in a ${size[1]}px box`)
+
   const reply = list.getByRole("button", { name: "Reply: Dana Ellis" })
   await reply.click()
   const box = list.getByRole("textbox")
