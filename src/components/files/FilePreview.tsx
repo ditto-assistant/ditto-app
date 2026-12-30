@@ -2299,7 +2299,7 @@ export default function FilePreview(props: {
     if (!file) return
     // Unsaved text edits export what the user sees rather than the last
     // saved revision.
-    if (draft() && draft() !== draftSourceContent()) {
+    if (dirty()) {
       downloadBlob(
         new Blob([draft()], { type: file.contentType || "text/plain" }),
         artifactFileDownloadName(file) || previewDownloadName(file)
@@ -3012,6 +3012,10 @@ export default function FilePreview(props: {
                   class="preview-ribbon-action preview-download"
                   aria-label={t(msg("Download"))}
                   title={t(msg("Download"))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={() => void download()}
                   disabled={fileDownload.downloading(artifact()?.id ?? "")}
                 >
