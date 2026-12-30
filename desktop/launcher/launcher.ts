@@ -51,6 +51,7 @@ import {
 } from "./openChat"
 import {
   chatAppId,
+  findTarget,
   hasNewChat,
   openChatProblem,
   type OpenChats,
@@ -640,12 +641,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const chatApp = apps.find((row) => row.id === appId)
         if (!chatApp || !chatAppId(chatApp)) return false
         if (!target || (target === "new" && !hasNewChat(chatApp))) return false
-        const chat = target.startsWith("chat:")
-          ? listed?.appId === chatApp.id &&
-            listed.chats[Number(target.slice(5))]
-          : undefined
-        if (chat === false || (target.startsWith("chat:") && !chat))
-          return false
+        const chat =
+          target !== "current" && target !== "new"
+            ? listed?.appId === chatApp.id
+              ? findTarget(listed, target)
+              : undefined
+            : null
+        if (chat === undefined) return false
         if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
           return false
         const text = raw.trim()
@@ -663,7 +665,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                 })
               )
             : await sendToOpenChat(chatApp, text, {
-                chat,
+                chat: chat ?? undefined,
                 computer: options.computer,
                 pickField,
                 pickBox: (over, boxes) =>

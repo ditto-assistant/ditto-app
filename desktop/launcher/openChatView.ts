@@ -3,8 +3,15 @@ import type { ListedChat } from "./chatList"
 import type { LauncherApp } from "./model"
 import type { Group, Row } from "./view"
 
-/** A listed chat goes by its place in the list the bar was given. */
-export type OpenChatTarget = "current" | "new" | `chat:${number}`
+/** A listed chat goes by its name, so a list that reorders can't swap it. */
+export type OpenChatTarget = "current" | "new" | `chat:${number}:${string}`
+
+const chatTarget = (chat: ListedChat): OpenChatTarget =>
+  `chat:${chat.nth}:${chat.name}`
+
+/** The chat this means, if the app still lists it. */
+export const findTarget = (listed: OpenChats, target: OpenChatTarget) =>
+  listed.chats.find((chat) => chatTarget(chat) === target)
 
 /** What an app's window shows: the open conversation and the others. */
 export interface OpenChats {
@@ -15,7 +22,7 @@ export interface OpenChats {
 
 export function parseChatTarget(value: unknown): OpenChatTarget | null {
   if (value === "current" || value === "new") return value
-  return typeof value === "string" && /^chat:\d{1,3}$/.test(value)
+  return typeof value === "string" && /^chat:\d{1,3}:/.test(value)
     ? (value as OpenChatTarget)
     : null
 }
@@ -91,13 +98,13 @@ export function openChatGroup(
   const { open, chats } =
     listed?.appId === app.id ? listed : { open: "", chats: [] }
   const same = chats.filter((chat) => chat.name === open)
-  const others = chats.flatMap((chat, index) =>
+  const others = chats.flatMap((chat) =>
     // The open one is the first row already.
     same.length === 1 && chat === same[0]
       ? []
       : [
           row(
-            `chat:${index}`,
+            chatTarget(chat),
             chat.name,
             chat.section,
             chat.project ? "Project" : app.name

@@ -90,10 +90,10 @@ describe("the bar's list of conversations", () => {
     expect(shown(listed)).toEqual([
       ["open-chat:current Project two Claude", "open-chat:new New chat Claude"],
       [
-        "open-chat:chat:0 Project one Project",
-        "open-chat:chat:2 Project three Project",
-        "open-chat:chat:3 Chat one Claude",
-        "open-chat:chat:4 Chat two Claude",
+        "open-chat:chat:0:Project one Project one Project",
+        "open-chat:chat:0:Project three Project three Project",
+        "open-chat:chat:0:Chat one Chat one Claude",
+        "open-chat:chat:0:Chat two Chat two Claude",
       ],
     ])
   })
