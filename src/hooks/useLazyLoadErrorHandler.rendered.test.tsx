@@ -102,7 +102,7 @@ describe("app-root boundary when the app shell cannot load", () => {
   it("shows the crash screen, not an update, for an ordinary network error", async () => {
     renderAppShell(new TypeError("Failed to fetch"))
 
-    expect(await screen.findByText("Something Went Wrong")).toBeTruthy()
+    expect(await screen.findByText("Something went wrong")).toBeTruthy()
     expect(screen.queryByTestId("app-updating-screen")).toBeNull()
     expect(mocks.recoverFromBrokenBuild).not.toHaveBeenCalled()
 

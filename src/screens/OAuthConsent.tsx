@@ -811,7 +811,7 @@ export default function OAuthConsent() {
               fallback={
                 <Show
                   when={profile() || signInOnly()}
-                  fallback={<T>Authorize Application</T>}
+                  fallback={<T>Authorize application</T>}
                 >
                   <T>
                     Sign in to <Var>{appName()}</Var> with Ditto

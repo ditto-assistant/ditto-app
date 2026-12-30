@@ -1318,6 +1318,10 @@
       "hash": "15fea289d0dadbdd",
       "source": "Add your own API key"
     },
+    "Admin access required": {
+      "hash": "812fc837108361ba",
+      "source": "Admin access required"
+    },
     "Admin Access Required": {
       "hash": "5162e0c59aea4c1d",
       "source": "Admin Access Required"
@@ -3562,6 +3566,10 @@
       "hash": "ef5f4ca5b2faf44d",
       "source": "Ditto is Learning..."
     },
+    "Ditto is not available in your region": {
+      "hash": "d4fc4afba6d20c75",
+      "source": "Ditto is not available in your region"
+    },
     "Ditto is Not Available in Your Region": {
       "hash": "9e5306d4c6d95e8a",
       "source": "Ditto is Not Available in Your Region"
@@ -4729,6 +4737,10 @@
     "Global font size": {
       "hash": "0880f4e0c803ba38",
       "source": "Global font size"
+    },
+    "Go home": {
+      "hash": "a0aac9145249f167",
+      "source": "Go home"
     },
     "Go Home": {
       "hash": "82bc39f68192c34a",
@@ -9126,6 +9138,10 @@
       "hash": "e7651dda277bc0c4",
       "source": "Verification email sent! Please check your inbox."
     },
+    "Verification failed": {
+      "hash": "f0f2383f8af8d23d",
+      "source": "Verification failed"
+    },
     "Verification Failed": {
       "hash": "cb3a722bd933b8ca",
       "source": "Verification Failed"
@@ -10238,6 +10254,10 @@
       "hash": "8be28ac1f3345aa5",
       "source": "Authorization did not return a redirect. Please try again."
     },
+    "Authorization failed": {
+      "hash": "1cea48869be36a80",
+      "source": "Authorization failed"
+    },
     "Authorization Failed": {
       "hash": "50e020659c62b018",
       "source": "Authorization Failed"
@@ -10246,6 +10266,10 @@
       "hash": "1b143fc8a6918d24",
       "source": "Authorize app access"
     },
+    "Authorize application": {
+      "hash": "4e807e8f95dda211",
+      "source": "Authorize application"
+    },
     "Authorize Application": {
       "hash": "44d8456b7e5196ec",
       "source": "Authorize Application"
@@ -10253,6 +10277,10 @@
     "Authorize CLI": {
       "hash": "61a6e5f2feb7acf8",
       "source": "Authorize CLI"
+    },
+    "Authorize CLI access": {
+      "hash": "1cc51f5c4e048034",
+      "source": "Authorize CLI access"
     },
     "Authorize CLI Access": {
       "hash": "f496029535767fee",
@@ -10945,6 +10973,10 @@
     "Invalid or missing OAuth parameters.": {
       "hash": "c44703851bbc6656",
       "source": "Invalid or missing OAuth parameters."
+    },
+    "Invalid request": {
+      "hash": "330509caa0f2887d",
+      "source": "Invalid request"
     },
     "Invalid Request": {
       "hash": "97b1d0e9352ff0e8",
@@ -12018,6 +12050,10 @@
       "hash": "971e1a983b792654",
       "source": "Claim Account"
     },
+    "Claim agent account": {
+      "hash": "fe90eaa8552a783f",
+      "source": "Claim agent account"
+    },
     "Claim Agent Account": {
       "hash": "e311038e7e9a3fbe",
       "source": "Claim Agent Account"
@@ -12025,6 +12061,10 @@
     "Claim and publish": {
       "hash": "72741a288eab563d",
       "source": "Claim and publish"
+    },
+    "Claim failed": {
+      "hash": "2151cbfc71eab778",
+      "source": "Claim failed"
     },
     "Claim Failed": {
       "hash": "2cc8971fef1b33c7",
@@ -12586,6 +12626,10 @@
       "hash": "3a5ecca188c0579c",
       "source": "Updated"
     },
+    "Claim link": {
+      "hash": "2ccf167b4c866832",
+      "source": "Claim link"
+    },
     "Claim Link": {
       "hash": "6ac6219db215299c",
       "source": "Claim Link"
@@ -12641,6 +12685,10 @@
     "CLI": {
       "hash": "e759793341ff3757",
       "source": "CLI"
+    },
+    "CLI authorized": {
+      "hash": "13f0d17dc7563293",
+      "source": "CLI authorized"
     },
     "CLI Authorized": {
       "hash": "b517c3e8d2a482de",
@@ -63530,9 +63578,17 @@
       "source": "Agents name a checkout by its owner/name. A checkout needs a [simulator] table in its committed .ditto/config.toml to record.",
       "hash": "021e5ae3631ba8da"
     },
+    "AI agents": {
+      "hash": "3d9e43485a12b4d0",
+      "source": "AI agents"
+    },
     "AI Agents": {
       "source": "AI Agents",
       "hash": "d591a7cb7e700672"
+    },
+    "AI course coach": {
+      "hash": "adf21372baad53f5",
+      "source": "AI course coach"
     },
     "AI Course Coach": {
       "source": "AI Course Coach",
@@ -67214,9 +67270,17 @@
       "source": "Private Spaces",
       "hash": "aec8a9d4036aa405"
     },
+    "Protected audio lesson": {
+      "hash": "bd16b6803841ee1d",
+      "source": "Protected audio lesson"
+    },
     "Protected Audio Lesson": {
       "source": "Protected Audio Lesson",
       "hash": "a0e0fb8922a7e8d8"
+    },
+    "Protected audio lessons": {
+      "hash": "8c2003ea8058c8a3",
+      "source": "Protected audio lessons"
     },
     "Protected Audio Lessons": {
       "source": "Protected Audio Lessons",
@@ -67594,9 +67658,17 @@
       "source": "Resolve the payment hold in Usage settings to continue.",
       "hash": "3438d0c4c2360772"
     },
+    "Resource & guide": {
+      "hash": "9590b03788f6aa08",
+      "source": "Resource & guide"
+    },
     "Resource & Guide": {
       "source": "Resource & Guide",
       "hash": "679a5771804ca169"
+    },
+    "Resources & guides": {
+      "hash": "8ccb897aa627208b",
+      "source": "Resources & guides"
     },
     "Resources & Guides": {
       "source": "Resources & Guides",
@@ -77813,6 +77885,10 @@
     "Reveal older messages as you need them": {
       "hash": "dbb76f58422d1642",
       "source": "Reveal older messages as you need them"
+    },
+    "Review terms": {
+      "hash": "ed6792b6a98ed25e",
+      "source": "Review terms"
     },
     "Review Terms": {
       "hash": "c36db70cd0915707",
