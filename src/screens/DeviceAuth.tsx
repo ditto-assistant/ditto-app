@@ -622,7 +622,7 @@ export default function DeviceAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Verification Failed</T>
+                    <T>Verification failed</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     {errorMessage() ||
@@ -637,7 +637,7 @@ export default function DeviceAuth() {
                   }}
                   class="w-full"
                 >
-                  <T>Try Again</T>
+                  <T>Try again</T>
                 </Button>
               </div>
             </Match>
@@ -649,7 +649,7 @@ export default function DeviceAuth() {
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
                   <label for="device-code" class="text-sm font-medium">
-                    <T>Device Code</T>
+                    <T>Device code</T>
                   </label>
                   <Input
                     id="device-code"

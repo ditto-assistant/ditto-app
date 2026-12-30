@@ -85,7 +85,7 @@ describe("RouterErrorBoundary onRendered (DITTO-1788)", () => {
 
   it("does not report a route that throws while rendering", async () => {
     const { onRendered, outerSettled } = renderBoth(() => <Boom />)
-    await screen.findByText("Something Went Wrong")
+    await screen.findByText("Something went wrong")
     await sleep(20)
     expect(onRendered).not.toHaveBeenCalled()
     // Negative control: the old placement vouched for this crash.
@@ -94,7 +94,7 @@ describe("RouterErrorBoundary onRendered (DITTO-1788)", () => {
 
   it("does not report a route whose async data settles into an error", async () => {
     const { onRendered, outerSettled } = renderBoth(() => <AsyncBoom />)
-    await screen.findByText("Something Went Wrong")
+    await screen.findByText("Something went wrong")
     await sleep(20)
     expect(onRendered).not.toHaveBeenCalled()
     expect(outerSettled).toHaveBeenCalled()

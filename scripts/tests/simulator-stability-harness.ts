@@ -364,7 +364,7 @@ async function runOAuthConsentLayout(page: Page) {
     }),
     { waitUntil: "commit", timeout: 20_000 }
   )
-  await page.getByText("Authorize Application", { exact: true }).waitFor()
+  await page.getByText("Authorize application", { exact: true }).waitFor()
 
   const mcpPermissionLists = await page
     .getByLabel("Requested permissions")
@@ -412,7 +412,7 @@ async function runOAuthConsentLayout(page: Page) {
 
   await page.setViewportSize({ width: 390, height: 667 })
   await page.reload({ waitUntil: "commit", timeout: 20_000 })
-  await page.getByText("Authorize Application", { exact: true }).waitFor()
+  await page.getByText("Authorize application", { exact: true }).waitFor()
   const mobileScrollRoot = page.getByTestId("oauth-consent-scroll")
   const mobileBefore = await mobileScrollRoot.evaluate((element) => ({
     clientHeight: element.clientHeight,

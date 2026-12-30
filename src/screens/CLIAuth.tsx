@@ -91,7 +91,7 @@ export default function CLIAuth() {
             </div>
           </div>
           <CardTitle class="text-2xl">
-            <T>Authorize CLI Access</T>
+            <T>Authorize CLI access</T>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
             <T>
@@ -124,7 +124,7 @@ export default function CLIAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Invalid Request</T>
+                    <T>Invalid request</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     <T>
@@ -144,7 +144,7 @@ export default function CLIAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Admin Access Required</T>
+                    <T>Admin access required</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     <T>
@@ -174,7 +174,7 @@ export default function CLIAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>CLI Authorized</T>
+                    <T>CLI authorized</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     <T>
@@ -194,7 +194,7 @@ export default function CLIAuth() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Authorization Failed</T>
+                    <T>Authorization failed</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     {errorMessage() ||
@@ -209,7 +209,7 @@ export default function CLIAuth() {
                   onClick={() => setAuthorizeState("idle")}
                   class="w-full"
                 >
-                  <T>Try Again</T>
+                  <T>Try again</T>
                 </Button>
               </div>
             </Match>

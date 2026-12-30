@@ -78,7 +78,7 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
             disabled={props.isAccepting}
             class="w-full sm:w-auto"
           >
-            <T>Not Now</T>
+            <T>Not now</T>
           </Button>
           <Button
             type="button"
@@ -89,7 +89,7 @@ export default function AIDataConsentDialog(props: AIDataConsentDialogProps) {
             {props.isAccepting ? (
               <T>Saving...</T>
             ) : (
-              (props.acceptLabel ?? <T>Allow AI Processing</T>)
+              (props.acceptLabel ?? <T>Allow AI processing</T>)
             )}
           </Button>
         </DialogFooter>

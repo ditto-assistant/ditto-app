@@ -852,7 +852,7 @@ export default function PersonalityAssessmentOverlay() {
                         t(msg("An unknown error occurred"))
                       }
                       onRetry={handleRefresh}
-                      retryLabel={t(msg("Try Again"))}
+                      retryLabel={t(msg("Try again"))}
                     />
                   </Match>
 
@@ -1088,7 +1088,7 @@ export default function PersonalityAssessmentOverlay() {
                                     fallback={
                                       <>
                                         <Zap class="h-4 w-4 mr-2" />
-                                        <T>Update Now</T>
+                                        <T>Update now</T>
                                       </>
                                     }
                                   >
