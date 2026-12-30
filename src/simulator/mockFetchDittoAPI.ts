@@ -9109,9 +9109,37 @@ const handleSimulatorRequest = (
         userMessage?: string
         assistantMessage?: string
         metadata?: Record<string, unknown>
+        keepBoth?: boolean
       }
       const content = body.content ?? ""
       const isBookmark = body.artifactType === "bookmark"
+      // The server refuses a taken path, or numbers the name with keepBoth.
+      const isTaken = (candidate?: string): boolean =>
+        simulatorArtifacts.some(
+          (artifact) =>
+            artifact.agentId === artifactsAgentId && artifact.path === candidate
+        )
+      if (!isBookmark && body.path && isTaken(body.path)) {
+        if (!body.keepBoth) {
+          return {
+            handled: true,
+            status: 409,
+            body: {
+              status: 409,
+              code: "artifact_path_taken",
+              message:
+                "A file with this name already exists. Choose another name.",
+            },
+          }
+        }
+        const { path: takenPath, title = takenPath } = body
+        for (let number = 2; isTaken(body.path); number += 1) {
+          body.title = title.replace(/(\.[^.]+)?$/, ` (${number})$1`)
+          body.path = takenPath.startsWith(title)
+            ? body.title + takenPath.slice(title.length)
+            : takenPath.replace(/(\.[^.]+)?$/, ` (${number})$1`)
+        }
+      }
       const artifact = makeArtifact(
         `sim-artifact-${Date.now()}`,
         body.path ||

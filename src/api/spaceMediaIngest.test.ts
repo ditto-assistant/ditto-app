@@ -57,6 +57,7 @@ describe("spaceMediaIngest API helpers", () => {
       title: "Lesson 1",
       path: "audio/lesson-1.mp3",
       ingestToGraph: true,
+      keepBoth: true,
     })
 
     expect(mocks.fetchDittoAPIOrThrow).toHaveBeenCalledTimes(1)
@@ -70,6 +71,7 @@ describe("spaceMediaIngest API helpers", () => {
     expect(form.get("title")).toBe("Lesson 1")
     expect(form.get("path")).toBe("audio/lesson-1.mp3")
     expect(form.get("ingestToGraph")).toBe("true")
+    expect(form.get("keepBoth")).toBe("true")
     expect(form.get("file")).toBeInstanceOf(File)
   })
 

@@ -108,6 +108,11 @@ export interface CreateAgentArtifactInput {
   userMessage?: string
   assistantMessage?: string
   metadata?: Record<string, unknown>
+  /**
+   * When the path is taken, store the file under the next free name
+   * ("notes (2).txt") instead of refusing it. Read the name off the result.
+   */
+  keepBoth?: boolean
 }
 
 export interface UpdateAgentArtifactContentInput {
@@ -438,6 +443,7 @@ export function createAgentArtifact(
         userMessage: input.userMessage ?? "",
         assistantMessage: input.assistantMessage ?? "",
         metadata: input.metadata ?? {},
+        ...(input.keepBoth ? { keepBoth: true } : {}),
       },
     }
   )

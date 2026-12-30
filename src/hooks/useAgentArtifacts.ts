@@ -1129,6 +1129,7 @@ export function useUploadSpaceAudioArtifact() {
       title?: string
       path?: string
       ingestToGraph?: boolean
+      keepBoth?: boolean
       signal?: AbortSignal
       suppressErrorToast?: boolean
     }) => {
@@ -1145,6 +1146,7 @@ export function useUploadSpaceAudioArtifact() {
           title: input.title,
           path: input.path,
           ingestToGraph: input.ingestToGraph,
+          keepBoth: input.keepBoth,
         },
         { user: principal.user, signal: input.signal }
       )
