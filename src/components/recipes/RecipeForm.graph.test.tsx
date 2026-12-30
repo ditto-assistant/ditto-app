@@ -66,6 +66,8 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   priceLabel: () => "",
 }))
 
+import { toast } from "@/lib/toast"
+import { computeParallelRewire } from "./recipeParallel"
 import {
   listSetsOrder,
   RecipeForm,
@@ -1176,7 +1178,7 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     kind: "agentic" as const,
     goal: `Do ${name}.`,
   })
-  const mount = () => {
+  const mount = (last: Partial<RecipeWriteSpec["steps"][number]> = {}) => {
     // jsdom has no pointer capture.
     HTMLElement.prototype.setPointerCapture ??= () => {}
     HTMLElement.prototype.releasePointerCapture ??= () => {}
@@ -1187,7 +1189,11 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
           embedded
           initialSpec={{
             name: "Three steps",
-            steps: [step("a", "One"), step("b", "Two"), step("c", "Three")],
+            steps: [
+              step("a", "One"),
+              { ...step("b", "Two"), outputKey: "two" },
+              { ...step("c", "Three"), ...last },
+            ],
           }}
           onReady={(h) => (handle = h)}
           onDone={() => {}}
@@ -1223,6 +1229,15 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     fireEvent.click(parallel)
     flush()
     expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+
+  it("is off when the step's own condition reads what it would run beside", () => {
+    const { connect } = mount({
+      condition: { key: "two.ok", op: "truthy", value: "", otherwise: "skip" },
+    })
+    const parallel = connect(0, "c")
+    expect(parallel.getAttribute("aria-disabled")).toBe("true")
+    expect(parallel.textContent).toContain("tied to a condition")
   })
 
   it("says why it can't be chosen, and then does nothing", () => {
@@ -1326,6 +1341,30 @@ describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
         .getAllByRole("option")
         .map((o) => o.textContent)
     ).toEqual(["3. C", "4. D"])
+  })
+
+  it("starts the second branch on no, and says when a branch is never taken (DITTO-4973)", () => {
+    const h = mount({ steps: [ask("a"), decide, ask("c"), ask("d")] })
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(addBranch()!)
+      flush()
+    }
+    expect(
+      (h.spec().edges ?? []).flatMap((e) => (e.guard ? [e.guard.op] : []))
+    ).toEqual(["truthy", "falsy"])
+    expect(screen.queryByText(/never taken/)).toBeNull()
+
+    fireEvent.change(screen.getAllByLabelText("Operator")[1], {
+      target: { value: "truthy" },
+    })
+    flush()
+    expect(
+      screen.getAllByText(/never taken/).map((n) => n.textContent)
+    ).toEqual([
+      "The branch to “3. C” has the same condition and is checked first, so this one is never taken.",
+    ])
+    // A note only: the workflow can still be saved.
+    expect(h.validationError()).toBeNull()
   })
 
   it("still shows a branch that was saved pointing back, and says how to fix it", () => {
@@ -1460,5 +1499,93 @@ describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
     kind("decision")
     type(output(), "triage")
     expect(keys(h)).toEqual(["triage.worth_acting", "triage.reason"])
+  })
+})
+
+describe("dragging a card beside a conditional one (DITTO-4966)", () => {
+  it("still makes a valid graph when a loop becomes the start", () => {
+    const edges = computeParallelRewire(
+      [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "c", kind: "seq" },
+        { from: "c", to: "d", kind: "seq" },
+        { from: "d", to: "x", kind: "seq" },
+        { from: "c", to: "b", kind: "loop_back" },
+      ],
+      [],
+      "a",
+      "x"
+    )!
+    const nodes = ["a", "b", "c", "d", "x"].map((key) => ({
+      key,
+      name: key,
+      kind: "agentic" as const,
+    }))
+    expect(
+      validateRecipeGraph(
+        nodes,
+        edges.map((e) => ({ ...e, maxIterations: 3 }))
+      )
+    ).toBeNull()
+  })
+
+  const step = (id: string, kind: "agentic" | "router" = "agentic") => ({
+    id,
+    key: id,
+    name: `Step ${id}`,
+    kind,
+    goal: kind === "agentic" ? `Do ${id}.` : "",
+  })
+  const guard = {
+    key: "a",
+    op: "truthy" as const,
+    value: "",
+    otherwise: "skip" as const,
+  }
+
+  it.each([
+    ["b", "c"],
+    ["c", "r"],
+  ])("keeps the condition and says why: %s beside %s", (dragged, target) => {
+    HTMLElement.prototype.setPointerCapture ??= () => {}
+    HTMLElement.prototype.releasePointerCapture ??= () => {}
+    const info = vi.spyOn(toast, "info")
+    let handle: RecipeFormHandle | undefined
+    const { container } = render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Branching",
+            steps: [step("a"), step("r", "router"), step("b"), step("c")],
+            edges: [
+              { from: "a", to: "r", kind: "seq" },
+              { from: "r", to: "b", kind: "seq" },
+              { from: "r", to: "c", kind: "branch", guard },
+            ],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    const before = JSON.stringify(handle!.spec().edges)
+    const card = (key: string) =>
+      container.querySelector<HTMLElement>(`[data-node-key="${key}"]`)!
+    const beside = {
+      pointerId: 1,
+      clientX: parseFloat(card(target).style.left) + 240,
+      clientY: parseFloat(card(target).style.top) + 20,
+    }
+    const reason = /tied to a condition or a loop/
+    fireEvent.pointerDown(card(dragged), { pointerId: 1 })
+    fireEvent.pointerMove(window, beside)
+    flush()
+    expect(screen.getByText(reason)).toBeTruthy()
+    fireEvent.pointerUp(window, beside)
+    flush()
+    expect(JSON.stringify(handle!.spec().edges)).toBe(before)
+    expect(info).toHaveBeenCalledWith(expect.stringMatching(reason))
+    info.mockRestore()
   })
 })

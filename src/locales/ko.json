@@ -13020,6 +13020,8 @@
   "no spending limit": "지출 한도 없음",
   "No spending limit": "지출 한도 없음",
   "No standing approvals yet": "아직 상시 승인이 없습니다",
+  "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": "“{{step}}”(으)로 가는 분기가 같은 조건이고 먼저 확인되므로 이 분기는 실행되지 않습니다.",
+  "The earlier branches already cover every case, so this one is never taken.": "앞의 분기들이 이미 모든 경우를 처리하므로 이 분기는 실행되지 않습니다.",
   "No step or input here is called “{{key}}”, so there is nothing to check.": "여기에는 “{{key}}”(이)라는 단계나 입력이 없어 확인할 것이 없습니다.",
   "No step uses this yet.": "아직 이 항목을 사용하는 단계가 없습니다.",
   "No steps have run yet.": "아직 실행된 단계가 없습니다.",

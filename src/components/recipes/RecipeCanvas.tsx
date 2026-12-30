@@ -37,6 +37,7 @@ import {
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
 import { msg, T, useT, Var } from "@/i18n"
+import { toast } from "@/lib/toast"
 import {
   canReach,
   CANVAS_DIMS,
@@ -58,7 +59,13 @@ import {
 } from "./conditionText"
 import { UnknownKeyNote } from "./UnknownKeyNote"
 import { routesExclusively } from "./recipeBranch"
-import { parallelNote, planParallel } from "./recipeParallelPlan"
+import { checkSidewaysDrop } from "./recipeParallel"
+import {
+  type ConditionRead,
+  parallelNote,
+  planParallel,
+  tiedNote,
+} from "./recipeParallelPlan"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -202,6 +209,8 @@ export const RecipeCanvas: Component<{
   // Drop a node onto another node's row to run them in parallel: the dragged
   // node forks from the target's predecessor and rejoins at its successor.
   onMakeParallel?: (draggedKey: string, targetKey: string) => void
+  // Which steps' results the conditions check, so no move runs one too early.
+  conditionReads?: ConditionRead[]
   // Edge selection (click an edge to edit it in the parent's inspector).
   selectedEdge?: string | null // "from>to"
   onSelectEdge?: (from: string, to: string) => void
@@ -348,14 +357,19 @@ export const RecipeCanvas: Component<{
   // reorder). Null when neither drop zone is active.
   const [parallelTarget, setParallelTarget] = createSignal<string | null>(null)
 
-  // A node can host a parallel sibling only if it has a forward predecessor to
-  // fork from — otherwise the new sibling would be a second entry (rejected by
-  // ValidateGraph's single-entry rule). The entry/first node therefore offers no
-  // parallel drop zone.
-  const forwardEdgesNow = () =>
-    props.edges.length ? props.edges : renderEdges()
-  const canParallelWith = (key: string) =>
-    forwardEdgesNow().some((e) => e.to === key && e.kind !== "loop_back")
+  // Why the dragged step can't go beside the target, shown before and after the
+  // drop. Null when it can.
+  const [parallelRefusal, setParallelRefusal] = createSignal<string | null>(
+    null
+  )
+  const sidewaysDrop = (dragged: string, target: string) =>
+    checkSidewaysDrop(
+      renderEdges(),
+      dragged,
+      target,
+      (key) => vmByKey().get(key)?.kind,
+      props.conditionReads
+    )
   // Live ghost card following the pointer during a reorder or connect drag.
   const [ghost, setGhost] = createSignal<{ x: number; y: number } | null>(null)
   // A drag just fired, so the trailing click on the node must not select it.
@@ -642,17 +656,24 @@ export const RecipeCanvas: Component<{
       if (canParallel) {
         let par: string | null = null
         let parX = -Infinity
+        let refusal: string | null = null
         for (const p of model().order) {
           if (p.key === key) continue
           const inRow = y >= p.y && y <= p.y + p.h
           const besideRight = x > p.x + p.w * 0.75
-          if (inRow && besideRight && canParallelWith(p.key) && p.x > parX) {
-            par = p.key
-            parX = p.x
-          }
+          if (!inRow || !besideRight || p.x <= parX) continue
+          const drop = sidewaysDrop(key, p.key)
+          // Nothing to do beside this one (the first step, for example).
+          if (!drop.ok && drop.reason === "never") continue
+          par = p.key
+          parX = p.x
+          refusal = drop.ok
+            ? null
+            : tiedNote(vmByKey().get(drop.key)?.name || drop.key, t)
         }
         if (par) {
           setParallelTarget(par)
+          setParallelRefusal(refusal)
           setDropIndex(null)
           return
         }
@@ -696,8 +717,10 @@ export const RecipeCanvas: Component<{
         }, 0)
         if (commit) {
           const par = parallelTarget()
+          const refusal = parallelRefusal()
           if (par && par !== key) {
-            props.onMakeParallel?.(key, par)
+            if (refusal) toast.info(refusal)
+            else props.onMakeParallel?.(key, par)
           } else {
             const di = dropIndex()
             const from = spine.indexOf(key)
@@ -711,6 +734,7 @@ export const RecipeCanvas: Component<{
       setReorderKey(null)
       setDropIndex(null)
       setParallelTarget(null)
+      setParallelRefusal(null)
       setGhost(null)
     }
     const up = (e: PointerEvent) => {
@@ -1093,7 +1117,12 @@ export const RecipeCanvas: Component<{
               <Show when={model().placed.get(tk())}>
                 {(t) => (
                   <div
-                    class="pointer-events-none absolute z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10"
+                    class={[
+                      "pointer-events-none absolute z-20 flex items-center justify-center rounded-xl border-2 border-dashed",
+                      parallelRefusal()
+                        ? "border-border-strong bg-background px-3"
+                        : "border-primary bg-primary/10",
+                    ]}
                     style={{
                       left: `${t().x + dims().nodeW + dims().gapX}px`,
                       top: `${t().y}px`,
@@ -1101,9 +1130,20 @@ export const RecipeCanvas: Component<{
                       height: `${t().h}px`,
                     }}
                   >
-                    <span class="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
-                      <T>Parallel step</T>
-                    </span>
+                    <Show
+                      when={parallelRefusal()}
+                      fallback={
+                        <span class="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
+                          <T>Parallel step</T>
+                        </span>
+                      }
+                    >
+                      {(why) => (
+                        <span class="min-w-0 break-words text-center text-xs text-muted-foreground">
+                          {why()}
+                        </span>
+                      )}
+                    </Show>
                   </div>
                 )}
               </Show>
@@ -1481,7 +1521,8 @@ export const RecipeCanvas: Component<{
                   from,
                   to,
                   (key) => vmByKey().get(key)?.kind,
-                  (a, b, kind) => ({ from: a, to: b, kind })
+                  (a, b, kind) => ({ from: a, to: b, kind }),
+                  props.conditionReads
                 )
                 return {
                   offered: plan.ok || plan.reason !== "never",

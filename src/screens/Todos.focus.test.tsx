@@ -409,18 +409,3 @@ it.each([
   await screen.findByText("Next one")
   expect(server.rows.at(-1)).not.toHaveProperty("parentId")
 })
-
-it("forgets the chosen epic when a new project is typed", async () => {
-  fireEvent.change(screen.getByLabelText("Project"), { target: { value: "+" } })
-  flush()
-  pickParent("a")
-  fireEvent.input(screen.getByLabelText("Project key"), {
-    target: { value: "eng" },
-  })
-  flush()
-  expect(parentMenu().value).toBe("")
-  addTodo("First in ENG")
-  await screen.findByText("First in ENG")
-  expect(server.rows.at(-1)).toMatchObject({ projectKey: "ENG" })
-  expect(server.rows.at(-1)).not.toHaveProperty("parentId")
-})

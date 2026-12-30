@@ -110,7 +110,11 @@ import {
   RecipeCanvas,
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
-import { parallelNote, planParallel } from "./recipeParallelPlan"
+import {
+  type ConditionRead,
+  parallelNote,
+  planParallel,
+} from "./recipeParallelPlan"
 import { ContextKeyPicker } from "./ContextKeyPicker"
 import {
   CONDITION_OP_LABELS,
@@ -119,6 +123,11 @@ import {
 } from "./conditionText"
 import { planBranch, routesExclusively } from "./recipeBranch"
 import { UnknownKeyNote } from "./UnknownKeyNote"
+import {
+  type DecisionAnswer,
+  neverTaken,
+  nextDecisionGuard,
+} from "./branchReach"
 import { DecisionAnswerFields, type FieldRename } from "./DecisionAnswerFields"
 import { renameAnswer } from "./renameAnswer"
 import { canReach } from "./recipeCanvasLayout"
@@ -242,26 +251,6 @@ const conditionToSpec = (c: ConditionForm): StepCondition | undefined =>
         otherwise: c.otherwise,
       }
     : undefined
-
-// firstDecisionGuard is a new decision branch's starting condition: its first
-// answer field, true for a yes/no one and the first allowed value for a text
-// one, so the branch is valid as soon as it is added. Null when the decision
-// has no fields yet.
-function firstDecisionGuard(
-  outputKey: string,
-  schema: unknown
-): StepCondition | null {
-  const field = decisionFieldsOf(schema)[0]
-  const key = outputKey.trim()
-  if (!field || !key) return null
-  const guardKey = `${key}.${field.name}`
-  if (field.type === "boolean")
-    return { key: guardKey, op: "truthy", value: "", otherwise: "skip" }
-  const values = decisionGuardValues(key, schema, guardKey)
-  return values.length > 0
-    ? { key: guardKey, op: "equals", value: values[0], otherwise: "skip" }
-    : { key: guardKey, op: "exists", value: "", otherwise: "skip" }
-}
 
 // nodeKey generates a stable client-side node key so edges can reference a step
 // before it has a persisted id. Editing an existing recipe reuses the step id as
@@ -2120,6 +2109,13 @@ export const RecipeForm: Component<{
     return s ? `${idx + 1}. ${s.name.trim() || "Step"}` : key
   }
 
+  // A decision's answer, for reading the conditions on its branches.
+  const answerOf = (key: string): DecisionAnswer | undefined => {
+    const s = f.steps.find((step) => step.key === key)
+    return s?.kind === "decision"
+      ? { outputKey: s.outputKey, schema: s.outputSchema }
+      : undefined
+  }
   // Where a step's connections can go. One that already leads to this step runs
   // before it, so only a loop can go back there.
   const branchChoices = (from: string): StepChoice[] => {
@@ -2334,13 +2330,31 @@ export const RecipeForm: Component<{
       ? f.edges
       : f.steps.slice(1).map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
 
+  const conditionReads = createMemo<ConditionRead[]>(() => {
+    const read = (step: string, condition: ConditionForm) => {
+      const key = condition.enabled ? condition.key.trim() : ""
+      if (!key) return []
+      return f.steps
+        .filter((s) => {
+          const result = resultKey(s)
+          return result && (key === result || key.startsWith(`${result}.`))
+        })
+        .map((s) => ({ step, producer: s.key }))
+    }
+    return [
+      ...f.steps.flatMap((s) => read(s.key, s.condition)),
+      ...f.edges.flatMap((e) => read(e.from, e.guard)),
+    ]
+  })
+
   const parallelPlan = (from: string, to: string) =>
     planParallel(
       explicitEdges(),
       from,
       to,
       (key) => f.steps.find((s) => s.key === key)?.kind,
-      blankEdge
+      blankEdge,
+      conditionReads()
     )
 
   // Start `to` right after `from`, beside the other steps that follow `from`.
@@ -3003,6 +3017,7 @@ export const RecipeForm: Component<{
             onRemoveEdge={removeEdge}
             onReorder={reorderStep}
             onMakeParallel={makeParallel}
+            conditionReads={conditionReads()}
           />
         </div>
 
@@ -3071,7 +3086,17 @@ export const RecipeForm: Component<{
                     to,
                     "branch",
                     sel.kind === "decision"
-                      ? firstDecisionGuard(sel.outputKey, sel.outputSchema)
+                      ? nextDecisionGuard(
+                          {
+                            outputKey: sel.outputKey,
+                            schema: sel.outputSchema,
+                          },
+                          f.edges
+                            .filter(
+                              (e) => e.from === sel.key && e.kind === "branch"
+                            )
+                            .map((e) => e.guard)
+                        )
                       : null,
                     0
                   )
@@ -3108,6 +3133,9 @@ export const RecipeForm: Component<{
                 toLabel={stepLabelByKey(edge.to)}
                 contextKeys={allContextKeys()}
                 parallel={selectedEdgeParallel(edge)}
+                branches={f.edges.filter((e) => e.from === edge.from)}
+                decision={answerOf(edge.from)}
+                labelOf={stepLabelByKey}
                 onChange={patchSelectedEdge}
                 onRemove={removeSelectedEdge}
                 onClose={() => setSelectedEdgeKey(null)}
@@ -4090,6 +4118,53 @@ const SubrecipeControlFields: Component<{
   )
 }
 
+// NeverTakenNote says that a branch of a router or a decision can't run,
+// because the ones checked before it match first. A note, not an error: the
+// workflow still runs, and an order may be changed later.
+const NeverTakenNote: Component<{
+  branch: EdgeForm
+  // Every connection leaving the same step, in the order they are checked.
+  branches: EdgeForm[]
+  decision?: DecisionAnswer
+  labelOf: (key: string) => string
+}> = (props) => {
+  const t = useT()
+  const note = () => {
+    if (props.branch.kind !== "branch") return ""
+    const at = props.branches.findIndex((e) => e.to === props.branch.to)
+    const earlier = props.branches
+      .slice(0, Math.max(at, 0))
+      .filter((e) => e.kind === "branch")
+    const why = neverTaken(
+      props.branch.guard,
+      earlier.map((e) => e.guard),
+      props.decision
+    )
+    if (!why) return ""
+    return why === "covered"
+      ? t(
+          msg(
+            "The earlier branches already cover every case, so this one is never taken."
+          )
+        )
+      : t(
+          msg(
+            "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken."
+          ),
+          { step: props.labelOf(earlier[why.sameAs].to) }
+        )
+  }
+  return (
+    <div role="status">
+      <Show when={note()}>
+        <p class="break-words text-xs leading-snug text-amber-700 dark:text-amber-400">
+          {note()}
+        </p>
+      </Show>
+    </div>
+  )
+}
+
 // RouterBranchesEditor edits a router's outgoing connections inline in the step
 // panel, so its routing logic is editable without hunting for each edge on the
 // canvas. Each row is one out-edge: its type (next/branch/loop-back/parallel), a
@@ -4100,7 +4175,7 @@ const RouterBranchesEditor: Component<{
   contextKeys: string[]
   // Set for a decision: its branches read its own answer, so the keys offered
   // are its fields and a field with fixed values offers those values.
-  decision?: { outputKey: string; schema: unknown }
+  decision?: DecisionAnswer
   onAdd: (to: string) => void
   onUpdate: (to: string, patch: Partial<EdgeForm>) => void
   onRetarget: (oldTo: string, newTo: string) => void
@@ -4348,6 +4423,14 @@ const RouterBranchesEditor: Component<{
                     </select>
                   )}
                 </Field>
+                <NeverTakenNote
+                  branch={b}
+                  branches={props.branches}
+                  decision={props.decision}
+                  labelOf={(key) =>
+                    props.stepChoices.find((c) => c.key === key)?.label ?? key
+                  }
+                />
               </div>
             )
           }}
@@ -4410,6 +4493,10 @@ const EdgeInspector: Component<{
   toLabel: string
   contextKeys: string[]
   parallel: { enabled: boolean; note: string }
+  // For the note on a branch that is never taken (see NeverTakenNote).
+  branches: EdgeForm[]
+  decision?: DecisionAnswer
+  labelOf: (key: string) => string
   onChange: (patch: Partial<EdgeForm>) => void
   onRemove: () => void
   onClose: () => void
@@ -4548,6 +4635,12 @@ const EdgeInspector: Component<{
               </Field>
             </Show>
             <UnknownKeyNote value={e().guard.key} keys={props.contextKeys} />
+            <NeverTakenNote
+              branch={e()}
+              branches={props.branches}
+              decision={props.decision}
+              labelOf={props.labelOf}
+            />
           </div>
         </Show>
 

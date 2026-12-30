@@ -13020,6 +13020,8 @@
   "no spending limit": "无消费限额",
   "No spending limit": "无消费限额",
   "No standing approvals yet": "暂无长期审批",
+  "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": "通往“{{step}}”的分支条件相同且会先被检查，因此永远不会走此分支。",
+  "The earlier branches already cover every case, so this one is never taken.": "前面的分支已涵盖所有情况，因此永远不会走此分支。",
   "No step or input here is called “{{key}}”, so there is nothing to check.": "这里没有名为“{{key}}”的步骤或输入，因此没有可检查的内容。",
   "No step uses this yet.": "目前还没有步骤使用此项。",
   "No steps have run yet.": "暂无步骤运行。",
