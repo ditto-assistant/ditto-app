@@ -1308,7 +1308,6 @@ export default function BotSidebar(props: {
 
   const agentHandlers = (agent: () => ChatAgent, section: () => string) =>
     pins.handlers(
-      agent,
       (trigger) => {
         if (isOptimisticAgentId(agent().id)) return
         contextMenus.openAgentContextMenu(trigger, agent(), {
@@ -1330,11 +1329,7 @@ export default function BotSidebar(props: {
           sections: sections.sections(),
           sectionId: section() || undefined,
           onTogglePin: mobilePins()
-            ? () =>
-                void pins.move(
-                  agent(),
-                  agent().pinned ? null : pins.pinned().length
-                )
+            ? () => void pins.setPinned(agent(), !agent().pinned)
             : undefined,
           onNewSection: sections.agentsAvailable()
             ? () => void createSectionFor(agent())
@@ -1359,7 +1354,6 @@ export default function BotSidebar(props: {
     <div
       ref={(el) => {
         sidebarRoot = el
-        pins.bind(el)
       }}
       class="bot-sidebar"
       data-directory-fetching={directory.isFetching() ? "" : undefined}
@@ -1492,7 +1486,6 @@ export default function BotSidebar(props: {
               class="home-pins"
               role="group"
               aria-label={t(msg("Pinned agents"))}
-              data-dragging={pins.drag() ? "" : undefined}
             >
               <For each={tiles()} keyed={(a) => a.id}>
                 {(agent, index) => {
@@ -1523,11 +1516,6 @@ export default function BotSidebar(props: {
                       class="home-pin"
                       data-pin-index={index() + (primary() ? 0 : 1)}
                       data-agent-thread={mainThreadOf(agent())}
-                      data-drop={
-                        pins.drag()?.index === index() - (primary() ? 1 : 0)
-                          ? ""
-                          : undefined
-                      }
                       aria-keyshortcuts={
                         agent().kind === "main" || canOpenAgentMenu(agent())
                           ? "Shift+F10"
@@ -1565,22 +1553,6 @@ export default function BotSidebar(props: {
                 }}
               </For>
             </div>
-            <Show when={pins.drag()}>
-              {(drag) => (
-                <div
-                  class="home-pin-ghost"
-                  aria-hidden="true"
-                  style={{ left: drag().x + "px", top: drag().y + "px" }}
-                >
-                  <AgentAvatar agent={drag().agent} size={52} />
-                  {drag().index === null && drag().agent.pinned
-                    ? t(msg("Unpin"))
-                    : drag().index != null
-                      ? t(msg("Pin"))
-                      : agentName(drag().agent)}
-                </div>
-              )}
-            </Show>
           </Show>
           <Show
             when={
