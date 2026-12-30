@@ -89,6 +89,35 @@ describe("V2 notification dismiss action", () => {
     }
   })
 
+  it("toggles sender and handled groups only once per Enter press", () => {
+    for (const id of ["first", "second", "handled"]) {
+      upsertNotification({
+        id: "srv:" + id,
+        serverId: id,
+        kind: id === "handled" ? "tool_approval" : "system",
+        title: "Ditto replied",
+        body: id,
+        timestamp: Date.now(),
+        done: id === "handled",
+      })
+    }
+    render(() => <NotificationList onDismiss={vi.fn()} />)
+    for (const name of [/^2 notifications/, /1 approval already handled/]) {
+      const group = screen.getByRole("button", { name })
+      expect(fireEvent.keyDown(group, { key: "Enter" })).toBe(true)
+      fireEvent.click(group)
+      flush()
+      expect(group).toHaveAttribute("aria-expanded", "true")
+      expect(fireEvent.keyDown(group, { key: "Enter", repeat: true })).toBe(
+        false
+      )
+      expect(fireEvent.keyDown(group, { key: " " })).toBe(true)
+      fireEvent.click(group)
+      flush()
+      expect(group).toHaveAttribute("aria-expanded", "false")
+    }
+  })
+
   const renderHistory = (active = () => true) => {
     for (const [index, title] of ["First", "Second", "Third"].entries()) {
       // One sender each, so each has a row.
