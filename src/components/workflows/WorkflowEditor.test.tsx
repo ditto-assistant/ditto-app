@@ -546,6 +546,7 @@ describe("workflow draft exits", () => {
   it("asks about graph changes, not about opening the graph", async () => {
     state.confirm.mockResolvedValue(false)
     let goal = "Original goal"
+    let model = "a-manual-model"
     setShowTechnicalDetails(true)
     flush()
     renderEditor({ recipeId: "active-recipe" })
@@ -554,12 +555,16 @@ describe("workflow draft exits", () => {
     )
     flush()
     state.graphReady!({
-      spec: () => ({ name: "", steps: [{ key: "graph-key", goal }] }),
+      spec: () => ({ name: "", steps: [{ key: "graph-key", goal, model }] }),
+      content: () => ({ name: "", steps: [{ key: "graph-key", goal }] }),
       validationError: () => null,
       hasContent: () => true,
       load: vi.fn(),
     })
     flush()
+    expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
+    // Plan limits load later and take the model out; nobody edited anything.
+    model = ""
     expect(hasBlockingSurfaceLeaveGuard()).toBe(false)
     goal = "Changed in the graph"
     expect(hasBlockingSurfaceLeaveGuard()).toBe(true)

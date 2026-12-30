@@ -1825,6 +1825,9 @@ export const WorkflowEditor: Component<{
       if (!before.advanced) {
         setAdvSpec(null)
         setAdvEntered(false)
+        setAdvHandle(null)
+        graphOpenedOnChange = false
+        graphAtOpen = undefined
       }
     }
     setUsedFix(null)
@@ -1992,7 +1995,8 @@ export const WorkflowEditor: Component<{
       // A change described but not drafted yet is the person's text too.
       request: (pendingQuestion()?.request ?? prompt()).trim(),
     })
-  const graphContent = (graph: RecipeFormHandle) => JSON.stringify(graph.spec())
+  const graphContent = (graph: RecipeFormHandle) =>
+    JSON.stringify(graph.content())
   const listAtOpen = untrack(listContent)
   let graphAtOpen: string | undefined
   createEffect(

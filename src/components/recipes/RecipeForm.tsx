@@ -1272,6 +1272,9 @@ const optionClass = "bg-background text-foreground"
 export interface RecipeFormHandle {
   // The current write spec (the parent overrides `name`, which it owns).
   spec: () => RecipeWriteSpec
+  // The graph as the person has it. `spec` also takes out models their plan or
+  // privacy settings rule out, once those have loaded, which is no edit.
+  content: () => RecipeWriteSpec
   // The graph validation error, or null. Excludes the name check — the parent
   // owns the name.
   validationError: () => string | null
@@ -2082,6 +2085,7 @@ export const RecipeForm: Component<{
     if (!props.embedded) return
     props.onReady?.({
       spec: () => currentSpec(),
+      content: () => toSpec(f),
       validationError: () => validationError(),
       hasContent: () =>
         f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
