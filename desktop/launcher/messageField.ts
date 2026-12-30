@@ -103,8 +103,9 @@ export function readFields(elements: unknown, window: Frame): Field[] {
       w: frame.w / window.w,
       h: frame.h / window.h,
     }
-    // Scrolled out of view, or too narrow to write in.
-    if (frame.w < 80 || at.x + at.w < 0 || at.x > 1 || at.y > 1) continue
+    // Scrolled out of view, or too small to write in.
+    if (frame.w < 80 || frame.h < 8 || at.x + at.w < 0 || at.x > 1 || at.y > 1)
+      continue
     if (at.y + at.h < 0) continue
     const names = [raw.label, raw.title, raw.description, raw.placeholder].map(
       str

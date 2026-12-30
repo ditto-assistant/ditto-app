@@ -178,6 +178,7 @@ describe("commands in the list", () => {
       files: [],
       to: null,
       chats: { apps: [], chats: [], loading: false },
+      openChats: null,
       apps: [{ id: "/Applications/Google Chrome.app", name: "Google Chrome" }],
       agents: [],
       results: [],

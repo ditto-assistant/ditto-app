@@ -26,7 +26,12 @@ import {
   type ShellRun,
   type SpotlightConflict,
 } from "./model"
-import { openChatProblem, type OpenChatTarget } from "./openChatView"
+import {
+  openChatProblem,
+  type OpenChats,
+  type OpenChatTarget,
+  parseChatTarget,
+} from "./openChatView"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
 import { buildView, type Row, type RowAction, type View } from "./view"
@@ -81,6 +86,7 @@ const state = {
   previous: null as Destination | null,
   /** What found the app being written in, to go back to. */
   openChatSearch: "",
+  openChats: null as OpenChats | null,
   /** A message is on its way into another app. */
   openChatBusy: false,
   chats: NO_CHATS,
@@ -283,6 +289,7 @@ function run(ui: Elements) {
       })),
       to: state.to,
       chats: state.chats,
+      openChats: state.openChats,
       apps: state.apps,
       profiles: state.profiles,
       profileStep: state.profileSteps.at(-1)?.step ?? null,
@@ -696,7 +703,9 @@ function run(ui: Elements) {
         return ask(null, action.chat)
       case "write-open-chat":
         state.openChatSearch = query
+        state.openChats = null
         show({ step: "open-chat", app: action.app }, "")
+        void invoke("open-chats", action.app.id)
         return
       case "send-open-chat":
         return sendOpenChat(action.app, action.target)
@@ -978,7 +987,7 @@ function run(ui: Elements) {
     else if (phase === "done" && send && state.to?.step === "open-chat")
       void sendOpenChat(
         state.to.app,
-        chosen === "open-chat:new" ? "new" : "current"
+        parseChatTarget(chosen?.replace("open-chat:", "")) ?? "current"
       )
     else if (phase === "done" && send) {
       const row = rows.find((candidate) => candidate.key === chosen)
@@ -1042,10 +1051,16 @@ function run(ui: Elements) {
           break
         case "shown":
           if (state.to?.step === "pick") void findChats()
+          if (state.to?.step === "open-chat")
+            void invoke("open-chats", state.to.app.id)
           fit()
           input.focus()
           input.select()
           requestAnimationFrame(() => void invoke("painted"))
+          break
+        case "open-chats":
+          state.openChats = message.listed
+          draw()
           break
         case "reset":
           clear()

@@ -46,9 +46,16 @@ import {
   type ChatComputer,
   holdClipboard,
   newClaudeChat,
+  readOpenChats,
   sendToOpenChat,
 } from "./openChat"
-import { chatAppId, hasNewChat, openChatProblem } from "./openChatView"
+import {
+  chatAppId,
+  hasNewChat,
+  openChatProblem,
+  type OpenChats,
+  parseChatTarget,
+} from "./openChatView"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
@@ -158,6 +165,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let resetTimer: ReturnType<typeof setTimeout> | undefined
   /** A message waits in the bar while the person is in System Settings. */
   let keepDraft = false
+  /** The conversations the bar was last told an app has. */
+  let listed: OpenChats | null = null
   /** Stops waiting for a permission. Set while one is asked for. */
   let permissionAsked: (() => void) | undefined
 
@@ -615,11 +624,27 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         remember(appKey(found.id), args[1])
         return true
       }
+      case "open-chats": {
+        const chatApp = apps.find((row) => row.id === args[0])
+        if (!chatApp || !chatAppId(chatApp)) return false
+        const read = await readOpenChats(chatApp, options.computer())
+        // The bar may have moved on to another app meanwhile. It checks.
+        if (!read) return false
+        listed = { appId: chatApp.id, ...read }
+        send({ type: "open-chats", listed })
+        return true
+      }
       case "open-chat": {
-        const [appId, target, raw] = args
+        const [appId, wanted, raw] = args
+        const target = parseChatTarget(wanted)
         const chatApp = apps.find((row) => row.id === appId)
         if (!chatApp || !chatAppId(chatApp)) return false
-        if (target !== "current" && !(target === "new" && hasNewChat(chatApp)))
+        if (!target || (target === "new" && !hasNewChat(chatApp))) return false
+        const chat = target.startsWith("chat:")
+          ? listed?.appId === chatApp.id &&
+            listed.chats[Number(target.slice(5))]
+          : undefined
+        if (chat === false || (target.startsWith("chat:") && !chat))
           return false
         if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
           return false
@@ -638,6 +663,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                 })
               )
             : await sendToOpenChat(chatApp, text, {
+                chat,
                 computer: options.computer,
                 pickField,
                 pickBox: (over, boxes) =>

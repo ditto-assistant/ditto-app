@@ -52,6 +52,7 @@ const view = (input: Partial<ViewInput>) =>
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
+    openChats: null,
     apps,
     profiles: profiles(),
     profileStep: null,

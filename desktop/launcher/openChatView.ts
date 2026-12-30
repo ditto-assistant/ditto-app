@@ -1,8 +1,24 @@
 /** Which apps the bar can write in, and where in them a message can go. Pure. */
+import type { ListedChat } from "./chatList"
 import type { LauncherApp } from "./model"
 import type { Group, Row } from "./view"
 
-export type OpenChatTarget = "current" | "new"
+/** A listed chat goes by its place in the list the bar was given. */
+export type OpenChatTarget = "current" | "new" | `chat:${number}`
+
+/** What an app's window shows: the open conversation and the others. */
+export interface OpenChats {
+  appId: string
+  open: string
+  chats: ListedChat[]
+}
+
+export function parseChatTarget(value: unknown): OpenChatTarget | null {
+  if (value === "current" || value === "new") return value
+  return typeof value === "string" && /^chat:\d{1,3}$/.test(value)
+    ? (value as OpenChatTarget)
+    : null
+}
 
 /** Claude Desktop drops anything past this from a link. */
 export const MAX_LINK_PROMPT = 14_336
@@ -12,6 +28,7 @@ const CHAT_APPS: Record<string, string> = {
   Beeper: "beeper",
   "Beeper Desktop": "beeper",
   ChatGPT: "chatgpt",
+  "Grok Bot": "grok-bot",
   Claude: "claude",
   Discord: "discord",
   Messages: "messages",
@@ -55,20 +72,48 @@ export function openChatProblem(
 export function openChatGroup(
   app: LauncherApp,
   text: string,
-  files: number
-): Group {
-  const row = (target: OpenChatTarget, title: string, detail: string): Row => ({
+  files: number,
+  listed: OpenChats | null
+): Group[] {
+  const row = (
+    target: OpenChatTarget,
+    title: string,
+    detail: string,
+    kind = app.name
+  ): Row => ({
     key: `open-chat:${target}`,
     title,
     detail: openChatProblem(app, target, text, files) || detail,
     icon: { type: "app", id: app.id },
-    kind: app.name,
+    kind,
     action: { type: "send-open-chat", app, target },
   })
-  return {
+  const { open, chats } =
+    listed?.appId === app.id ? listed : { open: "", chats: [] }
+  const same = chats.filter((chat) => chat.name === open)
+  const others = chats.flatMap((chat, index) =>
+    // The open one is the first row already.
+    same.length === 1 && chat === same[0]
+      ? []
+      : [
+          row(
+            `chat:${index}`,
+            chat.name,
+            chat.section,
+            chat.project ? "Project" : app.name
+          ),
+        ]
+  )
+  const now: Group = {
     label: "Send to",
     rows: [
-      row("current", "Current conversation", `Whatever is open in ${app.name}`),
+      open
+        ? row("current", open, `Open in ${app.name}`)
+        : row(
+            "current",
+            "Current conversation",
+            `Whatever is open in ${app.name}`
+          ),
       ...(hasNewChat(app)
         ? [
             row(
@@ -80,4 +125,7 @@ export function openChatGroup(
         : []),
     ],
   }
+  return others.length
+    ? [now, { label: `Also in ${app.name}`, rows: others }]
+    : [now]
 }

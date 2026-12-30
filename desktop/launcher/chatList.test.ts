@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest"
+import {
+  CLAUDE_WINDOW,
+  claudeElements,
+  GROK_WINDOW,
+  grokElements,
+} from "./chatList.fixtures"
+import { findChat, isOpen, readChats } from "./chatList"
+import { readFields } from "./messageField"
+import { openChatGroup, type OpenChats } from "./openChatView"
+
+const short = (list: ReturnType<typeof readChats>) =>
+  list.rows.map(({ name, section, project }) =>
+    [project ? "project" : "chat", name, section].join("|")
+  )
+
+describe("reading the chats an AI app lists", () => {
+  it("reads Claude's projects and chats, and which is open", () => {
+    const list = readChats(claudeElements(), CLAUDE_WINDOW)
+    expect(list.open).toBe("Project two")
+    expect(short(list)).toEqual([
+      "project|Project one|Pinned",
+      "project|Project two|Pinned",
+      "project|Project three|Pinned",
+      "chat|Chat one|No folder",
+      "chat|Chat two|No folder",
+    ])
+  })
+
+  it("reads Grok Bot's bots without their messages", () => {
+    const list = readChats(grokElements(), GROK_WINDOW)
+    expect(list.open).toBe("Grok Bot")
+    expect(short(list)).toEqual([
+      "chat|Grok Bot|",
+      "chat|Bot one|",
+      "chat|Bot four|",
+      "chat|Bot 7|",
+    ])
+    expect(JSON.stringify(list)).not.toContain("Preview")
+  })
+
+  it("finds one box to write in, not a form that is scrolled away", () => {
+    for (const [elements, window] of [
+      [claudeElements(), CLAUDE_WINDOW],
+      [grokElements(), GROK_WINDOW],
+    ] as const)
+      expect(readFields(elements, window)).toHaveLength(1)
+  })
+
+  it("keeps commas in names, and names that look like the app's own", () => {
+    const list = readChats(
+      claudeElements((label) =>
+        label
+          .replace("Project one", "Paris, Rome, Running")
+          .replace("Chat two", "New logo ideas")
+      ),
+      CLAUDE_WINDOW
+    )
+    expect(list.rows[0].name).toBe("Paris, Rome, Running")
+    expect(list.rows[4].name).toBe("New logo ideas")
+  })
+
+  it("tells chats with one name apart by their order", () => {
+    const list = readChats(
+      claudeElements((label) => label.replace("Chat two", "Chat one")),
+      CLAUDE_WINDOW
+    )
+    const [, second] = list.rows.filter((row) => row.name === "Chat one")
+    expect(findChat(list, second)?.token).toBe("s1:38")
+    expect(isOpen({ ...list, open: "Chat one" }, second)).toBe(false)
+  })
+
+  it("makes nothing of an app it cannot read", () => {
+    const nothing = { open: "", rows: [] }
+    expect(readChats(undefined, CLAUDE_WINDOW)).toEqual(nothing)
+    expect(readChats([{ role: "AXWindow" }], CLAUDE_WINDOW)).toEqual(nothing)
+  })
+})
+
+describe("the bar's list of conversations", () => {
+  const claude = { id: "/Applications/Claude.app", name: "Claude" }
+  const { open, rows } = readChats(claudeElements(), CLAUDE_WINDOW)
+  const listed: OpenChats = { appId: claude.id, open, chats: rows }
+  const shown = (from: OpenChats | null) =>
+    openChatGroup(claude as never, "hi", 0, from).map(({ rows: all }) =>
+      all.map(({ key, title, kind }) => `${key} ${title} ${kind}`)
+    )
+
+  it("names the open one first and the others after it", () => {
+    expect(shown(listed)).toEqual([
+      ["open-chat:current Project two Claude", "open-chat:new New chat Claude"],
+      [
+        "open-chat:chat:0 Project one Project",
+        "open-chat:chat:2 Project three Project",
+        "open-chat:chat:3 Chat one Claude",
+        "open-chat:chat:4 Chat two Claude",
+      ],
+    ])
+  })
+
+  it("does not use another app's list", () => {
+    expect(shown({ ...listed, appId: "/Applications/Slack.app" })).toEqual(
+      shown(null)
+    )
+    expect(shown(null)[0][0]).toContain("Current conversation")
+  })
+})

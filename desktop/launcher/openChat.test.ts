@@ -9,6 +9,7 @@ import {
   type ChatComputer,
   holdClipboard,
   type OpenChatOptions,
+  readOpenChats,
   sendToOpenChat,
 } from "./openChat"
 import { MAX_LINK_PROMPT, openChatProblem } from "./openChatView"
@@ -43,6 +44,7 @@ const view = (input: Partial<ViewInput>) =>
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
+    openChats: null,
     apps: [claude, slack, clock],
     profiles: [],
     profileStep: null,
@@ -124,6 +126,7 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
   let clock = 0
   let looks = 0
   const keys: string[] = []
+  const clicks: string[] = []
   const app = {
     boxes,
     onReturn: (to: Box) => void (to.value = ""),
@@ -134,6 +137,10 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     stopped: false,
     truncated: false,
     denied: false,
+    /** The sidebar, and what a click on one of its rows opens. */
+    chats: [] as string[],
+    open: "",
+    onClick: (name: string) => void (app.open = name),
     ...change,
   }
   const running = { pid: PID, name: "Claude", launch_path: claude.id }
@@ -173,6 +180,23 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
           total_element_count: app.boxes.length + 1,
           elements: [
             { role: "AXStaticText", value: "hi", element_token: `s${looks}:x` },
+            ...app.chats.map((name, index) => ({
+              element_index: index,
+              role: "AXLink",
+              label: name,
+              element_token: `s${looks}:chat${index}`,
+              frame: { x: 110, y: 200 + index * 34, w: 200, h: 32 },
+            })),
+            ...(app.open
+              ? [
+                  {
+                    element_index: 99,
+                    role: "AXHeading",
+                    label: app.open,
+                    frame: { x: 500, y: 60, w: 200, h: 28 },
+                  },
+                ]
+              : []),
             ...app.boxes.map((row, index) => ({
               role: row.role,
               label: row.label,
@@ -187,6 +211,12 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
             })),
           ],
         }
+      }
+      case "click": {
+        const row = String(args.element_token).split(":chat")[1]
+        clicks.push(app.chats[Number(row)])
+        app.onClick(app.chats[Number(row)])
+        return { effect: app.effect }
       }
       case "press_key": {
         keys.push([...args.modifiers, args.key].join("+"))
@@ -268,6 +298,7 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
   return {
     app,
     keys,
+    clicks,
     known,
     service,
     options,
@@ -459,6 +490,50 @@ describe("sending into the open conversation", () => {
     expect(it.keys).toEqual([])
     const granted = mac([box()], { permission: false, granted: true })
     expect(await granted.send()).toEqual({ sent: true })
+  })
+})
+
+describe("sending to a chat from the app's own list", () => {
+  const chat = (name: string) => ({ name, section: "", nth: 0, project: false })
+  const listing = (change: Record<string, unknown> = {}) =>
+    mac([box()], { chats: ["Launch", "Hiring"], open: "Launch", ...change })
+  const sendTo = (it: ReturnType<typeof mac>, name: string) =>
+    sendToOpenChat(claude, "hi", { ...it.options, chat: chat(name) })
+
+  it("opens it first, then sends", async () => {
+    const it = listing()
+    expect(await sendTo(it, "Hiring")).toEqual({ sent: true })
+    expect(it.clicks).toEqual(["Hiring"])
+    expect(it.keys).toEqual(["cmd+v", "return"])
+  })
+
+  it("leaves the open one as it is", async () => {
+    const it = listing()
+    expect(await sendTo(it, "Launch")).toEqual({ sent: true })
+    expect(it.clicks).toEqual([])
+  })
+
+  it("writes nothing unless the app says that the right one opened", async () => {
+    const stuck = listing({ onClick: () => {} })
+    expect(await sendTo(stuck, "Hiring")).toEqual(problem(/open “Hiring”/))
+    expect(stuck.keys).toEqual([])
+    const gone = listing({ chats: ["Launch"] })
+    expect(await sendTo(gone, "Hiring")).toEqual(problem(/isn’t in Claude’s/))
+    expect(gone.keys).toEqual([])
+  })
+
+  it("lists chats without bringing the app forward or asking for anything", async () => {
+    const it = listing()
+    const called = vi.spyOn(it.service, "callTool")
+    expect(await readOpenChats(claude, it.service)).toEqual({
+      open: "Launch",
+      chats: [chat("Launch"), chat("Hiring")],
+    })
+    expect(new Set(called.mock.calls.map(([name]) => name))).toEqual(
+      new Set(["list_apps", "list_windows", "get_window_state"])
+    )
+    const off = mac([box()], { permission: false })
+    expect(await readOpenChats(claude, off.service)).toBeNull()
   })
 })
 

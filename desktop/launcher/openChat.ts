@@ -7,6 +7,7 @@
  */
 import { spawn } from "node:child_process"
 import type { PickableBox } from "./boxPicker"
+import { findChat, isOpen, type ListedChat, readChats } from "./chatList"
 import {
   describeField,
   type Field,
@@ -28,6 +29,15 @@ import { chatAppId } from "./openChatView"
 const LIMIT_MS = 30_000
 /** How long someone gets to turn a permission on. */
 const PERMISSION_S = 180
+
+const LOOK = {
+  include_screenshot: false,
+  tree_format: "elements",
+  // A web page nests far deeper than the driver looks unless told to.
+  max_elements: 5000,
+  max_depth: 100,
+  timeout_ms: 4000,
+}
 
 interface ToolResult {
   isError?: boolean
@@ -56,6 +66,8 @@ export interface ChatComputer {
 }
 
 export interface OpenChatOptions {
+  /** A conversation from the app's own list, to open first. */
+  chat?: ListedChat
   computer: () => ChatComputer
   /**
    * Which box takes messages: its index, null when none clearly does, or
@@ -88,6 +100,7 @@ export type OpenChatOutcome =
 
 /** One look at a window. */
 interface Look {
+  elements: unknown
   fields: Field[]
   /** False when the driver ran out of time or room before the end. */
   complete: boolean
@@ -216,17 +229,13 @@ export async function sendToOpenChat(
     const look = async (): Promise<Look | null> => {
       const result = await call("get_window_state", {
         ...target,
-        include_screenshot: false,
-        tree_format: "elements",
-        // A web page nests far deeper than the driver looks unless told to.
-        max_elements: 5000,
-        max_depth: 100,
-        timeout_ms: 4000,
+        ...LOOK,
       })
       const state = result.structuredContent
       return result.isError || !state
         ? null
         : {
+            elements: state.elements,
             fields: readFields(state.elements, window.frame),
             complete:
               state.truncated !== true &&
@@ -238,12 +247,12 @@ export async function sendToOpenChat(
     /** Looks until `check` finds what it wants. */
     const lookFor = async <T>(
       ms: number,
-      check: (fields: Field[], complete: boolean) => T | null
+      check: (fields: Field[], complete: boolean, look: Look) => T | null
     ): Promise<T | null> => {
       const end = now() + ms
       for (;;) {
         const seen = await look()
-        const found = seen && check(seen.fields, seen.complete)
+        const found = seen && check(seen.fields, seen.complete, seen)
         if (found) return found
         if (now() >= end) return null
         await wait(150)
@@ -252,6 +261,25 @@ export async function sendToOpenChat(
 
     // It has to be in front for its web page to take keys.
     await call("bring_to_front", target)
+    const { chat } = options
+    if (chat) {
+      const list = (seen: Look) => readChats(seen.elements, window.frame)
+      const at = await lookFor(4_000, (_fields, _complete, seen) => {
+        const listed = list(seen)
+        const row = findChat(listed, chat)
+        return row ? { row, open: isOpen(listed, chat) } : null
+      })
+      if (!at) throw new Problem(`“${chat.name}” isn’t in ${app.name}’s list.`)
+      if (!at.open) {
+        await call("click", { ...target, element_token: at.row.token })
+        // Nothing is written until the app itself says that it is open.
+        const opened = await lookFor(6_000, (_fields, _complete, seen) =>
+          list(seen).open === chat.name ? true : null
+        )
+        if (!opened)
+          throw new Problem(`Couldn’t open “${chat.name}”. Nothing was sent.`)
+      }
+    }
     // An app describes its page only once it is asked, so the first looks can
     // come back empty.
     let partial: Field[] = []
@@ -357,6 +385,46 @@ export async function sendToOpenChat(
       sent: false,
       problem: { before: lost, written: unsent, sent: unsure }[stage],
     }
+  } finally {
+    session?.close()
+  }
+}
+
+/**
+ * What the app's window lists right now, without bringing it forward or asking
+ * for anything. Null when it can't be read.
+ */
+export async function readOpenChats(
+  app: LauncherApp,
+  computer: ChatComputer
+): Promise<{ open: string; chats: ListedChat[] } | null> {
+  if (computer.localPolicy?.status().localStopped) return null
+  let session: ComputerSession | undefined
+  try {
+    await computer.prepare()
+    if (!(await computer.status()).accessibility) return null
+    const live = await computer.prepareLiveCall(() => true, { screen: false })
+    const active = await live.createSession()
+    session = active
+    const call: Call = (tool, args) => active.call(`computer_${tool}`, args)
+    const pid = await findProcess(call, app)
+    const window = pid ? await findWindow(call, pid) : null
+    if (!window) return null
+    // The first look can come back empty while the app starts describing itself.
+    for (let look = 0; look < 3; look++) {
+      const { structuredContent: state } = await call("get_window_state", {
+        ...LOOK,
+        pid,
+        window_id: window.id,
+      })
+      const { open, rows } = readChats(state?.elements, window.frame)
+      if (open || rows.length)
+        return { open, chats: rows.map(({ token: _token, ...row }) => row) }
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    }
+    return null
+  } catch {
+    return null
   } finally {
     session?.close()
   }

@@ -4,6 +4,7 @@
  * Ditto window published, and hands prompts back to that window to send.
  */
 
+import type { OpenChats } from "./openChatView"
 import type { FieldDescription } from "./messageField"
 
 /** Panel <-> main. */
@@ -201,6 +202,8 @@ export type LauncherPanelEvent =
       runs: Record<string, ShellRun>
     }
   | { type: "icons"; icons: Record<string, string> }
+  /** What another app's window lists. Read on this Mac, and kept on it. */
+  | { type: "open-chats"; listed: OpenChats }
   | { type: "shown" }
   /** Hidden long enough that the next open starts empty. */
   | { type: "reset" }

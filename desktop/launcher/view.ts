@@ -35,7 +35,12 @@ import {
 } from "./rank"
 import { calculate } from "./calculate"
 import { commandMatch, isDue, rhythmText } from "./commands"
-import { openChatGroup, openChatTab, type OpenChatTarget } from "./openChatView"
+import {
+  openChatGroup,
+  type OpenChats,
+  openChatTab,
+  type OpenChatTarget,
+} from "./openChatView"
 import {
   linkGroup,
   parseLink,
@@ -113,6 +118,8 @@ export interface ViewInput {
   /** Set once Tab turned this into a message to a chat. */
   to: Destination | null
   chats: LauncherChats
+  /** What the app being written in lists, once it was read. */
+  openChats: OpenChats | null
   apps: readonly LauncherApp[]
   profiles: readonly LauncherProfile[]
   /** Set while choosing or naming a browser profile. */
@@ -375,7 +382,12 @@ export function buildView(input: ViewInput): View {
   if (to?.step === "open-chat")
     return {
       mode: "chat",
-      groups: [openChatGroup(to.app, input.text, input.files.length)],
+      groups: openChatGroup(
+        to.app,
+        input.text,
+        input.files.length,
+        input.openChats
+      ),
     }
   if (to) {
     const problem = chatProblem(to.chat, input.text, input.files)
