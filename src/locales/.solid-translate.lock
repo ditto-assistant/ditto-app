@@ -92409,6 +92409,74 @@
     "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file.": {
       "hash": "98c5b2ec753571db",
       "source": "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file."
+    },
+    "Choose a day for weekly schedules": {
+      "source": "Choose a day for weekly schedules",
+      "hash": "e92a1f9c207faf98"
+    },
+    "Holding Enter after an action no longer unexpectedly reopens an app or reverses an edit in the sidebar.": {
+      "source": "Holding Enter after an action no longer unexpectedly reopens an app or reverses an edit in the sidebar.",
+      "hash": "df46574f346150c5"
+    },
+    "Keep search closed when canceling": {
+      "source": "Keep search closed when canceling",
+      "hash": "8a8056bc6901d55f"
+    },
+    "Keep Settings in place when opening a workflow starter": {
+      "source": "Keep Settings in place when opening a workflow starter",
+      "hash": "6e65b0d0cc5f633b"
+    },
+    "More reliable keyboard actions": {
+      "source": "More reliable keyboard actions",
+      "hash": "5337cbbe43a7713c"
+    },
+    "On mobile, holding Enter while canceling search no longer reopens the search field.": {
+      "source": "On mobile, holding Enter while canceling search no longer reopens the search field.",
+      "hash": "6bfe23bb86b1742a"
+    },
+    "Opening a workflow starter from Settings no longer shifts the page layout.": {
+      "source": "Opening a workflow starter from Settings no longer shifts the page layout.",
+      "hash": "74fff1b54f57f98b"
+    },
+    "Prevent held Enter from repeating sidebar actions": {
+      "source": "Prevent held Enter from repeating sidebar actions",
+      "hash": "701c0efd820052db"
+    },
+    "Prevent search from reopening after Cancel": {
+      "source": "Prevent search from reopening after Cancel",
+      "hash": "a4dd1b66e32b0796"
+    },
+    "Schedule and start workflows": {
+      "source": "Schedule and start workflows",
+      "hash": "79446ba5d138c8a1"
+    },
+    "Update to the friends list": {
+      "source": "Update to the friends list",
+      "hash": "045c42a66de74767"
+    },
+    "When setting a workflow to run weekly without choosing a day, you’re now asked which day it should run.": {
+      "source": "When setting a workflow to run weekly without choosing a day, you’re now asked which day it should run.",
+      "hash": "ad2a71846cf041aa"
+    },
+    "When you have no friends yet, the details pane no longer asks you to select someone or shows placeholder initials. The Add friend dialog also returns focus to its opener when closed and announces the outcome of each search.": {
+      "source": "When you have no friends yet, the details pane no longer asks you to select someone or shows placeholder initials. The Add friend dialog also returns focus to its opener when closed and announces the outcome of each search.",
+      "hash": "d746594a953daa70"
+    },
+    "When your friends list is empty": {
+      "source": "When your friends list is empty",
+      "hash": "2a4f180091441945"
+    },
+    "Make room for workflow intro text": {
+      "hash": "f3a6f3d082bfa946",
+      "source": "Make room for workflow intro text"
+    },
+    "On narrow screens, workflow intro text stays readable because the controls move onto their own row when space is tight.": {
+      "hash": "285239bfb40fb57a",
+      "source": "On narrow screens, workflow intro text stays readable because the controls move onto their own row when space is tight."
+    },
+    "Workflow introductions on phones": {
+      "hash": "88cc9b78260dd837",
+      "source": "Workflow introductions on phones"
     }
   }
 }
