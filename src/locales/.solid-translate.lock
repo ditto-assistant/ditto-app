@@ -11966,6 +11966,10 @@
       "hash": "9c6a8691292371ef",
       "source": "A document already exists at that path"
     },
+    "A draft you haven’t sent": {
+      "hash": "936120e29ae7e887",
+      "source": "A draft you haven’t sent"
+    },
     "A goal is required for agentic automations.": {
       "hash": "8eb6282d9ffb5cc6",
       "source": "A goal is required for agentic automations."
@@ -15629,6 +15633,10 @@
     "No workspace subscriptions yet.": {
       "hash": "9ad0462b5a761688",
       "source": "No workspace subscriptions yet."
+    },
+    "Nobody is waiting on you.": {
+      "hash": "1d4e3b160b90b0b2",
+      "source": "Nobody is waiting on you."
     },
     "None": {
       "hash": "dc937b59892604f5",
@@ -20298,6 +20306,10 @@
       "hash": "128287e69cbc9f8a",
       "source": "{{harness}} is waiting for you"
     },
+    "Has an attachment": {
+      "hash": "15c2c24c97ea6b1c",
+      "source": "Has an attachment"
+    },
     "{{host}} is offline.": {
       "hash": "aa0b836319eb6d7a",
       "source": "{{host}} is offline."
@@ -21597,6 +21609,10 @@
     "This change isn't available right now. Please contact support.": {
       "hash": "6838ccc90f1f0f57",
       "source": "This change isn't available right now. Please contact support."
+    },
+    "This changed in Gmail. Check it again before you send it.": {
+      "hash": "f85fb7685e311366",
+      "source": "This changed in Gmail. Check it again before you send it."
     },
     "This file changed. Try Smart name again.": {
       "hash": "8591447ef2106bf1",
@@ -41134,6 +41150,10 @@
       "hash": "dbc9d4f2455dd7dc",
       "source": "Sent to Channels. Waiting for Claude to acknowledge receipt."
     },
+    "Sent to {{name}}": {
+      "hash": "f627808b2012f38f",
+      "source": "Sent to {{name}}"
+    },
     "Tell {{harness}} what to do next…": {
       "hash": "d5d1fd1e9bfd97dc",
       "source": "Tell {{harness}} what to do next…"
@@ -41525,6 +41545,10 @@
     "Emails from Ditto": {
       "hash": "705aa7116a90f912",
       "source": "Emails from Ditto"
+    },
+    "Emails you haven’t sent": {
+      "hash": "5acc5a73bc99f632",
+      "source": "Emails you haven’t sent"
     },
     "Find your agents and chats in one place": {
       "hash": "637c121e3f520d29",
@@ -58330,6 +58354,14 @@
       "hash": "7b08c18d6816fca3",
       "source": "No logins yet"
     },
+    "No longer a draft: {{name}}": {
+      "hash": "565b0cab4cdc47c5",
+      "source": "No longer a draft: {{name}}"
+    },
+    "No longer in your inbox: {{name}}": {
+      "hash": "0a09f2482a75c401",
+      "source": "No longer in your inbox: {{name}}"
+    },
     "No matching skills or workflows": {
       "hash": "ee323ccde73c6c54",
       "source": "No matching skills or workflows"
@@ -63053,6 +63085,10 @@
     "To {{recipient}} · from {{sender}}": {
       "source": "To {{recipient}} · from {{sender}}",
       "hash": "cd56286519942556"
+    },
+    "To: {{recipients}}": {
+      "hash": "78f804a719192b0f",
+      "source": "To: {{recipients}}"
     },
     "After you approve a Gmail message, Ditto shows a sent receipt and updates the chat status so you can confirm the outcome.": {
       "hash": "1a5a7327eeea7490",
@@ -86765,6 +86801,10 @@
     "You skipped this": {
       "hash": "e9ff992f0148fa70",
       "source": "You skipped this"
+    },
+    "You started a reply: {{subject}}": {
+      "hash": "9c1452d8bfd978a7",
+      "source": "You started a reply: {{subject}}"
     },
     "Ditto could not skip this question.": {
       "hash": "86faadcb14f6a08d",

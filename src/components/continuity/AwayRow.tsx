@@ -21,6 +21,8 @@ export function AwayRow(props: {
   avatar: JSX.Element
   name: string
   time?: string
+  /** What it is about, above the text. */
+  label?: string
   text: string
   action: string
   open: boolean
@@ -49,7 +51,9 @@ export function AwayRow(props: {
   )
   return (
     <div ref={row} class="flex flex-col" data-away-row>
-      <div class="flex items-center gap-3.5">
+      <div
+        class={cn("flex gap-3.5", props.open ? "items-start" : "items-center")}
+      >
         {props.avatar}
         <div class="min-w-0 flex-1">
           <div class="flex items-baseline gap-2">
@@ -62,11 +66,16 @@ export function AwayRow(props: {
               </span>
             </Show>
           </div>
+          <Show when={props.label}>
+            <div class="truncate text-[15px] leading-[1.4] font-semibold">
+              {props.label}
+            </div>
+          </Show>
           <div
             class={cn(
               "text-[15px] leading-[1.4] break-words",
               // The row stays one glance long until it is opened.
-              !props.open && "line-clamp-2"
+              props.open ? "whitespace-pre-line" : "line-clamp-2"
             )}
           >
             {props.text}

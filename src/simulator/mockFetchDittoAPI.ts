@@ -215,6 +215,7 @@ import {
   demoChatGPTImported,
   demoChatGPTImportInsight,
 } from "./demoChatGPTImport"
+import { simulatorAwayMail } from "./awayMail"
 import { simulatorConnectedAppTools } from "./simulatorConnectedApps"
 import { SIMULATOR_UID_HEADER } from "./simulatorAccounts"
 
@@ -8826,17 +8827,26 @@ const handleSimulatorRequest = (
     }
   }
 
+  if (path.startsWith("/api/v5/home/away-mail")) {
+    const answer = simulatorAwayMail(path, options.body)
+    return { handled: true, status: answer.status, body: answer.body }
+  }
+
   // Ditto speaks first (DITTO-2887). Off unless ?awayDigest is set; it must
   // never reach a real backend from a harness.
   if (path === "/api/v5/home/away-digest" && method === "POST") {
     const event = ((options.body ?? {}) as { event?: string }).event
     const mode = simulatorAwayDigestMode()
     if (event === "choice" && (mode === "speak" || mode === "empty")) {
-      const { choice, index } = options.body as {
+      const { choice, index, target } = options.body as {
         choice: string
         index?: number
+        target?: "email"
       }
-      sessionStorage.setItem("sim-away-" + (index ?? "summary"), choice)
+      sessionStorage.setItem(
+        "sim-away-" + (target ? target + "-" : "") + (index ?? "summary"),
+        choice
+      )
       return { handled: true, status: 200, body: { state: "saved" } }
     }
     if (event === "seen") return { handled: true, status: 204 }
