@@ -148,6 +148,29 @@ describe("checkSidewaysDrop (DITTO-4966)", () => {
     expect(check(loop, "x", "d")).toEqual({ ok: true })
   })
 
+  it("refuses the first step of a loop beside its last one", () => {
+    expect(
+      check(
+        [e("a", "r"), e("r", "b"), e("b", "c"), e("b", "a", "loop_back")],
+        "a",
+        "b",
+        router
+      )
+    ).toEqual(refused("a"))
+  })
+
+  it("refuses moving a step after a condition that reads its result", () => {
+    const edges = [e("a", "r"), e("r", "b"), e("b", "c"), e("c", "d")]
+    const kindOf = (k: string) => (k === "r" ? "router" : "agentic")
+    const reads = [{ step: "r", producer: "a" }]
+    expect(checkSidewaysDrop(edges, "a", "c", kindOf, reads)).toEqual(
+      refused("a")
+    )
+    expect(checkSidewaysDrop(edges, "d", "c", kindOf, reads)).toEqual({
+      ok: true,
+    })
+  })
+
   it("isn't offered beside the first step", () => {
     const chain = [e("a", "b"), e("b", "c")]
     expect(check(chain, "b", "a")).toEqual({ ok: false, reason: "never" })

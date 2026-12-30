@@ -29,6 +29,25 @@ export type ParallelPlan<E extends ParallelEdge> =
       reason: "never" | "alone" | "conditional"
     }
 
+// A condition on `step`, or on a way on from it, that checks what `producer`
+// returns.
+export interface ConditionRead {
+  step: string
+  producer: string
+}
+
+// The first condition whose answer would no longer be ready when it is checked.
+export const brokenRead = (
+  before: ParallelEdge[],
+  after: ParallelEdge[],
+  reads: ConditionRead[]
+): ConditionRead | undefined =>
+  reads.find(
+    (r) =>
+      canReach(before, r.producer, r.step) &&
+      !canReach(after, r.producer, r.step)
+  )
+
 // Whether a step runs again when a loop does.
 export const inLoop = (edges: ParallelEdge[], key: string): boolean =>
   edges.some(
@@ -55,7 +74,8 @@ export function planParallel<E extends ParallelEdge>(
   from: string,
   to: string,
   kindOf: (key: string) => string | undefined,
-  makeEdge: (from: string, to: string, kind: EdgeKind) => E
+  makeEdge: (from: string, to: string, kind: EdgeKind) => E,
+  reads: ConditionRead[] = []
 ): ParallelPlan<E> {
   const picksOne = (key: string) => routesExclusively(kindOf(key) ?? "")
   // The new connection replaces a direct one between the two steps.
@@ -99,6 +119,8 @@ export function planParallel<E extends ParallelEdge>(
     for (const { to: join } of after)
       if (!canReach(next, key, join)) next.push(makeEdge(key, join, "seq"))
   }
+  if (brokenRead(edges, next, reads))
+    return { ok: false, reason: "conditional" }
   return { ok: true, edges: next, freedFrom, alongside }
 }
 

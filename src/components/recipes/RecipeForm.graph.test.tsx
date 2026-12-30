@@ -1177,7 +1177,7 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     kind: "agentic" as const,
     goal: `Do ${name}.`,
   })
-  const mount = () => {
+  const mount = (last: Partial<RecipeWriteSpec["steps"][number]> = {}) => {
     // jsdom has no pointer capture.
     HTMLElement.prototype.setPointerCapture ??= () => {}
     HTMLElement.prototype.releasePointerCapture ??= () => {}
@@ -1188,7 +1188,11 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
           embedded
           initialSpec={{
             name: "Three steps",
-            steps: [step("a", "One"), step("b", "Two"), step("c", "Three")],
+            steps: [
+              step("a", "One"),
+              { ...step("b", "Two"), outputKey: "two" },
+              { ...step("c", "Three"), ...last },
+            ],
           }}
           onReady={(h) => (handle = h)}
           onDone={() => {}}
@@ -1224,6 +1228,15 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     fireEvent.click(parallel)
     flush()
     expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+
+  it("is off when the step's own condition reads what it would run beside", () => {
+    const { connect } = mount({
+      condition: { key: "two.ok", op: "truthy", value: "", otherwise: "skip" },
+    })
+    const parallel = connect(0, "c")
+    expect(parallel.getAttribute("aria-disabled")).toBe("true")
+    expect(parallel.textContent).toContain("tied to a condition")
   })
 
   it("says why it can't be chosen, and then does nothing", () => {

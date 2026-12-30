@@ -1,6 +1,6 @@
 import type { EdgeKind } from "@/api/recipes"
 import { routesExclusively } from "./recipeBranch"
-import { inLoop } from "./recipeParallelPlan"
+import { brokenRead, type ConditionRead, inLoop } from "./recipeParallelPlan"
 
 export interface RewireEdge {
   from: string
@@ -104,7 +104,8 @@ export type SidewaysDrop =
  * checkSidewaysDrop says whether `draggedKey` can go beside `targetKey`.
  * Moving a step rewrites the connections around both steps as plain ones, which
  * can't carry a condition, and a step pulled into or out of a loop would run a
- * different number of times.
+ * different number of times. A condition also can't be checked before the step
+ * it reads has run.
  *
  * `edges` are the explicit edges (a linear workflow's chain written out).
  */
@@ -112,10 +113,11 @@ export function checkSidewaysDrop(
   edges: RewireEdge[],
   draggedKey: string,
   targetKey: string,
-  kindOf: (key: string) => string | undefined
+  kindOf: (key: string) => string | undefined,
+  reads: ConditionRead[] = []
 ): SidewaysDrop {
-  if (!computeParallelRewire(edges, [], draggedKey, targetKey))
-    return { ok: false, reason: "never" }
+  const after = computeParallelRewire(edges, [], draggedKey, targetKey)
+  if (!after) return { ok: false, reason: "never" }
   const forward = edges.filter((e) => e.kind !== "loop_back")
   const tied = (key: string) =>
     inLoop(edges, key) ||
@@ -134,7 +136,9 @@ export function checkSidewaysDrop(
       !forward.some((o) => o.from === draggedKey) &&
       !forward.some((o) => o.from === e.from && o.to !== draggedKey)
   )
-  return looping
-    ? { ok: false, reason: "conditional", key: looping.from }
+  if (looping) return { ok: false, reason: "conditional", key: looping.from }
+  const broken = brokenRead(edges, after, reads)
+  return broken
+    ? { ok: false, reason: "conditional", key: broken.producer }
     : { ok: true }
 }

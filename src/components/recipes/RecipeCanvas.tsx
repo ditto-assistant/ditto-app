@@ -60,7 +60,12 @@ import {
 import { UnknownKeyNote } from "./UnknownKeyNote"
 import { routesExclusively } from "./recipeBranch"
 import { checkSidewaysDrop } from "./recipeParallel"
-import { parallelNote, planParallel, tiedNote } from "./recipeParallelPlan"
+import {
+  type ConditionRead,
+  parallelNote,
+  planParallel,
+  tiedNote,
+} from "./recipeParallelPlan"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -204,6 +209,8 @@ export const RecipeCanvas: Component<{
   // Drop a node onto another node's row to run them in parallel: the dragged
   // node forks from the target's predecessor and rejoins at its successor.
   onMakeParallel?: (draggedKey: string, targetKey: string) => void
+  // Which steps' results the conditions check, so no move runs one too early.
+  conditionReads?: ConditionRead[]
   // Edge selection (click an edge to edit it in the parent's inspector).
   selectedEdge?: string | null // "from>to"
   onSelectEdge?: (from: string, to: string) => void
@@ -360,7 +367,8 @@ export const RecipeCanvas: Component<{
       renderEdges(),
       dragged,
       target,
-      (key) => vmByKey().get(key)?.kind
+      (key) => vmByKey().get(key)?.kind,
+      props.conditionReads
     )
   // Live ghost card following the pointer during a reorder or connect drag.
   const [ghost, setGhost] = createSignal<{ x: number; y: number } | null>(null)
@@ -1513,7 +1521,8 @@ export const RecipeCanvas: Component<{
                   from,
                   to,
                   (key) => vmByKey().get(key)?.kind,
-                  (a, b, kind) => ({ from: a, to: b, kind })
+                  (a, b, kind) => ({ from: a, to: b, kind }),
+                  props.conditionReads
                 )
                 return {
                   offered: plan.ok || plan.reason !== "never",
