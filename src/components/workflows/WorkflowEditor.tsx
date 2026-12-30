@@ -570,6 +570,8 @@ export const WorkflowEditor: Component<{
     update: apiUpdateRecipe,
     onDraftCreated: () =>
       queryClient.invalidateQueries({ queryKey: ["recipes"] }),
+    // A name typed after the first save has to reach the list too.
+    onDraftLeft: () => queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
   onSettled(() => {
     if (props.seedDraftId && !props.existing)
