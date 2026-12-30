@@ -92949,6 +92949,42 @@
     "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row.": {
       "hash": "e3ed70f0d356038a",
       "source": "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row."
+    },
+    "Browse files with clearer details": {
+      "source": "Browse files with clearer details",
+      "hash": "35686b728b6436b6"
+    },
+    "If reloading skill folders fails, your unsaved edits stay in the editor so you can continue working without losing them.": {
+      "source": "If reloading skill folders fails, your unsaved edits stay in the editor so you can continue working without losing them.",
+      "hash": "997dfff681394e64"
+    },
+    "Keep skill edits when a reload fails": {
+      "source": "Keep skill edits when a reload fails",
+      "hash": "3ee53056fb0050cd"
+    },
+    "Keep the Docs count and file sizes accurate": {
+      "source": "Keep the Docs count and file sizes accurate",
+      "hash": "68891c2b0453ed9f"
+    },
+    "Preserve unsaved folder changes": {
+      "source": "Preserve unsaved folder changes",
+      "hash": "079cd2386588fee9"
+    },
+    "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB.": {
+      "source": "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB.",
+      "hash": "6b61fa99f8edc04f"
+    },
+    "Add links in documents": {
+      "hash": "8241b4434413a904",
+      "source": "Add links in documents"
+    },
+    "Create links from typed addresses": {
+      "hash": "d4afa2f45de42121",
+      "source": "Create links from typed addresses"
+    },
+    "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": {
+      "hash": "c3315a64e00f3581",
+      "source": "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links."
     }
   }
 }
