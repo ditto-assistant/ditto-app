@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep conversations in order",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep stopped replies in the right place",
+          "description": "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes."
+        }
+      ]
+    }
+  ]
+}
