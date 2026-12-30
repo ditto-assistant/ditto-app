@@ -73,6 +73,8 @@ beforeEach(() => {
     draft: () => ({ ok: { draft: "Yes, 10 works", needsDecision: false } }),
     approvals: {},
   }
+  URL.createObjectURL = () => "blob:image"
+  URL.revokeObjectURL = () => {}
   fetchDittoAPI.mockImplementation(
     async (url: string | ((uid: string) => string)) => {
       const path = typeof url === "function" ? url("u1") : url
@@ -223,6 +225,83 @@ describe("AwayActions", () => {
     expect(box.value).toBe("")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(sendConnectorMessage).not.toHaveBeenCalled()
+  })
+
+  it("sends pasted images with the words, and a retry is the same message", async () => {
+    sendConnectorMessage.mockResolvedValueOnce({ err: new Error("offline") })
+    sendConnectorMessage.mockResolvedValueOnce({
+      ok: incoming("Yes, 10 works", { isFromSelf: true }),
+    })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() => expect(box.value).toBe("Yes, 10 works"))
+    const image = (name: string) => new File(["x"], name, { type: "image/png" })
+    const paste = (...files: File[]) =>
+      fireEvent.paste(box, { clipboardData: { files, items: [] } })
+    paste(image("map.png"), image("menu.png"))
+    // Plain text still pastes as text.
+    expect(paste(new File(["x"], "a.txt", { type: "text/plain" }))).toBe(true)
+    fireEvent.click(await screen.findByRole("button", { name: /menu.png/ }))
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("img", { name: "menu.png" })).toBeNull()
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    // The image is still there to try again with.
+    expect(screen.getByRole("img", { name: "map.png" })).toBeTruthy()
+    // A paste the app turns away changes nothing, so this is still a retry.
+    const huge = image("huge.png")
+    Object.defineProperty(huge, "size", { value: 100 * 1024 * 1024 })
+    const RealFile = File
+    vi.stubGlobal(
+      "File",
+      class extends RealFile {
+        constructor(
+          parts: BlobPart[],
+          name: string,
+          options?: FilePropertyBag
+        ) {
+          super(parts, name, options)
+          if (parts[0] === huge)
+            Object.defineProperty(this, "size", { value: huge.size })
+        }
+      }
+    )
+    paste(huge)
+    vi.unstubAllGlobals()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/too large/)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    const [first, second] = sendConnectorMessage.mock.calls
+    expect(first[1]).toBe("Yes, 10 works")
+    expect(first[3].files.map((f: File) => f.name)).toEqual(["map.png"])
+    expect(second.slice(1, 4)).toEqual(first.slice(1, 4))
+  })
+
+  it("sends an image on its own", async () => {
+    server.draft = () => ({ err: new Error("nope") })
+    sendConnectorMessage.mockResolvedValueOnce({
+      ok: incoming("", { isFromSelf: true }),
+    })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = await screen.findByRole("textbox")
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [new File(["x"], "map.png", { type: "image/png" })],
+        items: [],
+      },
+    })
+    await screen.findByRole("img", { name: "map.png" })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    expect(sendConnectorMessage.mock.calls[0][1]).toBe("")
   })
 
   it("does not offer another try when a failed send had arrived", async () => {
