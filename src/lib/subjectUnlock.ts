@@ -123,10 +123,20 @@ export function setSubjectUnlock(
 ): boolean {
   const exp = Date.parse(expiresAt)
   if (!token || !uid || !Number.isFinite(exp) || exp <= Date.now()) return false
+  const previousUid = current?.uid
   setSession({ token, expiresAt: exp, uid })
+  // Reset the hidden-relock anchor so a fresh unlock after a long hidden
+  // period is not cleared on return to visible
+  // (TLA+ counterexample: Init -> hideTab -> tickClock -> tickClock -> unlockAsU1 -> showTab).
+  hiddenSince =
+    typeof document !== "undefined" && document.visibilityState === "hidden"
+      ? Date.now()
+      : undefined
   if (expiryTimer) clearTimeout(expiryTimer)
   expiryTimer = setTimeout(() => clearSubjectUnlock(), exp - Date.now())
-  refreshSubjectQueries(false)
+  // Drop cached unlocked answers when unlocking directly for another account
+  // (TLA+ counterexample: Init -> unlockAsU1 -> fetchUnlockedSubjectData -> unlockAsU2).
+  refreshSubjectQueries(previousUid !== undefined && previousUid !== uid)
   return true
 }
 
@@ -136,6 +146,7 @@ export function clearSubjectUnlock(): void {
     clearTimeout(expiryTimer)
     expiryTimer = undefined
   }
+  hiddenSince = undefined
   const had = current !== null
   setSession(null)
   if (had) refreshSubjectQueries(true)

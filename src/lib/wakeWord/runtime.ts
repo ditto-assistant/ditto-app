@@ -114,6 +114,11 @@ const DIGITAL_SILENCE_RMS = 1e-5
 /** Consecutive failed inferences (about 0.3 s of audio) before giving up. */
 const MAX_CONSECUTIVE_FAILURES = 3
 
+// Tracks ONNX InferenceSession instances with an active `run()` across engine
+// restarts so a newly started engine never overlaps a stopped engine's run
+// (TLA+ counterexample: Init -> startE1 -> finishE1Setup -> e1AudioFrameStartsInference -> stopE1 -> startE2 -> e2AudioFrameStartsInference).
+const runningSessions = new WeakSet<object>()
+
 export function isDigitalSilence(window: Float32Array): boolean {
   let energy = 0
   for (let i = 0; i < window.length; i++) energy += window[i] * window[i]
@@ -151,17 +156,44 @@ export async function startWakeWordEngine(
     context = new AudioContext()
   }
   let stopped = false
+  let interrupted = false
+  let source: MediaStreamAudioSourceNode | null = null
+  let node: AudioWorkletNode | null = null
+  const notifyInterrupted = () => {
+    if (stopped || interrupted) return
+    interrupted = true
+    options.onInterrupted?.()
+  }
   const stop = async (): Promise<void> => {
     if (stopped) return
     stopped = true
+    // Detach worklet listener and disconnect audio nodes on stop
+    // (TLA+ counterexample: Init -> startE1 -> finishE1Setup -> stopE1).
+    if (node) {
+      node.port.onmessage = null
+      try {
+        node.disconnect()
+      } catch {
+        // Already disconnected.
+      }
+      node = null
+    }
+    if (source) {
+      try {
+        source.disconnect()
+      } catch {
+        // Already disconnected.
+      }
+      source = null
+    }
     stream.getTracks().forEach((track) => track.stop())
     await context.close().catch(() => {})
   }
   try {
     await context.audioWorklet.addModule(`${ASSET_BASE}capture-worklet.js`)
     if (context.state === "suspended") await context.resume().catch(() => {})
-    const source = context.createMediaStreamSource(stream)
-    const node = new AudioWorkletNode(context, "heyditto-wake-word-capture", {
+    source = context.createMediaStreamSource(stream)
+    node = new AudioWorkletNode(context, "heyditto-wake-word-capture", {
       numberOfInputs: 1,
       numberOfOutputs: 0,
       processorOptions: { targetRate: fc.sampleRate, chunkSamples: hopSamples },
@@ -174,8 +206,9 @@ export async function startWakeWordEngine(
     node.port.onmessage = (event: MessageEvent<Float32Array>) => {
       if (stopped) return
       ring.push(event.data)
-      // Drop a hop rather than queue work if inference falls behind.
-      if (!ring.filled || busy) return
+      // Drop a hop rather than queue work if inference falls behind or a
+      // previous engine's run on the shared ONNX session is still in flight.
+      if (!ring.filled || busy || runningSessions.has(session)) return
       const window = ring.snapshot(windowBuffer)
       // A muted or disconnected track delivers exact zeros. The model never
       // trained on digital silence (training dithers every window), so score
@@ -186,6 +219,7 @@ export async function startWakeWordEngine(
         return
       }
       busy = true
+      runningSessions.add(session)
       const features = frontend.features(window, featureBuffer, ring.position)
       const input = new ort.Tensor("float32", features, [
         1,
@@ -210,18 +244,22 @@ export async function startWakeWordEngine(
         .catch((error: unknown) => {
           console.warn("[WakeWord] inference failed", error)
           failures++
-          if (failures === MAX_CONSECUTIVE_FAILURES && !stopped) {
-            options.onInterrupted?.()
+          if (failures === MAX_CONSECUTIVE_FAILURES) {
+            notifyInterrupted()
           }
         })
         .finally(() => {
           busy = false
+          runningSessions.delete(session)
         })
     }
     for (const track of stream.getAudioTracks()) {
-      track.addEventListener("ended", () => {
-        if (!stopped) options.onInterrupted?.()
-      })
+      track.addEventListener("ended", notifyInterrupted)
+    }
+    // Reject startup if a track already ended during async addModule/resume
+    // (TLA+ counterexample: Init -> startE1 -> trackEndsDuringE1Setup -> finishE1Setup).
+    if (stream.getAudioTracks().some((track) => track.readyState === "ended")) {
+      throw new Error("wake word microphone track ended during startup")
     }
   } catch (error) {
     await stop()

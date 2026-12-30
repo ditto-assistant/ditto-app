@@ -1,5 +1,5 @@
 import { IDBKeyRange as FakeIDBKeyRange, IDBFactory } from "fake-indexeddb"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   appendChunk,
   createRecording,
@@ -269,6 +269,131 @@ describe("recordingStore", () => {
       const now = await listRecordings("uid-a", { now: T0 + 1_000 })
       expect(now.recordings.map((r) => r.id)).toEqual([id])
     })
+
+    it("releases live Web Locks on sign-out for the signed-out account only", async () => {
+      const idA = await createRecording("uid-a", 16000, T0)
+      const idB = await createRecording("uid-b", 16000, T0)
+      expect(held.has(`ditto-dictation-recording:${idA}`)).toBe(true)
+      expect(held.has(`ditto-dictation-recording:${idB}`)).toBe(true)
+
+      await deleteRecordingsForUser("uid-a")
+      await Promise.resolve()
+      expect(held.has(`ditto-dictation-recording:${idA}`)).toBe(false)
+      expect(held.has(`ditto-dictation-recording:${idB}`)).toBe(true)
+    })
+
+    it("does not persist or hold a lock if sign-out races an in-flight createRecording", async () => {
+      // Trigger createRecording and sign-out concurrently before createRecording commits.
+      const creating = createRecording("uid-a", 16000, T0)
+      const signingOut = deleteRecordingsForUser("uid-a")
+      const [createdId] = await Promise.all([creating, signingOut])
+      if (createdId) {
+        expect(await getRecording(createdId)).toBeNull()
+        expect(held.has(`ditto-dictation-recording:${createdId}`)).toBe(false)
+      }
+      expect(
+        (await listRecordings("uid-a", { now: T0 + 60_000 })).recordings
+      ).toEqual([])
+      expect(
+        [...held].some((name) => name.startsWith("ditto-dictation-recording:"))
+      ).toBe(false)
+    })
+
+    it("does not mark a record locked if releaseLiveLock ran before the Web Lock callback", async () => {
+      let grantLock!: () => void
+      let lockDone: Promise<void> = Promise.resolve()
+      Object.defineProperty(globalThis.navigator, "locks", {
+        configurable: true,
+        value: {
+          request: (
+            name: string,
+            _options: unknown,
+            callback: () => Promise<void>
+          ) => {
+            lockDone = new Promise<void>((resolve) => {
+              grantLock = () => {
+                held.add(name)
+                void callback()
+                  .finally(() => held.delete(name))
+                  .then(resolve)
+              }
+            })
+            return lockDone
+          },
+          query: async () => ({
+            held: [...held].map((name) => ({ name })),
+            pending: [],
+          }),
+        },
+      })
+
+      const id = await createRecording("uid-a", 16000, T0)
+      expect(id).toBeTruthy()
+      // Release lock via markStopped while IndexedDB is momentarily unavailable
+      // (simulating a failed markStopped write while the record remains "recording").
+      const savedIdb = globalThis.indexedDB
+      Object.defineProperty(globalThis, "indexedDB", {
+        configurable: true,
+        writable: true,
+        value: undefined,
+      })
+      try {
+        await markStopped(id!)
+      } finally {
+        Object.defineProperty(globalThis, "indexedDB", {
+          configurable: true,
+          writable: true,
+          value: savedIdb,
+        })
+      }
+      // Now the stale lock callback finally fires.
+      grantLock()
+      await lockDone
+      await Promise.resolve()
+      const rec = await getRecording(id!)
+      expect(rec?.locked).not.toBe(true)
+    })
+
+    it("does not hide a stopped recording as live when a Web Lock snapshot raced markStopped", async () => {
+      const id = await createRecording("uid-a", 16000, T0)
+      await appendChunk(id!, 0, pcm(10, 1), T0)
+      // Wait for markLocked to commit.
+      await vi.waitFor(async () => {
+        expect((await getRecording(id!))?.locked).toBe(true)
+      })
+
+      // Intercept navigator.locks.query so it captures the held lock BEFORE
+      // markStopped runs, then calls markStopped before returning the snapshot.
+      const origLocks = globalThis.navigator.locks
+      Object.defineProperty(globalThis.navigator, "locks", {
+        configurable: true,
+        value: {
+          ...origLocks,
+          query: async () => {
+            const snap = {
+              held: [...held].map((name) => ({ name })),
+              pending: [],
+            }
+            await markStopped(id!)
+            return snap
+          },
+        },
+      })
+
+      const listed = await listRecordings("uid-a", { now: T0 + 1_000 })
+      expect(listed.recordings.map((r) => r.id)).toEqual([id])
+      expect(listed.recheckAt).toBeNull()
+    })
+  })
+
+  it("refuses to append chunks after markReleased is called", async () => {
+    const id = await createRecording("uid-a", 16000, T0)
+    await appendChunk(id!, 0, pcm(10, 1), T0)
+    markReleased(id!)
+    expect(await appendChunk(id!, 1, pcm(10, 2), T0 + 1000)).toBe(false)
+    expect(
+      (await listRecordings("uid-a", { now: T0 + 60_000 })).recordings
+    ).toEqual([])
   })
 
   it("degrades to no-ops without IndexedDB", async () => {
