@@ -539,6 +539,7 @@ import {
   extractStructuredMentions,
   fuzzyFileScore,
   githubRepoMentionToken,
+  legacyMainAgentMentions,
   rehydrateDisplayMentions,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -6758,24 +6759,25 @@ export default function SendMessage(props: SendMessageProps) {
       // rehydrate display-token mentions from the live agent/member catalog so
       // the turn still sends structured mention IDs and serialized tokens even
       // when the `@` picker was never opened after reload.
+      const displayMentionCandidates = liveAddressableCatalog.flatMap((item) =>
+        item.contextMention &&
+        (item.contextMention.type === "agent" ||
+          item.contextMention.type === "user")
+          ? [
+              {
+                displayToken: composerMentionDisplayToken(
+                  item.displayLabel ?? item.label
+                ),
+                mention: item.contextMention,
+              },
+            ]
+          : []
+      )
       const rehydratedDisplayMentions = agentMentionsEnabled()
-        ? rehydrateDisplayMentions(
-            submittedMessageText,
-            liveAddressableCatalog.flatMap((item) =>
-              item.contextMention &&
-              (item.contextMention.type === "agent" ||
-                item.contextMention.type === "user")
-                ? [
-                    {
-                      displayToken: composerMentionDisplayToken(
-                        item.displayLabel ?? item.label
-                      ),
-                      mention: item.contextMention,
-                    },
-                  ]
-                : []
-            )
-          )
+        ? rehydrateDisplayMentions(submittedMessageText, [
+            ...displayMentionCandidates,
+            ...legacyMainAgentMentions(displayMentionCandidates),
+          ])
         : []
       const spaceMentionsAllowed =
         spaceMentionsEnabled() &&
