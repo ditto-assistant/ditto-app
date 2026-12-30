@@ -23201,6 +23201,7 @@
   "Your prompt": "Seu prompt",
   "Your Prompt": "Seu Prompt",
   "Your provider keys": "Suas chaves de provedor",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "Suas chaves de provedor não executam nenhum modelo desta lista. Use o modo Automático ou faça upgrade para o Pro para escolher qualquer modelo.",
   "Your provider keys don't run any {{provider}} models.": "Suas chaves de provedor não executam nenhum modelo {{provider}}.",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "Suas chaves de provedores agora ficam em Personalizar, em Modelos, onde você escolhe quais modelos usar. Você pode abrir as configurações de chaves pelas opções de modelos e cobrança, bem como pela configuração de tarefas de programação.",
   "Your public files live under this handle.": "Seus arquivos públicos estão sob este identificador.",

@@ -5,6 +5,7 @@ import {
   createMemo,
   createSignal,
   For,
+  onCleanup,
   Show,
 } from "solid-js"
 import {
@@ -19,7 +20,6 @@ import {
 } from "@/api/agentPublish"
 import { Button } from "@/components/ui/button"
 import { useAuth } from "@/hooks/useAuth"
-import { requestSettings } from "@/hooks/useHomeScreen"
 import { msg, T, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { notifyError } from "@/lib/errors"
@@ -30,6 +30,7 @@ import {
   parseCreditsInput,
 } from "@/lib/peerPrice"
 import { queryData } from "@/lib/queryData"
+import { openHandleField } from "@/lib/settingsDeepLinks"
 import { toast } from "@/lib/toast"
 import { agentPublishKey, useAgentPublish } from "@/hooks/useAgentPublish"
 import { cn } from "@/lib/utils"
@@ -57,7 +58,13 @@ const inputClass =
  * share, and sets a fee per message in credits. Hidden entirely when the
  * backend says publishing isn't available for this account.
  */
-export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
+export const AgentPublishSection: Component<{
+  agentId: string
+  /** Closes the editor hosting this section, then opens a Settings page. */
+  leave?: (open: () => void) => void
+  /** Told when this section starts or stops holding edits that aren't saved. */
+  onUnsavedChange?: (unsaved: boolean) => void
+}> = (props) => {
   const t = useT()
   const auth = useAuth()
   const queryClient = useQueryClient()
@@ -70,6 +77,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
   const [draft, setDraft] = createSignal<Draft | null>(null)
   const [fieldError, setFieldError] = createSignal<PublishField | "form">()
   const [needsUsername, setNeedsUsername] = createSignal(false)
+  // Unpublishing clears the saved profile but keeps the text here, so a draft
+  // that differs from the server isn't always something the person typed.
+  const [edited, setEdited] = createSignal(false)
   // The form is seeded once per account and agent from the first answer, and
   // again from a save of the details; a background refetch never overwrites
   // what is being typed, and another account never inherits it.
@@ -81,6 +91,7 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       if (!s || seededFor === key) return
       seededFor = key
       setDraft(draftFrom(s))
+      setEdited(false)
       setFieldError(undefined)
       setNeedsUsername(false)
     }
@@ -107,6 +118,12 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       fee.credits !== s.public_fee.fee_credits
     )
   })
+
+  createEffect(
+    () => edited() && dirty(),
+    (unsaved) => props.onUnsavedChange?.(unsaved)
+  )
+  onCleanup(() => props.onUnsavedChange?.(false))
 
   const save = useMutation(() => ({
     mutationFn: async (update: AgentPublishUpdate) => {
@@ -138,7 +155,10 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       const { next, key } = await save.mutate(update)
       if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return false
       // Unpublishing clears the server profile. Keep the local draft while editing.
-      if (next.settings && !keepEdits) setDraft(draftFrom(next.settings))
+      if (next.settings && !keepEdits) {
+        setDraft(draftFrom(next.settings))
+        setEdited(false)
+      }
       return true
     } catch (error) {
       const refusal = publishRefusal(error)
@@ -193,8 +213,10 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
       )
   }
 
-  const update = (patch: Partial<Draft>) =>
+  const update = (patch: Partial<Draft>) => {
+    setEdited(true)
     setDraft((current) => (current ? { ...current, ...patch } : current))
+  }
 
   const copy = (text: string) =>
     void copyTextToClipboard(text).then((copied) => {
@@ -252,7 +274,9 @@ export const AgentPublishSection: Component<{ agentId: string }> = (props) => {
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => requestSettings("general")}
+              onClick={() =>
+                props.leave ? props.leave(openHandleField) : openHandleField()
+              }
             >
               <T>Claim a handle</T>
             </Button>

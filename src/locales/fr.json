@@ -23201,6 +23201,7 @@
   "Your prompt": "Votre invite",
   "Your Prompt": "Votre invite",
   "Your provider keys": "Vos clés de fournisseur",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "Vos clés de fournisseur n’exécutent aucun modèle de cette liste. Utilisez Auto ou passez à Pro pour choisir n’importe quel modèle.",
   "Your provider keys don't run any {{provider}} models.": "Vos clés de fournisseur ne font fonctionner aucun modèle {{provider}}.",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "Vos clés de fournisseur se trouvent désormais dans Personnaliser, sous Modèles, où vous choisissez les modèles à utiliser. Vous pouvez ouvrir les paramètres des clés depuis les choix de modèles et de facturation, ainsi que depuis la configuration des tâches de programmation.",
   "Your public files live under this handle.": "Vos fichiers publics sont accessibles sous ce nom d'utilisateur.",

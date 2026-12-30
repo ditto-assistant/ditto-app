@@ -23201,6 +23201,7 @@
   "Your prompt": "Ihre Eingabeaufforderung",
   "Your Prompt": "Ihre Eingabeaufforderung",
   "Your provider keys": "Deine Anbieterschlüssel",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "Mit Ihren Anbieterschlüsseln läuft kein Modell in dieser Liste. Verwenden Sie „Auto“ oder führen Sie ein Upgrade auf Pro durch, um ein beliebiges Modell auszuwählen.",
   "Your provider keys don't run any {{provider}} models.": "Mit deinen Anbieterschlüsseln laufen keine Modelle von {{provider}}.",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "Deine Anbieterschlüssel findest du jetzt unter „Anpassen“ im Bereich „Modelle“, wo du auswählst, welche Modelle du verwenden möchtest. Du kannst die Schlüsseleinstellungen über die Modell- und Abrechnungsoptionen sowie bei der Einrichtung von Coding-Aufgaben öffnen.",
   "Your public files live under this handle.": "Ihre öffentlichen Dateien sind unter diesem Handle verfügbar.",

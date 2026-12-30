@@ -23201,6 +23201,7 @@
   "Your prompt": "あなたのプロンプト",
   "Your Prompt": "あなたのプロンプト",
   "Your provider keys": "プロバイダーキー",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "お使いのプロバイダーキーでは、このリストのモデルを実行できません。Autoを使用するか、Proにアップグレードすると、どのモデルでも選べます。",
   "Your provider keys don't run any {{provider}} models.": "お使いのプロバイダーキーで使える {{provider}} のモデルはありません。",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "プロバイダーキーは、「カスタマイズ」の「モデル」で管理するようになりました。ここで使用するモデルを選択できます。キーの設定は、モデルや請求に関する選択画面からだけでなく、コーディングタスクの設定画面からも開けます。",
   "Your public files live under this handle.": "あなたの公開ファイルはこのハンドルで管理されます。",

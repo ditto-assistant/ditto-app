@@ -23201,6 +23201,7 @@
   "Your prompt": "Il tuo prompt",
   "Your Prompt": "Il tuo prompt",
   "Your provider keys": "Le tue chiavi dei provider",
+  "Your provider keys don't run any model in this list. Use Auto, or upgrade to Pro to pick any model.": "Le tue chiavi dei provider non eseguono nessun modello di questo elenco. Usa Auto oppure passa a Pro per scegliere qualsiasi modello.",
   "Your provider keys don't run any {{provider}} models.": "Le tue chiavi del provider non eseguono alcun modello {{provider}}.",
   "Your provider keys now live in Customize under Models, where you choose which models to use. You can open the key settings from model and billing choices, as well as from coding-task setup.": "Le tue chiavi dei provider ora si trovano in Personalizza, nella sezione Modelli, dove scegli quali modelli utilizzare. Puoi aprire le impostazioni delle chiavi dalle opzioni relative ai modelli e alla fatturazione, nonché dalla configurazione delle attività di coding.",
   "Your public files live under this handle.": "I tuoi file pubblici si trovano sotto questo handle.",

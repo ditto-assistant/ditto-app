@@ -504,9 +504,16 @@ export function NewThreadModal() {
     return () => clearTimeout(id)
   })
 
+  // The Publish section saves on its own, so its edits are not part of
+  // hasUnsavedEdits (which decides what Save changes sends).
+  let publishUnsaved = false
   const hasUnsavedDraft = () => {
     if (isEditing()) {
-      return hasUnsavedEdits() || (!isEditingChat() && noteText().trim() !== "")
+      return (
+        publishUnsaved ||
+        hasUnsavedEdits() ||
+        (!isEditingChat() && noteText().trim() !== "")
+      )
     }
     return (
       title().trim() !== "" ||
@@ -1306,6 +1313,7 @@ export function NewThreadModal() {
                     <AgentModelField
                       threadId={session().id}
                       kgId={activeKgID() ?? ""}
+                      leave={requestClose}
                       onMoved={() => {
                         const movedAgentId =
                           sessionAgentId(session()) || session().id
@@ -1333,12 +1341,18 @@ export function NewThreadModal() {
                     {/* Publishing to anyone on Ditto with a fee per message
                       (DITTO-2182). Renders nothing unless the backend says
                       it is available for this account. */}
-                    <AgentPublishSection agentId={sessionAgentId(session())} />
+                    <AgentPublishSection
+                      agentId={sessionAgentId(session())}
+                      leave={requestClose}
+                      onUnsavedChange={(unsaved) => {
+                        publishUnsaved = unsaved
+                      }}
+                    />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
                     <AgentEmailSection
                       agentId={sessionAgentId(session())}
-                      onViewPlans={requestClose}
+                      leave={requestClose}
                     />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
