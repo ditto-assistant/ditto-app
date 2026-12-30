@@ -406,6 +406,22 @@ describe("FriendsSurface", () => {
     }
   )
 
+  it.each(["Find people", "Add friend", "Find friends"])(
+    "blocks held Enter on %s without swallowing a fresh press",
+    async (name) => {
+      mocks.friendsState = "empty"
+      if (name === "Find friends") render(() => <FriendsSidebarDirectory />)
+      else render(() => <FriendsSurface />)
+      const opener = screen.getByRole("button", { name })
+      const held = { key: "Enter", repeat: true }
+      expect(await fireEvent.keyDown(opener, held)).toBe(false)
+      const composing = { ...held, isComposing: true }
+      expect(await fireEvent.keyDown(opener, composing)).toBe(true)
+      expect(await fireEvent.keyDown(opener, { key: "Enter" })).toBe(true)
+      expect(await fireEvent.keyDown(opener, { key: " " })).toBe(true)
+    }
+  )
+
   it.each(["Find people", "Add friend"])(
     "returns focus to %s when it opened the Add friend dialog",
     async (name) => {
