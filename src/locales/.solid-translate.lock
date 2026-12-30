@@ -92925,6 +92925,18 @@
     "Keep checklist text beside its checkbox": {
       "hash": "23a670aa6afa9142",
       "source": "Keep checklist text beside its checkbox"
+    },
+    "Shift+Enter now adds a new line in the composer, even while suggestions are open.": {
+      "hash": "81cb0e4db9d56248",
+      "source": "Shift+Enter now adds a new line in the composer, even while suggestions are open."
+    },
+    "Use Shift+Enter to add a new line": {
+      "hash": "36d07003b50c36f9",
+      "source": "Use Shift+Enter to add a new line"
+    },
+    "Write messages while suggestions are open": {
+      "hash": "31fdc0dc8d4ca421",
+      "source": "Write messages while suggestions are open"
     }
   }
 }
