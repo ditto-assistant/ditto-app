@@ -30482,6 +30482,10 @@
       "hash": "edbacba001e149ed",
       "source": "Your message wasn't sent"
     },
+    "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": {
+      "hash": "e88e9c99371bf8d0",
+      "source": "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again."
+    },
     "Your name and steps autosave as a draft.": {
       "hash": "b5440d607186f72e",
       "source": "Your name and steps autosave as a draft."

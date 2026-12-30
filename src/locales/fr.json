@@ -23130,6 +23130,7 @@
   "Your message was not sent. Check the connection and try again.": "Votre message n'a pas été envoyé. Vérifiez la connexion et réessayez.",
   "Your message was sent after all.": "Votre message a finalement été envoyé.",
   "Your message wasn't sent": "Votre message n’a pas été envoyé",
+  "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": "Le prix de cet agent a augmenté, votre message n’a donc pas été envoyé. Vérifiez le nouveau prix ci-dessus, puis renvoyez-le.",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "Votre message, la conversation récente et jusqu’à 4 extraits de fichiers, de conversations et de souvenirs enregistrés de cet ordinateur sont envoyés à {{engine}}.",
   "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": "Votre message, les noms des champs demandés et la réponse restent dans le chat. Gardez cette fenêtre ouverte jusqu’à la fin de la tâche.",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "Votre message, l’historique {{engine}} de cette conversation et jusqu’à 4 extraits de fichiers, de conversations et de souvenirs enregistrés de cet ordinateur sont envoyés au fournisseur utilisé par {{engine}}. {{engine}} peut aussi ouvrir et modifier lui-même des fichiers.",

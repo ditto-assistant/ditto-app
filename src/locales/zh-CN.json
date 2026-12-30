@@ -23130,6 +23130,7 @@
   "Your message was not sent. Check the connection and try again.": "你的消息未发送。请检查连接后重试。",
   "Your message was sent after all.": "你的消息最终还是发送成功了。",
   "Your message wasn't sent": "你的消息未发送",
+  "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": "该代理的价格已上涨，因此你的消息未发送。请查看上方的新价格，然后重新发送。",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "你的消息、最近的聊天内容，以及此电脑上文件、聊天和已保存记忆中的最多 4 段摘录会发送给 {{engine}}。",
   "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": "你的消息、请求的字段名称和回复都会保留在聊天中。请保持此窗口打开，直到任务完成。",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "你的消息、此聊天的 {{engine}} 历史记录，以及此电脑上文件、聊天和已保存记忆中的最多 4 段摘录会发送给 {{engine}} 使用的提供商。{{engine}} 还可以自行打开和编辑文件。",
