@@ -509,6 +509,25 @@ describe("AccountTabContent", () => {
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
   })
 
+  it("keeps held submit from adding a line after description validation", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Description")
+    await fireEvent.input(field, { target: { value: "x".repeat(281) } })
+    const save = screen.getByRole("button", { name: "Save profile" })
+    const enter = { key: "Enter" }
+    const held = { ...enter, repeat: true }
+    save.focus()
+    await fireEvent.keyDown(save, enter)
+    await fireEvent.click(save, { detail: 0 })
+    expect(field).toHaveFocus()
+    expect(await fireEvent.keyDown(field, held)).toBe(false)
+    expect(await fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+    await fireEvent.keyUp(field, enter)
+    expect(await fireEvent.keyDown(field, enter)).toBe(true)
+    expect(await fireEvent.keyDown(field, held)).toBe(true)
+  })
+
   it("flags an over-limit description on the field and its counter", async () => {
     renderAccount()
 

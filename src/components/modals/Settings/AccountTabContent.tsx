@@ -269,6 +269,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   const lastNameHintId = createUniqueId()
   const [firstNameMissing, setFirstNameMissing] = createSignal(false)
   let descriptionInput: HTMLTextAreaElement | undefined
+  let guardDescriptionRepeat = false
   let firstNameInput: HTMLInputElement | undefined
   let lastNameInput: HTMLInputElement | undefined
   onSettled(() => {
@@ -428,6 +429,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       return
     }
     if (descriptionTooLong()) {
+      guardDescriptionRepeat = document.activeElement !== descriptionInput
       descriptionInput?.focus()
       toast.error(t(msg("Profile description is too long")))
       return
@@ -538,15 +540,22 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
     <form
       onSubmit={saveProfile}
       onKeyDown={(event) => {
-        // Link actions move focus while Enter may still be held.
+        if (event.key !== "Enter" || isComposingKey(event)) return
+        // Validation can move a held submit key into the description. A
+        // fresh press in the textarea should still repeat native line breaks.
+        if (!event.repeat) {
+          guardDescriptionRepeat = false
+          return
+        }
         if (
-          event.key === "Enter" &&
-          event.repeat &&
-          !isComposingKey(event) &&
-          !(event.target instanceof HTMLTextAreaElement)
+          !(event.target instanceof HTMLTextAreaElement) ||
+          (event.target === descriptionInput && guardDescriptionRepeat)
         ) {
           event.preventDefault()
         }
+      }}
+      onKeyUp={(event) => {
+        if (event.key === "Enter") guardDescriptionRepeat = false
       }}
       class={["space-y-5", { "studio-profile-form": !!props.embedded }]}
     >
