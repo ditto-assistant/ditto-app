@@ -1254,3 +1254,211 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
   })
 })
+
+describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
+  const schema = {
+    type: "object",
+    properties: {
+      worth_acting: { type: "boolean" },
+      reason: { type: "string" },
+    },
+    required: ["worth_acting", "reason"],
+  }
+  const guard = (key: string) => ({
+    key,
+    op: "truthy" as const,
+    value: "",
+    otherwise: "skip" as const,
+  })
+  const ask = (key: string) => ({
+    key,
+    name: key.toUpperCase(),
+    kind: "agentic" as const,
+    goal: "Do it",
+  })
+  const decide = {
+    key: "b",
+    name: "B",
+    kind: "decision" as const,
+    goal: "Worth it?",
+    outputKey: "step2",
+    outputSchema: schema,
+  }
+  const mount = (spec: Partial<RecipeWriteSpec>) => {
+    let handle!: RecipeFormHandle
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{ name: "W", steps: [], ...spec } as RecipeWriteSpec}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    fireEvent.click(screen.getAllByText("B")[0])
+    flush()
+    return handle
+  }
+  const type = (el: Element, value: string) => {
+    fireEvent.input(el, { target: { value } })
+    flush()
+  }
+  const addBranch = () => screen.queryByRole("button", { name: "Add branch" })
+  const ends = (h: RecipeFormHandle) =>
+    (h.spec().edges ?? []).map((e) => `${e.from}>${e.to}:${e.kind}`)
+  const keys = (h: RecipeFormHandle) =>
+    (h.spec().edges ?? []).flatMap((e) => (e.guard ? [e.guard.key] : []))
+
+  it("adds branches to later steps only, then asks for more steps", () => {
+    const h = mount({ steps: [ask("a"), decide, ask("c"), ask("d")] })
+    fireEvent.click(addBranch()!)
+    flush()
+    fireEvent.click(addBranch()!)
+    flush()
+    expect(ends(h)).toEqual(["a>b:seq", "b>c:branch", "c>d:seq", "b>d:branch"])
+    expect(h.validationError()).toBeNull()
+    expect(addBranch()).toBeNull()
+    expect(screen.getByText("Add more steps to route to.")).toBeTruthy()
+    const target = screen.getAllByLabelText("Go to step")[0]
+    expect(
+      within(target)
+        .getAllByRole("option")
+        .map((o) => o.textContent)
+    ).toEqual(["3. C", "4. D"])
+  })
+
+  it("still shows a branch that was saved pointing back, and says how to fix it", () => {
+    const h = mount({
+      steps: [ask("a"), decide, ask("c")],
+      edges: [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "c", kind: "seq" },
+        {
+          from: "b",
+          to: "a",
+          kind: "branch",
+          guard: guard("step2.worth_acting"),
+        },
+      ],
+    })
+    expect(h.validationError()).toBe(
+      "B leads back to A, which runs before it. Choose a later step for that connection, or remove it."
+    )
+    const back = screen.getAllByLabelText("Go to step")[1] as HTMLSelectElement
+    expect(back.value).toBe("a")
+  })
+
+  it("mentions a loop only for a step that can have one", () => {
+    const err = validateRecipeGraph(
+      [ask("a"), ask("b")],
+      [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "a", kind: "seq" },
+      ]
+    )
+    expect(err?.nodeKey).toBe("b")
+    expect(err?.message).toMatch(/or change it to loop back/)
+  })
+
+  const branched = () =>
+    mount({
+      steps: [
+        ask("a"),
+        decide,
+        { ...ask("c"), condition: guard("step2.worth_acting") },
+        ask("d"),
+      ],
+      edges: [
+        { from: "a", to: "b", kind: "seq" },
+        {
+          from: "b",
+          to: "c",
+          kind: "branch",
+          guard: guard("step2.worth_acting"),
+        },
+        { from: "b", to: "d", kind: "branch", guard: guard("step2.reason") },
+      ],
+    })
+  const field = (i: number) => screen.getAllByLabelText("Field name")[i]
+
+  it("renames an answer field in every branch and condition, letter by letter", () => {
+    const h = branched()
+    for (const v of ["g", "go"]) {
+      type(field(0), v)
+      expect(h.validationError()).toBeNull()
+    }
+    expect(keys(h)).toEqual(["step2.go", "step2.reason"])
+    expect(h.spec().steps[2].condition?.key).toBe("step2.go")
+  })
+
+  it("keeps two fields' branches apart while one name is empty or passes through the other", () => {
+    const h = branched()
+    for (const v of ["", "reason", "reasons"]) type(field(0), v)
+    expect(keys(h)).toEqual(["step2.reasons", "step2.reason"])
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("doesn't give a removed field's branch to a new field being named", () => {
+    const h = branched()
+    fireEvent.click(screen.getAllByLabelText("Remove field")[1])
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Add field" }))
+    flush()
+    for (const v of ["reason", "reasonable"]) type(field(1), v)
+    fireEvent.blur(field(1))
+    flush()
+    expect(keys(h)).toEqual(["step2.worth_acting", "step2.reason"])
+    type(field(1), "why")
+    expect(keys(h)).toEqual(["step2.worth_acting", "step2.reason"])
+  })
+
+  it("follows a new output key, after it was emptied too", () => {
+    const h = branched()
+    const output = () => screen.getByLabelText("Output key")
+    type(output(), "")
+    expect(keys(h)).toEqual(["step2.worth_acting", "step2.reason"])
+    type(output(), "triage")
+    expect(keys(h)).toEqual(["triage.worth_acting", "triage.reason"])
+    expect(h.spec().steps[2].condition?.key).toBe("triage.worth_acting")
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("renames a branch that Undo brings back", () => {
+    const h = branched()
+    fireEvent.click(screen.getAllByText("C")[0])
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Remove step" }))
+    flush()
+    fireEvent.click(screen.getAllByText("B")[0])
+    flush()
+    type(field(0), "go")
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+    flush()
+    expect(keys(h)).toContain("step2.go")
+    expect(h.spec().steps[2].condition?.key).toBe("step2.go")
+    expect(h.validationError()).toBeNull()
+  })
+
+  it("still follows after a clashing output key and a change of type and back", () => {
+    const h = branched()
+    const output = () => screen.getByLabelText("Output key")
+    const kind = (value: string) => {
+      fireEvent.change(screen.getAllByLabelText("Type").at(-1)!, {
+        target: { value },
+      })
+      flush()
+    }
+    const taken = h.spec().steps[0].outputKey || "a"
+    fireEvent.click(screen.getAllByText("A")[0])
+    flush()
+    type(output(), taken)
+    fireEvent.click(screen.getAllByText("B")[0])
+    flush()
+    type(output(), taken)
+    kind("agentic")
+    kind("decision")
+    type(output(), "triage")
+    expect(keys(h)).toEqual(["triage.worth_acting", "triage.reason"])
+  })
+})

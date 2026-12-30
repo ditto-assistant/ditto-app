@@ -119,7 +119,9 @@ import {
 } from "./conditionText"
 import { planBranch, routesExclusively } from "./recipeBranch"
 import { UnknownKeyNote } from "./UnknownKeyNote"
-import { DecisionAnswerFields } from "./DecisionAnswerFields"
+import { DecisionAnswerFields, type FieldRename } from "./DecisionAnswerFields"
+import { renameAnswer } from "./renameAnswer"
+import { canReach } from "./recipeCanvasLayout"
 import {
   decisionFieldsOf,
   decisionGuardKeys,
@@ -300,6 +302,15 @@ interface StepForm {
 // so it has none, even when it still carries one from its earlier type.
 const resultKey = (s: Pick<StepForm, "kind" | "outputKey">): string =>
   s.kind === "router" ? "" : s.outputKey.trim()
+
+// A step a connection could go to, and whether it runs before the step the
+// connection leaves from.
+interface StepChoice {
+  key: string
+  label: string
+  runsBefore: boolean
+  listedAfter: boolean
+}
 
 // EdgeForm is one typed edge as edited in the form; from/to are step keys.
 interface EdgeForm {
@@ -842,18 +853,26 @@ export function validateRecipeGraph(
   const entry = ids.find((id) => !hasForwardIn.has(id)) ?? ids[0]
 
   // Bounded cycles: the seq/branch/parallel sub-graph must be a DAG (loops must
-  // use a bounded loop_back edge). Checked first for a clearer message.
-  const cycleNode = findForwardCycle(ids, forwardOut)
-  if (cycleNode)
+  // use a bounded loop_back edge). Checked first for a clearer message. Named
+  // on the step the connection leaves from, since that is where it's changed.
+  const back = findForwardCycle(ids, forwardOut)
+  if (back) {
+    const kind = steps[ids.indexOf(back.from)].kind
     return {
-      nodeKey: cycleNode,
+      nodeKey: back.from,
       message: t(
-        msg(
-          "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations)."
-        ),
-        { name: label(cycleNode) }
+        // A step that picks a path can't loop back.
+        routesExclusively(kind)
+          ? msg(
+              "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it."
+            )
+          : msg(
+              "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back."
+            ),
+        { from: label(back.from), to: label(back.to) }
       ),
     }
+  }
 
   // Reachability from the entry over ALL out-edges (loop_back included).
   const reached = new Set<string>([entry])
@@ -915,19 +934,19 @@ export function validateRecipeGraph(
 }
 
 // findForwardCycle detects a cycle over the non-loop_back edges (white/gray/black
-// DFS). Returns a node id on the cycle, or null when the sub-graph is a DAG.
+// DFS). Returns the edge that closes it, or null when the sub-graph is a DAG.
 function findForwardCycle(
   ids: string[],
   forwardOut: (id: string) => GraphEdgeLike[]
-): string | null {
+): GraphEdgeLike | null {
   const color = new Map<string, number>() // 0 white, 1 gray, 2 black
-  let found: string | null = null
+  let found: GraphEdgeLike | null = null
   const dfs = (id: string): boolean => {
     color.set(id, 1)
     for (const e of forwardOut(id)) {
       const c = color.get(e.to) ?? 0
       if (c === 1) {
-        found = e.to
+        found = e
         return true
       }
       if (c === 0 && dfs(e.to)) return true
@@ -1695,6 +1714,7 @@ export const RecipeForm: Component<{
       state.inputSchema = draft.inputSchema
     })
     setRemovedSteps([])
+    heldAnswerKeys.clear()
     const errs = data.issues.filter((i) => i.severity === "error").length
     setGenNote(
       data.ok
@@ -1846,6 +1866,78 @@ export const RecipeForm: Component<{
         }
       }
     })
+  }
+
+  // The name a decision's branches still read while its output key is empty or
+  // the same as another step's, by step key.
+  const heldAnswerKeys = new Map<string, string>()
+
+  // Everything that reads a decision's answer follows a rename, in the steps
+  // Undo can bring back too. `key` is the name that answer goes by.
+  const renameAnswerOf = (
+    stepKey: string,
+    key: string,
+    renames: FieldRename[]
+  ) => {
+    if (!key || renames.length === 0) return
+    const others = untrack(() =>
+      f.steps
+        .filter((s) => s.key !== stepKey)
+        .map((s) => ({ key: s.key, outputKey: resultKey(s) }))
+    )
+    const shared = others.some((s) => s.outputKey === key)
+    set((state) => {
+      for (const { from, to } of renames)
+        renameAnswer(state, from, to, shared ? stepKey : undefined)
+    })
+    setRemovedSteps((all) =>
+      all.map((entry) => {
+        const { condition, control } = entry.step
+        const step = {
+          ...entry.step,
+          condition: { ...condition },
+          control: control && {
+            ...control,
+            ...(control.inputMap ? { inputMap: { ...control.inputMap } } : {}),
+          },
+        }
+        const edges = entry.edges.map((e) => ({ ...e, guard: { ...e.guard } }))
+        const own = shared || resultKey(step) === key ? stepKey : undefined
+        for (const { from, to } of renames)
+          renameAnswer({ steps: [step], edges }, from, to, own)
+        return { ...entry, step, edges }
+      })
+    )
+  }
+
+  const setAnswerFields = (
+    schema: Record<string, unknown>,
+    renames: FieldRename[]
+  ) => {
+    const step = f.steps[selectedIndex()]
+    if (!step) return
+    const key = heldAnswerKeys.get(step.key) ?? step.outputKey.trim()
+    setStepField("outputSchema", schema)
+    renameAnswerOf(
+      step.key,
+      key,
+      renames.map((r) => ({ from: `${key}.${r.from}`, to: `${key}.${r.to}` }))
+    )
+  }
+
+  const setOutputKey = (value: string) => {
+    const step = f.steps[selectedIndex()]
+    if (!step) return
+    const from = heldAnswerKeys.get(step.key) ?? step.outputKey.trim()
+    setStepField("outputKey", value)
+    if (step.kind !== "decision" || !from) return
+    const to = value.trim()
+    if (!to || f.steps.some((s) => s.key !== step.key && resultKey(s) === to)) {
+      heldAnswerKeys.set(step.key, from)
+      return
+    }
+    heldAnswerKeys.delete(step.key)
+    renameAnswerOf(step.key, from, [{ from, to }])
   }
 
   const canMoveSteps = createMemo(() =>
@@ -2026,6 +2118,21 @@ export const RecipeForm: Component<{
     const idx = f.steps.findIndex((s) => s.key === key)
     const s = f.steps[idx]
     return s ? `${idx + 1}. ${s.name.trim() || "Step"}` : key
+  }
+
+  // Where a step's connections can go. One that already leads to this step runs
+  // before it, so only a loop can go back there.
+  const branchChoices = (from: string): StepChoice[] => {
+    const keys = f.steps.map((s) => s.key)
+    const edges = f.edges.length > 0 ? f.edges : chainEdges(keys)
+    return keys
+      .map((key, i) => ({
+        key,
+        label: stepLabelByKey(key),
+        runsBefore: canReach(edges, key, from),
+        listedAfter: i > keys.indexOf(from),
+      }))
+      .filter((c) => c.key !== from)
   }
 
   // --- unified canvas state ---
@@ -2420,6 +2527,7 @@ export const RecipeForm: Component<{
           state.inputSchema = form.inputSchema
         })
         setRemovedSteps([])
+        heldAnswerKeys.clear()
         setSelectedKey(form.steps[0]?.key ?? null)
         setSelectedEdgeKey(null)
       },
@@ -2955,12 +3063,7 @@ export const RecipeForm: Component<{
                 priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
                 models={models.allModels()}
                 outgoing={f.edges.filter((e) => e.from === sel.key)}
-                stepChoices={f.steps
-                  .filter((st) => st.key !== sel.key)
-                  .map((st) => ({
-                    key: st.key,
-                    label: stepLabelByKey(st.key),
-                  }))}
+                stepChoices={branchChoices(sel.key)}
                 contextKeys={allContextKeys()}
                 onAddBranch={(to) =>
                   connectEdge(
@@ -2979,6 +3082,8 @@ export const RecipeForm: Component<{
                 }
                 onRemoveBranch={(to) => removeEdge(sel.key, to)}
                 onField={setStepField}
+                onAnswerFields={setAnswerFields}
+                onOutputKey={setOutputKey}
                 canMove={canMoveSteps()}
                 onRemove={(event) => removeStep(selectedIndex(), event)}
                 onMove={(dir) => moveStep(selectedIndex(), dir)}
@@ -3066,13 +3171,19 @@ const StepInspector: Component<{
   // Router routing controls: this node's outgoing edges + the candidate targets
   // and mutators to edit them without leaving the step (router kind only).
   outgoing: EdgeForm[]
-  stepChoices: { key: string; label: string }[]
+  stepChoices: StepChoice[]
   contextKeys: string[]
   onAddBranch: (to: string) => void
   onUpdateBranch: (to: string, patch: Partial<EdgeForm>) => void
   onRetargetBranch: (oldTo: string, newTo: string) => void
   onRemoveBranch: (to: string) => void
   onField<K extends keyof StepForm>(key: K, value: StepForm[K]): void
+  // A decision's answer fields, with the renames its branches follow.
+  onAnswerFields: (
+    schema: Record<string, unknown>,
+    renames: FieldRename[]
+  ) => void
+  onOutputKey: (value: string) => void
   // False when connections, not the list, decide when each step runs.
   canMove: boolean
   onRemove: (event: MouseEvent) => void
@@ -3221,7 +3332,7 @@ const StepInspector: Component<{
           <DecisionAnswerFields
             outputKey={s().outputKey}
             schema={s().outputSchema}
-            onChange={(schema) => props.onField("outputSchema", schema)}
+            onChange={props.onAnswerFields}
             selectClass={selectClass}
             optionClass={optionClass}
           />
@@ -3330,9 +3441,7 @@ const StepInspector: Component<{
                 <Input
                   id={id}
                   value={s().outputKey}
-                  onInput={(e) =>
-                    props.onField("outputKey", e.currentTarget.value)
-                  }
+                  onInput={(e) => props.onOutputKey(e.currentTarget.value)}
                   placeholder="e.g. weather"
                 />
               )}
@@ -3987,7 +4096,7 @@ const SubrecipeControlFields: Component<{
 // guard (branch = take-if, loop = repeat-while), a loop cap, and the target step.
 const RouterBranchesEditor: Component<{
   branches: EdgeForm[]
-  stepChoices: { key: string; label: string }[]
+  stepChoices: StepChoice[]
   contextKeys: string[]
   // Set for a decision: its branches read its own answer, so the keys offered
   // are its fields and a field with fixed values offers those values.
@@ -4015,12 +4124,22 @@ const RouterBranchesEditor: Component<{
     props.decision
       ? EDGE_KIND_OPTS.filter((o) => o.value !== "loop_back")
       : EDGE_KIND_OPTS
-  // First target not already wired from this router — so "Add branch" never
-  // silently collapses onto an existing edge.
+  // The step a new branch goes to: one that can come next and isn't already
+  // wired from here, so "Add branch" never makes a cycle or collapses onto an
+  // existing edge. The nearest one further down the list, if there is any.
   const nextTarget = () => {
     const used = new Set(props.branches.map((b) => b.to))
-    return props.stepChoices.find((c) => !used.has(c.key))?.key
+    const free = props.stepChoices.filter(
+      (c) => !c.runsBefore && !used.has(c.key)
+    )
+    return (free.find((c) => c.listedAfter) ?? free[0])?.key
   }
+  // A step that runs before this one is offered only to a loop, or when the
+  // connection already goes there, so it can be seen and changed.
+  const targetsFor = (b: EdgeForm) =>
+    props.stepChoices.filter(
+      (c) => !c.runsBefore || b.kind === "loop_back" || c.key === b.to
+    )
   return (
     <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
       <div class="flex items-baseline justify-between gap-2">
@@ -4219,7 +4338,7 @@ const RouterBranchesEditor: Component<{
                         props.onRetarget(b.to, e.currentTarget.value)
                       }
                     >
-                      <For each={props.stepChoices}>
+                      <For each={targetsFor(b)}>
                         {(c) => (
                           <option class={optionClass} value={c.key}>
                             {c.label}
