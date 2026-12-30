@@ -21,10 +21,11 @@ interface FormDraftConfig<
   // its id. Lets the caller reflect that id into the URL so a refresh resumes the
   // same in-progress form.
   onDraftCreated?: (id: string) => void
-  // Called once, after the form closes with the row still a draft, if autosave
-  // changed it since it was created. Lets the caller refresh lists that show the
-  // draft without a list request per autosave. Not called after stop(): what
-  // promotes the row refreshes the lists itself.
+  // Called after the form closes with the row still a draft, if autosave changed
+  // it since it was created, and again if a write still in flight lands later.
+  // Lets the caller refresh lists that show the draft without a list request per
+  // autosave. Not called after stop(): what promotes the row refreshes the lists
+  // itself.
   onDraftLeft?: () => void
   debounceMs?: number
   // Upper bound on how long autosave will hold a pending change while the user
@@ -204,7 +205,8 @@ export function useFormDraft<
     chain = chain
       .then(() => persist(write))
       .catch((e) => console.error("draft autosave failed:", e))
-    return chain
+    // Not returned: the debounce would hold edits made during this write out
+    // of reach of flush() and stop(). `chain` already keeps writes in order.
   }, cfg.debounceMs ?? 800)
 
   const scheduleMaxWait = () => {
