@@ -1,6 +1,10 @@
 import { T } from "@/i18n"
-import { discordPause } from "../../desktop/discordPause"
-import { discordBlocked, discordHealth } from "./discord-health"
+import {
+  discordBlock,
+  discordBlocked,
+  discordPause,
+} from "../../desktop/discordPause"
+import { discordHealth } from "./discord-health"
 import {
   bridge,
   channels,
@@ -187,7 +191,7 @@ function formatLocalStatusDetail(
   rawDetail: string
 ): string {
   if (service === "discord" && discordBlocked(rawDetail)) {
-    return "Discord blocked this request (Cloudflare 40333). Wait before trying again. You can still check your account in the Discord app."
+    return discordBlock(rawDetail)
   }
   if (
     service === "discord" &&

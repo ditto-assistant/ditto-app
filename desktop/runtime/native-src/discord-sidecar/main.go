@@ -141,7 +141,9 @@ type sidecar struct {
 	pendingCaptcha *pendingCaptchaChallenge
 	connectionErr  string
 	rateLimits     rateLimitTracker
-	authGeneration uint64
+	// loginBlockedUntil pauses new QR sign-ins after Discord blocks one.
+	loginBlockedUntil time.Time
+	authGeneration    uint64
 	// channelSends holds one *sync.Mutex per channel, see lockChannelSends.
 	channelSends sync.Map
 	// receiptMu guards receipts and their file. Never hold it over a request.
@@ -1040,6 +1042,10 @@ func (s *sidecar) startLogin(addAccount bool) (any, error) {
 		s.mu.Unlock()
 		return nil, rl
 	}
+	if blocked := s.loginBlockLocked(); blocked != nil {
+		s.mu.Unlock()
+		return nil, blocked
+	}
 	// QR expiry is enforced by Discord's frame.TimeoutMS via expireAfter, and
 	// each interactive CAPTCHA round enforces its own 3-minute deadline. A
 	// 10-minute parent ceiling ensures a QR scanned near expiry still receives
@@ -1137,11 +1143,12 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 			code = "qr_expired"
 			message = "QR code expired. Connect again for a new code."
 		} else if result.err != nil && !errors.Is(result.err, context.Canceled) {
-			code = errorCode(result.err)
+			failure := s.pauseBlockedLogin(result.err)
+			code = errorCode(failure)
 			if code == "transport_failed" || code == "login_failed" {
 				code = ""
 			}
-			message = result.err.Error()
+			message = failure.Error()
 		}
 		s.failLoginWithCode(generation, code, message)
 		return
@@ -1172,7 +1179,7 @@ func (s *sidecar) finishLogin(generation uint64, cancel context.CancelFunc, resu
 	if err != nil {
 		s.clearPendingLogin(generation)
 		if !errors.Is(err, context.Canceled) {
-			s.failLogin(generation, err.Error())
+			s.failLogin(generation, s.pauseBlockedLogin(err).Error())
 		}
 		return
 	}
@@ -2865,6 +2872,10 @@ func errorCode(err error) string {
 	}
 	if errors.Is(err, errDiscordCaptchaRequired) {
 		return "captcha_required"
+	}
+	var blocked *discordLoginBlockedError
+	if errors.As(err, &blocked) {
+		return "discord_blocked_40333"
 	}
 	var apiError *discordgo.RESTError
 	if errors.As(err, &apiError) && apiError.Response != nil {

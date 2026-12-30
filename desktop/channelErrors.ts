@@ -1,4 +1,4 @@
-import { discordPause } from "./discordPause"
+import { discordBlock, discordBlocked, discordPause } from "./discordPause"
 import { isGooglePairingHint } from "./googleMessagesPairing"
 
 /**
@@ -58,11 +58,10 @@ export function classifyChannelError(error: unknown): {
       message: "This attachment expired or is no longer available.",
     }
   }
-  if (/"code"\s*:\s*40333\b/.test(raw)) {
+  if (discordBlocked(raw)) {
     return {
       code: "discord_blocked_40333",
-      message:
-        "Discord blocked this request (Cloudflare 40333). Wait before trying again.",
+      message: discordBlock(raw),
     }
   }
   const isSidecarHttpError =
