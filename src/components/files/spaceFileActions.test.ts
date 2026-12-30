@@ -4,6 +4,8 @@ import {
   copiedFile,
   copyFieldValue,
   copyPath,
+  movedFile,
+  moveFieldValue,
   spaceFileLink,
   validFilePath,
 } from "./spaceFileActions"
@@ -87,6 +89,31 @@ describe("Library file actions", () => {
       validFilePath(copiedFile(text, "Docs/draft.html").path, text.path)
     ).toBe(false)
     expect(validFilePath(copiedFile(text, "Docs/").path, text.path)).toBe(false)
+  })
+  it("renames a moved file to the typed name (DITTO-4916)", () => {
+    const text = stored("notes.txt.md", "notes.txt")
+    expect(moveFieldValue(text)).toBe("notes.txt")
+    expect(movedFile(text, "Other/renamed.txt")).toEqual({
+      path: "Other/renamed.txt.md",
+      title: "renamed.txt",
+    })
+    // A file that an earlier move left with two names gets one again.
+    expect(
+      movedFile(stored("Other/renamed.md", "a.md"), "Other/renamed.md")
+    ).toEqual({ path: "Other/renamed.md", title: "renamed.md" })
+  })
+  it.each([
+    ["Untitled document 1f2e.md", "Untitled document", "Untitled document"],
+    ["plan.md", "Q3/Q4 plan", "plan.md"],
+    ["plan.md", "Q3\\Q4 plan", "plan.md"],
+    ["bx_1.png", "Screenshot", "Screenshot"],
+  ])("moves %s without renaming it", (path, title, shown) => {
+    const file = stored(path, title, !path.endsWith(".png"))
+    expect(moveFieldValue(file)).toBe(shown)
+    expect(movedFile(file, `Other/${shown}`)).toEqual({
+      path: `Other/${path}`,
+      title,
+    })
   })
   it("allows nested folders without changing the file type", () => {
     expect(validFilePath("Team notes/2026/Plan.md", "Plan.md")).toBe(true)

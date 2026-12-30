@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Reorder pinned agents on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Arrange your pinned agents",
+          "description": "Choose Reorder pins from a pinned agent’s menu to move agents in the mobile home grid, then select Done. You can drag agents only in reorder mode, so menu gestures stay separate."
+        }
+      ]
+    }
+  ]
+}

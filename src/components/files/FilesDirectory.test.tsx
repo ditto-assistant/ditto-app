@@ -35,6 +35,7 @@ import {
   setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
+import { FilesSidebarDirectory } from "./FilesSurface"
 import Library from "./Library"
 import type { ProjectSummary } from "./filesState"
 
@@ -3144,6 +3145,76 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Project brief,Meeting notes,Shared roadmap"
     )
+  })
+
+  it("shows a file's size in Docs only when it is known", () => {
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 0 }] }]
+    mocks.feed.bump()
+    const { container } = render(() => (
+      <FilesDirectoryProvider>
+        <FileDirectoryList variant="main" />
+      </FilesDirectoryProvider>
+    ))
+    expect(container).toHaveTextContent("Project brief")
+    expect(container).not.toHaveTextContent("0 KB")
+
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 44_032 }] }]
+    mocks.feed.bump()
+    flush()
+    expect(container).toHaveTextContent("43 KB")
+  })
+
+  it("keeps the sidebar's Docs count whatever the filters or search show", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <FilesSidebarDirectory />
+      }
+      mocks.feed.loaded = [
+        {
+          items: [artifact, { ...otherArtifact, path: "Notes/Meeting.md" }],
+        },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("docs")
+      flush()
+      const docs = screen.getByRole("button", { name: "Open Docs folder" })
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.selectFolderFilter("Notes")
+      flush()
+      expect(directory.artifacts()).toHaveLength(1)
+      expect(docs).toHaveTextContent("2 items")
+      directory.selectFolderFilter(null)
+
+      // The server answers a search with only the files that match it.
+      directory.setQuery("brief")
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+      vi.advanceTimersByTime(250)
+      mocks.feed.loaded = [{ items: [artifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.setQuery("")
+      flush()
+      expect(docs).toHaveTextContent("1 item")
+
+      mocks.feed.remaining = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("1+ items")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("renders the same directory truth through main and sidebar adapters", () => {

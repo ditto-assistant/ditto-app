@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Away summary replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See your full drafted reply",
+          "description": "The reply box in the away summary now expands to show the whole draft, with a Send button styled to match the main message bar."
+        }
+      ]
+    }
+  ]
+}
