@@ -22720,6 +22720,7 @@
   "Your message was not sent. Check the connection and try again.": "Your message was not sent. Check the connection and try again.",
   "Your message was sent after all.": "Your message was sent after all.",
   "Your message wasn't sent": "Your message wasn't sent",
+  "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.",
   "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.",

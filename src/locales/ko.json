@@ -22720,6 +22720,7 @@
   "Your message was not sent. Check the connection and try again.": "메시지가 전송되지 않았습니다. 연결을 확인한 후 다시 시도하세요.",
   "Your message was sent after all.": "결국 메시지가 전송되었습니다.",
   "Your message wasn't sent": "메시지가 전송되지 않았습니다",
+  "The price of this agent went up, so your message wasn't sent. Check the new price above, then send again.": "이 에이전트의 가격이 올라 메시지가 전송되지 않았습니다. 위에서 새 가격을 확인한 후 다시 보내 주세요.",
   "Your message, recent chat and up to 4 excerpts from files, chats and saved memories on this computer go to {{engine}}.": "메시지, 최근 채팅, 이 컴퓨터의 파일, 채팅, 저장된 기억에서 가져온 발췌문 최대 4개가 {{engine}}(으)로 전송됩니다.",
   "Your message, requested field names and the reply stay in chat. Keep this window open until the task finishes.": "메시지, 요청한 필드 이름 및 답변은 채팅에 그대로 남습니다. 작업이 완료될 때까지 이 창을 열어 두세요.",
   "Your message, this chat's {{engine}} history and up to 4 excerpts from files, chats and saved memories on this computer go to the provider {{engine}} uses. {{engine}} can also open and edit files by itself.": "메시지, 이 채팅의 {{engine}} 기록, 이 컴퓨터의 파일, 채팅, 저장된 기억에서 가져온 발췌문 최대 4개가 {{engine}}에서 사용하는 제공업체로 전송됩니다. {{engine}}에서 파일을 스스로 열고 편집할 수도 있습니다.",
