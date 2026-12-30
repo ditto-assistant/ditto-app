@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep Computer Use ready across updates",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep screen-capture permission through updates",
+          "description": "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes."
+        }
+      ]
+    }
+  ]
+}

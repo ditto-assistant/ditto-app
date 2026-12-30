@@ -94485,6 +94485,102 @@
     "Search chat media": {
       "hash": "6b7c68ddd299d82c",
       "source": "Search chat media"
+    },
+    "Approve X Premium long posts": {
+      "source": "Approve X Premium long posts",
+      "hash": "41f4b5fccdcfec3d"
+    },
+    "Bring Pixel to life": {
+      "source": "Bring Pixel to life",
+      "hash": "164670a6a4c106f5"
+    },
+    "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance.": {
+      "source": "Customizing an agent or saving its settings now keeps avatar details that were already there, so older avatars retain their appearance.",
+      "hash": "4ed2562cb69bc713"
+    },
+    "Delete a memory from its Space": {
+      "source": "Delete a memory from its Space",
+      "hash": "c9507e8e8d68f5a6"
+    },
+    "Delete memories from any Space": {
+      "source": "Delete memories from any Space",
+      "hash": "e57a0dfd2cb1dbad"
+    },
+    "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.": {
+      "source": "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.",
+      "hash": "528501cb07ec1bac"
+    },
+    "Keep Computer Use ready across updates": {
+      "source": "Keep Computer Use ready across updates",
+      "hash": "c763e6ec773af76d"
+    },
+    "Keep screen-capture permission through updates": {
+      "source": "Keep screen-capture permission through updates",
+      "hash": "1b199f0108aeeebd"
+    },
+    "Keep the All memories button above the subject": {
+      "source": "Keep the All memories button above the subject",
+      "hash": "711f63ec839d8214"
+    },
+    "Keep your avatar details": {
+      "source": "Keep your avatar details",
+      "hash": "1087b31f83a633cf"
+    },
+    "Navigate memory subjects more easily": {
+      "source": "Navigate memory subjects more easily",
+      "hash": "e137f6bcc6a5be4c"
+    },
+    "Play a Pixel move on hover or tap": {
+      "source": "Play a Pixel move on hover or tap",
+      "hash": "f40aa471237a9f8a"
+    },
+    "Preserve existing details when saving an avatar": {
+      "source": "Preserve existing details when saving an avatar",
+      "hash": "0ef3bade63076306"
+    },
+    "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.": {
+      "source": "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.",
+      "hash": "a5c4ccb426edb0e7"
+    },
+    "Send longer X posts from chat": {
+      "source": "Send longer X posts from chat",
+      "hash": "caa1596b8aa6ba31"
+    },
+    "The All memories button now sits above the open subject on desktop, making it easier to return to your memory list without squeezing the subject view.": {
+      "source": "The All memories button now sits above the open subject on desktop, making it easier to return to your memory list without squeezing the subject view.",
+      "hash": "72f57819007a22d5"
+    },
+    "You can now delete a memory from its Space, including Spaces outside Personal. If Ditto can’t delete it, the progress message now clears so it doesn’t appear stuck.": {
+      "source": "You can now delete a memory from its Space, including Spaces outside Personal. If Ditto can’t delete it, the progress message now clears so it doesn’t appear stuck.",
+      "hash": "5effd52ac4307aa9"
+    },
+    "You can now send X posts longer than 280 characters from the draft approval card in Ditto Desktop.": {
+      "source": "You can now send X posts longer than 280 characters from the draft approval card in Ditto Desktop.",
+      "hash": "3d5cc3843fddd126"
+    },
+    "Images that have already loaded stay visible in chat search. If other media fails to load, you can retry it instead of losing access to it.": {
+      "hash": "5a992f49aa7bf885",
+      "source": "Images that have already loaded stay visible in chat search. If other media fails to load, you can retry it instead of losing access to it."
+    },
+    "Keep status actions inside the card": {
+      "hash": "8f6929cd4c284e29",
+      "source": "Keep status actions inside the card"
+    },
+    "Read workflow status at a glance": {
+      "hash": "da43b802ac2fa42c",
+      "source": "Read workflow status at a glance"
+    },
+    "Recover from media loading issues": {
+      "hash": "acc953117ef0c08a",
+      "source": "Recover from media loading issues"
+    },
+    "Retry media that fails to load": {
+      "hash": "3d4fae704b2857be",
+      "source": "Retry media that fails to load"
+    },
+    "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking.": {
+      "hash": "ff204b3783656bd4",
+      "source": "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking."
     }
   }
 }

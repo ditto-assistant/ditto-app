@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Navigate memory subjects more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the All memories button above the subject",
+          "description": "The All memories button now sits above the open subject on desktop, making it easier to return to your memory list without squeezing the subject view."
+        }
+      ]
+    }
+  ]
+}
