@@ -13705,6 +13705,44 @@ describe("SendMessage", () => {
         expect(mockSocketExecuteCommand).toHaveBeenCalledTimes(1)
       }, 10_000)
 
+      it("brings the text back with its reply marked unavailable when that message was deleted elsewhere", async () => {
+        mockCommandProtocolEnabled[1](true)
+        mockMessage[1]("My answer")
+        mockReplyingTo[1]({
+          pairID: "pair-gone",
+          role: "assistant",
+          author: "Ditto",
+          preview: "MARIGOLD-73",
+        })
+        mockSocketExecuteCommand.mockRejectedValueOnce(
+          new ChatCommandError({
+            type: "command.nack",
+            code: "invalid_reply_target",
+            error: "reply target not found",
+            retryable: false,
+          } as ChatSocketEvent)
+        )
+        renderSendMessage()
+
+        fireEvent.click(screen.getByLabelText("Send message"))
+
+        const reason =
+          "That message is no longer available to reply to. Clear the reply or choose another message."
+        expect(
+          await screen.findByTestId("composer-reply-error")
+        ).toHaveTextContent(reason)
+        const banner = screen.getByTestId("composer-reply-banner")
+        expect(banner).toHaveTextContent("Original message unavailable")
+        expect(banner).not.toHaveTextContent("MARIGOLD-73")
+        expect(mockReplyingTo[0]()).toEqual({
+          pairID: "pair-gone",
+          role: "assistant",
+          preview: "",
+          available: false,
+        })
+        expect(mockSetMessage).toHaveBeenLastCalledWith("My answer")
+      })
+
       it("still says unsent at once, and restores the draft, for a definitive rejection", async () => {
         mockCommandProtocolEnabled[1](true)
         mockMessage[1]("Write a 600-word story")
