@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep notes while editing agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid extra line breaks after note actions",
+          "description": "When focus returns to the note field after adding or removing a note, a held Enter key no longer inserts an unintended line break. You can still use Enter to add line breaks intentionally."
+        }
+      ]
+    }
+  ]
+}

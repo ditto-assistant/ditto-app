@@ -91605,6 +91605,30 @@
     "Prevent held Enter from changing a todo twice": {
       "hash": "965315011c510670",
       "source": "Prevent held Enter from changing a todo twice"
+    },
+    "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": {
+      "source": "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.",
+      "hash": "c3f359cace9cf32d"
+    },
+    "Keep conversations in order": {
+      "source": "Keep conversations in order",
+      "hash": "01f1830e0c553c00"
+    },
+    "Keep stopped replies in the right place": {
+      "source": "Keep stopped replies in the right place",
+      "hash": "35fbbf7dfb517449"
+    },
+    "Avoid extra line breaks after note actions": {
+      "hash": "fa6a93081a853737",
+      "source": "Avoid extra line breaks after note actions"
+    },
+    "Keep notes while editing agents": {
+      "hash": "fb5fff64d0966092",
+      "source": "Keep notes while editing agents"
+    },
+    "When focus returns to the note field after adding or removing a note, a held Enter key no longer inserts an unintended line break. You can still use Enter to add line breaks intentionally.": {
+      "hash": "02140bf981824b20",
+      "source": "When focus returns to the note field after adding or removing a note, a held Enter key no longer inserts an unintended line break. You can still use Enter to add line breaks intentionally."
     }
   }
 }
