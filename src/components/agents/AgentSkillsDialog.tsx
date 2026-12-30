@@ -582,6 +582,10 @@ export function AgentSkillsDialog(props: {
                 </Button>
                 <Button
                   variant="outline"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={() => {
                     const skill = current()
                     if (!skill || !sameScope()) return
