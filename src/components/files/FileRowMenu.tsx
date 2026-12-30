@@ -363,6 +363,7 @@ export default function FileRowMenu(props: {
           <SpaceFileDialog
             file={props.artifact}
             action={mode}
+            trigger={() => trigger}
             onClose={() => setAction(null)}
           />
         )}

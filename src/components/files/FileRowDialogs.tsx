@@ -2,6 +2,7 @@ import { createSignal, onCleanup, Show, untrack } from "solid-js"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import FileDeleteDialog from "@/components/files/FileDeleteDialog"
 import { previewTitle } from "@/components/files/filePreviewChrome"
+import { focusBesideRow } from "@/components/files/fileRowFocus"
 import {
   renamedFile,
   renameSelection,
@@ -150,28 +151,6 @@ export function FileRenameDialog(props: FileRowDialogProps) {
   )
 }
 
-/**
- * Where focus goes once the row is deleted: the menu of the next row, or of
- * the previous one, or the open Library tab once the list is empty.
- */
-function focusAfterDelete(
-  trigger: HTMLElement | undefined
-): () => HTMLElement | null {
-  const row = trigger?.closest("[data-layout-key]")
-  const neighbor = [row?.nextElementSibling, row?.previousElementSibling].find(
-    (sibling) => sibling?.querySelector(".file-row-menu")
-  )
-  const key = neighbor?.getAttribute("data-layout-key")
-  return () =>
-    (key &&
-      document.querySelector<HTMLElement>(
-        `[data-layout-key="${CSS.escape(key)}"] .file-row-menu`
-      )) ||
-    document.querySelector<HTMLElement>(
-      '.library-tabs [role="tab"][aria-selected="true"]'
-    )
-}
-
 /** Confirms and deletes a file from its row. Mount it to open it. */
 export function FileRowDeleteDialog(props: FileRowDialogProps) {
   const t = useT()
@@ -206,7 +185,7 @@ export function FileRowDeleteDialog(props: FileRowDialogProps) {
       return
     }
     setBusy(true)
-    const target = focusAfterDelete(props.trigger())
+    const target = focusBesideRow(props.trigger())
     const removed = remove.mutate({
       agentId: file.agentId,
       artifactId: file.id,
