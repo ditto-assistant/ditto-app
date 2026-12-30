@@ -300,7 +300,7 @@ export function AppToaster(_props: {
                       )}
                     </For>
                     <Show when={entry().approvalId}>
-                      <NotificationApprovalActions entry={entry()} />
+                      <NotificationApprovalActions entry={entry()} peek />
                     </Show>
                     <Show when={entry().action === "apply_update"}>
                       <button
