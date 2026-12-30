@@ -91629,6 +91629,18 @@
     "When focus returns to the note field after adding or removing a note, a held Enter key no longer inserts an unintended line break. You can still use Enter to add line breaks intentionally.": {
       "hash": "02140bf981824b20",
       "source": "When focus returns to the note field after adding or removing a note, a held Enter key no longer inserts an unintended line break. You can still use Enter to add line breaks intentionally."
+    },
+    "After canceling a sign-in and closing its connection details with Escape, keyboard focus returns to the connection you opened. If that control is no longer available, focus returns to search.": {
+      "hash": "b3853013d35c84ca",
+      "source": "After canceling a sign-in and closing its connection details with Escape, keyboard focus returns to the connection you opened. If that control is no longer available, focus returns to search."
+    },
+    "Close connection details without losing your place": {
+      "hash": "b5791b240563d905",
+      "source": "Close connection details without losing your place"
+    },
+    "Return focus after canceling a sign-in": {
+      "hash": "c7a290d9123e30cd",
+      "source": "Return focus after canceling a sign-in"
     }
   }
 }
