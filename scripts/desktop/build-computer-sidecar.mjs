@@ -160,7 +160,7 @@ async function buildEngine() {
 async function build() {
   if (os.platform() !== "darwin") return
   fs.mkdirSync(bin, { recursive: true })
-  swift(["main.swift", "prompt.swift"], "ditto-computer-use")
+  swift(["main.swift", "clipboard.swift"], "ditto-computer-use")
   swift(["launch.swift"], "ditto-computer-launcher")
   console.log(`Built unsigned Ditto Computer Use helpers in ${bin}`)
   if (process.argv.includes("--with-engine")) await buildEngine()

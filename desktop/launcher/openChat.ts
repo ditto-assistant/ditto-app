@@ -1,0 +1,351 @@
+/**
+ * Sending what was typed in the bar into the conversation that is open in
+ * another app, through Ditto's computer use driver.
+ *
+ * Return is pressed only after the message was read back from the box it went
+ * in, and nothing is tried twice once it may have been sent.
+ */
+import { spawn } from "node:child_process"
+import {
+  describeField,
+  type Field,
+  type FieldDescription,
+  findAgain,
+  findKnown,
+  holds,
+  type KnownField,
+  knownField,
+  parseFrame,
+  readFields,
+} from "./messageField"
+import type { LauncherApp } from "./model"
+import { chatAppId } from "./openChatView"
+
+/** After this the driver takes no more calls for this message. */
+const LIMIT_MS = 30_000
+
+interface ToolResult {
+  isError?: boolean
+  structuredContent?: Record<string, unknown> | null
+}
+
+interface ComputerSession {
+  tools: { name: string; inputSchema?: { properties?: object } }[]
+  call(name: string, args: Record<string, unknown>): Promise<ToolResult>
+  close(): void
+}
+
+/** The part of ComputerService this needs. */
+export interface ChatComputer {
+  localPolicy?: { status(): { localStopped: boolean } }
+  prepare(): Promise<void>
+  status(): Promise<{
+    running: boolean
+    accessibility: boolean
+    screenRecording: boolean
+  }>
+  restart(): Promise<unknown>
+  prepareLiveCall(
+    current: () => boolean
+  ): Promise<{ createSession(): Promise<ComputerSession> }>
+}
+
+export type ComputerPane = "accessibility" | "screenRecording"
+
+export interface OpenChatOptions {
+  computer: () => ChatComputer
+  /** Opens the macOS setting that is still off. */
+  askPermission: (pane: ComputerPane) => void
+  /**
+   * Which box takes messages: its index, null when none clearly does, or
+   * undefined when nobody could be asked.
+   */
+  pickField: (
+    app: string,
+    fields: FieldDescription[]
+  ) => Promise<number | null | undefined>
+  known: Record<string, KnownField>
+  remember: (app: string, field: KnownField | null) => void
+  /** Puts the text on the clipboard until the returned function is called. */
+  holdClipboard: (text: string) => Promise<() => void>
+  wait?: (ms: number) => Promise<void>
+  now?: () => number
+}
+
+export type OpenChatOutcome =
+  | { sent: true }
+  | { sent: false; problem: string; needsPermission?: true }
+
+/** A reason to stop that is written for the person. */
+class Problem extends Error {
+  constructor(
+    text: string,
+    readonly needsPermission = false
+  ) {
+    super(text)
+  }
+}
+
+const PERMISSIONS: Record<ComputerPane, string> = {
+  accessibility: "Accessibility",
+  screenRecording: "Screen Recording",
+}
+
+/** Documented to open a new chat with the message filled in, never sent. */
+export const newClaudeChat = (text: string) =>
+  `claude://claude.ai/new?q=${encodeURIComponent(text)}`
+
+/**
+ * A small Mac helper holds the clipboard and gives back what was on it when
+ * its input closes, so it is returned even if Ditto quits.
+ */
+export function holdClipboard(
+  helper: string,
+  text: string
+): Promise<() => void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(helper, ["hold-clipboard"], {
+      stdio: ["pipe", "pipe", "ignore"],
+    })
+    const failed = () => {
+      clearTimeout(timer)
+      child.stdin.destroy()
+      reject(new Error("Could not use the clipboard."))
+    }
+    const timer = setTimeout(failed, 5_000)
+    child.stdin.on("error", () => {})
+    child.once("error", failed)
+    child.once("close", failed)
+    child.stdout.once("data", () => {
+      clearTimeout(timer)
+      resolve(() => child.stdin.end())
+    })
+    child.stdin.write(`${Buffer.from(text).toString("base64")}\n`)
+  })
+}
+
+async function requirePermission(options: OpenChatOptions) {
+  const computer = options.computer()
+  if (computer.localPolicy?.status().localStopped)
+    throw new Problem("Computer use is stopped on this Mac. Resume it first.")
+  const missing = async (): Promise<ComputerPane | null> => {
+    const status = await computer.status()
+    if (!status.accessibility) return "accessibility"
+    return status.screenRecording ? null : "screenRecording"
+  }
+  const { running } = await computer.status()
+  await computer.prepare()
+  let pane = await missing()
+  // macOS tells a running helper about a new permission only once it restarts.
+  if (pane && running) {
+    await computer.restart()
+    pane = await missing()
+  }
+  if (!pane) return computer
+  options.askPermission(pane)
+  throw new Problem(
+    `Turn on Ditto Computer Use in ${PERMISSIONS[pane]}, then press Enter again`,
+    true
+  )
+}
+
+export async function sendToOpenChat(
+  app: LauncherApp,
+  text: string,
+  options: OpenChatOptions
+): Promise<OpenChatOutcome> {
+  const appId = chatAppId(app)
+  if (!appId) return { sent: false, problem: `${app.name} can’t be used here.` }
+  const now = options.now ?? Date.now
+  const wait =
+    options.wait ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  const deadline = now() + LIMIT_MS
+  const unsure = `It’s in ${app.name}, but may not have sent. Check there first.`
+  const unsent = `Check ${app.name}: your message may be in it, but wasn’t sent.`
+  const lost = `That didn’t reach ${app.name}. Try again.`
+
+  let session: ComputerSession | undefined
+  /** How far it got, for what to say when a call fails part way. */
+  let stage: "before" | "written" | "sent" = "before"
+  try {
+    const computer = await requirePermission(options)
+    const live = await computer.prepareLiveCall(() => now() < deadline)
+    const active = await live.createSession()
+    session = active
+
+    const call = async (tool: string, args: Record<string, unknown>) => {
+      const name = `computer_${tool}`
+      const accepted = active.tools.find((row) => row.name === name)
+        ?.inputSchema?.properties
+      // The shipped driver and the next one differ in what they accept.
+      const result = await active.call(
+        name,
+        accepted
+          ? Object.fromEntries(
+              Object.entries(args).filter(([key]) =>
+                Object.hasOwn(accepted, key)
+              )
+            )
+          : args
+      )
+      if (result.structuredContent?.decision === "refused_locally")
+        throw new Problem(`Ditto isn’t allowed to use ${app.name} on this Mac.`)
+      return result
+    }
+
+    const pid = await findProcess(call, app)
+    if (!pid) throw new Problem(`${app.name} isn’t open. Open it first.`)
+    const window = await findWindow(call, pid)
+    if (!window) throw new Problem(`No window is open in ${app.name}.`)
+    const target = { pid, window_id: window.id }
+
+    const look = async (): Promise<Field[] | null> => {
+      const result = await call("get_window_state", {
+        ...target,
+        include_screenshot: false,
+        tree_format: "elements",
+        max_elements: 2000,
+      })
+      return result.isError
+        ? null
+        : readFields(result.structuredContent?.elements, window.frame)
+    }
+    /** Looks until `check` finds what it wants. */
+    const lookFor = async <T>(
+      ms: number,
+      check: (fields: Field[]) => T | null
+    ): Promise<T | null> => {
+      const end = now() + ms
+      for (;;) {
+        const fields = await look()
+        const found = fields && check(fields)
+        if (found) return found
+        if (now() >= end) return null
+        await wait(150)
+      }
+    }
+
+    // It has to be in front for its web page to take keys.
+    await call("bring_to_front", target)
+    // An app describes its page only once it is asked, so the first looks can
+    // come back empty.
+    const fields = await lookFor(4_000, (found) =>
+      found.length ? found : null
+    )
+    if (!fields)
+      throw new Problem(`No conversation is open in ${app.name} right now.`)
+    const field = await chooseField(appId, fields, options)
+    if (!field)
+      throw new Problem(`Couldn’t tell where to write in ${app.name}.`)
+    // Someone's half-written message is never sent along, or replaced.
+    if (field.value)
+      throw new Problem("That conversation already has an unsent draft")
+
+    // Asking can take a moment, and the driver wants a fresh look anyway.
+    const box = await lookFor(1_000, (found) => findAgain(found, field))
+    if (!box) throw new Problem(lost)
+    if (box.value)
+      throw new Problem("That conversation already has an unsent draft")
+    const press = (to: Field, key: string, modifiers: string[]) =>
+      call("press_key", {
+        ...target,
+        element_token: to.token,
+        key,
+        modifiers,
+        delivery_mode: "foreground",
+      })
+
+    const release = await options.holdClipboard(text)
+    let filled: Field | null
+    try {
+      stage = "written"
+      const result = await press(box, "v", ["cmd"])
+      filled = await lookFor(2_500, (found) => {
+        const again = findAgain(found, box)
+        return again && holds(again, text) ? again : null
+      })
+      if (!filled) {
+        // This box may be the wrong one, so the next try looks afresh.
+        options.remember(appId, null)
+        const empty = (await look())?.every((row) => !holds(row, text))
+        throw new Problem(result.isError && empty ? lost : unsent)
+      }
+    } finally {
+      release()
+    }
+    options.remember(appId, knownField(field))
+
+    stage = "sent"
+    await press(filled, "return", [])
+    const gone = await lookFor(4_000, (found) =>
+      found.length && !found.some((row) => holds(row, text)) ? true : null
+    )
+    return gone ? { sent: true } : { sent: false, problem: unsure }
+  } catch (error) {
+    if (error instanceof Problem)
+      return {
+        sent: false,
+        problem: error.message,
+        ...(error.needsPermission ? { needsPermission: true } : {}),
+      }
+    return {
+      sent: false,
+      problem: { before: lost, written: unsent, sent: unsure }[stage],
+    }
+  } finally {
+    session?.close()
+  }
+}
+
+type Call = (tool: string, args: Record<string, unknown>) => Promise<ToolResult>
+
+const rows = (value: unknown) =>
+  (Array.isArray(value) ? value : []) as Record<string, unknown>[]
+
+async function findProcess(call: Call, app: LauncherApp) {
+  const listed = rows((await call("list_apps", {})).structuredContent?.apps)
+  const running = listed.filter((row) => Number(row.pid) > 0)
+  const found =
+    running.find((row) => row.launch_path === app.id) ??
+    running.find((row) => row.name === app.name)
+  return found ? Number(found.pid) : null
+}
+
+/** The app's front window: the one the person last had open. */
+async function findWindow(call: Call, pid: number) {
+  for (const onScreen of [true, false]) {
+    const result = await call("list_windows", { pid, on_screen_only: onScreen })
+    const windows = rows(result.structuredContent?.windows).flatMap((row) => {
+      const frame = parseFrame(row.bounds)
+      const id = Number(row.window_id)
+      return Number(row.pid) === pid &&
+        Number.isInteger(id) &&
+        frame &&
+        frame.w >= 240 &&
+        frame.h >= 200 &&
+        Number(row.layer ?? 0) === 0
+        ? [{ id, frame, z: Number(row.z_index ?? 0) || 0 }]
+        : []
+    })
+    // The sort is stable, so without an order the driver's own is kept.
+    const [front] = windows.sort((a, b) => b.z - a.z)
+    if (front) return front
+  }
+  return null
+}
+
+async function chooseField(
+  appId: string,
+  fields: Field[],
+  options: OpenChatOptions
+): Promise<Field | null> {
+  if (fields.length === 1) return fields[0]
+  const known = findKnown(fields, options.known[appId])
+  if (known) return known
+  const picked = await options.pickField(appId, fields.map(describeField))
+  if (picked === null) return null
+  if (picked !== undefined) return fields[picked] ?? null
+  // Nobody to ask: only an obvious one will do.
+  const areas = fields.filter((field) => field.role === "AXTextArea")
+  return areas.length === 1 ? areas[0] : null
+}

@@ -7,16 +7,14 @@ import {
   nativeImage,
   screen,
   shell,
-  systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
-import { sendToClaude } from "./claude"
-import { claudeProblem, isClaude } from "./claudeView"
 import { readAppHistory } from "./history"
+import type { FieldDescription } from "./messageField"
 import {
   EMAIL_APP,
   LAUNCHER_APP_CHANNEL,
@@ -36,6 +34,14 @@ import {
   parseSnapshot,
   type SpotlightConflict,
 } from "./model"
+import {
+  type ChatComputer,
+  type ComputerPane,
+  holdClipboard,
+  newClaudeChat,
+  sendToOpenChat,
+} from "./openChat"
+import { chatAppId, hasNewChat, openChatProblem } from "./openChatView"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage } from "./rank"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
@@ -48,6 +54,8 @@ const KEEP_DRAFT_MS = 90_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
 const PENDING_MS = 120_000
 const ICON_SIZE = 64
+/** How long a signed-in window may take to say which box takes messages. */
+const PICK_FIELD_MS = 6_000
 /** How old the record of opened apps may get before it is read again. */
 const HISTORY_MS = 10 * 60_000
 
@@ -55,8 +63,11 @@ export interface LauncherOptions {
   /** The bundled panel page. */
   page: string
   preload: string
-  /** The Mac helper that can type into another app. */
+  /** The Mac helper that lends the clipboard to a paste. */
   computerHelper: string
+  /** Ditto's computer use driver, which types into other apps. */
+  computer: () => ChatComputer
+  askComputerPermission: (pane: ComputerPane) => void
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   /** Shows Ditto's main window, creating it when there is none. */
   openAppWindow: () => void
@@ -126,6 +137,27 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let pendingTimer: ReturnType<typeof setTimeout> | undefined
   /** Handed over but not confirmed sent. Kept so a failure loses nothing. */
   const unconfirmed = new Map<string, LauncherPrompt>()
+
+  /** Questions about text boxes that the Ditto window has yet to answer. */
+  const picking = new Map<string, (index?: number | null) => void>()
+  const pickField = (app: string, fields: FieldDescription[]) =>
+    new Promise<number | null | undefined>((resolve) => {
+      if (!appContents || appContents.isDestroyed()) return resolve(undefined)
+      const id = randomUUID()
+      const answer = (index?: number | null) => {
+        clearTimeout(timer)
+        picking.delete(id)
+        resolve(index)
+      }
+      const timer = setTimeout(answer, PICK_FIELD_MS)
+      picking.set(id, answer)
+      appContents.send(LAUNCHER_APP_EVENT, {
+        type: "pick-field",
+        id,
+        app,
+        fields,
+      } satisfies LauncherAppEvent)
+    })
 
   const send = (event: LauncherPanelEvent) => {
     if (panel && !panel.isDestroyed() && panelReady)
@@ -420,22 +452,43 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         remember(appKey(found.id), args[1])
         return true
       }
-      case "claude": {
-        const [target, raw] = args
-        if (target !== "current" && target !== "new") return false
+      case "open-chat": {
+        const [appId, target, raw] = args
+        const chatApp = apps.find((row) => row.id === appId)
+        if (!chatApp || !chatAppId(chatApp)) return false
+        if (target !== "current" && !(target === "new" && hasNewChat(chatApp)))
+          return false
         if (typeof raw !== "string" || raw.length > MAX_PROMPT_LENGTH)
           return false
         const text = raw.trim()
-        const claude = apps.find(isClaude)
-        if (!text || !claude || claudeProblem(target, text, 0)) return false
+        if (!text || openChatProblem(chatApp, target, text, 0)) return false
         hide()
-        const outcome = await sendToClaude(target, text, {
-          helper: options.computerHelper,
-          openExternal: (url) => shell.openExternal(url),
-          allowed: (ask) => systemPreferences.isTrustedAccessibilityClient(ask),
-        })
+        const outcome =
+          target === "new"
+            ? await shell.openExternal(newClaudeChat(text)).then(
+                () => ({ sent: true as const }),
+                () => ({
+                  sent: false as const,
+                  problem: `${chatApp.name} could not be opened.`,
+                  needsPermission: undefined,
+                })
+              )
+            : await sendToOpenChat(chatApp, text, {
+                computer: options.computer,
+                askPermission: options.askComputerPermission,
+                pickField,
+                known: store.fields,
+                remember: (id, field) => {
+                  const { [id]: _old, ...rest } = store.fields
+                  void store.update({
+                    fields: field ? { ...rest, [id]: field } : rest,
+                  })
+                },
+                holdClipboard: (value) =>
+                  holdClipboard(options.computerHelper, value),
+              })
         if (outcome.sent) {
-          remember(appKey(claude.id), "")
+          remember(appKey(chatApp.id), "")
           return true
         }
         show()
@@ -659,6 +712,17 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           if (dictation.phase === "done" || dictation.phase === "error")
             dictating = false
           send({ type: "dictation", dictation })
+          return true
+        }
+        case "field-picked": {
+          const row = value as { id?: unknown; index?: unknown } | null
+          if (typeof row?.id !== "string") return false
+          const { index } = row
+          picking.get(row.id)?.(
+            index === null || Number.isInteger(index)
+              ? (index as number | null)
+              : undefined
+          )
           return true
         }
         case "prompt-done": {

@@ -248,8 +248,13 @@ describe("launcher input from other windows", () => {
       settings: { shortcut: null },
       usage: none,
       nicknames: {},
+      fields: {},
     }
     expect(parseStore("nope")).toEqual(empty)
+    const field = { role: "AXTextArea", label: "message", id: "", bottom: 0.9 }
+    expect(
+      parseStore({ fields: { slack: field, claude: { role: "AXButton" } } })
+    ).toEqual({ ...empty, fields: { slack: field } })
     expect(
       parseStore({
         settings: { shortcut: "Command+Q" },

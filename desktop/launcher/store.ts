@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
+import { type KnownField, parseKnownField } from "./messageField"
 import {
   LAUNCHER_SHORTCUTS,
   type LauncherSettings,
@@ -12,6 +13,8 @@ interface LauncherStoreData {
   usage: LauncherUsage
   /** Nicknames for browser profiles, by profile id. */
   nicknames: Record<string, string>
+  /** Where messages are written in each chat app. */
+  fields: Record<string, KnownField>
 }
 
 export function parseStore(value: unknown): LauncherStoreData {
@@ -19,6 +22,7 @@ export function parseStore(value: unknown): LauncherStoreData {
     settings?: { shortcut?: unknown }
     usage?: { items?: unknown; learned?: unknown }
     nicknames?: unknown
+    fields?: unknown
   }
   const items: Record<string, UsageEntry> = {}
   for (const [id, entry] of entries(data.usage?.items)) {
@@ -35,11 +39,17 @@ export function parseStore(value: unknown): LauncherStoreData {
   const nicknames: Record<string, string> = {}
   for (const [id, nickname] of entries(data.nicknames))
     if (typeof nickname === "string" && nickname) nicknames[id] = nickname
+  const fields: Record<string, KnownField> = {}
+  for (const [app, value] of entries(data.fields)) {
+    const field = parseKnownField(value)
+    if (field) fields[app] = field
+  }
   const shortcut = data.settings?.shortcut
   return {
     settings: { shortcut: isLauncherShortcut(shortcut) ? shortcut : null },
     usage: { items, learned },
     nicknames,
+    fields,
   }
 }
 
@@ -81,6 +91,10 @@ export class LauncherStore {
 
   get nicknames(): Record<string, string> {
     return this.data.nicknames
+  }
+
+  get fields(): Record<string, KnownField> {
+    return this.data.fields
   }
 
   update(patch: Partial<LauncherStoreData>): Promise<void> {

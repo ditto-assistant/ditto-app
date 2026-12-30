@@ -4,6 +4,8 @@
  * Ditto window published, and hands prompts back to that window to send.
  */
 
+import type { FieldDescription } from "./messageField"
+
 /** Panel <-> main. */
 export const LAUNCHER_PANEL_CHANNEL = "launcher:panel"
 export const LAUNCHER_PANEL_EVENT = "launcher:panel-event"
@@ -124,6 +126,8 @@ export type LauncherAppEvent =
   | { type: "chats"; query: string; appId: string | null }
   | { type: "chats-done" }
   | { type: "dictation"; action: "start" | "stop" | "cancel" }
+  /** Which of these text boxes in a chat app takes messages? */
+  | { type: "pick-field"; id: string; app: string; fields: FieldDescription[] }
 
 export type LauncherDictation =
   | { phase: "listening" | "text" | "done"; text: string }

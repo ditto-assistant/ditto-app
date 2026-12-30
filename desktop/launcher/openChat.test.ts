@@ -1,0 +1,434 @@
+import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { createRequire } from "node:module"
+import { tmpdir } from "node:os"
+import { join } from "node:path"
+import { describe, expect, it, vi } from "vitest"
+import type { KnownField } from "./messageField"
+import {
+  type ChatComputer,
+  holdClipboard,
+  type OpenChatOptions,
+  sendToOpenChat,
+} from "./openChat"
+import { MAX_LINK_PROMPT, openChatProblem } from "./openChatView"
+import { buildView, type ViewInput } from "./view"
+
+const { ComputerService } = createRequire(import.meta.url)(
+  "../runtime/src/computer-service.cjs"
+) as { ComputerService: new (options: object) => Record<string, unknown> }
+
+const claude = { id: "/Applications/Claude.app", name: "Claude" }
+const slack = { id: "/Applications/Slack.app", name: "Slack" }
+const clock = { id: "/Applications/Clock.app", name: "Clock" }
+
+const view = (input: Partial<ViewInput>) =>
+  buildView({
+    text: "",
+    asking: false,
+    settingsOpen: false,
+    connected: true,
+    files: [],
+    to: null,
+    chats: { apps: [], chats: [], loading: false },
+    apps: [claude, slack, clock],
+    profiles: [],
+    profileStep: null,
+    agents: [],
+    results: [],
+    usage: { items: {}, learned: {} },
+    settings: { shortcut: "Command+Space" },
+    shortcutActive: true,
+    spotlight: "none",
+    now: Date.UTC(2026, 11, 1),
+    ...input,
+  }).groups.flatMap((group) => group.rows)
+
+describe("chat apps in the launcher", () => {
+  it("opens with Enter and takes a message with Tab, only on chat apps", () => {
+    for (const [text, app] of [
+      ["cla", claude],
+      ["slack", slack],
+    ] as const) {
+      const [first] = view({ text })
+      expect(first.action).toEqual({ type: "open-app", id: app.id })
+      expect(first.tab?.action).toEqual({ type: "write-open-chat", app })
+    }
+    expect(view({ text: "clock" })[0].tab).toBeUndefined()
+  })
+
+  it("offers a new chat only where a link can start one", () => {
+    const targets = (app: typeof claude) =>
+      view({ text: "hello", to: { step: "open-chat", app } }).map(
+        (row) => row.action
+      )
+    expect(targets(claude)).toEqual([
+      { type: "send-open-chat", app: claude, target: "current" },
+      { type: "send-open-chat", app: claude, target: "new" },
+    ])
+    expect(targets(slack)).toEqual([
+      { type: "send-open-chat", app: slack, target: "current" },
+    ])
+  })
+
+  it("says what is in the way before sending", () => {
+    const long = "a".repeat(MAX_LINK_PROMPT + 5)
+    expect(openChatProblem(slack, "current", "hi", 1)).toMatch(/^Slack.*text/)
+    expect(openChatProblem(claude, "new", long, 0)).toMatch(/^5 characters/)
+    expect(openChatProblem(claude, "current", long, 0)).toBe("")
+  })
+})
+
+interface Box {
+  role: string
+  label?: string
+  value?: string
+  x?: number
+  y: number
+  w?: number
+}
+
+const box = (more: Partial<Box> = {}): Box => ({
+  role: "AXTextArea",
+  label: "Write your prompt to Claude",
+  y: 700,
+  ...more,
+})
+const PID = 42
+const WINDOW = 7
+
+/**
+ * The real ComputerService in front of a pretend app, so its rules about
+ * stale looks and uncertain results apply here as they do on a Mac.
+ */
+function mac(boxes: Box[], change: Record<string, unknown> = {}) {
+  let clipboard = "what was copied before"
+  let clock = 0
+  let looks = 0
+  const keys: string[] = []
+  const app = {
+    boxes,
+    onReturn: (to: Box) => void (to.value = ""),
+    onPaste: (to: Box, text: string) => void (to.value = text),
+    effect: "unverifiable",
+    failKeys: false,
+    emptyLooks: 0,
+    stopped: false,
+    denied: false,
+    ...change,
+  }
+  const running = { pid: PID, name: "Claude", launch_path: claude.id }
+  const engine = (name: string, args: Record<string, any>): object => {
+    switch (name) {
+      case "list_apps":
+        return { apps: [{ pid: 0, name: "Slack" }, running] }
+      case "list_windows":
+        return {
+          windows: [
+            // A small palette of the same app in front of its main window.
+            {
+              pid: PID,
+              window_id: 6,
+              app_name: "Claude",
+              z_index: 9,
+              bounds: { x: 0, y: 0, width: 90, height: 40 },
+            },
+            {
+              pid: PID,
+              window_id: WINDOW,
+              app_name: "Claude",
+              z_index: 5,
+              bounds: { x: 100, y: 50, width: 1000, height: 800 },
+            },
+          ],
+        }
+      case "get_window_state": {
+        looks++
+        if (looks <= app.emptyLooks) return { elements: [] }
+        return {
+          elements: [
+            { role: "AXStaticText", value: "hi", element_token: `s${looks}:x` },
+            ...app.boxes.map((row, index) => ({
+              role: row.role,
+              label: row.label,
+              value: row.value ?? "",
+              element_token: `s${looks}:${index}`,
+              frame: {
+                x: 100 + (row.x ?? 300),
+                y: 50 + row.y,
+                w: row.w ?? 600,
+                h: 60,
+              },
+            })),
+          ],
+        }
+      }
+      case "press_key": {
+        keys.push([...args.modifiers, args.key].join("+"))
+        if (app.failKeys) return { isError: true }
+        const to = app.boxes[Number(String(args.element_token).split(":")[1])]
+        if (args.key === "v") app.onPaste(to, clipboard)
+        else app.onReturn(to)
+        return { effect: app.effect }
+      }
+      default:
+        return { effect: app.effect }
+    }
+  }
+  const service = new ComputerService({
+    dataDir: "/nowhere",
+    localPolicy: {
+      status: () => ({ localStopped: app.stopped }),
+      evaluate: () =>
+        app.denied
+          ? { allowed: false, code: "denied_app", reason: "no" }
+          : { allowed: true },
+      appendLog: vi.fn(),
+    },
+    monitor: () => () => {},
+    bundleIdForPid: async () => "com.example",
+    namesForBundleId: async () => ["Claude"],
+  } as object) as Record<string, any> & ChatComputer
+  const tool = (name: string, readOnlyHint: boolean) => ({
+    name: `computer_${name}`,
+    annotations: { readOnlyHint },
+    inputSchema: {
+      properties: Object.fromEntries(
+        (
+          {
+            list_apps: "",
+            list_windows: "pid on_screen_only",
+            get_window_state: "pid window_id include_screenshot max_elements",
+            bring_to_front: "pid window_id",
+            press_key:
+              "pid window_id element_token key modifiers delivery_mode",
+          }[name] ?? ""
+        )
+          .split(" ")
+          .map((key) => [key, {}])
+      ),
+    },
+  })
+  service.catalog = [
+    tool("list_apps", true),
+    tool("list_windows", true),
+    tool("get_window_state", true),
+    tool("bring_to_front", false),
+    tool("press_key", false),
+  ]
+  service.runtime = { pid: 0, directory: "/nowhere" }
+  let screenRecording = change.permission !== false
+  service.restart = vi.fn(async () => {
+    screenRecording ||= change.granted === true
+  })
+  service.request = async (
+    request: { method: string; name: string; args: any },
+    { keep = false } = {}
+  ) => {
+    if (request.method === "permissions_status")
+      return { accessibility: true, screen_recording: screenRecording }
+    if (keep) return { socket: { once: () => {}, destroy: () => {} } }
+    if (request.method !== "call" || request.name === "set_config") return {}
+    // The shipped driver refuses what its schema does not list.
+    expect(request.args).not.toHaveProperty("tree_format")
+    const { isError, ...structuredContent } = engine(
+      request.name,
+      request.args
+    ) as { isError?: boolean }
+    return { isError, structuredContent }
+  }
+  const known: Record<string, KnownField> = {}
+  const options = {
+    computer: () => service as ChatComputer,
+    askPermission: vi.fn(),
+    pickField: vi.fn<OpenChatOptions["pickField"]>(async () => undefined),
+    known,
+    remember: (id, field) => {
+      if (field) known[id] = field
+      else delete known[id]
+    },
+    holdClipboard: async (text) => {
+      const before = clipboard
+      clipboard = text
+      return () => (clipboard = before)
+    },
+    wait: async (ms) => void (clock += ms),
+    now: () => clock,
+  } satisfies OpenChatOptions
+  return {
+    app,
+    keys,
+    known,
+    service,
+    options,
+    clipboard: () => clipboard,
+    send: (text = "Ship it?\nPlease", target = claude) =>
+      sendToOpenChat(target, text, options),
+  }
+}
+
+const problem = (text: RegExp) => ({
+  sent: false,
+  problem: expect.stringMatching(text),
+})
+
+describe("sending into the open conversation", () => {
+  it("pastes, reads it back, presses Return, and returns the clipboard", async () => {
+    const it = mac([box()])
+    expect(await it.send()).toEqual({ sent: true })
+    expect(it.keys).toEqual(["cmd+v", "return"])
+    expect(it.clipboard()).toBe("what was copied before")
+    // One box needs nobody's opinion.
+    expect(it.options.pickField).not.toHaveBeenCalled()
+    expect(it.service.sessions.size).toBe(0)
+  })
+
+  it("waits for an app that has not described its page yet", async () => {
+    const it = mac([box()], { emptyLooks: 3 })
+    expect(await it.send()).toEqual({ sent: true })
+  })
+
+  const two = () => [
+    box({ label: "Message Maya Okafor", y: 700 }),
+    box({ label: "Rename Acme launch", y: 20 }),
+  ]
+
+  it("asks which box once, then remembers it", async () => {
+    const it = mac(two())
+    it.options.pickField.mockResolvedValue(0)
+    expect(await it.send()).toEqual({ sent: true })
+    expect(await it.send("Another")).toEqual({ sent: true })
+    expect(it.options.pickField).toHaveBeenCalledTimes(1)
+  })
+
+  it("asks again when an update changes the box it knew", async () => {
+    const it = mac(two())
+    it.options.pickField.mockResolvedValue(0)
+    await it.send()
+    it.app.boxes = [
+      box({ role: "AXTextField", label: "Reply to Maya Okafor", y: 640 }),
+      box({ label: "Rename Acme launch", y: 20 }),
+    ]
+    expect(await it.send()).toEqual({ sent: true })
+    expect(it.options.pickField).toHaveBeenCalledTimes(2)
+    expect(it.known.claude).toMatchObject({ role: "AXTextField" })
+  })
+
+  it("asks again when two boxes look like the one it knew", async () => {
+    const it = mac(two())
+    it.options.pickField.mockResolvedValue(0)
+    await it.send()
+    it.app.boxes.push(box({ label: "Message thread", y: 600, x: 700, w: 280 }))
+    it.app.boxes.push(box({ label: "Message #general", y: 500 }))
+    await it.send()
+    expect(it.options.pickField).toHaveBeenCalledTimes(2)
+  })
+
+  it("never tells anyone, or keeps, a name or what is written", async () => {
+    const it = mac([...two(), box({ y: 300, value: "my secret notes" })])
+    it.options.pickField.mockResolvedValue(0)
+    expect(await it.send()).toEqual({ sent: true })
+    const said = JSON.stringify([it.options.pickField.mock.calls, it.known])
+    expect(said).toContain('"message"')
+    expect(said).not.toMatch(/maya|okafor|acme|secret/i)
+  })
+
+  it("types nowhere when no box clearly takes messages", async () => {
+    const it = mac(two())
+    it.options.pickField.mockResolvedValue(null)
+    expect(await it.send()).toEqual(problem(/tell where to write in Claude/))
+    // Nobody could be asked, and two boxes would do.
+    it.options.pickField.mockResolvedValue(undefined)
+    expect(await it.send()).toEqual(problem(/tell where to write in Claude/))
+    expect(it.keys).toEqual([])
+  })
+
+  it("takes the only large box when nobody can be asked", async () => {
+    const it = mac([box(), box({ role: "AXTextField", label: "", y: 20 })])
+    expect(await it.send()).toEqual({ sent: true })
+  })
+
+  it("never writes in a search box", async () => {
+    const it = mac([box({ label: "Search chats" })])
+    expect(await it.send()).toEqual(problem(/No conversation is open/))
+    expect(it.keys).toEqual([])
+  })
+
+  it("leaves an unsent draft alone", async () => {
+    const it = mac([box({ value: "half a thought" })])
+    expect(await it.send()).toEqual(problem(/unsent draft/))
+    expect(it.keys).toEqual([])
+    expect(it.app.boxes[0].value).toBe("half a thought")
+  })
+
+  it("does not press Return when the text did not land, and forgets the box", async () => {
+    const it = mac([box()], { onPaste: () => {} })
+    it.known.claude = { role: "AXTextArea", label: "", id: "", bottom: 1 }
+    expect(await it.send()).toEqual(problem(/wasn’t sent/))
+    expect(it.keys).toEqual(["cmd+v"])
+    expect(it.known).toEqual({})
+    expect(it.clipboard()).toBe("what was copied before")
+  })
+
+  it("says to try again when the driver sent no key", async () => {
+    const it = mac([box()], { failKeys: true })
+    expect(await it.send()).toEqual(problem(/didn’t reach Claude/))
+    expect(it.keys).toEqual(["cmd+v"])
+  })
+
+  it("presses Return once, even when it cannot tell whether it went", async () => {
+    const it = mac([box()], { onReturn: () => {} })
+    expect(await it.send()).toEqual(problem(/may not have sent/))
+    expect(it.keys).toEqual(["cmd+v", "return"])
+  })
+
+  it("stops for a closed app, a local stop, and a denied app", async () => {
+    expect(await mac([box()]).send("hi", slack)).toEqual(
+      problem(/Slack isn’t open/)
+    )
+    for (const [change, reason] of [
+      [{ stopped: true }, /stopped on this Mac/],
+      [{ denied: true }, /isn’t allowed to use Claude/],
+    ] as const) {
+      const it = mac([box()], change)
+      expect(await it.send()).toEqual(problem(reason))
+      expect(it.keys).toEqual([])
+    }
+  })
+
+  it("asks for the permission that is off, once a restart did not help", async () => {
+    const it = mac([box()], { permission: false })
+    expect(await it.send()).toEqual({
+      ...problem(/Screen Recording, then press Enter again/),
+      needsPermission: true,
+    })
+    expect(it.options.askPermission).toHaveBeenCalledWith("screenRecording")
+    const granted = mac([box()], { permission: false, granted: true })
+    expect(await granted.send()).toEqual({ sent: true })
+  })
+})
+
+describe("the clipboard helper", () => {
+  it("gets the text on stdin and is let go by closing it", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "launcher-chat-"))
+    try {
+      const helper = join(dir, "helper")
+      await writeFile(
+        helper,
+        `#!/bin/sh\necho "$@" > "${dir}/args"\nread line\necho "$line" > "${dir}/in"\necho '{"ready":true}'\ncat > /dev/null\necho done > "${dir}/end"\n`
+      )
+      await chmod(helper, 0o755)
+      const release = await holdClipboard(helper, "secret\nline ✓")
+      const read = (name: string) => readFile(join(dir, name), "utf8")
+      expect(Buffer.from(await read("in"), "base64").toString()).toBe(
+        "secret\nline ✓"
+      )
+      expect(await read("args")).toBe("hold-clipboard\n")
+      await expect(read("end")).rejects.toThrow()
+      release()
+      await vi.waitFor(async () => expect(await read("end")).toBe("done\n"))
+      await expect(holdClipboard(join(dir, "no"), "x")).rejects.toThrow()
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
+  })
+})

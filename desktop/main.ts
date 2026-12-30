@@ -1,5 +1,6 @@
 import { showComputerPermissionPanel } from "./computerPermissionPanel"
 import { registerLauncher } from "./launcher/launcher"
+import type { ChatComputer } from "./launcher/openChat"
 import { dialogParentWindow, openDittoWindows } from "./launcher/windows"
 import {
   app,
@@ -36,6 +37,7 @@ import {
   type ComputerServiceLike,
   type ComputerUseCapabilitiesSnapshot,
   registerComputerPermissions,
+  SYSTEM_SETTINGS_PANES,
 } from "./computerPermissions"
 import {
   type ComputerRelayHandle,
@@ -2175,6 +2177,23 @@ const launcher =
               desktopMainDir,
               "../../desktop/runtime/native/bin/ditto-computer-use"
             ),
+        computer: () => getSharedComputerService() as unknown as ChatComputer,
+        askComputerPermission: (pane) => {
+          void shell.openExternal(SYSTEM_SETTINGS_PANES[pane])
+          const owner = BrowserWindow.getAllWindows().find(
+            (window) =>
+              !window.isDestroyed() &&
+              desktopAppWebContents.has(window.webContents)
+          )
+          if (owner)
+            showComputerPermissionPanel(
+              owner.webContents,
+              pane,
+              getSharedComputerService().paths.app,
+              join(desktopMainDir, "permissions"),
+              logDesktopError
+            )
+        },
         trustedSender,
         openAppWindow: () => {
           const window =

@@ -73,13 +73,8 @@ if action == "status" {
     exit(1)
   }
   output(["activated": app.activate(options: [])])
-} else if action == "prompt" {
-  let text = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
-  guard arguments.count > 2, !text.isEmpty else {
-    output(["result": "failed"])
-    exit(1)
-  }
-  output(["result": trusted ? sendPrompt(arguments[2], text) : "permission"])
+} else if action == "hold-clipboard" {
+  exit(holdClipboard() ? 0 : 1)
 } else if !trusted {
   output(["error": "Give Ditto Desktop Accessibility permission in macOS Settings before using computer control."])
   exit(1)

@@ -15,6 +15,7 @@ import {
   type LauncherResult,
 } from "../../desktop/launcher/model"
 import type { ChatAgent } from "@/api/chatAgents"
+import { pickMessageField } from "@/api/messageField"
 import {
   isCodingClient,
   isFirstPartySidebarApp,
@@ -400,6 +401,17 @@ export default function DesktopLauncherController() {
         return
       case "dictation":
         await dictate(event.action)
+        return
+      case "pick-field": {
+        // Signed out, or the server can't say: the bar decides without it.
+        const uid = untrack(() => auth.user()?.uid)
+        const index = uid
+          ? await pickMessageField(uid, event.app, event.fields).catch(
+              () => undefined
+            )
+          : undefined
+        await api.fieldPicked?.(event.id, index)
+      }
     }
   }
 

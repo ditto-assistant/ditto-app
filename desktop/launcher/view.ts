@@ -30,12 +30,7 @@ import {
   readsAsPrompt,
 } from "./rank"
 import { calculate } from "./calculate"
-import {
-  claudeGroup,
-  claudeTab,
-  type ClaudeTarget,
-  isClaude,
-} from "./claudeView"
+import { openChatGroup, openChatTab, type OpenChatTarget } from "./openChatView"
 import {
   linkGroup,
   parseLink,
@@ -57,8 +52,8 @@ export type RowAction =
   | { type: "pick-app"; app: LauncherChatApp }
   | { type: "pick-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
-  | { type: "write-claude"; appId: string }
-  | { type: "send-claude"; target: ClaudeTarget }
+  | { type: "write-open-chat"; app: LauncherApp }
+  | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand }
   | { type: "settings" }
@@ -191,11 +186,7 @@ function appRow(app: LauncherApp, profiles: readonly LauncherProfile[]): Row {
     icon: { type: "app", id: app.id },
     kind: "App",
     action: { type: "open-app", id: app.id },
-    tab: own
-      ? profilesTab(app.id)
-      : isClaude(app)
-        ? claudeTab(app.id)
-        : undefined,
+    tab: own ? profilesTab(app.id) : openChatTab(app),
   }
 }
 
@@ -310,10 +301,10 @@ export function buildView(input: ViewInput): View {
     return { mode: "profiles", groups: profileGroups(input.profileStep, input) }
   if (to?.step === "pick")
     return { mode: "pick", groups: pickerGroups(to.app, input) }
-  if (to?.step === "claude")
+  if (to?.step === "open-chat")
     return {
       mode: "chat",
-      groups: [claudeGroup(to.appId, input.text, input.files.length)],
+      groups: [openChatGroup(to.app, input.text, input.files.length)],
     }
   if (to) {
     const problem = chatProblem(to.chat, input.text, input.files)

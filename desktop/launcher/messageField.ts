@@ -1,0 +1,204 @@
+/**
+ * Finding the box a chat app's messages are written in. Pure.
+ *
+ * What is remembered, and what is sent to have a box picked, describes the box
+ * and never what is in it. Labels often name a contact or a channel, so only
+ * words from a fixed list are kept.
+ */
+
+export interface Frame {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+/** A text box, as Ditto's computer use driver reports it. */
+export interface Field {
+  token: string
+  role: string
+  /** Label words that name nobody. */
+  label: string
+  /** The app's own id for it. Only newer drivers report one. */
+  id: string
+  focused: boolean
+  /** Share of the window, from its top left corner. */
+  at: Frame
+  value: string
+}
+
+/** Enough to know the same box again after the app restarts or updates. */
+export interface KnownField {
+  role: string
+  label: string
+  id: string
+  /** Where its lower edge was. */
+  bottom: number
+}
+
+/** What the backend is told about a box. */
+export interface FieldDescription {
+  role: string
+  label: string
+  focused: boolean
+  left: number
+  top: number
+  width: number
+  height: number
+}
+
+/** The backend takes no more than this. */
+const MAX_FIELDS = 12
+const ROLES = new Set(["AXTextArea", "AXTextField", "AXComboBox"])
+const SEARCHES = /\b(search|filter|find|url)\b/
+const LABEL_WORDS = new Set(
+  `a address an anything ask box channel chat comment compose conversation
+  description edit email emoji enter field filter find follow for gif go here in
+  input jump message name new note prompt reply rename search send subject task
+  text the thread title to topic type up url with write your`.split(/\s+/)
+)
+
+const str = (value: unknown) => (typeof value === "string" ? value : "")
+const round = (value: number) => Math.round(value * 100) / 100
+
+const cleanLabel = (text: string) =>
+  (text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
+    .filter((word) => LABEL_WORDS.has(word))
+    .slice(0, 12)
+    .join(" ")
+
+export function parseFrame(value: unknown): Frame | null {
+  const raw = (value ?? {}) as Record<string, unknown>
+  const frame = {
+    x: Number(raw.x),
+    y: Number(raw.y),
+    w: Number(raw.w ?? raw.width),
+    h: Number(raw.h ?? raw.height),
+  }
+  return Object.values(frame).every(Number.isFinite) &&
+    frame.w > 0 &&
+    frame.h > 0
+    ? frame
+    : null
+}
+
+/** Invisible characters that an empty editor may still hold. */
+const BLANK = /^[\s\u200b\ufeff\ufffc]*$/
+
+/** The text boxes of a window that a message could go in, lowest first. */
+export function readFields(elements: unknown, window: Frame): Field[] {
+  if (!Array.isArray(elements)) return []
+  const fields: Field[] = []
+  for (const raw of elements as Record<string, unknown>[]) {
+    const role = str(raw?.role)
+    const token = str(raw?.element_token)
+    const frame = parseFrame(raw?.frame)
+    if (!ROLES.has(role) || !token || !frame) continue
+    if (/secure|password/i.test(str(raw.subrole))) continue
+    const at = {
+      x: (frame.x - window.x) / window.w,
+      y: (frame.y - window.y) / window.h,
+      w: frame.w / window.w,
+      h: frame.h / window.h,
+    }
+    // Scrolled out of view, or too narrow to write in.
+    if (frame.w < 80 || at.x + at.w < 0 || at.x > 1 || at.y > 1) continue
+    if (at.y + at.h < 0) continue
+    const names = [raw.label, raw.title, raw.description, raw.placeholder].map(
+      str
+    )
+    const label = cleanLabel(names.find(Boolean) ?? "")
+    if (SEARCHES.test(label)) continue
+    const value = str(raw.value)
+    fields.push({
+      token,
+      role,
+      label,
+      id: str(raw.automation_id).slice(0, 200),
+      focused: raw.focused === true,
+      at,
+      // Some boxes report their placeholder as their text.
+      value: BLANK.test(value) || names.includes(value.trim()) ? "" : value,
+    })
+  }
+  return fields
+    .sort((a, b) => b.at.y + b.at.h - (a.at.y + a.at.h))
+    .slice(0, MAX_FIELDS)
+}
+
+export const describeField = (field: Field): FieldDescription => ({
+  role: field.role,
+  label: field.label,
+  focused: field.focused,
+  left: round(field.at.x),
+  top: round(field.at.y),
+  width: round(field.at.w),
+  height: round(field.at.h),
+})
+
+export const knownField = (field: Field): KnownField => ({
+  role: field.role,
+  label: field.label,
+  id: field.id,
+  bottom: round(field.at.y + field.at.h),
+})
+
+/**
+ * The remembered box, or null when none or more than one fits: a thread's box
+ * looks like the channel's, and only a fresh look can tell them apart.
+ */
+export function findKnown(
+  fields: readonly Field[],
+  known: KnownField | undefined
+): Field | null {
+  if (!known) return null
+  const same = fields.filter(
+    (field) =>
+      field.role === known.role &&
+      field.label === known.label &&
+      // Without a label only its place says that it is the same one.
+      (field.label !== "" ||
+        Math.abs(field.at.y + field.at.h - known.bottom) < 0.2)
+  )
+  if (same.length === 1) return same[0]
+  const byId = known.id ? same.filter((field) => field.id === known.id) : []
+  return byId.length === 1 ? byId[0] : null
+}
+
+/** The same box in a newer look at the same window. It may have grown. */
+export function findAgain(
+  fields: readonly Field[],
+  field: Field
+): Field | null {
+  const off = (other: Field) =>
+    Math.abs(other.at.x - field.at.x) +
+    Math.abs(other.at.y + other.at.h - (field.at.y + field.at.h))
+  const near = fields
+    .filter((other) => other.role === field.role && off(other) < 0.15)
+    .sort((a, b) => off(a) - off(b))
+  return near[0] ?? null
+}
+
+/** Letters only: a box may turn "- " or "1." into a real list. */
+const letters = (text: string) => (text.match(/\p{L}/gu) ?? []).join("")
+
+/** Whether this box shows the start of the message. */
+export const holds = (field: Field, text: string) =>
+  field.value !== "" &&
+  letters(field.value).includes(letters(text.slice(0, 200)).slice(0, 40))
+
+export function parseKnownField(value: unknown): KnownField | null {
+  const row = (value ?? {}) as Partial<Record<keyof KnownField, unknown>>
+  return typeof row.role === "string" &&
+    ROLES.has(row.role) &&
+    typeof row.label === "string" &&
+    typeof row.id === "string" &&
+    Number.isFinite(row.bottom)
+    ? {
+        role: row.role,
+        label: row.label,
+        id: row.id,
+        bottom: row.bottom as number,
+      }
+    : null
+}
