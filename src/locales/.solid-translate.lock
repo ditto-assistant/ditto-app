@@ -91757,6 +91757,38 @@
     "Return focus after canceling a sign-in": {
       "hash": "c7a290d9123e30cd",
       "source": "Return focus after canceling a sign-in"
+    },
+    "Agent avatars and pins": {
+      "hash": "7cb535197cae6ea4",
+      "source": "Agent avatars and pins"
+    },
+    "Align agent avatars with smoother edges": {
+      "hash": "8e97ac06cf84a8d0",
+      "source": "Align agent avatars with smoother edges"
+    },
+    "Avatars on the mobile home are now drawn at the size they appear, producing smoother edges and aligning them with the list heading.": {
+      "hash": "513802964691dc62",
+      "source": "Avatars on the mobile home are now drawn at the size they appear, producing smoother edges and aligning them with the list heading."
+    },
+    "Avoid repeated downloads when holding Enter": {
+      "hash": "d5eff2b4ad7853f0",
+      "source": "Avoid repeated downloads when holding Enter"
+    },
+    "Download agent skills reliably": {
+      "hash": "e6eacd6a13e7d619",
+      "source": "Download agent skills reliably"
+    },
+    "Holding Enter on Download SKILL.md now starts just one download, so you won't get duplicate files.": {
+      "hash": "e9ee270deb131210",
+      "source": "Holding Enter on Download SKILL.md now starts just one download, so you won't get duplicate files."
+    },
+    "Keep pinned agents together on wide screens": {
+      "hash": "dfbc5337df03b345",
+      "source": "Keep pinned agents together on wide screens"
+    },
+    "Pinned agents stay together on the mobile home when you open Ditto in a wide window.": {
+      "hash": "5c9868e5217ddbd9",
+      "source": "Pinned agents stay together on the mobile home when you open Ditto in a wide window."
     }
   }
 }
