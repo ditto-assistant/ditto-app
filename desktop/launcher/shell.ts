@@ -158,7 +158,7 @@ export function runQuietly(
   home: string,
   shell = userShell(),
   limitMs = RUN_MS
-): { done: Promise<RunResult>; stop: () => void } {
+): { done: Promise<RunResult>; stop: (now?: boolean) => void } {
   const child = spawn(shell, ["-i", "-l", "-c", line], {
     cwd: home,
     // Its own group, so stopping it also stops what it started.
@@ -173,7 +173,8 @@ export function runQuietly(
   child.stdout.setEncoding("utf8").on("data", hear)
   child.stderr.setEncoding("utf8").on("data", hear)
   let late = false
-  const stop = () => {
+  /** `now` when Ditto quits, and nothing is left to end it later. */
+  const stop = (now = false) => {
     if (child.pid === undefined || child.exitCode !== null) return
     const { pid } = child
     const signal = (name: NodeJS.Signals) => {
@@ -185,6 +186,7 @@ export function runQuietly(
     }
     // Interactive shells ignore SIGTERM, and end when their terminal hangs up.
     signal("SIGHUP")
+    if (now) return signal("SIGKILL")
     setTimeout(() => {
       if (child.exitCode === null && child.signalCode === null)
         signal("SIGKILL")
