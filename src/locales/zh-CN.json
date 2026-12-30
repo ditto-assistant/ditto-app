@@ -1384,7 +1384,6 @@
   "Add label": "添加标签",
   "Add link": "添加链接",
   "Add link to {{title}}": "为 {{title}} 添加链接",
-  "Add links in documents": "在文档中添加链接",
   "Add links to to-dos more easily": "更轻松地为待办事项添加链接",
   "Add logins the agent can use": "添加代理可以使用的登录信息",
   "Add MCP Server": "添加 MCP 服务器",
@@ -5899,7 +5898,6 @@
   "Create key": "创建密钥",
   "Create Key": "创建密钥",
   "Create link": "创建链接",
-  "Create links from typed addresses": "从输入的地址创建链接",
   "Create managed wallet on demand": "按需创建托管钱包",
   "Create new": "新建",
   "Create one here": "在此处创建一个",
@@ -13777,7 +13775,6 @@
   "Opening the cut…": "正在打开剪辑…",
   "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips.": "打开编辑器时，焦点会移至其标题；点击“取消”后，焦点会返回“新建工作流”按钮。模板卡片上的连接标签也会保持紧凑，并与其他标签对齐。",
   "Opening the editor…": "正在打开编辑器…",
-  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "打开链接编辑器时，现在会聚焦“链接”字段，Cmd+K 不再同时打开搜索。输入时未包含 https:// 的地址现在会保存为网页链接。",
   "Opening the live app…": "正在打开线上应用…",
   "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": "在触控设备上打开反应选择器时，不再自动弹出键盘，但使用键盘的用户仍可直接进入搜索。随着键盘打开或关闭，选择器会始终保持在视野内。",
   "Opening this Word document timed out. Try again.": "打开此 Word 文档超时。请重试。",
@@ -23244,5 +23241,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Add links in documents": "在文档中添加链接",
+  "Create links from typed addresses": "从输入的地址创建链接",
+  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "打开链接编辑器时，现在会聚焦“链接”字段，Cmd+K 不再同时打开搜索。输入时未包含 https:// 的地址现在会保存为网页链接。"
 }

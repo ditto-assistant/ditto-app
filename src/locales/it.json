@@ -1384,7 +1384,6 @@
   "Add label": "Aggiungi etichetta",
   "Add link": "Aggiungi link",
   "Add link to {{title}}": "Aggiungi link a {{title}}",
-  "Add links in documents": "Aggiungi link nei documenti",
   "Add links to to-dos more easily": "Aggiungi link alle attività più facilmente",
   "Add logins the agent can use": "Aggiungi gli accessi che l'agente può usare",
   "Add MCP Server": "Aggiungi server MCP",
@@ -5899,7 +5898,6 @@
   "Create key": "Crea chiave",
   "Create Key": "Crea chiave",
   "Create link": "Crea link",
-  "Create links from typed addresses": "Crea link dagli indirizzi digitati",
   "Create managed wallet on demand": "Crea un portafoglio gestito su richiesta",
   "Create new": "Crea nuovo",
   "Create one here": "Creane uno qui",
@@ -13777,7 +13775,6 @@
   "Opening the cut…": "Apertura del ritaglio…",
   "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips.": "L'apertura dell'editor sposta il focus sul titolo e Annulla riporta il focus sul pulsante Nuovo workflow. Anche le etichette delle connessioni sulle schede dei modelli rimangono compatte e allineate alle altre etichette.",
   "Opening the editor…": "Apertura dell'editor…",
-  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "Aprendo l’editor dei link, ora il campo Link riceve il focus e Cmd+K non apre più contemporaneamente la ricerca. Gli indirizzi inseriti senza https:// vengono ora salvati come link web.",
   "Opening the live app…": "Apertura dell'app online…",
   "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": "L'apertura del selettore delle reazioni su un dispositivo touch non apre più automaticamente la tastiera, mentre gli utenti che usano la tastiera possono comunque passare direttamente alla ricerca. Il selettore rimane visibile mentre la tastiera si apre o si chiude.",
   "Opening this Word document timed out. Try again.": "L'apertura di questo documento Word è andata in timeout. Riprova.",
@@ -23244,5 +23241,8 @@
   "Zoom In": "Ingrandisci",
   "Zoom level": "Livello di zoom",
   "Zoom out": "Rimpicciolisci",
-  "Zoom Out": "Rimpicciolisci"
+  "Zoom Out": "Rimpicciolisci",
+  "Add links in documents": "Aggiungi link nei documenti",
+  "Create links from typed addresses": "Crea link dagli indirizzi digitati",
+  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "Aprendo l’editor dei link, ora il campo Link riceve il focus e Cmd+K non apre più contemporaneamente la ricerca. Gli indirizzi inseriti senza https:// vengono ora salvati come link web."
 }

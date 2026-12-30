@@ -1384,7 +1384,6 @@
   "Add label": "ラベルを追加",
   "Add link": "リンクを追加",
   "Add link to {{title}}": "{{title}}にリンクを追加",
-  "Add links in documents": "ドキュメントにリンクを追加",
   "Add links to to-dos more easily": "タスクにリンクをより簡単に追加",
   "Add logins the agent can use": "エージェントが使用できるログイン情報を追加",
   "Add MCP Server": "MCPサーバーを追加",
@@ -5899,7 +5898,6 @@
   "Create key": "キーを作成",
   "Create Key": "キーを作成",
   "Create link": "リンクを作成",
-  "Create links from typed addresses": "入力したアドレスからリンクを作成",
   "Create managed wallet on demand": "オンデマンドで管理ウォレットを作成",
   "Create new": "新規作成",
   "Create one here": "ここで作成",
@@ -13777,7 +13775,6 @@
   "Opening the cut…": "カットを開いています…",
   "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips.": "エディターを開くとタイトルにフォーカスが移動し、「キャンセル」を選択すると「新しいワークフロー」ボタンにフォーカスが戻ります。テンプレートカードの接続ラベルもコンパクトな状態を保ち、他のチップと位置が揃うようになりました。",
   "Opening the editor…": "エディターを開いています…",
-  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "リンクエディターを開くと［リンク］フィールドにフォーカスするようになり、Cmd+Kで同時に検索が開かなくなりました。https://なしで入力したアドレスも、ウェブリンクとして保存されるようになりました。",
   "Opening the live app…": "公開中のアプリを開いています…",
   "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": "タッチデバイスでリアクションピッカーを開いても、キーボードが自動的に表示されなくなりました。一方、キーボードを使用するユーザーは、引き続き検索に直接移動できます。キーボードを開いたり閉じたりしても、ピッカーは表示されたままになります。",
   "Opening this Word document timed out. Try again.": "このWordドキュメントの開示がタイムアウトしました。もう一度お試しください。",
@@ -23244,5 +23241,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Add links in documents": "ドキュメントにリンクを追加",
+  "Create links from typed addresses": "入力したアドレスからリンクを作成",
+  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "リンクエディターを開くと［リンク］フィールドにフォーカスするようになり、Cmd+Kで同時に検索が開かなくなりました。https://なしで入力したアドレスも、ウェブリンクとして保存されるようになりました。"
 }

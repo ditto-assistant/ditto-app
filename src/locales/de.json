@@ -1384,7 +1384,6 @@
   "Add label": "Bezeichnung hinzufügen",
   "Add link": "Link hinzufügen",
   "Add link to {{title}}": "Link zu {{title}} hinzufügen",
-  "Add links in documents": "Links in Dokumenten hinzufügen",
   "Add links to to-dos more easily": "Links einfacher zu Aufgaben hinzufügen",
   "Add logins the agent can use": "Anmeldedaten hinzufügen, die der Agent verwenden kann",
   "Add MCP Server": "MCP-Server hinzufügen",
@@ -5899,7 +5898,6 @@
   "Create key": "Schlüssel erstellen",
   "Create Key": "Schlüssel erstellen",
   "Create link": "Link erstellen",
-  "Create links from typed addresses": "Links aus eingegebenen Adressen erstellen",
   "Create managed wallet on demand": "Verwaltete Wallet bei Bedarf erstellen",
   "Create new": "Neu erstellen",
   "Create one here": "Hier einen erstellen",
@@ -13777,7 +13775,6 @@
   "Opening the cut…": "Der Schnitt wird geöffnet…",
   "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips.": "Beim Öffnen des Editors wird der Fokus auf dessen Titel gesetzt, und durch „Abbrechen“ wird der Fokus wieder auf die Schaltfläche „Neuer Workflow“ gesetzt. Verbindungslabels auf Vorlagenkarten bleiben außerdem kompakt und an den anderen Chips ausgerichtet.",
   "Opening the editor…": "Editor wird geöffnet …",
-  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "Beim Öffnen des Link-Editors wird nun das Feld „Link“ fokussiert, und Cmd+K öffnet nicht mehr gleichzeitig die Suche. Adressen, die ohne https:// eingegeben werden, werden nun als Weblinks gespeichert.",
   "Opening the live app…": "Live-App wird geöffnet…",
   "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": "Beim Öffnen der Reaktionsauswahl auf einem Touchgerät wird die Tastatur nicht mehr automatisch eingeblendet, während Tastaturnutzer weiterhin direkt zur Suche wechseln können. Die Auswahl bleibt sichtbar, wenn die Tastatur geöffnet oder geschlossen wird.",
   "Opening this Word document timed out. Try again.": "Das Öffnen dieses Word-Dokuments hat eine Zeitüberschreitung verursacht. Versuchen Sie es erneut.",
@@ -23244,5 +23241,8 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Add links in documents": "Links in Dokumenten hinzufügen",
+  "Create links from typed addresses": "Links aus eingegebenen Adressen erstellen",
+  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "Beim Öffnen des Link-Editors wird nun das Feld „Link“ fokussiert, und Cmd+K öffnet nicht mehr gleichzeitig die Suche. Adressen, die ohne https:// eingegeben werden, werden nun als Weblinks gespeichert."
 }

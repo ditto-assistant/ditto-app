@@ -1384,7 +1384,6 @@
   "Add label": "Añadir etiqueta",
   "Add link": "Agregar enlace",
   "Add link to {{title}}": "Agregar enlace a {{title}}",
-  "Add links in documents": "Agregar enlaces en documentos",
   "Add links to to-dos more easily": "Añade enlaces a las tareas más fácilmente",
   "Add logins the agent can use": "Añade cuentas que el agente pueda usar",
   "Add MCP Server": "Añadir servidor MCP",
@@ -5899,7 +5898,6 @@
   "Create key": "Crear clave",
   "Create Key": "Crear clave",
   "Create link": "Crear enlace",
-  "Create links from typed addresses": "Crear enlaces a partir de direcciones escritas",
   "Create managed wallet on demand": "Crear billetera administrada a pedido",
   "Create new": "Crear nuevo",
   "Create one here": "Crear uno aquí",
@@ -13777,7 +13775,6 @@
   "Opening the cut…": "Abriendo el recorte…",
   "Opening the editor moves focus to its title, and Cancel returns focus to the New workflow button. Connection labels on template cards also stay compact and aligned with the other chips.": "Al abrir el editor, el foco se desplaza a su título, y Cancelar devuelve el foco al botón Nuevo flujo de trabajo. Las etiquetas de conexión de las tarjetas de plantilla también se mantienen compactas y alineadas con las demás etiquetas.",
   "Opening the editor…": "Abriendo el editor…",
-  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "Al abrir el editor de enlaces, ahora el foco se coloca en el campo Enlace, y Cmd+K ya no abre Buscar al mismo tiempo. Las direcciones introducidas sin https:// ahora se guardan como enlaces web.",
   "Opening the live app…": "Abriendo la aplicación en vivo…",
   "Opening the reaction picker on a touch device no longer brings up the keyboard automatically, while keyboard users can still go straight to search. The picker stays in view as the keyboard opens or closes.": "Abrir el selector de reacciones en un dispositivo táctil ya no muestra automáticamente el teclado, mientras que los usuarios del teclado pueden ir directamente a la búsqueda. El selector permanece visible cuando el teclado se abre o se cierra.",
   "Opening this Word document timed out. Try again.": "Se agotó el tiempo al abrir este documento de Word. Inténtalo de nuevo.",
@@ -23244,5 +23241,8 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Add links in documents": "Agregar enlaces en documentos",
+  "Create links from typed addresses": "Crear enlaces a partir de direcciones escritas",
+  "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": "Al abrir el editor de enlaces, ahora el foco se coloca en el campo Enlace, y Cmd+K ya no abre Buscar al mismo tiempo. Las direcciones introducidas sin https:// ahora se guardan como enlaces web."
 }
