@@ -1,9 +1,11 @@
 import { useQueryClient } from "@tanstack/solid-query"
 import {
+  createEffect,
   createSignal,
   createUniqueId,
   flush,
   For,
+  onCleanup,
   Show,
   snapshot,
   untrack,
@@ -21,8 +23,10 @@ export function SpaceSkills(props: {
   principal: () => User
   sameScope: () => boolean
   refresh: () => Promise<unknown>
+  onEditedFoldersDirtyChange?: (dirty: boolean) => void
   onNewFolderDirtyChange?: (dirty: boolean) => void
 }) {
+  const editedFolders = new Set<SkillFolder>()
   const graphs = useCachedAccessibleKnowledgeGraphs()
   const client = useQueryClient()
   const { requestConfirmation } = useConfirmationDialog()
@@ -140,6 +144,22 @@ export function SpaceSkills(props: {
             revision: number
             files: Record<string, string>
           }>()
+          const reportDirty = (dirty: boolean) => {
+            if (dirty) editedFolders.add(folder)
+            else editedFolders.delete(folder)
+            props.onEditedFoldersDirtyChange?.(editedFolders.size > 0)
+          }
+          createEffect(() => {
+            const next = draft()?.files
+            return (
+              !!next &&
+              (Object.keys(next).length !== Object.keys(folder.files).length ||
+                Object.keys(next).some(
+                  (name) => next[name] !== folder.files[name]
+                ))
+            )
+          }, reportDirty)
+          onCleanup(() => reportDirty(false))
           const own = () => folder.home === home && folder.owner === uid
           const linked = () => folder.home !== home
           const modify = (

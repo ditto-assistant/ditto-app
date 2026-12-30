@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@solidjs/testing-library"
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
@@ -81,6 +82,7 @@ beforeEach(() => {
 })
 afterEach(() => {
   cleanup()
+  delete initial.folders
   vi.restoreAllMocks()
 })
 
@@ -120,6 +122,40 @@ describe("AgentSkillsDialog", () => {
     )
     await waitFor(() => expect(textarea).toHaveValue("Read notes"))
     await fireEvent.click(screen.getByRole("button", { name: /^Close$/ }))
+    await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
+  })
+  it("protects edited folders independently until cancelled or reverted", async () => {
+    initial.folders = ["one", "two"].map((id) => ({
+      id,
+      owner: "user-a",
+      home: "user_memories_user-a",
+      revision: 1,
+      skill: { ...initial.skills[0], name: id },
+      files: { "SKILL.md": id },
+    }))
+    show()
+    for (const id of ["one", "two"]) {
+      const summary = await screen.findByText(new RegExp("/" + id))
+      await fireEvent.click(summary)
+      await fireEvent.click(
+        within(summary.closest("details")!).getByText("Edit files")
+      )
+    }
+    const [first, second] = screen.getAllByLabelText("SKILL.md")
+    await fireEvent.input(first, { target: { value: "First draft" } })
+    await fireEvent.input(second, { target: { value: "Second draft" } })
+    await fireEvent.click(screen.getAllByRole("button", { name: "Cancel" })[0])
+    const close = () =>
+      fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await close()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "Keep editing" })
+    )
+    await waitFor(() => expect(screen.queryByText("Keep editing")).toBeNull())
+    expect(mocks.closed).not.toHaveBeenCalled()
+    expect(second).toHaveValue("Second draft")
+    await fireEvent.input(second, { target: { value: "two" } })
+    await close()
     await waitFor(() => expect(mocks.closed).toHaveBeenCalledTimes(1))
   })
   it.each(["SKILL.md", "references/style.md"])(
@@ -176,6 +212,16 @@ describe("AgentSkillsDialog", () => {
     await fireEvent.change(picker, { target: { files: [valid] } })
     await waitFor(() => expect(source).toHaveValue("Valid"))
     expect(screen.queryByText(/at most 64 KiB/)).toBeNull()
+
+    // Synthetic file changes don't populate the native filename in jsdom.
+    Object.defineProperty(picker, "value", {
+      value: valid.name,
+      writable: true,
+    })
+    await fireEvent.input(source, { target: { value: "Edited" } })
+    expect(picker).toHaveValue("")
+    await fireEvent.change(picker, { target: { files: [valid] } })
+    await waitFor(() => expect(source).toHaveValue("Valid"))
   })
   it("clears read errors and ignores a slow file after manual correction", async () => {
     show()
