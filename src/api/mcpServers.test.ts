@@ -1058,7 +1058,7 @@ describe("startMCPServerOAuth", () => {
     expect(mockFetchDittoAPI).toHaveBeenCalledWith(
       "/api/v2/mcp/servers/server-abc/oauth/start",
       StartMCPServerOAuthResponseSchema,
-      { method: "POST" }
+      { method: "POST", credentials: "include" }
     )
     expect(result).toEqual({
       ok: { authorization_url: "https://as.example.com/authorize?x=1" },
@@ -1078,7 +1078,11 @@ describe("startMCPServerOAuth", () => {
     expect(mockFetchDittoAPI).toHaveBeenCalledWith(
       "/api/v2/mcp/servers/s1/oauth/start",
       StartMCPServerOAuthResponseSchema,
-      { method: "POST", body: { loopback_port: 53682 } }
+      {
+        method: "POST",
+        body: { loopback_port: 53682 },
+        credentials: "include",
+      }
     )
   })
 
