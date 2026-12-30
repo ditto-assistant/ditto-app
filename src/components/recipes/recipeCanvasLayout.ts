@@ -230,3 +230,79 @@ export function layoutRecipe(
     spine: linear ? ids : [],
   }
 }
+
+export interface SkipLane {
+  // The vertical line's x, clear of every card the connection passes.
+  x: number
+  // Where the label or remove button sits on that line.
+  labelY: number
+}
+
+const SKIP_LANE_OFFSET = 28
+const SKIP_LANE_GAP = 24
+
+/**
+ * skipLanes gives each forward edge that passes one or more ranks a vertical
+ * lane to the right of the cards in between, keyed "from>to". Edges that pass
+ * the same ranks get lanes side by side, with their labels at different heights.
+ */
+export function skipLanes(
+  layout: CanvasLayout,
+  edges: CanvasEdge[]
+): Map<string, SkipLane> {
+  const skips = edges
+    .filter((e) => e.kind !== "loop_back")
+    .flatMap((e) => {
+      const a = layout.placed.get(e.from)
+      const b = layout.placed.get(e.to)
+      return a && b && b.rank - a.rank > 1
+        ? [{ id: `${e.from}>${e.to}`, a, b }]
+        : []
+    })
+    .sort((p, q) => p.a.rank + p.b.rank - (q.a.rank + q.b.rank))
+  type Skip = (typeof skips)[number]
+  // Sharing a gap counts too: both lines run through it.
+  const overlap = (p: Skip, q: Skip) =>
+    p.a.rank < q.b.rank && q.a.rank < p.b.rank
+
+  const lanes = new Map<string, SkipLane>()
+  skips.forEach((s, i) => {
+    const passed = layout.order.filter(
+      (n) => n.rank > s.a.rank && n.rank < s.b.rank
+    )
+    let x = Math.max(...passed.map((n) => n.x + n.w)) + SKIP_LANE_OFFSET
+    const taken = skips
+      .slice(0, i)
+      .filter((o) => overlap(o, s))
+      .map((o) => lanes.get(o.id)!.x)
+      .sort((p, q) => p - q)
+    for (const other of taken)
+      if (Math.abs(other - x) < SKIP_LANE_GAP) x = other + SKIP_LANE_GAP
+
+    const group = skips.filter((o) => overlap(o, s))
+    const top = s.a.y + s.a.h
+    const share = (group.indexOf(s) + 1) / (group.length + 1)
+    lanes.set(s.id, { x, labelY: top + (s.b.y - top) * share })
+  })
+  return lanes
+}
+
+/**
+ * skipPath draws an edge down its lane. Both bends stay inside the gap between
+ * two ranks, so the line never runs behind a card.
+ */
+export function skipPath(
+  a: PlacedNode,
+  b: PlacedNode,
+  laneX: number,
+  gapY: number
+): string {
+  const x1 = a.x + a.w / 2
+  const y1 = a.y + a.h
+  const x2 = b.x + b.w / 2
+  const y2 = b.y
+  return (
+    `M ${x1} ${y1} C ${x1} ${y1 + gapY}, ${laneX} ${y1}, ${laneX} ${y1 + gapY} ` +
+    `L ${laneX} ${y2 - gapY} C ${laneX} ${y2}, ${x2} ${y2 - gapY}, ${x2} ${y2}`
+  )
+}

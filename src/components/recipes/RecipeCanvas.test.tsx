@@ -183,3 +183,79 @@ describe("card and label layout (DITTO-4936)", () => {
     expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(2)
   })
 })
+
+describe("branching from an ordinary step (DITTO-4945)", () => {
+  it("explains the added step and asks for a value the check can use", () => {
+    const onConnect = vi.fn()
+    const { container } = render(() => (
+      <RecipeCanvas
+        nodes={nodes}
+        edges={[]}
+        contextKeys={["step1"]}
+        onConnect={onConnect}
+      />
+    ))
+    dragSecondOntoFirst(container)
+    fireEvent.click(screen.getByRole("button", { name: /Branch if/ }))
+    flush()
+    const dialog = within(screen.getByRole("dialog"))
+    expect(dialog.getByText(/A separate step does the choosing/)).toBeTruthy()
+    const connect = dialog.getByRole<HTMLButtonElement>("button", {
+      name: "Connect",
+    })
+    fireEvent.input(dialog.getByLabelText("Step result or input to check"), {
+      target: { value: "step1" },
+    })
+    fireEvent.change(dialog.getByLabelText("Condition"), {
+      target: { value: "gt" },
+    })
+    flush()
+    expect(connect.disabled).toBe(true)
+    expect(dialog.getByText("Enter a number to compare with.")).toBeTruthy()
+    fireEvent.input(dialog.getByLabelText("Value"), {
+      target: { value: "5" },
+    })
+    flush()
+    expect(connect.disabled).toBe(false)
+    fireEvent.click(connect)
+    flush()
+    expect(onConnect).toHaveBeenCalledWith(
+      "b",
+      "a",
+      "branch",
+      { key: "step1", op: "gt", value: "5", otherwise: "skip" },
+      3
+    )
+  })
+})
+
+describe("a connection that passes a step (DITTO-4946)", () => {
+  const three: CanvasNodeVM[] = [
+    ...nodes,
+    { key: "c", kind: "agentic", name: "Step 3" },
+  ]
+  const edges: CanvasEdgeVM[] = [
+    spine,
+    { from: "b", to: "c", kind: "seq" },
+    { from: "a", to: "c", kind: "branch", guardLabel: "step1 exists" },
+  ]
+
+  it("keeps its label beside the card, and opens when it is clicked", () => {
+    const onSelectEdge = vi.fn()
+    render(() => (
+      <RecipeCanvas
+        nodes={three}
+        edges={edges}
+        onRemoveEdge={vi.fn()}
+        onSelectEdge={onSelectEdge}
+      />
+    ))
+    const label = screen.getByText("step1 exists")
+    const b = card("b").style
+    expect(parseFloat(label.parentElement!.style.left)).toBeGreaterThan(
+      parseFloat(b.left) + parseFloat(b.width)
+    )
+    fireEvent.click(label)
+    expect(onSelectEdge).toHaveBeenCalledWith("a", "c")
+  })
+})

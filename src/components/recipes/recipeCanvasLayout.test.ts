@@ -7,6 +7,8 @@ import {
   type CanvasEdge,
   type CanvasNode,
   layoutRecipe,
+  skipLanes,
+  skipPath,
 } from "./recipeCanvasLayout"
 
 describe("layoutRecipe", () => {
@@ -151,5 +153,54 @@ describe("workflow templates", () => {
         expect(keys.has(e.to), `${t.label}: edge to ${e.to}`).toBe(true)
       }
     }
+  })
+})
+
+describe("connections that pass a step (DITTO-4946)", () => {
+  const nodes = ["a", "b", "c", "d"].map((key) => ({
+    key,
+    kind: "agentic" as const,
+  }))
+  const spine = [
+    { from: "a", to: "b", kind: "seq" as const },
+    { from: "b", to: "c", kind: "seq" as const },
+    { from: "c", to: "d", kind: "seq" as const },
+  ]
+  const skip = (from: string, to: string) => ({
+    from,
+    to,
+    kind: "branch" as const,
+  })
+
+  it("run and carry their label right of the cards they pass", () => {
+    const edges = [...spine, skip("a", "c")]
+    const layout = layoutRecipe(nodes, edges)
+    const lanes = skipLanes(layout, edges)
+    const b = layout.placed.get("b")!
+    expect([...lanes.keys()]).toEqual(["a>c"])
+    const lane = lanes.get("a>c")!
+    expect(lane.x).toBeGreaterThan(b.x + b.w)
+
+    const path = skipPath(
+      layout.placed.get("a")!,
+      layout.placed.get("c")!,
+      lane.x,
+      layout.dims.gapY
+    )
+    // Straight down the lane for the whole height of the card it passes.
+    const [, from, to] = path.match(/([\d.]+) L [\d.]+ ([\d.]+)/)!
+    expect(Number(from)).toBeLessThanOrEqual(b.y)
+    expect(Number(to)).toBeGreaterThanOrEqual(b.y + b.h)
+  })
+
+  it("get their own lanes and label heights when they pass the same step", () => {
+    const edges = [...spine, skip("a", "c"), skip("a", "d"), skip("b", "d")]
+    const lanes = [...skipLanes(layoutRecipe(nodes, edges), edges).values()]
+    expect(lanes).toHaveLength(3)
+    for (const [i, p] of lanes.entries())
+      for (const q of lanes.slice(i + 1)) {
+        expect(Math.abs(p.x - q.x)).toBeGreaterThanOrEqual(24)
+        expect(Math.abs(p.labelY - q.labelY)).toBeGreaterThan(40)
+      }
   })
 })

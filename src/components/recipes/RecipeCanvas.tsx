@@ -44,10 +44,17 @@ import {
   COMPACT_DIMS,
   layoutRecipe,
   type PlacedNode,
+  skipLanes,
+  skipPath,
 } from "./recipeCanvasLayout"
 import { ContextKeyPicker } from "./ContextKeyPicker"
-import { CONDITION_OP_LABELS, conditionText } from "./conditionText"
+import {
+  CONDITION_OP_LABELS,
+  conditionText,
+  conditionValueProblem,
+} from "./conditionText"
 import { UnknownKeyNote } from "./UnknownKeyNote"
+import { routesExclusively } from "./recipeBranch"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -116,6 +123,10 @@ export interface CanvasContext {
   producerOf: Record<string, string>
 }
 
+// Room right of a lane for its label (max-w-[9.5rem]) and remove button.
+const SKIP_LABEL_ROOM = 196
+const SKIP_BUTTON_ROOM = 20
+
 const CONTEXT_FOOTER_H = 30 // extra card height when the Context lens is on
 
 // Kind accents mirror RecipeGraphView so the editor and the detail graph read
@@ -157,6 +168,9 @@ const EDGE_KIND_LABEL: Record<EdgeKind, string> = {
   loop_back: msg("Loop back"),
   parallel: msg("Parallel"),
 }
+
+const hasEdgeLabel = (e: CanvasEdgeVM) =>
+  !!e.guardLabel || e.kind === "loop_back"
 
 export const RecipeCanvas: Component<{
   nodes: CanvasNodeVM[]
@@ -248,7 +262,19 @@ export const RecipeCanvas: Component<{
     const edges: CanvasEdge[] = props.edges
       .filter((e) => e.from && e.to)
       .map((e) => ({ from: e.from, to: e.to, kind: e.kind }))
-    return layoutRecipe(nodes, edges, dims(), loopGutter())
+    const layout = layoutRecipe(nodes, edges, dims(), loopGutter())
+    // Connections that pass a step run beside it; make room for them.
+    const lanes = skipLanes(layout, edges)
+    let width = layout.width
+    for (const e of props.edges) {
+      const lane = lanes.get(`${e.from}>${e.to}`)
+      if (lane)
+        width = Math.max(
+          width,
+          lane.x + (hasEdgeLabel(e) ? SKIP_LABEL_ROOM : SKIP_BUTTON_ROOM)
+        )
+    }
+    return { ...layout, width, lanes }
   })
 
   const vmByKey = createMemo(() => new Map(props.nodes.map((n) => [n.key, n])))
@@ -345,12 +371,6 @@ export const RecipeCanvas: Component<{
     const y1 = a.y + a.h
     const x2 = b.x + b.w / 2
     const y2 = b.y
-    // Rank-skipping edge: route it laterally around the intervening lane instead
-    // of drawing a straight line through the cards that sit between the ranks.
-    if (Math.abs(b.rank - a.rank) > 1) {
-      const bend = Math.max(x1, x2) + dims().nodeW / 2 + dims().gapX / 2
-      return `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`
-    }
     const my = (y1 + y2) / 2
     return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`
   }
@@ -362,11 +382,15 @@ export const RecipeCanvas: Component<{
     const bend = loopBendX(a, b, e)
     return `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`
   }
+  const laneOf = (e: CanvasEdgeVM) =>
+    e.kind === "loop_back" ? undefined : model().lanes.get(`${e.from}>${e.to}`)
   const edgePath = (e: CanvasEdgeVM): string => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
     if (!a || !b) return ""
-    return e.kind === "loop_back" ? loopPath(a, b, e) : seqPath(a, b)
+    if (e.kind === "loop_back") return loopPath(a, b, e)
+    const lane = laneOf(e)
+    return lane ? skipPath(a, b, lane.x, dims().gapY) : seqPath(a, b)
   }
 
   const edgeTaken = (e: CanvasEdgeVM) =>
@@ -433,29 +457,31 @@ export const RecipeCanvas: Component<{
     return props.nodes.length > 1 ? t(msg("not yet connected")) : ""
   }
 
-  // Midpoint of an edge, for the delete affordance and guard labels. `loopLabel`
-  // signals a loop-back label anchored at the bend (left-aligned there).
+  // Where an edge's delete button and label go. `side` marks one that runs
+  // beside the steps: a loop on the left, or one that passes a step on the right.
   const edgeMid = (e: CanvasEdgeVM) => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
-    if (!a || !b) return { x: 0, y: 0, loop: false }
+    if (!a || !b) return { x: 0, y: 0, side: undefined }
     if (e.kind === "loop_back") {
       return {
         x: loopBendX(a, b, e),
         y: (a.y + b.y) / 2 + a.h / 2,
-        loop: true,
+        side: "left" as const,
       }
     }
+    const lane = laneOf(e)
+    if (lane) return { x: lane.x, y: lane.labelY, side: "right" as const }
     return {
       x: (a.x + a.w / 2 + b.x + b.w / 2) / 2,
       y: (a.y + a.h + b.y) / 2,
-      loop: false,
+      side: undefined,
     }
   }
 
   const nodeKeyOf = (p: PlacedNode) => p.key
-  const hasEdgeLabel = (e: CanvasEdgeVM) =>
-    !!e.guardLabel || e.kind === "loop_back"
+  const canSelectEdge = (e: CanvasEdgeVM) =>
+    !e.implicit && !props.readOnly && !!props.onSelectEdge
   const canRemoveEdges = () => !props.readOnly && !!props.onRemoveEdge
   const removeEdgeLabel = (e: CanvasEdgeVM) =>
     t(msg("Remove connection from {{from}} to {{to}}"), {
@@ -860,11 +886,7 @@ export const RecipeCanvas: Component<{
                   >
                     {/* Wide transparent hit area — click to select/edit a real
                         edge (implicit spine connectors aren't editable). */}
-                    <Show
-                      when={
-                        !e().implicit && !props.readOnly && props.onSelectEdge
-                      }
-                    >
+                    <Show when={canSelectEdge(e())}>
                       <path
                         d={edgePath(e())}
                         fill="none"
@@ -937,24 +959,40 @@ export const RecipeCanvas: Component<{
                       class={[
                         "pointer-events-none absolute z-[8] w-max",
                         {
-                          // Loop labels sit at the bend in the left gutter and are
-                          // left-aligned so they read outward into open space;
-                          // in-gap labels are centered on the edge midpoint.
-                          // The narrower loop label also stops short of the
-                          // button on the connection down the middle.
-                          "max-w-[8.5rem] -translate-y-1/2 text-left": m().loop,
+                          // Loop labels sit at the bend in the left gutter, and
+                          // the label of a connection that passes a step sits
+                          // right of its line; both are left-aligned so they
+                          // read outward into open space. In-gap labels are
+                          // centered on the edge midpoint. The narrower loop
+                          // label also stops short of the button on the
+                          // connection down the middle.
+                          "max-w-[8.5rem] -translate-y-1/2 text-left":
+                            m().side === "left",
+                          "ml-1.5 max-w-[9.5rem] -translate-y-1/2 text-left":
+                            m().side === "right",
                           "max-w-[9.5rem] -translate-x-1/2 -translate-y-1/2 text-center":
-                            !m().loop,
+                            !m().side,
                         },
                       ]}
                       style={{
                         left: `${m().x}px`,
-                        top: `${m().y + labelDY(e())}px`,
+                        top: `${m().y + (m().side === "right" ? 0 : labelDY(e()))}px`,
                       }}
                     >
                       <div
                         aria-hidden="true"
-                        class="break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm"
+                        data-edge-label={`${e().from}>${e().to}`}
+                        class={[
+                          "break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm",
+                          {
+                            "pointer-events-auto cursor-pointer":
+                              canSelectEdge(e()),
+                          },
+                        ]}
+                        onClick={() => {
+                          if (canSelectEdge(e()))
+                            props.onSelectEdge?.(e().from, e().to)
+                        }}
                         style={{
                           color: col(),
                           "border-color": col(),
@@ -971,7 +1009,11 @@ export const RecipeCanvas: Component<{
                       {/* Beside the label, whose width isn't known up front. */}
                       <Show when={canRemoveEdges() && !e().implicit}>
                         <RemoveEdgeButton
-                          class="pointer-events-auto right-full top-1/2 mr-1 -translate-y-1/2"
+                          class={`pointer-events-auto top-1/2 -translate-y-1/2 ${
+                            m().side === "right"
+                              ? "left-full ml-1"
+                              : "right-full mr-1"
+                          }`}
                           label={removeEdgeLabel(e())}
                           onClick={() => props.onRemoveEdge?.(e().from, e().to)}
                         />
@@ -1443,6 +1485,9 @@ export const RecipeCanvas: Component<{
                   contextKeys={props.contextKeys ?? []}
                   existing={existing()}
                   wouldCycle={wouldCycle()}
+                  addsRouter={
+                    !routesExclusively(vmByKey().get(p().from)?.kind ?? "")
+                  }
                   onCancel={() => {
                     setPending(null)
                     focusNode(p().from)
@@ -1599,6 +1644,8 @@ const ConnectPopover: Component<{
   contextKeys: string[]
   existing?: CanvasEdgeVM
   wouldCycle: boolean
+  // The step can't pick a path itself, so a branch puts a router after it.
+  addsRouter: boolean
   onCancel: () => void
   // Closed by a press elsewhere, which decides where focus goes.
   onDismiss: () => void
@@ -1631,6 +1678,8 @@ const ConnectPopover: Component<{
     props.existing ? t(msg("Change this connection")) : t(msg("Connect as…"))
 
   const needsGuard = () => kind() === "branch" || kind() === "loop_back"
+  const valueProblem = () =>
+    conditionValueProblem({ op: op(), value: value() }, t)
   const buildGuard = (): StepCondition | null =>
     needsGuard() && key().trim()
       ? {
@@ -1696,6 +1745,14 @@ const ConnectPopover: Component<{
                 <T>Take this branch if…</T>
               )}
             </p>
+            <Show when={kind() === "branch" && props.addsRouter}>
+              <p class="text-xs text-muted-foreground">
+                <T>
+                  A separate step does the choosing. If the check isn't met,
+                  this path is skipped.
+                </T>
+              </p>
+            </Show>
             <ContextKeyPicker
               value={key()}
               keys={props.contextKeys}
@@ -1745,7 +1802,7 @@ const ConnectPopover: Component<{
               <button
                 type="button"
                 class="flex-1 rounded-md bg-primary px-2 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50"
-                disabled={!key().trim()}
+                disabled={!key().trim() || !!valueProblem()}
                 onClick={() => props.onConfirm(kind()!, buildGuard(), max())}
               >
                 <T>Connect</T>
@@ -1758,6 +1815,10 @@ const ConnectPopover: Component<{
                 <T>Cancel</T>
               </button>
             </div>
+            {/* Says why Connect is off, once there is something to check. */}
+            <Show when={key().trim() && valueProblem()}>
+              <p class="text-xs text-muted-foreground">{valueProblem()}</p>
+            </Show>
             <UnknownKeyNote value={key()} keys={props.contextKeys} />
           </div>
         }
