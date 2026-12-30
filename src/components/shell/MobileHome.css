@@ -607,6 +607,58 @@
 .home-pin[data-long-pressing] {
   opacity: 0.6;
 }
+.home-pin__avatar {
+  display: grid;
+}
+/* Reordering: the whole tile is the handle, so it takes the touch at once. */
+.home-pins[data-reordering] .home-pin[data-pin-id] {
+  touch-action: none;
+  cursor: grab;
+}
+.home-pins[data-reordering] .home-pin:disabled {
+  opacity: 0.45;
+}
+.home-pins[data-reordering]
+  .home-pin[data-pin-id]:not([data-dragging])
+  .home-pin__avatar {
+  animation: bot-app-wiggle 280ms ease-in-out infinite;
+}
+.home-pins[data-reordering] .home-pin:nth-child(2n) .home-pin__avatar {
+  animation-delay: -90ms;
+}
+.home-pin[data-dragging] {
+  position: relative;
+  z-index: 2;
+  background: var(--app-raised);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 24%);
+}
+.home-pins-reorder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 0 4px;
+  color: var(--app-muted);
+  font-size: 14px;
+}
+.home-pins-reorder__done {
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--app-action);
+  color: var(--app-action-ink);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-pins[data-reordering]
+    .home-pin[data-pin-id]:not([data-dragging])
+    .home-pin__avatar {
+    animation: none;
+    outline: 1.5px dashed color-mix(in oklch, var(--app-ink) 32%, transparent);
+    border-radius: 999px;
+  }
+}
 .home-apps-overlay {
   position: fixed;
   inset: 0;

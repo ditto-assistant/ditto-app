@@ -1,10 +1,12 @@
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { useAuth } from "@/hooks/useAuth"
 import { createMobileAgentPins } from "./mobileAgentPins"
+import { createMobilePinReorder } from "./mobilePinReorder"
 import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   lazy,
   Loading,
@@ -404,8 +406,9 @@ export default function BotSidebar(props: {
   const isStudent = () => activeGraphIsStudent(activeGraph())
   const { user } = useAuth()
   const mobilePins = () => !!props.mobile && !isStudent()
+  const pinScope = () => JSON.stringify(["home-pins", user()?.uid, kgID()])
   const pins = createMobileAgentPins({
-    scope: () => JSON.stringify(["home-pins", user()?.uid, kgID()]),
+    scope: pinScope,
     enabled: mobilePins,
     others,
     press: longPress,
@@ -415,6 +418,20 @@ export default function BotSidebar(props: {
         kg: agent.kgId || undefined,
         input: { pinned },
       }),
+  })
+  const [reorderStatus, setReorderStatus] = createSignal("")
+  const reorder = createMobilePinReorder({
+    pinned: pins.pinned,
+    scope: pinScope,
+    setOrder: pins.setOrder,
+    onMoved: (agent, position, total) =>
+      setReorderStatus(
+        t(msg("Moved {{name}} to position {{position}} of {{total}}"), {
+          name: agentName(agent),
+          position,
+          total,
+        })
+      ),
   })
   const sessionById = createMemo(
     () => new Map(threads.sessions().map((session) => [session.id, session]))
@@ -1331,6 +1348,10 @@ export default function BotSidebar(props: {
           onTogglePin: mobilePins()
             ? () => void pins.setPinned(agent(), !agent().pinned)
             : undefined,
+          onReorderPins:
+            mobilePins() && agent().pinned && pins.pinned().length > 1
+              ? reorder.start
+              : undefined,
           onNewSection: sections.agentsAvailable()
             ? () => void createSectionFor(agent())
             : undefined,
@@ -1483,7 +1504,10 @@ export default function BotSidebar(props: {
         <Match when={true}>
           <Show when={mobilePins()}>
             <div
+              ref={reorder.bindGrid}
               class="home-pins"
+              data-pin-reorder
+              data-reordering={reorder.active() ? "" : undefined}
               role="group"
               aria-label={t(msg("Pinned agents"))}
             >
@@ -1510,34 +1534,74 @@ export default function BotSidebar(props: {
                               .find((s) => s.agentIds.includes(agent().id))
                               ?.id ?? ""
                         )
+                  const moving = () =>
+                    reorder.active() && agent().kind !== "main"
                   return (
                     <button
                       type="button"
                       class="home-pin"
                       data-pin-index={index() + (primary() ? 0 : 1)}
                       data-agent-thread={mainThreadOf(agent())}
+                      data-pin-id={
+                        agent().kind === "main" ? undefined : agent().id
+                      }
+                      data-dragging={
+                        reorder.isDragging(agent().id) ? "" : undefined
+                      }
+                      style={
+                        agent().kind === "main"
+                          ? undefined
+                          : reorder.tileStyle(agent().id)
+                      }
+                      aria-label={
+                        moving()
+                          ? t(msg("Reorder {{name}}"), {
+                              name: agentName(agent()),
+                            })
+                          : undefined
+                      }
+                      disabled={reorder.active() && !moving()}
                       aria-keyshortcuts={
-                        agent().kind === "main" || canOpenAgentMenu(agent())
+                        !reorder.active() &&
+                        (agent().kind === "main" || canOpenAgentMenu(agent()))
                           ? "Shift+F10"
                           : undefined
                       }
-                      onPointerDown={press.onPointerDown}
+                      onPointerDown={(event) => {
+                        if (reorder.active()) reorder.beginDrag(agent(), event)
+                        else press.onPointerDown(event)
+                      }}
                       onPointerMove={press.onPointerMove}
                       onPointerUp={press.onPointerUp}
                       onPointerCancel={press.onPointerCancel}
-                      onContextMenu={press.onContextMenu}
-                      onKeyDown={press.onKeyDown}
+                      onContextMenu={(event) => {
+                        if (reorder.active()) event.preventDefault()
+                        else press.onContextMenu(event)
+                      }}
+                      onKeyDown={(event) => {
+                        if (!reorder.active()) {
+                          press.onKeyDown(event)
+                          return
+                        }
+                        const tile = event.currentTarget
+                        if (!reorder.nudge(agent(), event)) return
+                        // Moving the tile in the list drops its focus.
+                        flush()
+                        tile.focus()
+                      }}
                       onClick={(event) => {
-                        if (!longPress.consumeSuppressedClick(event))
-                          openBot(agent())
+                        if (longPress.consumeSuppressedClick(event)) return
+                        if (!reorder.active()) openBot(agent())
                       }}
                     >
-                      <AgentAvatar
-                        agent={agent()}
-                        size={88}
-                        working={isWorking(agent())}
-                        mood={agentAvatarMood(agent(), kgID())}
-                      />
+                      <span class="home-pin__avatar">
+                        <AgentAvatar
+                          agent={agent()}
+                          size={88}
+                          working={isWorking(agent())}
+                          mood={agentAvatarMood(agent(), kgID())}
+                        />
+                      </span>
                       <span class="home-pin__caption">
                         <span class="home-pin__name">{agentName(agent())}</span>
                         <Show when={isWorking(agent())}>
@@ -1553,6 +1617,23 @@ export default function BotSidebar(props: {
                 }}
               </For>
             </div>
+            <span class="sr-only" aria-live="polite">
+              {reorderStatus()}
+            </span>
+            <Show when={reorder.active()}>
+              <div class="home-pins-reorder" data-pin-reorder>
+                <span>
+                  <T>Drag to reorder</T>
+                </span>
+                <button
+                  type="button"
+                  class="home-pins-reorder__done"
+                  onClick={reorder.stop}
+                >
+                  <T>Done</T>
+                </button>
+              </div>
+            </Show>
           </Show>
           <Show
             when={

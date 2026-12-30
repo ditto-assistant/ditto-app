@@ -67662,6 +67662,14 @@
       "source": "Reopen docked browser",
       "hash": "864bfb087b0ee834"
     },
+    "Drag to reorder": {
+      "hash": "ef86a0ed928794a4",
+      "source": "Drag to reorder"
+    },
+    "Reorder pins": {
+      "hash": "7ede98104536a4d4",
+      "source": "Reorder pins"
+    },
     "Reorder {{name}}": {
       "source": "Reorder {{name}}",
       "hash": "9b7c30002607a9e8"

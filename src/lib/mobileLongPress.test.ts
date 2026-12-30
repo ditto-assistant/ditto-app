@@ -398,4 +398,34 @@ describe("createMobileLongPress", () => {
 
     controller.dispose()
   })
+
+  it("swallows the lift's click when it lands on the menu under the finger, but not the next tap", () => {
+    const controller = createMobileLongPress({ enabled: () => true })
+    const { button, open } = attachRow(controller)
+    const item = document.createElement("button")
+    const pick = vi.fn()
+    item.addEventListener("click", pick)
+    const click = () =>
+      item.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })
+      )
+
+    button.dispatchEvent(pointerEvent("pointerdown"))
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+    expect(open).toHaveBeenCalledTimes(1)
+    document.body.appendChild(item)
+    button.dispatchEvent(pointerEvent("pointerup"))
+    click()
+    expect(pick).not.toHaveBeenCalled()
+
+    // A quick deliberate tap right after a lift that sent no click.
+    button.dispatchEvent(pointerEvent("pointerdown"))
+    vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
+    button.dispatchEvent(pointerEvent("pointerup"))
+    item.dispatchEvent(pointerEvent("pointerdown", { pointerId: 2 }))
+    click()
+    expect(pick).toHaveBeenCalledTimes(1)
+
+    controller.dispose()
+  })
 })
