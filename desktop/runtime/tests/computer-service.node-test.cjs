@@ -769,6 +769,10 @@ test("voice approval cannot substitute for macOS permissions", async (t) => {
   const f = await fixture(t, false);
   await assert.rejects(f.service.prepareLiveCall(() => false), /stopped/);
   assert.equal(f.config(), undefined);
-  await assert.rejects(f.service.prepareLiveCall(() => true), /Allow Accessibility/);
+  await assert.rejects(f.service.prepareLiveCall(() => true), /Allow Accessibility and Screen/);
+  await assert.rejects(
+    f.service.prepareLiveCall(() => true, { screen: false }),
+    /Allow Accessibility for/,
+  );
   assert.equal(f.service.enabled, false);
 });

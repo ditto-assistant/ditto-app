@@ -23,6 +23,8 @@ import { chatAppId } from "./openChatView"
 
 /** After this the driver takes no more calls for this message. */
 const LIMIT_MS = 30_000
+/** How long someone gets to turn a permission on. */
+const PERMISSION_S = 180
 
 interface ToolResult {
   isError?: boolean
@@ -45,16 +47,13 @@ export interface ChatComputer {
   }>
   restart(): Promise<unknown>
   prepareLiveCall(
-    current: () => boolean
+    current: () => boolean,
+    options?: { screen?: boolean }
   ): Promise<{ createSession(): Promise<ComputerSession> }>
 }
 
-export type ComputerPane = "accessibility" | "screenRecording"
-
 export interface OpenChatOptions {
   computer: () => ChatComputer
-  /** Opens the macOS setting that is still off. */
-  askPermission: (pane: ComputerPane) => void
   /**
    * Which box takes messages: its index, null when none clearly does, or
    * undefined when nobody could be asked.
@@ -90,11 +89,6 @@ class Problem extends Error {
   ) {
     super(text)
   }
-}
-
-const PERMISSIONS: Record<ComputerPane, string> = {
-  accessibility: "Accessibility",
-  screenRecording: "Screen Recording",
 }
 
 /** Documented to open a new chat with the message filled in, never sent. */
@@ -134,25 +128,36 @@ async function requirePermission(options: OpenChatOptions) {
   const computer = options.computer()
   if (computer.localPolicy?.status().localStopped)
     throw new Problem("Computer use is stopped on this Mac. Resume it first.")
-  const missing = async (): Promise<ComputerPane | null> => {
-    const status = await computer.status()
-    if (!status.accessibility) return "accessibility"
-    return status.screenRecording ? null : "screenRecording"
-  }
   const { running } = await computer.status()
   await computer.prepare()
-  let pane = await missing()
-  // macOS tells a running helper about a new permission only once it restarts.
-  if (pane && running) {
+  if ((await computer.status()).accessibility) return computer
+  // A running helper may hear about a new permission only once it restarts.
+  if (running) {
     await computer.restart()
-    pane = await missing()
+    if ((await computer.status()).accessibility) return computer
   }
-  if (!pane) return computer
-  options.askPermission(pane)
-  throw new Problem(
-    `Turn on Ditto Computer Use in ${PERMISSIONS[pane]}, then press Enter again`,
-    true
-  )
+  throw new Problem("Turn on Ditto Computer Use in Accessibility", true)
+}
+
+/** Resolves true once Ditto Computer Use may control apps, or false in the end. */
+export async function accessibilityTurnedOn(
+  computer: ChatComputer,
+  {
+    current,
+    wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  }: { current: () => boolean; wait?: (ms: number) => Promise<void> }
+): Promise<boolean> {
+  for (let second = 1; second <= PERMISSION_S; second++) {
+    await wait(1_000)
+    if (!current()) return false
+    try {
+      if (second % 5 === 0) await computer.restart()
+      if ((await computer.status()).accessibility) return current()
+    } catch {
+      // The helper may be between two starts.
+    }
+  }
+  return false
 }
 
 export async function sendToOpenChat(
@@ -175,7 +180,11 @@ export async function sendToOpenChat(
   let stage: "before" | "written" | "sent" = "before"
   try {
     const computer = await requirePermission(options)
-    const live = await computer.prepareLiveCall(() => now() < deadline)
+    // It reads the window's text and never a picture of it, so this needs no
+    // Screen Recording.
+    const live = await computer.prepareLiveCall(() => now() < deadline, {
+      screen: false,
+    })
     const active = await live.createSession()
     session = active
 

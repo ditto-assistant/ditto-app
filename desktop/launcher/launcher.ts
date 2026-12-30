@@ -41,8 +41,8 @@ import {
   type SpotlightConflict,
 } from "./model"
 import {
+  accessibilityTurnedOn,
   type ChatComputer,
-  type ComputerPane,
   holdClipboard,
   newClaudeChat,
   sendToOpenChat,
@@ -81,7 +81,11 @@ export interface LauncherOptions {
   computerHelper: string
   /** Ditto's computer use driver, which types into other apps. */
   computer: () => ChatComputer
-  askComputerPermission: (pane: ComputerPane) => void
+  /**
+   * Opens the Accessibility setting with the card for it, and returns what
+   * takes the card away. `onClose` runs when the person closes it.
+   */
+  askAccessibility: (onClose: () => void) => (() => void) | undefined
   trustedSender: (event: IpcMainInvokeEvent) => boolean
   /** Shows Ditto's main window, creating it when there is none. */
   openAppWindow: () => void
@@ -151,6 +155,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let resetTimer: ReturnType<typeof setTimeout> | undefined
   /** A message waits in the bar while the person is in System Settings. */
   let keepDraft = false
+  /** Stops waiting for a permission. Set while one is asked for. */
+  let permissionAsked: (() => void) | undefined
 
   /** The Ditto window whose controller is listening. */
   let appContents: WebContents | null = null
@@ -382,6 +388,37 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
   }
 
+  /**
+   * The bar stays out of the way while a permission is turned on, and comes
+   * back with the message once it is. Sending still takes an Enter: another
+   * conversation may be open by then.
+   */
+  const askAccessibility = () => {
+    permissionAsked?.()
+    keepDraft = true
+    clearTimeout(resetTimer)
+    let waiting = true
+    let closeCard: (() => void) | undefined
+    const stop = () => {
+      waiting = false
+      closeCard?.()
+      if (permissionAsked === stop) permissionAsked = undefined
+    }
+    const finish = (text: string) => {
+      if (!waiting) return
+      stop()
+      show()
+      send({ type: "notice", text })
+    }
+    permissionAsked = stop
+    closeCard = options.askAccessibility(() =>
+      finish("Ditto needs Accessibility to write in other apps")
+    )
+    void accessibilityTurnedOn(options.computer(), {
+      current: () => waiting && !options.isQuitting(),
+    }).then((on) => (on ? finish("Ready. Press Enter to send") : stop()))
+  }
+
   const refreshSpotlight = async () => {
     const next = await readSpotlight()
     if (next === spotlight) return
@@ -598,7 +635,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               )
             : await sendToOpenChat(chatApp, text, {
                 computer: options.computer,
-                askPermission: options.askComputerPermission,
                 pickField,
                 known: store.fields,
                 remember: (id, field) => {
@@ -614,8 +650,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           remember(appKey(chatApp.id), "")
           return true
         }
+        if (outcome.needsPermission) {
+          askAccessibility()
+          return false
+        }
         show()
-        keepDraft = outcome.needsPermission === true
         send({ type: "notice", text: outcome.problem })
         return false
       }

@@ -929,6 +929,16 @@ function getSharedComputerService(): ComputerServiceLike {
   return sharedComputerService
 }
 
+/** The small Mac program behind the launcher's paste and the permission card. */
+function computerHelperPath(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, "channel-sidecars/ditto-computer-use")
+    : resolve(
+        desktopMainDir,
+        "../../desktop/runtime/native/bin/ditto-computer-use"
+      )
+}
+
 // Video Studio shares the Mac-local policy (a local STOP refuses video tools
 // too) and rides the computer relay.
 let sharedVideoService: VideoServiceLike | undefined
@@ -1050,14 +1060,21 @@ registerComputerLive({
 })
 
 registerComputerPermissions({
-  showPanel: (sender, pane, helperPath) =>
-    showComputerPermissionPanel(
-      sender,
+  showPanel: (sender, pane, helperPath) => {
+    const owner = BrowserWindow.fromWebContents(sender)
+    if (!owner) return undefined
+    return showComputerPermissionPanel({
+      owner,
       pane,
       helperPath,
-      join(desktopMainDir, "permissions"),
-      logDesktopError
-    ),
+      settingsFinder: computerHelperPath(),
+      assets: join(desktopMainDir, "permissions"),
+      onClose: () => {
+        if (!owner.isDestroyed()) owner.show()
+      },
+      logError: logDesktopError,
+    })
+  },
   getComputerService: getSharedComputerService,
   trustedSender,
   isAppContents: (contents) => desktopAppWebContents.has(contents),
@@ -2171,28 +2188,19 @@ const launcher =
     ? registerLauncher({
         page: join(desktopMainDir, "launcher/index.html"),
         preload: join(desktopMainDir, "../preload/launcher.cjs"),
-        computerHelper: app.isPackaged
-          ? join(process.resourcesPath, "channel-sidecars/ditto-computer-use")
-          : resolve(
-              desktopMainDir,
-              "../../desktop/runtime/native/bin/ditto-computer-use"
-            ),
+        computerHelper: computerHelperPath(),
         computer: () => getSharedComputerService() as unknown as ChatComputer,
-        askComputerPermission: (pane) => {
-          void shell.openExternal(SYSTEM_SETTINGS_PANES[pane])
-          const owner = BrowserWindow.getAllWindows().find(
-            (window) =>
-              !window.isDestroyed() &&
-              desktopAppWebContents.has(window.webContents)
-          )
-          if (owner)
-            showComputerPermissionPanel(
-              owner.webContents,
-              pane,
-              getSharedComputerService().paths.app,
-              join(desktopMainDir, "permissions"),
-              logDesktopError
-            )
+        askAccessibility: (onClose) => {
+          void shell.openExternal(SYSTEM_SETTINGS_PANES.accessibility)
+          return showComputerPermissionPanel({
+            owner: null,
+            pane: "accessibility",
+            helperPath: getSharedComputerService().paths.app,
+            settingsFinder: computerHelperPath(),
+            assets: join(desktopMainDir, "permissions"),
+            onClose,
+            logError: logDesktopError,
+          })
         },
         trustedSender,
         openAppWindow: () => {

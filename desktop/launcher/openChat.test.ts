@@ -5,6 +5,7 @@ import { join } from "node:path"
 import { describe, expect, it, vi } from "vitest"
 import type { KnownField } from "./messageField"
 import {
+  accessibilityTurnedOn,
   type ChatComputer,
   holdClipboard,
   type OpenChatOptions,
@@ -214,16 +215,17 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     name: `computer_${tool.name}`,
   }))
   service.runtime = { pid: 0, directory: "/nowhere" }
-  let screenRecording = change.permission !== false
+  let accessibility = change.permission !== false
   service.restart = vi.fn(async () => {
-    screenRecording ||= change.granted === true
+    accessibility ||= change.granted === true
   })
   service.request = async (
     request: { method: string },
     { keep = false } = {}
   ) => {
     if (request.method === "permissions_status")
-      return { accessibility: true, screen_recording: screenRecording }
+      // Sending takes no picture of the screen, so it never needs this one.
+      return { accessibility, screen_recording: false }
     if (keep) return { socket: { once: () => {}, destroy: () => {} } }
     return {}
   }
@@ -244,7 +246,6 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
   const known: Record<string, KnownField> = {}
   const options = {
     computer: () => service as ChatComputer,
-    askPermission: vi.fn(),
     pickField: vi.fn<OpenChatOptions["pickField"]>(async () => undefined),
     known,
     remember: (id, field) => {
@@ -413,12 +414,36 @@ describe("sending into the open conversation", () => {
   it("asks for the permission that is off, once a restart did not help", async () => {
     const it = mac([box()], { permission: false })
     expect(await it.send()).toEqual({
-      ...problem(/Screen Recording, then press Enter again/),
+      ...problem(/Accessibility/),
       needsPermission: true,
     })
-    expect(it.options.askPermission).toHaveBeenCalledWith("screenRecording")
+    expect(it.keys).toEqual([])
     const granted = mac([box()], { permission: false, granted: true })
     expect(await granted.send()).toEqual({ sent: true })
+  })
+})
+
+describe("waiting for Accessibility", () => {
+  it("notices when it is turned on, after a restart if that is what it takes", async () => {
+    const it = mac([box()], { permission: false, granted: true })
+    const wait = vi.fn(async () => {})
+    const on = accessibilityTurnedOn(it.service, { current: () => true, wait })
+    expect(await on).toBe(true)
+    expect(it.service.restart).toHaveBeenCalledTimes(1)
+  })
+
+  it("stops when nobody is waiting any more, and in the end", async () => {
+    const it = mac([box()], { permission: false })
+    const wait = vi.fn(async () => {})
+    let asked = 0
+    const current = () => ++asked < 3
+    expect(await accessibilityTurnedOn(it.service, { current, wait })).toBe(
+      false
+    )
+    expect(wait).toHaveBeenCalledTimes(3)
+    expect(
+      await accessibilityTurnedOn(it.service, { current: () => true, wait })
+    ).toBe(false)
   })
 })
 
