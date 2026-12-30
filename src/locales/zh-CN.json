@@ -19835,6 +19835,7 @@
   "the organization that owns this app": "拥有此应用的组织",
   "The original already has this name. Choose a different name or folder.": "原文件已使用此名称。请选择其他名称或文件夹。",
   "The original message was removed, but the edit was not sent. Your revised text is back in the composer.": "原始消息已删除，但编辑未发送。您的修改文本已回到撰写器中。",
+  "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore.": "原始消息已删除，但编辑未发送。您的修改文本已保留在原聊天中，可随时恢复。",
   "the other account": "另一个帐户",
   "The other account": "另一个账户",
   "the other Space": "另一个空间",
