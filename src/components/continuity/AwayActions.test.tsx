@@ -59,6 +59,7 @@ let server: {
   messages: Record<string, object[]>
   draft: () => unknown
   approvals: Record<string, object>
+  unreadable?: boolean
 }
 beforeEach(() => {
   server = {
@@ -71,6 +72,8 @@ beforeEach(() => {
       const path = typeof url === "function" ? url("u1") : url
       if (path === "/api/v5/home/away-digest") return { ok: { state: "saved" } }
       const thread = path.match(/connector-threads\/([^/]+)\/(messages|draft)/)
+      if (thread?.[2] === "messages" && server.unreadable)
+        return { err: new Error("offline") }
       if (thread?.[2] === "messages")
         return {
           ok: { messages: server.messages[thread[1]] ?? [], hasMore: false },
@@ -198,6 +201,31 @@ describe("AwayActions", () => {
     expect(sendConnectorMessage).not.toHaveBeenCalled()
   })
 
+  it("does not offer another try when a failed send had arrived", async () => {
+    sendConnectorMessage.mockImplementationOnce(async () => {
+      server.messages.t1 = [incoming("Yes, 10 works", { isFromSelf: true })]
+      return { err: new Error("connection reset") }
+    })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() => expect(box.value).toBe("Yes, 10 works"))
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.queryByRole("textbox")).toBeNull()
+  })
+
+  it("sends them to the chat when its messages cannot be read", async () => {
+    server.unreadable = true
+    mount({ actions: [reply("t1")] })
+    expect(await screen.findByText("Couldn't load messages")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: /^Reply:/ })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Open chat: Dana" }))
+    await vi.waitFor(() => expect(choices()).toEqual([["open", 0]]))
+  })
+
   it("knows a chat that was answered somewhere else", async () => {
     server.messages.t1 = [incoming("on my way", { isFromSelf: true })]
     mount({ actions: [reply("t1")] })
@@ -218,6 +246,25 @@ describe("AwayActions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Review: Send email" }))
     expect(await screen.findByText("The approval card")).toBeTruthy()
     expect(choices()).toEqual([])
+  })
+
+  it("closes an approval when its time runs out", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    try {
+      server.approvals.a1 = {
+        id: "a1",
+        status: "pending",
+        toolName: "gmail_send",
+        toolTitle: "Send email",
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      }
+      mount({ actions: [{ kind: "approval", id: "a1" }] })
+      await screen.findByRole("button", { name: "Review: Send email" })
+      vi.advanceTimersByTime(75_000)
+      expect(await screen.findByText("Expired: Send email")).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("says how an approval ended", async () => {

@@ -60,12 +60,15 @@ export function AwayReplyRow(props: {
     props.onHandled(value)
   })
 
+  // The chat could not be read, so nothing here says whether it is answered.
+  const unread = () => page.isError && !latest()
   const name = () =>
     props.item.label || latest()?.senderName || t(msg("Message"))
   const text = () => {
     const message = latest()
     if (message?.text.trim()) return message.text.trim()
     if (message?.attachments.length) return t(msg("Sent an attachment"))
+    if (unread()) return t(msg("Couldn't load messages"))
     return t(msg("Waiting for your reply"))
   }
   const photo = useConnectorAvatar(() => {
@@ -129,8 +132,17 @@ export function AwayReplyRow(props: {
       {},
       user
     )
+    // A send that failed on the way back may still have arrived. Read the chat
+    // before offering another try, so edited words are not a second message.
+    const arrived =
+      !!result.err && (await page.refetch()).data?.messages[0]?.isFromSelf
     inFlight = false
     setSending(false)
+    if (arrived) {
+      attempt = undefined
+      clearGenUIDraft(key)
+      return
+    }
     if (result.err) {
       setFailure(toUserFacingError(result.err, t).message)
       return
@@ -198,10 +210,10 @@ export function AwayReplyRow(props: {
         name={name()}
         time={awayMoment(latest()?.sentAt, locale())}
         text={text()}
-        action={t(msg("Reply"))}
-        open={props.open}
+        action={unread() ? t(msg("Open chat")) : t(msg("Reply"))}
+        open={props.open && !unread()}
         busy={props.busy}
-        onAction={() => props.onOpen()}
+        onAction={() => (unread() ? props.onOpenChat() : props.onOpen())}
         onClose={() => props.onClose()}
         onClear={() => props.onClear()}
       >

@@ -1,5 +1,12 @@
 import { Hand } from "lucide-solid"
-import { createEffect, createMemo, Loading, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  Loading,
+  onCleanup,
+  Show,
+} from "solid-js"
 import type { JSX } from "@solidjs/web"
 import type { ToolApproval } from "@/api/chatToolApprovals"
 import { ToolApprovalCard } from "@/components/chat-message/feedCards"
@@ -43,6 +50,10 @@ export function AwayApprovalRow(props: {
   const auth = useAuth()
   const query = useToolApproval(() => props.item.id)
   const row = () => latestQueryData(query)
+  // Expiry comes with time, not with new data. Same pace as the card's clock.
+  const [now, setNow] = createSignal(Date.now())
+  const clock = setInterval(() => setNow(Date.now()), 15_000)
+  onCleanup(() => clearInterval(clock))
   // A decision made anywhere reaches the card state first (chatCardState).
   const status = createMemo(() => {
     const live = row()?.status
@@ -55,7 +66,7 @@ export function AwayApprovalRow(props: {
     if (query.isError && isToolApprovalUnavailable(query.error))
       return "unavailable"
     const expires = row()?.expiresAt
-    if (expires && Date.parse(expires) <= Date.now()) return "expired"
+    if (expires && Date.parse(expires) <= now()) return "expired"
     return "pending"
   })
   const waiting = () => status() === "pending"
