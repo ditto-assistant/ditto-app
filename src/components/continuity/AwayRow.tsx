@@ -6,9 +6,8 @@ import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { revealElement } from "@/lib/chat/scrollController"
 import { cn } from "@/lib/utils"
 
-export const awayButton =
+const awayButton =
   "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full px-4 text-[15px] font-semibold aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-export const awayPrimary = `${awayButton} bg-foreground text-background!`
 export const awaySecondary = `${awayButton} bg-muted text-foreground hover:bg-muted/70`
 export const awayQuiet = `${awayButton} px-3 text-muted-foreground! hover:text-foreground!`
 const icon =

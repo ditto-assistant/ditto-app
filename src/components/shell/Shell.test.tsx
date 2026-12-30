@@ -4653,7 +4653,7 @@ describe("Shell desktop sidebar", () => {
 
   it.each([
     ["settings", "Einstellungen"],
-    ["todos", "Aufgaben"],
+    ["todos", "To-dos"],
     ["files", "Bibliothek"],
     ["archived", "Archiviert"],
   ])("names the %s page in the person's language", async (surface, name) => {
