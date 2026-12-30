@@ -1006,6 +1006,13 @@ export function NewThreadModal() {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let noteRef: HTMLTextAreaElement | undefined
 
+  // Add and Remove can return focus before the activation key is released.
+  let returningToNote = false
+  const focusAfterNoteAction = (event: MouseEvent) => {
+    returningToNote = event.detail === 0
+    moveFocusFromPressed(event, { field: noteRef })
+  }
+
   // Removing a chip hands focus to its suggestion while Enter may still be down.
   const preventRepeatedToggle = (event: KeyboardEvent) => {
     if (event.key === "Enter" && event.repeat) event.preventDefault()
@@ -1399,12 +1406,17 @@ export function NewThreadModal() {
                     )}
                     value={noteText()}
                     onInput={(e) => setNoteText(e.currentTarget.value)}
+                    onBlur={() => {
+                      returningToNote = false
+                    }}
                     onKeyDown={(event) => {
-                      if (
-                        event.key === "Enter" &&
-                        !isComposingKey(event) &&
-                        (event.ctrlKey || event.metaKey)
-                      ) {
+                      if (!event.repeat) returningToNote = false
+                      if (event.key !== "Enter" || isComposingKey(event)) return
+                      if (returningToNote) {
+                        event.preventDefault()
+                        return
+                      }
+                      if (event.ctrlKey || event.metaKey) {
                         event.preventDefault()
                         addNote()
                       }
@@ -1417,7 +1429,7 @@ export function NewThreadModal() {
                       class="min-h-12"
                       onClick={(event) => {
                         // Adding clears the note, which disables this button.
-                        moveFocusFromPressed(event, { field: noteRef })
+                        focusAfterNoteAction(event)
                         addNote()
                       }}
                       disabled={!noteText().trim()}
@@ -1438,7 +1450,7 @@ export function NewThreadModal() {
                           <button
                             type="button"
                             onClick={(event) => {
-                              moveFocusFromPressed(event, { field: noteRef })
+                              focusAfterNoteAction(event)
                               setNotes((prev) =>
                                 prev.filter((_, idx) => idx !== i())
                               )

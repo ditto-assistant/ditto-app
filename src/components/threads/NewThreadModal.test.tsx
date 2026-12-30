@@ -1094,6 +1094,36 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(field)
   })
 
+  it.each(["Add", "Remove"])(
+    "blocks Enter carried from %s note without blocking intentional line breaks",
+    (action) => {
+      render(() => <NewThreadModal />)
+      const field = screen.getByLabelText("Add a note or instruction")
+      fireEvent.input(field, { target: { value: "Alpha" } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+      if (action === "Remove") {
+        fireEvent.input(field, { target: { value: "Bravo" } })
+        flush()
+        const remove = screen.getByRole("button", { name: "Remove note Alpha" })
+        remove.focus()
+        fireEvent.click(remove)
+        flush()
+      }
+      expect(document.activeElement).toBe(field)
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(field, held)).toBe(false)
+      expect(fireEvent.keyDown(field, held)).toBe(false)
+      expect(fireEvent.keyDown(field, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+      expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(field, held)).toBe(true)
+    }
+  )
+
   const editableAgent = (metadata: Session["metadata"] = {}): Session => ({
     id: "research-main",
     agentId: "research-agent",
