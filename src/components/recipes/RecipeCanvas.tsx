@@ -19,6 +19,7 @@ import {
   Component,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   onSettled,
@@ -55,6 +56,7 @@ import {
 } from "./conditionText"
 import { UnknownKeyNote } from "./UnknownKeyNote"
 import { routesExclusively } from "./recipeBranch"
+import { parallelNote, planParallel } from "./recipeParallelPlan"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -440,7 +442,7 @@ export const RecipeCanvas: Component<{
           : e.kind === "branch"
             ? msg("branches to {{name}}")
             : e.kind === "parallel"
-              ? msg("runs in parallel with {{name}}")
+              ? msg("starts {{name}} alongside its other next steps")
               : msg("continues to {{name}}")
       parts.push(
         `${t(verbTemplate, { name: nameOf(e.to) })}${
@@ -1478,6 +1480,29 @@ export const RecipeCanvas: Component<{
               // already reaches `from` would create a cycle, so offer only a
               // loop_back in that case.
               const wouldCycle = () => canReach(props.edges, p().to, p().from)
+              // What Parallel would do here, worked out from the drawn edges so
+              // a linear workflow's implicit chain counts too.
+              const parallel = createMemo(() => {
+                const { from, to } = p()
+                const plan = planParallel<CanvasEdgeVM>(
+                  renderEdges(),
+                  from,
+                  to,
+                  (key) => vmByKey().get(key)?.kind,
+                  (a, b, kind) => ({ from: a, to: b, kind })
+                )
+                return {
+                  offered: plan.ok || plan.reason !== "never",
+                  enabled: plan.ok,
+                  note: parallelNote(
+                    plan,
+                    from,
+                    to,
+                    (key) => vmByKey().get(key)?.name || key,
+                    t
+                  ),
+                }
+              })
               return (
                 <ConnectPopover
                   x={p().x}
@@ -1485,6 +1510,7 @@ export const RecipeCanvas: Component<{
                   contextKeys={props.contextKeys ?? []}
                   existing={existing()}
                   wouldCycle={wouldCycle()}
+                  parallel={parallel()}
                   addsRouter={
                     !routesExclusively(vmByKey().get(p().from)?.kind ?? "")
                   }
@@ -1644,6 +1670,8 @@ const ConnectPopover: Component<{
   contextKeys: string[]
   existing?: CanvasEdgeVM
   wouldCycle: boolean
+  // Whether the two steps can run that way, with what it does or why not.
+  parallel: { offered: boolean; enabled: boolean; note: string }
   // The step can't pick a path itself, so a branch puts a router after it.
   addsRouter: boolean
   onCancel: () => void
@@ -1672,7 +1700,9 @@ const ConnectPopover: Component<{
   const availableKinds = (): EdgeKind[] =>
     props.wouldCycle
       ? ["loop_back"]
-      : ["seq", "branch", "loop_back", "parallel"]
+      : props.parallel.offered
+        ? ["seq", "branch", "loop_back", "parallel"]
+        : ["seq", "branch", "loop_back"]
 
   const title = () =>
     props.existing ? t(msg("Change this connection")) : t(msg("Connect as…"))
@@ -1690,7 +1720,11 @@ const ConnectPopover: Component<{
         }
       : null
 
+  const parallelNoteId = createUniqueId()
+  const isOff = (k: EdgeKind) => k === "parallel" && !props.parallel.enabled
+
   const pick = (k: EdgeKind) => {
+    if (isOff(k)) return
     // seq/parallel need no guard — emit immediately.
     if (k === "seq" || k === "parallel") {
       props.onConfirm(k, null, 0)
@@ -1842,11 +1876,20 @@ const ConnectPopover: Component<{
           {(k) => (
             <button
               type="button"
-              class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+              class={[
+                "flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                isOff(k) ? "cursor-not-allowed" : "hover:bg-muted",
+              ]}
+              aria-label={t(EDGE_KIND_LABEL[k])}
+              aria-disabled={isOff(k) ? "true" : undefined}
+              aria-describedby={k === "parallel" ? parallelNoteId : undefined}
               onClick={() => pick(k)}
             >
               <span
-                class="flex h-5 w-5 items-center justify-center rounded font-mono text-xs font-bold"
+                class={[
+                  "flex h-5 w-5 shrink-0 items-center justify-center rounded font-mono text-xs font-bold",
+                  { "opacity-50": isOff(k) },
+                ]}
                 style={{
                   background:
                     k === "branch" || k === "loop_back"
@@ -1864,7 +1907,19 @@ const ConnectPopover: Component<{
                       ? "↺"
                       : "⇉"}
               </span>
-              {t(EDGE_KIND_LABEL[k])}
+              <span class="min-w-0 break-words">
+                <span class={{ "opacity-50": isOff(k) }}>
+                  {t(EDGE_KIND_LABEL[k])}
+                </span>
+                <Show when={k === "parallel"}>
+                  <span
+                    id={parallelNoteId}
+                    class="block text-xs text-muted-foreground"
+                  >
+                    {props.parallel.note}
+                  </span>
+                </Show>
+              </span>
             </button>
           )}
         </For>

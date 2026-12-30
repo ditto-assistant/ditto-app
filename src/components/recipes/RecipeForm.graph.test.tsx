@@ -1167,3 +1167,90 @@ describe("branching from a step that can't pick a path (DITTO-4945)", () => {
     expect(err?.message).toMatch(/Enter a number to compare with/)
   })
 })
+
+describe("Parallel in the connect menu (DITTO-4963)", () => {
+  const step = (id: string, name: string) => ({
+    id,
+    key: id,
+    name,
+    kind: "agentic" as const,
+    goal: `Do ${name}.`,
+  })
+  const mount = () => {
+    // jsdom has no pointer capture.
+    HTMLElement.prototype.setPointerCapture ??= () => {}
+    HTMLElement.prototype.releasePointerCapture ??= () => {}
+    let handle: RecipeFormHandle | undefined
+    const { container } = render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Three steps",
+            steps: [step("a", "One"), step("b", "Two"), step("c", "Three")],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    // Drags one step's bottom dot onto another step's card.
+    const connect = (fromIndex: number, to: string) => {
+      const card = container.querySelector<HTMLElement>(
+        `[data-node-key="${to}"]`
+      )!
+      fireEvent.pointerDown(
+        container.querySelectorAll(".cursor-crosshair")[fromIndex],
+        { pointerId: 1 }
+      )
+      fireEvent.pointerUp(window, {
+        pointerId: 1,
+        clientX: parseFloat(card.style.left) + 20,
+        clientY: parseFloat(card.style.top) + 20,
+      })
+      flush()
+      return screen.getByRole("button", { name: "Parallel" })
+    }
+    const edges = () =>
+      (handle!.spec().edges ?? []).map((e) => `${e.from}>${e.to}:${e.kind}`)
+    return { connect, edges }
+  }
+
+  it("frees the step from the one it used to wait for", () => {
+    const { connect, edges } = mount()
+    const parallel = connect(0, "c")
+    expect(parallel.textContent).toContain("without waiting for")
+    fireEvent.click(parallel)
+    flush()
+    expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+
+  it("says why it can't be chosen, and then does nothing", () => {
+    const { connect, edges } = mount()
+    const before = edges()
+    const parallel = connect(0, "b")
+    expect(parallel.getAttribute("aria-disabled")).toBe("true")
+    expect(parallel.textContent).toContain("can run at the same time")
+    fireEvent.click(parallel)
+    flush()
+    expect(edges()).toEqual(before)
+    expect(screen.getByRole("dialog")).toBeTruthy()
+  })
+
+  it("does the same from the connection's settings", () => {
+    const { connect, edges } = mount()
+    connect(0, "c")
+    fireEvent.click(screen.getByRole("button", { name: "Next step" }))
+    flush()
+    expect(edges()).toContain("b>c:seq")
+    fireEvent.click(
+      screen.getByRole("button", { name: /^Edit .* from One to Three/ })
+    )
+    flush()
+    fireEvent.change(screen.getByLabelText("Connection type"), {
+      target: { value: "parallel" },
+    })
+    flush()
+    expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+})
