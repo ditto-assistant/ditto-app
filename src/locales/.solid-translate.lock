@@ -74122,6 +74122,38 @@
       "hash": "3c56604de73e8e7d",
       "source": "Mute a thread or agent"
     },
+    "1 update": {
+      "hash": "b89662bc1372692e",
+      "source": "1 update"
+    },
+    "{{count}} updates": {
+      "hash": "761fff0718572bba",
+      "source": "{{count}} updates"
+    },
+    "Could not change this notification channel": {
+      "hash": "951cdf68633b45cf",
+      "source": "Could not change this notification channel"
+    },
+    "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply.": {
+      "hash": "68fa0053d32673b7",
+      "source": "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply."
+    },
+    "Marked as a notification channel. Your summaries list it as updates.": {
+      "hash": "9602c9b25e500071",
+      "source": "Marked as a notification channel. Your summaries list it as updates."
+    },
+    "Memory and notifications": {
+      "hash": "63d714bf49c80da8",
+      "source": "Memory and notifications"
+    },
+    "No longer a notification channel.": {
+      "hash": "69fc44ddf797d43c",
+      "source": "No longer a notification channel."
+    },
+    "Notification channel": {
+      "hash": "ddc6ce29f43faf85",
+      "source": "Notification channel"
+    },
     "Mute conversations and agents": {
       "hash": "09db0e24ec0b5be7",
       "source": "Mute conversations and agents"

@@ -2040,6 +2040,14 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                             runs: 1,
                           },
                         ],
+                        updates: [
+                          {
+                            sessionId: "external:slack-away-3",
+                            provider: "slack",
+                            name: "#jira",
+                            count: 12,
+                          },
+                        ],
                       }),
                 },
               },
@@ -2439,6 +2447,18 @@ export const setSimulatorSessionMemorySaving = (
   simulatorSessions[idx] = { ...session, memorySaving: enabled }
   persistSimulatorSessionMemorySaving(sessionId, enabled)
   return { memorySaving: enabled, catchUpQueued: enabled && !wasOn }
+}
+
+/** Mirrors PUT .../connector-threads/{id}/notification-channel. */
+export const setSimulatorNotificationChannel = (
+  sessionId: string,
+  enabled: boolean
+): boolean => {
+  const idx = simulatorSessions.findIndex((session) => session.id === sessionId)
+  const session = simulatorSessions[idx]
+  if (session?.type !== "external" || !session.metadata?.provider) return false
+  simulatorSessions[idx] = { ...session, notificationChannel: enabled }
+  return true
 }
 
 type SimulatorMutedThread = {
@@ -3991,6 +4011,14 @@ if (
       "Theo Marsh",
       "Which venue did you pick for the offsite?",
       40,
+    ],
+    [
+      "external:slack-away-3",
+      "slack",
+      "Slack",
+      "#jira",
+      "Omar created a Bug: Notifications panel stays in English in other languages",
+      15,
     ],
   ] as const) {
     const at = new Date(Date.now() - minutes * 60_000).toISOString()
