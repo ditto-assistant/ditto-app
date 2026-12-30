@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 
@@ -95,14 +96,16 @@ vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
 
-function renderSection() {
+function renderSection(
+  props: Partial<Parameters<typeof AgentPublishSection>[0]> = {}
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
       <form aria-label="Edit agent">
-        <AgentPublishSection agentId="main" />
+        <AgentPublishSection agentId="main" {...props} />
       </form>
     </QueryClientProvider>
   ))
@@ -338,5 +341,42 @@ describe("AgentPublishSection", () => {
       )
     ).toBeInTheDocument()
     expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it("leaves the editor to claim a handle (DITTO-4931)", async () => {
+    const leave = vi.fn()
+    renderSection({ leave })
+    await screen.findByTestId("agent-publish-section")
+    refuse = { status: 409, body: { code: "peer_publish_needs_username" } }
+    fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Claim a handle" })
+    )
+    expect(leave).toHaveBeenCalledOnce()
+    expect(requestSettings).not.toHaveBeenCalled()
+    leave.mock.calls[0][0]()
+    expect(requestSettings).toHaveBeenCalledWith("general")
+  })
+
+  it("reports unsaved edits only for what the person typed", async () => {
+    stored.public = true
+    let unsaved = false
+    renderSection({
+      onUnsavedChange: (next) => {
+        unsaved = next
+      },
+    })
+    const name = await screen.findByLabelText("Public name")
+    // Unpublishing clears the saved name while the field keeps it.
+    fireEvent.click(screen.getByRole("button", { name: "Unpublish" }))
+    await screen.findByRole("button", { name: "Publish agent" })
+    expect(name).toHaveValue("Travel agent")
+    expect(unsaved).toBe(false)
+
+    fireEvent.input(name, { target: { value: "Trips" } })
+    flush()
+    expect(unsaved).toBe(true)
+    fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
+    await waitFor(() => expect(unsaved).toBe(false))
   })
 })

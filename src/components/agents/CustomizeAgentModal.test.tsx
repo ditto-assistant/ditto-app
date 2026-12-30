@@ -139,6 +139,32 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each(["New Chat", " Main Agent "])(
+    "focuses the rejected Ditto name and clears the error on edit (%s)",
+    (value) => {
+      mountModal()
+      openCustomizeAgentModal(mainAgent, { focusField: "avatar" })
+      flush()
+      const input = screen.getByTestId("customize-agent-name-input")
+      const save = screen.getByTestId("customize-agent-save")
+      fireEvent.input(input, { target: { value } })
+      flush()
+      save.focus()
+      fireEvent.click(save)
+      flush()
+      expect(input).toHaveFocus()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      expect(input).toHaveAccessibleDescription(
+        "Please choose a different name for Ditto"
+      )
+      expect(mocks.updateChatAgent).not.toHaveBeenCalled()
+      fireEvent.input(input, { target: { value: "Nova" } })
+      flush()
+      expect(input).not.toHaveAttribute("aria-invalid")
+      expect(input).not.toHaveAttribute("aria-describedby")
+    }
+  )
+
   it.each([customAgent, mainAgent])(
     "prevents modified Enter from submitting a $kind name draft",
     (agent) => {

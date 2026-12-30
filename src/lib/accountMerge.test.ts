@@ -12,6 +12,7 @@ import {
   confirmTargetForMergeAccount,
   defaultSpaceChoices,
   emailsMatch,
+  incomingPendingMergeRequests,
   mergeHistory,
   mergeLocks,
   mergeRunMode,
@@ -418,8 +419,10 @@ describe("merge request summary", () => {
 })
 
 describe("mergeLocks", () => {
-  it("blocks a new account merge while one is open or needs finishing", () => {
-    expect(mergeLocks([request({ status: "pending" })])).toEqual({
+  it("blocks a new account merge while an outgoing request is open or a merge is running/finishing", () => {
+    expect(
+      mergeLocks([request({ role: "source", status: "pending" })])
+    ).toEqual({
       accountMergeOpen: true,
       accountMergeRunning: false,
     })
@@ -431,6 +434,46 @@ describe("mergeLocks", () => {
       mergeLocks([request({ status: "failed", errorCode: "finish_failed" })])
         .accountMergeOpen
     ).toBe(true)
+  })
+
+  it("does not block starting a merge when only incoming pending requests exist", () => {
+    expect(
+      mergeLocks([request({ role: "target", status: "pending" })])
+    ).toEqual({
+      accountMergeOpen: false,
+      accountMergeRunning: false,
+    })
+  })
+
+  it("sorts incoming pending merge requests newest first", () => {
+    const now = Date.parse("2026-11-10T12:00:00Z")
+    const sorted = incomingPendingMergeRequests(
+      [
+        request({
+          id: "older",
+          role: "target",
+          status: "pending",
+          sourceApprovedAt: "2026-11-10T08:00:00Z",
+          expiresAt: "2026-11-11T08:00:00Z",
+        }),
+        request({
+          id: "outgoing",
+          role: "source",
+          status: "pending",
+          sourceApprovedAt: "2026-11-10T11:00:00Z",
+          expiresAt: "2026-11-11T11:00:00Z",
+        }),
+        request({
+          id: "newest",
+          role: "target",
+          status: "pending",
+          sourceApprovedAt: "2026-11-10T10:00:00Z",
+          expiresAt: "2026-11-11T10:00:00Z",
+        }),
+      ],
+      now
+    )
+    expect(sorted.map((r) => r.id)).toEqual(["newest", "older"])
   })
 
   it("leaves both open when requests are finished, cancelled or absent", () => {

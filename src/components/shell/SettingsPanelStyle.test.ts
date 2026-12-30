@@ -21,6 +21,20 @@ const fullWidthPages = [
 ]
 
 describe("V2 shared settings panel styles", () => {
+  // A hidden box still scrolls for scrollIntoView(), which pushed the workflow
+  // form under the top bar with no way to scroll it back (DITTO-4898).
+  it("clips the page wrapper so nothing inside can scroll it", () => {
+    const studio = readFileSync(
+      resolve("src/components/shell/StudioSettings.css"),
+      "utf8"
+    )
+    const wrapper = studio.match(
+      /\n\.studio-shell \.studio-settings-content \{([^}]*)\}/
+    )?.[1]
+    const overflows = [...(wrapper ?? "").matchAll(/^\s*overflow: (\w+);/gm)]
+    expect(overflows.map((match) => match[1])).toEqual(["hidden", "clip"])
+  })
+
   it.each(fullWidthPages)(
     "does not apply bounded form row rules to the %s page",
     (pageClass) => {

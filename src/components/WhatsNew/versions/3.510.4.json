@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Make replies and personality results easier to read",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the beginning of a quoted message when you open it",
+          "description": "Jumping to a long message from a reply now keeps its beginning visible, so you can start reading without scrolling back up."
+        },
+        {
+          "type": "improved",
+          "title": "Read headings and tables in reply quotes",
+          "description": "Headings and tables in quoted replies now keep their content visible as plain text, making it easier to understand what the reply refers to."
+        },
+        {
+          "type": "improved",
+          "title": "Scan personality results more easily",
+          "description": "Personality assessment headings and buttons now use sentence case for a more consistent reading experience."
+        }
+      ]
+    }
+  ]
+}

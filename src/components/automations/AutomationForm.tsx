@@ -74,6 +74,7 @@ import { CodeModeValidator } from "./CodeModeValidator"
 import { ToolAccessMatrix } from "./ToolAccessMatrix"
 import { CronBuilder } from "./CronBuilder"
 import { cronError, formatCron } from "./cronFormat"
+import { isCronWithoutDay } from "./cronWithoutDay"
 import type { JSX } from "@solidjs/web"
 
 // millicents <-> dollars (100_000 millicents = $1).
@@ -466,6 +467,8 @@ export const AutomationForm: Component<{
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       props.onDraftId?.(id)
     },
+    onDraftLeft: () =>
+      queryClient.invalidateQueries({ queryKey: ["automations"] }),
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
@@ -652,7 +655,9 @@ export const AutomationForm: Component<{
   })
   // Live plain-language preview of the chosen recurring schedule.
   const schedulePreview = createMemo(() =>
-    f.cronExpr.trim() ? formatCron(f.cronExpr, f.timezone) : ""
+    f.cronExpr.trim() && !isCronWithoutDay(f.cronExpr)
+      ? formatCron(f.cronExpr, f.timezone)
+      : ""
   )
   // A run is on Auto unless a model is picked: with no model chosen, Ditto
   // picks one each run at the default Auto level.
@@ -686,6 +691,7 @@ export const AutomationForm: Component<{
   const validationError = createMemo<string | null>(() => {
     if (!f.name.trim()) return t(msg("Name is required."))
     if (f.triggerType === "cron") {
+      if (isCronWithoutDay(f.cronExpr)) return t(msg("Pick a day."))
       const ce = cronError(f.cronExpr)
       if (ce) return ce
     }

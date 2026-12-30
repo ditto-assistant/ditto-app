@@ -80,7 +80,7 @@ function OwnerRate(props: { address: string }) {
 /** A send refusal the page explains in place instead of in a toast. */
 type InlineSendProblem = Extract<
   PeerTalkFailure,
-  "insufficient_credits" | "rate_limited" | "invalid"
+  "insufficient_credits" | "rate_limited" | "invalid" | "fee_changed"
 >
 
 /**
@@ -154,7 +154,8 @@ export default function PeerTalk() {
     !!draft().trim() && !sending() && !!agent() && !tooLong()
 
   const submit = async () => {
-    if (!canSend()) return
+    const current = agent()
+    if (!canSend() || !current) return
     const body = draft().trim()
     if (!pendingSend || pendingSend.body !== body) {
       pendingSend = { body, id: crypto.randomUUID() }
@@ -164,7 +165,11 @@ export default function PeerTalk() {
     // Sending brings the visitor back to the end of the conversation.
     feedScroll?.toLatest({ reason: "send" })
     try {
-      await send.mutate({ body, clientMessageID: pendingSend.id })
+      await send.mutate({
+        body,
+        clientMessageID: pendingSend.id,
+        maxFeeCredits: current.price.fee_credits,
+      })
       pendingSend = null
       setDraft("")
       if (textarea) {
@@ -178,6 +183,10 @@ export default function PeerTalk() {
         failure === "rate_limited" ||
         failure === "invalid"
       ) {
+        setProblem(failure)
+      } else if (failure === "fee_changed") {
+        // Show the new price before the visitor can agree to it.
+        await agentQuery.refetch()
         setProblem(failure)
       } else {
         notifyError(err, t, {
@@ -499,6 +508,15 @@ export default function PeerTalk() {
                               <T>
                                 You're sending messages quickly. Wait a moment,
                                 then send again.
+                              </T>
+                            </span>
+                          </Match>
+                          <Match when={p() === "fee_changed"}>
+                            <span class="min-w-0">
+                              <T>
+                                The price of this agent went up, so your message
+                                wasn't sent. Check the new price above, then
+                                send again.
                               </T>
                             </span>
                           </Match>

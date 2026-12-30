@@ -1,19 +1,38 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import { ArrowUp, Loader2, X } from "lucide-solid"
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
+  CONNECTOR_SEND_MAX_BYTES,
+  CONNECTOR_SEND_MAX_FILES,
   type ConnectorMessage,
   ConnectorMessagesPageSchema,
   connectorReplyDraftPath,
   ConnectorReplyDraftSchema,
   sendConnectorMessage,
 } from "@/api/connectors"
+import { composerAgentActionColors } from "@/components/composer/composerShape"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { resolvePixelLookForThread } from "@/components/live/livePixelLook"
+import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
+import {
+  MAX_DISCORD_ATTACHMENT_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+  MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
+} from "@/desktop/local-chat-model"
 import { useAuth } from "@/hooks/useAuth"
+import { useAutoResizeTextarea } from "@/hooks/useAutoResizeTextarea"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { useThreads } from "@/hooks/useThreads"
 import { msg, useAppLocale } from "@/i18n"
 import type { AwayAction } from "@/lib/awaySnapshot"
 import { awayMoment } from "@/lib/awayDigestTime"
+import {
+  addConnectorFiles,
+  connectorFileRejectionMessage,
+  connectorPastedFileName,
+} from "@/lib/connectorChat"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
 import {
   clearGenUIDraft,
@@ -24,7 +43,78 @@ import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { cn } from "@/lib/utils"
-import { awayPrimary, awayQuiet, AwayRow } from "./AwayRow"
+import { awayQuiet, AwayRow } from "./AwayRow"
+
+/** What one message can carry in the app it goes to. */
+const imageLimits = (provider?: string) =>
+  provider === "googlemessages"
+    ? {
+        maxFiles: MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+        maxBytes: MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
+        maxFileBytes: MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+      }
+    : {
+        maxFiles: CONNECTOR_SEND_MAX_FILES,
+        maxBytes: CONNECTOR_SEND_MAX_BYTES,
+        maxFileBytes:
+          provider === "discord" ? MAX_DISCORD_ATTACHMENT_BYTES : undefined,
+      }
+
+/** Images on the clipboard: a screenshot, or one copied from a page. */
+function clipboardImages(data: DataTransfer | null): File[] {
+  const direct = [...(data?.files ?? [])]
+  const files =
+    direct.length > 0
+      ? direct
+      : [...(data?.items ?? [])].flatMap((item) => item.getAsFile() ?? [])
+  return files
+    .filter((file) => file.type.startsWith("image/"))
+    .map(
+      (file) =>
+        new File([file], connectorPastedFileName(file), { type: file.type })
+    )
+}
+
+function PastedImage(props: {
+  file: File
+  busy: boolean
+  onRemove: () => void
+}) {
+  const { t } = useAppLocale()
+  const [src, setSrc] = createSignal<string>()
+  createEffect(
+    () => props.file,
+    (file) => {
+      const url = URL.createObjectURL(file)
+      setSrc(url)
+      return () => URL.revokeObjectURL(url)
+    }
+  )
+  return (
+    <li class="relative m-0! size-[72px] shrink-0 p-0!">
+      <Show when={src()}>
+        {(url) => (
+          <img
+            src={url()}
+            alt={props.file.name}
+            class="not-prose m-0! size-full rounded-2xl border border-border object-cover"
+          />
+        )}
+      </Show>
+      <button
+        type="button"
+        class="absolute -top-1.5 -right-1.5 inline-flex size-6 items-center justify-center rounded-full border border-border bg-background text-foreground! after:absolute after:-inset-2.5 hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-disabled:opacity-50"
+        aria-label={t(msg("Remove {{name}}"), { name: props.file.name })}
+        {...busyControlAttrs(props.busy)}
+        onClick={() => {
+          if (!props.busy) props.onRemove()
+        }}
+      >
+        <X class="size-3.5" aria-hidden="true" />
+      </button>
+    </li>
+  )
+}
 
 /** The newest message, read from the conversation itself each time. */
 const latestKey = (sessionID: string) => ["away-latest-message", sessionID]
@@ -45,6 +135,14 @@ export function AwayReplyRow(props: {
   const { t, locale } = useAppLocale()
   const auth = useAuth()
   const client = useQueryClient()
+  const { sessions, sidebarAgents } = useThreads()
+  const kgID = useActiveGraphKgID()
+  // Send wears Main Ditto's color, as it does in the message bar below.
+  const palette = createMemo(() =>
+    composerAgentActionColors(
+      resolvePixelLookForThread(null, sessions(), sidebarAgents(), kgID()).color
+    )
+  )
   const page = useDittoQuery({
     queryKey: () => latestKey(props.item.id),
     url: (uid) =>
@@ -109,9 +207,26 @@ export function AwayReplyRow(props: {
 
   const [sending, setSending] = createSignal(false)
   const [failure, setFailure] = createSignal("")
+  // Pasted images wait here with the words and go out as one message.
+  const [images, setImages] = createSignal<readonly File[]>([])
+  const canSend = () => !sending() && (!!value().trim() || images().length > 0)
+  function onPaste(event: ClipboardEvent) {
+    const pasted = clipboardImages(event.clipboardData)
+    if (!pasted.length) return
+    // A copied image often brings a scrap of markup with it. Keep that out.
+    event.preventDefault()
+    if (inFlight) return
+    const chosen = addConnectorFiles(
+      images(),
+      pasted,
+      imageLimits(props.item.provider)
+    )
+    setImages(chosen.files)
+    setFailure(connectorFileRejectionMessage(chosen, t))
+  }
   // One id per message to send, kept across retries so the server can tell a
-  // retry from a second message. Different words are a different message.
-  let attempt: { text: string; id: string } | undefined
+  // retry from a second message. Different words or images are a different one.
+  let attempt: { text: string; files: readonly File[]; id: string } | undefined
   let inFlight = false
   async function send() {
     // What is in the box, even if it was typed in this same moment.
@@ -119,13 +234,25 @@ export function AwayReplyRow(props: {
     const user = auth.user()
     const session = props.item.id
     const key = draftKey()
-    if (!body || inFlight || !user || user.uid !== props.owner) return
+    const files = images()
+    if (
+      (!body && !files.length) ||
+      inFlight ||
+      !user ||
+      user.uid !== props.owner
+    )
+      return
     const refreshChat = () =>
       void client.invalidateQueries({
         queryKey: ["connector-messages", user.uid, session],
       })
-    if (attempt?.text !== body)
-      attempt = { text: body, id: crypto.randomUUID() }
+    // By file, not by list: a paste that was turned away leaves a new list.
+    const same =
+      attempt?.text === body &&
+      attempt.files.length === files.length &&
+      files.every((file, i) => file === attempt?.files[i])
+    if (!attempt || !same)
+      attempt = { text: body, files, id: crypto.randomUUID() }
     inFlight = true
     setSending(true)
     setFailure("")
@@ -133,7 +260,7 @@ export function AwayReplyRow(props: {
       session,
       body,
       attempt.id,
-      {},
+      { files },
       user
     )
     // A send that failed on the way back may still have arrived. Read the chat
@@ -148,6 +275,7 @@ export function AwayReplyRow(props: {
       // sent: a reply from another device is not this one.
       if (newest.text.trim() === body) {
         attempt = undefined
+        setImages([])
         clearGenUIDraft(key)
       }
       refreshChat()
@@ -158,6 +286,7 @@ export function AwayReplyRow(props: {
       return
     }
     attempt = undefined
+    setImages([])
     clearGenUIDraft(key)
     // The send is the newest message, whatever the app echoes back.
     setSent({ ...result.ok, isFromSelf: true })
@@ -166,17 +295,13 @@ export function AwayReplyRow(props: {
   }
 
   let box: HTMLTextAreaElement | undefined
-  const fit = () => {
-    if (!box) return
-    box.style.height = "auto"
-    box.style.height = `${Math.min(box.scrollHeight, 200)}px`
-  }
-  createEffect(
-    () => [value(), props.open] as const,
-    () => {
-      fit()
-    }
-  )
+  // The whole draft shows, since it is read before it is sent. CSS sizes the
+  // box where it can; elsewhere this does, and max-h still caps it.
+  useAutoResizeTextarea(() => box ?? null, {
+    value: () => (props.open ? value() : ""),
+    maxHeight: Infinity,
+    debounceMs: 0,
+  })
   const fieldId = () => `away-reply-${props.item.id}`
 
   return (
@@ -235,47 +360,87 @@ export function AwayReplyRow(props: {
               <span role="status">{hint()}</span>
             </Show>
           </label>
-          <div class="flex items-end gap-1.5 rounded-[26px] border border-border bg-card py-1 pr-1 pl-4 focus-within:border-ring">
-            <textarea
-              id={fieldId()}
-              ref={(element) => {
-                box = element
-                queueMicrotask(() => {
-                  fit()
-                  // A tap on a phone opens the row, not the keyboard.
-                  if (window.matchMedia?.("(pointer: fine)").matches)
-                    element.focus({ preventScroll: true })
-                })
-              }}
-              rows={1}
-              value={value()}
-              readonly={sending()}
-              class="min-h-11 min-w-0 flex-1 resize-none bg-transparent p-0! py-2.5! text-base leading-6 [box-shadow:none]! outline-none!"
-              onInput={(event) =>
-                saveGenUIDraft(draftKey(), {
-                  reply: event.currentTarget.value,
-                })
-              }
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  (event.metaKey || event.ctrlKey) &&
-                  !event.isComposing
-                ) {
-                  event.preventDefault()
-                  void send()
+          {/* The message bar's own size, edge and round button. */}
+          <div class="rounded-[26px] border border-[var(--app-bar-border,var(--app-line))] bg-[var(--app-header-surface,var(--app-surface))] px-1 py-[3px] focus-within:border-[color-mix(in_oklch,var(--app-ink)_28%,var(--app-line))]">
+            <Show when={images().length > 0}>
+              <ul class="m-0! flex list-none flex-wrap gap-3 p-0! px-2! pt-2!">
+                <For each={images()}>
+                  {(file) => (
+                    <PastedImage
+                      file={file}
+                      busy={sending()}
+                      onRemove={() => {
+                        setImages((all) => all.filter((one) => one !== file))
+                        setFailure("")
+                        box?.focus()
+                      }}
+                    />
+                  )}
+                </For>
+              </ul>
+            </Show>
+            <div class="flex items-end gap-1.5">
+              <textarea
+                id={fieldId()}
+                ref={(element) => {
+                  box = element
+                  queueMicrotask(() => {
+                    // A tap on a phone opens the row, not the keyboard.
+                    if (window.matchMedia?.("(pointer: fine)").matches)
+                      element.focus({ preventScroll: true })
+                  })
+                }}
+                rows={1}
+                value={value()}
+                readonly={sending()}
+                onPaste={onPaste}
+                class="field-sizing-content max-h-[60vh] min-h-11 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-[11px]! pr-0! pl-3! text-base/[22px]! [box-shadow:none]! outline-none!"
+                onInput={(event) =>
+                  saveGenUIDraft(draftKey(), {
+                    reply: event.currentTarget.value,
+                  })
                 }
-              }}
-            />
-            <button
-              type="button"
-              class={awayPrimary}
-              aria-disabled={sending() || !value().trim() ? "true" : undefined}
-              aria-busy={sending() ? "true" : undefined}
-              onClick={() => void send()}
-            >
-              {sending() ? t(msg("Sending…")) : t(msg("Send"))}
-            </button>
+                onKeyDown={(event) => {
+                  if (
+                    event.key === "Enter" &&
+                    (event.metaKey || event.ctrlKey) &&
+                    !event.isComposing
+                  ) {
+                    event.preventDefault()
+                    void send()
+                  }
+                }}
+              />
+              <button
+                type="button"
+                class="inline-flex size-11 shrink-0 items-center justify-center rounded-full border-4 border-transparent bg-(--away-send) bg-clip-padding p-0 text-(--away-send-ink)! transition-[background-color,transform] duration-150 not-aria-disabled:hover:bg-(--away-send-hover) focus-visible:outline-2 focus-visible:outline-ring not-aria-disabled:active:scale-[0.94] aria-disabled:bg-[color-mix(in_oklch,var(--app-ink)_11%,var(--app-surface))] aria-disabled:text-muted-foreground!"
+                style={{
+                  "--away-send": palette().bg,
+                  "--away-send-hover": palette().hoverBg,
+                  "--away-send-ink": palette().ink,
+                }}
+                aria-label={sending() ? t(msg("Sending…")) : t(msg("Send"))}
+                aria-disabled={canSend() ? undefined : "true"}
+                aria-busy={sending() ? "true" : undefined}
+                onClick={() => void send()}
+              >
+                <Show
+                  when={!sending()}
+                  fallback={
+                    <Loader2
+                      class="size-[18px] animate-spin"
+                      aria-hidden="true"
+                    />
+                  }
+                >
+                  <ArrowUp
+                    class="size-[18px]"
+                    stroke-width={2.2}
+                    aria-hidden="true"
+                  />
+                </Show>
+              </button>
+            </div>
           </div>
           <Show when={failure()}>
             <p role="alert" class="text-sm text-destructive">

@@ -32,7 +32,6 @@ vi.mock("@/hooks/useAutomations", () => ({
       return { runs: mocks.runs }
     },
   }),
-  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
   useRunAutomationNow: () => ({ isPending: false, mutate: vi.fn() }),
   useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
 }))
@@ -69,7 +68,7 @@ it("puts focus back on Edit when the form closes", async () => {
         automation={automation}
         onBack={() => {}}
         onSelectRun={() => {}}
-        onDeleted={() => {}}
+        onDelete={() => {}}
         writable
       />
     </ConfirmationDialogProvider>
@@ -119,7 +118,7 @@ describe("AutomationDetail bounded run budget UI", () => {
           automation={activeBounded}
           onBack={() => {}}
           onSelectRun={() => {}}
-          onDeleted={() => {}}
+          onDelete={() => {}}
           writable
         />
       </ConfirmationDialogProvider>
@@ -159,7 +158,7 @@ describe("AutomationDetail bounded run budget UI", () => {
           automation={expiresOnly}
           onBack={() => {}}
           onSelectRun={() => {}}
-          onDeleted={() => {}}
+          onDelete={() => {}}
           writable
         />
       </ConfirmationDialogProvider>
@@ -202,7 +201,7 @@ describe("AutomationDetail bounded run budget UI", () => {
           automation={completed}
           onBack={() => {}}
           onSelectRun={onSelectRun}
-          onDeleted={() => {}}
+          onDelete={() => {}}
           writable
         />
       </ConfirmationDialogProvider>
@@ -266,7 +265,7 @@ describe("AutomationDetail bounded run budget UI", () => {
           automation={completed}
           onBack={() => {}}
           onSelectRun={onSelectRun}
-          onDeleted={() => {}}
+          onDelete={() => {}}
           writable
         />
       </ConfirmationDialogProvider>

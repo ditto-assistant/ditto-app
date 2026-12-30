@@ -36,7 +36,7 @@ const ErrorState: Component<ErrorStateProps> = (props) => (
     <p class="text-muted-foreground mb-4">{props.message}</p>
     <Show when={props.onRetry}>
       <Button ref={props.retryRef} onClick={props.onRetry} variant="outline">
-        {props.retryLabel || <T>Try Again</T>}
+        {props.retryLabel || <T>Try again</T>}
       </Button>
     </Show>
   </div>

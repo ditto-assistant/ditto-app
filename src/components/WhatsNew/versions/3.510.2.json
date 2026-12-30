@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clear skill download feedback when switching skills",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep download feedback with the skill you downloaded",
+          "description": "When you switch to another skill, Ditto now clears the previous skill’s download message so it won’t appear to describe the newly selected skill."
+        }
+      ]
+    }
+  ]
+}

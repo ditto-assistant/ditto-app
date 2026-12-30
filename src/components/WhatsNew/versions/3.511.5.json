@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Mobile notifications",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open notifications from the phone home",
+          "description": "A notification bell is now available on the phone home screen, so you can open your notifications there."
+        },
+        {
+          "type": "fixed",
+          "title": "Stop settled approvals from asking again",
+          "description": "Resolved approvals no longer reappear as requests for your attention."
+        }
+      ]
+    }
+  ]
+}

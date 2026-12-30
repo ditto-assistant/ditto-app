@@ -58,6 +58,12 @@ import { isComposingKey } from "@/lib/isComposingKey"
 
 const DRAG_THRESHOLD_PX = 5
 
+// Back and the edit controls can transfer focus before Enter is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 type SidebarAppEntry =
   | {
       key: string
@@ -696,6 +702,7 @@ export default function ChatAppsSection(props: {
                     aria-expanded="false"
                     aria-label={t(msg("Edit apps"))}
                     title={props.mobile ? t(msg("Edit apps")) : undefined}
+                    onKeyDown={preventRepeatedEnter}
                     onClick={toggleEditing}
                   >
                     <SlidersHorizontal size={14} aria-hidden="true" />
@@ -712,6 +719,7 @@ export default function ChatAppsSection(props: {
                 class="bot-apps-head__done"
                 data-testid="apps-edit-toggle"
                 aria-expanded="true"
+                onKeyDown={preventRepeatedEnter}
                 onClick={toggleEditing}
               >
                 <T>Done</T>
@@ -898,6 +906,7 @@ export default function ChatAppsSection(props: {
                               }
                               return
                             }
+                            preventRepeatedEnter(event)
                             press.onKeyDown(event)
                           }}
                           onClick={(event: MouseEvent) => {

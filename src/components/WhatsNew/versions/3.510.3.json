@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Handle blocked Discord sign-ins clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Pause QR sign-in after Discord refuses access",
+          "description": "If Discord blocks the final step of a QR sign-in, Ditto now explains that your account isn't connected and pauses new QR codes while the block is active. This avoids asking you to repeat a scan that Discord will refuse."
+        }
+      ]
+    }
+  ]
+}

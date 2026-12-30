@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Question cards",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep your place while answering questions",
+          "description": "Keyboard focus stays in a question card as you work through its fields, and the link back to the card is easier to spot."
+        }
+      ]
+    }
+  ]
+}

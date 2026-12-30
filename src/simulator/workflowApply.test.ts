@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest"
+import { z } from "zod"
+import { fetchDittoAPI } from "./mockFetchDittoAPI"
 import { findSimulatorRecipe } from "./mockRecipes"
 import { handleSimulatorRoutes } from "./routes"
 import { simulatorAutomationList } from "./routes/agentsAutomations"
@@ -72,5 +74,21 @@ describe("applySimulatorWorkflow validation and renames", () => {
     })
     expect(renamed.changes).toEqual(["name"])
     expect(scheduleRow(first.workflowId)?.name).toBe("Renamed watch")
+  })
+
+  it("deleting the workflow deletes its schedule, as the server does", async () => {
+    const { workflowId } = applySimulatorWorkflow({
+      ...definition,
+      slug: "apply-test-delete",
+    })
+    expect(scheduleRow(workflowId)).toBeDefined()
+
+    await fetchDittoAPI(
+      `/api/v2/users/${SIMULATOR_USER_ID}/recipes/${workflowId}`,
+      z.object({ deleted: z.boolean() }),
+      { method: "DELETE" }
+    )
+    expect(findSimulatorRecipe(workflowId)).toBeUndefined()
+    expect(scheduleRow(workflowId)).toBeUndefined()
   })
 })

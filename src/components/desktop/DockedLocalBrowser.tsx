@@ -570,7 +570,7 @@ export default function DockedLocalBrowser(
               {(tab, index) => {
                 const isActive = () =>
                   tab.targetId === dockStatus()?.activeTargetId || tab.active
-                const label = () => formatTabLabel(tab, t(msg("New Tab")))
+                const label = () => formatTabLabel(tab, t(msg("New tab")))
                 onCleanup(() => {
                   tabButtonRefs.delete(tab.targetId)
                 })

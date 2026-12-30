@@ -613,7 +613,7 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(
       screen.getByText("Create an event on the connected calendar.")
     ).toBeInTheDocument()
-    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Research results")).not.toBeInTheDocument()
   })
 
   it("renders an empty tool search state", () => {
@@ -2862,7 +2862,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
       "src",
       "https://images.example/browser.png"
     )
-    expect(screen.queryByText("Image Generated")).not.toBeInTheDocument()
+    expect(screen.queryByText("Image generated")).not.toBeInTheDocument()
   })
 
   it("opens artifact results that only return artifact_id", () => {
@@ -2984,7 +2984,7 @@ describe("MessagePartsRenderer artifact tool labels", () => {
     expect(
       screen.getAllByText('unsupported artifacts operation "delete"').length
     ).toBeGreaterThan(0)
-    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Research results")).not.toBeInTheDocument()
   })
 })
 
@@ -3654,7 +3654,7 @@ describe("MessagePartsRenderer attachments", () => {
       <MessagePartsRenderer parts={parts} keyPrefix="markdown-attachment" />
     ))
 
-    expect(screen.getByText("Markdown File")).toBeInTheDocument()
+    expect(screen.getByText("Markdown file")).toBeInTheDocument()
     expect(screen.getByText("notes.md")).toBeInTheDocument()
     expect(
       screen.getByLabelText("Open Markdown file: notes.md")
@@ -4707,7 +4707,7 @@ describe("MessagePartsRenderer run_code rendering", () => {
     // Opening Details shows the absorbed tool call row without a second standalone Tool result card.
     fireEvent.click(activityToggle)
     flush()
-    expect(screen.queryByText("Research Results")).not.toBeInTheDocument()
+    expect(screen.queryByText("Research results")).not.toBeInTheDocument()
     expect(screen.queryByText("Tool result")).not.toBeInTheDocument()
   })
 

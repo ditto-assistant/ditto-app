@@ -116,6 +116,24 @@ it("requires a fresh Enter to send after picking a recipient", async () => {
   })
 })
 
+it("blocks held Enter on Send transfer after a failed request", async () => {
+  renderDialog()
+  mocks.send.mockRejectedValueOnce(new Error("Transfer failed"))
+  typeRecipient("@example")
+  const button = screen.getByRole("button", { name: "Send transfer" })
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  fireEvent.click(button)
+  await vi.advanceTimersByTimeAsync(0)
+  const held = { key: "Enter", repeat: true }
+  expect(fireEvent.keyDown(button, held)).toBe(false)
+  expect(fireEvent.keyDown(button, { ...held, isComposing: true })).toBe(true)
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  fireEvent.keyUp(button, { key: "Enter" })
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  fireEvent.click(button)
+  expect(mocks.send).toHaveBeenCalledTimes(2)
+})
+
 it("waits for lookup and composition to finish before sending a typed handle", async () => {
   renderDialog()
   mocks.search.mockResolvedValueOnce([])

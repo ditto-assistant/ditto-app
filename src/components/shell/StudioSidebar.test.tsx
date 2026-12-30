@@ -439,6 +439,21 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
+  it("ignores Enter carried back to the phone apps launcher", async () => {
+    render(() => <StudioSidebar mobile />)
+    const launcher = screen.getByRole("button", { name: "Apps and tools" })
+    launcher.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(launcher, held)).toBe(false)
+    expect(fireEvent.keyDown(launcher, { ...held, keyCode: 229 })).toBe(true)
+    expect(launcher).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyUp(launcher, { key: "Enter" })
+    if (fireEvent.keyDown(launcher, { key: "Enter" }))
+      await fireEvent.click(launcher, { detail: 0 })
+    flush()
+    expect(launcher).toHaveAttribute("aria-expanded", "true")
+  })
+
   it.each([false, true])(
     "keeps To-dos in Tools, not in a row of its own (mobile=%s)",
     async (mobile) => {
@@ -1197,8 +1212,45 @@ describe("mobile pane omits deprecated Home row", () => {
       expect(input).toHaveValue("Ditto")
       expect(retry).not.toBeInTheDocument()
       expect(moved ? cancel : input).toHaveFocus()
+      if (!moved) {
+        fireEvent.keyDown(input, { key: "Enter", repeat: true })
+        flush()
+        expect(mocks.search).not.toHaveBeenCalled()
+        expect(input).toHaveFocus()
+        fireEvent.keyUp(input, { key: "Enter" })
+        fireEvent.keyDown(input, { key: "Enter" })
+        flush()
+        expect(mocks.search).toHaveBeenCalledExactlyOnceWith("Ditto")
+      }
     }
   )
+
+  it("keeps phone search closed until a fresh Enter after Cancel", async () => {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    const name = "Search agents and chats"
+    const dock = screen.getByRole("button", { name })
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(dock, { key: "Enter", repeat }))
+        fireEvent.click(dock, { detail: 0 })
+      flush()
+    }
+    dock.focus()
+    fireEvent.click(dock)
+    flush()
+    const sheet = await screen.findByRole("dialog", { name })
+    const cancel = within(sheet).getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    fireEvent.keyDown(cancel, { key: "Enter" })
+    fireEvent.click(cancel, { detail: 0 })
+    flush()
+    dock.focus()
+    enter(true)
+    expect(dock).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyUp(dock, { key: "Enter" })
+    enter(false)
+    expect(await screen.findByRole("dialog", { name })).toBeVisible()
+  })
 
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"

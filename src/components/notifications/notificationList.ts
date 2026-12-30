@@ -11,6 +11,7 @@ import {
   setVisibleNotificationThread,
 } from "@/lib/notificationPresence"
 import type { JSX } from "@solidjs/web"
+import type { ApprovalReview } from "./approvalReview"
 
 /**
  * The v2 notification center's store. One in-memory feed the bell, the
@@ -204,6 +205,10 @@ export type Notification = {
    * queue stops getting cleared.
    */
   approvalId?: string
+  /** What the call would do and who asked, while it can be answered. */
+  approval?: ApprovalReview
+  /** Why an open request was not run, or has to be looked at again. */
+  approvalNotice?: string
   /** The tool being asked about, for the row's buttons and confirmation copy. */
   approvalTool?: string
   /** True when approving this row requires a WebAuthn passkey ceremony. */
@@ -212,6 +217,8 @@ export type Notification = {
   approvalMark?: string
   /** Set while the call can only be approved on its card in the chat. */
   approvedOnCardOnly?: boolean
+  /** Approving needs its text on the screen: the row opens the card. */
+  approvedAfterReading?: boolean
   /** Whether the call was held in a chat, so that a card there asks for it. */
   approvalInChat?: boolean
   /** Nobody knows whether the approved call ran, so the person has to check. */
@@ -946,8 +953,15 @@ function upsertNotificationImpl(entry: Notification): void {
   if (entry.groupKey && !entry.read) {
     // The newer entry replaces the ones still waiting to be shown.
     const earlier = new Set(
-      groupedNotifications(entry)
-        .filter((old) => old.timestamp <= entry.timestamp)
+      [...latestEntries().values()]
+        .filter(
+          (old) =>
+            old.id !== entry.id &&
+            old.groupKey === entry.groupKey &&
+            isGroupable(entry) &&
+            isGroupable(old) &&
+            old.timestamp <= entry.timestamp
+        )
         .map((old) => old.id)
     )
     if (latestPeekQueue().some((id) => earlier.has(id))) {
@@ -1023,8 +1037,7 @@ const isGroupable = (entry: Notification): boolean =>
  * receipts exist exclusively in the peek queue, including while visible.
  *
  * A workflow that runs every hour is one row: its newest unread run, or its
- * newest when all are read. `others` is how many more loaded entries each row
- * stands for.
+ * newest when all are read. `members` holds every loaded entry of such a row.
  */
 const groupedList = createMemo(() => {
   const all = [...entries().values()]
@@ -1037,36 +1050,25 @@ const groupedList = createMemo(() => {
     if (group) group.push(entry)
     else groups.set(entry.groupKey!, [entry])
   }
-  const others = new Map<string, number>()
+  const members = new Map<string, Notification[]>()
   const hidden = new Set<string>()
   for (const group of groups.values()) {
     if (group.length < 2) continue
     const lead =
       group.find((entry) => isNotificationUnread(entry.id)) ?? group[0]
-    others.set(lead.id, group.length - 1)
+    members.set(lead.id, group)
     for (const entry of group) if (entry !== lead) hidden.add(entry.id)
   }
-  return { rows: all.filter((entry) => !hidden.has(entry.id)), others }
+  return { rows: all.filter((entry) => !hidden.has(entry.id)), members }
 })
 
 export const notificationList = createMemo<Notification[]>(
   () => groupedList().rows
 )
 
-/** How many more entries the list shows as this one. */
-export function othersInGroup(id: string): number {
-  return groupedList().others.get(id) ?? 0
-}
-
-/** The other entries of this one's group. */
-export function groupedNotifications(entry: Notification): Notification[] {
-  if (!isGroupable(entry)) return []
-  return [...latestEntries().values()].filter(
-    (other) =>
-      other.id !== entry.id &&
-      other.groupKey === entry.groupKey &&
-      isGroupable(other)
-  )
+/** Every entry a row of the list stands for, newest first. */
+export function notificationMembers(entry: Notification): Notification[] {
+  return groupedList().members.get(entry.id) ?? [entry]
 }
 
 /** Never infer a decision from warning severity, unread state, or a link. */

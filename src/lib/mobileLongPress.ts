@@ -84,6 +84,8 @@ function clearDomSelection(): void {
  * - Cancels immediately on scroll, drag past `slopPx`, multi-touch, or unmount.
  * - Suppresses the trailing `click` emitted when the finger lifts (even if the
  *   user holds for >1s after the menu opens) so releasing never opens the row.
+ * - Swallows that trailing click too when it lands on the menu that opened under
+ *   the finger, so lifting never picks a menu item.
  * - Suppresses Android's trailing native `contextmenu` in capture phase so it
  *   neither shows the browser menu nor causes ContextMenuProvider's window
  *   listener to close the menu we just opened.
@@ -107,6 +109,7 @@ export function createMobileLongPress(options: {
   let scrollListenerAttached = false
   let releaseListenerAttached = false
   let contextMenuListenerAttached = false
+  let strayClickListenersAttached = false
 
   const setLongPressingAttr = (target: HTMLElement, on: boolean): void => {
     if (on) target.setAttribute("data-long-pressing", "true")
@@ -124,6 +127,31 @@ export function createMobileLongPress(options: {
     releaseListenerAttached = false
     window.removeEventListener("pointerup", onWindowPointerRelease, true)
     window.removeEventListener("pointercancel", onWindowPointerRelease, true)
+  }
+
+  const detachStrayClickListeners = (): void => {
+    if (!strayClickListenersAttached || typeof window === "undefined") return
+    strayClickListenersAttached = false
+    window.removeEventListener("click", onWindowClick, true)
+    window.removeEventListener("pointerdown", onWindowPointerDown, true)
+  }
+
+  // The menu can open right under the finger. The click that follows the lift
+  // then lands on a menu item instead of the row, and would run it.
+  const onWindowClick = (event: MouseEvent): void => {
+    const held = suppressedClickTarget
+    if (!held) return
+    if (event.target instanceof Node && held.contains(event.target)) return
+    // Assistive tech and keyboards click without a pointer; let those through.
+    if (event.detail === 0) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    clearClickSuppression()
+  }
+
+  // A new press after the lift is deliberate, wherever it lands.
+  const onWindowPointerDown = (): void => {
+    if (suppressedPointerId === null) clearClickSuppression()
   }
 
   const clearContextMenuSuppression = (): void => {
@@ -146,6 +174,7 @@ export function createMobileLongPress(options: {
     suppressedClickTarget = null
     suppressedPointerId = null
     detachReleaseListener()
+    detachStrayClickListeners()
   }
 
   const cancelActivePress = (): void => {
@@ -182,8 +211,7 @@ export function createMobileLongPress(options: {
         clearTimeout(suppressedClickTimer)
       }
       suppressedClickTimer = setTimeout(() => {
-        suppressedClickTimer = undefined
-        suppressedClickTarget = null
+        clearClickSuppression()
       }, POST_RELEASE_CLICK_SUPPRESS_MS)
     }
     if (suppressContextMenuTarget) {
@@ -213,6 +241,11 @@ export function createMobileLongPress(options: {
     clearClickSuppression()
     suppressedClickTarget = target
     suppressedPointerId = pointerId
+    if (typeof window !== "undefined") {
+      strayClickListenersAttached = true
+      window.addEventListener("click", onWindowClick, true)
+      window.addEventListener("pointerdown", onWindowPointerDown, true)
+    }
 
     if (suppressTrailingContextMenu) {
       clearContextMenuSuppression()

@@ -61,7 +61,7 @@ describe("RouterErrorBoundary telemetry", () => {
     ))
 
     await waitFor(() =>
-      expect(screen.getByText(/Something Went Wrong/)).toBeTruthy()
+      expect(screen.getByText(/Something went wrong/)).toBeTruthy()
     )
     const caught = events().find((e) => "error_type" in e)
     // The message, the stack and the on-screen Error ID stay out of analytics:
@@ -131,7 +131,7 @@ describe("RouterErrorBoundary telemetry", () => {
     ))
 
     await waitFor(() =>
-      expect(screen.getByText(/Something Went Wrong/)).toBeTruthy()
+      expect(screen.getByText(/Something went wrong/)).toBeTruthy()
     )
     fireEvent.click(screen.getByText("Copy details"))
     expect(events()).toContainEqual({

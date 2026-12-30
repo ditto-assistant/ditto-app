@@ -1582,7 +1582,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         return [
           {
             key: `${props.keyPrefix}-image-action-${index}`,
-            title: metadata.title || t(msg("Image Generated")),
+            title: metadata.title || t(msg("Image generated")),
             artifactId,
             agentId:
               (artifactLink?.kind === "artifact"
@@ -4022,7 +4022,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        <T>Fetched Memories</T>
+                        <T>Fetched memories</T>
                       </div>
                       <div class="text-xs text-muted-foreground">
                         <Plural
@@ -4090,7 +4090,7 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                     />
                     <div class="flex-1 text-left">
                       <div class="text-sm font-medium text-green-700 dark:text-green-300">
-                        <T>Pages Read</T>
+                        <T>Pages read</T>
                       </div>
                       <div class="text-xs text-muted-foreground">
                         <Plural
@@ -4403,10 +4403,10 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                       {isMCPTool
                         ? toolName
                         : isXML
-                          ? t(msg("Memory Search Results"))
+                          ? t(msg("Memory search results"))
                           : props.compactAssistant
                             ? t(msg("Tool result"))
-                            : t(msg("Research Results"))}
+                            : t(msg("Research results"))}
                     </span>
                   </div>
                   <Show
@@ -4648,15 +4648,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
             <div class="flex-1 min-w-0">
               <p class="text-sm font-medium">
                 {isMarkdownDocument ? (
-                  <T>Markdown File</T>
+                  <T>Markdown file</T>
                 ) : isCsvDocument ? (
-                  <T>CSV File</T>
+                  <T>CSV file</T>
                 ) : isJSONDocument ? (
-                  <T>JSON File</T>
+                  <T>JSON file</T>
                 ) : subtitle ? (
                   subtitle
                 ) : (
-                  <T>PDF Document</T>
+                  <T>PDF document</T>
                 )}
               </p>
               <p class="text-xs text-muted-foreground truncate">

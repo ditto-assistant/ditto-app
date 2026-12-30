@@ -102,6 +102,8 @@ import {
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
 import { ContextKeyPicker } from "./ContextKeyPicker"
+import { CONDITION_OP_LABELS, conditionText } from "./conditionText"
+import { UnknownKeyNote } from "./UnknownKeyNote"
 import { DecisionAnswerFields } from "./DecisionAnswerFields"
 import {
   decisionFieldsOf,
@@ -132,13 +134,15 @@ function stepModel(step: StepForm, models: LLMModel[]): LLMModel | undefined {
 const callsAModel = (kind: NodeKind): boolean =>
   kind === "agentic" || kind === "decision"
 
+const AUTO_COST_LABEL = "Cost depends on the model Auto picks"
+
 // stepCostLabel projects a step's per-run cost. Script steps are deterministic
 // (no model), so they're free; agentic steps are estimated from the step's model.
 function stepCostLabel(step: StepForm, models: LLMModel[]): string {
   if (step.kind === "script") return "No model cost"
   // Auto picks the model when the step runs, so there is no price to project.
   // That covers a step with no model chosen, which runs on Auto.
-  if (stepAutoLevelOf(step.model)) return "Cost depends on the model Auto picks"
+  if (stepAutoLevelOf(step.model)) return AUTO_COST_LABEL
   const m = stepModel(step, models)
   if (!m) return "Cost set by model"
   const cost = estimateCostPerPrompt(
@@ -272,6 +276,22 @@ interface InputParamForm {
   required: boolean
   defaultText: string
   description: string
+  // The input as loaded, for what this editor has no field for.
+  original?: InputParam
+}
+
+// How an input is answered (a choice and its options, a date, a number's
+// bounds). It belongs to the type, so it goes when the type is changed.
+const keptAnswer = (p: InputParamForm): Partial<InputParam> => {
+  const o = p.original
+  if (!o || o.type !== p.type) return {}
+  return {
+    ...(o.kind ? { kind: o.kind } : {}),
+    ...(o.options ? { options: o.options } : {}),
+    ...(o.allowOther === undefined ? {} : { allowOther: o.allowOther }),
+    ...(o.min === undefined ? {} : { min: o.min }),
+    ...(o.max === undefined ? {} : { max: o.max }),
+  }
 }
 
 interface FormState {
@@ -446,19 +466,7 @@ function recipeToForm(r: Recipe): FormState {
       guard: conditionToForm(e.guard),
       maxIterations: e.maxIterations || 0,
     })),
-    inputSchema: r.inputSchema.map((p) => ({
-      name: p.name,
-      label: p.label ?? "",
-      type: p.type,
-      required: p.required,
-      defaultText:
-        p.default === undefined
-          ? ""
-          : typeof p.default === "string"
-            ? p.default
-            : JSON.stringify(p.default),
-      description: p.description ?? "",
-    })),
+    inputSchema: r.inputSchema.map(inputParamToForm),
   }
 }
 
@@ -489,6 +497,7 @@ function inputParamToForm(p: InputParam): InputParamForm {
           ? p.default
           : JSON.stringify(p.default),
     description: p.description ?? "",
+    original: p,
   }
 }
 
@@ -532,7 +541,8 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     outputSchema:
       callsAModel(s.kind) && s.outputSchema ? s.outputSchema : undefined,
     suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
-    control: isControlKind(s.kind) ? s.control : null,
+    // A question has no fields here either; it goes back as it was loaded.
+    control: isControlKind(s.kind) || s.kind === "ask" ? s.control : null,
     condition: conditionToSpec(s.condition),
     onError: s.onError,
   }
@@ -578,6 +588,7 @@ function toSpec(f: FormState): RecipeWriteSpec {
       required: p.required,
       default: coerceDefault(p.type, p.defaultText),
       description: p.description.trim(),
+      ...keptAnswer(p),
     }))
   return {
     name: f.name.trim(),
@@ -718,7 +729,7 @@ export function validateRecipeGraph(
       return {
         nodeKey: e.to,
         message: t(
-          msg("{{name}}: a loop-back needs a positive max iterations."),
+          msg("{{name}}: a loop needs a limit of at least 1 repeat."),
           { name: label(e.to) }
         ),
       }
@@ -781,21 +792,21 @@ export function validateRecipeGraph(
       }
   }
 
-  // At least one reachable terminal (a run must be able to end).
-  let hasTerminal = false
-  for (const id of reached)
-    if ((out.get(id) ?? []).length === 0) {
-      hasTerminal = true
-      break
-    }
-  if (!hasTerminal)
+  // At least one reachable terminal (a run must be able to end). The forward
+  // edges have no cycle, so without a terminal some step only loops back: name
+  // it, since a step after it is what's missing.
+  if (![...reached].some((id) => (out.get(id) ?? []).length === 0)) {
+    const looping = ids.find((id) => forwardOut(id).length === 0) ?? entry
     return {
+      nodeKey: looping,
       message: t(
         msg(
-          "The graph can never complete — no end point is reachable (a loop with no exit)."
-        )
+          "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over."
+        ),
+        { name: label(looping) }
       ),
     }
+  }
 
   // Per-node control checks.
   for (let i = 0; i < steps.length; i++) {
@@ -1165,12 +1176,8 @@ function nodeSummary(s: StepForm): string {
 }
 
 // conditionLabel summarizes a condition/guard for a chip.
-function conditionLabel(c: ConditionForm): string {
-  if (!c.enabled || !c.key.trim()) return ""
-  return VALUELESS_CONDITION_OPS.has(c.op)
-    ? `${c.key} ${c.op}`
-    : `${c.key} ${c.op} ${c.value}`.trim()
-}
+const conditionLabel = (c: ConditionForm, t: TranslateFn): string =>
+  c.enabled ? conditionText(c, t) : ""
 
 // stepReads: which of `keys` a step structurally references — its condition,
 // input mapping, fan-out source, sub-recipe input map, and explicit
@@ -1272,6 +1279,9 @@ const optionClass = "bg-background text-foreground"
 export interface RecipeFormHandle {
   // The current write spec (the parent overrides `name`, which it owns).
   spec: () => RecipeWriteSpec
+  // The graph as the person has it. `spec` also takes out models their plan or
+  // privacy settings rule out, once those have loaded, which is no edit.
+  content: () => RecipeWriteSpec
   // The graph validation error, or null. Excludes the name check — the parent
   // owns the name.
   validationError: () => string | null
@@ -1434,6 +1444,7 @@ export const RecipeForm: Component<{
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
       props.onDraftId?.(id)
     },
+    onDraftLeft: () => queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).
@@ -1901,8 +1912,15 @@ export const RecipeForm: Component<{
         name: s.name.trim() || "Untitled step",
         summary: nodeSummary(s),
         outputKey: s.outputKey.trim() || undefined,
-        ifLabel: conditionLabel(s.condition) || undefined,
-        costLabel: cost && cost !== "No model cost" ? cost : undefined,
+        ifLabel: conditionLabel(s.condition, t) || undefined,
+        // The card has room for one short line; the full sentence is its tooltip.
+        costLabel:
+          cost === AUTO_COST_LABEL
+            ? t(msg("Cost varies"))
+            : cost && cost !== "No model cost"
+              ? cost
+              : undefined,
+        costTitle: cost === AUTO_COST_LABEL ? AUTO_COST_LABEL : undefined,
         perItem: s.kind === "fanout",
       }
     })
@@ -1914,7 +1932,7 @@ export const RecipeForm: Component<{
         from: e.from,
         to: e.to,
         kind: e.kind,
-        guardLabel: conditionLabel(e.guard) || undefined,
+        guardLabel: conditionLabel(e.guard, t) || undefined,
         // Full guard so the canvas connect-popover can pre-fill it when the user
         // re-drags an existing connection (avoids silently wiping a branch guard).
         guard: conditionToSpec(e.guard) ?? null,
@@ -2082,6 +2100,7 @@ export const RecipeForm: Component<{
     if (!props.embedded) return
     props.onReady?.({
       spec: () => currentSpec(),
+      content: () => toSpec(f),
       validationError: () => validationError(),
       hasContent: () =>
         f.steps.some((s) => s.goal.trim() !== "" || s.script.trim() !== ""),
@@ -3043,20 +3062,6 @@ const StepInspector: Component<{
 // price-labeled summary of the model this step will run on, with a searchable
 // ModelPicker on demand. `value` is the pinned model name ("" = the backend
 // default); onSelect("") clears back to default.
-// Friendly operator labels for the condition builder.
-const CONDITION_OP_LABELS: Record<ConditionOp, string> = {
-  equals: "equals",
-  not_equals: "does not equal",
-  contains: "contains",
-  not_contains: "does not contain",
-  exists: "exists",
-  not_exists: "does not exist",
-  gt: "is greater than",
-  lt: "is less than",
-  truthy: "is truthy (non-empty)",
-  falsy: "is falsy (empty)",
-}
-
 // StepConditionEditor is the per-step "Run only if" builder: a prior step's
 // output key (dotted paths reach into objects), an operator, a value (hidden
 // for presence/truthiness checks), and what to do otherwise — skip the step or
@@ -3066,6 +3071,7 @@ const StepConditionEditor: Component<{
   priorKeys: string[]
   onChange: (c: ConditionForm) => void
 }> = (props) => {
+  const t = useT()
   const c = () => props.condition
   const set = (patch: Partial<ConditionForm>) =>
     props.onChange({ ...c(), ...patch })
@@ -3111,7 +3117,7 @@ const StepConditionEditor: Component<{
                 <For each={CONDITION_OPS}>
                   {(op) => (
                     <option class={optionClass} value={op}>
-                      {CONDITION_OP_LABELS[op]}
+                      {t(CONDITION_OP_LABELS[op])}
                     </option>
                   )}
                 </For>
@@ -3627,6 +3633,7 @@ const RouterBranchesEditor: Component<{
   onRetarget: (oldTo: string, newTo: string) => void
   onRemove: (to: string) => void
 }> = (props) => {
+  const t = useT()
   const guardKeys = () =>
     props.decision
       ? decisionGuardKeys(props.decision.outputKey, props.decision.schema)
@@ -3759,7 +3766,7 @@ const RouterBranchesEditor: Component<{
                             <For each={CONDITION_OPS}>
                               {(op) => (
                                 <option class={optionClass} value={op}>
-                                  {CONDITION_OP_LABELS[op]}
+                                  {t(CONDITION_OP_LABELS[op])}
                                 </option>
                               )}
                             </For>
@@ -3807,12 +3814,18 @@ const RouterBranchesEditor: Component<{
                         )}
                       </Field>
                     </Show>
+                    <Show when={!props.decision}>
+                      <UnknownKeyNote
+                        value={b.guard.key}
+                        keys={props.contextKeys}
+                      />
+                    </Show>
                   </div>
                 </Show>
 
                 <Show when={b.kind === "loop_back"}>
                   <Field
-                    label="Max iterations"
+                    label={t(msg("Repeat at most this many times"))}
                     hint="A hard cap so the loop can't run away."
                   >
                     {(id) => (
@@ -3917,6 +3930,7 @@ const EdgeInspector: Component<{
   onRemove: () => void
   onClose: () => void
 }> = (props) => {
+  const t = useT()
   const e = () => props.edge
   const needsGuard = () => e().kind === "branch" || e().kind === "loop_back"
   const setGuard = (patch: Partial<ConditionForm>) =>
@@ -4013,7 +4027,7 @@ const EdgeInspector: Component<{
                     <For each={CONDITION_OPS}>
                       {(op) => (
                         <option class={optionClass} value={op}>
-                          {CONDITION_OP_LABELS[op]}
+                          {t(CONDITION_OP_LABELS[op])}
                         </option>
                       )}
                     </For>
@@ -4035,12 +4049,13 @@ const EdgeInspector: Component<{
                 )}
               </Field>
             </Show>
+            <UnknownKeyNote value={e().guard.key} keys={props.contextKeys} />
           </div>
         </Show>
 
         <Show when={e().kind === "loop_back"}>
           <Field
-            label="Max iterations"
+            label={t(msg("Repeat at most this many times"))}
             hint="A hard cap so the loop can't run away."
           >
             {(id) => (

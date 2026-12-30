@@ -524,7 +524,7 @@ export const agentJobRoutes: SimulatorRoute[] = [
     if (inProject.length === 0)
       return failure(404, "This project has no files to publish.")
     const serviceName = `ditto-app-${serviceSuffix(projectDir)}`
-    // A Cloud Run-shaped URL, or the Live App view treats it as forged
+    // A Cloud Run-shaped URL, or the Live app view treats it as forged
     // metadata and falls back to the inline preview (DITTO-400).
     const serviceUrl = `https://${serviceName}-uc.a.run.app`
     const updatedAt = nowISO()

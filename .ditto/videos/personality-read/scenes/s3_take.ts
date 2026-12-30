@@ -3,7 +3,7 @@ export const steps = [
   {
     click: {
       role: "button",
-      name: "Start Analysis",
+      name: "Start analysis",
       exact: true,
     },
     ms: 800,
@@ -31,7 +31,7 @@ export default async function scene({
   lib: any
 }) {
   await s.click(
-    page.getByRole("button", { name: "Start Analysis", exact: true }).first(),
+    page.getByRole("button", { name: "Start analysis", exact: true }).first(),
     800
   )
   s.ev("send")

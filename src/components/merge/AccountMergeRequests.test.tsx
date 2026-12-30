@@ -10,13 +10,23 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ConfirmCancelledError } from "@/lib/confirmIdentity"
-import type { AccountMergeRequest } from "@/api/accountMerge"
+import type {
+  AccountMergeDecline,
+  AccountMergeRequest,
+} from "@/api/accountMerge"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 import { MergeStoreSubscriptionNotice } from "@/components/merge/mergeParts"
 
 const state = vi.hoisted(() => ({
   requests: [] as AccountMergeRequest[],
+  pendingIncomingCount: undefined as number | undefined,
+  declines: [] as AccountMergeDecline[],
+  declinesError: undefined as unknown,
+  declinesRefetch: vi.fn(async () => {}),
   approveMutate: vi.fn(),
+  cancelMutate: vi.fn(async () => {}),
+  declineAllMutate: vi.fn(async () => ({ declined: 0 })),
+  undoDeclineMutate: vi.fn(async () => {}),
   removeAccount: vi.fn(async () => {}),
   accountSessions: [] as { id: string; uid: string }[],
 }))
@@ -45,16 +55,46 @@ vi.mock("@/hooks/useAccountMerge", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useAccountMerge")>()),
   useAccountMergeRequests: () => ({
     get data() {
-      return { requests: state.requests }
+      return {
+        requests: state.requests,
+        pendingIncomingCount: state.pendingIncomingCount,
+      }
     },
     isSuccess: true,
     isError: false,
+  }),
+  useAccountMergeDeclines: () => ({
+    get data() {
+      return state.declinesError ? undefined : { declines: state.declines }
+    },
+    get error() {
+      return state.declinesError
+    },
+    get isSuccess() {
+      return !state.declinesError
+    },
+    get isError() {
+      return Boolean(state.declinesError)
+    },
+    isFetching: false,
+    refetch: state.declinesRefetch,
   }),
   useApproveAccountMerge: () => ({
     isPending: false,
     mutate: state.approveMutate,
   }),
-  useCancelAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
+  useCancelAccountMerge: () => ({
+    isPending: false,
+    mutate: state.cancelMutate,
+  }),
+  useDeclineAllAccountMerges: () => ({
+    isPending: false,
+    mutate: state.declineAllMutate,
+  }),
+  useUndoAccountMergeDecline: () => ({
+    isPending: false,
+    mutate: state.undoDeclineMutate,
+  }),
   useRetryAccountMerge: () => ({ isPending: false, mutate: vi.fn() }),
 }))
 
@@ -104,8 +144,15 @@ function renderRequests() {
 
 beforeEach(() => {
   state.requests = []
+  state.pendingIncomingCount = undefined
+  state.declines = []
+  state.declinesError = undefined
+  state.declinesRefetch.mockReset().mockResolvedValue(undefined)
   state.accountSessions = []
   state.approveMutate.mockReset()
+  state.cancelMutate.mockReset().mockResolvedValue(undefined)
+  state.declineAllMutate.mockReset().mockResolvedValue({ declined: 0 })
+  state.undoDeclineMutate.mockReset().mockResolvedValue(undefined)
   state.removeAccount.mockReset().mockResolvedValue(undefined)
   clearSeenMergeRequestStatesForTest()
 })
@@ -485,5 +532,138 @@ describe("useAccountMerge reconciliation and error classification", () => {
     expect(isPostMoveMergeState("running", "requested")).toBe(false)
     expect(isPostMoveMergeState("running", "data_moved")).toBe(true)
     expect(isPostMoveMergeState("completed", "deletion_requested")).toBe(true)
+  })
+
+  it("orders incoming pending requests newest first, offers Decline all and Decline for good, and lets declined senders be undone", async () => {
+    state.requests = [
+      makeRequest({
+        id: "req-older",
+        status: "pending",
+        stage: "",
+        role: "target",
+        source: { uid: "src-1", email: "older@example.com", displayName: "" },
+        sourceApprovedAt: "2026-12-30T01:00:00Z",
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-newer",
+        status: "pending",
+        stage: "",
+        role: "target",
+        source: { uid: "src-2", email: "newer@example.com", displayName: "" },
+        sourceApprovedAt: "2026-12-30T05:00:00Z",
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+    ]
+    state.pendingIncomingCount = 12
+    state.declines = [
+      {
+        id: "dec-1",
+        email: "blocked@example.com",
+        displayName: "Blocked User",
+        createdAt: "2026-12-29T10:00:00Z",
+      },
+    ]
+
+    renderRequests()
+    expect(
+      screen.getByText(/Showing the newest 2 of 12 incoming merge requests/)
+    ).toBeInTheDocument()
+
+    const html = document.body.innerHTML
+    expect(html.indexOf("newer@example.com")).toBeLessThan(
+      html.indexOf("older@example.com")
+    )
+
+    await fireEvent.click(screen.getByTestId("merge-decline-all"))
+    expect(state.declineAllMutate).toHaveBeenCalledWith({})
+
+    const forGoodButtons = screen.getAllByTestId("merge-decline-for-good")
+    await fireEvent.click(forGoodButtons[0])
+    expect(state.cancelMutate).toHaveBeenCalledWith({
+      id: "req-newer",
+      decline: true,
+      forGood: true,
+    })
+
+    expect(screen.getByText("blocked@example.com")).toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId("merge-decline-undo"))
+    expect(state.undoDeclineMutate).toHaveBeenCalledWith({ id: "dec-1" })
+  })
+
+  it("renders outgoing requests above the incoming-requests header and falls back cleanly on invalid decline timestamps", () => {
+    state.requests = [
+      makeRequest({
+        id: "req-outgoing",
+        status: "pending",
+        stage: "",
+        role: "source",
+        source: { uid: "dst", email: "hello@simplish.ai", displayName: "" },
+        target: { uid: "", email: "target@example.com", displayName: "" },
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-in-1",
+        status: "pending",
+        stage: "",
+        role: "target",
+        source: { uid: "src-1", email: "first@example.com", displayName: "" },
+        sourceApprovedAt: "2026-12-30T01:00:00Z",
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+      makeRequest({
+        id: "req-in-2",
+        status: "pending",
+        stage: "",
+        role: "target",
+        source: { uid: "src-2", email: "second@example.com", displayName: "" },
+        sourceApprovedAt: "2026-12-30T05:00:00Z",
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
+        completedAt: undefined,
+      }),
+    ]
+    state.pendingIncomingCount = 2
+    state.declines = [
+      {
+        id: "dec-bad-date",
+        email: "bad-date@example.com",
+        displayName: "",
+        createdAt: "not-a-timestamp",
+      },
+    ]
+
+    renderRequests()
+    const html = document.body.innerHTML
+    expect(html.indexOf("target@example.com")).toBeLessThan(
+      html.indexOf("2 incoming merge requests")
+    )
+    expect(html.indexOf("2 incoming merge requests")).toBeLessThan(
+      html.indexOf("second@example.com")
+    )
+    expect(document.body.textContent).not.toContain("Declined for good .")
+    expect(
+      screen.getByText("Future merge requests from this account are hidden.")
+    ).toBeInTheDocument()
+  })
+
+  it("shows a retry row when declined merge senders fail with 5xx, but stays hidden on 404", async () => {
+    state.declinesError = new DittoHTTPError(500, "Server error")
+    renderRequests()
+    expect(
+      screen.getByText("Couldn't load declined merge senders")
+    ).toBeInTheDocument()
+    await fireEvent.click(screen.getByTestId("merge-declines-retry"))
+    expect(state.declinesRefetch).toHaveBeenCalledTimes(1)
+
+    cleanup()
+    state.declinesError = new DittoHTTPError(404, "Not found")
+    renderRequests()
+    expect(
+      screen.queryByText("Couldn't load declined merge senders")
+    ).not.toBeInTheDocument()
   })
 })

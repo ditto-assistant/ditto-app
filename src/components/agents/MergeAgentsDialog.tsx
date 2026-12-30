@@ -29,6 +29,7 @@ import { ThemedSelect } from "@/components/ui/themed-select"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
 import { useThreadSearch } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
  * "Merge into another agent…": folds `agent` (the source) into a target agent
@@ -264,7 +265,15 @@ export const MergeAgentsDialog: Component<{
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             <T>Cancel</T>
           </Button>
-          <Button disabled={!target() || merge.isPending} onClick={confirm}>
+          <Button
+            disabled={!target() || merge.isPending}
+            onKeyDown={(event) => {
+              // A failed merge can re-enable the button before keyup.
+              if (event.key !== "Enter" || !event.repeat) return
+              if (!isComposingKey(event)) event.preventDefault()
+            }}
+            onClick={confirm}
+          >
             <GitMerge class="h-4 w-4" />
             <Show when={merge.isPending} fallback={<T>Merge agents</T>}>
               <T>Merging…</T>

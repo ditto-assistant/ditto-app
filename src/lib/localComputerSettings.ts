@@ -19,3 +19,8 @@ export function isLocalComputerSettingsVisible(): boolean {
       desktop.macRunner)
   )
 }
+
+/** The launcher bar's page: only where there is a bar that has settings. */
+export const isLauncherSettingsVisible = (): boolean =>
+  typeof window !== "undefined" &&
+  Boolean(window.dittoDesktop?.launcher?.preferences)

@@ -64,6 +64,8 @@ export function openToolApprovalText(
           "This connection is shared with you, and its owner has to reconnect it first. Nothing was run. You can approve again after that."
         )
       )
+    case "approval_text_not_shown":
+      return t(msg("Open this request and read it before you approve it."))
     case "tool_approval_not_started":
       return t(
         msg(
@@ -77,6 +79,23 @@ export function openToolApprovalText(
 
 /** The call may have run: it did not answer in time. */
 export const OUTCOME_UNKNOWN = "tool_approval_outcome_unknown"
+
+/**
+ * What an alert says once its request is over. The server writes the alert when
+ * the call is held and never rewrites it, so its own words go on asking. Text
+ * that describes the call itself stays.
+ */
+export function settledToolApprovalAlert(
+  t: Translate,
+  alert: { title: string; body: string }
+): { title: string; body: string } {
+  return {
+    title: alert.title.replace(/^Approval needed:\s*(?=\S)/, ""),
+    body: /\bis waiting for you\. It has not run\.$/i.test(alert.body)
+      ? t(msg("This request was already decided or has expired."))
+      : alert.body,
+  }
+}
 
 /** The codes that closed the card. But for one, nothing was run. */
 export function closedToolApprovalText(
@@ -112,6 +131,18 @@ export function closedToolApprovalText(
       return t(
         msg(
           "This request no longer matches its card, so it is closed. Nothing was run. You can ask for it again."
+        )
+      )
+    case "memory_changed":
+      return t(
+        msg(
+          "This memory has changed since, so nothing was done. A new request with the current text is in your notifications."
+        )
+      )
+    case "memory_unavailable":
+      return t(
+        msg(
+          "Nothing was changed. The job, its chat or the memory may be gone, or you no longer have access to it."
         )
       )
     case OUTCOME_UNKNOWN:
@@ -155,6 +186,7 @@ const RETRY_CODES = new Set([
   "tool_approval_tool_reconnect",
   "tool_approval_tool_owner_reconnect",
   "tool_approval_not_started",
+  "approval_text_not_shown",
 ])
 
 /** Why an approval was answered without a result of the call. */
@@ -187,6 +219,45 @@ export function toolApprovalRefusal(
 
 // Characters that are not visible or that change the reading direction.
 const HIDDEN = /[\p{Cf}\p{Default_Ignorable_Code_Point}]|(?![\n\t])\p{Cc}/gu
+
+// Scripts that join letters write words with these two between them.
+const JOINING =
+  "\\p{Script=Arabic}\\p{Script=Devanagari}\\p{Script=Bengali}\\p{Script=Gurmukhi}\\p{Script=Gujarati}\\p{Script=Tamil}\\p{Script=Telugu}\\p{Script=Kannada}\\p{Script=Malayalam}\\p{Script=Sinhala}"
+// The only invisible characters that stay as they are: one between two letters
+// of such a script, one between two emoji, and one selector after an emoji or in a
+// keycap. A run of them, or one anywhere else, could carry a hidden text.
+const EXPECTED = new RegExp(
+  [
+    `(?<=[${JOINING}])(?:\\u200c|\\u200d)(?=[${JOINING}])`,
+    "(?<=\\p{Extended_Pictographic}\\ufe0f?|\\p{Emoji_Modifier})\\u200d(?=\\p{Extended_Pictographic})",
+    "(?<=\\p{Extended_Pictographic})(?:\\ufe0e|\\ufe0f)",
+    "(?<=[0-9#*])\\ufe0f(?=\\u20e3)",
+  ].join("|"),
+  "gu"
+)
+
+/**
+ * Text that will be stored or published, with every character that can't be
+ * seen or that reorders the line written out as [U+202E]. Dropping them, as
+ * visibleToolText does, would hide what the person approves.
+ */
+export function revealHiddenText(text: string): {
+  text: string
+  hidden: boolean
+} {
+  const kept = new Set<number>()
+  if (/\u200c|\u200d|\ufe0e|\ufe0f/.test(text))
+    for (const match of text.matchAll(EXPECTED)) kept.add(match.index)
+  let hidden = false
+  const shown = text.replace(HIDDEN, (char, offset: number) => {
+    if (kept.has(offset) || (char === "\r" && text[offset + 1] === "\n"))
+      return char
+    hidden = true
+    const code = (char.codePointAt(0) ?? 0).toString(16).toUpperCase()
+    return `[U+${code.padStart(4, "0")}]`
+  })
+  return { text: shown, hidden }
+}
 
 /** Text from a tool's server as plain, visible characters. */
 export const visibleToolText = (text: string | null | undefined): string =>

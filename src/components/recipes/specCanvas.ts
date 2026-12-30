@@ -3,8 +3,9 @@ import type {
   RecipeEdgeSpec,
   RecipeStepSpec,
   RecipeWriteSpec,
-  StepCondition,
 } from "@/api/recipes"
+import type { useT } from "@/i18n"
+import { conditionText } from "./conditionText"
 import type { CanvasEdgeVM, CanvasNodeVM } from "./RecipeCanvas"
 
 /**
@@ -50,16 +51,6 @@ export function isGraphSpec(spec: RecipeWriteSpec): boolean {
   )
 }
 
-// conditionLabel renders a condition/guard as a short chip label. Mirrors the
-// backend's summary phrasing so the card and the run detail read alike.
-const VALUELESS_OPS = new Set(["exists", "not_exists", "truthy", "falsy"])
-export function conditionLabel(c: StepCondition | null | undefined): string {
-  if (!c?.key?.trim()) return ""
-  return VALUELESS_OPS.has(c.op)
-    ? `${c.key} ${c.op}`
-    : `${c.key} ${c.op} ${c.value ?? ""}`.trim()
-}
-
 // nodeSummary is the one-line description on a node card, per kind. Exported so
 // a plain-list renderer (the in-chat card's linear fallback) describes control
 // nodes the same way the canvas does instead of rendering them blank.
@@ -97,7 +88,10 @@ export interface SpecCanvasModel {
  * dangling — a malformed proposal should render as much of itself as it can
  * instead of blanking the card.
  */
-export function specToCanvas(spec: RecipeWriteSpec): SpecCanvasModel {
+export function specToCanvas(
+  spec: RecipeWriteSpec,
+  t: ReturnType<typeof useT>
+): SpecCanvasModel {
   const steps = spec.steps ?? []
   const nodes: CanvasNodeVM[] = steps.map((s, i) => ({
     key: stepKey(s, i),
@@ -105,7 +99,7 @@ export function specToCanvas(spec: RecipeWriteSpec): SpecCanvasModel {
     name: s.name?.trim() || "Untitled step",
     summary: nodeSummary(s),
     outputKey: s.outputKey?.trim() || undefined,
-    ifLabel: conditionLabel(s.condition) || undefined,
+    ifLabel: conditionText(s.condition, t) || undefined,
     perItem: s.kind === "fanout",
   }))
 
@@ -116,7 +110,7 @@ export function specToCanvas(spec: RecipeWriteSpec): SpecCanvasModel {
       from: e.from,
       to: e.to,
       kind: e.kind ?? "seq",
-      guardLabel: conditionLabel(e.guard) || undefined,
+      guardLabel: conditionText(e.guard, t) || undefined,
       guard: e.guard ?? null,
       maxIterations: e.maxIterations || undefined,
     }))

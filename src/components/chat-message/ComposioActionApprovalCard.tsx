@@ -1,3 +1,5 @@
+import { valueFields } from "@/components/notifications/approvalReview"
+import { ReviewFields } from "@/components/notifications/ReviewFields"
 import { useWaiting } from "@/components/pixel3d/waiting"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -1016,10 +1018,9 @@ export const ComposioActionApprovalCard: Component<{
     }
   })
 
-  const argumentsJSON = createMemo(() =>
+  const argumentsShown = () =>
     // The server's row is what runs; the chat keeps what was asked for first.
-    JSON.stringify(serverState()?.arguments ?? spec().arguments, null, 2)
-  )
+    serverState()?.arguments ?? spec().arguments ?? {}
 
   useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
@@ -1260,14 +1261,14 @@ export const ComposioActionApprovalCard: Component<{
 
         <details class="min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-            <T>Review exact arguments</T>
+            <T>Review details</T>
           </summary>
-          <pre
+          <div
             tabindex="0"
-            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm [overflow-wrap:anywhere] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {argumentsJSON()}
-          </pre>
+            <ReviewFields fields={valueFields(argumentsShown(), t)} />
+          </div>
         </details>
 
         <Show when={state() === "approved" && resultJSON()}>
@@ -1366,14 +1367,14 @@ export const ComposioActionApprovalCard: Component<{
                 class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
               >
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  <T>Review exact arguments</T>
+                  <T>Review details</T>
                 </summary>
-                <pre
+                <div
                   tabindex="0"
-                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm [overflow-wrap:anywhere] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {argumentsJSON()}
-                </pre>
+                  <ReviewFields fields={valueFields(argumentsShown(), t)} />
+                </div>
               </details>
               <Show when={isOpen() && state() !== "load-error"}>
                 <p class="mt-2 text-xs text-muted-foreground">

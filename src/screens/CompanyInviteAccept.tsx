@@ -244,8 +244,8 @@ export default function CompanyInviteAccept() {
       items.push({
         label:
           stats.audioLessonCount === 1
-            ? t(msg("Protected Audio Lesson"))
-            : t(msg("Protected Audio Lessons")),
+            ? t(msg("Protected audio lesson"))
+            : t(msg("Protected audio lessons")),
         value: stats.audioLessonCount,
         icon: "audio",
       })
@@ -254,8 +254,8 @@ export default function CompanyInviteAccept() {
       items.push({
         label:
           stats.documentCount === 1
-            ? t(msg("Resource & Guide"))
-            : t(msg("Resources & Guides")),
+            ? t(msg("Resource & guide"))
+            : t(msg("Resources & guides")),
         value: stats.documentCount,
         icon: "docs",
       })
@@ -264,8 +264,8 @@ export default function CompanyInviteAccept() {
       items.push({
         label:
           stats.agentCount === 1
-            ? t(msg("AI Course Coach"))
-            : t(msg("AI Agents")),
+            ? t(msg("AI course coach"))
+            : t(msg("AI agents")),
         value: stats.agentCount,
         icon: "agents",
       })
@@ -326,7 +326,7 @@ export default function CompanyInviteAccept() {
                     <Show when={isOwnerHandoff()}>
                       <span class="inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-amber-200">
                         <KeyRound class="h-3.5 w-3.5" />
-                        Owner Handoff
+                        Owner handoff
                       </span>
                     </Show>
                   </div>

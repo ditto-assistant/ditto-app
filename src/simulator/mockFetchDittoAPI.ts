@@ -66,7 +66,10 @@ import {
   simulatorAgentAccountThreads,
 } from "./routes/agentsAccounts"
 import { simulatorTemplateProjects } from "./routes/agentsAppTemplates"
-import { simulatorAutomationList } from "./routes/agentsAutomations"
+import {
+  removeSimulatorRecipeAutomations,
+  simulatorAutomationList,
+} from "./routes/agentsAutomations"
 import { simulatorPendingRecipeActions } from "./routes/agentsRecipes"
 import type { Memory } from "@/types/memory"
 import {
@@ -558,7 +561,7 @@ const defaultSimulatorArtifacts: SimulatorArtifact[] = [
           entrypoint: "index.html",
           // Unpublish reads the service name off the URL the way it reads a
           // real Cloud Run URL (/(ditto-app-[a-f0-9]+)/, ArtifactsModal), and
-          // the Live App view only accepts a Cloud Run-shaped URL
+          // the Live app view only accepts a Cloud Run-shaped URL
           // (deployedAppFrameURL), so keep this one real-shaped.
           serviceUrl: "https://ditto-app-5c1a9e27d04b-uc.a.run.app",
         },
@@ -3165,7 +3168,15 @@ const handleSimulatorRequest = (
   const agentSettings = handleMockAgentSettings(path, options)
   if (agentSettings) return agentSettings
   const recipe = handleMockRecipes(path, options)
-  if (recipe) return recipe
+  if (recipe) {
+    const deletedId =
+      method === "DELETE" && recipe.status === 200
+        ? /\/recipes\/([^/?]+)$/.exec(path)?.[1]
+        : undefined
+    if (deletedId)
+      removeSimulatorRecipeAutomations(decodeURIComponent(deletedId))
+    return recipe
+  }
 
   const sidebar = handleMockChatSidebar(path, {
     method,
@@ -5860,7 +5871,9 @@ const handleSimulatorRequest = (
     const drafts: Record<string, { draft: string; needsDecision?: boolean }> = {
       "external:whatsapp-away-1": { draft: "Yes, 10 works. See you then." },
       "external:telegram-away-2": {
-        draft: "Still deciding, I'll tell you by tonight.",
+        // Long enough to wrap to many lines, so the box has to grow for it.
+        draft:
+          "Still deciding, I'll tell you by tonight. It is between the lake house and the hotel by the station. The lake house has more room and a proper kitchen, but the hotel is easier for anyone who comes by train. Do you know how many people are staying both nights? If it is more than twelve I will go with the lake house and sort out a shuttle from the station.",
         needsDecision: true,
       },
     }
@@ -9109,9 +9122,37 @@ const handleSimulatorRequest = (
         userMessage?: string
         assistantMessage?: string
         metadata?: Record<string, unknown>
+        keepBoth?: boolean
       }
       const content = body.content ?? ""
       const isBookmark = body.artifactType === "bookmark"
+      // The server refuses a taken path, or numbers the name with keepBoth.
+      const isTaken = (candidate?: string): boolean =>
+        simulatorArtifacts.some(
+          (artifact) =>
+            artifact.agentId === artifactsAgentId && artifact.path === candidate
+        )
+      if (!isBookmark && body.path && isTaken(body.path)) {
+        if (!body.keepBoth) {
+          return {
+            handled: true,
+            status: 409,
+            body: {
+              status: 409,
+              code: "artifact_path_taken",
+              message:
+                "A file with this name already exists. Choose another name.",
+            },
+          }
+        }
+        const { path: takenPath, title = takenPath } = body
+        for (let number = 2; isTaken(body.path); number += 1) {
+          body.title = title.replace(/(\.[^.]+)?$/, ` (${number})$1`)
+          body.path = takenPath.startsWith(title)
+            ? body.title + takenPath.slice(title.length)
+            : takenPath.replace(/(\.[^.]+)?$/, ` (${number})$1`)
+        }
+      }
       const artifact = makeArtifact(
         `sim-artifact-${Date.now()}`,
         body.path ||

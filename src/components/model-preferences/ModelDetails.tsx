@@ -179,7 +179,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               >
                 <div class="border-t border-border pt-5">
                   <h4 class="mb-2 text-sm font-medium">
-                    <T>Data Policy</T>
+                    <T>Data policy</T>
                   </h4>
                   <div class="space-y-2 text-sm">
                     <div class="flex items-center gap-2">
@@ -201,7 +201,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                         {dataPolicy() === "tee" ? (
                           <T>Runs in a Trusted Execution Environment</T>
                         ) : dataPolicy() === "zero-retention" ? (
-                          <T>Zero Data Retention</T>
+                          <T>Zero data retention</T>
                         ) : dataPolicy() === "may-keep" ? (
                           t(msg("May keep prompts"))
                         ) : (
@@ -273,11 +273,11 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               >
                 <div class="border-t border-border pt-5">
                   <h4 class="text-sm font-medium mb-2">
-                    <T>Pricing Details</T>
+                    <T>Pricing details</T>
                   </h4>
                   <div class="grid grid-cols-2 gap-2 text-sm">
                     <div>
-                      <T>Input Cost:</T>
+                      <T>Input cost:</T>
                     </div>
                     <div>
                       <T>
@@ -291,7 +291,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                       </T>
                     </div>
                     <div>
-                      <T>Output Cost:</T>
+                      <T>Output cost:</T>
                     </div>
                     <div>
                       <T>
@@ -312,7 +312,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
               <Show when={!isLLMModel()}>
                 <div class="border-t border-border pt-5">
                   <h4 class="text-sm font-medium mb-2">
-                    <T>Image Details</T>
+                    <T>Image details</T>
                   </h4>
                   <div class="grid grid-cols-2 gap-2 text-sm">
                     <div>
@@ -364,7 +364,7 @@ export const ModelDetails: Component<ModelDetailsProps> = (props) => {
                   {(releaseDate) => (
                     <div>
                       <dt class="mb-1 font-medium">
-                        <T>Release Date</T>
+                        <T>Release date</T>
                       </dt>
                       <dd class="m-0 text-muted-foreground">{releaseDate()}</dd>
                     </div>

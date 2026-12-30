@@ -228,7 +228,7 @@ function SettingsDetail(props: {
           <button
             type="button"
             class="header-back"
-            aria-label={t(msg("Back to Account"))}
+            aria-label={t(msg("Back to account"))}
             onClick={handleBack}
           >
             <BrandIcon name="back" />

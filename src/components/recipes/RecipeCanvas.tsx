@@ -24,7 +24,7 @@ import {
   onSettled,
   Show,
 } from "solid-js"
-import { Key } from "@solid-primitives/keyed"
+import type { JSX } from "@solidjs/web"
 import {
   CONDITION_OPS,
   type ConditionOp,
@@ -46,6 +46,8 @@ import {
   type PlacedNode,
 } from "./recipeCanvasLayout"
 import { ContextKeyPicker } from "./ContextKeyPicker"
+import { CONDITION_OP_LABELS, conditionText } from "./conditionText"
+import { UnknownKeyNote } from "./UnknownKeyNote"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -70,6 +72,8 @@ export interface CanvasNodeVM {
   outputKey?: string
   ifLabel?: string
   costLabel?: string
+  // The full sentence behind a shortened costLabel, shown as its tooltip.
+  costTitle?: string
   perItem?: boolean
 }
 
@@ -189,10 +193,35 @@ export const RecipeCanvas: Component<{
   const t = useT()
   const dims = () => {
     const base = props.density === "compact" ? COMPACT_DIMS : CANVAS_DIMS
-    return props.showContext
-      ? { ...base, nodeH: base.nodeH + CONTEXT_FOOTER_H }
-      : base
+    const reserved = base.nodeH + (props.showContext ? CONTEXT_FOOTER_H : 0)
+    // Cards share one height, so a card with more lines than the layout
+    // reserves (a two-line goal, wrapped chips) makes room for all of them.
+    return { ...base, nodeH: Math.max(reserved, contentH()) }
   }
+
+  // The tallest card's content, plus its border. The content's own height never
+  // depends on the card's, so measuring it can't feed back into itself.
+  const [contentH, setContentH] = createSignal(0)
+  const cardContents = new Set<HTMLElement>()
+  const contentObserver =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(() => {
+          let tallest = 0
+          for (const el of cardContents) {
+            if (el.isConnected) tallest = Math.max(tallest, el.offsetHeight)
+            else {
+              cardContents.delete(el)
+              contentObserver?.unobserve(el)
+            }
+          }
+          setContentH(tallest > 0 ? tallest + 2 : 0)
+        })
+  const watchCardContent = (el: HTMLElement) => {
+    cardContents.add(el)
+    contentObserver?.observe(el)
+  }
+  onCleanup(() => contentObserver?.disconnect())
 
   // Loop-back edges bend to negative x (left of their node). Reserve a left
   // gutter proportional to how many there are, and give each a distinct index
@@ -240,9 +269,11 @@ export const RecipeCanvas: Component<{
     return out
   })
 
-  // Stable identity for an edge VM so <Key> reconciles by id instead of by the
-  // freshly-allocated object reference (a background refetch / any store write
-  // otherwise tears down and rebuilds every edge path + label).
+  // Stable identity for an edge VM so a keyed <For> reconciles by id instead of
+  // by the freshly-allocated object reference (a background refetch / any store
+  // write otherwise tears down and rebuilds every edge path + label). Not the
+  // <Key> from @solid-primitives: its rows never see a changed item, so cards
+  // kept their first position.
   const edgeKey = (e: CanvasEdgeVM) =>
     e.id ?? `${e.from}>${e.to}>${e.kind}${e.implicit ? ":i" : ""}`
 
@@ -422,6 +453,16 @@ export const RecipeCanvas: Component<{
     }
   }
 
+  const nodeKeyOf = (p: PlacedNode) => p.key
+  const hasEdgeLabel = (e: CanvasEdgeVM) =>
+    !!e.guardLabel || e.kind === "loop_back"
+  const canRemoveEdges = () => !props.readOnly && !!props.onRemoveEdge
+  const removeEdgeLabel = (e: CanvasEdgeVM) =>
+    t(msg("Remove connection from {{from}} to {{to}}"), {
+      from: vmByKey().get(e.from)?.name ?? e.from,
+      to: vmByKey().get(e.to)?.name ?? e.to,
+    })
+
   // A single active-drag teardown so an in-flight drag is always cleaned up on
   // unmount (window listeners would otherwise leak). Each drag registers its
   // teardown here; the teardown clears it.
@@ -500,11 +541,11 @@ export const RecipeCanvas: Component<{
         // never opened off-screen on either axis.
         const px = Math.min(
           Math.max(4, e.clientX - rect.left),
-          Math.max(4, model().width - 232)
+          Math.max(4, model().width - 264)
         )
         const py = Math.min(
           Math.max(4, e.clientY - rect.top),
-          Math.max(4, model().height - 220)
+          Math.max(4, model().height - 260)
         )
         setPending({ from, to: over, x: px, y: py })
       }
@@ -530,7 +571,16 @@ export const RecipeCanvas: Component<{
     const p = pending()
     if (p) props.onConnect?.(p.from, p.to, kind, guard, maxIterations)
     setPending(null)
+    if (p) focusNode(p.from)
   }
+  // The popover's button is gone once it closes; go back to the step the
+  // connection starts from instead of the top of the page.
+  const focusNode = (key: string) =>
+    queueMicrotask(() =>
+      canvasRef
+        ?.querySelector<HTMLElement>(`[data-node-key="${CSS.escape(key)}"]`)
+        ?.focus({ preventScroll: true })
+    )
 
   // --- drag-to-reorder (linear spine) ---
   // Dragging a node vertically past the 5px threshold reorders its position; a
@@ -798,7 +848,7 @@ export const RecipeCanvas: Component<{
                 <path d="M 0 0 L 10 5 L 0 10 z" fill="context-stroke" />
               </marker>
             </defs>
-            <Key each={renderEdges()} by={edgeKey}>
+            <For each={renderEdges()} keyed={edgeKey}>
               {(e) => {
                 const selected = () =>
                   !e().implicit &&
@@ -846,7 +896,7 @@ export const RecipeCanvas: Component<{
                   </g>
                 )
               }}
-            </Key>
+            </For>
             {/* Provenance links (Context lens) — where the selected node's
                 inputs come from. Drawn under the nodes, subtle and dotted. */}
             <For each={provenanceLinks()}>
@@ -868,9 +918,9 @@ export const RecipeCanvas: Component<{
           {/* Edge guard / loop labels — wrapping pills placed in the gap so a
               long condition stays readable and never bleeds sideways into a
               node (SVG <text> couldn't wrap or mask the line behind it). */}
-          <Key each={renderEdges()} by={edgeKey}>
+          <For each={renderEdges()} keyed={edgeKey}>
             {(e) => (
-              <Show when={e().guardLabel || e().kind === "loop_back"}>
+              <Show when={hasEdgeLabel(e())}>
                 {(() => {
                   const m = () => edgeMid(e())
                   const isSel = () =>
@@ -884,38 +934,54 @@ export const RecipeCanvas: Component<{
                       : "") + (e().guardLabel ?? "")
                   return (
                     <div
-                      aria-hidden="true"
                       class={[
-                        "pointer-events-none absolute z-[8] max-w-[9.5rem] break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm",
+                        "pointer-events-none absolute z-[8] w-max",
                         {
                           // Loop labels sit at the bend in the left gutter and are
                           // left-aligned so they read outward into open space;
                           // in-gap labels are centered on the edge midpoint.
-                          "-translate-y-1/2 text-left": m().loop,
-                          "-translate-x-1/2 -translate-y-1/2 text-center":
+                          // The narrower loop label also stops short of the
+                          // button on the connection down the middle.
+                          "max-w-[8.5rem] -translate-y-1/2 text-left": m().loop,
+                          "max-w-[9.5rem] -translate-x-1/2 -translate-y-1/2 text-center":
                             !m().loop,
                         },
                       ]}
                       style={{
                         left: `${m().x}px`,
                         top: `${m().y + labelDY(e())}px`,
-                        color: col(),
-                        "border-color": col(),
-                        background:
-                          "color-mix(in oklch, var(--card) 92%, transparent)",
-                        opacity:
-                          hasHighlight() && !edgeTaken(e()) ? "0.3" : "1",
-                        transition: "opacity .3s",
                       }}
-                      title={text().trim()}
                     >
-                      {text().trim()}
+                      <div
+                        aria-hidden="true"
+                        class="break-words rounded-md border px-1.5 py-0.5 text-[10px] font-semibold leading-tight shadow-sm"
+                        style={{
+                          color: col(),
+                          "border-color": col(),
+                          background:
+                            "color-mix(in oklch, var(--card) 92%, transparent)",
+                          opacity:
+                            hasHighlight() && !edgeTaken(e()) ? "0.3" : "1",
+                          transition: "opacity .3s",
+                        }}
+                        title={text().trim()}
+                      >
+                        {text().trim()}
+                      </div>
+                      {/* Beside the label, whose width isn't known up front. */}
+                      <Show when={canRemoveEdges() && !e().implicit}>
+                        <RemoveEdgeButton
+                          class="pointer-events-auto right-full top-1/2 mr-1 -translate-y-1/2"
+                          label={removeEdgeLabel(e())}
+                          onClick={() => props.onRemoveEdge?.(e().from, e().to)}
+                        />
+                      </Show>
                     </div>
                   )
                 })()}
               </Show>
             )}
-          </Key>
+          </For>
 
           {/* Screen-reader edge list — the SVG edge layer is aria-hidden, so
               this gives keyboard/SR users a way to select (edit) a connection's
@@ -948,33 +1014,28 @@ export const RecipeCanvas: Component<{
             </ul>
           </Show>
 
-          {/* Edge delete handles (editor only) */}
-          <Show when={!props.readOnly && props.onRemoveEdge}>
-            <Key each={props.edges} by={edgeKey}>
+          {/* Edge delete handles (editor only). A labelled edge has its own,
+              beside the label. */}
+          <Show when={canRemoveEdges()}>
+            <For
+              each={props.edges.filter((e) => !hasEdgeLabel(e))}
+              keyed={edgeKey}
+            >
               {(e) => {
                 const m = () => edgeMid(e())
                 return (
-                  <button
-                    type="button"
-                    class="absolute z-10 flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:border-destructive hover:text-destructive focus-visible:opacity-100 group-hover/canvas:opacity-70 pointer-coarse:opacity-70"
+                  <RemoveEdgeButton
+                    class="z-10"
                     style={{
                       left: `${m().x - 10}px`,
                       top: `${m().y - 10}px`,
                     }}
-                    aria-label={t(
-                      msg("Remove connection from {{from}} to {{to}}"),
-                      {
-                        from: vmByKey().get(e().from)?.name ?? e().from,
-                        to: vmByKey().get(e().to)?.name ?? e().to,
-                      }
-                    )}
+                    label={removeEdgeLabel(e())}
                     onClick={() => props.onRemoveEdge?.(e().from, e().to)}
-                  >
-                    <X size={12} />
-                  </button>
+                  />
                 )
               }}
-            </Key>
+            </For>
           </Show>
 
           {/* Drop indicator while dragging a node to reorder */}
@@ -1016,9 +1077,9 @@ export const RecipeCanvas: Component<{
           {/* Nodes — keyed by stable node key so a store write / background
               refetch reuses each card's DOM instead of tearing the whole list
               down (which recreates every node + edge on every keystroke). */}
-          <Key each={model().order} by="key">
+          <For each={model().order} keyed={nodeKeyOf}>
             {(p) => {
-              const key = p().key // stable within this <Key> entry
+              const key = p().key // stable within this keyed <For> entry
               const vm = () => vmByKey().get(key)
               const st = () => nodeState(key)
               const iters = () => props.highlight?.iterations?.[key] ?? 0
@@ -1059,8 +1120,8 @@ export const RecipeCanvas: Component<{
                         width: `${p().w}px`,
                         // Fixed height (not min-height) so the port/"+"/drop
                         // affordances — pinned at the layout height — always line
-                        // up with the card edge. nodeH already reserves room for
-                        // the worst case (context lens on); overflow is clipped.
+                        // up with the card edge. nodeH is at least the tallest
+                        // card's content, so nothing is clipped.
                         height: `${p().h}px`,
                         // Only claim the touch gesture when the canvas is
                         // editable; a read-only run/detail view must stay
@@ -1112,14 +1173,15 @@ export const RecipeCanvas: Component<{
                         </span>
                       </Show>
                       <div
+                        ref={watchCardContent}
                         class={[
-                          "flex flex-col gap-0.5 py-2 pl-3.5 pr-3",
+                          "flex shrink-0 flex-col gap-0.5 py-2 pl-3.5 pr-3",
                           { "py-1.5": props.density === "compact" },
                         ]}
                       >
                         <div class="flex items-center gap-1.5">
                           <span
-                            class="flex items-center gap-1 font-mono text-[9.5px] font-bold uppercase tracking-wide"
+                            class="flex shrink-0 items-center gap-1 font-mono text-[9.5px] font-bold uppercase tracking-wide"
                             style={{ color: KIND_ACCENT[node().kind] }}
                           >
                             {(() => {
@@ -1158,7 +1220,10 @@ export const RecipeCanvas: Component<{
                             })()}
                           </Show>
                           <Show when={node().costLabel}>
-                            <span class="ml-auto font-mono text-[10px] tabular-nums text-muted-foreground">
+                            <span
+                              class="ml-auto min-w-0 truncate font-mono text-[10px] tabular-nums text-muted-foreground"
+                              title={node().costTitle}
+                            >
                               {node().costLabel}
                             </span>
                           </Show>
@@ -1271,13 +1336,13 @@ export const RecipeCanvas: Component<{
                 </Show>
               )
             }}
-          </Key>
+          </For>
 
           {/* Out-ports (drag to connect) — editor only. Sits just left of the
               bottom-edge midpoint so it doesn't overlap the "+" add-step target
               (which is offset to the right + below and wins the z-order). */}
           <Show when={!props.readOnly && props.onConnect}>
-            <Key each={model().order} by="key">
+            <For each={model().order} keyed={nodeKeyOf}>
               {(p) => {
                 const key = p().key
                 return (
@@ -1303,7 +1368,7 @@ export const RecipeCanvas: Component<{
                   />
                 )
               }}
-            </Key>
+            </For>
           </Show>
 
           {/* "+" add-between handles on the linear spine — editor only */}
@@ -1378,7 +1443,11 @@ export const RecipeCanvas: Component<{
                   contextKeys={props.contextKeys ?? []}
                   existing={existing()}
                   wouldCycle={wouldCycle()}
-                  onCancel={() => setPending(null)}
+                  onCancel={() => {
+                    setPending(null)
+                    focusNode(p().from)
+                  }}
+                  onDismiss={() => setPending(null)}
                   onConfirm={confirmConnect}
                 />
               )
@@ -1427,14 +1496,6 @@ export const RecipeCanvas: Component<{
   )
 }
 
-// stepConditionLabel summarizes a step/guard condition for a chip or edge label.
-function stepConditionLabel(c: StepCondition | null | undefined): string {
-  if (!c || !c.key) return ""
-  return VALUELESS_CONDITION_OPS.has(c.op)
-    ? `${c.key} ${c.op}`
-    : `${c.key} ${c.op} ${c.value}`.trim()
-}
-
 type TranslateFn = ReturnType<typeof useT>
 
 // recipeStepSummary is the one-line description shown on a node card.
@@ -1478,21 +1539,44 @@ export function recipeToCanvasNodes(
     name: s.name || t(msg("Untitled step")),
     summary: recipeStepSummary(s, t, recipe.inputSchema),
     outputKey: s.outputKey || undefined,
-    ifLabel: stepConditionLabel(s.condition) || undefined,
+    ifLabel: conditionText(s.condition, t) || undefined,
     perItem: s.kind === "fanout",
   }))
 }
 
-export function recipeToCanvasEdges(recipe: Recipe): CanvasEdgeVM[] {
+export function recipeToCanvasEdges(
+  recipe: Recipe,
+  t: TranslateFn
+): CanvasEdgeVM[] {
   return (recipe.edges ?? []).map((e) => ({
     id: e.id || undefined,
     from: e.fromStepId,
     to: e.toStepId,
     kind: e.kind,
-    guardLabel: stepConditionLabel(e.guard) || undefined,
+    guardLabel: conditionText(e.guard, t) || undefined,
     maxIterations: e.maxIterations || undefined,
   }))
 }
+
+const RemoveEdgeButton: Component<{
+  label: string
+  class?: string
+  style?: JSX.CSSProperties
+  onClick: () => void
+}> = (props) => (
+  <button
+    type="button"
+    class={[
+      "absolute flex h-5 w-5 items-center justify-center rounded-full border border-border bg-background text-muted-foreground opacity-0 shadow-sm transition-opacity hover:border-destructive hover:text-destructive focus-visible:opacity-100 group-hover/canvas:opacity-70 pointer-coarse:opacity-70",
+      props.class,
+    ]}
+    style={props.style}
+    aria-label={props.label}
+    onClick={props.onClick}
+  >
+    <X size={12} />
+  </button>
+)
 
 // spinePairs returns consecutive [a, b] key pairs of the linear spine so an "+"
 // handle can sit between each adjacent node.
@@ -1516,6 +1600,8 @@ const ConnectPopover: Component<{
   existing?: CanvasEdgeVM
   wouldCycle: boolean
   onCancel: () => void
+  // Closed by a press elsewhere, which decides where focus goes.
+  onDismiss: () => void
   onConfirm: (
     kind: EdgeKind,
     guard: StepCondition | null,
@@ -1562,26 +1648,30 @@ const ConnectPopover: Component<{
       return
     }
     setKind(k)
+    // The pressed button is gone now; carry on in the form that replaced it.
+    focusFirstControl()
   }
 
   // Escape + outside-click close, mirroring ContextKeyPicker. Autofocus the
   // first control so keyboard users land inside the dialog immediately.
   let ref: HTMLDivElement | undefined
-  const onDocPointer = (e: PointerEvent) => {
-    if (ref && !ref.contains(e.target as Node)) props.onCancel()
-  }
-  onSettled(() => {
-    document.addEventListener("pointerdown", onDocPointer)
+  const focusFirstControl = () =>
     queueMicrotask(() =>
       ref?.querySelector<HTMLElement>("button, input, select")?.focus()
     )
+  const onDocPointer = (e: PointerEvent) => {
+    if (ref && !ref.contains(e.target as Node)) props.onDismiss()
+  }
+  onSettled(() => {
+    document.addEventListener("pointerdown", onDocPointer)
+    focusFirstControl()
   })
   onCleanup(() => document.removeEventListener("pointerdown", onDocPointer))
 
   return (
     <div
       ref={(el) => (ref = el)}
-      class="absolute z-30 flex w-56 flex-col gap-1 rounded-xl border border-border-strong bg-popover p-2 shadow-xl"
+      class="absolute z-30 flex w-64 flex-col gap-1 rounded-xl border border-border-strong bg-popover p-2 shadow-xl"
       style={{
         left: `${Math.max(4, props.x)}px`,
         top: `${Math.max(4, props.y)}px`,
@@ -1610,22 +1700,29 @@ const ConnectPopover: Component<{
               value={key()}
               keys={props.contextKeys}
               onChange={setKey}
-              placeholder={t(msg("context key (e.g. review.score)"))}
+              label={t(msg("Step result or input to check"))}
+              placeholder={t(msg("e.g. {{example}}"), {
+                example: props.contextKeys[0] ?? "review.score",
+              })}
               class={selectClass + " w-full"}
             />
             <div class="flex gap-1">
               <select
-                class={selectClass + " flex-1"}
+                class={selectClass + " min-w-0 flex-1"}
+                aria-label={t(msg("Condition"))}
                 value={op()}
                 onChange={(e) => setOp(e.currentTarget.value as ConditionOp)}
               >
                 <For each={CONDITION_OPS}>
-                  {(o) => <option value={o}>{o}</option>}
+                  {(o) => (
+                    <option value={o}>{t(CONDITION_OP_LABELS[o])}</option>
+                  )}
                 </For>
               </select>
               <Show when={!VALUELESS_CONDITION_OPS.has(op())}>
                 <input
                   class={selectClass + " w-20"}
+                  aria-label={t(msg("Value"))}
                   placeholder={t(msg("value"))}
                   value={value()}
                   onInput={(e) => setValue(e.currentTarget.value)}
@@ -1634,9 +1731,10 @@ const ConnectPopover: Component<{
             </div>
             <Show when={kind() === "loop_back"}>
               <label class="flex items-center gap-1.5 text-xs text-muted-foreground">
-                <T>Max iterations</T>
+                <T>Repeat at most this many times</T>
                 <input
                   type="number"
+                  min="1"
                   class={selectClass + " w-16"}
                   value={max()}
                   onInput={(e) => setMax(Number(e.currentTarget.value) || 1)}
@@ -1660,6 +1758,7 @@ const ConnectPopover: Component<{
                 <T>Cancel</T>
               </button>
             </div>
+            <UnknownKeyNote value={key()} keys={props.contextKeys} />
           </div>
         }
       >

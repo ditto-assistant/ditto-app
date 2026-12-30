@@ -266,6 +266,29 @@ describe("validateRecipeGraph (finding #5)", () => {
     expect(err!.message).toMatch(/both write/i)
   })
 
+  it("says which step needs one after it when a loop has no exit", () => {
+    const steps = [
+      { key: "a", name: "Draft", kind: "agentic" as const },
+      { key: "b", name: "Review", kind: "agentic" as const },
+      { key: "c", name: "Send", kind: "agentic" as const },
+    ]
+    const edges = [
+      { from: "a", to: "b", kind: "seq" as const },
+      { from: "b", to: "a", kind: "loop_back" as const, maxIterations: 3 },
+    ]
+    const err = validateRecipeGraph(steps.slice(0, 2), edges)
+    expect(err?.nodeKey).toBe("b")
+    expect(err?.message).toBe(
+      "This workflow has no step to end on. Add a step after “Review” to run when the loop is over."
+    )
+    expect(
+      validateRecipeGraph(steps, [
+        ...edges,
+        { from: "b", to: "c", kind: "seq" as const },
+      ])
+    ).toBeNull()
+  })
+
   it("rejects a router with a loop_back out-edge", () => {
     const err = validateRecipeGraph(
       [
@@ -802,5 +825,41 @@ describe("decision steps", () => {
     ])
     expect(handle.validationError()).toBeNull()
     expect(screen.getByTestId("decision-answer-fields")).toBeTruthy()
+  })
+})
+
+describe("RecipeForm keeps what it has no field for", () => {
+  it("sends back an input's choices and a question step's form", () => {
+    const topic = {
+      name: "topic",
+      label: "Topic",
+      type: "string" as const,
+      required: true,
+      description: "",
+      kind: "select" as const,
+      options: [{ value: "news", label: "News" }],
+      allowOther: true,
+    }
+    const control = { questions: [{ name: "ok", type: "string" as const }] }
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Ask first",
+            steps: [
+              { key: "q", name: "Ask", kind: "ask", control: control as never },
+            ],
+            inputSchema: [topic],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    const spec = handle!.spec()
+    expect(spec.inputSchema).toEqual([topic])
+    expect(spec.steps[0].control).toEqual(control)
   })
 })

@@ -24,7 +24,7 @@ const FILE_TOOLS = new Set([
 
 // Keys, certificates and password stores stay out even inside a granted folder.
 const SECRET_FILE =
-  /(?:\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx?|keychain(?:-db)?|gpg|asc|ovpn|env)|^id_(?:rsa|dsa|ecdsa|ed25519).*|\.env\..*|^credentials(?:\.[a-z]+)?|^ssh_host_[a-z0-9]+_key)$/i
+  /(?:\.(?:pem|key|p8|p12|pfx|ppk|jks|keystore|kdbx?|keychain(?:-db)?|gpg|asc|ovpn|env)|^id_(?:rsa|dsa|ecdsa|ed25519).*|\.env\..*|^credentials(?:\.[a-z]+)?|^ssh_host(?:_[a-z0-9]+)?_key)$/i
 // Large folders of other people's code or app internals: not worth walking.
 const SKIP_WALK =
   /^(?:node_modules|bower_components|__pycache__|venv)$|\.(?:app|framework|bundle|photoslibrary|xcodeproj)$/i

@@ -125,6 +125,7 @@ test("withholds hidden files, keys and secrets in text", async (t) => {
     "app.env.local",
     "id_ed25519",
     "ssh_host_ed25519_key",
+    "ssh_host_key",
     "credentials.json",
     ".ssh/config",
     "vault.KDBX",

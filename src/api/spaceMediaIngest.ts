@@ -100,6 +100,8 @@ export function uploadSpaceAudioArtifact(
     title?: string
     path?: string
     ingestToGraph?: boolean
+    /** Store under the next free name when the path is taken. */
+    keepBoth?: boolean
   },
   options: { user?: User; signal?: AbortSignal } = {}
 ) {
@@ -112,6 +114,7 @@ export function uploadSpaceAudioArtifact(
   if (input.title?.trim()) form.append("title", input.title.trim())
   if (input.path?.trim()) form.append("path", input.path.trim())
   if (input.ingestToGraph) form.append("ingestToGraph", "true")
+  if (input.keepBoth) form.append("keepBoth", "true")
 
   return fetchDittoAPIOrThrow(
     `/api/v5/agents/${agent}/artifacts/upload${kgQuery}`,

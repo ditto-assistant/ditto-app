@@ -381,7 +381,7 @@ Opening a file or memory keeps the Files return path. Share, move, rename, delet
 
 ### Friends
 
-Friends is a people surface, not a settings subsection. The root contains **Friend Requests** followed by **All Friends**, with rows showing avatar, display name, trusted identifier, and only verified status. Sample identities never appear outside demo mode.
+Friends is a people surface, not a settings subsection. The root contains **Friend requests** followed by **All Friends**, with rows showing avatar, display name, trusted identifier, and only verified status. Sample identities never appear outside demo mode.
 
 Row actions may include Profile, Message, Video, Files, and Migrate when real. Management actions may include Edit Contact, Privacy, Share Contact, Starred, Block, Report, Migrate to DittoChat, and Delete. Destructive actions are separated and confirmed; Block, Report, and Delete are not merged into one ambiguous action.
 

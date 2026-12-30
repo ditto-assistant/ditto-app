@@ -2360,7 +2360,7 @@ export const AppCatalog: Component<{
               if (event.detail === 0) directorySearch()?.focus()
             }}
           >
-            <T>Browse Apps &amp; services</T>
+            <T>Browse apps &amp; services</T>
           </Button>
         </div>
       </Show>

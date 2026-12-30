@@ -30,7 +30,7 @@ describe("vite-plugin-pwa auto mode (the premise)", () => {
       client.indexOf('wb.addEventListener("installed"')
     )
     expect(autoBranch).toContain("window.location.reload()")
-    // `onNeedRefresh` — the callback that drives our "Update Now / Later"
+    // `onNeedRefresh` — the callback that drives our "Update now / Later"
     // prompt — is reachable ONLY in the non-auto branch. This is why the
     // prompt was dead code in production while registerType was "autoUpdate".
     expect(autoBranch).not.toContain("onNeedRefresh")

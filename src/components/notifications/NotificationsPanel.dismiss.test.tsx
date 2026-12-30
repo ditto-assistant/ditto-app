@@ -76,6 +76,8 @@ describe("V2 notification dismiss action", () => {
       })
     }
     render(() => <NotificationList onDismiss={vi.fn()} />)
+    fireEvent.click(screen.getByRole("button", { name: /^2 notifications/ }))
+    flush()
 
     for (const description of previews) {
       expect(
@@ -89,10 +91,11 @@ describe("V2 notification dismiss action", () => {
 
   const renderHistory = (active = () => true) => {
     for (const [index, title] of ["First", "Second", "Third"].entries()) {
+      // One sender each, so each has a row.
       upsertNotification({
         id: "srv:" + title,
         serverId: title,
-        kind: "system",
+        kind: (["friend", "share", "memory"] as const)[index],
         title,
         body: "",
         timestamp: Date.now() - index * 1000,

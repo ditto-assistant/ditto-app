@@ -131,6 +131,44 @@ function scrollDocumentMatchIntoView(
   )
 }
 
+/** Insert a table and keep it in view. The pagination plugin may move the new
+ * table to the next page one frame later, after the command's own scroll. */
+export function insertDocumentEditorTable(editor: Editor): boolean {
+  if (!editor.isEditable || editor.isDestroyed) return false
+  const inserted = editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+    .run()
+  // Pagination asked for its frame during the insert, so this one runs after it.
+  if (inserted)
+    editor.view.dom.ownerDocument.defaultView?.requestAnimationFrame(() =>
+      scrollDocumentTableIntoView(editor)
+    )
+  return inserted
+}
+
+function scrollDocumentTableIntoView(editor: Editor): void {
+  if (editor.isDestroyed) return
+  const scrollOwner = editor.view.dom.closest<HTMLElement>(
+    ".document-content-scroll"
+  )
+  const { node } = editor.view.domAtPos(editor.state.selection.head)
+  const table = (node instanceof Element ? node : node.parentElement)?.closest(
+    "table"
+  )
+  if (!scrollOwner?.clientHeight || !table) return
+  const margin = 24
+  const bounds = scrollOwner.getBoundingClientRect()
+  const rect = table.getBoundingClientRect()
+  const above = rect.top - margin - bounds.top
+  const below = rect.bottom + margin - bounds.bottom
+  // The first row holds the cursor, so its edge wins when the table is taller
+  // than the view.
+  if (above < 0 || below > 0)
+    scrollOwner.scrollTop += below > 0 ? Math.min(below, above) : above
+}
+
 /** Literal, case-insensitive matches may span marks, but never block or atom boundaries. */
 export function findDocumentEditorMatches(
   editor: Editor,

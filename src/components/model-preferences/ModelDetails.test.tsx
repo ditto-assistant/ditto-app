@@ -92,11 +92,11 @@ describe("ModelDetails", () => {
 
     await Promise.resolve()
 
-    expect(screen.getByText("Data Policy")).toBeInTheDocument()
+    expect(screen.getByText("Data policy")).toBeInTheDocument()
     expect(screen.getByText("May keep prompts")).toBeInTheDocument()
     expect(screen.getByText("Model ID")).toBeInTheDocument()
     expect(screen.getByText("openai/gpt-oss-120b")).toBeInTheDocument()
-    expect(screen.getByText("Release Date")).toBeInTheDocument()
+    expect(screen.getByText("Release date")).toBeInTheDocument()
     expect(screen.getByText("Jan 15, 2027")).toBeInTheDocument()
   })
 
@@ -111,7 +111,7 @@ describe("ModelDetails", () => {
     ))
     flush()
     expect(screen.getByText("Model ID")).toBeInTheDocument()
-    expect(screen.queryByText("Data Policy")).toBeNull()
+    expect(screen.queryByText("Data policy")).toBeNull()
     expect(screen.queryByText(/retention/i)).toBeNull()
   })
 
@@ -131,7 +131,7 @@ describe("ModelDetails", () => {
     )
     expect(screen.getByText("128,000 tokens")).toBeVisible()
     expect(screen.getByText("Supported")).toBeVisible()
-    expect(screen.getByText("Pricing Details")).toBeVisible()
+    expect(screen.getByText("Pricing details")).toBeVisible()
     expect(screen.getByText("$0.039/M tokens")).toBeVisible()
     expect(screen.getByText("$0.180/M tokens")).toBeVisible()
     expect(screen.getByText("Jan 15, 2027")).toBeVisible()
@@ -189,10 +189,10 @@ describe("ModelDetails", () => {
     expect(screen.getAllByText("$0.000/M tokens")).toHaveLength(2)
     setModel({ ...model(), hasCatalogPricing: false })
     flush()
-    expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
+    expect(screen.queryByText("Pricing details")).not.toBeInTheDocument()
     setModel({ ...model(), hasCatalogPricing: undefined })
     flush()
-    expect(screen.queryByText("Pricing Details")).not.toBeInTheDocument()
+    expect(screen.queryByText("Pricing details")).not.toBeInTheDocument()
   })
 
   it.each(["Escape", "Close"])(
@@ -304,7 +304,7 @@ describe("ModelDetails", () => {
   it("limits the zero retention promise to where it holds", async () => {
     renderDetails({ ...baseModel, zeroDataRetentionSupported: true })
     await Promise.resolve()
-    expect(screen.getByText("Zero Data Retention")).toBeVisible()
+    expect(screen.getByText("Zero data retention")).toBeVisible()
     expect(
       screen.getByText(/^In chats and workflows, .* Ditto Code may also use/)
     ).toBeVisible()
@@ -339,12 +339,12 @@ describe("ModelDetails", () => {
       ).toBeVisible()
       expect(screen.getByText(otherFeatures)).toBeVisible()
       for (const wrong of [
-        /Zero Data Retention/,
+        /Zero data retention/,
         /The company that runs this model/,
         "anthropic",
         "Open-weight model",
-        "Pricing Details",
-        "Release Date",
+        "Pricing details",
+        "Release date",
       ]) {
         expect(screen.queryByText(wrong)).toBeNull()
       }
@@ -368,10 +368,10 @@ describe("ModelDetails", () => {
       expect(screen.getByText("May keep prompts")).toBeVisible()
       expect(screen.getByText(/^Auto picks a model/)).toBeVisible()
       for (const wrong of [
-        "Zero Data Retention",
-        "Pricing Details",
+        "Zero data retention",
+        "Pricing details",
         "OpenRouter ID",
-        "Release Date",
+        "Release date",
       ]) {
         expect(screen.queryByText(wrong)).toBeNull()
       }
@@ -432,7 +432,7 @@ describe("ModelDetails", () => {
       ).toBeVisible()
       expect(
         screen.queryByText(
-          /train on|Zero Data Retention|privacy settings apply to the answer/
+          /train on|Zero data retention|privacy settings apply to the answer/
         )
       ).not.toBeInTheDocument()
     }
@@ -471,7 +471,7 @@ describe("ModelDetails", () => {
     expect(screen.getByText("Square")).toBeVisible()
     expect(screen.getByText("$0.040")).toBeVisible()
     expect(screen.queryByText("Artist")).not.toBeInTheDocument()
-    expect(screen.queryByText("Data Policy")).not.toBeInTheDocument()
+    expect(screen.queryByText("Data policy")).not.toBeInTheDocument()
     expect(screen.queryByText("Context window")).not.toBeInTheDocument()
   })
 })

@@ -1,4 +1,5 @@
 import type { Automation } from "@/api/automations"
+import type { Recipe } from "@/api/recipes"
 
 /**
  * The schedules that run one saved workflow. Recipes are actor-global, so a
@@ -18,4 +19,19 @@ export function recipeSchedules(
       byId.set(a.id, a)
   }
   return [...byId.values()]
+}
+
+/**
+ * True when deleting this schedule must leave its workflow alone: another
+ * schedule runs the same workflow, or this is an unfinished draft of a
+ * schedule for a workflow that is already saved.
+ */
+export function keepsWorkflow(
+  automation: Pick<Automation, "status" | "recipeId">,
+  recipe: Pick<Recipe, "status"> | undefined,
+  schedules: readonly Automation[]
+): boolean {
+  if (!automation.recipeId) return false
+  if (schedules.length > 1) return true
+  return automation.status === "draft" && recipe?.status !== "draft"
 }

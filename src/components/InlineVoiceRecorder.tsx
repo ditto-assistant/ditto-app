@@ -111,7 +111,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
       props.onCancel()
       return
     }
-    // Recover once: if the saved recording is gone, Try Again starts the
+    // Recover once: if the saved recording is gone, Try again starts the
     // microphone rather than repeating the same failed restore.
     const recoverId = recoveryAttempted ? undefined : props.recoverRecordingId
     if (recoverId) {
@@ -323,7 +323,7 @@ function LiveDictationBar(props: InlineVoiceRecorderProps) {
                 onClick={handleRetryMic}
                 aria-label={t(msg("Try microphone again"))}
               >
-                <T>Try Again</T>
+                <T>Try again</T>
               </Button>
               <Button
                 variant="ghost"
@@ -734,7 +734,7 @@ function AudioMessageRecorder(props: InlineVoiceRecorderProps) {
                 onClick={handleRetry}
                 aria-label={t(msg("Try microphone again"))}
               >
-                <T>Try Again</T>
+                <T>Try again</T>
               </Button>
               <Button
                 variant="ghost"

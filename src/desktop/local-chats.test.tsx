@@ -1985,6 +1985,32 @@ describe("Local Discord organized directory UI", () => {
     expect(surface.queryByText(/PRIVATE/)).toBeNull()
   })
 
+  it("tells the person a blocked Discord sign-in did not connect", async () => {
+    initializeLocalChannels()
+    channelStatus.mockResolvedValue({ connected: false, configured: true })
+    channelLogin.mockRejectedValue(
+      new Error(
+        "Discord blocked this sign-in (Cloudflare 40333, retry after ~14m)."
+      )
+    )
+    await refreshChannel("discord")
+    setLocalSelection({ service: "discord" })
+    const DummySurface = (() => null) as unknown as Parameters<
+      typeof LocalChatSurface
+    >[0]["surface"]
+    const surface = render(() => <LocalChatSurface surface={DummySurface} />)
+    await fireEvent.click(
+      await surface.findByRole("button", {
+        name: "Connect Discord account (QR code)",
+      })
+    )
+    expect(
+      await surface.findByText(
+        /your account isn’t connected.*try again in 14 minutes/
+      )
+    ).toBeTruthy()
+  })
+
   it("does not loop refreshChannel on connection.error during restore, formats 401 cleanly, and keeps Connect Discord account (QR code) clickable while loading", async () => {
     initializeLocalChannels()
     channelStatus.mockClear()

@@ -40,7 +40,9 @@ export const QuestionStepCard: Component<{
   control: NodeControl | null
   // The step shows the result so far above its questions.
   showsResult: boolean
-  onRemove?: () => void
+  // The id of the Remove button, so focus can come back to it.
+  removeId?: string
+  onRemove?: (event: MouseEvent) => void
 }> = (props) => {
   const t = useT()
   const questions = () => props.control?.questions ?? []
@@ -67,9 +69,10 @@ export const QuestionStepCard: Component<{
         <Show when={props.onRemove}>
           {(remove) => (
             <DeleteAction
+              id={props.removeId}
               aria-label={t(msg("Remove step {{n}}"), { n: props.number })}
               title={t(msg("Remove step"))}
-              onClick={() => remove()()}
+              onClick={(event) => remove()(event)}
             />
           )}
         </Show>

@@ -32,6 +32,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { abortable } from "@/lib/abortable"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill, isSkillName } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -261,7 +262,8 @@ export function AgentSkillsDialog(props: {
     }
     return null
   }
-  const submit = () => {
+  let enterFromSave = false
+  const submit = (event: MouseEvent) => {
     const found = findProblem()
     setProblem(found)
     if (!found) {
@@ -273,6 +275,8 @@ export function AgentSkillsDialog(props: {
     // Show the skill's fields before moving focus to the one to change.
     flush()
     const field = found.field === "name" ? nameInput : markdownInput
+    // Validation can move focus before the Save key is released.
+    enterFromSave = found.field === "markdown" && event.detail === 0
     field?.focus()
   }
   const newSkill = () => {
@@ -410,7 +414,9 @@ export function AgentSkillsDialog(props: {
           <fieldset disabled={busy()} class="space-y-4">
             <Show when={sameScope() && principal}>
               <SpaceSkills
-                folders={query.isSuccess ? (query.data.folders ?? []) : []}
+                // A failed refresh retains the last data. Unmounting the
+                // folder editors would also discard their local drafts.
+                folders={query.isPending ? [] : (query.data?.folders ?? [])}
                 kg={initialGraph}
                 principal={requirePrincipal}
                 sameScope={sameScope}
@@ -520,6 +526,18 @@ export function AgentSkillsDialog(props: {
                       class="min-h-48 rounded-md border bg-background p-2 font-mono text-sm"
                       value={current()?.markdown ?? ""}
                       onInput={(e) => change("markdown", e.currentTarget.value)}
+                      onBlur={() => {
+                        enterFromSave = false
+                      }}
+                      onKeyDown={(event) => {
+                        if (!event.repeat) enterFromSave = false
+                        if (
+                          enterFromSave &&
+                          event.key === "Enter" &&
+                          !isComposingKey(event)
+                        )
+                          event.preventDefault()
+                      }}
                     />
                   </label>
                   <Show when={problemWith("markdown")}>

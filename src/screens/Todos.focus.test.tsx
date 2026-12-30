@@ -272,7 +272,7 @@ it("follows a card moved back from won't do", async () => {
   press("button", "Mark Bravo won't do")
   await screen.findByRole("button", { name: "Won’t do (1)" })
   press("button", "Won’t do (1)")
-  press("button", "Move Bravo back to To Do")
+  press("button", "Move Bravo back to To do")
   await waitFor(() => expect(focusedName()).toBe("Mark Bravo as done"))
   expect(screen.queryByRole("button", { name: /^Won’t do/ })).toBeNull()
 })
@@ -320,6 +320,20 @@ it("focuses the title to edit, and the edit button after saving or cancelling", 
   fireEvent.submit(save.closest("form")!)
   await waitFor(() => expect(focusedName()).toBe("Edit Alpha two"))
   expect(screen.getByText("Alpha two")).toBeTruthy()
+})
+
+it("keeps Edit in place, so pressing it twice only edits", () => {
+  press("button", "Details for Alpha")
+  press("button", "Edit Alpha")
+  const title = screen.getByLabelText("To-do title")
+  expect(document.activeElement === title).toBe(true)
+  type(title, "Alpha draft")
+  const edit = screen.getByRole("button", { name: "Edit Alpha" })
+  expect(edit.getAttribute("aria-expanded")).toBe("true")
+  press("button", "Edit Alpha")
+  expect(document.activeElement === title).toBe(true)
+  expect((title as HTMLTextAreaElement).value).toBe("Alpha draft")
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
 })
 
 it("opens the link field focused, and Escape or the icon closes it", () => {

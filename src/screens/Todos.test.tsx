@@ -307,7 +307,7 @@ describe("Todos", () => {
       flush()
       expect(toggle()).toHaveAttribute("aria-expanded", "true")
       fireEvent.click(
-        screen.getByRole("button", { name: "Move Learn Rust back to To Do" })
+        screen.getByRole("button", { name: "Move Learn Rust back to To do" })
       )
       expect(mocks.update).toHaveBeenCalledWith({
         id: "x4",
@@ -370,7 +370,7 @@ describe("Todos", () => {
         render(() => <Todos />)
         expect(screen.queryByTestId("todo-missing")).toBeNull()
         expect(
-          screen.getByRole("button", { name: "Move Learn Rust back to To Do" })
+          screen.getByRole("button", { name: "Move Learn Rust back to To do" })
         ).toBeTruthy()
       } finally {
         mocks.issue = ""

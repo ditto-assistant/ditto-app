@@ -41,33 +41,55 @@ const splitPath = (path: string): [folder: string, name: string] => {
 }
 
 /**
- * What the copy field starts with: the folder and the name people see, which
- * can differ from the stored file name. A copy in the same Space gets "copy".
+ * What the move field starts with: the folder and the name people see, which
+ * can differ from the stored file name.
  */
-export function copyFieldValue(file: AgentArtifact, sameSpace: boolean) {
+export function moveFieldValue(file: AgentArtifact) {
   const [folder, base] = splitPath(file.path)
   const shown = renameValue({ ...file, path: base })
-  const end = renameSelection(shown)[1]
-  return (
-    folder +
-    (sameSpace ? `${shown.slice(0, end)} copy${shown.slice(end)}` : shown)
-  )
+  // A title can hold what a path can't, such as a backslash.
+  return folder + (validFilePath(shown, shown) ? shown : base)
 }
 
-/** The path and title a typed copy name stands for. */
-export function copiedFile(file: AgentArtifact, value: string) {
+/** The same for the copy field. A copy in the same Space gets "copy". */
+export function copyFieldValue(file: AgentArtifact, sameSpace: boolean) {
+  const value = moveFieldValue(file)
+  if (!sameSpace) return value
+  const end = renameSelection(value)[1]
+  return `${value.slice(0, end)} copy${value.slice(end)}`
+}
+
+/** The path and title a typed folder and name stand for. */
+function namedFile(file: AgentArtifact, value: string) {
   const [folder, name] = splitPath(value)
-  const [sourceFolder, base] = splitPath(file.path)
-  const shown = splitPath(copyFieldValue(file, false))[1]
-  // Suggested names keep the stored file name (it can carry a generated ID),
-  // so a title only reaches the path when someone types it.
-  if (folder === sourceFolder && value === copyFieldValue(file, true))
-    return { path: copyPath(file.path), title: name }
-  if (name === shown) return { path: folder + base, title: name }
+  const base = splitPath(file.path)[1]
+  // The stored file name can carry a generated ID, so it only changes when
+  // someone types a different name.
+  if (name === splitPath(moveFieldValue(file))[1])
+    return { path: folder + base, title: name }
   const renamed = renamedFile({ ...file, path: base }, name)
   return renamed
     ? { path: folder + renamed.path, title: renamed.title }
     : { path: value, title: name }
+}
+
+/** The path and title a moved file gets. A name left alone keeps its title. */
+export function movedFile(file: AgentArtifact, value: string) {
+  const { path, title } = namedFile(file, value)
+  const kept = splitPath(value)[1] === splitPath(moveFieldValue(file))[1]
+  return { path, title: kept ? file.title : title }
+}
+
+/** The path and title a typed copy name stands for. */
+export function copiedFile(file: AgentArtifact, value: string) {
+  // The suggested name says "copy" in the stored file name too.
+  return value === copyFieldValue(file, true)
+    ? { path: copyPath(file.path), title: splitPath(value)[1] }
+    : namedFile(file, value)
+}
+
+export function fileFolderPath(path: string) {
+  return splitPath(path)[0]
 }
 
 export function validFilePath(path: string, original: string) {

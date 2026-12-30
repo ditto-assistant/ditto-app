@@ -26,6 +26,8 @@ export const ContextKeyPicker: Component<{
   onChange: (v: string) => void
   placeholder?: string
   id?: string
+  // Its accessible name, where no <label> points at it.
+  label?: string
   class?: string
 }> = (props) => {
   const [open, setOpen] = createSignal(false)
@@ -60,6 +62,7 @@ export const ContextKeyPicker: Component<{
     <div ref={(el) => (ref = el)} class="relative">
       <input
         id={props.id}
+        aria-label={props.label}
         class={props.class ?? inputClass}
         value={props.value}
         placeholder={props.placeholder}
@@ -70,7 +73,11 @@ export const ContextKeyPicker: Component<{
         }}
         onFocus={() => setOpen(true)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") setOpen(false)
+          // The open list takes Escape, so the form around it stays open.
+          if (e.key === "Escape" && open() && suggestions().length > 0) {
+            e.stopPropagation()
+            setOpen(false)
+          }
           // Enter accepts the top suggestion when the field doesn't already match.
           if (e.key === "Enter" && open() && suggestions().length > 0) {
             e.preventDefault()

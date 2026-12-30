@@ -25,6 +25,40 @@ describe("messageReply", () => {
     expect(preview.endsWith("…")).toBe(true)
   })
 
+  it.each([
+    [
+      "heading and table",
+      "## Five Planets\n\n| Planet | Moons |\n|---|---|\n| Mars | 2 |\n\nDone.",
+      "Five Planets Planet, Moons; Mars, 2 Done.",
+    ],
+    [
+      "inline marks stay",
+      "# A **bold** `code` [link](https://x.y)",
+      "A **bold** `code` [link](https://x.y)",
+    ],
+    [
+      "lists",
+      "- one\n  - two\n\n1. three\n\n* **four**\n* [x] five",
+      "one two three **four** five",
+    ],
+    ["nested quote", "> > - quoted\n>\n> more", "quoted more"],
+    [
+      "code keeps its content",
+      "Run:\n```sh\n# list\nls | wc -l\n```\nEnd",
+      "Run: # list ls | wc -l End",
+    ],
+    [
+      "heading underlines and dividers",
+      "Title\n===\nPart\n---\nBody\n\n***\n\nEnd",
+      "Title Part Body End",
+    ],
+    ["marks inside a line", "issue #4 - a | b > c", "issue #4 - a | b > c"],
+    ["only a divider", "---", "---"],
+    ["empty", " \n ", ""],
+  ])("puts Markdown blocks on one line: %s", (_name, text, expected) => {
+    expect(formatMessageReplyPreview(text)).toBe(expected)
+  })
+
   it("persists only canonical reply pointer in draft metadata and parses hydrated server reply", () => {
     const draft = {
       pairID: "pair-123",

@@ -110,6 +110,27 @@ describe("document formatting toolbar", () => {
     expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
   })
 
+  it("gives every table action its own icon and sets the deletes apart", () => {
+    mount("A document")
+    press(screen.getByRole("button", { name: "Insert table" }))
+    const icon = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("svg")!.innerHTML
+    const inserts = [
+      "Insert table",
+      "Divider",
+      "Insert row below",
+      "Insert column right",
+    ]
+    const deletes = ["Delete row", "Delete column", "Delete table"]
+    expect(new Set([...inserts, ...deletes].map(icon)).size).toBe(7)
+    for (const name of inserts)
+      expect(screen.getByRole("button", { name })).not.toHaveClass(
+        "is-destructive"
+      )
+    for (const name of deletes)
+      expect(screen.getByRole("button", { name })).toHaveClass("is-destructive")
+  })
+
   it("shows the document's supported keyboard shortcuts", async () => {
     const { editor } = mount("A document")
     select(editor, "document")
@@ -310,6 +331,83 @@ describe("document formatting toolbar", () => {
         screen.queryByRole("dialog", { name: "Document formatting" })
       ).not.toBeInTheDocument()
     )
+  })
+
+  const openLinkBox = async () => {
+    flush()
+    const box = await screen.findByRole("dialog", {
+      name: "Insert or edit link",
+    })
+    const url = within(box).getByRole("textbox", { name: "Link" })
+    await waitFor(() => expect(url).toHaveFocus())
+    return { box, url }
+  }
+
+  it("puts the cursor in the Link field when the toolbar button opens the box", async () => {
+    const { editor } = mount()
+    select(editor, "document")
+    editor.view.focus()
+    fireEvent.click(screen.getByRole("button", { name: "Insert or edit link" }))
+    const { box } = await openLinkBox()
+    fireEvent.click(within(box).getByRole("button", { name: "Cancel" }))
+    flush()
+    expect(editor.view.dom).toHaveFocus()
+    expect(editor.state.doc.textContent).toBe("A document")
+  })
+
+  it("keeps the link shortcut from the app's Search, and leaves other chords alone", async () => {
+    const { editor } = mount()
+    select(editor, "document")
+    editor.view.focus()
+    const search = vi.fn()
+    document.addEventListener("keydown", search)
+    try {
+      fireEvent.keyDown(editor.view.dom, {
+        key: "K",
+        ctrlKey: true,
+        shiftKey: true,
+      })
+      flush()
+      expect(search).toHaveBeenCalledTimes(1)
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+
+      fireEvent.keyDown(document.body, { key: "k", ctrlKey: true })
+      expect(search).toHaveBeenCalledTimes(2)
+
+      fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
+      expect(search).toHaveBeenCalledTimes(2)
+      await openLinkBox()
+    } finally {
+      document.removeEventListener("keydown", search)
+    }
+  })
+
+  it("saves an address typed without https:// as a web link", async () => {
+    const { editor } = mount()
+    select(editor, "document")
+    fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
+    const { box, url } = await openLinkBox()
+    fireEvent.input(url, { target: { value: "example.com/page" } })
+    flush()
+    fireEvent.submit(box.querySelector("form")!)
+    flush()
+    expect(editor.getAttributes("link").href).toBe("https://example.com/page")
+    expect(editor.state.doc.textContent).toBe("A document")
+  })
+
+  it("keeps a link's own address when only its text changes", async () => {
+    const { editor } = mount("A [document](guides/start.html)")
+    select(editor, "document")
+    fireEvent.keyDown(editor.view.dom, { key: "k", ctrlKey: true })
+    const { box } = await openLinkBox()
+    fireEvent.input(within(box).getByRole("textbox", { name: "Text" }), {
+      target: { value: "guide" },
+    })
+    flush()
+    fireEvent.submit(box.querySelector("form")!)
+    flush()
+    expect(editor.getHTML()).toContain('href="guides/start.html"')
+    expect(editor.state.doc.textContent).toBe("A guide")
   })
 
   it("preserves keyboard navigation and scrolls the phone toolbar to focused tools", () => {

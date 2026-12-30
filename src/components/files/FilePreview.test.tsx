@@ -26,6 +26,7 @@ import { useLocation } from "@solidjs/router"
 import { TestRouter } from "@/test/renderWithRouter"
 import type { AgentArtifact } from "@/api/agentArtifacts"
 import { DittoHTTPError } from "@/types/errors"
+import * as artifactDownloads from "@/lib/artifactDownloads"
 import { readFileDraft, writeFileDraft } from "@/lib/fileDrafts"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import FilePreview, { DOCUMENT_AUTOSAVE_DELAY_MS } from "./FilePreview"
@@ -634,7 +635,7 @@ describe("FilePreview", () => {
       }
       await fireEvent.click(action!)
       await fireEvent.click(
-        await screen.findByRole("button", { name: "Move to Trash" })
+        await screen.findByRole("button", { name: "Move to trash" })
       )
       expect(mocks.remove).toHaveBeenCalledWith({
         agentId: file.agentId,
@@ -1490,6 +1491,35 @@ describe("FilePreview", () => {
     focused.mockRestore()
   })
 
+  const checkEnterRepeat = (control: HTMLElement) => {
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(control, held)).toBe(false)
+    expect(fireEvent.keyDown(control, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(control, { key: "Enter" })
+    expect(fireEvent.keyDown(control, { key: "Enter" })).toBe(true)
+  }
+
+  it.each(["Show file source", "Exit full screen"])(
+    "prevents held Enter from reversing %s",
+    async (name) => {
+      renderPreview()
+      const toggle = screen.getByRole("button", { name })
+      await fireEvent.click(toggle)
+      checkEnterRepeat(toggle)
+    }
+  )
+
+  it("ignores Enter repeats as focus moves into and out of file actions", async () => {
+    renderPreview()
+    const more = screen.getByRole("button", { name: /^More file actions/ })
+    await fireEvent.click(more)
+    const items = await screen.findAllByRole("menuitem")
+    checkEnterRepeat(items[0])
+    await fireEvent.keyDown(items[0], { key: "Escape" })
+    expect(more).toHaveFocus()
+    checkEnterRepeat(more)
+  })
+
   it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
     const toggle = screen.getByRole("button", { name: "Exit full screen" })
@@ -1795,7 +1825,7 @@ describe("FilePreview", () => {
     expect(owner.scrollTop).toBe(528)
     expect(shell.scrollTop).toBe(90)
     expect(document.activeElement).toBe(editor)
-    expect(window.getSelection()?.anchorNode).toBe(heading)
+    expect(heading.contains(window.getSelection()!.anchorNode)).toBe(true)
     expect(targets[1]).toHaveAttribute("aria-current", "location")
 
     await fireEvent.click(
@@ -1941,6 +1971,67 @@ describe("FilePreview", () => {
 
     expect(toggle).toHaveAttribute("aria-pressed", "true")
     expect(screen.getByRole("textbox", { name: /Edit/ })).toBeInTheDocument()
+  })
+
+  const openDownloadSource = async () => {
+    const json = '{\n  "qa_run": "u2222",\n  "status": "ok"\n}'
+    const file = {
+      ...artifact,
+      title: "qa.json",
+      path: "qa.json.md",
+      artifactType: "markdown",
+      fileType: "markdown",
+      content: json,
+    } as AgentArtifact
+    mocks.readAccessor.mockImplementation(() => ({
+      data: { artifact: file, content: json, revision: 1 },
+      isPending: false,
+      isLoading: false,
+      isError: false,
+    }))
+    renderPreview()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Show file source" })
+    )
+    return {
+      source: screen.getByRole("textbox", { name: "Edit qa.json" }),
+      button: screen.getByRole("button", { name: "Download" }),
+    }
+  }
+
+  it("exports a cleared draft instead of downloading the saved bytes", async () => {
+    const download = vi
+      .spyOn(artifactDownloads, "downloadBlob")
+      .mockReturnValue(undefined)
+    const { source, button } = await openDownloadSource()
+    await fireEvent.click(button)
+    expect(mocks.download).toHaveBeenCalledTimes(1)
+    expect(download).not.toHaveBeenCalled()
+
+    await fireEvent.input(source, { target: { value: "" } })
+    await fireEvent.click(button)
+    expect(mocks.download).toHaveBeenCalledTimes(1)
+    expect(download).toHaveBeenCalledTimes(1)
+    expect(download.mock.calls[0][0].size).toBe(0)
+  })
+
+  it("downloads an edited file only once per Enter press", async () => {
+    const download = vi
+      .spyOn(artifactDownloads, "downloadBlob")
+      .mockReturnValue(undefined)
+    const { source, button } = await openDownloadSource()
+    await fireEvent.input(source, { target: { value: "{}" } })
+    button.focus()
+    const enter = async (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+        await fireEvent.click(button, { detail: 0 })
+    }
+    await enter(false)
+    await enter(true)
+    expect(download).toHaveBeenCalledTimes(1)
+    await fireEvent.keyUp(button, { key: "Enter" })
+    await enter(false)
+    expect(download).toHaveBeenCalledTimes(2)
   })
 
   it("keeps the lines of an imported JSON file and edits it as text", async () => {

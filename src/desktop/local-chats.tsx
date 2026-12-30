@@ -1,6 +1,10 @@
 import { T } from "@/i18n"
-import { discordPause } from "../../desktop/discordPause"
-import { discordBlocked, discordHealth } from "./discord-health"
+import {
+  discordBlock,
+  discordBlocked,
+  discordPause,
+} from "../../desktop/discordPause"
+import { discordHealth } from "./discord-health"
 import {
   bridge,
   channels,
@@ -187,7 +191,7 @@ function formatLocalStatusDetail(
   rawDetail: string
 ): string {
   if (service === "discord" && discordBlocked(rawDetail)) {
-    return "Discord blocked this request (Cloudflare 40333). Wait before trying again. You can still check your account in the Discord app."
+    return discordBlock(rawDetail)
   }
   if (
     service === "discord" &&
@@ -1242,7 +1246,7 @@ function DiscordOrganizedDirectory(props: {
         >
           <section
             class="ditto-discord-section ditto-discord-section--dms"
-            aria-label="Discord Direct Messages"
+            aria-label="Discord direct messages"
             data-testid="discord-dm-section"
           >
             <div class="ditto-discord-section-head">
@@ -1523,7 +1527,7 @@ function DiscordOrganizedDirectory(props: {
           <Show when={directory().servers.length > 0}>
             <section
               class="ditto-discord-section ditto-discord-section--servers"
-              aria-label="Discord Servers"
+              aria-label="Discord servers"
               data-testid="discord-servers-section"
             >
               <div class="ditto-discord-section-head">

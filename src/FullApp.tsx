@@ -176,7 +176,7 @@ const PersonalitySkeletonModal = () => {
   return (
     <Modal
       id={ModalId.personalityAssessments}
-      title={t(msg("Ditto's Personality"))}
+      title={t(msg("Ditto's personality"))}
       icon={<UserCheck class="h-5 w-5 text-purple-500" />}
     >
       <PersonalitySkeleton />
@@ -189,7 +189,7 @@ const ImageViewerSkeletonModal = () => {
   return (
     <Modal
       id={ModalId.imageViewer}
-      title={t(msg("Image Preview"))}
+      title={t(msg("Image preview"))}
       headerRightContent={
         <div class="h-9 w-9 bg-muted/60 rounded animate-skeleton-pulse" />
       }

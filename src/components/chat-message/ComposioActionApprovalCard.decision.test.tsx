@@ -135,6 +135,15 @@ describe("ComposioActionApprovalCard decision durability", () => {
     expect(approveButton()).toBeNull()
   })
 
+  it("draws a card whose stored proposal has no arguments", () => {
+    const stored = envelope()
+    Reflect.deleteProperty(stored.spec, "arguments")
+    mocks.get.mockImplementation(never)
+    mount(newClient(), () => <ComposioActionApprovalCard proposal={stored} />)
+    flush()
+    expect(screen.getByText("Review details")).toBeTruthy()
+  })
+
   it("revalidates a cached pending row on mount instead of trusting it", async () => {
     const client = newClient()
     client.setQueryData(

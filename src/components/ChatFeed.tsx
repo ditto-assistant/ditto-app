@@ -137,7 +137,10 @@ import {
 } from "@/api/features"
 import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
-import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
+import {
+  BAR_CLEARANCE_PX,
+  ChatTimePositionBar,
+} from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
 import { OlderHistoryErrorRow } from "@/components/chat/OlderHistoryErrorRow"
 import {
@@ -421,6 +424,10 @@ import {
   refreshNotificationInbox,
   useNotificationInbox,
 } from "@/hooks/useNotificationInbox"
+import {
+  chatAgentNamesOf,
+  publishChatAgentNames,
+} from "@/components/notifications/notificationSenders"
 import { useConnectorAttention } from "@/hooks/useConnectorAttention"
 import {
   cardSurfaceView,
@@ -813,7 +820,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   const highlightReplyTargetElement = (targetEl: HTMLElement) => {
     clearReplyJumpHighlight()
-    feedScroll?.reveal(targetEl, { block: "center", smooth: true })
+    feedScroll?.reveal(targetEl, {
+      block: "center",
+      insetPx: BAR_CLEARANCE_PX,
+      smooth: true,
+    })
     const focusTarget =
       targetEl.querySelector<HTMLElement>(".chat-message-card") ?? targetEl
     if (!focusTarget.hasAttribute("tabindex")) {
@@ -1241,6 +1252,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // the app-wide boundary and remount `#main-content`, losing scroll and focus
   // on every surface at once.
   useNotificationInbox()
+  createEffect(
+    () => chatAgentNamesOf(sessions(), sidebarAgents()),
+    publishChatAgentNames
+  )
   // Broken chat-app connections surface in the same inbox. Client-derived
   // from durable connection state, refreshed by connection events —
   // see useConnectorAttention. Mounted here for the same reason as the inbox:

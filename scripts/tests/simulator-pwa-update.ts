@@ -530,7 +530,7 @@ const scenarios: Record<string, Scenario> = {
     await mark(page)
     await openSettings(page)
     await page.waitForTimeout(5000)
-    const retry = page.getByRole("button", { name: "Reload Chat" })
+    const retry = page.getByRole("button", { name: "Reload chat" })
     await retry.waitFor({ state: "visible", timeout: 10_000 })
     check(await isMarked(page), "the offline page reloaded itself")
     check(

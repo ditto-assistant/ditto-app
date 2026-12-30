@@ -291,6 +291,41 @@ describe("MessageActionSheet menu items with real MessageActions", () => {
     expect(focusMainInput).toHaveBeenCalledTimes(1)
   })
 
+  it("blocks held Enter on sheet actions and Done but allows fresh presses", async () => {
+    setPhone(true)
+    render(() => (
+      <ChatMessage
+        outputParts={[{ type: "text", content: "Hello from Ditto" }]}
+        timestamp={new Date("2026-11-09T12:00:00Z")}
+        isUser={false}
+        canReplyToMessage
+        menuProps={{ id: "pair-1" }}
+      />
+    ))
+
+    pointerDownTouch(screen.getByTestId("message-parts-text"))
+    vi.advanceTimersByTime(500)
+    await settle()
+
+    const checkButton = (action: string) => {
+      const button = screen.getByTestId(`message-action-sheet-${action}`)
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(button, held)).toBe(false)
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(button, { key: " " })).toBe(true)
+      const composing = { ...held, isComposing: true }
+      expect(fireEvent.keyDown(button, composing)).toBe(true)
+    }
+    for (const action of ["reply", "copy", "select", "report"])
+      checkButton(action)
+
+    fireEvent.click(screen.getByTestId("message-action-sheet-select"))
+    flush()
+    await settle()
+    expect(screen.getByTestId("message-action-sheet-done")).toHaveFocus()
+    checkButton("done")
+  })
+
   it("omits Reply when the message cannot be replied to", async () => {
     setPhone(true)
     render(() => (

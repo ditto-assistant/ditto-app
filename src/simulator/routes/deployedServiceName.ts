@@ -1,7 +1,7 @@
 /**
  * Stable twelve-hex service suffix, so the Unpublish path can parse it back.
  * Twelve hex digits is what the backend names its Cloud Run services with, and
- * the Live App view only accepts that shape (deployedAppFrameURL).
+ * the Live app view only accepts that shape (deployedAppFrameURL).
  */
 export function serviceSuffix(projectDir: string): string {
   let hash = 0x811c9dc5

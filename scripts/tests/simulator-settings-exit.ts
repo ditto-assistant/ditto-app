@@ -13,7 +13,7 @@
  * - requires exactly one visible, unobscured "Back to Chats" button in the
  *   top bar, the same place at every width;
  * - requires every other visible back control to say the same thing (no
- *   "Back to app" / "Back to agents" / "Back to Account" detours);
+ *   "Back to app" / "Back to agents" / "Back to account" detours);
  * - clicks it and requires the same chat to be showing again;
  * - on desktop, reopens the page and requires Escape to do the same.
  *
