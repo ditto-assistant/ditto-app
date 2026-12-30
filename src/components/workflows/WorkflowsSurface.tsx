@@ -1365,8 +1365,10 @@ const WorkflowsSurface: Component = () => {
                             </RunUnavailable>
                           </div>
                         </Show>
-                        <div class="flex items-start justify-between gap-3">
-                          <div class="min-w-0">
+                        {/* With no room for a readable line beside them, the
+                            controls go on their own row below the text. */}
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                          <div class="min-w-0 flex-1 basis-64">
                             <p class="text-sm text-muted-foreground">
                               <T>
                                 Work Ditto does for you — run it anytime, or on
@@ -1387,7 +1389,7 @@ const WorkflowsSurface: Component = () => {
                               </p>
                             </Show>
                           </div>
-                          <div class="flex shrink-0 flex-wrap items-center gap-3">
+                          <div class="flex max-w-full shrink-0 flex-wrap items-center gap-3">
                             <label class="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:min-h-8">
                               <input
                                 type="checkbox"
