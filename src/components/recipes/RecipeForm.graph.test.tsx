@@ -591,6 +591,11 @@ describe("decision steps", () => {
       /this decision's answer/,
     ],
     [
+      "a size compared with a word",
+      g("triage.category", "gt", "ten"),
+      /Enter a number to compare with/,
+    ],
+    [
       "a value the answer can't be",
       g("triage.category", "equals", "bug"),
       /can't be/,
@@ -962,6 +967,7 @@ describe("branching from a step that can't pick a path (DITTO-4945)", () => {
     expect(handle.validationError()).toMatch(/Add a condition to the others/)
     // A router has no result to name.
     expect(screen.queryByLabelText("Output key")).toBeNull()
+    expect(handle.spec().steps[0].outputKey).toBe("")
   })
 
   it("refuses a number comparison without a number, on loops too", () => {

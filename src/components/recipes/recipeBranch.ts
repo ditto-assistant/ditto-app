@@ -38,10 +38,9 @@ export function planBranch<E extends BranchEdge>(
   isRouter: (key: string) => boolean,
   newKey: string
 ): BranchPlan<E> {
-  // The new branch replaces a direct connection between the two steps.
-  const kept = edges.filter(
-    (e) => !(e.from === from && e.to === to && e.kind !== "loop_back")
-  )
+  // The new branch replaces a direct connection between the two steps, a loop
+  // turned into a branch included.
+  const kept = edges.filter((e) => !(e.from === from && e.to === to))
   const next = kept.filter((e) => e.from === from && e.kind !== "loop_back")
   // An older branch drawn straight from this step moves to the router too.
   const branches = next.filter((e) => e.kind === "branch")

@@ -4,6 +4,7 @@ import {
   agentMentionToken,
   composerMentionDisplayToken,
   extractStructuredMentions,
+  legacyMainAgentMentions,
   rehydrateDisplayMentions,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -61,6 +62,35 @@ describe("agent and user mentions", () => {
     )
     expect(removed).toEqual({ message: "Hey ", caret: 4 })
   })
+
+  it.each(["main", "main:app_123"])(
+    "still routes an older draft that calls %s by its old default name",
+    (id) => {
+      const main = {
+        displayToken: "@Ditto",
+        mention: { type: "agent" as const, id, token: `@agent:ditto--${id}` },
+      }
+      const named = {
+        displayToken: "@Main Agent",
+        mention: { type: "agent" as const, id: "a1", token: "@agent:x--a1" },
+      }
+      for (const text of ["@Main Agent hi", "@Main Ditto hi"])
+        expect(
+          rehydrateDisplayMentions(text, [
+            main,
+            ...legacyMainAgentMentions([main]),
+          ]).map((found) => found.mention.id)
+        ).toEqual([id])
+      // An agent the user really named that keeps its mention.
+      expect(
+        rehydrateDisplayMentions("@Main Agent hi", [
+          main,
+          named,
+          ...legacyMainAgentMentions([main, named]),
+        ]).map((found) => found.mention.id)
+      ).toEqual(["a1"])
+    }
+  )
 
   it("rehydrates display mentions from a reloaded draft without prefix collisions", () => {
     const tokenShort = agentMentionToken("Research", "a-short")

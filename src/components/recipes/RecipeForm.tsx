@@ -547,7 +547,7 @@ function stepToSpec(s: StepForm): RecipeStepSpec {
     // A decision makes one model call with no tools.
     allowedTools: s.kind === "decision" ? [] : csv(s.allowedTools),
     autoApproveTools: s.kind === "decision" ? [] : csv(s.autoApproveTools),
-    outputKey: s.outputKey.trim(),
+    outputKey: resultKey(s),
     outputSchema:
       callsAModel(s.kind) && s.outputSchema ? s.outputSchema : undefined,
     suggestNextSteps: suggestNextStepsToSend(s.kind, s.suggestNextSteps),
@@ -1097,6 +1097,8 @@ function validateGraphNode(
             nodeKey: id,
             message: t(msg("{{name}}: {{problem}}."), { name, problem }),
           }
+        const unusable = guardValueProblem(e, label, t)
+        if (unusable) return { nodeKey: id, message: unusable }
       }
       if (defaults > 1)
         return {

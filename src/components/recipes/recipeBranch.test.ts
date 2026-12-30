@@ -25,6 +25,8 @@ describe("planBranch (DITTO-4945)", () => {
 
   it("replaces a direct connection with the branch", () => {
     expect(plan([e("a", "b")], "a", "b").edges).toEqual([])
+    const loop = e("a", "c", "loop_back")
+    expect(plan([loop, e("a", "b")], "a", "c").edges).toEqual([e("new", "b")])
   })
 
   it("adds a second branch to the router the step already leads to", () => {
