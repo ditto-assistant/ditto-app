@@ -336,6 +336,11 @@ export const TransferAgentDialog: Component<{
             fallback={
               <Button
                 disabled={!effectiveTarget() || create.isPending}
+                onKeyDown={(event) => {
+                  // A failed request can re-enable the button before keyup.
+                  if (event.key !== "Enter" || !event.repeat) return
+                  if (!isComposingKey(event)) event.preventDefault()
+                }}
                 onClick={send}
               >
                 <Send class="h-4 w-4" />
