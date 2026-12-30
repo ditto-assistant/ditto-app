@@ -408,27 +408,31 @@ describe("sending into the open conversation", () => {
 })
 
 describe("the clipboard helper", () => {
-  it("gets the text on stdin and is let go by closing it", async () => {
-    const dir = await mkdtemp(join(tmpdir(), "launcher-chat-"))
-    try {
-      const helper = join(dir, "helper")
-      await writeFile(
-        helper,
-        `#!/bin/sh\necho "$@" > "${dir}/args"\nread line\necho "$line" > "${dir}/in"\necho '{"ready":true}'\ncat > /dev/null\necho done > "${dir}/end"\n`
-      )
-      await chmod(helper, 0o755)
-      const release = await holdClipboard(helper, "secret\nline ✓")
-      const read = (name: string) => readFile(join(dir, name), "utf8")
-      expect(Buffer.from(await read("in"), "base64").toString()).toBe(
-        "secret\nline ✓"
-      )
-      expect(await read("args")).toBe("hold-clipboard\n")
-      await expect(read("end")).rejects.toThrow()
-      release()
-      await vi.waitFor(async () => expect(await read("end")).toBe("done\n"))
-      await expect(holdClipboard(join(dir, "no"), "x")).rejects.toThrow()
-    } finally {
-      await rm(dir, { recursive: true, force: true })
+  // The helper is a Mac program, stood in for here by a shell script.
+  it.skipIf(process.platform === "win32")(
+    "gets the text on stdin and is let go by closing it",
+    async () => {
+      const dir = await mkdtemp(join(tmpdir(), "launcher-chat-"))
+      try {
+        const helper = join(dir, "helper")
+        await writeFile(
+          helper,
+          `#!/bin/sh\necho "$@" > "${dir}/args"\nread line\necho "$line" > "${dir}/in"\necho '{"ready":true}'\ncat > /dev/null\necho done > "${dir}/end"\n`
+        )
+        await chmod(helper, 0o755)
+        const release = await holdClipboard(helper, "secret\nline ✓")
+        const read = (name: string) => readFile(join(dir, name), "utf8")
+        expect(Buffer.from(await read("in"), "base64").toString()).toBe(
+          "secret\nline ✓"
+        )
+        expect(await read("args")).toBe("hold-clipboard\n")
+        await expect(read("end")).rejects.toThrow()
+        release()
+        await vi.waitFor(async () => expect(await read("end")).toBe("done\n"))
+        await expect(holdClipboard(join(dir, "no"), "x")).rejects.toThrow()
+      } finally {
+        await rm(dir, { recursive: true, force: true })
+      }
     }
-  })
+  )
 })
