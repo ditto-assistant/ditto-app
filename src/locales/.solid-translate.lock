@@ -92721,6 +92721,194 @@
     "Couldn't load the text of this request, so it can't be approved. You can still decline it.": {
       "hash": "7d364619887af34d",
       "source": "Couldn't load the text of this request, so it can't be approved. You can still decline it."
+    },
+    "A notification bell is now available on the phone home screen, so you can open your notifications there.": {
+      "source": "A notification bell is now available on the phone home screen, so you can open your notifications there.",
+      "hash": "65a1da86a0dc00f9"
+    },
+    "Away summary replies": {
+      "source": "Away summary replies",
+      "hash": "1691d5aed90af6e1"
+    },
+    "Cancel without opening a chat": {
+      "source": "Cancel without opening a chat",
+      "hash": "5f067781710ac28b"
+    },
+    "Choose a Chrome profile": {
+      "source": "Choose a Chrome profile",
+      "hash": "70e9e8b1bfe91dd6"
+    },
+    "Holding Enter after choosing Cancel in the sidebar no longer opens an agent chat by accident.": {
+      "source": "Holding Enter after choosing Cancel in the sidebar no longer opens an agent chat by accident.",
+      "hash": "d54d0280b7b41cc3"
+    },
+    "If the keyboard needs another try to open, agent search now stays open so you can continue without reopening it.": {
+      "source": "If the keyboard needs another try to open, agent search now stays open so you can continue without reopening it.",
+      "hash": "703d72accf6fd4e5"
+    },
+    "Include images in an away reply": {
+      "source": "Include images in an away reply",
+      "hash": "74b0f654e0cb22ba"
+    },
+    "Keep agent search open after a keyboard retry": {
+      "source": "Keep agent search open after a keyboard retry",
+      "hash": "34b8f8bf48176d33"
+    },
+    "Keep your place while answering questions": {
+      "source": "Keep your place while answering questions",
+      "hash": "085f56568519f8e1"
+    },
+    "Keyboard focus stays in a question card as you work through its fields, and the link back to the card is easier to spot.": {
+      "source": "Keyboard focus stays in a question card as you work through its fields, and the link back to the card is easier to spot.",
+      "hash": "b2982f094fb4eace"
+    },
+    "Launch commands from your shell history": {
+      "source": "Launch commands from your shell history",
+      "hash": "06418be1d4913180"
+    },
+    "Mobile chat list": {
+      "source": "Mobile chat list",
+      "hash": "db7fed7b2e140ca5"
+    },
+    "Mobile notifications": {
+      "source": "Mobile notifications",
+      "hash": "85b8160d7bb9924d"
+    },
+    "Mobile search": {
+      "source": "Mobile search",
+      "hash": "b67d84976d41cdfe"
+    },
+    "Notifications in your language": {
+      "source": "Notifications in your language",
+      "hash": "95bc545ca9fefa8f"
+    },
+    "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel opens its menu without starting a drag. Drag and drop remains available on desktop.": {
+      "source": "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel opens its menu without starting a drag. Drag and drop remains available on desktop.",
+      "hash": "67ed463583926964"
+    },
+    "Open links and edit to-dos in place": {
+      "source": "Open links and edit to-dos in place",
+      "hash": "42b755ae0efa5027"
+    },
+    "Open notifications from the phone home": {
+      "source": "Open notifications from the phone home",
+      "hash": "177bb0ce2fdee14a"
+    },
+    "Open row actions more reliably": {
+      "source": "Open row actions more reliably",
+      "hash": "296298699fe972f9"
+    },
+    "Page names in the top bar and tab titles now use your selected language. The “Open to-dos” label also correctly describes opening the to-do board.": {
+      "source": "Page names in the top bar and tab titles now use your selected language. The “Open to-dos” label also correctly describes opening the to-do board.",
+      "hash": "dbcd66a4f884ee1d"
+    },
+    "Paste images into your reply in the away summary and send them together with your text as one message.": {
+      "source": "Paste images into your reply in the away summary and send them together with your text as one message.",
+      "hash": "2d90bdca283799d2"
+    },
+    "Pick a profile when launching Chrome": {
+      "source": "Pick a profile when launching Chrome",
+      "hash": "da7d60395d71b0af"
+    },
+    "Question cards": {
+      "source": "Question cards",
+      "hash": "511cbadeb0de6a05"
+    },
+    "Read notification controls and replies in your language": {
+      "source": "Read notification controls and replies in your language",
+      "hash": "bb5bbf9383d627a9"
+    },
+    "Resolved approvals no longer reappear as requests for your attention.": {
+      "source": "Resolved approvals no longer reappear as requests for your attention.",
+      "hash": "3bb3d9f836672dc2"
+    },
+    "Richer away replies": {
+      "source": "Richer away replies",
+      "hash": "34210459ccb95747"
+    },
+    "Run frequent commands from the launcher": {
+      "source": "Run frequent commands from the launcher",
+      "hash": "769c12f2fc70e98a"
+    },
+    "See page names in your selected language": {
+      "source": "See page names in your selected language",
+      "hash": "013b014ff6d91ab2"
+    },
+    "See your full drafted reply": {
+      "source": "See your full drafted reply",
+      "hash": "2adcfa232d536d84"
+    },
+    "Sidebar keyboard controls": {
+      "source": "Sidebar keyboard controls",
+      "hash": "9375dd1ab75def55"
+    },
+    "Stop settled approvals from asking again": {
+      "source": "Stop settled approvals from asking again",
+      "hash": "4028a994091adbbd"
+    },
+    "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account.": {
+      "source": "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account.",
+      "hash": "8fada7f698f16de5"
+    },
+    "The notifications panel, its controls, and supported reply messages now use your selected language, including notifications that arrive before translations finish loading. Labels also distinguish To-dos from Tasks.": {
+      "source": "The notifications panel, its controls, and supported reply messages now use your selected language, including notifications that arrive before translations finish loading. Labels also distinguish To-dos from Tasks.",
+      "hash": "d3c505f10d3bcbd3"
+    },
+    "The reply box in the away summary now expands to show the whole draft, with a Send button styled to match the main message bar.": {
+      "source": "The reply box in the away summary now expands to show the whole draft, with a Send button styled to match the main message bar.",
+      "hash": "a2a67721cab6a451"
+    },
+    "To-do improvements": {
+      "source": "To-do improvements",
+      "hash": "3ab66224505bf727"
+    },
+    "Translated navigation": {
+      "source": "Translated navigation",
+      "hash": "0529c69676677ac8"
+    },
+    "Turn on command suggestions in Launcher settings to find commands you often use, with suggestions informed by when and what you typically run together. Run a command without opening a window, or press Option–Return to open the selected terminal.": {
+      "source": "Turn on command suggestions in Launcher settings to find commands you often use, with suggestions informed by when and what you typically run together. Run a command without opening a window, or press Option–Return to open the selected terminal.",
+      "hash": "cc9beef000355cfc"
+    },
+    "Web addresses in to-do activity now open as links, and editing a to-do keeps you in place instead of moving you away from it.": {
+      "source": "Web addresses in to-do activity now open as links, and editing a to-do keeps you in place instead of moving you away from it.",
+      "hash": "72801f845c964989"
+    },
+    "Arrange your pinned agents": {
+      "hash": "780ff868e6dc0b79",
+      "source": "Arrange your pinned agents"
+    },
+    "Choose Reorder pins from a pinned agent’s menu to move agents in the mobile home grid, then select Done. You can drag agents only in reorder mode, so menu gestures stay separate.": {
+      "hash": "6ed2f787a71e20ff",
+      "source": "Choose Reorder pins from a pinned agent’s menu to move agents in the mobile home grid, then select Done. You can drag agents only in reorder mode, so menu gestures stay separate."
+    },
+    "Create a chat with the keyboard": {
+      "hash": "14a91d92820e6558",
+      "source": "Create a chat with the keyboard"
+    },
+    "If you hold Enter while choosing Skills or Projects in the new chat dialog, the selection no longer reopens the panel after it closes.": {
+      "hash": "7d6c27dd06fe96e5",
+      "source": "If you hold Enter while choosing Skills or Projects in the new chat dialog, the selection no longer reopens the panel after it closes."
+    },
+    "Prevent repeated Enter from reopening Skills and Projects": {
+      "hash": "5eb09675d709fc05",
+      "source": "Prevent repeated Enter from reopening Skills and Projects"
+    },
+    "Reorder pinned agents on mobile": {
+      "hash": "c1e5739fbd9c26cd",
+      "source": "Reorder pinned agents on mobile"
+    },
+    "Review memory changes before approval": {
+      "hash": "724a893f645f0e55",
+      "source": "Review memory changes before approval"
+    },
+    "See what a job will do with a memory": {
+      "hash": "9551fe09a02e5c27",
+      "source": "See what a job will do with a memory"
+    },
+    "When a Ditto Code job asks to change a memory, the approval details show the requested changes, affected content, and any privacy-check findings so you can review them before deciding.": {
+      "hash": "d5ad90f3892017e0",
+      "source": "When a Ditto Code job asks to change a memory, the approval details show the requested changes, affected content, and any privacy-check findings so you can review them before deciding."
     }
   }
 }

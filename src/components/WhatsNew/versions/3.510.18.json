@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Translated navigation",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See page names in your selected language",
+          "description": "Page names in the top bar and tab titles now use your selected language. The “Open to-dos” label also correctly describes opening the to-do board."
+        }
+      ]
+    }
+  ]
+}
