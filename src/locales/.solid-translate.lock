@@ -92973,6 +92973,26 @@
     "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB.": {
       "hash": "6b61fa99f8edc04f",
       "source": "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB."
+    },
+    "Add links in documents": {
+      "source": "Add links in documents",
+      "hash": "8241b4434413a904"
+    },
+    "Create links from typed addresses": {
+      "source": "Create links from typed addresses",
+      "hash": "d4afa2f45de42121"
+    },
+    "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.": {
+      "source": "Opening the link editor now focuses the Link field, and Cmd+K no longer opens Search at the same time. Addresses entered without https:// are now saved as web links.",
+      "hash": "c3315a64e00f3581"
+    },
+    "Keep keyboard focus on message actions": {
+      "hash": "88cd957d14644258",
+      "source": "Keep keyboard focus on message actions"
+    },
+    "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message.": {
+      "hash": "795b12b5841585f2",
+      "source": "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message."
     }
   }
 }
