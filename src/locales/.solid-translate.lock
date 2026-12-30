@@ -92297,6 +92297,42 @@
     "Use sentence case across labels": {
       "hash": "4110398e1a38365f",
       "source": "Use sentence case across labels"
+    },
+    "Downloading a file from its preview now exports your current draft, including an empty draft when you’ve cleared its contents. Pressing Enter once starts only one download.": {
+      "source": "Downloading a file from its preview now exports your current draft, including an empty draft when you’ve cleared its contents. Pressing Enter once starts only one download.",
+      "hash": "be19639bf72fae55"
+    },
+    "Export your edits, even after clearing a file": {
+      "source": "Export your edits, even after clearing a file",
+      "hash": "ef93ef544bc860f4"
+    },
+    "Export your latest file edits": {
+      "source": "Export your latest file edits",
+      "hash": "00298bb72d81d4df"
+    },
+    "Make sign-in and account screens easier to read": {
+      "source": "Make sign-in and account screens easier to read",
+      "hash": "61601b44cfde6de2"
+    },
+    "Sign-in, invitation, and error messages now use sentence case for clearer, more consistent wording across account screens.": {
+      "source": "Sign-in, invitation, and error messages now use sentence case for clearer, more consistent wording across account screens.",
+      "hash": "7d6660a7a9a80dc8"
+    },
+    "Use sentence case on sign-in, invite, and error screens": {
+      "source": "Use sentence case on sign-in, invite, and error screens",
+      "hash": "6b083a9adb659014"
+    },
+    "Desktop labels now use sentence case in the app catalog, browser and compute controls, and subscription options for clearer, more consistent wording.": {
+      "hash": "4ec983ec884b703e",
+      "source": "Desktop labels now use sentence case in the app catalog, browser and compute controls, and subscription options for clearer, more consistent wording."
+    },
+    "Make desktop labels easier to read": {
+      "hash": "b46aebfd8e169441",
+      "source": "Make desktop labels easier to read"
+    },
+    "Use sentence case across desktop": {
+      "hash": "77c68889f1c60156",
+      "source": "Use sentence case across desktop"
     }
   }
 }
