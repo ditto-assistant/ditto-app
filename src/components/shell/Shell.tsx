@@ -121,6 +121,7 @@ import {
 } from "@/lib/mobileHomeHistory"
 import { setSidebarDrill, sidebarDrill, type SidebarDrill } from "./agentPane"
 import { normalizeChatSidebarProvider } from "@/lib/chatSidebarProviders"
+import { useMessageBack } from "@/components/chat-message/useMessageBack"
 import { interfaceSpatialMotionAllowed } from "@/lib/interfaceMotion"
 import { isFilePreviewReturnFocusAvailable } from "@/components/files/filePreviewFocusReturn"
 import { useFilesDirectory } from "../files/FilesDirectory"
@@ -576,6 +577,8 @@ export default function Shell(props: ShellProps) {
     enabled: () => floating() && !nativeChat() && !chatYielded(),
   })
   const docked = () => stageWidth() >= 720 && !floating()
+  // Too narrow for a pane beside the chat, so Chat details takes the screen.
+  const fullScreenDetails = () => !isDesktop() && stageWidth() < 720
   // Room given up on the right: the local browser, then the live computer.
   const stageRightInset = () => {
     const dock = computerDock()
@@ -1539,6 +1542,7 @@ export default function Shell(props: ShellProps) {
         >
           <ShellHeader
             docked={docked()}
+            fullScreenDetails={fullScreenDetails()}
             available={stageWidth()}
             resizePanel={setPanelWidth}
             isDesktop={isDesktop()}
@@ -1696,6 +1700,7 @@ function ActivityIslandBoundary() {
 
 function ShellHeader(props: {
   docked: boolean
+  fullScreenDetails: boolean
   available: number
   resizePanel: (width: number | undefined) => void
   isDesktop: boolean
@@ -1733,6 +1738,11 @@ function ShellHeader(props: {
   const contextDrawerOpen = () =>
     ["chat", "new-chat", "temporary"].includes(mainSurface()) &&
     rightSidebarOpen()
+  // A file opened straight from a message stays under the bar, by its chat.
+  const detailsFillScreen = () =>
+    props.fullScreenDetails &&
+    !(rightSidebarDirectPreview() && !!directory.previewTarget())
+  useMessageBack(() => contextDrawerOpen() && detailsFillScreen())
   const [contextMounted, setContextMounted] = createSignal(contextDrawerOpen())
   let contextPanel: HTMLElement | undefined
   let contextTrigger: HTMLButtonElement | undefined
@@ -1900,7 +1910,7 @@ function ShellHeader(props: {
         event.altKey ||
         event.ctrlKey ||
         event.metaKey ||
-        !directory.previewTarget() ||
+        !(directory.previewTarget() || detailsFillScreen()) ||
         rightSidebarFullscreen() ||
         !contextPanel
       )
@@ -2091,6 +2101,12 @@ function ShellHeader(props: {
           "--app-header-drawer-max-height",
           `${Math.max(0, Math.round(limit - drawerTop))}px`
         )
+        // Full-screen details keep their last rows above the keyboard.
+        const zoomed = (visualViewport?.scale ?? 1) > 1.01
+        header.style.setProperty(
+          "--app-details-keyboard-inset",
+          `${zoomed ? 0 : Math.max(0, Math.round(window.innerHeight - viewportBottom))}px`
+        )
       }
       const schedule = () => {
         if (!frame) frame = requestAnimationFrame(measure)
@@ -2123,6 +2139,7 @@ function ShellHeader(props: {
         visual?.removeEventListener("resize", schedule)
         visual?.removeEventListener("scroll", schedule)
         header.style.removeProperty("--app-header-drawer-max-height")
+        header.style.removeProperty("--app-details-keyboard-inset")
       }
     }
   )
@@ -2640,7 +2657,7 @@ function ShellHeader(props: {
           id="v2-context-right-pane"
           class="header-context-drawer"
           // Desktop shows details as a pane on the right (Grok Bot's
-          // pattern); phones keep the sheet attached under the bar.
+          // pattern); phones give it the whole screen.
           data-presentation={
             props.docked || props.isDesktop ? "side" : "drawer"
           }
@@ -2648,7 +2665,10 @@ function ShellHeader(props: {
           // the place it was docked in.
           data-docked={props.docked ? "true" : undefined}
           data-file-preview={directory.previewTarget() ? "true" : undefined}
-          data-fullscreen={rightSidebarFullscreen() ? "true" : undefined}
+          data-fullscreen={
+            rightSidebarFullscreen() || detailsFillScreen() ? "true" : undefined
+          }
+          data-fill-screen={detailsFillScreen() ? "true" : undefined}
           role="region"
           aria-label={
             rightSidebarDirectPreview() &&
@@ -2675,7 +2695,10 @@ function ShellHeader(props: {
                 resize={props.resizePanel}
               />
             </Show>
-            <ContextRightPane headerDrawer />
+            <ContextRightPane
+              headerDrawer
+              fullScreen={props.fullScreenDetails}
+            />
           </Loading>
         </section>
       </Show>

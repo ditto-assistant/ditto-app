@@ -241,6 +241,16 @@ describe("ContextRightPane", () => {
     )
   })
 
+  it("offers no size control when it already fills the screen", () => {
+    render(() => <ContextRightPane headerDrawer fullScreen />)
+    expect(
+      screen.queryByRole("button", { name: "Expand chat details" })
+    ).toBeNull()
+    expect(
+      screen.getByRole("button", { name: "Close chat details" })
+    ).toBeVisible()
+  })
+
   it("shows the chat overview with a Library preview still selected", async () => {
     mocks.previewTarget = () => ({
       artifactId: "library-file",

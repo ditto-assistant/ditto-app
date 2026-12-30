@@ -10,8 +10,9 @@
  * 2. ComposerAttachMenu ("+") clears .composer-shell-root with 0px overlap.
  * 3. Mobile Home Launcher and compact Account menus clear
  *    .mobile-home__search-dock with 0px overlap.
- * 4. Mobile header drawers (Chat details and Notifications) clear
- *    .composer-shell-root with 0px overlap, including on 390x420.
+ * 4. Chat details fills the screen on phones and sits beside the chat on
+ *    tablets, and Notifications clears .composer-shell-root with 0px overlap,
+ *    including on 390x420.
  * 5. MobileAgentMenu opens on the first tap with visible expanded feedback and
  *    0px overlap with .composer-shell-root.
  * 6. Connector chat tap menu (phones): the "More" reactions button sits inside
@@ -286,7 +287,7 @@ try {
     await page.keyboard.press("Escape")
     await page.waitForTimeout(250)
 
-    // 4. Chat details drawer clears the composer.
+    // 4. Chat details fills a phone screen and has no size control.
     await mobileMoreTrigger.tap()
     await page.waitForTimeout(250)
     await page
@@ -303,16 +304,37 @@ try {
         .querySelector(".composer-shell-root")
         ?.getBoundingClientRect()
       return {
-        drawerBottom: drawer ? Math.round(drawer.bottom) : null,
-        compTop: comp ? Math.round(comp.top) : null,
+        drawer: drawer && {
+          left: Math.round(drawer.left),
+          top: Math.round(drawer.top),
+          right: Math.round(drawer.right),
+          bottom: Math.round(drawer.bottom),
+        },
+        compRight: comp ? Math.round(comp.right) : null,
       }
     })
-    assert.ok(
-      detailsGeom.drawerBottom !== null &&
-        detailsGeom.compTop !== null &&
-        detailsGeom.drawerBottom <= detailsGeom.compTop,
-      `${vp.name}: Chat details drawer bottom (${detailsGeom.drawerBottom}) must not overlap composer top (${detailsGeom.compTop})`
-    )
+    assert.ok(detailsGeom.drawer, `${vp.name}: Chat details must open`)
+    if (vp.width < 720) {
+      assert.deepEqual(
+        detailsGeom.drawer,
+        { left: 0, top: 0, right: vp.width, bottom: vp.height },
+        `${vp.name}: Chat details must fill the screen`
+      )
+      assert.equal(
+        await page
+          .locator("#v2-context-right-pane")
+          .getByRole("button", { name: "Expand chat details" })
+          .count(),
+        0,
+        `${vp.name}: full-screen Chat details must have no size control`
+      )
+    } else {
+      assert.ok(
+        detailsGeom.compRight !== null &&
+          detailsGeom.compRight <= detailsGeom.drawer.left,
+        `${vp.name}: Chat details (${detailsGeom.drawer.left}) must sit beside the composer (${detailsGeom.compRight})`
+      )
+    }
     await page.keyboard.press("Escape")
     await page.waitForTimeout(250)
 

@@ -55,6 +55,8 @@ export default function ContextRightPane(
   props: {
     narrow?: boolean
     headerDrawer?: boolean
+    /** Phones: already the whole screen, so there is nothing to expand. */
+    fullScreen?: boolean
   } = {}
 ) {
   const directory = useFilesDirectory()
@@ -314,7 +316,9 @@ export default function ContextRightPane(
             <h2>
               <T>Chat details</T>
             </h2>
-            <Show when={props.headerDrawer && !chatPreview()}>
+            <Show
+              when={props.headerDrawer && !props.fullScreen && !chatPreview()}
+            >
               <button
                 type="button"
                 class="context-pane__close"
@@ -450,7 +454,7 @@ export default function ContextRightPane(
               color={agentAccent(agent())}
               expanded={rightSidebarFullscreen()}
               onToggleExpanded={
-                props.headerDrawer
+                props.headerDrawer && !props.fullScreen
                   ? () => setRightSidebarFullscreen(!rightSidebarFullscreen())
                   : undefined
               }
