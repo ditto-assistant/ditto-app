@@ -35,7 +35,10 @@ import {
   WorkflowStatusSchema,
   workflowStatusUrl,
 } from "@/api/recipes"
-import { AutomationToolsResponseSchema } from "@/api/automations"
+import {
+  AutomationToolsResponseSchema,
+  deleteAutomation,
+} from "@/api/automations"
 import {
   formatPasskeyError,
   isPasskeyGuidanceError,
@@ -47,7 +50,11 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
 import { clearRecipeDeleted, markRecipeDeleted } from "@/lib/deletedRecipes"
-import { DittoHTTPError, isTerminalPollError } from "@/types/errors"
+import {
+  DittoHTTPError,
+  hasErrorStatus,
+  isTerminalPollError,
+} from "@/types/errors"
 import { msg, useT } from "@/i18n"
 import { retryUnlessGone } from "@/lib/retryUnlessGone"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -555,9 +562,58 @@ export function useDeleteRecipe() {
     onSuccess: (_res, id) => {
       queryClient.removeQueries({ queryKey: ["recipe", id] })
       queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      // The server deletes the workflow's schedules with it.
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
       track("recipes", { action: "delete" })
+      toast.success(t(msg("Workflow deleted")))
+    },
+    onError: (e) =>
+      notifyError(e, t, {
+        operation: t(msg("Couldn't delete the workflow")),
+        where: "Workflows › delete",
+      }),
+  }))
+}
+
+/**
+ * Delete a workflow that runs on a schedule. One backed by a recipe is deleted
+ * through the recipe: the server removes its schedules in the same step.
+ * Deleting only the schedule would leave the workflow in the list.
+ */
+export function useDeleteScheduledWorkflow() {
+  const t = useT()
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  return useMutation<
+    { deleted: boolean },
+    Error,
+    { automationId: string; recipeId?: string }
+  >(() => ({
+    mutationFn: async ({ automationId, recipeId }) => {
+      const uid = user()!.uid
+      if (recipeId) {
+        const res = await deleteRecipe(uid, recipeId)
+        // Its recipe is already gone: what is left is the schedule.
+        if (!res.err || !hasErrorStatus(res.err, 404)) {
+          const deleted = unwrap(res)
+          markRecipeDeleted(uid, recipeId)
+          return deleted
+        }
+      }
+      return unwrap(await deleteAutomation(uid, automationId))
+    },
+    onSuccess: (_res, { recipeId }) => {
+      if (recipeId)
+        queryClient.removeQueries({ queryKey: ["recipe", recipeId] })
+      queryClient.invalidateQueries({ queryKey: ["recipes"] })
+      queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-runs"] })
+      track("automations", { action: "delete" })
       toast.success(t(msg("Workflow deleted")))
     },
     onError: (e) =>
