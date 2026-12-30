@@ -988,7 +988,6 @@
   "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": "Une scène enregistrée peut désormais fournir un fichier généré à un sélecteur de fichiers, ce qui permet de présenter des flux d’importation. Les projets vidéo peuvent également définir une page de démarrage à ouvrir avant le début de l’enregistrement.",
   "A refunded or disputed payment needs reconciliation before new funded work. Existing data remains available for reading, export and deletion.": "Un paiement remboursé ou contesté doit être régularisé avant toute nouvelle tâche financée. Les données existantes restent accessibles pour consultation, exportation et suppression.",
   "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management.": "Un paiement remboursé ou contesté doit être régularisé avant toute nouvelle tâche payante ou tout achat de forfait. Les données existantes restent accessibles pour consultation, exportation et suppression. Vous pouvez toujours gérer ou résilier vos abonnements existants via la gestion de la facturation.",
-  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "Une réponse interrompue avant l’arrivée du moindre texte reste désormais à sa position d’origine lorsque des messages ultérieurs apparaissent ou que la conversation s’actualise.",
   "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action.": "Une réponse qui s’affiche progressivement dans le chat ne ferme plus un menu latéral ouvert, afin que vous puissiez terminer de choisir une action.",
   "A request from your other account may be waiting here. Try again.": "Une demande provenant de votre autre compte peut être en attente ici. Réessayez.",
   "A required service is unavailable. Check that your account is connected and the app has approval. Retry or cancel this sign-in.": "Un service requis est indisponible. Vérifiez que votre compte est connecté et que l’application est autorisée. Réessayez ou annulez cette connexion.",
@@ -10175,7 +10174,6 @@
   "Keep context menus in sync with keyboard navigation": "Maintenir les menus contextuels synchronisés avec la navigation au clavier",
   "Keep controls responsive during refreshes": "Gardez les commandes réactives pendant les actualisations",
   "Keep conversations feeling quick": "Gardez des conversations fluides et rapides",
-  "Keep conversations in order": "Garder les conversations dans l’ordre",
   "Keep conversations working with saved tool activity": "Continuez à utiliser vos conversations avec une activité d’outil enregistrée",
   "Keep copied file names consistent": "Conserver des noms cohérents pour les fichiers copiés",
   "Keep corrections open while you edit": "Gardez les corrections ouvertes pendant la modification",
@@ -10410,7 +10408,6 @@
   "Keep skill and project dialogs in view": "Garder les boîtes de dialogue des compétences et des projets à l’écran",
   "Keep skill editing under your control": "Gardez le contrôle de la modification des compétences",
   "Keep Spaces you aren’t using out of the way": "Gardez les espaces que vous n’utilisez pas hors de votre chemin",
-  "Keep stopped replies in the right place": "Garder les réponses interrompues au bon endroit",
   "Keep streaming and Stop with the right chat": "Continuez la diffusion et utilisez « Arrêter » dans la bonne conversation",
   "Keep student conversations private": "Gardez les conversations des étudiants privées",
   "Keep student spaces focused on the selected thread": "Garder les espaces étudiants centrés sur le fil de discussion sélectionné",
@@ -22902,5 +22899,8 @@
   "Zoom In": "Zoom avant",
   "Zoom level": "Niveau de zoom",
   "Zoom out": "Zoom arrière",
-  "Zoom Out": "Zoom arrière"
+  "Zoom Out": "Zoom arrière",
+  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "Une réponse interrompue avant l’arrivée du moindre texte reste désormais à sa position d’origine lorsque des messages ultérieurs apparaissent ou que la conversation s’actualise.",
+  "Keep conversations in order": "Garder les conversations dans l’ordre",
+  "Keep stopped replies in the right place": "Garder les réponses interrompues au bon endroit"
 }

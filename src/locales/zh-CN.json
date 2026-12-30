@@ -988,7 +988,6 @@
   "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": "录制的场景现在可以使用生成的文件响应文件选择器，因此可以演示上传流程。视频项目还可以指定一个在开始录制前打开的起始页面。",
   "A refunded or disputed payment needs reconciliation before new funded work. Existing data remains available for reading, export and deletion.": "退款或存在争议的付款需要先完成对账，才能进行新的付费工作。现有数据仍可读取、导出和删除。",
   "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management.": "退款或存在争议的付款需要先完成对账，才能进行新的付费工作或购买方案。现有数据仍可读取、导出和删除。你仍可通过账单管理来管理或取消现有订阅。",
-  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "在收到任何文本前停止的回复，现在会在后续消息出现或对话刷新时保留在原来的位置。",
   "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action.": "聊天中正在流式传输的回复不再关闭已打开的侧边栏菜单，因此你可以完成操作选择。",
   "A request from your other account may be waiting here. Try again.": "另一个账户发出的请求可能正在这里等待。请重试。",
   "A required service is unavailable. Check that your account is connected and the app has approval. Retry or cancel this sign-in.": "所需服务不可用。请检查您的账号是否已连接，以及应用是否已获批准。请重试或取消此次登录。",
@@ -10175,7 +10174,6 @@
   "Keep context menus in sync with keyboard navigation": "使上下文菜单与键盘导航保持同步",
   "Keep controls responsive during refreshes": "保持刷新期间控件响应",
   "Keep conversations feeling quick": "让对话保持快速流畅",
-  "Keep conversations in order": "保持对话顺序",
   "Keep conversations working with saved tool activity": "确保包含已保存工具活动的对话正常运行",
   "Keep copied file names consistent": "保持复制的文件名一致",
   "Keep corrections open while you edit": "编辑时保持修正项打开",
@@ -10410,7 +10408,6 @@
   "Keep skill and project dialogs in view": "让技能和项目对话框保持可见",
   "Keep skill editing under your control": "让技能编辑始终由你掌控",
   "Keep Spaces you aren’t using out of the way": "让暂时不用的空间不再碍事",
-  "Keep stopped replies in the right place": "让已停止的回复保持在正确位置",
   "Keep streaming and Stop with the right chat": "在正确的聊天中继续流式传输并停止",
   "Keep student conversations private": "保持学生对话私密",
   "Keep student spaces focused on the selected thread": "让学生空间聚焦于所选线程",
@@ -22902,5 +22899,8 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "在收到任何文本前停止的回复，现在会在后续消息出现或对话刷新时保留在原来的位置。",
+  "Keep conversations in order": "保持对话顺序",
+  "Keep stopped replies in the right place": "让已停止的回复保持在正确位置"
 }

@@ -988,7 +988,6 @@
   "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": "이제 녹화된 장면에서 파일 선택기에 생성된 파일을 전달할 수 있어 업로드 과정을 시연할 수 있습니다. 또한 동영상 프로젝트에서 녹화를 시작하기 전에 열 시작 페이지를 지정할 수 있습니다.",
   "A refunded or disputed payment needs reconciliation before new funded work. Existing data remains available for reading, export and deletion.": "환불되었거나 이의가 제기된 결제는 새로운 유료 작업을 시작하기 전에 정산이 필요합니다. 기존 데이터는 계속 읽기, 내보내기 및 삭제가 가능합니다.",
   "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management.": "환불되었거나 이의가 제기된 결제는 새로운 유료 작업이나 플랜 구매를 시작하기 전에 정산이 필요합니다. 기존 데이터는 계속 읽기, 내보내기 및 삭제가 가능합니다. 청구 관리에서 기존 구독을 계속 관리하거나 취소할 수 있습니다.",
-  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "텍스트가 도착하기 전에 중지된 답변은 이제 나중에 메시지가 나타나거나 대화가 새로 고쳐져도 원래 위치에 그대로 유지됩니다.",
   "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action.": "채팅에서 답변이 스트리밍되어도 열려 있는 사이드바 메뉴가 더 이상 닫히지 않으므로 작업 선택을 마칠 수 있습니다.",
   "A request from your other account may be waiting here. Try again.": "다른 계정의 요청이 여기에서 대기 중일 수 있습니다. 다시 시도해 보세요.",
   "A required service is unavailable. Check that your account is connected and the app has approval. Retry or cancel this sign-in.": "필수 서비스에 연결할 수 없습니다. 계정이 연결되어 있고 앱이 승인되었는지 확인하세요. 다시 시도하거나 이 로그인을 취소하세요.",
@@ -10175,7 +10174,6 @@
   "Keep context menus in sync with keyboard navigation": "컨텍스트 메뉴를 키보드 탐색과 동기화된 상태로 유지",
   "Keep controls responsive during refreshes": "새로 고침 중에도 컨트롤 반응 유지",
   "Keep conversations feeling quick": "대화를 빠르게 느껴지도록 유지",
-  "Keep conversations in order": "대화를 순서대로 유지",
   "Keep conversations working with saved tool activity": "저장된 도구 활동이 포함된 대화도 정상적으로 작동",
   "Keep copied file names consistent": "복사한 파일 이름 일관되게 유지하기",
   "Keep corrections open while you edit": "편집하는 동안 수정 사항을 계속 열어 두기",
@@ -10410,7 +10408,6 @@
   "Keep skill and project dialogs in view": "스킬 및 프로젝트 대화 상자를 화면에 계속 표시",
   "Keep skill editing under your control": "스킬 편집을 직접 제어하세요",
   "Keep Spaces you aren’t using out of the way": "사용하지 않는 스페이스를 눈에 띄지 않게 정리하세요",
-  "Keep stopped replies in the right place": "중지된 답변을 올바른 위치에 유지",
   "Keep streaming and Stop with the right chat": "올바른 채팅에서 스트리밍 및 중지 계속 사용",
   "Keep student conversations private": "학생 대화를 비공개로 유지",
   "Keep student spaces focused on the selected thread": "학생 공간에서 선택한 스레드에 집중하도록 유지",
@@ -22902,5 +22899,8 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "텍스트가 도착하기 전에 중지된 답변은 이제 나중에 메시지가 나타나거나 대화가 새로 고쳐져도 원래 위치에 그대로 유지됩니다.",
+  "Keep conversations in order": "대화를 순서대로 유지",
+  "Keep stopped replies in the right place": "중지된 답변을 올바른 위치에 유지"
 }

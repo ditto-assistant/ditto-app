@@ -988,7 +988,6 @@
   "A recorded scene can now answer a file chooser with a generated file, making it possible to demonstrate upload flows. Video projects can also specify a start page to open before recording begins.": "録画したシーンで、生成したファイルをファイル選択ダイアログに返せるようになり、アップロードフローを実演できるようになりました。動画プロジェクトでは、録画開始前に開く開始ページも指定できます。",
   "A refunded or disputed payment needs reconciliation before new funded work. Existing data remains available for reading, export and deletion.": "返金または異議申し立てのあった支払いは、新たに有料の作業を行う前に照合が必要です。既存のデータは、読み取り、エクスポート、削除が引き続き可能です。",
   "A refunded or disputed payment needs reconciliation before new paid work or plan purchases. Existing data remains available for reading, export and deletion. You can still manage or cancel existing subscriptions through billing management.": "返金または異議申し立てのあった支払いは、新しい有料作業やプランの購入を行う前に照合が必要です。既存のデータは、読み取り、エクスポート、削除が引き続き可能です。請求管理から、既存のサブスクリプションの管理やキャンセルは引き続き行えます。",
-  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "テキストが届く前に停止した返信は、後続のメッセージが表示されたり会話が更新されたりしても、元の位置に留まるようになりました。",
   "A reply streaming in chat no longer closes an open sidebar menu, so you can finish choosing an action.": "チャットで返信がストリーミング表示されても、開いているサイドバーメニューが閉じなくなったため、最後までアクションを選択できます。",
   "A request from your other account may be waiting here. Try again.": "もう一方のアカウントからのリクエストがここで待機している可能性があります。もう一度お試しください。",
   "A required service is unavailable. Check that your account is connected and the app has approval. Retry or cancel this sign-in.": "必要なサービスを利用できません。アカウントが接続されていて、アプリが承認されていることを確認してください。再試行するか、このサインインをキャンセルしてください。",
@@ -10175,7 +10174,6 @@
   "Keep context menus in sync with keyboard navigation": "キーボードナビゲーションとコンテキストメニューを同期する",
   "Keep controls responsive during refreshes": "更新中もコントロールがすぐに反応",
   "Keep conversations feeling quick": "会話を軽快に保つ",
-  "Keep conversations in order": "会話を順番どおりに保つ",
   "Keep conversations working with saved tool activity": "保存されたツールアクティビティを含む会話が正常に動作するようにしました",
   "Keep copied file names consistent": "コピーしたファイル名を統一する",
   "Keep corrections open while you edit": "編集中は修正を開いたままにする",
@@ -10410,7 +10408,6 @@
   "Keep skill and project dialogs in view": "スキルとプロジェクトのダイアログを表示したままにする",
   "Keep skill editing under your control": "スキルの編集を自分で管理",
   "Keep Spaces you aren’t using out of the way": "使用していないスペースを邪魔にならないようにする",
-  "Keep stopped replies in the right place": "停止した返信を正しい位置に保持",
   "Keep streaming and Stop with the right chat": "適切なチャットでストリーミングと停止を維持する",
   "Keep student conversations private": "学生の会話を非公開にする",
   "Keep student spaces focused on the selected thread": "学生スペースで選択したスレッドに集中できるようにする",
@@ -22902,5 +22899,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "A reply stopped before any text arrives now stays in its original position when later messages appear or the conversation refreshes.": "テキストが届く前に停止した返信は、後続のメッセージが表示されたり会話が更新されたりしても、元の位置に留まるようになりました。",
+  "Keep conversations in order": "会話を順番どおりに保つ",
+  "Keep stopped replies in the right place": "停止した返信を正しい位置に保持"
 }
