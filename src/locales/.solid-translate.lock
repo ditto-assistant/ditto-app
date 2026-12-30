@@ -94141,6 +94141,18 @@
     "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later.": {
       "hash": "1bd5a547984ebb8a",
       "source": "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later."
+    },
+    "On phones, chat details now fill the screen and have a close button for an easier-to-read view. Tablets and desktop keep the side pane.": {
+      "hash": "cf002d018a6a9b09",
+      "source": "On phones, chat details now fill the screen and have a close button for an easier-to-read view. Tablets and desktop keep the side pane."
+    },
+    "Open chat details full screen": {
+      "hash": "6cd397e54812f570",
+      "source": "Open chat details full screen"
+    },
+    "See chat details on your phone": {
+      "hash": "b947c6e8fee695e5",
+      "source": "See chat details on your phone"
     }
   }
 }
