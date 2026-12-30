@@ -144,7 +144,7 @@ export const MergeAgentsDialog: Component<{
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
-      <DialogContent class="max-w-md">
+      <DialogContent class="min-w-0 max-w-md [overflow-wrap:anywhere]">
         <DialogHeader>
           <DialogTitle>
             <T>
@@ -161,7 +161,7 @@ export const MergeAgentsDialog: Component<{
           </DialogDescription>
         </DialogHeader>
 
-        <div class="space-y-4">
+        <div class="min-w-0 space-y-4">
           <Input
             aria-label={t(msg("Search agents"))}
             placeholder={t(msg("Search agents"))}
@@ -239,7 +239,7 @@ export const MergeAgentsDialog: Component<{
                 onKeyDown={(event) => {
                   if (!merge.isPending) moveInRadioList(event)
                 }}
-                class="max-h-64 overflow-y-auto rounded-md border border-border p-1.5"
+                class="max-h-64 min-w-0 overflow-y-auto rounded-md border border-border p-1.5"
               >
                 <For each={options()} keyed={(option) => option.value}>
                   {(option) => {
@@ -263,7 +263,7 @@ export const MergeAgentsDialog: Component<{
                           selected() && "bg-accent"
                         )}
                       >
-                        <span class="min-w-0 flex-1 truncate">
+                        <span class="min-w-0 flex-1 whitespace-normal [overflow-wrap:anywhere]">
                           {option().label}
                         </span>
                         <Show when={selected()}>
