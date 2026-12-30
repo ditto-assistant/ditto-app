@@ -23369,5 +23369,6 @@
   "Zoom In": "放大",
   "Zoom level": "缩放级别",
   "Zoom out": "缩小",
-  "Zoom Out": "缩小"
+  "Zoom Out": "缩小",
+  "Connections set the order of these steps. To run this step earlier or later, change its connections.": "这些步骤的顺序由连接决定。要让此步骤更早或更晚运行，请更改它的连接。"
 }

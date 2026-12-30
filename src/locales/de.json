@@ -23369,5 +23369,6 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Connections set the order of these steps. To run this step earlier or later, change its connections.": "Verbindungen legen die Reihenfolge dieser Schritte fest. Um diesen Schritt früher oder später auszuführen, ändern Sie seine Verbindungen."
 }

@@ -67,9 +67,11 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 }))
 
 import {
+  listSetsOrder,
   RecipeForm,
   type RecipeFormHandle,
   restitchEdgesAfterRemoval,
+  restoreEdgesAfterUndo,
   validateRecipeGraph,
 } from "./RecipeForm"
 import catalog from "@/simulator/fixtures/workflowTemplates.json"
@@ -861,5 +863,183 @@ describe("RecipeForm keeps what it has no field for", () => {
     const spec = handle!.spec()
     expect(spec.inputSchema).toEqual([topic])
     expect(spec.steps[0].control).toEqual(control)
+  })
+})
+
+describe("restoreEdgesAfterUndo", () => {
+  const ids = (edges: { from: string; to: string }[]) =>
+    edges.map((e) => `${e.from}>${e.to}`)
+
+  it("gives back the same graph, in order, when nothing changed", () => {
+    const before = [
+      edge("a", "b", "branch"),
+      edge("a", "c", "branch"),
+      edge("b", "c"),
+      edge("b", "a", "loop_back"),
+    ]
+    const after = restitchEdgesAfterRemoval(before, "b")
+    expect(restoreEdgesAfterUndo(after, before, "b", ["a", "c", "b"])).toEqual(
+      before
+    )
+  })
+
+  it("keeps connections changed since, and drops ones to missing steps", () => {
+    const before = [edge("a", "b"), edge("b", "c"), edge("b", "gone")]
+    // The bridge a>c was turned into a branch, and a new step came after c.
+    const now = [edge("a", "c", "branch"), edge("c", "d")]
+    expect(
+      ids(restoreEdgesAfterUndo(now, before, "b", ["a", "c", "d", "b"]))
+    ).toEqual(["a>b", "b>c", "a>c", "c>d"])
+  })
+})
+
+describe("listSetsOrder", () => {
+  it("is true for a plain chain in list order only", () => {
+    const keys = ["a", "b", "c"]
+    expect(listSetsOrder([], keys)).toBe(true)
+    expect(listSetsOrder([edge("a", "b"), edge("b", "c")], keys)).toBe(true)
+    expect(listSetsOrder([edge("a", "c"), edge("c", "b")], keys)).toBe(false)
+    expect(
+      listSetsOrder([edge("a", "b"), edge("b", "c"), edge("a", "c")], keys)
+    ).toBe(false)
+    expect(
+      listSetsOrder([edge("a", "b"), edge("b", "c", "branch")], keys)
+    ).toBe(false)
+  })
+})
+
+describe("removing and moving steps in the graph", () => {
+  const step = (key: string) => ({
+    key,
+    name: `Step ${key}`,
+    kind: "agentic" as const,
+    goal: `Goal ${key}`,
+  })
+  const open = (edges: RecipeWriteSpec["edges"], keys = ["a", "b", "c"]) => {
+    let handle!: RecipeFormHandle
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          onDone={() => {}}
+          onReady={(value) => {
+            handle = value
+          }}
+          initialSpec={{ name: "W", steps: keys.map(step), edges }}
+        />
+      ))
+    )
+    flush()
+    return handle
+  }
+  const card = (key: string) =>
+    document.querySelector<HTMLElement>(`[data-node-key="${key}"]`)!
+  const press = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }))
+    flush()
+  }
+  const removeStep = (key: string) => {
+    fireEvent.click(card(key))
+    flush()
+    press("Remove step")
+  }
+  const stepKeys = (handle: RecipeFormHandle) =>
+    handle.content().steps.map((s) => s.key)
+
+  it("brings a removed step back with its text and connections", () => {
+    const handle = open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "a", to: "c", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+      {
+        from: "b",
+        to: "a",
+        kind: "loop_back",
+        maxIterations: 3,
+        guard: { key: "x", op: "exists", value: "", otherwise: "skip" },
+      },
+    ])
+    const before = handle.content()
+    removeStep("b")
+    expect(stepKeys(handle)).toEqual(["a", "c"])
+    expect(screen.getByText("Removed Step b")).toBeTruthy()
+    const undo = screen.getByRole("button", { name: "Undo" })
+    expect(document.activeElement === undo).toBe(true)
+
+    press("Undo")
+    expect(handle.content()).toEqual(before)
+    expect(document.activeElement === card("b")).toBe(true)
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("undoes several removals, newest first", () => {
+    const handle = open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+    ])
+    const before = handle.content()
+    removeStep("a")
+    removeStep("b")
+    press("Undo")
+    press("Undo")
+    expect(handle.content()).toEqual(before)
+  })
+
+  it("puts a step back in a list without drawing connections", () => {
+    const handle = open([])
+    removeStep("a")
+    press("Undo")
+    expect(stepKeys(handle)).toEqual(["a", "b", "c"])
+    expect(handle.content().edges).toEqual([])
+  })
+
+  it("connects a step that comes back after its last connection went", () => {
+    const handle = open([{ from: "a", to: "b", kind: "seq" }], ["a", "b"])
+    removeStep("b")
+    press("Add step")
+    press("Undo")
+    expect(handle.content().edges).toHaveLength(2)
+    expect(handle.validationError() ?? "").not.toMatch(/reach|connect/i)
+  })
+
+  it("forgets removed steps when another workflow is loaded", () => {
+    const handle = open([])
+    removeStep("b")
+    handle.load({ name: "Other", steps: [step("z"), step("y")], edges: [] })
+    flush()
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("moves a step along a plain chain of connections", () => {
+    const handle = open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+    ])
+    fireEvent.click(card("b"))
+    flush()
+    press("Move step down")
+    expect(stepKeys(handle)).toEqual(["a", "c", "b"])
+    expect(handle.content().edges?.map((e) => `${e.from}>${e.to}`)).toEqual([
+      "a>c",
+      "c>b",
+    ])
+  })
+
+  it("turns moving off, and says why, when connections set the order", () => {
+    open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+      { from: "a", to: "c", kind: "seq" },
+    ])
+    fireEvent.click(card("b"))
+    flush()
+    for (const name of ["Move step up", "Move step down"]) {
+      const button = screen.getByRole<HTMLButtonElement>("button", { name })
+      expect(button.disabled).toBe(true)
+      const note = document.getElementById(
+        button.getAttribute("aria-describedby")!
+      )
+      expect(note?.textContent).toMatch(/Connections set the order/)
+    }
   })
 })
