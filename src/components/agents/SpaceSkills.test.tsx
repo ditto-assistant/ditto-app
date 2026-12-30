@@ -52,6 +52,38 @@ function mount(kg: string, uid: string, refresh = async () => {}) {
   fireEvent.click(screen.getByText(/\/report/))
 }
 describe("space skill folders", () => {
+  it("does not toggle the new folder closed on repeated Enter", () => {
+    mount("here", "person")
+    const toggle = screen.getByText("New skill folder")
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    fireEvent.click(toggle)
+    flush()
+    const cancel = screen.getByText("Cancel")
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(cancel, held)).toBe(false)
+    expect(fireEvent.keyDown(cancel, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(cancel, { key: "Enter" })).toBe(true)
+  })
+  it("blocks Enter carried from Add file but allows typing newlines", () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    const file = "references/style.md"
+    fireEvent.input(screen.getByLabelText("Reference path"), {
+      target: { value: file },
+    })
+    flush()
+    fireEvent.click(screen.getByText("Add file"), { detail: 0 })
+    flush()
+    const field = screen.getByLabelText(file)
+    expect(field).toHaveFocus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(field, held)).toBe(true)
+  })
   it("shares only with a writable destination and pins the current revision", async () => {
     mount("here", "person")
     expect(screen.queryByText("Read only")).toBeNull()

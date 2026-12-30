@@ -16,6 +16,12 @@ import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowled
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
+
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 export function SpaceSkills(props: {
   folders: SkillFolder[]
@@ -109,6 +115,7 @@ export function SpaceSkills(props: {
           type="button"
           variant="outline"
           disabled={pending()}
+          onKeyDown={preventRepeatedEnter}
           onClick={() => setCreating(!creating())}
         >
           <Show when={creating()} fallback={<T>New skill folder</T>}>
@@ -375,6 +382,8 @@ function FolderFiles(props: {
 }) {
   const t = useT()
   let editor: HTMLDivElement | undefined
+  // Add file moves focus before the activation key is released.
+  let addedByKeyboard: string | undefined
   const [path, setPath] = createSignal("")
   const errorId = createUniqueId()
   const [checked, setChecked] = createSignal(false)
@@ -405,6 +414,14 @@ function FolderFiles(props: {
                 rows={5}
                 class="mt-1 w-full rounded-md border bg-background p-2 font-mono text-sm"
                 value={props.files[name] ?? ""}
+                onKeyDown={(event) => {
+                  if (addedByKeyboard !== name) return
+                  if (!event.repeat) addedByKeyboard = undefined
+                  else preventRepeatedEnter(event)
+                }}
+                onBlur={() => {
+                  if (addedByKeyboard === name) addedByKeyboard = undefined
+                }}
                 onInput={(e) =>
                   props.update({
                     ...props.files,
@@ -459,9 +476,10 @@ function FolderFiles(props: {
             type="button"
             variant="outline"
             disabled={!valid()}
-            onClick={() => {
+            onClick={(event) => {
               if (!valid()) return
               const name = path()
+              addedByKeyboard = event.detail === 0 ? name : undefined
               props.update({ ...props.files, [name]: "" })
               setPath("")
               flush()
