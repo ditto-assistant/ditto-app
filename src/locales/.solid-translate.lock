@@ -94477,6 +94477,30 @@
     "Search chat media": {
       "hash": "6b7c68ddd299d82c",
       "source": "Search chat media"
+    },
+    "Bring Pixel to life": {
+      "hash": "164670a6a4c106f5",
+      "source": "Bring Pixel to life"
+    },
+    "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes.": {
+      "hash": "528501cb07ec1bac",
+      "source": "Ditto now keeps its Computer Use helper in a consistent location as the app updates, so macOS can remember its screen-capture permission instead of asking again whenever the helper changes."
+    },
+    "Keep Computer Use ready across updates": {
+      "hash": "c763e6ec773af76d",
+      "source": "Keep Computer Use ready across updates"
+    },
+    "Keep screen-capture permission through updates": {
+      "hash": "1b199f0108aeeebd",
+      "source": "Keep screen-capture permission through updates"
+    },
+    "Play a Pixel move on hover or tap": {
+      "hash": "f40aa471237a9f8a",
+      "source": "Play a Pixel move on hover or tap"
+    },
+    "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact.": {
+      "hash": "a5c4ccb426edb0e7",
+      "source": "Resting Pixels can now play a short move when you point at them or tap them, adding a little response when you interact."
     }
   }
 }
