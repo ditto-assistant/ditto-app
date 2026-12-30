@@ -6,6 +6,10 @@
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
     },
+    "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed.": {
+      "hash": "ac6fc1c2f4c3b1d9",
+      "source": "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
+    },
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
@@ -13,6 +17,10 @@
     "That name is taken": {
       "hash": "3c1863d35eba3107",
       "source": "That name is taken"
+    },
+    "These agents have too many skills to merge": {
+      "hash": "7e872650bf493e61",
+      "source": "These agents have too many skills to merge"
     },
     "This file already exists. Choose a different path.": {
       "hash": "788b5def249a6558",
