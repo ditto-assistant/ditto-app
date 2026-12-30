@@ -94153,6 +94153,174 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "Add a memory": {
+      "hash": "1ca019e5ce035355",
+      "source": "Add a memory"
+    },
+    "Agent removed. The space has a new key.": {
+      "hash": "5eac550d1c326a20",
+      "source": "Agent removed. The space has a new key."
+    },
+    "Agent {{id}}": {
+      "hash": "ca9119c4b65db13c",
+      "source": "Agent {{id}}"
+    },
+    "Agents with access": {
+      "hash": "4b51fefff8965bd9",
+      "source": "Agents with access"
+    },
+    "Approve agent": {
+      "hash": "65b17eebf5ba677a",
+      "source": "Approve agent"
+    },
+    "Back to sovereign spaces": {
+      "hash": "7d67d89fe819fa66",
+      "source": "Back to sovereign spaces"
+    },
+    "By agent {{id}}": {
+      "hash": "fa6cbda973d8de59",
+      "source": "By agent {{id}}"
+    },
+    "Changing the key…": {
+      "hash": "903de49f8ca6fbd6",
+      "source": "Changing the key…"
+    },
+    "Connect code": {
+      "hash": "d683327e935c35f2",
+      "source": "Connect code"
+    },
+    "Couldn't approve the agent": {
+      "hash": "b2737e343eba9829",
+      "source": "Couldn't approve the agent"
+    },
+    "Couldn't copy. Select the text instead.": {
+      "hash": "1243bb5d5e923b58",
+      "source": "Couldn't copy. Select the text instead."
+    },
+    "Couldn't delete the memory": {
+      "hash": "53d28fb8ea78c6f6",
+      "source": "Couldn't delete the memory"
+    },
+    "Couldn't load your sovereign spaces.": {
+      "hash": "9f515dace64f9623",
+      "source": "Couldn't load your sovereign spaces."
+    },
+    "Couldn't open this space": {
+      "hash": "9df504c8910c6159",
+      "source": "Couldn't open this space"
+    },
+    "Couldn't remove the agent": {
+      "hash": "e5e125e11a53cf54",
+      "source": "Couldn't remove the agent"
+    },
+    "Couldn't save the memory": {
+      "hash": "d4f23066c70e6d38",
+      "source": "Couldn't save the memory"
+    },
+    "Couldn't set up the space": {
+      "hash": "5a94d417c1c095d3",
+      "source": "Couldn't set up the space"
+    },
+    "Create space": {
+      "hash": "9040527554ae8d6e",
+      "source": "Create space"
+    },
+    "Delete this memory?": {
+      "hash": "cb4c956be27ca31a",
+      "source": "Delete this memory?"
+    },
+    "Ditto can read the name, so keep it general.": {
+      "hash": "d8cdc5e990b1f666",
+      "source": "Ditto can read the name, so keep it general."
+    },
+    "Edit memory": {
+      "hash": "b38b78726a7028ea",
+      "source": "Edit memory"
+    },
+    "Finish setup": {
+      "hash": "bc01ae77f37cf304",
+      "source": "Finish setup"
+    },
+    "It disappears from all your devices and from the agents in this space.": {
+      "hash": "12829684b5fea13b",
+      "source": "It disappears from all your devices and from the agents in this space."
+    },
+    "Keep some memories in a space that only your devices, and the agents you approve, can read. Ditto stores it encrypted and has no key. The rest of your account stays as it is.": {
+      "hash": "6b8be71f01c04f06",
+      "source": "Keep some memories in a space that only your devices, and the agents you approve, can read. Ditto stores it encrypted and has no key. The rest of your account stays as it is."
+    },
+    "Keys for your sovereign spaces": {
+      "hash": "eb0c77a61e51c473",
+      "source": "Keys for your sovereign spaces"
+    },
+    "New sovereign space": {
+      "hash": "554348e56c9df5bf",
+      "source": "New sovereign space"
+    },
+    "Nothing in this space yet.": {
+      "hash": "a9bce61a202b0ced",
+      "source": "Nothing in this space yet."
+    },
+    "On the agent's computer, run “heyditto sovereign connect” and paste its code here. The agent can then read and change everything in this space, and sends what it reads to the AI model it uses.": {
+      "hash": "b06cc7df317b41a1",
+      "source": "On the agent's computer, run “heyditto sovereign connect” and paste its code here. The agent can then read and change everything in this space, and sends what it reads to the AI model it uses."
+    },
+    "Only your devices and the agents you approve can read these spaces. Ditto can see a space's name, how much is in it and when it changes. Chat, search and connected apps can't use them.": {
+      "hash": "9f7666d4a46d9d66",
+      "source": "Only your devices and the agents you approve can read these spaces. Ditto can see a space's name, how much is in it and when it changes. Chat, search and connected apps can't use them."
+    },
+    "Remove agent": {
+      "hash": "88eaed84c8b5a751",
+      "source": "Remove agent"
+    },
+    "Remove this agent?": {
+      "hash": "3557af5285fdee43",
+      "source": "Remove this agent?"
+    },
+    "Set up keys for sovereign spaces first.": {
+      "hash": "9efcfde204c98a40",
+      "source": "Set up keys for sovereign spaces first."
+    },
+    "Set up sovereign spaces": {
+      "hash": "3870b672d36fcd5d",
+      "source": "Set up sovereign spaces"
+    },
+    "Sovereign spaces": {
+      "hash": "2526683068c190ca",
+      "source": "Sovereign spaces"
+    },
+    "That isn't a complete connect code. Copy all of it, from dac1_ to the end.": {
+      "hash": "4d1d3ee0b0c498d7",
+      "source": "That isn't a complete connect code. Copy all of it, from dac1_ to the end."
+    },
+    "That passphrase or code doesn't open your vault. Nothing was changed.": {
+      "hash": "7a010e9754833761",
+      "source": "That passphrase or code doesn't open your vault. Nothing was changed."
+    },
+    "The agent is approved. On its computer, run this to finish:": {
+      "hash": "dad79f4b14d37188",
+      "source": "The agent is approved. On its computer, run this to finish:"
+    },
+    "The space gets a new key that this agent never sees. It may have kept what it already read.": {
+      "hash": "1e889a124661c7bc",
+      "source": "The space gets a new key that this agent never sees. It may have kept what it already read."
+    },
+    "These keys open only your sovereign spaces. The rest of your account stays as it is.": {
+      "hash": "786bc0307dbb6690",
+      "source": "These keys open only your sovereign spaces. The rest of your account stays as it is."
+    },
+    "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again.": {
+      "hash": "137f1cd10274b7c5",
+      "source": "This device doesn't have this space's keys yet. Open Ditto on the device where you made the space, then try again."
+    },
+    "This space has no keys on this device yet. Confirm it's you to finish setting it up.": {
+      "hash": "bf083003eaa83484",
+      "source": "This space has no keys on this device yet. Confirm it's you to finish setting it up."
+    },
+    "Vault passphrase or recovery code": {
+      "hash": "2df5a9298f3ac13d",
+      "source": "Vault passphrase or recovery code"
     }
   }
 }
