@@ -296,17 +296,6 @@
     var(--app-ease-out-quart);
 }
 
-/* More of the spaces fit, and the list fades out where it scrolls instead of
-   cutting a row in half. */
-.studio-inline-menu.workspace-menu {
-  max-height: min(480px, 55dvh);
-}
-
-.studio-inline-menu .workspace-menu-list {
-  padding-bottom: 16px;
-  mask-image: linear-gradient(to top, transparent, #000 24px);
-}
-
 /* Always in the footer, minus its gap, so the fold starts and ends at nothing. */
 .studio-inline-menu-host.is-above {
   display: block;

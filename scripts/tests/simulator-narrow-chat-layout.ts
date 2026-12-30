@@ -1114,7 +1114,7 @@ export async function runNarrowChatLayout(
       )
     }
     // The Space switcher heads the agents in the app menu (it left the bar).
-    // Its choices are a portaled menu of radio items, driven by the keyboard.
+    // It opens the Space switcher, driven here by the keyboard.
     for (const label of ["Writing", "Personal Space"]) {
       await openMobileAppMenu(page)
       assert(
@@ -1139,16 +1139,16 @@ export async function runNarrowChatLayout(
       )
       await trigger.focus()
       await trigger.press("Enter")
-      const picker = page.locator(".workspace-menu")
+      const picker = page.locator(".space-switcher")
       await picker.waitFor()
       assert(
         (await picker
-          .locator('[role="menuitemradio"][aria-checked="true"]')
+          .locator('[role="option"][aria-current="true"]')
           .count()) === 1,
-        "Space menu must check exactly the current Space"
+        "Space switcher must mark exactly the current Space"
       )
       await page.waitForFunction(
-        () => !!document.activeElement?.closest(".workspace-menu"),
+        () => !!document.activeElement?.closest(".space-switcher"),
         undefined,
         { timeout: 3000 }
       )
@@ -1162,22 +1162,18 @@ export async function runNarrowChatLayout(
       )
       await trigger.press("Enter")
       await picker.waitFor()
-      const item = picker.getByRole("menuitemradio", {
-        name: new RegExp("^" + label),
-      })
-      // Menus move between items with arrow keys (Tab leaves the menu).
-      await page.keyboard.press("Home")
-      const choices = await picker.getByRole("menuitemradio").count()
-      for (let index = 0; index < choices; index++) {
-        if (await item.evaluate((node) => node === document.activeElement))
-          break
-        await page.keyboard.press("ArrowDown")
-      }
+      const search = picker.getByRole("combobox")
+      await search.fill(label)
+      const active = await search.getAttribute("aria-activedescendant")
       assert(
-        await item.evaluate((node) => node === document.activeElement),
+        active &&
+          (await picker
+            .getByRole("option", { name: new RegExp("^" + label) })
+            .first()
+            .getAttribute("id")) === active,
         "App-menu Space choice is not reachable by keyboard"
       )
-      await page.keyboard.press("Enter")
+      await search.press("Enter")
       await picker.waitFor({ state: "hidden" })
       await menu
         .getByRole("button", {

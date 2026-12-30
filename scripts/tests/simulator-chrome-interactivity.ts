@@ -433,7 +433,7 @@ export function installChromeProbe(control: string) {
       case "switcher":
         return [
           element.getAttribute("aria-expanded"),
-          document.querySelector(".workspace-menu") ? "open" : "closed",
+          document.querySelector(".space-switcher") ? "open" : "closed",
         ].join("|")
       case "search": {
         const panel = document.querySelector(".quick-search.is-header")
@@ -651,13 +651,14 @@ export function installChromeProbe(control: string) {
       if (!event.isTrusted) return
       if (data.clickMode === "ignore") return
       if (data.clickMode === "switch") {
-        // Only a click that lands on a space menu item is the switch. A
-        // click anywhere else (the menu still moving under stale
+        // Only a click on the cloud is the switch (it captures the pointer,
+        // so the click names the sky rather than the bubble). A click
+        // anywhere else (the switcher still moving under stale
         // coordinates) leaves the mode armed, and switchSpace reports the
         // context as unmeasured instead of timing a switch that never
         // happened.
         const item = (event.target as Element | null)?.closest?.(
-          ".workspace-menu .workspace-menu-item"
+          ".space-switcher .space-cloud-sky"
         )
         if (!item) return
         data.switchClickAt = event.timeStamp
@@ -964,14 +965,12 @@ async function switchSpace(
   if (!box) throw new Error("space trigger has no box")
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   const item = page
-    // The rows are radio items; select by the row's class, not its role.
-    .locator(".workspace-menu .workspace-menu-item .workspace-menu-name")
-    .filter({
-      hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
-    })
+    .locator(
+      `.space-switcher [data-space-bubble=${JSON.stringify(alias)}] .space-cloud-face`
+    )
     .first()
   await item.waitFor({ state: "visible", timeout: cap })
-  // The menu animates in; click once its geometry is still.
+  // The cloud glides in; click once its geometry is still.
   let itemBox = await item.boundingBox()
   for (let i = 0; i < 40; i++) {
     await sleep(50)
