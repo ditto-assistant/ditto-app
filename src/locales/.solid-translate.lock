@@ -92349,6 +92349,18 @@
     "Use sentence case across desktop": {
       "hash": "77c68889f1c60156",
       "source": "Use sentence case across desktop"
+    },
+    "Edit agent instructions with confidence": {
+      "hash": "ff3f147ef5502016",
+      "source": "Edit agent instructions with confidence"
+    },
+    "Keep Enter from changing instructions during validation": {
+      "hash": "8076f6ab3efd26dc",
+      "source": "Keep Enter from changing instructions during validation"
+    },
+    "While Ditto validates agent instructions, holding Enter no longer starts editing them.": {
+      "hash": "170c2d10a945b7e5",
+      "source": "While Ditto validates agent instructions, holding Enter no longer starts editing them."
     }
   }
 }
