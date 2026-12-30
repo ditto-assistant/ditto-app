@@ -178,7 +178,9 @@ function getOrCreateAuthForAccount(accountID: string): Auth {
 
   if (!Capacitor.isNativePlatform()) {
     const webAuth = getAuth(app)
-    makePopupOriginValidationRetryable(webAuth)
+    if (import.meta.env.MODE !== "chrome-extension") {
+      makePopupOriginValidationRetryable(webAuth)
+    }
     restoreSessionInstantly(webAuth)
     return webAuth
   }

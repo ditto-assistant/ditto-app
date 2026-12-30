@@ -1004,3 +1004,76 @@ test("PUBLISHED_COMPANION_EXTENSION_ID defaults to the Chrome Web Store ID (DITT
   assert.equal(envRegistered.extensionId, EXT_ID_ALLOWED);
   assert.deepEqual(envRegistered.allowedOrigins, [extensionOriginForId(EXT_ID_ALLOWED)]);
 });
+
+test("Chrome extension packager and ZIP scanner reject remotely hosted script URLs (DITTO-4977)", async (t) => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-ext-remote-code-"));
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+
+  const repoRoot = path.resolve(__dirname, "../../..");
+  const packager = await import(
+    pathToFileURL(path.join(repoRoot, "scripts/build-ditto-companion-extension.mjs")).href,
+  );
+  const checker = await import(
+    pathToFileURL(path.join(repoRoot, "scripts/release/check-chrome-extension-remote-code.mjs")).href,
+  );
+
+  const forbiddenSamples = [
+    'const gapi = "https://apis.google.com/js/api.js";',
+    'const r1 = "https://www.google.com/recaptcha/api.js";',
+    'const r2 = "https://www.google.com/recaptcha/enterprise.js?render=key";',
+    'const gstatic = "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";',
+    'const gtm = "https://www.googletagmanager.com/gtag/js?id=G-123";',
+    'const cdn = "https://unpkg.com/chevrotain@7.1.2/diagrams/vendor/railroad-diagrams.js";',
+    '<script src="https://example.com/remote.js"></script>',
+    'importScripts("https://example.com/worker.js");',
+    'import("https://example.com/mod.mjs");',
+  ];
+
+  for (const sample of forbiddenSamples) {
+    assert.throws(
+      () =>
+        packager.validateNoRemoteHostedCode([
+          { name: "assets/boot-test.js", data: Buffer.from(sample, "utf8") },
+        ]),
+      /remotely hosted code check failed/,
+      `Expected remote code check to reject: ${sample}`,
+    );
+  }
+
+  // Clean entries pass both the packager and standalone ZIP checker.
+  const rendererDir = path.join(tmp, "renderer");
+  const rendererPage = path.join(rendererDir, "extensions/ditto-companion");
+  fs.mkdirSync(rendererPage, { recursive: true });
+  fs.mkdirSync(path.join(rendererDir, "assets"), { recursive: true });
+  fs.writeFileSync(path.join(rendererPage, "renderer.html"), "<!doctype html><script type='module' src='/assets/main-clean.js'></script>");
+  fs.writeFileSync(path.join(rendererDir, "chrome-app-version.txt"), "3.517.1");
+  fs.writeFileSync(
+    path.join(rendererDir, "assets/main-clean.js"),
+    'export const api = "https://identitytoolkit.googleapis.com/v1/accounts";',
+  );
+
+  const packaged = packager.packageCompanionExtension({
+    extensionDir: path.join(repoRoot, "extensions/ditto-companion"),
+    outDir: tmp,
+    rendererDir,
+    verify: true,
+  });
+  const checked = checker.verifyExtensionZipNoRemoteCode(packaged.zipPath);
+  assert.ok(checked.fileCount > 0);
+
+  // A ZIP containing a remote script URL fails the standalone ZIP checker too.
+  const dirtyZipPath = path.join(tmp, "dirty.zip");
+  fs.writeFileSync(
+    dirtyZipPath,
+    packager.buildDeterministicZip([
+      {
+        name: "assets/boot-dirty.js",
+        data: Buffer.from('const u = "https://apis.google.com/js/api.js";', "utf8"),
+      },
+    ]),
+  );
+  assert.throws(
+    () => checker.verifyExtensionZipNoRemoteCode(dirtyZipPath),
+    /remotely hosted code check failed/,
+  );
+});

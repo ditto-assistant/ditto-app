@@ -99,6 +99,8 @@ jobs:
           node --test desktop/runtime/tests/browser-companion.node-test.cjs scripts/release/publish-chrome-extension.test.mjs
           node scripts/build-ditto-companion-extension.mjs --verify \
             --renderer-dir build/chrome-renderer --version "$VERSION" --out-dir dist/extension
+          node scripts/release/check-chrome-extension-remote-code.mjs \
+            "dist/extension/ditto-companion-$VERSION.zip"
           cd dist/extension
           sha256sum -c "ditto-companion-$VERSION.zip.sha256"
           unzip -p "ditto-companion-$VERSION.zip" manifest.json |
@@ -140,6 +142,9 @@ jobs:
         env:
           VERSION: ${{ needs.package.outputs.version }}
         run: |
+          set -euo pipefail
+          node scripts/release/check-chrome-extension-remote-code.mjs \
+            "dist/extension/ditto-companion-$VERSION.zip"
           cd dist/extension
           sha256sum -c "ditto-companion-$VERSION.zip.sha256"
 
