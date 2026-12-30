@@ -142,6 +142,18 @@ export function buildChatTimeline(
   // jump a later user message above an earlier one during streaming, steering,
   // or history refetch, while still interleaving failed prompts, folded
   // threads, and day dividers cleanly.
+  // A synthetic row can also sit before a saved pair: a turn stopped before it
+  // was saved, with later turns after it. It must not sort past that pair
+  // either, whichever clock runs ahead.
+  const nextSavedTimestamps: number[] = []
+  let nextSavedTimestamp = Number.POSITIVE_INFINITY
+  for (let index = visibleMessages.length - 1; index >= 0; index -= 1) {
+    nextSavedTimestamps[index] = nextSavedTimestamp
+    const message = visibleMessages[index]!
+    const timestamp = timestampOrInfinity(message.timestamp)
+    if (Number.isFinite(timestamp) && !isSyntheticTurnID(message.id))
+      nextSavedTimestamp = timestamp
+  }
   let monotonicTimestamp = Number.NEGATIVE_INFINITY
   const effectiveMemoryTimestamps = new Map<string, number>()
   const entries = [
@@ -149,7 +161,10 @@ export function buildChatTimeline(
       const rawTimestamp = timestampOrInfinity(message.timestamp)
       const timestamp =
         Number.isFinite(rawTimestamp) && isSyntheticTurnID(message.id)
-          ? Math.max(monotonicTimestamp, rawTimestamp)
+          ? Math.min(
+              Math.max(monotonicTimestamp, rawTimestamp),
+              nextSavedTimestamps[index]!
+            )
           : rawTimestamp
       if (Number.isFinite(timestamp)) {
         monotonicTimestamp = Math.max(monotonicTimestamp, timestamp)
