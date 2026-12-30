@@ -27,6 +27,7 @@ import {
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
 import { useThreadSearch } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { isComposingKey } from "@/lib/isComposingKey"
 import { moveInRadioList } from "@/lib/radioListKeys"
 import { cn } from "@/lib/utils"
@@ -96,6 +97,7 @@ export const MergeAgentsDialog: Component<{
     candidates().map((c) => ({ value: c.id, label: displayName(c) }))
   )
   const choose = (id: string) => {
+    if (merge.isPending) return
     const found = candidates().find((item) => item.id === id)
     setSelectedTarget(found ? snapshot(found) : undefined)
   }
@@ -163,13 +165,14 @@ export const MergeAgentsDialog: Component<{
           <Input
             aria-label={t(msg("Search agents"))}
             placeholder={t(msg("Search agents"))}
+            disabled={merge.isPending}
             value={searchText()}
             onInput={(event) => setSearchText(event.currentTarget.value)}
           />
           <Show when={searchable() && !searching() && search.hasNextPage()}>
             <Button
               variant="outline"
-              disabled={search.isFetching()}
+              disabled={merge.isPending || search.isFetching()}
               onClick={() => search.fetchNextPage()}
             >
               <T>Load more</T>
@@ -197,7 +200,7 @@ export const MergeAgentsDialog: Component<{
               <Button
                 type="button"
                 variant="outline"
-                disabled={search.isFetching()}
+                disabled={merge.isPending || search.isFetching()}
                 onClick={() => {
                   if (!search.isFetching()) void search.refetch()
                 }}
@@ -215,6 +218,7 @@ export const MergeAgentsDialog: Component<{
               <Button
                 type="button"
                 variant="outline"
+                disabled={merge.isPending}
                 onClick={() => props.onRetryDirectory?.()}
               >
                 <T>Try again</T>
@@ -232,7 +236,9 @@ export const MergeAgentsDialog: Component<{
               <div
                 role="radiogroup"
                 aria-labelledby={`merge-into-${props.agent.id}`}
-                onKeyDown={moveInRadioList}
+                onKeyDown={(event) => {
+                  if (!merge.isPending) moveInRadioList(event)
+                }}
                 class="max-h-64 overflow-y-auto rounded-md border border-border p-1.5"
               >
                 <For each={options()} keyed={(option) => option.value}>
@@ -242,6 +248,7 @@ export const MergeAgentsDialog: Component<{
                       <button
                         type="button"
                         role="radio"
+                        {...busyControlAttrs(merge.isPending)}
                         tabindex={
                           (target()?.id ?? options()[0]?.value) ===
                           option().value
