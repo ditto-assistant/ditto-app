@@ -235,7 +235,13 @@ class LocalFiles {
     const entries = []
     let total = 0
     let withheld = 0
-    for await (const entry of await fsp.opendir(dir)) {
+    const opened = await fsp.opendir(dir)
+    // Swapped for a link after the check above: refuse what was opened.
+    if ((await this.resolve(grant, path.relative(grant.path, dir))) !== dir) {
+      await opened.close()
+      throw new FileAccessError("That folder changed. Try again.")
+    }
+    for await (const entry of opened) {
       if (blocked(entry.name)) {
         withheld++
         continue
@@ -324,9 +330,7 @@ class LocalFiles {
     let complete = true
     walk: for (let next = queue.shift(); next; next = queue.shift()) {
       const { grant, dir } = next
-      const entries = await fsp
-        .readdir(dir, { withFileTypes: true })
-        .catch(() => [])
+      const entries = await this.walk(grant, dir).catch(() => [])
       for (const entry of entries) {
         if (
           ++seen > MAX_WALK ||
@@ -358,6 +362,18 @@ class LocalFiles {
     }
     for (const grant of grants) this.stillGranted(grant)
     return { matches, complete }
+  }
+
+  /**
+   * The entries of a folder found earlier in a search. It may have been swapped
+   * for a link since, so it is resolved again before and after it is read.
+   */
+  async walk(grant, dir) {
+    const relative = path.relative(grant.path, dir)
+    const real = await this.resolve(grant, relative)
+    const entries = await fsp.readdir(real, { withFileTypes: true })
+    if ((await this.resolve(grant, relative)) !== real) return []
+    return entries
   }
 
   async findLine(grant, relative, needle) {

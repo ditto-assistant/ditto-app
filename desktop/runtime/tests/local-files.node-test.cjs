@@ -114,6 +114,31 @@ test("refuses every way out of the folder", async (t) => {
   assert.deepEqual(found.matches, [])
 })
 
+test("a search does not follow a folder swapped for a link", async (t) => {
+  const { base, root } = setup(t)
+  const outside = path.join(base, "private")
+  fs.mkdirSync(outside)
+  fs.writeFileSync(path.join(outside, "ferry-secret.txt"), "ferry\n")
+  // The clock is read once at the start, then after each listing.
+  let reads = 0
+  const files = new LocalFiles({
+    getFolders: () => [{ id: "docs", name: "Documents", path: root }],
+    now: () => {
+      if (++reads === 2) {
+        fs.rmSync(path.join(root, "deep"), { recursive: true })
+        fs.symlinkSync(outside, path.join(root, "deep"))
+      }
+      return 0
+    },
+  })
+  const found = await files.callTool("search_files", { query: "ferry" })
+  assert.ok(reads > 2)
+  assert.deepEqual(
+    found.matches.map(({ path: file }) => file),
+    ["notes.md"]
+  )
+})
+
 test("withholds hidden files, keys and secrets in text", async (t) => {
   const { files, put } = setup(t)
   const read = (file) =>
