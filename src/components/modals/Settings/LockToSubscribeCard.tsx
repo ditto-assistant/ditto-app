@@ -435,17 +435,18 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
                   }
                 >
                   {(deal) => (
-                    <T>
-                      You get <Var>{deal().name}</Var> with{" "}
-                      <Var>{formatUsage(deal().usageUnits)}</Var> of usage a
-                      month
-                      <Var>
-                        {usd(current(), target(current()) ?? 0n)
-                          ? ` (${usd(current(), target(current()) ?? 0n)} ${t(msg("locked"))})`
-                          : ""}
-                      </Var>
-                      .
-                    </T>
+                    <>
+                      <T>
+                        You get <Var>{deal().name}</Var> with{" "}
+                        <Var>{formatUsage(deal().usageUnits)}</Var> of usage a
+                        month.
+                      </T>
+                      <Show when={usd(current(), target(current()) ?? 0n)}>
+                        {(value) => (
+                          <span class="text-muted-foreground"> {value()}</span>
+                        )}
+                      </Show>
+                    </>
                   )}
                 </Show>
               </p>
@@ -462,9 +463,12 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
                 when={current().chainAvailable}
                 fallback={
                   <p role="status" class="text-sm">
+                    <span class="block font-medium">
+                      <T>Couldn't reach the Bittensor network</T>
+                    </span>
                     <T>
-                      Couldn't reach the Bittensor network. Any alpha you locked
-                      is safe. Try again in a few minutes.
+                      Any alpha you locked is safe in your wallet. Try again in
+                      a few minutes.
                     </T>
                   </p>
                 }
