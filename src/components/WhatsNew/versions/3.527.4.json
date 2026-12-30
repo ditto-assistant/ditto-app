@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer question cards",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear validation messages when you make a choice",
+          "description": "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label."
+        }
+      ]
+    }
+  ]
+}
