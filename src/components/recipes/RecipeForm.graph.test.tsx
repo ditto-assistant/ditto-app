@@ -326,7 +326,7 @@ describe("validateRecipeGraph (finding #5)", () => {
       ]
     )
     expect(err).not.toBeNull()
-    expect(err!.message).toMatch(/only works out of a router/i)
+    expect(err!.message).toMatch(/can't choose between paths by itself/i)
   })
 })
 
@@ -861,5 +861,123 @@ describe("RecipeForm keeps what it has no field for", () => {
     const spec = handle!.spec()
     expect(spec.inputSchema).toEqual([topic])
     expect(spec.steps[0].control).toEqual(control)
+  })
+})
+
+describe("branching from a step that can't pick a path (DITTO-4945)", () => {
+  const step = (key: string, name: string) => ({
+    key,
+    name,
+    kind: "agentic" as const,
+    goal: `Do ${name}`,
+    outputKey: key,
+  })
+  const mount = (edges?: RecipeWriteSpec["edges"]) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Three",
+            steps: [step("a", "One"), step("b", "Two"), step("c", "Three")],
+            edges,
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+  const seq = (from: string, to: string) => ({
+    from,
+    to,
+    kind: "seq" as const,
+  })
+
+  it("adds a step that can when a connection is turned into a branch", () => {
+    const handle = mount([seq("a", "b"), seq("b", "c")])
+    fireEvent.click(
+      screen.getByRole("button", { name: /Edit .* from One to Two/ })
+    )
+    flush()
+    fireEvent.change(screen.getByLabelText("Connection type"), {
+      target: { value: "branch" },
+    })
+    flush()
+    const { steps, edges } = handle.spec()
+    expect(steps.map((s) => s.name)).toEqual([
+      "One",
+      "Choose a path",
+      "Two",
+      "Three",
+    ])
+    const router = steps[1].key!
+    expect(steps[1].kind).toBe("router")
+    expect(edges!.map((e) => [e.from, e.to, e.kind])).toEqual([
+      ["b", "c", "seq"],
+      ["a", router, "seq"],
+      [router, "b", "branch"],
+    ])
+    expect(handle.validationError()).toBeNull()
+
+    // The branch stays open, and asks for a value it can compare with.
+    fireEvent.input(screen.getByLabelText("Context key"), {
+      target: { value: "a" },
+    })
+    flush()
+    expect(handle.validationError()).toBe(
+      "Connection from Choose a path to Two: Enter a value to compare with."
+    )
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "yes" },
+    })
+    flush()
+    expect(handle.validationError()).toBeNull()
+    expect(handle.spec().edges!.at(-1)?.guard).toMatchObject({
+      key: "a",
+      value: "yes",
+    })
+  })
+
+  it("clears a branch that read the step's own result when it becomes a router", () => {
+    const handle = mount([
+      {
+        from: "a",
+        to: "c",
+        kind: "branch",
+        guard: { key: "a", op: "truthy", value: "", otherwise: "skip" },
+      },
+      seq("a", "b"),
+      seq("b", "c"),
+    ])
+    expect(handle.validationError()).toMatch(/can't choose between paths/)
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "router" },
+    })
+    flush()
+    const branch = handle.spec().edges!.find((e) => e.to === "c")
+    expect(branch?.guard ?? null).toBeNull()
+    expect(handle.validationError()).toMatch(/Add a condition to the others/)
+    // A router has no result to name.
+    expect(screen.queryByLabelText("Output key")).toBeNull()
+  })
+
+  it("refuses a number comparison without a number, on loops too", () => {
+    const err = validateRecipeGraph(
+      [step("a", "One"), step("b", "Two")],
+      [
+        seq("a", "b"),
+        {
+          from: "a",
+          to: "a",
+          kind: "loop_back",
+          maxIterations: 2,
+          guard: { key: "a", op: "lt", value: "ten", otherwise: "skip" },
+        },
+      ]
+    )
+    expect(err?.message).toMatch(/Enter a number to compare with/)
   })
 })

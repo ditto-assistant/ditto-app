@@ -102,7 +102,12 @@ import {
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
 import { ContextKeyPicker } from "./ContextKeyPicker"
-import { CONDITION_OP_LABELS, conditionText } from "./conditionText"
+import {
+  CONDITION_OP_LABELS,
+  conditionText,
+  conditionValueProblem,
+} from "./conditionText"
+import { planBranch, routesExclusively } from "./recipeBranch"
 import { UnknownKeyNote } from "./UnknownKeyNote"
 import { DecisionAnswerFields } from "./DecisionAnswerFields"
 import {
@@ -255,6 +260,11 @@ interface StepForm {
   onError: "stop" | "continue"
   open: boolean
 }
+
+// The name later steps read this step's result by. A router only picks a path,
+// so it has none, even when it still carries one from its earlier type.
+const resultKey = (s: Pick<StepForm, "kind" | "outputKey">): string =>
+  s.kind === "router" ? "" : s.outputKey.trim()
 
 // EdgeForm is one typed edge as edited in the form; from/to are step keys.
 interface EdgeForm {
@@ -667,10 +677,6 @@ interface GraphNodeLike {
   control?: NodeControl | null
 }
 
-// A router or a decision takes at most one of its branches: they are
-// mutually exclusive, never concurrent (backend routesExclusively).
-const routesExclusively = (kind: string): boolean =>
-  kind === "router" || kind === "decision"
 interface GraphEdgeLike {
   from: string
   to: string
@@ -927,6 +933,23 @@ function findConcurrentWriteConflict(
   return null
 }
 
+// guardValueProblem says which connection's condition has nothing usable to
+// compare with, so it could never do what it says.
+function guardValueProblem(
+  e: GraphEdgeLike,
+  label: (id: string) => string,
+  t: TranslateFn
+): string | null {
+  const problem = e.guard ? conditionValueProblem(e.guard, t) : null
+  return problem
+    ? t(msg("Connection from {{from}} to {{to}}: {{problem}}"), {
+        from: label(e.from),
+        to: label(e.to),
+        problem,
+      })
+    : null
+}
+
 // validateGraphNode enforces per-kind constraints given a node's out-edges. A
 // null/undefined guard is an unguarded edge; only routers may branch on guards.
 function validateGraphNode(
@@ -977,6 +1000,8 @@ function validateGraphNode(
             name,
           }),
         }
+      const problem = guardValueProblem(e, label, t)
+      if (problem) return { nodeKey: id, message: problem }
     }
   }
 
@@ -1002,13 +1027,15 @@ function validateGraphNode(
               name,
             }),
           }
+        const problem = guardValueProblem(e, label, t)
+        if (problem) return { nodeKey: id, message: problem }
       }
       if (defaults > 1)
         return {
           nodeKey: id,
           message: t(
             msg(
-              "{{name}}: a router allows at most one unguarded default branch (got {{defaults}})."
+              "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others."
             ),
             { name, defaults }
           ),
@@ -1143,7 +1170,7 @@ function validateGraphNode(
             nodeKey: id,
             message: t(
               msg(
-                "{{name}}: a guarded connection only works out of a router or a decision — add a router to branch on a condition."
+                "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can."
               ),
               { name }
             ),
@@ -1233,12 +1260,12 @@ function availableContext(
     const acc = [...inputKeys]
     for (const s of steps) {
       out[s.key] = [...acc]
-      const ok = s.outputKey.trim()
+      const ok = resultKey(s)
       if (ok) acc.push(ok)
     }
     return out
   }
-  const outputOf = new Map(steps.map((s) => [s.key, s.outputKey.trim()]))
+  const outputOf = new Map(steps.map((s) => [s.key, resultKey(s)]))
   const preds = new Map<string, string[]>()
   for (const e of edges) {
     if (e.kind === "loop_back") continue
@@ -1622,18 +1649,22 @@ export const RecipeForm: Component<{
           for (let n = 2; taken.has(key); n++) key = `decision${n}`
           step.outputKey = key
         }
-      } else if (k === "kind" && v !== "decision" && prevKind === "decision") {
+      }
+      if (k === "kind" && v !== "decision" && prevKind === "decision") {
         // An AI step keeps an answer shape it was given; the starter one this
         // editor seeded, left as it was, would only make it answer in fields
         // nobody asked for.
         const step = state.steps[idx]
         if (v !== "agentic" || isStarterDecisionSchema(step.outputSchema))
           step.outputSchema = null
-        // A router produces no answer, so a branch that read this decision's
-        // answer would never match again. Its condition is cleared; the
-        // router's own checks then ask for the branches to be set again.
+      }
+      if (k === "kind" && v === "router" && prevKind !== "router") {
+        // A router produces no result, so a branch that read this step's
+        // would never match again. Its condition is cleared; the router's own
+        // checks then ask for the branches to be set again.
+        const step = state.steps[idx]
         const answer = step.outputKey.trim()
-        if (v === "router" && answer)
+        if (answer)
           for (const e of state.edges)
             if (
               e.from === step.key &&
@@ -1785,7 +1816,7 @@ export const RecipeForm: Component<{
   // (with an earlier decision's answer fields, which a "Run only if" can read).
   const priorOutputKeys = (index: number): string[] =>
     f.steps.slice(0, index).flatMap((s) => {
-      const key = s.outputKey.trim()
+      const key = resultKey(s)
       if (!key) return []
       return s.kind === "decision"
         ? [key, ...decisionGuardKeys(key, s.outputSchema)]
@@ -1811,7 +1842,7 @@ export const RecipeForm: Component<{
   const allContextKeys = createMemo(() => [
     ...inputKeys(),
     ...f.steps.flatMap((s) => {
-      const key = s.outputKey.trim()
+      const key = resultKey(s)
       if (!key) return []
       return s.kind === "decision"
         ? [key, ...decisionGuardKeys(key, s.outputSchema)]
@@ -1865,6 +1896,14 @@ export const RecipeForm: Component<{
   const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
     const cur = selectedEdge()
     if (!cur) return
+    const source = f.steps.find((s) => s.key === cur.from)
+    if (patch.kind === "branch" && source && !routesExclusively(source.kind)) {
+      const { to, guard } = cur
+      const router = branchFrom(cur.from, to, { ...guard })
+      // Keep the branch open, so its condition can be filled in.
+      selectEdge(router, to)
+      return
+    }
     set((state) => {
       state.edges = state.edges.map((e) =>
         e.from === cur.from && e.to === cur.to ? { ...e, ...patch } : e
@@ -1911,7 +1950,7 @@ export const RecipeForm: Component<{
         kind: s.kind,
         name: s.name.trim() || "Untitled step",
         summary: nodeSummary(s),
-        outputKey: s.outputKey.trim() || undefined,
+        outputKey: resultKey(s) || undefined,
         ifLabel: conditionLabel(s.condition, t) || undefined,
         // The card has room for one short line; the full sentence is its tooltip.
         costLabel:
@@ -1950,7 +1989,7 @@ export const RecipeForm: Component<{
     const available = availableContext(f.steps, f.edges, iKeys)
     const producerOf: Record<string, string> = {}
     for (const s of f.steps) {
-      const ok = s.outputKey.trim()
+      const ok = resultKey(s)
       if (ok) producerOf[ok] = s.key
     }
     const nodes: Record<string, NodeContext> = {}
@@ -1959,7 +1998,7 @@ export const RecipeForm: Component<{
       nodes[s.key] = {
         available: avail,
         reads: stepReads(s, avail),
-        produces: s.outputKey.trim() || undefined,
+        produces: resultKey(s) || undefined,
       }
     }
     return { inputs, nodes, producerOf }
@@ -1990,6 +2029,46 @@ export const RecipeForm: Component<{
     selectNode(created.key)
   }
 
+  // Branch from a step that can't pick a path itself, by way of a router right
+  // after it. Returns the key of the router the branch leaves from.
+  const branchFrom = (
+    from: string,
+    to: string,
+    guard: ConditionForm
+  ): string => {
+    const chain =
+      f.edges.length > 0
+        ? f.edges
+        : f.steps
+            .slice(1)
+            .map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
+    const plan = planBranch(
+      chain,
+      from,
+      to,
+      (key) => f.steps.find((s) => s.key === key)?.kind === "router",
+      nodeKey()
+    )
+    set((state) => {
+      if (plan.isNew) {
+        const at = state.steps.findIndex((s) => s.key === from)
+        state.steps.splice(at + 1, 0, {
+          ...blankStep(state.steps.length),
+          key: plan.routerKey,
+          name: t(msg("Choose a path")),
+          kind: "router",
+          outputKey: "",
+        })
+      }
+      state.edges = [
+        ...plan.edges.map((e) => ({ ...e, guard: { ...e.guard } })),
+        ...(plan.isNew ? [blankEdge(from, plan.routerKey, "seq")] : []),
+        { ...blankEdge(plan.routerKey, to, "branch"), guard: { ...guard } },
+      ]
+    })
+    return plan.routerKey
+  }
+
   // Draw an edge. A linear recipe is promoted to explicit edges first — the
   // implicit seq chain is materialized so the graph stays fully connected —
   // then the new typed edge is added (or an existing from→to edge is retyped).
@@ -2000,6 +2079,11 @@ export const RecipeForm: Component<{
     guard: StepCondition | null,
     maxIterations: number
   ) => {
+    const source = f.steps.find((s) => s.key === from)
+    if (kind === "branch" && source && !routesExclusively(source.kind)) {
+      branchFrom(from, to, conditionToForm(guard))
+      return
+    }
     set((state) => {
       const edges = state.edges
 
@@ -2953,25 +3037,28 @@ const StepInspector: Component<{
         </Show>
 
         <Grid>
-          <Field
-            label="Output key"
-            hint={
-              s().kind === "decision"
-                ? "Required: names the answer for its branches and later steps."
-                : "Name this step's result for later steps."
-            }
-          >
-            {(id) => (
-              <Input
-                id={id}
-                value={s().outputKey}
-                onInput={(e) =>
-                  props.onField("outputKey", e.currentTarget.value)
-                }
-                placeholder="e.g. weather"
-              />
-            )}
-          </Field>
+          <Show when={s().kind !== "router"}>
+            {" "}
+            <Field
+              label="Output key"
+              hint={
+                s().kind === "decision"
+                  ? "Required: names the answer for its branches and later steps."
+                  : "Name this step's result for later steps."
+              }
+            >
+              {(id) => (
+                <Input
+                  id={id}
+                  value={s().outputKey}
+                  onInput={(e) =>
+                    props.onField("outputKey", e.currentTarget.value)
+                  }
+                  placeholder="e.g. weather"
+                />
+              )}
+            </Field>
+          </Show>
           <Field label="On error">
             {(id) => (
               <select
@@ -3666,13 +3753,13 @@ const RouterBranchesEditor: Component<{
             when={props.decision}
             fallback={
               <>
-                Guarded branches are tried in order; add an unguarded “Next
-                step” as the fallback.
+                Branches are checked in order. Add a “Next step” for when none
+                of them match.
               </>
             }
           >
-            Each branch checks the answer, in order; an unguarded “Next step” is
-            taken when none match. With no usable answer, no branch is taken.
+            Each branch checks the answer, in order; a “Next step” is taken when
+            none match. With no usable answer, no branch is taken.
           </Show>
         </span>
       </div>
@@ -3902,13 +3989,13 @@ const EDGE_KIND_OPTS: { value: EdgeKind; label: string; hint: string }[] = [
   },
   {
     value: "branch",
-    label: "Branch (guarded)",
-    hint: "Taken only when its guard holds; the other paths handle the rest.",
+    label: "Branch if…",
+    hint: "Taken only when its condition is met; the other paths handle the rest.",
   },
   {
     value: "loop_back",
     label: "Loop back",
-    hint: "Repeats the target while the guard holds, up to the iteration cap.",
+    hint: "Repeats from that step while its condition is met, up to the limit.",
   },
   {
     value: "parallel",

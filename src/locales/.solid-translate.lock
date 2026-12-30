@@ -93345,6 +93345,34 @@
     "{{name}}: a loop needs a limit of at least 1 repeat.": {
       "hash": "ab19103f7ab08025",
       "source": "{{name}}: a loop needs a limit of at least 1 repeat."
+    },
+    "Choose a path": {
+      "hash": "140ac7ae079e25b1",
+      "source": "Choose a path"
+    },
+    "Enter a number to compare with.": {
+      "hash": "39509e92eb7958d7",
+      "source": "Enter a number to compare with."
+    },
+    "Enter a value to compare with.": {
+      "hash": "66be0c442e5b8ad7",
+      "source": "Enter a value to compare with."
+    },
+    "Connection from {{from}} to {{to}}: {{problem}}": {
+      "hash": "dcc7b9245b408065",
+      "source": "Connection from {{from}} to {{to}}: {{problem}}"
+    },
+    "This adds a step that picks which way to go. If the check isn't met, the workflow carries on as before.": {
+      "hash": "deabaef0a1383304",
+      "source": "This adds a step that picks which way to go. If the check isn't met, the workflow carries on as before."
+    },
+    "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others.": {
+      "hash": "f8a2f8f42fdaab48",
+      "source": "{{name}}: only one way on can go without a condition (now {{defaults}}). Add a condition to the others."
+    },
+    "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can.": {
+      "hash": "5f42c7c08ae92a6e",
+      "source": "{{name}} can't choose between paths by itself. Draw its connection again and choose “Branch if…” to add a step that can."
     }
   }
 }

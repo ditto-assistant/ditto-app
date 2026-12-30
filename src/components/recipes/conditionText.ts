@@ -49,3 +49,19 @@ export function isUnknownContextKey(key: string, keys: string[]): boolean {
   }
   return !keys.some((known) => known.trim().split(".")[0] === head)
 }
+
+// conditionValueProblem: why this comparison could never work as written, or
+// null when it can. "more than" and "less than" only compare numbers (backend
+// condition.go), so any other value never matches.
+export function conditionValueProblem(
+  c: Pick<StepCondition, "op" | "value">,
+  t: TranslateFn
+): string | null {
+  if (VALUELESS_CONDITION_OPS.has(c.op)) return null
+  const value = (c.value ?? "").trim()
+  if (c.op === "gt" || c.op === "lt")
+    return value && Number.isFinite(Number(value))
+      ? null
+      : t(msg("Enter a number to compare with."))
+  return value ? null : t(msg("Enter a value to compare with."))
+}
