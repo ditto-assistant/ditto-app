@@ -1356,6 +1356,30 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("button", { name: "Discord" })).toHaveFocus()
   })
 
+  const checkReturnedEnter = (button: HTMLElement) => {
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(button, held)).toBe(false)
+    expect(fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(button, { key: "Enter" })
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  }
+
+  it("keeps app editing stable when Enter is held across Edit and Done", async () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    render(() => <BotSidebar />)
+    const button = (name: string) => screen.getByRole("button", { name })
+    let current = button("Edit apps")
+    current.focus()
+    for (const name of ["Done", "Edit apps"]) {
+      fireEvent.click(current, { detail: 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      current = button(name)
+      expect(current).toHaveFocus()
+      checkReturnedEnter(current)
+    }
+  })
+
   const messagingPaths = ["desktop", "search", "launcher", "pointer", "moved"]
   const clientPaths = ["client desktop", "client search", "client launcher"]
   it.each([...messagingPaths, ...clientPaths])(
@@ -1421,6 +1445,7 @@ describe("BotSidebar", () => {
           ? screen.getByText(scenario === "search" ? "Dock" : "Launcher")
           : tile()
       )
+      if (scenario === "desktop") checkReturnedEnter(tile())
     }
   )
 

@@ -30,6 +30,7 @@ import {
   type PrimaryDestination,
   shouldShowChatHistory,
 } from "@/lib/shell"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { isDesktopApp } from "@/lib/platform"
 import { prepareTool, type Tool } from "./prepareTool"
 import type { InlineMenu } from "./inlineMenu"
@@ -370,6 +371,11 @@ export default function Launcher(props: {
         aria-label={t(msg("Apps and tools"))}
         aria-haspopup="dialog"
         aria-expanded={menuOpen() ? "true" : "false"}
+        onKeyDown={(event) => {
+          // Back to agents can restore focus before Enter is released.
+          if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+            event.preventDefault()
+        }}
         onClick={() => setMenuOpen(true)}
       >
         <BrandIcon name="grid" size={24} />
