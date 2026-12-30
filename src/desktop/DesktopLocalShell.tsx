@@ -115,28 +115,28 @@ const CLOUD_FEATURES: {
 }[] = [
   {
     id: "connectors",
-    label: "Cloud Connectors",
+    label: "Cloud connectors",
     description:
       "Connect Gmail, Slack, Discord, Telegram, Calendar, and Google Drive with Ditto Cloud.",
     icon: "plug",
   },
   {
     id: "workflows",
-    label: "Cloud Workflows",
+    label: "Cloud workflows",
     description:
       "Run scheduled automations and background agents even when this laptop is asleep.",
     icon: "workflow",
   },
   {
     id: "computers",
-    label: "Cathedral Cloud Computers",
+    label: "Cathedral cloud computers",
     description:
       "Launch managed cloud sandboxes and full-stack coding agents on Ditto Cloud.",
     icon: "code-mode",
   },
   {
     id: "sync",
-    label: "Cloud Memory Sync",
+    label: "Cloud memory sync",
     description:
       "Sync your local memories across mobile, web, and all your computers.",
     icon: "cloud",
@@ -1219,12 +1219,12 @@ export default function DesktopLocalShell() {
               {/* Local chats */}
               <section
                 class="studio-section"
-                aria-label={t(msg("Local Chats"))}
+                aria-label={t(msg("Local chats"))}
               >
                 <div class="studio-section-head">
                   <span class="studio-section-toggle">
                     <span>
-                      <T>Local Chats</T>
+                      <T>Local chats</T>
                     </span>
                   </span>
                 </div>
@@ -1284,12 +1284,12 @@ export default function DesktopLocalShell() {
               {/* Local memories (Turso ditto-harness + folder index) */}
               <section
                 class="studio-section desktop-local-section-divider"
-                aria-label={t(msg("Local Memories"))}
+                aria-label={t(msg("Local memories"))}
               >
                 <div class="studio-section-head">
                   <span class="studio-section-toggle">
                     <span>
-                      <T>Local Memories</T>
+                      <T>Local memories</T>
                     </span>
                   </span>
                   <div class="studio-section-actions">

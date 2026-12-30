@@ -28,7 +28,6 @@ vi.mock("@/hooks/useAutomations", () => ({
       return { runs: mocks.runs }
     },
   }),
-  useDeleteAutomation: () => ({ isPending: false, mutate: vi.fn() }),
   useRunAutomationNow: () => ({ isPending: false, mutate: vi.fn() }),
   useSetAutomationEnabled: () => ({ isPending: false, mutate: vi.fn() }),
 }))
@@ -69,7 +68,7 @@ const show = (onSelectRun = vi.fn()) => {
         automation={automation}
         onBack={() => {}}
         onSelectRun={onSelectRun}
-        onDeleted={() => {}}
+        onDelete={() => {}}
         writable
       />
     </ConfirmationDialogProvider>

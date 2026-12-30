@@ -84,6 +84,7 @@ import {
 } from "../notifications/notificationList"
 import ProfileMenu from "./ProfileMenu"
 import { PageHeading } from "./PageHeading"
+import { AppTranslationProvider, LOCALE_STORAGE_KEY } from "@/i18n"
 import Shell from "./Shell"
 import { type ChatAgent, ChatAgentSchema } from "@/api/chatAgents"
 import { useShellNavigation } from "./ShellNavigationContext"
@@ -3212,6 +3213,10 @@ describe("Shell desktop sidebar", () => {
     })
     expect(account).toBeVisible()
     expect(account).toHaveClass("is-compact")
+    // Home covers the chat bar, so notifications open from here too.
+    expect(
+      within(header).getByRole("button", { name: /^Notifications/ })
+    ).toBeVisible()
     expect(
       within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
@@ -4589,7 +4594,7 @@ describe("Shell desktop sidebar", () => {
     // The header's back control leaves Settings for the chat it was opened
     // from rather than stepping back to Account (ditto-app#2962).
     expect(
-      within(header).queryByRole("button", { name: "Back to Account" })
+      within(header).queryByRole("button", { name: "Back to account" })
     ).toBeNull()
     await fireEvent.click(
       within(header).getByRole("button", { name: "Back to Chats" })
@@ -4645,6 +4650,32 @@ describe("Shell desktop sidebar", () => {
       expect(document.title).toBe("Memories · Ditto")
     }
   )
+
+  it.each([
+    ["settings", "Einstellungen"],
+    ["todos", "To-dos"],
+    ["files", "Bibliothek"],
+    ["archived", "Archiviert"],
+  ])("names the %s page in the person's language", async (surface, name) => {
+    window.localStorage.setItem(LOCALE_STORAGE_KEY, "de")
+    try {
+      setIsDesktop(false)
+      setMainSurface(surface)
+      flush()
+      render(() => (
+        <AppTranslationProvider>
+          <Shell chatFeed={<div>Page</div>} />
+        </AppTranslationProvider>
+      ))
+
+      expect(
+        await within(screen.getByRole("banner")).findByRole("heading", { name })
+      ).toBeInTheDocument()
+      await waitFor(() => expect(document.title).toContain(`${name} · Ditto`))
+    } finally {
+      window.localStorage.removeItem(LOCALE_STORAGE_KEY)
+    }
+  })
 
   it("keeps the shared mobile header on every surface", () => {
     setIsDesktop(false)

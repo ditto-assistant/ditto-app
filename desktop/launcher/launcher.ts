@@ -1,0 +1,854 @@
+import {
+  app,
+  BrowserWindow,
+  clipboard,
+  globalShortcut,
+  ipcMain,
+  nativeImage,
+  Notification,
+  screen,
+  shell,
+} from "electron"
+import type { IpcMainInvokeEvent, WebContents } from "electron"
+import { randomUUID } from "node:crypto"
+import { join } from "node:path"
+import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
+import { openProfile, readProfiles } from "./chrome"
+import { learnCommands, mergeRuns } from "./commands"
+import { readAppHistory } from "./history"
+import {
+  EMAIL_APP,
+  LAUNCHER_APP_CHANNEL,
+  LAUNCHER_APP_EVENT,
+  LAUNCHER_PANEL_CHANNEL,
+  LAUNCHER_PANEL_EVENT,
+  type LauncherApp,
+  type LauncherAppEvent,
+  type LauncherPanelEvent,
+  type LauncherPreferences,
+  type LauncherPrompt,
+  type LauncherSettings,
+  type LauncherSnapshot,
+  parseChats,
+  parseDictation,
+  parsePrompt,
+  parseResults,
+  parseSnapshot,
+  type ShellCommand,
+  type ShellRun,
+  type SpotlightConflict,
+} from "./model"
+import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
+import { appKey, chatKey, recordUsage, runKey } from "./rank"
+import {
+  addToZshHistory,
+  openInTerminal,
+  readShellHistory,
+  runQuietly,
+  TERMINALS,
+  watchShellHistory,
+} from "./shell"
+import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
+import { isLauncherShortcut, LauncherStore } from "./store"
+import { markLauncherWindow } from "./windows"
+
+const SIZE = { width: 720, height: 460 } as const
+/** Reopening sooner than this continues where the person left off. */
+const KEEP_DRAFT_MS = 90_000
+/** A prompt waiting for Ditto to open is dropped after this, never sent late. */
+const PENDING_MS = 120_000
+const ICON_SIZE = 64
+/** How old the record of opened apps may get before it is read again. */
+const HISTORY_MS = 10 * 60_000
+
+export interface LauncherOptions {
+  /** The bundled panel page. */
+  page: string
+  preload: string
+  trustedSender: (event: IpcMainInvokeEvent) => boolean
+  /** Shows Ditto's main window, creating it when there is none. */
+  openAppWindow: () => void
+  isQuitting: () => boolean
+  logError: (message: string, error?: unknown) => void
+  log?: (message: string) => void
+  appRoots?: string[]
+  renderIcon?: (path: string) => Promise<Buffer | null>
+  readSpotlight?: () => Promise<SpotlightConflict>
+  readHistory?: typeof readAppHistory
+  /** Where the shell keeps its history, and commands start. */
+  home?: string
+}
+
+export interface LauncherHandle {
+  open: () => void
+  start: () => Promise<void>
+}
+
+async function renderMacIcon(path: string): Promise<Buffer | null> {
+  try {
+    const size = { width: ICON_SIZE, height: ICON_SIZE }
+    return (await nativeImage.createThumbnailFromPath(path, size)).toPNG()
+  } catch {
+    return (await app.getFileIcon(path, { size: "normal" })).toPNG()
+  }
+}
+
+/**
+ * The Ditto launcher: a small bar over any app, opened by a global shortcut.
+ *
+ * The window is made once and then only shown and hidden, with the app list
+ * and icons already in it, so opening it costs no load. It holds no account
+ * credentials. Agents come from the signed-in Ditto window, and prompts go
+ * back to that window to be sent like any typed message.
+ */
+export function registerLauncher(options: LauncherOptions): LauncherHandle {
+  const roots = options.appRoots ?? macAppRoots()
+  const readHistory = options.readHistory ?? readAppHistory
+  const readSpotlight = options.readSpotlight ?? readSpotlightConflict
+  const store = new LauncherStore(
+    () => join(app.getPath("userData"), "launcher.json"),
+    options.logError
+  )
+  const icons = new AppIcons(
+    () => join(app.getPath("userData"), "launcher-icons"),
+    options.renderIcon ?? renderMacIcon
+  )
+
+  let panel: BrowserWindow | null = null
+  let panelReady = false
+  let openWhenReady = false
+  let apps: LauncherApp[] = []
+  let profiles: Awaited<ReturnType<typeof readProfiles>> = []
+  let snapshot: LauncherSnapshot | null = null
+  let shortcutActive = false
+  let registered: string | null = null
+  let spotlight: SpotlightConflict = "none"
+  /** macOS takes focus to ask for the microphone; that must not hide us. */
+  let dictating = false
+  let shownAt = 0
+  const home = options.home ?? app.getPath("home")
+  let commands: ShellCommand[] = []
+  const runs: Record<string, ShellRun> = {}
+  const running = new Map<string, (now?: boolean) => void>()
+  let unwatchHistory: (() => void) | undefined
+  let resetTimer: ReturnType<typeof setTimeout> | undefined
+
+  /** The Ditto window whose controller is listening. */
+  let appContents: WebContents | null = null
+  let pending: { event: LauncherAppEvent } | null = null
+  let pendingTimer: ReturnType<typeof setTimeout> | undefined
+  /** Handed over but not confirmed sent. Kept so a failure loses nothing. */
+  const unconfirmed = new Map<string, LauncherPrompt>()
+
+  const send = (event: LauncherPanelEvent) => {
+    if (panel && !panel.isDestroyed() && panelReady)
+      panel.webContents.send(LAUNCHER_PANEL_EVENT, event)
+  }
+  const sendState = () =>
+    send({
+      type: "state",
+      apps,
+      profiles: profiles.map((profile) => ({
+        ...profile,
+        nickname: store.nicknames[profile.id] ?? "",
+      })),
+      snapshot,
+      usage: store.usage,
+      settings: store.settings,
+      shortcutActive,
+      spotlight,
+      commands,
+      runs,
+    })
+
+  let historyAt = -Infinity
+  const refreshHistory = async () => {
+    historyAt = performance.now()
+    const history = await readHistory(apps)
+    apps = apps.map((row) => ({
+      ...row,
+      used: history.get(row.id) ?? row.used,
+    }))
+    sendState()
+  }
+
+  /** The shell's history has commands the list doesn't know yet. */
+  let commandsStale = true
+  const refreshCommands = async () => {
+    commandsStale = false
+    // Said while the launcher was open; the new list knows when it ran.
+    for (const [line, { phase }] of Object.entries(runs))
+      if (phase === "done") delete runs[line]
+    const history = store.settings.commands ? await readShellHistory(home) : []
+    // Turned off while it was read.
+    if (!store.settings.commands) {
+      commands = []
+      sendState()
+      return
+    }
+    commands = learnCommands(mergeRuns(history, store.ran), Date.now())
+    sendState()
+  }
+  const commandsFailed = (error: unknown) => {
+    // Read again the next time the launcher closes.
+    commandsStale = true
+    options.logError("Could not read the shell history", error)
+  }
+
+  const followHistory = () => {
+    unwatchHistory?.()
+    unwatchHistory = store.settings.commands
+      ? watchShellHistory(home, () => {
+          commandsStale = true
+          if (!panel?.isVisible()) void refreshCommands().catch(commandsFailed)
+        })
+      : undefined
+    void refreshCommands().catch(commandsFailed)
+  }
+
+  const ranCommand = async (line: string, at: number) => {
+    // Turned off while it ran.
+    if (!store.settings.commands) return
+    await store.update({ ran: [...store.ran, { line, at }].slice(-1000) })
+    await addToZshHistory(home, line, at).catch(commandsFailed)
+    commandsStale = true
+    if (!panel?.isVisible()) await refreshCommands().catch(commandsFailed)
+  }
+
+  const terminals = () =>
+    apps.filter((row) => (TERMINALS as readonly string[]).includes(row.name))
+
+  const runInTerminal = async (line: string): Promise<boolean> => {
+    const found = terminals()
+    const terminal =
+      found.find((row) => row.name === store.settings.terminal) ??
+      found.find((row) => row.name === "Terminal")
+    try {
+      if (!terminal) throw new Error("No terminal was found")
+      await openInTerminal(
+        line,
+        terminal.id,
+        join(app.getPath("userData"), "launcher-terminal")
+      )
+    } catch (error) {
+      options.logError("Could not open a terminal", error)
+      show()
+      send({ type: "notice", text: "The terminal could not be opened." })
+      return false
+    }
+    await ranCommand(line, Date.now())
+    return true
+  }
+
+  const runInBackground = async (line: string): Promise<void> => {
+    // Asked for again: the first may be stuck on a page that was closed.
+    running.get(line)?.()
+    const at = Date.now()
+    const { done, stop } = runQuietly(line, home)
+    running.set(line, stop)
+    runs[line] = { phase: "running", said: "" }
+    sendState()
+    const { ok, said } = await done
+    if (running.get(line) !== stop) return
+    running.delete(line)
+    runs[line] = ok ? { phase: "done", said: "" } : { phase: "failed", said }
+    if (ok) await ranCommand(line, at)
+    sendState()
+    if (options.isQuitting() || !Notification.isSupported()) return
+    const notification = new Notification({
+      title: ok ? "Command finished" : "Command didn’t finish",
+      // What it said can be private: a click shows that in the launcher.
+      body: line,
+      silent: ok,
+    })
+    if (!ok)
+      notification.on("click", () => {
+        show()
+        send({ type: "notice", text: said || "That command didn’t finish." })
+      })
+    notification.show()
+  }
+
+  const refreshProfiles = async () => {
+    profiles = await readProfiles(apps)
+    sendState()
+  }
+
+  let scanning: Promise<void> | null = null
+  const refreshApps = () => {
+    scanning ??= scanApps(roots)
+      .then(async (found) => {
+        const before = new Map(apps.map((row) => [row.id, row.used]))
+        apps = found.map((row) => ({ ...row, used: before.get(row.id) }))
+        sendState()
+        await Promise.all([
+          refreshHistory(),
+          refreshProfiles(),
+          icons.load(found, (loaded) => send({ type: "icons", icons: loaded })),
+        ])
+      })
+      .catch((error: unknown) =>
+        options.logError("Could not list apps for the launcher", error)
+      )
+      .finally(() => {
+        scanning = null
+      })
+    return scanning
+  }
+
+  const hide = () => {
+    if (!panel || panel.isDestroyed() || !panel.isVisible()) return
+    panel.hide()
+    send({ type: "hidden" })
+    // While hidden, so the list never reorders under the person's hand.
+    if (!scanning && performance.now() - historyAt > HISTORY_MS)
+      void refreshHistory()
+    if (commandsStale) void refreshCommands().catch(commandsFailed)
+    if (!scanning) void refreshProfiles()
+    if (dictating) stopDictation("cancel")
+    clearTimeout(resetTimer)
+    resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
+  }
+
+  const place = (window: BrowserWindow) => {
+    const { workArea } = screen.getDisplayNearestPoint(
+      screen.getCursorScreenPoint()
+    )
+    window.setBounds({
+      ...SIZE,
+      x: Math.round(workArea.x + (workArea.width - SIZE.width) / 2),
+      y: Math.round(
+        workArea.y + Math.max(0, (workArea.height - SIZE.height) * 0.3)
+      ),
+    })
+  }
+
+  const show = () => {
+    const window = ensurePanel()
+    if (!panelReady) {
+      openWhenReady = true
+      return
+    }
+    clearTimeout(resetTimer)
+    shownAt = performance.now()
+    if (!window.isVisible()) place(window)
+    send({ type: "shown" })
+    // A macOS panel takes the keyboard when shown without activating Ditto, so
+    // the app underneath stays in front and gets focus back on hide.
+    window.show()
+    if (process.platform !== "darwin") window.focus()
+    if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
+  }
+
+  const refreshSpotlight = async () => {
+    const next = await readSpotlight()
+    if (next === spotlight) return
+    spotlight = next
+    sendState()
+  }
+
+  function ensurePanel(): BrowserWindow {
+    if (panel && !panel.isDestroyed()) return panel
+    panelReady = false
+    const window = new BrowserWindow({
+      ...SIZE,
+      show: false,
+      frame: false,
+      transparent: true,
+      hasShadow: true,
+      resizable: false,
+      movable: true,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: true,
+      title: "Ditto Launcher",
+      ...(process.platform === "darwin" ? { type: "panel" } : {}),
+      webPreferences: {
+        preload: options.preload,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        webSecurity: true,
+        devTools: !app.isPackaged,
+        // It must paint the next open while still hidden.
+        backgroundThrottling: false,
+        spellcheck: false,
+      },
+    })
+    panel = window
+    markLauncherWindow(window)
+    if (process.platform === "darwin") {
+      window.setAlwaysOnTop(true, "pop-up-menu")
+      window.setVisibleOnAllWorkspaces(true, {
+        visibleOnFullScreen: true,
+        skipTransformProcessType: true,
+      })
+    }
+    const { webContents } = window
+    webContents.setWindowOpenHandler(() => ({ action: "deny" }))
+    webContents.on("will-navigate", (event) => event.preventDefault())
+    webContents.ipc.handle(
+      LAUNCHER_PANEL_CHANNEL,
+      (event, operation: unknown, ...args: unknown[]) => {
+        if (event.senderFrame !== webContents.mainFrame) return false
+        return handlePanel(operation, args)
+      }
+    )
+    webContents.on("render-process-gone", (_event, details) => {
+      if (options.isQuitting()) return
+      options.logError(`Launcher window stopped (${details.reason})`)
+      window.destroy()
+    })
+    // Hiding reports its blur late, and by then the bar may be open again.
+    let hadFocus = false
+    window.on("focus", () => (hadFocus = true))
+    window.on("hide", () => (hadFocus = false))
+    window.on("blur", () => {
+      if (!hadFocus || dictating) return
+      setTimeout(() => {
+        if (!window.isDestroyed() && !window.isFocused()) hide()
+      }, 30)
+    })
+    window.once("closed", () => {
+      if (panel !== window) return
+      clearTimeout(resetTimer)
+      panel = null
+      panelReady = false
+      dictating = false
+    })
+    window.loadFile(options.page).catch((error: unknown) => {
+      if (window.isDestroyed()) return
+      options.logError("Could not load the launcher", error)
+      window.destroy()
+    })
+    void refreshApps()
+    return window
+  }
+
+  const restorePrompt = (id: string, text: string) => {
+    const prompt = unconfirmed.get(id)
+    if (!prompt) return
+    clearTimeout(resetTimer)
+    const window = ensurePanel()
+    if (!panelReady) {
+      window.webContents.once("did-finish-load", () => restorePrompt(id, text))
+      return
+    }
+    unconfirmed.delete(id)
+    send({ type: "restore", prompt, text })
+    if (window.isVisible()) return
+    place(window)
+    // Without the keyboard: the person may be typing somewhere else by now.
+    window.showInactive()
+  }
+
+  const deliver = (event: LauncherAppEvent, reveal: boolean): void => {
+    const live = appContents && !appContents.isDestroyed() ? appContents : null
+    if (reveal || !live) {
+      options.openAppWindow()
+      if (process.platform === "darwin") app.focus({ steal: true })
+    }
+    if (live) live.send(LAUNCHER_APP_EVENT, event)
+    else {
+      if (pending) expirePending()
+      pending = { event }
+      clearTimeout(pendingTimer)
+      pendingTimer = setTimeout(expirePending, PENDING_MS)
+    }
+  }
+
+  const expirePending = () => {
+    const waiting = pending
+    pending = null
+    if (waiting?.event.type === "prompt")
+      restorePrompt(waiting.event.id, "Ditto didn’t open, so this wasn’t sent.")
+  }
+
+  const stopDictation = (action: "stop" | "cancel") => {
+    if (action === "cancel") dictating = false
+    if (appContents && !appContents.isDestroyed())
+      appContents.send(LAUNCHER_APP_EVENT, { type: "dictation", action })
+  }
+
+  const remember = (key: unknown, query: unknown) => {
+    if (typeof key !== "string" || !key || key.length > 1024) return
+    void store.update({
+      usage: recordUsage(
+        store.usage,
+        key,
+        typeof query === "string" ? query : "",
+        Date.now()
+      ),
+    })
+    sendState()
+  }
+
+  async function handlePanel(
+    operation: unknown,
+    args: unknown[]
+  ): Promise<boolean> {
+    switch (operation) {
+      case "ready": {
+        panelReady = true
+        sendState()
+        send({ type: "icons", icons: icons.known() })
+        if (openWhenReady) {
+          openWhenReady = false
+          show()
+        }
+        return true
+      }
+      case "painted":
+        options.log?.(
+          `launcher painted ${(performance.now() - shownAt).toFixed(1)}ms after it was asked for`
+        )
+        return true
+      case "hide":
+        hide()
+        return true
+      case "copy": {
+        const text = args[0]
+        if (typeof text !== "string" || text.length > 100) return false
+        clipboard.writeText(text)
+        hide()
+        return true
+      }
+      case "open-app": {
+        // Only something the scan found: the panel never names a path to open.
+        const found = apps.find((row) => row.id === args[0])
+        if (!found) return false
+        hide()
+        const problem = await shell.openPath(found.id)
+        if (problem) {
+          options.logError(`Could not open an app: ${problem}`)
+          void refreshApps()
+          show()
+          send({ type: "notice", text: `${found.name} could not be opened.` })
+          return false
+        }
+        remember(appKey(found.id), args[1])
+        return true
+      }
+      case "run": {
+        // Only something it was given: the panel never names a command to run.
+        const [line, query, inTerminal] = args
+        const found = commands.find((command) => command.line === line)
+        if (!found) return false
+        hide()
+        remember(runKey(found.line), query)
+        if (inTerminal === true || found.terminal)
+          return runInTerminal(found.line)
+        void runInBackground(found.line).catch((error: unknown) =>
+          options.logError("Could not finish a launcher command", error)
+        )
+        return true
+      }
+      case "open-profile": {
+        const [id, query, link] = args
+        const profile = profiles.find((row) => row.id === id)
+        const url = typeof link === "string" ? parseLink(link) : null
+        if (!profile || (link !== null && !url)) return false
+        hide()
+        if (!(await openProfile(profile, url))) {
+          options.logError("Could not open a browser profile")
+          void refreshApps()
+          show()
+          send({ type: "notice", text: `${profile.name} could not be opened.` })
+          return false
+        }
+        if (url) remember(linkKey(url, profile.id), "")
+        remember(profileKey(profile.id), url ? "" : query)
+        return true
+      }
+      case "name-profile": {
+        const [id, nickname] = args
+        if (typeof nickname !== "string") return false
+        if (!profiles.some((row) => row.id === id)) return false
+        const { [id as string]: _old, ...rest } = store.nicknames
+        const name = nickname.trim().slice(0, MAX_NICKNAME)
+        void store.update({
+          nicknames: name ? { ...rest, [id as string]: name } : rest,
+        })
+        sendState()
+        return true
+      }
+      case "open-agent": {
+        if (typeof args[0] !== "string") return false
+        hide()
+        remember(`agent:${args[0]}`, args[1])
+        deliver({ type: "open-agent", agentId: args[0] }, true)
+        return true
+      }
+      case "open-result": {
+        const [kind, id] = args
+        if ((kind !== "chat" && kind !== "file") || typeof id !== "string")
+          return false
+        hide()
+        deliver({ type: "open-result", kind, id }, true)
+        return true
+      }
+      case "command": {
+        const [command, agentId] = args
+        if (
+          command !== "new-chat" &&
+          command !== "settings" &&
+          command !== "launcher-settings" &&
+          command !== "live"
+        )
+          return false
+        hide()
+        deliver(
+          {
+            type: "command",
+            command,
+            agentId: typeof agentId === "string" ? agentId : null,
+          },
+          true
+        )
+        return true
+      }
+      case "prompt": {
+        const prompt = parsePrompt(args[0])
+        if (!prompt) return false
+        const { chat } = prompt
+        if (chat && chat.app.id !== EMAIL_APP) {
+          // Sent from behind the bar, which stays to say whether it went.
+          remember(chatKey(chat.id), "")
+          const id = randomUUID()
+          unconfirmed.set(id, prompt)
+          deliver({ type: "prompt", id, prompt }, false)
+          return true
+        }
+        if (prompt.agentId) remember(`agent:${prompt.agentId}`, "")
+        hide()
+        const id = randomUUID()
+        unconfirmed.set(id, prompt)
+        deliver({ type: "prompt", id, prompt }, true)
+        return true
+      }
+      case "search": {
+        const query = args[0]
+        if (typeof query !== "string" || !appContents) return false
+        if (!appContents.isDestroyed())
+          appContents.send(LAUNCHER_APP_EVENT, {
+            type: "search",
+            query: query.slice(0, 128),
+          })
+        return true
+      }
+      case "chats": {
+        const [query, appId] = args
+        if (typeof query !== "string") return false
+        if (!appContents || appContents.isDestroyed()) return false
+        appContents.send(LAUNCHER_APP_EVENT, {
+          type: "chats",
+          query: query.slice(0, 128),
+          appId: typeof appId === "string" ? appId : null,
+        } satisfies LauncherAppEvent)
+        return true
+      }
+      case "chats-done":
+        if (appContents && !appContents.isDestroyed())
+          appContents.send(LAUNCHER_APP_EVENT, {
+            type: "chats-done",
+          } satisfies LauncherAppEvent)
+        return true
+      case "dictation": {
+        const action = args[0]
+        if (action === "start") {
+          dictating = true
+          deliver({ type: "dictation", action }, false)
+          return true
+        }
+        if (action !== "stop" && action !== "cancel") return false
+        stopDictation(action)
+        return true
+      }
+      case "shortcut": {
+        const shortcut = args[0]
+        if (shortcut !== null && !isLauncherShortcut(shortcut)) return false
+        await configure({ shortcut })
+        return shortcut === null || shortcutActive
+      }
+      case "keyboard-settings":
+        await shell.openExternal(KEYBOARD_SETTINGS_URL)
+        return true
+      default:
+        return false
+    }
+  }
+
+  const toggle = () => {
+    if (panel && !panel.isDestroyed() && panel.isVisible()) hide()
+    else show()
+  }
+
+  const applyShortcut = () => {
+    if (registered) globalShortcut.unregister(registered)
+    registered = null
+    shortcutActive = false
+    const { shortcut } = store.settings
+    if (!shortcut) return
+    try {
+      shortcutActive = globalShortcut.register(shortcut, toggle)
+    } catch (error) {
+      options.logError("Could not register the launcher shortcut", error)
+    }
+    if (shortcutActive) registered = shortcut
+  }
+
+  const configure = async (value: unknown) => {
+    const patch = (value ?? {}) as Partial<Record<string, unknown>>
+    const settings: LauncherSettings = { ...store.settings }
+    const { shortcut, commands: suggest, terminal } = patch
+    if (shortcut === null || isLauncherShortcut(shortcut))
+      settings.shortcut = shortcut
+    if (typeof suggest === "boolean") settings.commands = suggest
+    if (terminals().some((row) => row.name === terminal))
+      settings.terminal = terminal as string
+    const before = store.settings
+    void store.update({ settings })
+    if (settings.shortcut !== before.shortcut) {
+      applyShortcut()
+      if (settings.shortcut) ensurePanel()
+    }
+    if (settings.commands !== before.commands) {
+      // Turning it off also forgets what was run from here.
+      if (!settings.commands) void store.update({ ran: [] })
+      followHistory()
+    }
+    await refreshSpotlight()
+    sendState()
+  }
+
+  const preferences = async (): Promise<LauncherPreferences> => {
+    // Without a shortcut nothing has listed the apps yet.
+    if (apps.length === 0) await refreshApps()
+    await refreshSpotlight()
+    return {
+      ...store.settings,
+      shortcutActive,
+      spotlight,
+      terminals: terminals().map((row) => row.name),
+    }
+  }
+
+  const forgetApp = (contents: WebContents) => {
+    if (appContents !== contents || options.isQuitting()) return
+    appContents = null
+    for (const id of [...unconfirmed.keys()])
+      restorePrompt(id, "Ditto reloaded. Check the chat before sending again.")
+    if (dictating) {
+      dictating = false
+      send({ type: "dictation", dictation: { phase: "error", text: "" } })
+    }
+  }
+  const watched = new WeakSet<WebContents>()
+  const followApp = (contents: WebContents) => {
+    appContents = contents
+    if (watched.has(contents)) return
+    watched.add(contents)
+    contents.once("destroyed", () => forgetApp(contents))
+    contents.on("render-process-gone", () => forgetApp(contents))
+    // A reload drops the controller; it reports ready again once it is back.
+    contents.on("did-start-navigation", (details) => {
+      if (details.isMainFrame && !details.isSameDocument) forgetApp(contents)
+    })
+  }
+
+  ipcMain.handle(
+    LAUNCHER_APP_CHANNEL,
+    (event, operation: unknown, value: unknown) => {
+      if (!options.trustedSender(event)) return false
+      switch (operation) {
+        case "ready": {
+          followApp(event.sender)
+          const waiting = pending
+          pending = null
+          clearTimeout(pendingTimer)
+          if (waiting) event.sender.send(LAUNCHER_APP_EVENT, waiting.event)
+          return true
+        }
+        case "preferences":
+          return preferences()
+        case "configure":
+          return configure(value).then(preferences)
+        case "keyboard-settings":
+          return shell.openExternal(KEYBOARD_SETTINGS_URL).then(() => true)
+        case "publish":
+          // Null when signed out: the last account's agents must not linger.
+          snapshot = parseSnapshot(value)
+          sendState()
+          return true
+        case "results": {
+          const row = value as { query?: unknown; results?: unknown } | null
+          if (typeof row?.query !== "string") return false
+          send({
+            type: "results",
+            query: row.query,
+            results: parseResults(row.results),
+          })
+          return true
+        }
+        case "chats":
+          send({ type: "chats", ...parseChats(value) })
+          return true
+        case "dictation": {
+          const dictation = parseDictation(value)
+          if (!dictation) return false
+          if (dictation.phase === "done" || dictation.phase === "error")
+            dictating = false
+          send({ type: "dictation", dictation })
+          return true
+        }
+        case "prompt-done": {
+          const row = value as {
+            id?: unknown
+            sent?: unknown
+            reason?: unknown
+          } | null
+          if (typeof row?.id !== "string") return false
+          if (row.sent === true) {
+            const prompt = unconfirmed.get(row.id)
+            unconfirmed.delete(row.id)
+            if (prompt?.chat) send({ type: "sent", actionId: prompt.actionId })
+          } else
+            restorePrompt(
+              row.id,
+              typeof row.reason === "string" && row.reason
+                ? row.reason.slice(0, 200)
+                : "That didn’t send. Try again."
+            )
+          return true
+        }
+        default:
+          return false
+      }
+    }
+  )
+
+  return {
+    open: show,
+    async start() {
+      await store.load()
+      if (store.settings.commands) followHistory()
+      applyShortcut()
+      if (store.settings.shortcut && !shortcutActive)
+        options.logError("The launcher shortcut is taken by another app")
+      const stopWatching = watchApps(roots, () => {
+        if (panel) void refreshApps()
+      })
+      app.once("will-quit", () => {
+        stopWatching()
+        unwatchHistory?.()
+        for (const stop of running.values()) stop(true)
+        if (registered) globalShortcut.unregister(registered)
+      })
+      // Without a shortcut nobody asked for it, so it costs nothing until the
+      // menu opens it.
+      if (store.settings.shortcut) ensurePanel()
+    },
+  }
+}

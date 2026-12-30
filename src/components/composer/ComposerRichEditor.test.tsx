@@ -11,6 +11,26 @@ import type { ComposerContextMention } from "@/lib/contextMentions"
 afterEach(() => cleanup())
 
 describe("ComposerRichEditor", () => {
+  it("splits the draft on Shift+Enter while the picker is active", () => {
+    const onKeyDown = vi.fn()
+    render(() => <ComposerRichEditor mentionActive onKeyDown={onKeyDown} />)
+    const field = screen.getByTestId(
+      "chat-composer-textarea"
+    ) as ComposerTextElement
+    field.value = "draft @next"
+    field.setSelectionRange(7, 7)
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        keyCode: 13,
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+    expect(onKeyDown).not.toHaveBeenCalled()
+    expect(field.value).toBe("draft @\nnext")
+  })
   it("inserts a single initial desktop @ with normal selection and undo", () => {
     vi.stubGlobal("dittoDesktop", { platform: "electron" })
     try {

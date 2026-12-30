@@ -303,7 +303,7 @@ const ChatFeedFallback: Component<{
         class="flex items-center gap-2"
       >
         <RefreshCw class="h-4 w-4" />
-        <T>Reload Chat</T>
+        <T>Reload chat</T>
       </Button>
       {(import.meta.env.DEV || import.meta.env.MODE === "staging") && (
         <details class="mt-4 text-left text-sm text-muted-foreground">

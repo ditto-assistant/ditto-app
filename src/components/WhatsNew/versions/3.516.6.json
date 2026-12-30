@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflow inputs with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep input names in sync across workflow steps",
+          "description": "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty."
+        }
+      ]
+    }
+  ]
+}

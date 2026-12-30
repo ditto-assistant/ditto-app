@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Work with document tables",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Navigate and edit tables more clearly",
+          "description": "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion."
+        }
+      ]
+    }
+  ]
+}

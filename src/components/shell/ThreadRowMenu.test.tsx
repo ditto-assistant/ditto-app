@@ -130,6 +130,25 @@ describe("ThreadRowMenu", () => {
     return screen.findByRole("menuitem", { name: "Archive" })
   }
 
+  it.each(["Enter", " "])(
+    "ignores held %j after archiving another chat but accepts a fresh press",
+    async (key) => {
+      render(() => <ThreadRowMenu session={session} />)
+      const trigger = screen.getByRole("button", {
+        name: "Chat actions for Quarterly plan",
+      })
+      trigger.focus()
+      await fireEvent.keyDown(trigger, { key, repeat: true })
+      flush()
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(trigger).toHaveFocus()
+      await fireEvent.keyUp(trigger, { key })
+      await fireEvent.keyDown(trigger, { key })
+      flush()
+      expect(await screen.findByRole("menu")).toBeVisible()
+    }
+  )
+
   it.each(["Main thread", "Weekly build"])(
     "uses the visible Router Main title %s for the protected menu",
     async (mainLabel) => {

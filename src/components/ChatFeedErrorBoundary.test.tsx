@@ -91,7 +91,7 @@ describe("ChatFeedErrorBoundary", () => {
     hydrationPending = false
     expect(await screen.findByText("Ready with history")).toBeVisible()
     expect(renders).toBe(2)
-    expect(screen.queryByText("Reload Chat")).toBeNull()
+    expect(screen.queryByText("Reload chat")).toBeNull()
   })
   it("leaves persistent PR failures recoverable without looping", async () => {
     let renders = 0
@@ -104,7 +104,7 @@ describe("ChatFeedErrorBoundary", () => {
         <Broken />
       </ChatFeedErrorBoundary>
     ))
-    expect(await screen.findByText("Reload Chat")).toBeVisible()
+    expect(await screen.findByText("Reload chat")).toBeVisible()
     expect(renders).toBe(2)
   })
   it("auto-recovers via AppUpdatingScreen when a lazy surface chunk is stale", async () => {
@@ -122,7 +122,7 @@ describe("ChatFeedErrorBoundary", () => {
 
     await screen.findByTestId("app-updating-screen")
     expect(screen.queryByText("Something went wrong")).toBeNull()
-    expect(screen.queryByText("Reload Chat")).toBeNull()
+    expect(screen.queryByText("Reload chat")).toBeNull()
     expect(mocks.handleLazyLoadError).toHaveBeenCalledWith(
       expect.objectContaining({ message: CHUNK_ERROR_MSG })
     )
@@ -203,7 +203,7 @@ describe("ChatFeedErrorBoundary", () => {
     })
   })
 
-  it("keeps Reload Chat for non-chunk errors and resets automatically on agent/surface switch", async () => {
+  it("keeps Reload chat for non-chunk errors and resets automatically on agent/surface switch", async () => {
     const [scope, setScope] = createSignal("personal:agent-a:chat")
     let failAgentA = true
 
@@ -241,11 +241,11 @@ describe("ChatFeedErrorBoundary", () => {
       "personal:main:chat"
     )
 
-    // Returning to a still-broken agent trips again; Reload Chat resets once healthy.
+    // Returning to a still-broken agent trips again; Reload chat resets once healthy.
     setScope("personal:agent-a:chat")
     await screen.findByText("Something went wrong")
     failAgentA = false
-    fireEvent.click(screen.getByRole("button", { name: "Reload Chat" }))
+    fireEvent.click(screen.getByRole("button", { name: "Reload chat" }))
     expect((await screen.findByTestId("healthy-chat")).textContent).toContain(
       "personal:agent-a:chat"
     )

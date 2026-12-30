@@ -1,3 +1,5 @@
+import { msg, type TranslateFn } from "@/i18n"
+
 const PAID_PLAN_NAMES_BY_TIER: Readonly<Record<number, string>> = {
   1: "Flex",
   2: "Plus",
@@ -14,6 +16,25 @@ const V5_PLAN_NAMES_BY_KEY: Readonly<Record<"solo" | "pro", string>> = {
  */
 export function v5PlanDisplayName(planKey: "solo" | "pro"): string {
   return V5_PLAN_NAMES_BY_KEY[planKey]
+}
+
+/**
+ * Free and Flex are one public plan, "Pay as you go". The billing API still
+ * reports them as two keys with their catalog names, so any label for an
+ * account's current plan goes through here or `resourcePlanDisplayName`.
+ */
+export function isPayAsYouGoPlan(planKey: string | undefined): boolean {
+  return planKey === "free" || planKey === "payg"
+}
+
+/** The public name of the plan in a billing resources snapshot. */
+export function resourcePlanDisplayName(
+  plan: { planKey?: string; planName: string },
+  t: TranslateFn
+): string {
+  return isPayAsYouGoPlan(plan.planKey)
+    ? t(msg("Pay as you go"))
+    : plan.planName
 }
 
 const LEGACY_PLAN_NAMES_BY_TIER: Readonly<Record<number, RegExp>> = {

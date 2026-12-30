@@ -163,6 +163,27 @@ function fakeComposer(
 }
 
 describe("runAside", () => {
+  it("sends its own files, and never leaves them in the person's draft", async () => {
+    const { composer, state } = fakeComposer({ message: "draft" })
+    state.images = ["draft image"]
+    const submitted: string[][] = []
+    composer.submit.mockImplementationOnce(async () => {
+      submitted.push(state.images, state.documents)
+      state.images = [...state.images, "added while sending"]
+      return { status: "blocked" }
+    })
+    await runAside(composer, "look", undefined, undefined, {
+      images: ["screenshot"],
+      documents: ["notes"],
+    })
+    expect(submitted).toEqual([["screenshot"], ["notes"]])
+    expect(state).toMatchObject({
+      message: "draft",
+      images: ["draft image", "added while sending"],
+      documents: [],
+    })
+  })
+
   it("defers restoration when the real principal changes before the displayed account", async () => {
     const { composer, state } = fakeComposer({ message: "A draft" })
     let principalCurrent = true

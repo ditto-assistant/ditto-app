@@ -81,7 +81,7 @@ describe("artifact list identity", () => {
     ["research", "Research agent"],
     ["research-main", "Research agent"],
     ["unknown", "Agent"],
-    ["main", "Main Agent"],
+    ["main", "Ditto"],
   ])(
     "uses cached identity for %s provenance without Recents",
     (agentId, label) => {

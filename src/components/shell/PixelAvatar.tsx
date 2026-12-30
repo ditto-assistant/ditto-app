@@ -4,13 +4,15 @@ import Pixel3D from "@/components/pixel3d/Pixel3D"
 import type { PixelActivity } from "@/components/pixel3d/activityFor"
 import { pixelIsFlat } from "@/components/pixel3d/pixelState"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import { createOnScreen, type PaperLook } from "./PaperAvatar"
+import type { PixelWish } from "@/components/pixel3d/studio"
+import { createOnScreen } from "./avatarMark"
 import {
   PIXEL_AUTO_SHAPES,
   type PixelAvatarCustomization,
   type PixelColor,
   type PixelShape,
 } from "./pixelAvatarCustomization"
+import type { PaperLook } from "./storedPaperLook"
 import "./PixelAvatar.css"
 
 export {
@@ -182,7 +184,7 @@ const SHAPE_PATHS: Partial<Record<PixelShape, string>> = {
 const COMPACT_SIZE_THRESHOLD = 44
 
 // Legacy PaperLook tint index -> PixelColor mapping so existing stored looks
-// stay recognisable when transitioning from PaperAvatar to PixelAvatar.
+// stay recognisable when turned into a Pixel.
 const PAPER_TINT_TO_PIXEL: readonly PixelColor[] = [
   "tide",
   "signal",
@@ -277,7 +279,7 @@ const ROLE_HINTS: readonly {
 ]
 
 // Weighted props so untitled/generic agents keep a calm mix (roughly half
-// unadorned, matching PaperAvatar's calm-list design).
+// unadorned).
 const HASH_PROPS: readonly PixelProp[] = [
   "none",
   "none",
@@ -773,6 +775,24 @@ export interface PixelAvatarProps {
   mood?: ChatEmoteMood
 }
 
+/** The 3D Pixel with this look, with nothing on and nothing to do. */
+export function restingPixel(
+  look: Pick<PixelLook, "color" | "shape">,
+  /** Picks how it stands, usually the agent's id. */
+  pose: string,
+  size: number
+): PixelWish {
+  return {
+    path: COMPANION_HEAD_SHAPES[look.shape].outer,
+    color: PIXEL_PALETTES[look.color].compactTop,
+    outfit: "none",
+    width: size,
+    height: size,
+    mood: "happy",
+    seed: (fnv1a(pose || "main") % 9973) / 10,
+  }
+}
+
 /**
  * Size-adaptive Pixel avatar for sidebar lists, rails, chat headers, and
  * agent rosters. Compact sizes (`<= 44px`) stay minimal and razor-sharp without
@@ -833,14 +853,10 @@ export default function PixelAvatar(props: PixelAvatarProps) {
       <Pixel3D
         class="pixel-avatar__3d"
         wish={{
-          path: COMPANION_HEAD_SHAPES[look().shape].outer,
-          color: palette().compactTop,
+          ...restingPixel(look(), props.pose || props.id, props.size),
           outfit: outfit(),
-          width: props.size,
-          height: props.size,
           mood: props.mood ?? "happy",
           activity: props.working ? (props.activity ?? "thinking") : undefined,
-          seed: (fnv1a(props.pose || props.id || "main") % 9973) / 10,
         }}
         visible={visible()}
       />

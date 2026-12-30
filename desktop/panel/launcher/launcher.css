@@ -1,0 +1,264 @@
+/* The carbon theme from src/styles/brand-kit-themes.css. */
+:root {
+  color-scheme: light dark;
+  --canvas: light-dark(oklch(96% 0.004 270), oklch(14% 0.006 270));
+  --raised: light-dark(oklch(90% 0.006 270), oklch(24% 0.008 270));
+  --ink: light-dark(oklch(17% 0.006 270), oklch(96% 0.004 270));
+  --muted: light-dark(oklch(40% 0.008 270), oklch(78% 0.008 270));
+  --rule: light-dark(oklch(79% 0.007 270), oklch(31% 0.008 270));
+  --selection: light-dark(oklch(86% 0.007 270), oklch(30% 0.008 270));
+  --danger: light-dark(oklch(52% 0.17 28), oklch(65% 0.16 28));
+  font:
+    400 14px/20px -apple-system,
+    BlinkMacSystemFont,
+    "SF Pro Text",
+    "Segoe UI",
+    sans-serif;
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+}
+body {
+  display: flex;
+  flex-direction: column;
+  color: var(--ink);
+  background: var(--canvas);
+  border: 1px solid var(--rule);
+  border-radius: 16px;
+  /* Keeps this background off the page canvas, whose corners are square. */
+  contain: paint;
+  cursor: default;
+  user-select: none;
+}
+body.is-dropping {
+  border-color: var(--ink);
+}
+.bar {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 12px 12px 18px;
+  border-bottom: 1px solid var(--rule);
+  app-region: drag;
+}
+.bar__mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-top: 4px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.bar__mark img {
+  width: 28px;
+  height: 28px;
+}
+textarea {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  max-height: 156px;
+  padding: 5px 0;
+  color: inherit;
+  background: none;
+  border: 0;
+  outline: 0;
+  resize: none;
+  font: inherit;
+  font-size: 20px;
+  line-height: 26px;
+  user-select: text;
+  app-region: no-drag;
+}
+textarea::placeholder {
+  color: var(--muted);
+}
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  app-region: no-drag;
+}
+.bar__button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 10px;
+}
+.bar__button:hover,
+.bar__button[aria-pressed="true"] {
+  color: var(--ink);
+  background: var(--raised);
+}
+.bar__button.is-recording {
+  color: var(--danger);
+}
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+}
+.quote {
+  flex: none;
+  padding: 10px 20px 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote:empty {
+  display: none;
+}
+.empty {
+  padding: 24px 10px;
+  color: var(--muted);
+  text-align: center;
+}
+.files {
+  display: flex;
+  gap: 8px;
+  padding: 10px 18px 0;
+  overflow-x: auto;
+}
+.files:empty {
+  display: none;
+}
+.file {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 220px;
+  height: 44px;
+  padding: 0 4px 0 6px;
+  background: var(--raised);
+  border-radius: 10px;
+}
+.file img {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 6px;
+}
+.file span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.file button {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  color: var(--muted);
+  border-radius: 6px;
+}
+.list {
+  flex: 1;
+  min-height: 0;
+  padding: 6px 8px 8px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
+}
+.group {
+  padding: 8px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 500;
+}
+.row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+.row[aria-selected="true"] {
+  background: var(--selection);
+}
+.row__icon {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+.row__icon img {
+  width: 28px;
+  height: 28px;
+}
+.row__title {
+  flex: none;
+  max-width: 60%;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row__detail {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.row__badge {
+  flex: none;
+  padding: 2px 8px;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 600;
+  background: var(--raised);
+  border-radius: 999px;
+}
+.row__badge.is-urgent {
+  color: var(--canvas);
+  background: var(--ink);
+}
+.row__kind {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+}
+.foot {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  height: 36px;
+  padding: 0 18px;
+  color: var(--muted);
+  font-size: 12px;
+  border-top: 1px solid var(--rule);
+}
+.foot__notice {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.foot kbd {
+  margin-right: 5px;
+  font: inherit;
+  font-weight: 600;
+  color: var(--ink);
+}
+.foot__hints {
+  display: flex;
+  gap: 16px;
+}

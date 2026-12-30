@@ -322,7 +322,7 @@ export default function CameraModal(props: CameraModalProps) {
               <div class="flex flex-col items-center gap-4 max-w-sm text-center">
                 <AlertCircle class="h-16 w-16 text-destructive" />
                 <p class="text-[var(--overlay-foreground)] text-lg font-semibold">
-                  {error()?.title ?? t(msg("Camera Error"))}
+                  {error()?.title ?? t(msg("Camera error"))}
                 </p>
                 <p class="text-[var(--overlay-foreground)] text-sm opacity-80">
                   {error()?.message}

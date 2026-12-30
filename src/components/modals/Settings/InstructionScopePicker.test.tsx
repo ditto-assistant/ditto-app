@@ -45,6 +45,55 @@ it("keeps a real row active when the list shrinks while open", () => {
   expect(onChange).toHaveBeenCalledWith("b")
 })
 
+it("returns the list to the first match when the search changes", () => {
+  setup()
+  const input = screen.getByRole("combobox")
+  const results = screen.getByRole("listbox").parentElement!
+  fireEvent.input(input, { target: { value: "ag" } })
+  flush()
+  const first = input.getAttribute("aria-activedescendant")
+  fireEvent.keyDown(input, { key: "ArrowUp" })
+  flush()
+  expect(input.getAttribute("aria-activedescendant")).not.toBe(first)
+  results.scrollTop = 200
+
+  fireEvent.input(input, { target: { value: "ag " } })
+  flush()
+  expect(input.getAttribute("aria-activedescendant")).toBe(first)
+  expect(results.scrollTop).toBe(0)
+})
+
+it("ignores held Enter as focus moves between picker and search", async () => {
+  const { onChange } = setup()
+  const input = screen.getByRole("combobox")
+  const trigger = document.getElementById("picker")!
+  const enter = (target: HTMLElement, repeat: boolean, isComposing = false) =>
+    target.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        bubbles: true,
+        cancelable: true,
+        repeat,
+        isComposing,
+      })
+    )
+
+  fireEvent.keyDown(input, { key: "ArrowDown" })
+  flush()
+  expect(enter(input, true, true)).toBe(true)
+  expect(enter(input, true)).toBe(false)
+  flush()
+  expect(onChange).not.toHaveBeenCalled()
+  expect(screen.getByRole("combobox")).toBe(input)
+
+  expect(enter(input, false)).toBe(false)
+  expect(onChange).toHaveBeenCalledWith("b")
+  await vi.waitFor(() => expect(screen.queryByRole("combobox")).toBeNull())
+  expect(enter(trigger, true)).toBe(false)
+  expect(enter(trigger, true, true)).toBe(true)
+  expect(enter(trigger, false)).toBe(true)
+})
+
 it("closes when it becomes disabled", async () => {
   const { setDisabled } = setup()
   expect(screen.getByRole("combobox")).toBeTruthy()

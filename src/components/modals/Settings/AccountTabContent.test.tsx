@@ -509,6 +509,25 @@ describe("AccountTabContent", () => {
     expect(mocks.updateProfileDetails).not.toHaveBeenCalled()
   })
 
+  it("keeps held submit from adding a line after description validation", async () => {
+    renderAccount()
+    await fireEvent.click(screen.getByRole("button", { name: "Edit profile" }))
+    const field = screen.getByLabelText("Description")
+    await fireEvent.input(field, { target: { value: "x".repeat(281) } })
+    const save = screen.getByRole("button", { name: "Save profile" })
+    const enter = { key: "Enter" }
+    const held = { ...enter, repeat: true }
+    save.focus()
+    await fireEvent.keyDown(save, enter)
+    await fireEvent.click(save, { detail: 0 })
+    expect(field).toHaveFocus()
+    expect(await fireEvent.keyDown(field, held)).toBe(false)
+    expect(await fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+    await fireEvent.keyUp(field, enter)
+    expect(await fireEvent.keyDown(field, enter)).toBe(true)
+    expect(await fireEvent.keyDown(field, held)).toBe(true)
+  })
+
   it("flags an over-limit description on the field and its counter", async () => {
     renderAccount()
 
@@ -1013,6 +1032,32 @@ describe("AccountTabContent", () => {
       expect(invalid).not.toHaveAttribute("aria-invalid", "true")
     }
   )
+
+  it("focuses a malformed link before a later incomplete link", async () => {
+    render(() => (
+      <QueryClientProvider client={queryClient}>
+        <AccountProfileEditor embedded />
+      </QueryClientProvider>
+    ))
+    await fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    const first = screen.getByLabelText("Link 1 URL")
+    const second = screen.getByLabelText("Link 2 URL")
+    await fireEvent.input(first, { target: { value: "example.org" } })
+    await fireEvent.input(screen.getByLabelText("Link 2 title"), {
+      target: { value: "Portfolio" },
+    })
+    const save = screen.getByRole("button", { name: "Save profile" })
+    await fireEvent.click(save)
+    expect(first).toHaveFocus()
+    expect(first).toHaveAttribute("aria-invalid", "true")
+    expect(second).not.toHaveAttribute("aria-invalid", "true")
+
+    await fireEvent.input(first, { target: { value: "https://example.org" } })
+    await fireEvent.click(save)
+    expect(first).not.toHaveAttribute("aria-invalid", "true")
+    expect(second).toHaveAttribute("aria-invalid", "true")
+    expect(second).toHaveFocus()
+  })
 
   it("blocks held Enter after link actions move focus without swallowing fresh Enter or line breaks", async () => {
     render(() => (

@@ -17,6 +17,7 @@ import {
   skipsConsent,
   urlClientHosts,
 } from "@/lib/oauthConsent"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { getAPIBaseURL } from "@/lib/apiBase"
 import { getMCPURLForAPIBaseURL } from "@/lib/mcpUrls"
 import { requestsSpending } from "@/lib/oauthSpendingConsent"
@@ -63,9 +64,10 @@ export default function OAuthConsent(props: { page: AuthPageData }) {
   const agents = () => [
     {
       id: MAIN_AGENT_ID,
-      name:
-        data()?.agents.find((agent) => agent.id === MAIN_AGENT_ID)?.name ||
-        t(msg("Main Agent")),
+      name: mainAgentVisibleName(
+        data()?.agents.find((agent) => agent.id === MAIN_AGENT_ID)?.name,
+        t(msg("Ditto"))
+      ),
     },
     ...(data()?.agents ?? []).filter(
       (agent) => agent.id !== MAIN_AGENT_ID && isAttachableAgent(agent)

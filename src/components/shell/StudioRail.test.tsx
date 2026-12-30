@@ -346,6 +346,22 @@ describe("StudioRail", () => {
     expect(mocks.focusMainInput).toHaveBeenCalledOnce()
   })
 
+  it("ignores Enter carried back to an agent after Cancel", async () => {
+    renderRail()
+    const agent = screen.getByRole("button", { name: /^subnet/ })
+    agent.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(agent, held)).toBe(false)
+    expect(fireEvent.keyDown(agent, { ...held, keyCode: 229 })).toBe(true)
+    expect(mocks.openThread).not.toHaveBeenCalled()
+    fireEvent.keyUp(agent, { key: "Enter" })
+    expect(fireEvent.keyDown(agent, { key: " " })).toBe(true)
+    fireEvent.keyUp(agent, { key: " " })
+    if (fireEvent.keyDown(agent, { key: "Enter" }))
+      await fireEvent.click(agent, { detail: 0 })
+    expect(mocks.openThread).toHaveBeenCalledExactlyOnceWith("thread-subnet")
+  })
+
   it("marks the open agent and opens an agent where it left off", async () => {
     renderRail()
     const rail = screen.getByRole("navigation", { name: "Collapsed sidebar" })

@@ -33,6 +33,7 @@ export const KeyboardShortcutsTabContent = lazy(
 export const KnowledgeGraphsTabContent = lazy(
   () => import("./KnowledgeGraphsTabContent")
 )
+export const LauncherTabContent = lazy(() => import("./LauncherTabContent"))
 export const LocalComputerTabContent = lazy(
   () => import("./LocalComputerTabContent")
 )
@@ -98,6 +99,7 @@ const pages: Record<SettingsSurfaceTab, { preload: () => Promise<unknown> }[]> =
     archived: [ArchivedTabContent],
     "ditto-code": [DittoCodeTabContent],
     "local-computer": [LocalComputerTabContent],
+    launcher: [LauncherTabContent],
     models: [ModelPreferencesModal],
     voice: [VoiceSettingsContent],
     storage: [StorageTabContent],

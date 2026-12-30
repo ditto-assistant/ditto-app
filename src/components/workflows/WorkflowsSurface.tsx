@@ -42,7 +42,6 @@ import {
   useAutomation,
   useAutomationsList,
   useAutomationTools,
-  useDeleteAutomation,
   useMainAutomationsList,
   useRunAutomationNow,
   useSetAutomationEnabled,
@@ -99,6 +98,7 @@ import {
   simpleSeedSteps,
 } from "./workflowEditSeed"
 import { recipeSchedules } from "./recipeSchedules"
+import { useDeleteWorkflowDialog } from "./useDeleteWorkflowDialog"
 import {
   consumeWorkflowTarget,
   pendingWorkflowTarget,
@@ -229,7 +229,7 @@ const WorkflowsSurface: Component = () => {
 
   const setEnabled = useSetAutomationEnabled()
   const runAutomation = useRunAutomationNow()
-  const delAutomation = useDeleteAutomation()
+  const deleteDialog = useDeleteWorkflowDialog()
   // Hide write affordances on a read-only workspace (parity with the retired
   // AutomationsSurface); the backend rejects the write anyway.
   const isWritable = useSelectedKgWritable()
@@ -541,6 +541,8 @@ const WorkflowsSurface: Component = () => {
     name: string
     schedule: EditorSchedule
     revisePrompt?: string
+    // When Edit was pressed: the steps shown are read after this.
+    askedAt: number
   } | null>(null)
   // What was typed in "Describe it" before Escape backed out of a new
   // workflow. New workflow puts it back; Cancel and Create let it go.
@@ -570,10 +572,14 @@ const WorkflowsSurface: Component = () => {
       recipe: editRecipeQ.isSuccess
         ? snapshot(queryData(editRecipeQ))
         : undefined,
+      readAt: editRecipeQ.dataUpdatedAt,
     }),
-    ({ el, uid, recipe: r }) => {
+    ({ el, uid, recipe: r, readAt }) => {
       if (!el || el.userId !== uid) return
       if (!r || r.id !== el.recipeId) return
+      // The editor copies this once, and a draft then saves itself over it. A
+      // copy from before Edit was pressed may lack the last sitting's changes.
+      if (readAt < el.askedAt) return
       // A draft has no schedule of its own yet: the one its request asked for
       // is in the plan it was built from, so reopening the draft keeps it.
       const planCron = r.plan?.cron
@@ -591,7 +597,7 @@ const WorkflowsSurface: Component = () => {
       if (!steps) {
         // Branches/loops → open the editor straight into its inline graph editor.
         setEditorSeed({
-          name: el.name,
+          name: r.status === "draft" ? r.name : el.name,
           runsInChat: r.runsInChat === true,
           owner: r.owner ?? undefined,
           outputRouting: r.outputRouting ?? undefined,
@@ -611,7 +617,7 @@ const WorkflowsSurface: Component = () => {
         return
       }
       setEditorSeed({
-        name: el.name,
+        name: r.status === "draft" ? r.name : el.name,
         // A guide stays a guide: the editor saves this flag every time, so a
         // seed without it would turn the guide into an ordinary workflow.
         runsInChat: r.runsInChat === true,
@@ -735,6 +741,15 @@ const WorkflowsSurface: Component = () => {
     }
   )
 
+  // Reads the workflow again even when a copy is at hand: draft autosaves write
+  // it without touching that copy.
+  const loadForEdit = (
+    load: Omit<NonNullable<ReturnType<typeof editLoad>>, "askedAt">
+  ) => {
+    void queryClient.invalidateQueries({ queryKey: ["recipe", load.recipeId] })
+    setEditLoad({ ...load, askedAt: Date.now() })
+  }
+
   function editWorkflow(row: WorkflowRow, revisePrompt?: string) {
     // Every selection supersedes the previous fetch, including legacy rows
     // that seed synchronously and never need a recipe request of their own.
@@ -742,7 +757,7 @@ const WorkflowsSurface: Component = () => {
     if (row.kind === "automation") {
       const a = row.automation
       if (a.executionMode === "recipe" && a.recipeId) {
-        setEditLoad({
+        loadForEdit({
           rowKey: rowKey(row),
           userId: authUser()?.uid,
           automationId: a.id,
@@ -770,7 +785,7 @@ const WorkflowsSurface: Component = () => {
         setCreatingNew(true)
       }
     } else {
-      setEditLoad({
+      loadForEdit({
         rowKey: rowKey(row),
         userId: authUser()?.uid,
         recipeId: row.recipe.id,
@@ -959,6 +974,33 @@ const WorkflowsSurface: Component = () => {
     const index = rows().indexOf(row)
     await remove()
     holdFocusOnRow(index)
+  }
+  const askToDelete = async (
+    automation: Automation,
+    run: (remove: () => Promise<unknown>) => unknown
+  ) => {
+    const recipeId =
+      automation.executionMode === "recipe" ? automation.recipeId : ""
+    let main = mainAutomationsData()?.automations
+    // Deleting the workflow deletes all its schedules, so another one must be
+    // known about before asking.
+    if (recipeId && !main) {
+      const read = await mainAutomationsQ.refetch()
+      main = read.isError ? undefined : read.data?.automations
+      if (!main) {
+        toast.error(t(msg("Couldn't load schedules. Try again.")))
+        return
+      }
+    }
+    deleteDialog(
+      {
+        automation,
+        recipe: recipesData()?.recipes.find((r) => r.id === recipeId),
+        schedules:
+          recipeSchedules(recipeId, main, automationsData()?.automations) ?? [],
+      },
+      run
+    )
   }
   const restoreRow = async (row: WorkflowRow, recipeId: string) => {
     const index = rows().indexOf(row)
@@ -1260,7 +1302,15 @@ const WorkflowsSurface: Component = () => {
                                 automation={selectedAutomation() as Automation}
                                 onBack={() => openAutomation(null)}
                                 onSelectRun={openRun}
-                                onDeleted={() => openAutomation(null)}
+                                onDelete={() =>
+                                  askToDelete(
+                                    selectedAutomation() as Automation,
+                                    async (remove) => {
+                                      await remove()
+                                      openAutomation(null)
+                                    }
+                                  )
+                                }
                                 writable={isWritable()}
                                 onEdit={editSelectedAutomation()}
                               />
@@ -1365,8 +1415,10 @@ const WorkflowsSurface: Component = () => {
                             </RunUnavailable>
                           </div>
                         </Show>
-                        <div class="flex items-start justify-between gap-3">
-                          <div class="min-w-0">
+                        {/* With no room for a readable line beside them, the
+                            controls go on their own row below the text. */}
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                          <div class="min-w-0 flex-1 basis-64">
                             <p class="text-sm text-muted-foreground">
                               <T>
                                 Work Ditto does for you — run it anytime, or on
@@ -1387,7 +1439,7 @@ const WorkflowsSurface: Component = () => {
                               </p>
                             </Show>
                           </div>
-                          <div class="flex shrink-0 flex-wrap items-center gap-3">
+                          <div class="flex max-w-full shrink-0 flex-wrap items-center gap-3">
                             <label class="flex min-h-11 cursor-pointer items-center gap-1.5 text-xs text-muted-foreground md:min-h-8">
                               <input
                                 type="checkbox"
@@ -1672,9 +1724,14 @@ const WorkflowsSurface: Component = () => {
                                           onRestore={(recipeId) =>
                                             void restoreRow(row, recipeId)
                                           }
-                                          onDelete={(id) =>
-                                            deleteRow(row, () =>
-                                              delAutomation.mutate(id)
+                                          onDelete={() =>
+                                            askToDelete(
+                                              (
+                                                row as {
+                                                  automation: Automation
+                                                }
+                                              ).automation,
+                                              (remove) => deleteRow(row, remove)
                                             )
                                           }
                                         />
@@ -1920,7 +1977,7 @@ const AutomationRow: Component<{
   onRun: (id: string) => void
   onToggle: (id: string, enabled: boolean) => void
   onRestore: (recipeId: string) => void
-  onDelete: (id: string) => void | Promise<void>
+  onDelete: () => void
 }> = (props) => {
   const t = useT()
   const a = () => props.automation
@@ -1930,7 +1987,6 @@ const AutomationRow: Component<{
   const completedByLimit = () => isCompletedByLimit(a())
   const hasFinalRun = () =>
     Boolean((a().finalRecipeRunId && a().recipeId) || a().finalRunId)
-  const { showConfirmationDialog } = useConfirmationDialog()
   // For a scheduled multi-step workflow this resolves to the RECIPE's run state:
   // the automation row is only the ~25ms dispatch and always reads "completed".
   const runState = () => runStateForAutomation(props.automation, props.recipe)
@@ -2101,20 +2157,7 @@ const AutomationRow: Component<{
           <DeleteAction
             title={t(msg("Delete {{name}}"), { name: name() })}
             aria-label={t(msg("Delete {{name}}"), { name: name() })}
-            onClick={() => {
-              const label =
-                a().status === "draft"
-                  ? t(msg("this draft"))
-                  : t(msg('workflow "{{name}}"'), { name: a().name })
-              const id = a().id
-              showConfirmationDialog({
-                title: t(msg("Delete workflow")),
-                content: t(msg("Delete {{label}}?"), { label }),
-                confirmLabel: t(msg("Delete")),
-                variant: "destructive",
-                onConfirm: () => props.onDelete(id),
-              })
-            }}
+            onClick={() => props.onDelete()}
           />
         </ActionRow>
       </Show>

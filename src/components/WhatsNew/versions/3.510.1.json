@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Review file suggestions without interruption",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep file review open while you hold Enter",
+          "description": "Opening a file-organization notification with Enter no longer closes the review while you continue holding the key. You can now review the suggestions before approving or dismissing them."
+        }
+      ]
+    }
+  ]
+}

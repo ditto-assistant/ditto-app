@@ -1,4 +1,11 @@
-import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  createUniqueId,
+  flush,
+  Show,
+} from "solid-js"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/lib/toast"
@@ -8,7 +15,7 @@ import {
   hasCustomMainAgentName,
   mainAgentDisplayName,
 } from "@/lib/mainAgentIdentity"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import PixelAvatar, {
   type PixelColor,
   pixelLookFor,
@@ -46,6 +53,8 @@ export function CustomizeAgentModal() {
   }
 
   const [name, setName] = createSignal("")
+  const nameErrorId = createUniqueId()
+  const [nameInvalid, setNameInvalid] = createSignal(false)
   const [initialName, setInitialName] = createSignal("")
   const [pickedColor, setColor] = createSignal<PixelColor | undefined>(
     undefined
@@ -70,6 +79,7 @@ export function CustomizeAgentModal() {
           ? mainAgentDisplayName(agent.name)
           : ""
         : agent.name
+      setNameInvalid(false)
       setName(seedName)
       setInitialName(main ? seedName || "Main Ditto" : seedName.trim())
       setColor(undefined)
@@ -140,7 +150,9 @@ export function CustomizeAgentModal() {
     const { agent } = current
     const trimmed = name().trim()
     if (agent.kind === "main" && RESERVED_MAIN_PLACEHOLDERS.has(trimmed)) {
-      toast.error(t(msg("Please choose a different name for Ditto")))
+      setNameInvalid(true)
+      flush()
+      nameInputRef?.focus()
       return
     }
     // Only send fields the user actually edited so concurrent updates to
@@ -218,6 +230,12 @@ export function CustomizeAgentModal() {
                       : ""
                   }
                   size={88}
+                  // Only an avatar edit replaces the stored Paper accessories.
+                  paperLook={
+                    avatarChanged()
+                      ? undefined
+                      : storedPaperLook(current().agent.metadata.avatar)
+                  }
                   pixelLook={{ color: color(), shape: shape() }}
                 />
               </div>
@@ -238,7 +256,15 @@ export function CustomizeAgentModal() {
             value={name()}
             disabled={saving()}
             maxlength={120}
-            onInput={(event) => setName(event.currentTarget.value)}
+            aria-invalid={nameInvalid() ? "true" : undefined}
+            aria-describedby={nameInvalid() ? nameErrorId : undefined}
+            onInput={(event) => {
+              const value = event.currentTarget.value
+              setName(value)
+              if (!RESERVED_MAIN_PLACEHOLDERS.has(value.trim())) {
+                setNameInvalid(false)
+              }
+            }}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.isComposing) return
               // Modified Enter can also trigger the form's implicit submit.
@@ -253,6 +279,12 @@ export function CustomizeAgentModal() {
               }
             }}
           />
+
+          <Show when={nameInvalid()}>
+            <p id={nameErrorId} class="text-xs text-destructive">
+              {t(msg("Please choose a different name for Ditto"))}
+            </p>
+          </Show>
 
           <Show when={isPixelAgent()}>
             <PixelAvatarPicker

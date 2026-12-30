@@ -7,7 +7,7 @@ import { defineConfig } from "vitest/config"
 // `oracle-gaps` reruns every owning oracle once per mutant.
 export default defineConfig({
   resolve: {
-    alias: [{ find: "@", replacement: resolve(__dirname, "src") }],
+    alias: [{ find: "@", replacement: resolve(import.meta.dirname, "src") }],
   },
   test: {
     environment: "node",

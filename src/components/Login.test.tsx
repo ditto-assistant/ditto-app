@@ -648,7 +648,7 @@ describe("Login", () => {
 
       expect(
         await screen.findByRole("heading", {
-          name: "Ditto is Not Available in Your Region",
+          name: "Ditto is not available in your region",
         })
       ).toBeInTheDocument()
       expect(
@@ -675,7 +675,7 @@ describe("Login", () => {
 
       expect(
         await screen.findByRole("heading", {
-          name: "Ditto is Not Available in Your Region",
+          name: "Ditto is not available in your region",
         })
       ).toBeInTheDocument()
       expect(toastError).not.toHaveBeenCalled()
@@ -731,7 +731,7 @@ describe("Login", () => {
 
       expect(
         await screen.findByRole("heading", {
-          name: "Ditto is Not Available in Your Region",
+          name: "Ditto is not available in your region",
         })
       ).toBeInTheDocument()
       expect(toastError).not.toHaveBeenCalled()
@@ -1940,7 +1940,7 @@ describe("Login", () => {
 
       expect(
         within(notice).getByRole("button", {
-          name: "Resend Verification Email",
+          name: "Resend verification email",
         })
       ).toBeInTheDocument()
       expect(

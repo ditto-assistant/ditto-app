@@ -125,6 +125,9 @@ function renderRows(files: AgentArtifact[]) {
     </QueryClientProvider>
   ))
   return {
+    update: (next: AgentArtifact) => {
+      server = server.map((item) => (item.id === next.id ? next : item))
+    },
     drop: (id: string) => {
       server = server.filter((item) => item.id !== id)
     },
@@ -297,7 +300,7 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
     renderRows([file("a", { kgId: "app_1_owner" })])
     await choose("a.txt", "Delete")
     await inDialog("dialog", "Move to Space Trash?")
-    await fireEvent.click(await inDialog("button", "Move to Trash"))
+    await fireEvent.click(await inDialog("button", "Move to trash"))
 
     await waitFor(() =>
       expect(mocks.trash).toHaveBeenCalledExactlyOnceWith(
@@ -307,5 +310,53 @@ describe("Rename and Delete in the file row menu (DITTO-4292)", () => {
       )
     )
     expect(mocks.remove).not.toHaveBeenCalled()
+  })
+
+  const move = async (name: string, value: string) => {
+    await choose(name, "Move to folder…")
+    const field = await inDialog("textbox", "Folder and file name")
+    expect(field).toHaveValue(name)
+    await fireEvent.input(field, { target: { value } })
+    await fireEvent.click(await inDialog("button", "Move file"))
+  }
+
+  it("lists a moved file under its new name and keeps focus on its row", async () => {
+    const rows = renderRows([file("a"), file("b")])
+    mocks.rename.mockImplementation(async (input) => {
+      const next = file("a", { title: input.title, path: input.path })
+      rows.update(next)
+      return next
+    })
+    await move("a.txt", "Other/renamed.txt")
+
+    await waitFor(() => expect(rowMenu("renamed.txt")).toHaveFocus())
+    expect(mocks.rename).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        path: "Other/renamed.txt.md",
+        title: "renamed.txt",
+      }),
+      "user-1"
+    )
+    expect(mocks.success).toHaveBeenCalledExactlyOnceWith("File moved")
+  })
+
+  it("says renamed when the folder stays the same", async () => {
+    mocks.rename.mockImplementation(async () => file("a"))
+    renderRows([file("a")])
+    await move("a.txt", "renamed.txt")
+    await waitFor(() =>
+      expect(mocks.success).toHaveBeenCalledExactlyOnceWith("File renamed")
+    )
+  })
+
+  it("moves focus to the next row when a moved file leaves the list", async () => {
+    const rows = renderRows([file("a"), file("b"), file("c")])
+    mocks.rename.mockImplementation(async () => {
+      rows.drop("b")
+      return file("b", { path: "Other/b.txt.md" })
+    })
+    await move("b.txt", "Other/b.txt")
+    await waitFor(() => expect(rowMenu("b.txt")).toBeNull())
+    await waitFor(() => expect(rowMenu("c.txt")).toHaveFocus())
   })
 })

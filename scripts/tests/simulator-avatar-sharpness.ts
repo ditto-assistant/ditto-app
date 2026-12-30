@@ -2,7 +2,7 @@
 /**
  * Agent avatars stay crisp on high-density screens (DITTO-1901).
  *
- * Paper faces, Ditto's mark and client logos are vector art, so they are only
+ * Pixel's flat face, Ditto's mark and client logos are vector art, so they are only
  * soft when the browser is made to resample them. This probe drives the
  * simulator in a real engine at devicePixelRatio 2 and 3 and checks the
  * three ways that happened:
@@ -57,7 +57,7 @@ async function staticChecks(page: Page, scope: string) {
           })
       }
       const mark = el.querySelector<SVGSVGElement>(
-        ":scope > svg, :scope > span > svg, .paper-avatar__body > svg"
+        ":scope > svg, :scope > span > svg"
       )
       if (!mark) {
         if (!el.querySelector("img, svg"))
@@ -97,13 +97,13 @@ async function motionChecks(page: Page) {
       for (const animation of el.getAnimations({ subtree: true })) {
         const target = (animation.effect as KeyframeEffect | null)?.target
         const name = (animation as CSSAnimation).animationName
-        if (!target || !name?.startsWith("paper-work")) continue
+        if (!target || name !== "agent-mark-sway") continue
         if (!(target instanceof SVGElement) || target instanceof SVGSVGElement)
           problems.push({
             where,
             problem: `${name} animates <${target.tagName.toLowerCase()} class="${target.getAttribute("class") ?? ""}">, a composited box`,
           })
-        if (name === "paper-work-body") sways++
+        sways++
         const transform = getComputedStyle(target).transform
         if (/3d/.test(transform))
           problems.push({ where, problem: `${name} uses ${transform}` })

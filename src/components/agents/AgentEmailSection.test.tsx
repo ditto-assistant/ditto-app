@@ -158,14 +158,14 @@ vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: vi.fn(async () => true),
 }))
 
-function renderSection(onViewPlans?: (open: () => void) => void) {
+function renderSection(leave?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
       <form aria-label="Edit agent">
-        <AgentEmailSection agentId="main" onViewPlans={onViewPlans} />
+        <AgentEmailSection agentId="main" leave={leave} />
       </form>
     </QueryClientProvider>
   ))

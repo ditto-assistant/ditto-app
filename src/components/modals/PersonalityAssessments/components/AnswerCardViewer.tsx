@@ -32,7 +32,7 @@ const AnswerCardViewer = (props: AnswerCardViewerProps) => {
         <CardHeader>
           <div class="flex items-center justify-between">
             <CardTitle class="text-lg">
-              <T>How Ditto Answered</T>
+              <T>How Ditto answered</T>
             </CardTitle>
             <span class="text-sm text-muted-foreground">
               {currentAnswerIndex() + 1} / {totalAnswers()}

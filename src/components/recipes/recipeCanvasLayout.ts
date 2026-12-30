@@ -230,3 +230,177 @@ export function layoutRecipe(
     spine: linear ? ids : [],
   }
 }
+
+export interface SkipLane {
+  // The vertical line's x, clear of every card the connection passes.
+  x: number
+  // Where the label or remove button sits on that line.
+  labelY: number
+}
+
+const SKIP_LANE_OFFSET = 28
+const SKIP_LANE_GAP = 24
+
+/**
+ * skipLanes gives each forward edge that passes one or more ranks a vertical
+ * lane to the right of the cards in between, keyed "from>to". Edges that pass
+ * the same ranks get lanes side by side, with their labels at different heights.
+ */
+export function skipLanes(
+  layout: CanvasLayout,
+  edges: CanvasEdge[]
+): Map<string, SkipLane> {
+  const skips = edges
+    .filter((e) => e.kind !== "loop_back")
+    .flatMap((e) => {
+      const a = layout.placed.get(e.from)
+      const b = layout.placed.get(e.to)
+      return a && b && b.rank - a.rank > 1
+        ? [{ id: `${e.from}>${e.to}`, a, b }]
+        : []
+    })
+    .sort((p, q) => p.a.rank + p.b.rank - (q.a.rank + q.b.rank))
+  type Skip = (typeof skips)[number]
+  // Sharing a gap counts too: both lines run through it.
+  const overlap = (p: Skip, q: Skip) =>
+    p.a.rank < q.b.rank && q.a.rank < p.b.rank
+
+  const lanes = new Map<string, SkipLane>()
+  skips.forEach((s, i) => {
+    const passed = layout.order.filter(
+      (n) => n.rank > s.a.rank && n.rank < s.b.rank
+    )
+    let x = Math.max(...passed.map((n) => n.x + n.w)) + SKIP_LANE_OFFSET
+    const taken = skips
+      .slice(0, i)
+      .filter((o) => overlap(o, s))
+      .map((o) => lanes.get(o.id)!.x)
+      .sort((p, q) => p - q)
+    for (const other of taken)
+      if (Math.abs(other - x) < SKIP_LANE_GAP) x = other + SKIP_LANE_GAP
+
+    const group = skips.filter((o) => overlap(o, s))
+    const top = s.a.y + s.a.h
+    const share = (group.indexOf(s) + 1) / (group.length + 1)
+    lanes.set(s.id, { x, labelY: top + (s.b.y - top) * share })
+  })
+  return lanes
+}
+
+/**
+ * skipPath draws an edge down its lane. Both bends stay inside the gap between
+ * two ranks, so the line never runs behind a card.
+ */
+export function skipPath(
+  a: PlacedNode,
+  b: PlacedNode,
+  laneX: number,
+  gapY: number
+): string {
+  const x1 = a.x + a.w / 2
+  const y1 = a.y + a.h
+  const x2 = b.x + b.w / 2
+  const y2 = b.y
+  return (
+    `M ${x1} ${y1} C ${x1} ${y1 + gapY}, ${laneX} ${y1}, ${laneX} ${y1 + gapY} ` +
+    `L ${laneX} ${y2 - gapY} C ${laneX} ${y2}, ${x2} ${y2 - gapY}, ${x2} ${y2}`
+  )
+}
+
+export interface LoopRoute {
+  // How far left the loop reaches: a curve's bend, or the vertical line's x.
+  x: number
+  labelY: number
+  // It passes one or more ranks, so it runs beside them with its label outside.
+  passes: boolean
+}
+
+const LOOP_BEND_OFFSET = 30
+// Clears a neighbouring loop's remove button, which sits left of its bend.
+const LOOP_LANE_CLEARANCE = 34
+const LOOP_CORNER = 24
+
+/**
+ * loopRoutes places every loop left of the cards, keyed "from>to". A loop
+ * between neighbouring ranks curves out, with its label in the gap between the
+ * two cards. A loop that passes a rank has no such gap, so it gets a lane left
+ * of everything it passes and its label goes left of that.
+ */
+export function loopRoutes(
+  layout: CanvasLayout,
+  edges: CanvasEdge[]
+): Map<string, LoopRoute> {
+  const loops = edges
+    .filter((e) => e.kind === "loop_back")
+    .flatMap((e) => {
+      const from = layout.placed.get(e.from)
+      const to = layout.placed.get(e.to)
+      if (!from || !to) return []
+      const [top, bottom] = from.rank < to.rank ? [from, to] : [to, from]
+      return [{ id: `${e.from}>${e.to}`, top, bottom }]
+    })
+  type Loop = (typeof loops)[number]
+  const passes = (l: Loop) => l.bottom.rank - l.top.rank > 1
+  // Sharing an end counts too: both lines reach the side of that card.
+  const overlap = (p: Loop, q: Loop) =>
+    p.top.rank <= q.bottom.rank && q.top.rank <= p.bottom.rank
+
+  const routes = new Map<string, LoopRoute>()
+  const short = loops.filter((l) => !passes(l))
+  short.forEach((l, i) => {
+    routes.set(l.id, {
+      x: Math.min(l.top.x, l.bottom.x) - (LOOP_BEND_OFFSET + SKIP_LANE_GAP * i),
+      labelY: (l.top.y + l.bottom.y + l.top.h) / 2,
+      passes: false,
+    })
+  })
+
+  // Shortest first, so a loop around another one runs outside it.
+  const long = loops
+    .filter(passes)
+    .sort((p, q) => p.bottom.rank - p.top.rank - (q.bottom.rank - q.top.rank))
+  const byHeight = [...long].sort(
+    (p, q) => p.top.rank + p.bottom.rank - (q.top.rank + q.bottom.rank)
+  )
+  long.forEach((l, i) => {
+    const beside = layout.order.filter(
+      (n) => n.rank >= l.top.rank && n.rank <= l.bottom.rank
+    )
+    const x = Math.min(
+      ...beside.map((n) => n.x - SKIP_LANE_OFFSET),
+      ...short
+        .filter((o) => overlap(o, l))
+        .map((o) => routes.get(o.id)!.x - LOOP_LANE_CLEARANCE),
+      ...long
+        .slice(0, i)
+        .filter((o) => overlap(o, l))
+        .map((o) => routes.get(o.id)!.x - SKIP_LANE_GAP)
+    )
+    const group = byHeight.filter((o) => overlap(o, l))
+    const start = l.top.y + l.top.h / 2
+    const end = l.bottom.y + l.bottom.h / 2
+    const share = (group.indexOf(l) + 1) / (group.length + 1)
+    routes.set(l.id, { x, labelY: start + (end - start) * share, passes: true })
+  })
+  return routes
+}
+
+/** loopPath draws a loop from the side of one card back to the side of another. */
+export function loopPath(
+  from: PlacedNode,
+  to: PlacedNode,
+  route: LoopRoute
+): string {
+  const x1 = from.x + 6
+  const y1 = from.y + from.h / 2
+  const x2 = to.x + 6
+  const y2 = to.y + to.h / 2
+  const { x } = route
+  if (!route.passes)
+    return `M ${x1} ${y1} C ${x} ${y1}, ${x} ${y2}, ${x2} ${y2}`
+  const turn = y2 < y1 ? -LOOP_CORNER : LOOP_CORNER
+  return (
+    `M ${x1} ${y1} L ${x + LOOP_CORNER} ${y1} Q ${x} ${y1}, ${x} ${y1 + turn} ` +
+    `L ${x} ${y2 - turn} Q ${x} ${y2}, ${x + LOOP_CORNER} ${y2} L ${x2} ${y2}`
+  )
+}

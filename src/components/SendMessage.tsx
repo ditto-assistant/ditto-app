@@ -265,7 +265,7 @@ import { refreshSessionsKeepingDirectoryPages } from "@/hooks/useChatAgentDirect
 import { useDraftEmote } from "@/hooks/useDraftEmote"
 import { useFusionModels } from "@/hooks/useFusionModels"
 import { useFeature } from "@/hooks/useFeatures"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import { pixelLookFor, storedPixelLook } from "@/components/shell/PixelAvatar"
 import { applyChatEmoteEvent } from "@/lib/chatEmote"
 import {
@@ -311,7 +311,10 @@ import {
 import { isAutoModel } from "@/lib/autoModel"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
-import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  mainAgentDisplayName,
+  mainAgentVisibleName,
+} from "@/lib/mainAgentIdentity"
 import {
   cancelQueuedConversationMoveIf,
   conversationMoveScope,
@@ -394,6 +397,7 @@ import {
   onLivePromptRequest,
 } from "@/lib/livePromptEvents"
 import {
+  type AsideAttachments,
   type ComposerSubmitOptions,
   createAsideQueue,
   restoreAsideList,
@@ -535,6 +539,7 @@ import {
   extractStructuredMentions,
   fuzzyFileScore,
   githubRepoMentionToken,
+  legacyMainAgentMentions,
   rehydrateDisplayMentions,
   removeComposerMentionBeforeCaret,
   serializeComposerMentions,
@@ -3124,7 +3129,7 @@ export default function SendMessage(props: SendMessageProps) {
             : [
                 {
                   id: MAIN_SESSION_ID,
-                  name: t(msg("Main Agent")),
+                  name: "",
                   kind: "main",
                   mainThreadId: MAIN_SESSION_ID,
                   kgId: scopeKg,
@@ -3141,8 +3146,9 @@ export default function SendMessage(props: SendMessageProps) {
             .map((agent) => ({
               agent,
               displayName:
-                agent.name.trim() ||
-                (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
+                agent.kind === "main"
+                  ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+                  : agent.name.trim() || agent.id,
             }))
             .sort((a, b) => {
               const aCurrent =
@@ -3166,7 +3172,7 @@ export default function SendMessage(props: SendMessageProps) {
                 displayLabel: displayName,
                 detail:
                   agent.kind === "main"
-                    ? t(msg("Main Ditto agent"))
+                    ? t(msg("Your main agent"))
                     : t(msg("Ditto agent")),
                 trailing: isCurrent ? t(msg("Current")) : undefined,
                 token,
@@ -6753,24 +6759,25 @@ export default function SendMessage(props: SendMessageProps) {
       // rehydrate display-token mentions from the live agent/member catalog so
       // the turn still sends structured mention IDs and serialized tokens even
       // when the `@` picker was never opened after reload.
+      const displayMentionCandidates = liveAddressableCatalog.flatMap((item) =>
+        item.contextMention &&
+        (item.contextMention.type === "agent" ||
+          item.contextMention.type === "user")
+          ? [
+              {
+                displayToken: composerMentionDisplayToken(
+                  item.displayLabel ?? item.label
+                ),
+                mention: item.contextMention,
+              },
+            ]
+          : []
+      )
       const rehydratedDisplayMentions = agentMentionsEnabled()
-        ? rehydrateDisplayMentions(
-            submittedMessageText,
-            liveAddressableCatalog.flatMap((item) =>
-              item.contextMention &&
-              (item.contextMention.type === "agent" ||
-                item.contextMention.type === "user")
-                ? [
-                    {
-                      displayToken: composerMentionDisplayToken(
-                        item.displayLabel ?? item.label
-                      ),
-                      mention: item.contextMention,
-                    },
-                  ]
-                : []
-            )
-          )
+        ? rehydrateDisplayMentions(submittedMessageText, [
+            ...displayMentionCandidates,
+            ...legacyMainAgentMentions(displayMentionCandidates),
+          ])
         : []
       const spaceMentionsAllowed =
         spaceMentionsEnabled() &&
@@ -9155,7 +9162,8 @@ export default function SendMessage(props: SendMessageProps) {
   const submitAside = async (
     text: string,
     options?: ComposerSubmitOptions,
-    control?: LivePromptControl
+    control?: LivePromptControl,
+    attached?: AsideAttachments<string | File, File, File>
   ): Promise<ComposeSubmitReceipt> => {
     const scope = actionDraftScope()
     // Before the queue: a held aside never swaps the person's draft out.
@@ -9184,7 +9192,7 @@ export default function SendMessage(props: SendMessageProps) {
         })
       const heldNow = consentHold()
       if (heldNow) return Promise.resolve(heldNow)
-      return runAside(asideComposer, text, options, control)
+      return runAside(asideComposer, text, options, control, attached)
     })
   }
   onSettled(() => {
@@ -9207,15 +9215,30 @@ export default function SendMessage(props: SendMessageProps) {
     // but they did not type it (ditto-app#3910).
     // A tapped suggested reply is the person's own choice: no label.
     const stopListening = onLivePromptRequest(
-      ({ text, threadId, source }, control) =>
-        submitAside(
+      async ({ text, threadId, source, attachments }, control) => {
+        const scope = actionDraftScope()
+        const attached = attachments?.length
+          ? await asideAttachments(attachments)
+          : undefined
+        // Checking a file takes a moment, and the account can change in it.
+        if (attachments?.length && actionDraftScope() !== scope)
+          return {
+            status: "blocked",
+            reason: "The account is still switching.",
+          }
+        // Sending the text without a file it is about would be a wrong message.
+        if (attached === null)
+          return { status: "blocked", reason: "A file could not be attached." }
+        return submitAside(
           text,
           {
             ...(threadId ? { targetThreadID: threadId } : {}),
-            voiceAgent: source !== "suggestion",
+            voiceAgent: source === undefined || source === "voice",
           },
-          control
+          control,
+          attached
         )
+      }
     )
     return stopListening
   })
@@ -9277,6 +9300,29 @@ export default function SendMessage(props: SendMessageProps) {
     } finally {
       finishValidation?.()
     }
+  }
+
+  /** Files for an out-of-band message, or null when any one is refused. */
+  const asideAttachments = async (
+    files: File[]
+  ): Promise<AsideAttachments<string | File, File, File> | null> => {
+    const scope = actionDraftScope()
+    const routing = routeAttachmentFiles(
+      files,
+      attachmentCapabilities(),
+      (message) => toast.error(message)
+    )
+    reportAttachmentRoutingRejections(routing)
+    const documents = needsDocxValidation(routing.documents)
+      ? await validateDocxDocuments(routing.documents, (message) =>
+          actionDraftScope() === scope && isCurrentPrincipal()
+            ? toast.error(message)
+            : undefined
+        )
+      : routing.documents
+    const { images, audios } = routing
+    const kept = images.length + audios.length + documents.length
+    return kept === files.length ? { images, documents, audios } : null
   }
 
   /** One toast per rejection category, shared by every attachment entry point. */
@@ -9498,6 +9544,22 @@ export default function SendMessage(props: SendMessageProps) {
       promptSuggestions.dismiss()
       return
     }
+    // Expand the editor before the picker can consume Shift+ArrowUp.
+    if (
+      (!isMobile || isTablet) &&
+      e.key === "ArrowUp" &&
+      e.shiftKey &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey
+    ) {
+      e.preventDefault()
+      if (mentionActive()) closeMobileMentionMenu({ dismissCurrentAt: true })
+      track("compose", { action: "view", entry: "keyboard_shortcut" })
+      openComposeModal()
+      return
+    }
+
     // Escape dismisses the @ search or skill picker and keeps that @ dismissed while typing.
     if (mentionActive() && e.key === "Escape") {
       e.preventDefault()
@@ -9518,7 +9580,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const plainTab =
         e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
-      if (e.key === "Enter" || plainTab) {
+      const lineBreak = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+      if ((e.key === "Enter" && !lineBreak) || plainTab) {
         e.preventDefault()
         const item = mentionFiltered()[mentionIndex()]
         if (item) handleMentionSelect(item)
@@ -9592,19 +9655,6 @@ export default function SendMessage(props: SendMessageProps) {
         }
       }
     } else {
-      if (
-        e.key === "ArrowUp" &&
-        e.shiftKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        !e.altKey
-      ) {
-        e.preventDefault()
-        track("compose", { action: "view", entry: "keyboard_shortcut" })
-        openComposeModal()
-        return
-      }
-
       if (e.key === "Enter") {
         const wantsNewLine = enterKeyBehavior() === "newline"
 

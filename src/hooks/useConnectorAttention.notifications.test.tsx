@@ -21,6 +21,7 @@ import { useConnectorAttention } from "./useConnectorAttention"
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
+  translate: (message: string) => message,
   user: () => ({ uid: "owner" }) as { uid: string } | undefined,
   github: () => ({
     isSuccess: false,
@@ -53,7 +54,9 @@ vi.mock("@/i18n", () => ({
   useT:
     () =>
     (message: string, values: Record<string, string> = {}) =>
-      message.replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? ""),
+      mocks
+        .translate(message)
+        .replace(/\{\{(\w+)\}\}/g, (_, key) => values[key] ?? ""),
 }))
 
 const client = new QueryClient({
@@ -71,6 +74,7 @@ const broken = {
 } as Connection
 
 beforeEach(() => {
+  mocks.translate = (message) => message
   mocks.user = () => ({ uid: "owner" })
   mocks.github = () => ({
     isSuccess: false,
@@ -120,6 +124,41 @@ function refreshFromSocket() {
 }
 
 describe("Telegram reconnect notification", () => {
+  it("rewords rows that were raised before the language loaded", async () => {
+    const [german, setGerman] = createSignal(false)
+    mocks.translate = (message) =>
+      german() && message === "{{name}} needs attention"
+        ? "{{name}} benötigt Aufmerksamkeit"
+        : message
+    mocks.github = () => ({
+      isSuccess: true,
+      isPlaceholderData: false,
+      data: { reauthorizationRequired: true },
+    })
+    mocks.list.mockResolvedValue({
+      ok: [{ ...broken, needsReconnect: false }],
+    })
+    mount()
+    const titles = () =>
+      notificationList()
+        .map((entry) => entry.title)
+        .sort()
+    await waitFor(() =>
+      expect(titles()).toEqual([
+        "GitHub needs attention",
+        "My account needs attention",
+      ])
+    )
+
+    setGerman(true)
+    flush()
+
+    expect(titles()).toEqual([
+      "GitHub benötigt Aufmerksamkeit",
+      "My account benötigt Aufmerksamkeit",
+    ])
+  })
+
   it("keeps GitHub attention unread when switching back to a previously seen account", async () => {
     const [user, setUser] = createSignal<{ uid: string } | undefined>({
       uid: "owner",

@@ -66,7 +66,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         <div class="flex items-center gap-2">
           <TrendingUp class="h-5 w-5 text-[var(--construction-red-text)]" />
           <h2 class="text-xl font-semibold">
-            <T>Big Five Personality Results</T>
+            <T>Big Five personality results</T>
           </h2>
         </div>
       </div>
@@ -76,7 +76,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Personality Summary</T>
+              <T>Personality summary</T>
             </CardTitle>
           </CardHeader>
           <CardContent>
@@ -86,11 +86,11 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
           </CardContent>
         </Card>
 
-        {/* Dimension Scores */}
+        {/* Dimension scores */}
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Dimension Scores</T>
+              <T>Dimension scores</T>
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">
@@ -127,7 +127,7 @@ const BigFiveResults = (props: BigFiveResultsProps) => {
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Detailed Analysis</T>
+              <T>Detailed analysis</T>
             </CardTitle>
           </CardHeader>
           <CardContent>

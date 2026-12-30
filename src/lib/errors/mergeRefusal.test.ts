@@ -127,6 +127,11 @@ describe("merge error copy", () => {
       "agent_move_private_memories",
       "Private chats keep this agent from being moved",
     ],
+    [
+      409,
+      "agent_merge_too_many_skills",
+      "These agents have too many skills to merge",
+    ],
   ])("%s %s reads as %s", (status, code, title) => {
     const ue = toUserFacingError(backend(status, code))
     expect(ue.title).toBe(title)
@@ -156,6 +161,7 @@ describe("merge error copy", () => {
     "agent_transfer_stored_files",
     "company_merge_private_chats",
     "agent_move_private_memories",
+    "agent_merge_too_many_skills",
   ])("%s never asks to turn encryption off", (code) => {
     const ue = toUserFacingError(backend(409, code))
     expect(`${ue.title} ${ue.message}`.toLowerCase()).not.toMatch(
@@ -189,6 +195,7 @@ describe("merge error copy", () => {
     "agent_transfer_stored_files",
     "company_merge_private_chats",
     "agent_move_private_memories",
+    "agent_merge_too_many_skills",
   ])(
     "%s offers no retry, even when the backend says it may be retried",
     (code) => {

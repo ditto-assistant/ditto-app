@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile search",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep agent search open after a keyboard retry",
+          "description": "If the keyboard needs another try to open, agent search now stays open so you can continue without reopening it."
+        }
+      ]
+    }
+  ]
+}

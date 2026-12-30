@@ -4198,6 +4198,128 @@ describe("remote stream ingestion", () => {
     }
   })
 
+  // DITTO-4881: a turn stopped before any text is never saved, so only this
+  // device holds its row; later turns must still follow it.
+  it.each([
+    { name: "matching clocks", serverOffsetMs: 0 },
+    { name: "a server clock five minutes behind", serverOffsetMs: -300_000 },
+    { name: "a server clock five minutes ahead", serverOffsetMs: 300_000 },
+  ])(
+    "keeps stopped turns above the turns sent after them with $name",
+    async ({ serverOffsetMs }) => {
+      let now = 1_700_000_000_000
+      const nowSpy = vi.spyOn(Date, "now").mockImplementation(() => now)
+      const queryKey = ["conversations", "user-1", "", "main"]
+      const saved: Array<Record<string, unknown>> = [
+        {
+          id: "pair-before",
+          input: [{ type: "text", content: "Before" }],
+          output: [{ type: "text", content: "Earlier reply" }],
+          timestamp: new Date(now - 60_000 + serverOffsetMs),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        },
+      ]
+      const refetch = () => {
+        queryClient.setQueryData(queryKey, {
+          pages: [{ items: [...saved], nextCursor: "" }],
+          pageParams: [""],
+        })
+        flush()
+      }
+      const send = (get: () => ConversationContext, turnID: string) => {
+        now += 10_000
+        const input = [{ type: "text" as const, content: turnID }]
+        get().addCommandMessage(input, "main", turnID)
+        get().startRemoteStream("main", turnID, "", {
+          streamID: `stream-${turnID}`,
+          turnID,
+        })
+        flush()
+        const startedAt = now
+        now += 1_000
+        return startedAt
+      }
+      const stop = (get: () => ConversationContext, turnID: string) => {
+        send(get, turnID)
+        get().finishRemoteStream(
+          "main",
+          "",
+          "",
+          { streamID: `stream-${turnID}`, turnID },
+          "_You stopped this response._"
+        )
+        flush()
+        refetch()
+      }
+      const finish = async (
+        get: () => ConversationContext,
+        turnID: string,
+        pairID: string
+      ) => {
+        const startedAt = send(get, turnID)
+        const identity = { streamID: `stream-${turnID}`, turnID }
+        get().appendRemoteStream("main", "Reply", "", identity)
+        get().finishRemoteStream("main", pairID, "", identity)
+        flush()
+        await waitFor(() =>
+          expect(
+            get()
+              .messages()
+              .some((row) => row.id === pairID)
+          ).toBe(true)
+        )
+        saved.unshift({
+          id: pairID,
+          input: [{ type: "text", content: turnID }],
+          output: [{ type: "text", content: "Reply" }],
+          timestamp: new Date(startedAt + 500 + serverOffsetMs),
+          score: 0,
+          vector_distance: 0,
+          depth: 0,
+        })
+        refetch()
+      }
+      // What the feed draws, oldest first.
+      const drawn = (get: () => ConversationContext) =>
+        buildChatTimeline([...get().messages()].reverse(), []).flatMap(
+          (entry) => (entry.kind === "memory" ? [entry.message.id] : [])
+        )
+
+      try {
+        refetch()
+        const get = renderProvider()
+        flush()
+        stop(get, "story")
+        expect(get().messages()[0]?.id).toBe("remote-story")
+        await finish(get, "story-again", "pair-story")
+        stop(get, "birds-1")
+        stop(get, "birds-2")
+        await finish(get, "birds-again", "pair-birds")
+
+        const expected = [
+          "pair-before",
+          "remote-story",
+          "pair-story",
+          "remote-birds-1",
+          "remote-birds-2",
+          "pair-birds",
+        ]
+        expect(drawn(get)).toEqual(expected)
+
+        // A reload in the same tab reads the rows back from its storage.
+        cleanup()
+        resetPendingCommandMessagesForTesting(true)
+        const reloaded = renderProvider()
+        flush()
+        expect(drawn(reloaded)).toEqual(expected)
+      } finally {
+        nowSpy.mockRestore()
+      }
+    }
+  )
+
   it("preserves and refreshes a cached durable pair when adoptQueuedTurnPair settles an open partial slot", async () => {
     const input = [{ type: "text" as const, content: "Long question" }]
     fetchMock.mockResolvedValue({

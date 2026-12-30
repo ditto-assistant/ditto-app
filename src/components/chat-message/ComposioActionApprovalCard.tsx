@@ -1,3 +1,5 @@
+import { valueFields } from "@/components/notifications/approvalReview"
+import { ReviewFields } from "@/components/notifications/ReviewFields"
 import { useWaiting } from "@/components/pixel3d/waiting"
 import { useQuery, useQueryClient } from "@tanstack/solid-query"
 import { queryData } from "@/lib/queryData"
@@ -158,6 +160,15 @@ export const composioActionProposalQueryKey = (
 const [inFlightDecisions, setInFlightDecisions] = createSignal<
   Readonly<Record<string, "approve" | "deny" | "save_draft">>
 >({})
+
+/**
+ * Approvals whose outcome nobody knows. Shared like the decisions in flight:
+ * the action may have run, so no copy of the card, also one drawn later, may
+ * offer it again while an old "pending" row is all there is.
+ */
+const [unknownOutcomes, setUnknownOutcomes] = createSignal<ReadonlySet<string>>(
+  new Set()
+)
 
 /** Every form of the card. */
 const CARD = "[data-composio-action-proposal]"
@@ -431,8 +442,16 @@ export const ComposioActionApprovalCard: Component<{
   // (DITTO-4686). If it differs, nothing runs and the card opens again with what
   // would run now. It can be approved once that is on the screen: the row then
   // has a mark, and not the one that was just refused.
-  const refusal = () => toolApprovalRefusal(t, answer()?.code)
+  const outcomeUnknown = () =>
+    serverState()?.noteCode === OUTCOME_UNKNOWN ||
+    unknownOutcomes().has(
+      inFlightKey(auth.user()?.uid ?? "", spec().proposalId)
+    )
+  const refusal = () =>
+    toolApprovalRefusal(t, outcomeUnknown() ? OUTCOME_UNKNOWN : answer()?.code)
   const actionNotShown = () => {
+    // It may have run, so an old "pending" must not offer it again.
+    if (refusal()?.outcomeUnknown) return true
     // Closed by its answer, and not read since.
     if (refusal()?.closed && answer()?.readAt === serverQuery.dataUpdatedAt)
       return true
@@ -562,6 +581,8 @@ export const ComposioActionApprovalCard: Component<{
           toolApprovalRefusal(t, code)
         ) {
           setAnswer({ code, shownMark, readAt: serverQuery.dataUpdatedAt })
+          if (code === OUTCOME_UNKNOWN)
+            setUnknownOutcomes((known) => new Set(known).add(flightKey))
           flush()
         }
         refreshed = await serverQuery.refetch()
@@ -588,7 +609,11 @@ export const ComposioActionApprovalCard: Component<{
         flush()
         guard.present()
         scheduleRestoreFocusIfDropped(
-          () => focused?.querySelector<HTMLElement>(NOTICE),
+          () =>
+            (focused?.isConnected
+              ? focused
+              : cardOf(proposalId)
+            )?.querySelector<HTMLElement>(NOTICE),
           { preventScroll: true }
         )
       } else if (refreshed.isError) {
@@ -974,7 +999,9 @@ export const ComposioActionApprovalCard: Component<{
         ? currentSend === "applied" ||
           currentSend === "rejected" ||
           currentSend === "failed"
-        : currentState === "approved" || currentState === "denied"
+        : currentState === "approved" ||
+          currentState === "denied" ||
+          currentState === "failed"
       if (settled) {
         queueMicrotask(() => statusRef?.focus({ preventScroll: true }))
       }
@@ -991,10 +1018,9 @@ export const ComposioActionApprovalCard: Component<{
     }
   })
 
-  const argumentsJSON = createMemo(() =>
+  const argumentsShown = () =>
     // The server's row is what runs; the chat keeps what was asked for first.
-    JSON.stringify(serverState()?.arguments ?? spec().arguments, null, 2)
-  )
+    serverState()?.arguments ?? spec().arguments ?? {}
 
   useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
@@ -1235,14 +1261,14 @@ export const ComposioActionApprovalCard: Component<{
 
         <details class="min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2">
           <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-            <T>Review exact arguments</T>
+            <T>Review details</T>
           </summary>
-          <pre
+          <div
             tabindex="0"
-            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm [overflow-wrap:anywhere] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {argumentsJSON()}
-          </pre>
+            <ReviewFields fields={valueFields(argumentsShown(), t)} />
+          </div>
         </details>
 
         <Show when={state() === "approved" && resultJSON()}>
@@ -1341,14 +1367,14 @@ export const ComposioActionApprovalCard: Component<{
                 class="mt-3 min-w-0 max-w-full overflow-hidden rounded-md border border-border px-3 py-2"
               >
                 <summary class="cursor-pointer text-xs font-medium text-muted-foreground">
-                  <T>Review exact arguments</T>
+                  <T>Review details</T>
                 </summary>
-                <pre
+                <div
                   tabindex="0"
-                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm whitespace-pre-wrap [overflow-wrap:anywhere] text-xs text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  class="mt-2 max-h-48 max-w-full overflow-auto overscroll-contain rounded-sm [overflow-wrap:anywhere] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 >
-                  {argumentsJSON()}
-                </pre>
+                  <ReviewFields fields={valueFields(argumentsShown(), t)} />
+                </div>
               </details>
               <Show when={isOpen() && state() !== "load-error"}>
                 <p class="mt-2 text-xs text-muted-foreground">
@@ -1421,7 +1447,11 @@ export const ComposioActionApprovalCard: Component<{
                           </div>
                         }
                       >
-                        <span class="flex items-center gap-1 text-sm text-muted-foreground">
+                        <span
+                          ref={(el) => (statusRef = el)}
+                          tabindex="-1"
+                          class="flex items-center gap-1 rounded-sm text-sm text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                        >
                           <Show
                             when={state() === "approved"}
                             fallback={<X size={14} aria-hidden="true" />}

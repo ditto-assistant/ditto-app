@@ -191,15 +191,15 @@ describe("GenUICard", () => {
     }
   )
 
-  it("keeps a card accessible when its visual header is owned by the deck", () => {
-    const view = render(() => (
-      <GenUICard value={reviewCard} showHeader={false} />
-    ))
+  it("names the card and shows its title", () => {
+    const view = render(() => <GenUICard value={reviewCard} />)
 
     expect(
       view.getByRole("article", { name: "Review the brief" })
     ).toBeInTheDocument()
-    expect(view.queryByRole("heading", { name: "Review the brief" })).toBeNull()
+    expect(
+      view.getByRole("heading", { name: "Review the brief" })
+    ).toBeInTheDocument()
   })
 })
 
@@ -389,6 +389,88 @@ describe("GenUICard structured inputs", () => {
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Project name: Q3")
     expect(seen[0]).toContain("Headcount: 12")
+  })
+
+  describe("focus", () => {
+    const scopeInput: GenUICardValue["inputs"][number] = {
+      ...formCard.inputs[1],
+      id: "scope",
+      label: "Scope",
+      kind: "radio",
+      options: [
+        { value: "patch", label: "Patch", description: "" },
+        { value: "minor", label: "Minor", description: "" },
+      ],
+    }
+    const stepCard: GenUICardValue = {
+      ...formCard,
+      uiId: "ui_form_focus",
+      inputs: [formCard.inputs[0], scopeInput, formCard.inputs[1]],
+    }
+    // A keyboard press is a click with no pointer count.
+    const press = (button: HTMLElement, detail = 0) => {
+      button.focus()
+      fireEvent.click(button, { detail })
+      flush()
+    }
+    const setUp = () => {
+      const view = render(() => <GenUICard value={stepCard} pageQuestions />)
+      const button = (name: RegExp) => view.getByRole("button", { name })
+      return { view, button }
+    }
+    const fillName = (view: ReturnType<typeof setUp>["view"]) => {
+      fireEvent.input(view.getByLabelText(/Project name/), {
+        target: { value: "Q3" },
+      })
+      flush()
+    }
+    afterEach(() => {
+      clearAllGenUIDrafts()
+      vi.unstubAllGlobals()
+    })
+
+    it("moves to the field that needs an answer on Next", () => {
+      const { view, button } = setUp()
+      press(button(/Next/))
+      expect(view.getByLabelText(/Project name/)).toHaveFocus()
+    })
+
+    it("follows the question through Next and Back", () => {
+      const { view, button } = setUp()
+      fillName(view)
+      press(button(/Next/))
+      expect(view.getByRole("radio", { name: "Patch" })).toHaveFocus()
+      fireEvent.click(view.getByRole("radio", { name: "Minor" }))
+      flush()
+      press(button(/Next/))
+      expect(view.getByLabelText(/Headcount/)).toHaveFocus()
+      press(button(/Back/))
+      expect(view.getByRole("radio", { name: "Minor" })).toHaveFocus()
+      press(button(/Back/))
+      expect(view.getByLabelText(/Project name/)).toHaveFocus()
+    })
+
+    it("moves to the first field with a problem on submit", () => {
+      const view = render(() => <GenUICard value={stepCard} />)
+      press(view.getByRole("button", { name: /Approve/ }))
+      expect(view.getByLabelText(/Project name/)).toHaveFocus()
+    })
+
+    it("doesn't focus a text box after a tap, which would open the keyboard", () => {
+      vi.stubGlobal("matchMedia", (query: string) => ({
+        matches: query === "(pointer: coarse)",
+        addEventListener: () => {},
+        removeEventListener: () => {},
+      }))
+      const { view, button } = setUp()
+      press(button(/Next/), 1)
+      const name = view.getByLabelText(/Project name/)
+      expect(name).not.toHaveFocus()
+      expect(name.closest("[data-gen-ui-field]")).toHaveFocus()
+      fillName(view)
+      press(button(/Next/), 1)
+      expect(view.getByRole("radio", { name: "Patch" })).toHaveFocus()
+    })
   })
 
   it("appends the filled values to the response the action sends", async () => {

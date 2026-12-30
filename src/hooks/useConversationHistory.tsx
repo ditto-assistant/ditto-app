@@ -74,6 +74,7 @@ import {
   SETTLED_FEED_PAGES,
 } from "@/lib/conversationRetention"
 import {
+  commandRowIndex,
   finalizePendingPairOutput,
   insertPendingPair,
   knownMemoryInsertionIndex,
@@ -179,6 +180,8 @@ type PendingCommandMessage = Memory & {
   isCodeTask?: boolean
   answeringStreamID?: string
   answeringTurnID?: string
+  /** Ids (streamed, then saved) of the first turn known to come after this one. */
+  followedBy?: string[]
 }
 const PENDING_COMMAND_STORAGE_PREFIX = "ditto:confirmed-command:"
 // The same bridge survives both shell remounts and reloads in this tab. Storage
@@ -209,6 +212,11 @@ class PendingCommandMessages extends Map<string, PendingCommandMessage[]> {
               typeof value.answeringTurnID === "string"
                 ? value.answeringTurnID
                 : undefined,
+            followedBy: Array.isArray(value.followedBy)
+              ? value.followedBy.filter(
+                  (id: unknown): id is string => typeof id === "string"
+                )
+              : undefined,
           },
         ]
       })
@@ -2667,37 +2675,35 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     // timeline and clamping synthetic timestamps monotonically would pin the
     // older row below the newer active turn. Insert each uncached command row
     // behind any strictly newer leading synthetic rows, stopping at the first
-    // saved server pair (matching pendingInsertionIndex / slotRow).
+    // saved server pair (matching pendingInsertionIndex / slotRow). A row whose
+    // next turn is known goes directly behind that turn instead.
     const missingCommandMessages = commandMessages.filter(
       (message) =>
         !itemIds.has(message.id) &&
         !itemIds.has(commandMessageAliases.get(message.id) ?? "") &&
         !retiredPendingIDs.has(message.id)
     )
+    const cachedPages =
+      queryClient.getQueryData<InfiniteData<ConversationResponse>>(
+        conversationKeys.list(
+          user()?.uid ?? "",
+          activeConversationGraphID(),
+          currentSessionId
+        )
+      )?.pages ?? []
+    const hasEarlierRows =
+      visiblePageCount() < cachedPages.length ||
+      !!cachedPages.at(-1)?.nextCursor
     const visibleItems = [...items]
     for (let i = missingCommandMessages.length - 1; i >= 0; i -= 1) {
       const message = missingCommandMessages[i]!
-      const msgMs = finiteTimestampMs(message.timestamp)
-      let insertAt = 0
-      if (msgMs !== undefined) {
-        while (insertAt < visibleItems.length) {
-          const item = visibleItems[insertAt]!
-          if (
-            !item.id.startsWith("sending-") &&
-            !item.id.startsWith("remote-") &&
-            !item.id.startsWith("pending-")
-          ) {
-            break
-          }
-          const itemMs = finiteTimestampMs(item.timestamp)
-          if (itemMs !== undefined && itemMs > msgMs) {
-            insertAt += 1
-            continue
-          }
-          break
-        }
-      }
-      visibleItems.splice(insertAt, 0, message)
+      const insertAt = commandRowIndex(
+        visibleItems,
+        message,
+        message.followedBy,
+        hasEarlierRows
+      )
+      if (insertAt >= 0) visibleItems.splice(insertAt, 0, message)
     }
     const visibleByID = new Map<string, Memory>()
     if (retiredInScope.length)
@@ -3525,6 +3531,43 @@ export function ConversationProvider(props: { children: JSX.Element }) {
     return true
   }
 
+  /**
+   * A turn was saved: record it as the successor of every earlier row that has
+   * no saved pair of its own, such as a stopped turn, so a refetch cannot move
+   * that row below it. Both times are this device's, so they compare safely.
+   */
+  const markEarlierCommandRowsFollowedBy = (
+    sessionId: string,
+    graphID: string,
+    pendingMessageId: string,
+    pairID: string,
+    startedAt: Date | string | number | undefined
+  ): void => {
+    const startedMs = finiteTimestampMs(startedAt)
+    if (!pairID || startedMs === undefined) return
+    const scope = pendingCommandScopeKey(
+      user()?.uid ?? "",
+      graphID,
+      getConversationSessionId(sessionId)
+    )
+    const rows = pendingCommandMessages.get(scope) ?? []
+    const isEarlier = (row: PendingCommandMessage) =>
+      row.id.startsWith("remote-") &&
+      row.id !== pendingMessageId &&
+      !row.followedBy?.length &&
+      (finiteTimestampMs(row.timestamp) ?? Number.POSITIVE_INFINITY) < startedMs
+    if (!rows.some(isEarlier)) return
+    pendingCommandMessages.set(
+      scope,
+      rows.map((row) =>
+        isEarlier(row)
+          ? { ...row, followedBy: [pendingMessageId, pairID] }
+          : row
+      )
+    )
+    setPendingCommandRevision((revision) => revision + 1)
+  }
+
   const finalizeCommandMessage = (
     sessionId: string,
     graphID: string,
@@ -3537,6 +3580,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       user()?.uid ?? "",
       graphID,
       getConversationSessionId(sessionId)
+    )
+    markEarlierCommandRowsFollowedBy(
+      sessionId,
+      graphID,
+      pendingMessageId,
+      finalizedPairID,
+      commandMessageRow(sessionId, graphID, pendingMessageId)?.timestamp
     )
     const existing = pendingCommandMessages.get(commandScopeKey)
     if (!existing?.some((message) => message.id === pendingMessageId)) return
@@ -3709,6 +3759,7 @@ export function ConversationProvider(props: { children: JSX.Element }) {
             output: [],
             answeringStreamID: undefined,
             answeringTurnID: undefined,
+            followedBy: undefined,
           }
         : message
     pendingCommandMessages.set(commandScopeKey, existing.map(clearOutput))
@@ -4039,6 +4090,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       ...pendingMetadata,
     }
 
+    markEarlierCommandRowsFollowedBy(
+      pendingSessionId,
+      pendingGraphID,
+      pendingId,
+      finalizedPairId,
+      slot?.startedAt
+    )
     const ownerReadCanceled = cancelOwnerConversationRead(queryKey)
     queryClient.setQueryData(
       queryKey,
@@ -5755,6 +5813,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       return true
     }
 
+    markEarlierCommandRowsFollowedBy(
+      retired.sessionID,
+      retired.graphID,
+      retired.pendingID,
+      finalizedPairID,
+      retired.snapshot.timestamp
+    )
     // reconcileConfirmedPair renames the row in this flush.
     rememberMessageRenderKey(finalizedPairID, retired.pendingID)
     const receipt = { ...retired, pairID: finalizedPairID }
@@ -5920,6 +5985,13 @@ export function ConversationProvider(props: { children: JSX.Element }) {
       )
       if (slot.queueTurnID)
         discardCommandMessage(sessionId, graphID, slot.queueTurnID)
+      markEarlierCommandRowsFollowedBy(
+        sessionId,
+        graphID,
+        pendingID,
+        finalizedPairID,
+        slot.startedAt
+      )
       const finalizedMessage: Memory = {
         id: pendingID,
         // The live row renders from the slot's provenance (a Router-recorded

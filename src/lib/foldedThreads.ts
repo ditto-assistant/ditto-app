@@ -1,3 +1,4 @@
+import type { ChatAgent } from "@/api/chatAgents"
 import {
   isInferenceSession,
   isMCPSession,
@@ -61,4 +62,34 @@ export function foldedThreadMarkers(
     (a, b) =>
       a.at.getTime() - b.at.getTime() || a.threadId.localeCompare(b.threadId)
   )
+}
+
+/**
+ * The agent whose main chat `threadId` is, or "" when it is no agent's main
+ * chat. Merging an agent into another deletes it and hands its main chat over
+ * as an ordinary one, while a copy of the deleted agent can stay loaded in the
+ * tab. The chat's own row says whose it is now, so it outranks that copy
+ * (DITTO-4940).
+ */
+export function mainChatAgentId(
+  threadId: string,
+  agents: readonly Pick<ChatAgent, "id" | "mainThreadId">[],
+  sessions: readonly Pick<Session, "id" | "agentId" | "threadKind">[]
+): string {
+  const session = sessions.find((candidate) => candidate.id === threadId)
+  const agent = agents.find(
+    (candidate) =>
+      candidate.mainThreadId === threadId ||
+      (!candidate.mainThreadId && candidate.id === threadId)
+  )
+  if (agent) {
+    const handedOver =
+      session?.threadKind === "normal" &&
+      !!session.agentId &&
+      session.agentId !== agent.id
+    return handedOver ? "" : agent.id
+  }
+  return session?.threadKind === "main" && session.agentId
+    ? session.agentId
+    : ""
 }

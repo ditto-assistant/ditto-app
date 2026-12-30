@@ -73,6 +73,7 @@ const WorkflowQuestionCard = lazy(
   () => import("@/components/workflows/WorkflowQuestionCard"),
   { export: "WorkflowQuestionCard" }
 )
+const AwayActions = lazy(() => import("@/components/continuity/AwayActions"))
 const DiscordEventView = lazy(() => import("./chat-message/DiscordEventView"))
 const BrowserSurface = lazy(() => import("@/components/BrowserSurface"))
 const FilesSurface = lazy(() => import("@/components/course/CourseFilesGate"))
@@ -136,7 +137,10 @@ import {
 } from "@/api/features"
 import { ConversationStartMarker } from "@/components/chat/ConversationStartMarker"
 import { ChatDayDivider } from "@/components/chat/ChatDayDivider"
-import { ChatTimePositionBar } from "@/components/chat/ChatTimePositionBar"
+import {
+  BAR_CLEARANCE_PX,
+  ChatTimePositionBar,
+} from "@/components/chat/ChatTimePositionBar"
 import { MovedFromMarker } from "@/components/chat/MovedFromMarker"
 import { OlderHistoryErrorRow } from "@/components/chat/OlderHistoryErrorRow"
 import {
@@ -148,6 +152,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
   type FoldedThreadMarker,
   foldedThreadMarkers,
+  mainChatAgentId,
 } from "@/lib/foldedThreads"
 import { movedFromOrigin } from "@/lib/conversationMove"
 import {
@@ -249,7 +254,8 @@ import {
   agentWelcomeMarker,
 } from "@/lib/agentWelcomeEvent"
 import { AWAY_DIGEST_ORIGIN } from "@/lib/awayDigest"
-import AwayActions, { digestSchema } from "@/components/continuity/AwayActions"
+import { digestSchema, hasAwayRows } from "@/lib/awaySnapshot"
+import { awayMoment, awaySpan } from "@/lib/awayDigestTime"
 import { AwayDigestLabel } from "@/components/continuity/AwayDigestLabel"
 import { chatPlatformActivity } from "@/lib/chatPlatformActivity"
 import {
@@ -335,7 +341,7 @@ import { isOptimisticAgentId } from "@/lib/optimisticAgentCreation"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { retryFailedTurn } from "@/lib/retryFailedTurn"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
-import { msg, T, useT } from "@/i18n"
+import { msg, T, useAppLocale, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { cn } from "@/lib/utils"
 import {
@@ -419,6 +425,10 @@ import {
   refreshNotificationInbox,
   useNotificationInbox,
 } from "@/hooks/useNotificationInbox"
+import {
+  chatAgentNamesOf,
+  publishChatAgentNames,
+} from "@/components/notifications/notificationSenders"
 import { useConnectorAttention } from "@/hooks/useConnectorAttention"
 import {
   cardSurfaceView,
@@ -811,7 +821,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
 
   const highlightReplyTargetElement = (targetEl: HTMLElement) => {
     clearReplyJumpHighlight()
-    feedScroll?.reveal(targetEl, { block: "center", smooth: true })
+    feedScroll?.reveal(targetEl, {
+      block: "center",
+      insetPx: BAR_CLEARANCE_PX,
+      smooth: true,
+    })
     const focusTarget =
       targetEl.querySelector<HTMLElement>(".chat-message-card") ?? targetEl
     if (!focusTarget.hasAttribute("tabindex")) {
@@ -1239,6 +1253,10 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
   // the app-wide boundary and remount `#main-content`, losing scroll and focus
   // on every surface at once.
   useNotificationInbox()
+  createEffect(
+    () => chatAgentNamesOf(sessions(), sidebarAgents()),
+    publishChatAgentNames
+  )
   // Broken chat-app connections surface in the same inbox. Client-derived
   // from durable connection state, refreshed by connection events —
   // see useConnectorAttention. Mounted here for the same reason as the inbox:
@@ -1924,6 +1942,11 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     feedScroll?.toLatest({ reason: "send" })
   })
 
+  // The chat opened from a pill, and the main chat its Back returns to.
+  const [openedFromPill, setOpenedFromPill] = createSignal<{
+    threadId: string
+    mainThreadId: string
+  } | null>(null)
   // The agent whose main chat is on screen, or "" on any other thread. A
   // thread id is not an agent id: an agent's main thread can have its own.
   // A Space's Main is its own agent (`main:<kg>`), never personal Main.
@@ -1935,16 +1958,9 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
         // Personal Main is "main"; a Space's waits for its agent to load.
         (activeKgID() ? "" : MAIN_SESSION_ID)
       )
-    const agent = sidebarAgents().find(
-      (candidate) =>
-        candidate.mainThreadId === active ||
-        (!candidate.mainThreadId && candidate.id === active)
-    )
-    if (agent) return agent.id
-    const session = sessions().find((candidate) => candidate.id === active)
-    return session?.threadKind === "main" && session.agentId
-      ? session.agentId
-      : ""
+    // A pill is never a main chat, whatever stale rows still say about it.
+    if (openedFromPill()?.threadId === active) return ""
+    return mainChatAgentId(active, sidebarAgents(), sessions())
   })
   const agentAllThreads = useChatAgentAllThreads(
     foldedAgentID,
@@ -1960,10 +1976,6 @@ const ChatFeedSurface: Component<ChatFeedProps> = (props) => {
     void agentAllThreads.dataUpdatedAt
     return foldedThreadMarkers(latestQueryData(agentAllThreads)?.items ?? [])
   })
-  const [openedFromPill, setOpenedFromPill] = createSignal<{
-    threadId: string
-    mainThreadId: string
-  } | null>(null)
   const openFoldedThread = (threadId: string): void => {
     const thread = queryData(agentAllThreads)?.items.find(
       (item) => item.id === threadId
@@ -3846,6 +3858,7 @@ function resolveReplySpeakerLabel(
 
 const MessageRow: Component<MessageRowProps> = (props) => {
   const t = useT()
+  const { locale } = useAppLocale()
   const assistantDisplayName = useThinkingAgentName()
   const replySpeakerLabel = createMemo(() =>
     resolveReplySpeakerLabel(
@@ -3935,6 +3948,50 @@ const MessageRow: Component<MessageRowProps> = (props) => {
     return digestSchema.safeParse(props.message.metadata?.awayDigest).data
   })
   const [collapsed, setCollapsed] = createSignal<boolean>()
+  const awayCollapsed = () => collapsed() ?? snapshot()?.dismissed ?? false
+  // With rows to act on, the list stands in for the written summary: the same
+  // turn, sender line and menu. A summary with nothing to act on keeps its
+  // text, and so does one from before rows were saved.
+  const awayList = createMemo(() => hasAwayRows(snapshot()) && !awayCollapsed())
+  const awayNote = () => {
+    const at = props.message.timestamp
+    const time = awayMoment(at, locale())
+    const span = awaySpan(snapshot()?.awaySince ?? "", at)
+    if (!span || !time) return time
+    const values = { time, count: span.count }
+    if (span.unit === "minutes")
+      return t(msg("{{time}}, after {{count}} min away"), values)
+    if (span.unit === "days")
+      return t(msg("{{time}}, after {{count}} days away"), values)
+    return span.count === 1
+      ? t(msg("{{time}}, after an hour away"), { time })
+      : t(msg("{{time}}, after {{count}} hours away"), values)
+  }
+  const awayActions = () => (
+    <OptionalLazyBoundary
+      name="AwayActions"
+      fallback={(retry) => <CardUnavailable onRetry={retry} />}
+    >
+      <Loading
+        fallback={
+          <p class="text-sm text-muted-foreground" role="status">
+            {t(msg("Loading…"))}
+          </p>
+        }
+      >
+        <Show when={snapshot()}>
+          {(value) => (
+            <AwayActions
+              snapshot={value()}
+              owner={props.actorUID!}
+              pair={props.message.id}
+              onCollapse={(v) => setCollapsed(v)}
+            />
+          )}
+        </Show>
+      </Loading>
+    </OptionalLazyBoundary>
+  )
   const workflowAuthoring = createMemo(() =>
     workflowAuthoringMarker(
       getMemoryText(props.message).prompt,
@@ -4302,6 +4359,9 @@ const MessageRow: Component<MessageRowProps> = (props) => {
       feed={isPending() ? undefined : props.message.feed}
       respondingAgent={respondingAgent()}
       mentionChain={mentionChain()}
+      answer={
+        awayList() ? { note: awayNote(), render: awayActions } : undefined
+      }
       afterReply={
         <>
           <Show when={!collapseCrossAgentEligible() && mentionHopCapNotice()}>
@@ -4388,11 +4448,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
   )
   // Assistant message: one instance whether streaming or finished.
   const replyMessage = () => (
-    <Show
-      when={
-        showReply() && !(snapshot() && (collapsed() ?? snapshot()?.dismissed))
-      }
-    >
+    <Show when={showReply() && !(snapshot() && awayCollapsed())}>
       <Show when={collapseCrossAgentEligible()} fallback={assistantMessage()}>
         <CrossAgentReplyPreview
           agentName={respondingAgent()?.name || assistantDisplayName()}
@@ -4452,7 +4508,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </p>
         )}
       </Show>
-      <Show when={awayDigest()}>
+      <Show when={awayDigest() && !awayList()}>
         <p class="app-connected-marker" data-away-digest-marker>
           <BotIcon size={14} aria-hidden="true" />
           <span>
@@ -4535,16 +4591,7 @@ const MessageRow: Component<MessageRowProps> = (props) => {
           </OptionalLazyBoundary>
         )}
       </Show>
-      <Show when={snapshot()}>
-        {(value) => (
-          <AwayActions
-            snapshot={value()}
-            owner={props.actorUID!}
-            pair={props.message.id}
-            onCollapse={(v) => setCollapsed(v)}
-          />
-        )}
-      </Show>
+      <Show when={snapshot() && !awayList()}>{awayActions()}</Show>
       <Show when={props.message.interrupted && !isPending()}>
         <InterruptedReplyNotice message={props.message} />
       </Show>

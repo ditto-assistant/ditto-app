@@ -95,7 +95,7 @@ const modalRegistry: ModalRegistry = {
         fallback={
           <Modal
             id={ModalId.personalityAssessments}
-            title="Ditto's Personality"
+            title="Ditto's personality"
             icon={<UserCheck class="h-5 w-5 text-purple-500" />}
           >
             <PersonalitySkeleton />

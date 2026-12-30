@@ -50,6 +50,9 @@ const state = vi.hoisted(() => ({
   runAutomation: vi.fn(),
   setRecipeArchived: vi.fn(),
   deleteAutomation: vi.fn(),
+  deleteWorkflow: vi.fn(),
+  spaceAutomations: undefined as undefined | (() => Promise<unknown>),
+  mainAutomations: undefined as undefined | (() => Promise<unknown>),
   recommendations: [] as unknown[],
   draftRecommendation: vi.fn(),
   answerRecommendation: vi.fn(),
@@ -225,6 +228,7 @@ vi.mock("@/api/automations", async (importOriginal) => {
   return {
     ...actual,
     listAutomations: (_userId: string, kg?: string) =>
+      (kg ? state.spaceAutomations?.() : state.mainAutomations?.()) ??
       (
         state.automationsPending?.promise ??
         Promise.resolve(
@@ -287,6 +291,10 @@ vi.mock("@/hooks/useRecipes", async (importOriginal) => {
   return {
     ...actual,
     useDeleteRecipe: mutation,
+    useDeleteScheduledWorkflow: () => ({
+      mutate: state.deleteWorkflow,
+      isPending: false,
+    }),
     useRunRecipeNow: mutation,
     useSetRecipeArchived: () => ({
       mutate: state.setRecipeArchived,
@@ -310,10 +318,14 @@ vi.mock("@/components/automations/AutomationDetail", () => ({
   AutomationDetail: (props: {
     automation: { name: string }
     onBack?: () => void
+    onDelete?: () => void
   }) => (
     <>
       <button type="button" onClick={() => props.onBack?.()}>
         Back to workflows
+      </button>
+      <button type="button" onClick={() => props.onDelete?.()}>
+        Page deletes
       </button>
       <p data-testid="automation-page">{props.automation.name}</p>
     </>
@@ -514,6 +526,8 @@ beforeEach(() => {
   window.localStorage.clear()
   state.automationsPending = undefined
   state.automationsOverride = undefined
+  state.spaceAutomations = undefined
+  state.mainAutomations = undefined
   state.recipesPending = undefined
   state.actionsPending = undefined
   state.toolsPending = undefined
@@ -812,6 +826,34 @@ describe("workflow edit loading", () => {
     expect(
       JSON.parse(screen.getByTestId("editor-seed").textContent ?? "")
     ).toMatchObject({ schedule: { runMode: "cron", cronExpr: "0 9 * * 1" } })
+  })
+
+  it("reopens a draft as it is now, not as it was last read", async () => {
+    // Autosave writes the draft without touching the copy kept here, and the
+    // editor would then save the old steps over the new ones.
+    const base = state.fetch.getMockImplementation()
+    const draft = { ...recipe, status: "draft" }
+    state.fetch.mockImplementation((url) =>
+      url === "/api/v2/users/workflow-user/recipes"
+        ? Promise.resolve({ recipes: [draft] })
+        : base
+          ? base(url)
+          : Promise.resolve({})
+    )
+    const fresh = deferred<unknown>()
+    state.recipeDetail.mockReturnValue(fresh.promise)
+    const queryClient = client()
+    queryClient.setQueryData(["recipe", "recipe-edit"], draft, {
+      updatedAt: Date.now() - 1_000,
+    })
+    params.reset({ draft: "recipe-edit" })
+    renderSurface(queryClient)
+    await waitFor(() => expect(state.recipeDetail).toHaveBeenCalled())
+    flush()
+    expect(screen.queryByText(/^Editor:/)).toBeNull()
+
+    fresh.resolve({ ...draft, name: "Renamed last time" })
+    expect(await screen.findByText("Editor: Renamed last time")).toBeVisible()
   })
 
   it("says so when a draft link points at a workflow a fresh list lacks too", async () => {
@@ -2064,9 +2106,9 @@ describe("focus after the pressed button goes away", () => {
   ])("deleting the %s row moves it to the %s", async (gone, next) => {
     const client = new QueryClient()
     state.automationsOverride = { automations: three }
-    state.deleteAutomation.mockImplementation(async (id: string) => {
+    state.deleteWorkflow.mockImplementation(async ({ automationId }) => {
       state.automationsOverride = {
-        automations: three.filter((a) => a.id !== id),
+        automations: three.filter((a) => a.id !== automationId),
       }
       void client.invalidateQueries({ queryKey: ["automations"] })
     })
@@ -2081,7 +2123,7 @@ describe("focus after the pressed button goes away", () => {
   it("deleting the last workflow moves it to New workflow", async () => {
     const client = new QueryClient()
     state.automationsOverride = { automations: three.slice(0, 1) }
-    state.deleteAutomation.mockImplementation(async () => {
+    state.deleteWorkflow.mockImplementation(async () => {
       state.automationsOverride = { automations: [] }
       void client.invalidateQueries({ queryKey: ["automations"] })
     })
@@ -2091,6 +2133,133 @@ describe("focus after the pressed button goes away", () => {
     await deleteRow("First")
     await waitFor(() => expect(screen.queryByText("First brief")).toBeNull())
     await focusLandsOn("New workflow")
+  })
+})
+
+// DITTO-4897: deleting a scheduled workflow removed only its schedule.
+describe("deleting a scheduled workflow", () => {
+  const scheduled = {
+    ...automation,
+    executionMode: "recipe" as const,
+    recipeId: "recipe-edit",
+    name: "Research workflow",
+  }
+  const press = async (name: string) => {
+    fireEvent.click(await screen.findByRole("button", { name }))
+    flush()
+  }
+  const show = (rows: unknown[]) => {
+    state.showRecipes = true
+    state.deleteWorkflow.mockReset().mockResolvedValue({ deleted: true })
+    state.deleteAutomation.mockReset().mockResolvedValue({ deleted: true })
+    state.automationsOverride = { automations: rows }
+    renderSurface(
+      new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    )
+    flush()
+  }
+  const wholeWorkflow =
+    'Delete workflow "Research workflow"? Its schedule and past runs are deleted too. This can\'t be undone.'
+  const target = { automationId: "automation-1", recipeId: "recipe-edit" }
+
+  it("deletes the whole workflow from its row, and says so first", async () => {
+    show([scheduled])
+    await press("Delete Research workflow")
+    expect(await screen.findByText(wholeWorkflow)).toBeVisible()
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
+
+    await press("Delete")
+    await waitFor(() =>
+      expect(state.deleteWorkflow).toHaveBeenCalledWith(target)
+    )
+    expect(state.deleteAutomation).not.toHaveBeenCalled()
+  })
+
+  it("deletes the whole workflow from its own page, then shows the list", async () => {
+    show([scheduled])
+    fireEvent.click(
+      await screen.findByRole("button", { name: /^Research workflow/ })
+    )
+    flush()
+    await press("Page deletes")
+    expect(await screen.findByText(wholeWorkflow)).toBeVisible()
+
+    await press("Delete")
+    await waitFor(() =>
+      expect(state.deleteWorkflow).toHaveBeenCalledWith(target)
+    )
+    await waitFor(() =>
+      expect(screen.queryByTestId("automation-page")).toBeNull()
+    )
+  })
+
+  it("removes one schedule and keeps the workflow another schedule runs", async () => {
+    show([
+      scheduled,
+      { ...scheduled, id: "automation-2", name: "Evening research" },
+    ])
+    await press("Delete Evening research")
+    expect(
+      await screen.findByText(
+        'Remove this schedule from "Evening research"? The workflow and its other schedules stay.'
+      )
+    ).toBeVisible()
+
+    await press("Remove")
+    await waitFor(() =>
+      expect(state.deleteAutomation).toHaveBeenCalledWith("automation-2")
+    )
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
+  })
+
+  // Deleting the workflow would take the other schedule with it.
+  const inOtherSpace = (main: () => Promise<unknown>) => {
+    activeGraphMock.set({
+      alias: "work-7e683d",
+      kgID: "app_work_workflow-user",
+      ready: true,
+    })
+    state.spaceAutomations = async () => ({ ok: { automations: [scheduled] } })
+    state.mainAutomations = main
+    const base = state.fetch.getMockImplementation()
+    state.fetch.mockImplementation((url) =>
+      base!(url.replace("/recipes?kg=app_work_workflow-user", "/recipes"))
+    )
+    show([])
+  }
+
+  it("waits for the personal space's schedules before it asks", async () => {
+    const main = deferred<unknown>()
+    inOtherSpace(() => main.promise)
+    await press("Delete Research workflow")
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+
+    main.resolve({ ok: { automations: [{ ...scheduled, id: "main-1" }] } })
+    expect(await screen.findByText(/^Remove this schedule from/)).toBeVisible()
+  })
+
+  it("deletes nothing when those schedules can't be loaded", async () => {
+    inOtherSpace(async () => ({ err: new Error("offline") }))
+    await press("Delete Research workflow")
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "Couldn't load schedules. Try again."
+      )
+    )
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull()
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
+  })
+
+  it("discarding a draft schedule keeps the saved workflow", async () => {
+    show([{ ...scheduled, status: "draft" }])
+    await press("Delete Research workflow")
+    expect(await screen.findByText("Delete this draft?")).toBeVisible()
+
+    await press("Delete")
+    await waitFor(() =>
+      expect(state.deleteAutomation).toHaveBeenCalledWith("automation-1")
+    )
+    expect(state.deleteWorkflow).not.toHaveBeenCalled()
   })
 })
 

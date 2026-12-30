@@ -248,8 +248,8 @@ describe("approval card collapse behavior", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /^approve$/i })).toBeEnabled()
     )
-    expect(screen.getByText("Daily Standup")).toBeInTheDocument()
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
+    expect(screen.getAllByText("Daily Standup")[0]).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /^approve$/i }))
     flush()
@@ -276,9 +276,9 @@ describe("approval card collapse behavior", () => {
     const detailsPanel = root?.querySelector("[data-approval-details]")
     expect(detailsPanel?.id).toBeTruthy()
     expect(toggle).toHaveAttribute("aria-controls", detailsPanel?.id ?? "")
-    expect(screen.getByText("Daily Standup")).toBeInTheDocument()
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
-    expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
+    expect(screen.getAllByText("Daily Standup")[0]).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
+    expect(screen.getByText("Review details")).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole("button", { name: /hide details/i }))
     flush()
@@ -318,7 +318,7 @@ describe("approval card collapse behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: /show details/i }))
     flush()
 
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
   })
 
   it("mounts already-decided ToolApprovalCard collapsed", async () => {
@@ -354,7 +354,7 @@ describe("approval card collapse behavior", () => {
       ).toBeInTheDocument()
     )
     expect(container.querySelector("[data-approval-collapsed]")).toBeNull()
-    expect(screen.getByText("Conference Room B")).toBeInTheDocument()
+    expect(screen.getAllByText("Conference Room B")[0]).toBeInTheDocument()
   })
 
   it("collapses EmailSendApproval on confirmed send and rejection, and expands to show body", async () => {

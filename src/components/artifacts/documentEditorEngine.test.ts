@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -15,6 +15,7 @@ import {
   type DocumentEditorOptions,
   findDocumentEditorMatches,
   hydrateDocumentEditorImages,
+  insertDocumentEditorTable,
   parseDocumentEditorContent,
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
@@ -159,6 +160,44 @@ describe("document editor engine", () => {
     expect(shell.scrollTop).toBe(77)
     expect(input).toHaveFocus()
   })
+
+  it.each([
+    { name: "below the view", top: 520, bottom: 680, scrolled: 204 },
+    { name: "partly below the view", top: 460, bottom: 620, scrolled: 144 },
+    { name: "already visible", top: 200, bottom: 360, scrolled: 0 },
+    { name: "above the view", top: 40, bottom: 200, scrolled: -84 },
+    { name: "taller than the view", top: 300, bottom: 1200, scrolled: 176 },
+  ])(
+    "shows a new table that pagination left $name",
+    ({ top, bottom, scrolled }) => {
+      let frame: FrameRequestCallback = () => {}
+      const editor = mount("Before")
+      const canvas = document.createElement("div")
+      canvas.className = "document-content-scroll"
+      Object.defineProperty(canvas, "clientHeight", { value: 400 })
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        bottom: 500,
+      } as DOMRect)
+      canvas.append(editor.view.dom.parentElement!)
+      document.body.append(canvas)
+      const nextFrame = vi.spyOn(window, "requestAnimationFrame")
+      nextFrame.mockImplementation((callback) => {
+        frame = callback
+        return 1
+      })
+      expect(insertDocumentEditorTable(editor)).toBe(true)
+      nextFrame.mockRestore()
+      expect(editor.isActive("table")).toBe(true)
+      canvas.scrollTop = 1000
+      vi.spyOn(
+        editor.view.dom.querySelector("table")!,
+        "getBoundingClientRect"
+      ).mockReturnValue({ top, bottom } as DOMRect)
+      frame(0)
+      expect(canvas.scrollTop - 1000).toBe(scrolled)
+    }
+  )
 
   it("highlights matches independently of focus without persisting decoration or undo history", () => {
     const onUpdate = vi.fn()
@@ -431,6 +470,34 @@ describe("document editor engine", () => {
     expect(reopened.getHTML()).toBe(editor.getHTML())
     expect(documentEditorMarkdown(editor)).toContain("- [x] Finished")
     expect(documentEditorMarkdown(editor)).toContain("- [ ] Follow up")
+  })
+
+  it("lays out live and saved task items with the text beside the box", () => {
+    const style = document.createElement("style")
+    style.textContent = readFileSync(
+      join(process.cwd(), "src/components/artifacts/DocumentEditor.css"),
+      "utf8"
+    )
+    document.head.append(style)
+    const editor = mount("- [ ] Pack\n  - [x] Charger\n\n1. Plain")
+    const saved = document.createElement("div")
+    saved.className = "doc-page"
+    saved.innerHTML = editor.getHTML()
+    document.body.append(saved)
+    try {
+      for (const root of [editor.view.dom, saved]) {
+        const items = root.querySelectorAll("li[data-checked]")
+        expect(items).toHaveLength(2)
+        for (const item of items)
+          expect(getComputedStyle(item).display).toBe("flex")
+        expect(getComputedStyle(root.querySelector("ol > li")!).display).toBe(
+          "list-item"
+        )
+      }
+    } finally {
+      style.remove()
+      saved.remove()
+    }
   })
 
   it("retains arbitrary font sizes, font family, alignment and combined marks", () => {
@@ -1369,9 +1436,14 @@ it.each([
   ["7", "7. First"],
 ])("edits and saves a list that starts at %j", (start, saved) => {
   const editor = mount(`<ol start="${start}"><li>First</li></ol>\n\nText`)
+  // An edit elsewhere leaves the list as it was in the file.
   editor.commands.insertContentAt(editor.state.doc.content.size - 1, " more")
+  expect(documentEditorMarkdown(editor)).toBe(
+    `<ol start="${start}"><li>First</li></ol>\n\nText more`
+  )
+  editor.commands.insertContentAt(textPosition(editor, "First") + 5, " item")
   const markdown = documentEditorMarkdown(editor)
-  expect(markdown).toContain(saved)
+  expect(markdown).toContain(`${saved} item`)
   expect(markdown).toContain("Text more")
   expect(mount(markdown).view.dom.querySelectorAll("ol > li")).toHaveLength(1)
 })
@@ -1453,3 +1525,181 @@ it("keeps a long business document editable through serialize and reopen", () =>
     })
   )
 }, 60000)
+
+describe("text the editor must not change", () => {
+  const typeAfter = (editor: Editor, text: string, added: string) =>
+    editor.commands.insertContentAt(
+      textPosition(editor, text) + text.length,
+      added
+    )
+  const reopens = (editor: Editor) => {
+    const saved = documentEditorMarkdown(editor)
+    expect(mount(saved).state.doc.toJSON()).toEqual(editor.state.doc.toJSON())
+    return saved
+  }
+
+  it.each([
+    "Set API_KEY in your_config file, then run it",
+    "my__private__name and __also_this",
+    "größe_über_alles",
+    "| Name | Sum |\n| --- | --- |\n| API_KEY your_config | 2 * 3 * 4 |",
+    "| Sum |\n| --- |\n| 2 ** 3 ** 4 |",
+    "- first_item and second_item",
+    "https://example.com/a_b/c_d_e",
+  ])("shows %j without formatting", (markdown) => {
+    const editor = mount(markdown)
+    editor.state.doc.descendants((node) => {
+      expect(
+        node.marks.filter((mark) => ["bold", "italic"].includes(mark.type.name))
+      ).toEqual([])
+    })
+    expect(editor.state.doc.textContent).toContain(
+      markdown
+        .split(/\n/)
+        .at(-1)!
+        .replace(/^- |^\| | \|$/g, "")
+        .split(" | ")[0]!
+    )
+  })
+
+  it.each([
+    ["an _emphasized_ word", "emphasized", "italic"],
+    ["(_emphasized_), then", "emphasized", "italic"],
+    ["_about API_KEY here_", "about API_KEY here", "italic"],
+    ["__strong__ word", "strong", "bold"],
+    ["__init__", "init", "bold"],
+    ["__strong API_KEY__ word", "strong API_KEY", "bold"],
+  ])("still formats %j", (markdown, text, mark) => {
+    const editor = mount(markdown)
+    const node = editor.state.doc.nodeAt(textPosition(editor, text))
+    expect(node?.text).toBe(text)
+    expect(node?.marks.map((item) => item.type.name)).toEqual([mark])
+  })
+
+  it("still formats text that is both bold and italic", () => {
+    const editor = mount("___both___")
+    const node = editor.state.doc.nodeAt(textPosition(editor, "both"))
+    expect(node?.text).toBe("both")
+    expect(node?.marks.map((item) => item.type.name).sort()).toEqual([
+      "bold",
+      "italic",
+    ])
+  })
+
+  it("saves words with underscores as plain Markdown after an edit", () => {
+    const editor = mount("Set API_KEY in your_config file\n\n- first_item")
+    typeAfter(editor, "file", " now")
+    typeAfter(editor, "first_item", " too")
+    expect(reopens(editor)).toBe(
+      "Set API_KEY in your_config file now\n\n- first_item too"
+    )
+  })
+
+  const file = `---
+title: Notes
+---
+
+Title
+=====
+* star *list*
+* 2nd_item [ ] <3
+
+| Name | Value |
+|:-----|------:|
+| a_b  | 1     |
+<!-- kept -->
+
+> quoted
+> lines
+
+1) one
+2) two
+
+
+Last \\* line with &amp; and [a link][ref]
+
+[ref]: https://example.com
+
+~~~js
+const a_b = 1
+~~~
+`
+  it("keeps every other block exactly as it was in the file", () => {
+    const editor = mount(file)
+    typeAfter(editor, "Title", "s")
+    expect(reopens(editor)).toBe(file.replace("Title\n=====\n", "# Titles\n\n"))
+    editor.commands.undo()
+    expect(documentEditorMarkdown(editor)).toBe(file)
+  })
+
+  it("keeps the blocks around removed, moved and added ones", () => {
+    const editor = mount("* a\n* b\n\nOne\n\nTwo\n***\n+ c\n")
+    const from = textPosition(editor, "One") - 1
+    editor.commands.deleteRange({ from, to: from + 5 })
+    expect(reopens(editor)).toBe("* a\n* b\n\nTwo\n***\n+ c\n")
+    editor.commands.insertContentAt(0, "<p>New</p>")
+    expect(reopens(editor)).toBe("New\n\n* a\n* b\n\nTwo\n***\n+ c\n")
+  })
+
+  it.each([
+    ["One", "<!-- a -->\n\nOne!\n\n<!-- b -->\n\nTwo\n<!-- c -->\n"],
+    ["Two", "<!-- a -->\nOne\n\n<!-- b -->\n\nTwo!\n\n<!-- c -->\n"],
+  ])("keeps comments when the block %s next to them changes", (text, saved) => {
+    const file = "<!-- a -->\nOne\n\n<!-- b -->\n\nTwo\n<!-- c -->\n"
+    const editor = mount(file)
+    typeAfter(editor, text, "!")
+    expect(reopens(editor)).toBe(saved)
+  })
+
+  it("keeps every comment when all the text around them changes", () => {
+    const editor = mount("One\n\n<!-- b -->\n\nTwo\n\n<!-- c")
+    typeAfter(editor, "One", "!")
+    typeAfter(editor, "Two", "!")
+    expect(reopens(editor)).toBe("One!\n\nTwo!\n\n<!-- b -->\n\n<!-- c")
+    editor.commands.setContent("<p>New</p>")
+    expect(reopens(editor)).toBe("New\n\n<!-- b -->\n\n<!-- c")
+  })
+
+  it("does not let an open fence take in text added after it", () => {
+    const editor = mount("Intro\n\n```\ncode")
+    editor.commands.insertContentAt(
+      editor.state.doc.content.size,
+      "<p>After</p>"
+    )
+    expect(reopens(editor)).toBe("Intro\n\n```\ncode\n```\n\nAfter")
+  })
+
+  it("does not let a list take in indented code that moves next to it", () => {
+    const editor = mount("- item\n\nBetween\n\n    code")
+    const from = textPosition(editor, "Between") - 1
+    editor.commands.deleteRange({ from, to: from + 9 })
+    reopens(editor)
+  })
+
+  it("saves an edited table as Markdown rows", () => {
+    const editor = mount(
+      "| Name | Value | |\n| :--- | ---: | :---: |\n| a_b | `x\\|y` | |\n| **c** | [d](https://e.co) | z |"
+    )
+    typeAfter(editor, "a_b", "c")
+    expect(reopens(editor)).toBe(
+      "| Name | Value |  |\n| :--- | ---: | :---: |\n| a_bc | `x\\|y` |  |\n| **c** | [d](https://e.co) | z |"
+    )
+  })
+
+  it.each(["*", "<b>", "\\|"])(
+    "keeps a table safe when a cell holds a literal %s",
+    (literal) => {
+      const editor = mount("| Name |\n| --- |\n| cell |")
+      editor.view.dispatch(
+        editor.state.tr.insertText(literal, textPosition(editor, "cell"))
+      )
+      expect(reopens(editor)).toContain("<table")
+    }
+  )
+
+  it("reopens emphasis that starts and ends with a space", () => {
+    const editor = mount("Text")
+    editor.commands.setContent("<p>a<em> b </em>c<strong> d </strong>e</p>")
+    reopens(editor)
+  })
+})

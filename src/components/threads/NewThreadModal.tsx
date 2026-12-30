@@ -69,7 +69,7 @@ import { AgentEmailSection } from "@/components/agents/AgentEmailSection"
 import { AgentPublishSection } from "@/components/agents/AgentPublishSection"
 import { AgentSharingSection } from "@/components/agents/AgentSharingSection"
 import { PixelAvatarPicker } from "@/components/agents/PixelAvatarPicker"
-import { storedPaperLook } from "@/components/shell/PaperAvatar"
+import { storedPaperLook } from "@/components/shell/storedPaperLook"
 import {
   type PixelColor,
   pixelLookFor,
@@ -504,9 +504,16 @@ export function NewThreadModal() {
     return () => clearTimeout(id)
   })
 
+  // The Publish section saves on its own, so its edits are not part of
+  // hasUnsavedEdits (which decides what Save changes sends).
+  let publishUnsaved = false
   const hasUnsavedDraft = () => {
     if (isEditing()) {
-      return hasUnsavedEdits() || (!isEditingChat() && noteText().trim() !== "")
+      return (
+        publishUnsaved ||
+        hasUnsavedEdits() ||
+        (!isEditingChat() && noteText().trim() !== "")
+      )
     }
     return (
       title().trim() !== "" ||
@@ -1006,7 +1013,14 @@ export function NewThreadModal() {
   // eslint-disable-next-line no-unassigned-vars -- Solid ref binding assigns this in JSX
   let noteRef: HTMLTextAreaElement | undefined
 
-  // Removing a chip hands focus to its suggestion while Enter may still be down.
+  // Add and Remove can return focus before the activation key is released.
+  let returningToNote = false
+  const focusAfterNoteAction = (event: MouseEvent) => {
+    returningToNote = event.detail === 0
+    moveFocusFromPressed(event, { field: noteRef })
+  }
+
+  // Removing a chip or closing a dialog can return focus while Enter is held.
   const preventRepeatedToggle = (event: KeyboardEvent) => {
     if (event.key === "Enter" && event.repeat) event.preventDefault()
   }
@@ -1299,6 +1313,7 @@ export function NewThreadModal() {
                     <AgentModelField
                       threadId={session().id}
                       kgId={activeKgID() ?? ""}
+                      leave={requestClose}
                       onMoved={() => {
                         const movedAgentId =
                           sessionAgentId(session()) || session().id
@@ -1326,12 +1341,18 @@ export function NewThreadModal() {
                     {/* Publishing to anyone on Ditto with a fee per message
                       (DITTO-2182). Renders nothing unless the backend says
                       it is available for this account. */}
-                    <AgentPublishSection agentId={sessionAgentId(session())} />
+                    <AgentPublishSection
+                      agentId={sessionAgentId(session())}
+                      leave={requestClose}
+                      onUnsavedChange={(unsaved) => {
+                        publishUnsaved = unsaved
+                      }}
+                    />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
                     <AgentEmailSection
                       agentId={sessionAgentId(session())}
-                      onViewPlans={requestClose}
+                      leave={requestClose}
                     />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
@@ -1399,12 +1420,17 @@ export function NewThreadModal() {
                     )}
                     value={noteText()}
                     onInput={(e) => setNoteText(e.currentTarget.value)}
+                    onBlur={() => {
+                      returningToNote = false
+                    }}
                     onKeyDown={(event) => {
-                      if (
-                        event.key === "Enter" &&
-                        !isComposingKey(event) &&
-                        (event.ctrlKey || event.metaKey)
-                      ) {
+                      if (!event.repeat) returningToNote = false
+                      if (event.key !== "Enter" || isComposingKey(event)) return
+                      if (returningToNote) {
+                        event.preventDefault()
+                        return
+                      }
+                      if (event.ctrlKey || event.metaKey) {
                         event.preventDefault()
                         addNote()
                       }
@@ -1417,7 +1443,7 @@ export function NewThreadModal() {
                       class="min-h-12"
                       onClick={(event) => {
                         // Adding clears the note, which disables this button.
-                        moveFocusFromPressed(event, { field: noteRef })
+                        focusAfterNoteAction(event)
                         addNote()
                       }}
                       disabled={!noteText().trim()}
@@ -1438,7 +1464,7 @@ export function NewThreadModal() {
                           <button
                             type="button"
                             onClick={(event) => {
-                              moveFocusFromPressed(event, { field: noteRef })
+                              focusAfterNoteAction(event)
                               setNotes((prev) =>
                                 prev.filter((_, idx) => idx !== i())
                               )
@@ -1888,6 +1914,7 @@ export function NewThreadModal() {
                   <button
                     type="button"
                     data-testid="edit-agent-projects-button"
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("projects")}
                     class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -1913,6 +1940,7 @@ export function NewThreadModal() {
                   <button
                     type="button"
                     data-testid="edit-agent-skills-button"
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("skills")}
                     class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

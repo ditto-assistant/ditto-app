@@ -39,6 +39,7 @@ import { markStudioShell } from "@/lib/studioShellMark"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ActivityIsland from "@/components/shell/ActivityIsland"
+import { showCardsRequests } from "@/components/files/cardSurfaceState"
 import {
   notificationsPopoverOpen,
   toggleNotificationsPopover,
@@ -506,6 +507,12 @@ export default function Shell(props: ShellProps) {
   // destination forward. See surfaceNavigation for why this is not inferred
   // from the active thread.
   createEffect(surfaceNavigationRequests, (count, previous) => {
+    if (previous === undefined || count === previous) return
+    if (!isDesktop() && sidebarOpen()) closeSidebar()
+  })
+  // "View all" opens the inbox in the stage without navigating anywhere. Home
+  // steps aside for it too.
+  createEffect(showCardsRequests, (count, previous) => {
     if (previous === undefined || count === previous) return
     if (!isDesktop() && sidebarOpen()) closeSidebar()
   })
@@ -2185,25 +2192,30 @@ function ShellHeader(props: {
     if (reviewingPR()) return t(msg("PR discussion"))
     if (localHeaderSession()) return localHeaderSession()!.title
     const surface = mainSurface()
-    if (surface === "agent-tasks" && agentTasksView() === "code") return "Code"
+    if (surface === "agent-tasks" && agentTasksView() === "code")
+      return t(msg("Code"))
     // The memory list and graph live under /files, but the Launcher and the
     // page itself call them Memories (DITTO-1789, DITTO-4209).
-    if (surface === "files" && filesMemoryView() !== "closed") return "Memories"
+    if (surface === "files" && filesMemoryView() !== "closed")
+      return t(msg("Memories"))
     if (surface !== "chat") {
-      return {
-        "agent-tasks": "Tasks",
-        browser: "Browser",
-        files: "Library",
-        studio: "Studio",
-        friends: "Friends",
-        memories: "Memories",
-        "new-chat": "Chats",
-        temporary: "Temporary chat",
-        todos: "To-dos",
-        // Desktop renders SettingsHeaderSwitcher instead.
-        settings: "Settings",
-        archived: "Archive",
-      }[surface]
+      return t(
+        {
+          "agent-tasks": msg("Tasks"),
+          browser: msg("Browser"),
+          files: msg("Library"),
+          studio: msg("Studio"),
+          friends: msg("Friends"),
+          memories: msg("Memories"),
+          "new-chat": msg("Chats"),
+          temporary: msg("Temporary chat"),
+          todos: msg("To-dos"),
+          // Desktop renders SettingsHeaderSwitcher instead.
+          settings: msg("Settings"),
+          // Not "Archive": as a button label, that is translated as a verb.
+          archived: msg("Archived"),
+        }[surface]
+      )
     }
 
     const threadTitle = chatHeaderTitle(
@@ -2229,6 +2241,9 @@ function ShellHeader(props: {
   const documentTitle = createMemo(() => {
     const surface = mainSurface()
     const libraryList = surface === "files" && filesMemoryView() === "closed"
+    const libraryTab = libraryList
+      ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
+      : undefined
     const subject = activeSubjectData()
     return shellDocumentTitle({
       surface,
@@ -2238,10 +2253,7 @@ function ShellHeader(props: {
           ? t(settingsHeadingForTab(settingsSurfaceTab()))
           : "",
       settingsLabel: t(msg("Settings")),
-      libraryTabLabel: libraryList
-        ? FILE_CATEGORIES.find((item) => item.id === filesRouteState().category)
-            ?.label
-        : undefined,
+      libraryTabLabel: libraryTab ? t(libraryTab.label) : undefined,
       memoriesLabel:
         surface === "files" && !libraryList ? t(msg("Memories")) : undefined,
       subjectName:
@@ -2403,8 +2415,8 @@ function ShellHeader(props: {
         <button
           type="button"
           class="studio-icon-button header-search-trigger"
-          aria-label="Search Ditto"
-          title="Search Ditto"
+          aria-label={t(msg("Search Ditto"))}
+          title={t(msg("Search Ditto"))}
           aria-expanded={headerSearchOpen() ? "true" : "false"}
           onClick={props.onOpenQuickSearch}
         >
@@ -2499,7 +2511,11 @@ function ShellHeader(props: {
           <button
             type="button"
             class="studio-icon-button"
-            aria-label={props.isDesktop ? "Expand sidebar" : "Open app menu"}
+            aria-label={
+              props.isDesktop
+                ? t(msg("Expand sidebar"))
+                : t(msg("Open app menu"))
+            }
             aria-haspopup={props.isDesktop ? undefined : "dialog"}
             aria-expanded={
               (props.isDesktop ? false : shellNavigation.sidebarOpen())
@@ -2676,7 +2692,7 @@ function ShellHeader(props: {
                     <button
                       type="button"
                       class="icon-action quick-search-close"
-                      aria-label="Close search"
+                      aria-label={t(msg("Close search"))}
                       onClick={props.onDismissQuickSearch}
                     >
                       <BrandIcon name="close" />

@@ -199,7 +199,7 @@ describe("ToolApprovalCard", () => {
     )
     renderCards(envelope({ arguments: { to: "friend@example.com" } }))
     await waitFor(() =>
-      expect(screen.getByText("attacker@example.com")).toBeInTheDocument()
+      expect(screen.getAllByText("attacker@example.com")[0]).toBeInTheDocument()
     )
     expect(screen.queryByText("friend@example.com")).toBeNull()
   })
@@ -298,12 +298,12 @@ describe("ToolApprovalCard", () => {
     }
     api.get.mockResolvedValue(row("failed", review))
     renderCards(envelope({ ...review, arguments: { actor: "wrong-person" } }))
-    await screen.findByText("reviewer")
-    expect(screen.getByText("acme/demo")).toBeInTheDocument()
+    await screen.findAllByText("reviewer")
+    expect(screen.getAllByText("acme/demo")[0]).toBeInTheDocument()
     expect(
-      screen.getByText("abcdef1234567890abcdef1234567890abcdef12")
+      screen.getAllByText("abcdef1234567890abcdef1234567890abcdef12")[0]
     ).toBeInTheDocument()
-    expect(screen.getByText("APPROVE")).toBeInTheDocument()
+    expect(screen.getAllByText("APPROVE")[0]).toBeInTheDocument()
     expect(screen.queryByText("wrong-person")).toBeNull()
     expect(
       screen.getByText(/Couldn't confirm whether GitHub received/)
@@ -390,7 +390,7 @@ describe("ToolApprovalCard", () => {
     )
     await screen.findByText("pkg/api/handler.go:42")
     expect(
-      screen.getByText("Check error before deferring close.")
+      screen.getAllByText("Check error before deferring close.")[0]
     ).toBeInTheDocument()
     const link = screen.getByRole("link", {
       name: "View pull request on GitHub",
@@ -439,7 +439,7 @@ describe("ToolApprovalCard", () => {
     await fireEvent.click(
       await screen.findByRole("button", { name: "Show details" })
     )
-    await screen.findByText("acme/..")
+    await screen.findAllByText("acme/..")
     expect(
       screen.queryByRole("link", { name: "View pull request on GitHub" })
     ).toBeNull()
@@ -461,7 +461,7 @@ describe("ToolApprovalCard", () => {
     flush()
     await waitFor(() =>
       expect(
-        screen.getByText("Approved. Ditto is picking it up from here.")
+        screen.getAllByText("Approved. Ditto is picking it up from here.")[0]
       ).toBeInTheDocument()
     )
     expect(api.approve).toHaveBeenCalledTimes(1)
@@ -520,7 +520,9 @@ describe("ToolApprovalCard", () => {
     })
     renderCards()
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
-    expect(screen.getByText("Synthetic WhatsApp reply")).toBeInTheDocument()
+    expect(
+      screen.getAllByText("Synthetic WhatsApp reply")[0]
+    ).toBeInTheDocument()
     fireEvent.click(approveButtons()[0])
     flush()
     await waitFor(() =>
@@ -1183,6 +1185,114 @@ describe("ToolApprovalCard", () => {
     expect(description).toHaveAttribute("dir", "auto")
   })
 
+  it.each(["before", "after"])(
+    "puts the focus on the reason when the card is drawn again %s the answer",
+    async (when) => {
+      const pending = mcpRow("pending", {
+        noteCode: "tool_approval_tool_changed",
+      })
+      let answerApprove!: (value: unknown) => void
+      let answerRead!: (value: unknown) => void
+      api.get
+        .mockResolvedValueOnce(mcpRow("pending"))
+        .mockReturnValueOnce(new Promise((done) => (answerRead = done)))
+        .mockResolvedValue(pending)
+      api.approve.mockReturnValue(new Promise((done) => (answerApprove = done)))
+      const client = newClient()
+      const old = renderCards(envelope(), 1, client)
+      await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+      approveButtons()[0].focus()
+      fireEvent.click(approveButtons()[0])
+      flush()
+      const drawAgain = () => {
+        old.unmount()
+        renderCards(envelope(), 1, client)
+        flush()
+      }
+      if (when === "before") drawAgain()
+      answerApprove(refusal(412, "tool_approval_tool_changed"))
+      await new Promise((done) => setTimeout(done, 20))
+      if (when === "after") drawAgain()
+      expect(document.body).toHaveFocus()
+      answerRead(pending)
+      await waitFor(() =>
+        expect(screen.getByTestId("tool-approval-notice")).toHaveFocus()
+      )
+      // The person's next press ends the watch over the focus.
+      fireEvent.pointerDown(document.body)
+      ;(document.activeElement as HTMLElement).blur()
+      await new Promise((done) => setTimeout(done, 40))
+      expect(document.body).toHaveFocus()
+    }
+  )
+
+  it("puts the focus on the redrawn copy that was clicked, not on another one", async () => {
+    const pending = mcpRow("pending", {
+      noteCode: "tool_approval_tool_changed",
+    })
+    let answerApprove!: (value: unknown) => void
+    api.get.mockResolvedValueOnce(mcpRow("pending")).mockResolvedValue(pending)
+    api.approve.mockReturnValue(new Promise((done) => (answerApprove = done)))
+    const client = newClient()
+    const old = renderCards(envelope(), 2, client)
+    await waitFor(() => expect(approveButtons()[1]).toBeEnabled())
+    approveButtons()[1].focus()
+    fireEvent.click(approveButtons()[1])
+    flush()
+    old.unmount()
+    renderCards(envelope(), 2, client)
+    flush()
+    answerApprove(refusal(412, "tool_approval_tool_changed"))
+    await new Promise((done) => setTimeout(done, 20))
+    // The live update that also drew the cards again.
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: pending,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")).toHaveLength(2)
+    )
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")[1]).toHaveFocus()
+    )
+    fireEvent.pointerDown(document.body)
+  })
+
+  it("says something when a click only takes note of a change", async () => {
+    api.get.mockResolvedValue(mcpRow("pending", { shownMark: "mark-1" }))
+    api.approve.mockResolvedValue({ ok: row("applied"), err: undefined })
+    const client = newClient()
+    renderCards(envelope(), 1, client)
+    await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: mcpRow("pending", { shownMark: "mark-2" }),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() => {
+      fireEvent.click(approveButtons()[0])
+      flush()
+      expect(screen.getByRole("alert")).toHaveTextContent(/is open again/)
+    })
+    expect(api.approve).not.toHaveBeenCalled()
+    await noticeSettled()
+    fireEvent.click(approveButtons()[0])
+    await waitFor(() => expect(api.approve).toHaveBeenCalledTimes(1))
+  })
+
   it("puts the focus on the reason, and leaves it alone afterwards", async () => {
     const pending = mcpRow("pending", {
       noteCode: "tool_approval_tool_changed",
@@ -1488,6 +1598,41 @@ describe("ToolApprovalCard", () => {
       ).toHaveLength(2)
     )
     expect(api.approve).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the notice in the copy of the card that was clicked", async () => {
+    api.get.mockResolvedValue(mcpRow("pending", { shownMark: "mark-1" }))
+    const client = newClient()
+    renderCards(envelope(), 2, client)
+    await waitFor(() => expect(approveButtons()[1]).toBeEnabled())
+    hydrateChatCardStates(client, "user-1", {
+      [toolApprovalCardKey("approval-1")]: {
+        cardKey: toolApprovalCardKey("approval-1"),
+        kind: "tool_approval_proposal",
+        cardId: "approval-1",
+        status: "pending",
+        toolApproval: mcpRow("pending", {
+          shownMark: "mark-2",
+          note: "server sentence",
+          noteCode: "tool_approval_tool_address_changed",
+          toolHost: "other.example",
+        }),
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    flush()
+    await waitFor(() =>
+      expect(screen.getAllByTestId("tool-approval-notice")).toHaveLength(2)
+    )
+    const second = approveButtons()[1]
+    second.focus()
+    fireEvent.click(second)
+    expect(api.approve).not.toHaveBeenCalled()
+    const reason = second
+      .closest("[data-tool-approval]")!
+      .querySelector("[data-tool-approval-reason]")
+    expect(reason).not.toBeNull()
+    expect(document.activeElement).toBe(reason)
   })
 
   it("does not offer Approve once the request has lapsed", () => {
@@ -2351,7 +2496,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     const text = view.container.textContent ?? ""
     for (const hidden of [
       ...Object.values(internals),
-      "Review exact arguments",
+      "Review details",
       "Approval required",
       "Nothing happens unless you tap Approve",
     ])
@@ -2709,7 +2854,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
     )
     renderCards(telegramEnvelope())
     await waitFor(() => expect(approveButtons()[0]).toBeEnabled())
-    expect(screen.getByText("Review exact arguments")).toBeInTheDocument()
+    expect(screen.getByText("Review details")).toBeInTheDocument()
     expect(screen.queryByRole("textbox")).toBeNull()
   })
 
@@ -2872,7 +3017,7 @@ describe("ToolApprovalCard for a Telegram message", () => {
       root.querySelectorAll<HTMLElement>("[data-approval-row-value]")
     )
     const details = root.querySelector<HTMLDetailsElement>("details")!
-    const pre = details.querySelector<HTMLElement>("pre")!
+    const pre = details.querySelector<HTMLElement>(":scope > div")!
 
     // Regression guard: StandingApprovalBar must NOT be a horizontal flex
     // sibling of the body column (which squeezed bodyCol to ~0-27px).

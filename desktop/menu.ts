@@ -11,6 +11,7 @@ interface DesktopMenuOptions {
   onCommand: (command: DesktopCommand) => void
   onTraverseHistory: (offset: -1 | 1, windowId?: number) => void
   onOpenDocs: () => void
+  onOpenLauncher?: () => void
   onCheckUpdates?: () => void
   onResumeLocalComputer?: () => void
   onStopLocalComputer?: () => void
@@ -49,6 +50,7 @@ export function buildDesktopMenuTemplate({
   onCommand,
   onTraverseHistory,
   onOpenDocs,
+  onOpenLauncher,
   onCheckUpdates,
   onResumeLocalComputer,
   onStopLocalComputer,
@@ -102,6 +104,9 @@ export function buildDesktopMenuTemplate({
           click: () => onCommand("new-chat"),
           label: "New Chat",
         },
+        ...(onOpenLauncher
+          ? [{ label: "Open Launcher", click: onOpenLauncher }]
+          : []),
         ...(!isMac ? [settingsItem] : []),
         { type: "separator" as const },
         isMac ? { role: "close" as const } : { role: "quit" as const },

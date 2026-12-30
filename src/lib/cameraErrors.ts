@@ -62,7 +62,7 @@ export function classifyCameraError(
   ) {
     return {
       reason: "cancelled",
-      title: "Camera Cancelled",
+      title: "Camera cancelled",
       message: "Camera capture was cancelled.",
       canOpenSettings: false,
     }
@@ -75,7 +75,7 @@ export function classifyCameraError(
   ) {
     return {
       reason: "denied",
-      title: "Camera Permission Needed",
+      title: "Camera permission needed",
       message: isNative
         ? "Camera access is disabled for Ditto. Open Settings to grant camera permission."
         : "Camera access denied. Please grant camera permissions in your browser settings.",
@@ -86,7 +86,7 @@ export function classifyCameraError(
   if (name === "NotFoundError" || code === CameraErrorCode.NoCameraAvailable) {
     return {
       reason: "not-found",
-      title: "Camera Not Found",
+      title: "Camera not found",
       message: "No camera found on this device.",
       canOpenSettings: false,
     }
@@ -95,7 +95,7 @@ export function classifyCameraError(
   if (name === "NotReadableError") {
     return {
       reason: "in-use",
-      title: "Camera Unavailable",
+      title: "Camera unavailable",
       message: "Camera is in use by another application.",
       canOpenSettings: false,
     }
@@ -103,7 +103,7 @@ export function classifyCameraError(
 
   return {
     reason: "unknown",
-    title: "Camera Error",
+    title: "Camera error",
     message: "Failed to access camera. Please try again.",
     canOpenSettings: false,
   }

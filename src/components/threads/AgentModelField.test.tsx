@@ -3,11 +3,13 @@ import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { AgentModel } from "@/api/agentModel"
 import { AgentModelField } from "@/components/threads/AgentModelField"
+import { requestSettings } from "@/hooks/useHomeScreen"
 import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 
 const requests: { url: string; method: string; body: unknown }[] = []
 let stored = ""
 let unavailable = false
+let accountModel = "anthropic/claude-opus-5.5"
 let loadFailed = false
 let teeOnlyEnabled = false
 let currentAgentId = "agent-1"
@@ -25,9 +27,8 @@ let mockAgents = [
 function view(): AgentModel {
   const agentModel = stored
   return {
-    model:
-      agentModel && !unavailable ? agentModel : "anthropic/claude-opus-5.5",
-    accountModel: "anthropic/claude-opus-5.5",
+    model: agentModel && !unavailable ? agentModel : accountModel,
+    accountModel,
     agentModel,
     source: agentModel && !unavailable ? "agent" : "account",
     agentModelUnavailable: !!agentModel && unavailable,
@@ -71,17 +72,52 @@ vi.mock("@/hooks/useModelPreferences", () => ({
     refetch: vi.fn(),
   }),
 }))
+let plan: { billingModel: string; manualModels: boolean } | undefined
+let planFailed = false
+let ownKeys: { provider: string }[] = []
+let catalogEmpty = false
+const refetchPlan = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useResourceBilling", () => ({
+  useResourceBilling: () => ({
+    snapshot: () =>
+      plan && {
+        billingModel: plan.billingModel,
+        status: "active",
+        features: { manualModels: plan.manualModels },
+      },
+    query: { isError: planFailed, refetch: refetchPlan },
+  }),
+}))
+vi.mock("@/hooks/useKeyStorage", () => ({
+  useSavedKeys: () => () =>
+    ownKeys.map((key) => ({
+      ...key,
+      label: "",
+      enabled: true,
+      configured: true,
+    })),
+  useUserKeyStorage: () => ({ isError: false, refetch: vi.fn() }),
+}))
+vi.mock("@/hooks/useHomeScreen", () => ({ requestSettings: vi.fn() }))
 vi.mock("@/hooks/useModelsSync", () => ({
   useModelsSync: () => ({
-    allModels: () => [
-      { name: "anthropic/claude-opus-5.5", displayName: "Claude Opus 5.5" },
-      { name: "openai/gpt-6", displayName: "GPT-6" },
-      {
-        name: "gm/deepseek-v3.2-tee",
-        displayName: "DeepSeek V3.2 TEE",
-        tee: true,
-      },
-    ],
+    isLoading: () => false,
+    isError: () => false,
+    allModels: () =>
+      catalogEmpty
+        ? []
+        : [
+            {
+              name: "anthropic/claude-opus-5.5",
+              displayName: "Claude Opus 5.5",
+            },
+            { name: "openai/gpt-6", displayName: "GPT-6" },
+            {
+              name: "gm/deepseek-v3.2-tee",
+              displayName: "DeepSeek V3.2 TEE",
+              tee: true,
+            },
+          ],
   }),
 }))
 vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
@@ -132,20 +168,26 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   ),
 }))
 vi.mock("@/components/model-preferences/AutoModelControl", () => ({
-  AutoModelControl: () => <div />,
+  AutoModelControl: (props: { level?: string; lockedToAuto?: boolean }) => (
+    <div
+      data-testid="mock-auto"
+      data-level={props.level ?? "off"}
+      data-locked={String(!!props.lockedToAuto)}
+    />
+  ),
 }))
 vi.mock("@/hooks/useThreads", () => ({ useThreads: vi.fn() }))
 vi.mock("@/hooks/useSurfaceCoordinator", () => ({
   useSurfaceCoordinator: vi.fn(),
 }))
 
-function renderField() {
+function renderField(leave?: (open: () => void) => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
   return render(() => (
     <QueryClientProvider client={client}>
-      <AgentModelField threadId="agent-1" kgId="" />
+      <AgentModelField threadId="agent-1" kgId="" leave={leave} />
     </QueryClientProvider>
   ))
 }
@@ -158,6 +200,11 @@ describe("AgentModelField", () => {
     loadFailed = false
     teeOnlyEnabled = false
     currentAgentId = "agent-1"
+    accountModel = "anthropic/claude-opus-5.5"
+    plan = { billingModel: "legacy", manualModels: true }
+    planFailed = false
+    ownKeys = []
+    catalogEmpty = false
   })
   afterEach(() => vi.clearAllMocks())
 
@@ -366,5 +413,62 @@ describe("AgentModelField", () => {
     renderField()
     expect(await screen.findByTestId("agent-space-row")).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Move…" })).toBeNull()
+  })
+
+  it("says why there is no model list on a limited plan (DITTO-4932)", async () => {
+    accountModel = "ditto/auto"
+    plan = { billingModel: "flexible_credits", manualModels: false }
+    catalogEmpty = true
+    const leave = vi.fn()
+    renderField(leave)
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    expect(
+      await screen.findByTestId("agent-model-plan-limit")
+    ).toHaveTextContent("Your plan uses Auto to choose the model.")
+    expect(screen.queryByTestId("mock-model-picker")).toBeNull()
+    // The row says the agent runs on Auto, so the switch is on too.
+    expect(screen.getByTestId("mock-auto")).toHaveAttribute(
+      "data-level",
+      "quick"
+    )
+    expect(screen.getByTestId("mock-auto")).toHaveAttribute(
+      "data-locked",
+      "true"
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Compare plans" }))
+    expect(requestSettings).not.toHaveBeenCalled()
+    leave.mock.calls[0][0]()
+    expect(requestSettings).toHaveBeenCalledWith("usage")
+  })
+
+  it("keeps the list for a limited plan whose own key runs models", async () => {
+    plan = { billingModel: "flexible_credits", manualModels: false }
+    ownKeys = [{ provider: "openrouter" }]
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    expect(await screen.findByTestId("mock-model-picker")).toBeInTheDocument()
+    expect(screen.queryByTestId("agent-model-plan-limit")).toBeNull()
+  })
+
+  it("doesn't ask for a key the person already has when it runs nothing here", async () => {
+    plan = { billingModel: "flexible_credits", manualModels: false }
+    ownKeys = [{ provider: "gm" }]
+    catalogEmpty = true
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    expect(
+      await screen.findByTestId("agent-model-plan-limit")
+    ).toHaveTextContent("Your provider keys don't run any model in this list.")
+  })
+
+  it("offers Retry when the plan can't be checked", async () => {
+    plan = undefined
+    planFailed = true
+    renderField()
+    fireEvent.click(await screen.findByRole("button", { name: "Change" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }))
+    expect(screen.queryByTestId("mock-model-picker")).toBeNull()
+    expect(refetchPlan).toHaveBeenCalledOnce()
   })
 })

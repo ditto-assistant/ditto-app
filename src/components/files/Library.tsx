@@ -1191,8 +1191,8 @@ function DriveItemMenu(props: {
           </span>
           <span>
             {props.item.favorite
-              ? t(msg("Remove from Favorites"))
-              : t(msg("Add to Favorites"))}
+              ? t(msg("Remove from favorites"))
+              : t(msg("Add to favorites"))}
           </span>
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => void copyLink()}>

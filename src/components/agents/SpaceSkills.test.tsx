@@ -52,6 +52,38 @@ function mount(kg: string, uid: string, refresh = async () => {}) {
   fireEvent.click(screen.getByText(/\/report/))
 }
 describe("space skill folders", () => {
+  it("does not toggle the new folder closed on repeated Enter", () => {
+    mount("here", "person")
+    const toggle = screen.getByText("New skill folder")
+    expect(fireEvent.keyDown(toggle, { key: "Enter" })).toBe(true)
+    fireEvent.click(toggle)
+    flush()
+    const cancel = screen.getByText("Cancel")
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(cancel, held)).toBe(false)
+    expect(fireEvent.keyDown(cancel, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(cancel, { key: "Enter" })).toBe(true)
+  })
+  it("blocks Enter carried from Add file but allows typing newlines", () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    const file = "references/style.md"
+    fireEvent.input(screen.getByLabelText("Reference path"), {
+      target: { value: file },
+    })
+    flush()
+    fireEvent.click(screen.getByText("Add file"), { detail: 0 })
+    flush()
+    const field = screen.getByLabelText(file)
+    expect(field).toHaveFocus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(field, held)).toBe(true)
+  })
   it("shares only with a writable destination and pins the current revision", async () => {
     mount("here", "person")
     expect(screen.queryByText("Read only")).toBeNull()
@@ -67,6 +99,45 @@ describe("space skill folders", () => {
         { action: "share", id: "one", revision: 2, target: "there" }
       )
     )
+  })
+  it("explains rejected paths after blur and clears errors on correction or removal", () => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText("Edit files"))
+    flush()
+    const input = screen.getByLabelText("Reference path")
+    const add = screen.getByRole("button", { name: "Add file" })
+    const enter = (value: string) => {
+      fireEvent.input(input, { target: { value } })
+      flush()
+      expect(input).not.toHaveAttribute("aria-invalid")
+      fireEvent.blur(input)
+      flush()
+    }
+    enter("")
+    expect(add).toBeDisabled()
+    expect(input).not.toHaveAttribute("aria-describedby")
+    for (const path of ["references/style.pdf", "../style.md"]) {
+      enter(path)
+      expect(add).toBeDisabled()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      expect(input).toHaveAccessibleDescription(/Use a relative path/)
+    }
+    const file = "references/style.md"
+    enter(file)
+    expect(input).not.toHaveAttribute("aria-describedby")
+    expect(add).toBeEnabled()
+    fireEvent.click(add)
+    flush()
+    enter(file)
+    expect(input).toHaveAccessibleDescription(/already exists/)
+    expect(add).toBeDisabled()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove file references/style.md" })
+    )
+    flush()
+    expect(input).not.toHaveAttribute("aria-invalid")
+    expect(input).not.toHaveAttribute("aria-describedby")
+    expect(add).toBeEnabled()
   })
   it("names removal by path and keeps focus at the folder limit", () => {
     mount("here", "person")
@@ -92,6 +163,63 @@ describe("space skill folders", () => {
       expect(screen.getByLabelText("Reference path")).toHaveFocus()
     }
   })
+  it.each([
+    ["New skill folder", "Create folder"],
+    ["Edit files", "Save everywhere"],
+  ])(
+    "freezes the draft during %s and restores it after failure",
+    async (open, submit) => {
+      mount("here", "person")
+      fireEvent.click(screen.getByText(open))
+      flush()
+      const markdown = screen.getByLabelText("SKILL.md")
+      const path = screen.getByLabelText("Reference path")
+      const add = screen.getByText("Add file")
+      const file = "references/style.md"
+      fireEvent.input(markdown, { target: { value: "Alpha" } })
+      fireEvent.input(path, { target: { value: file } })
+      flush()
+      fireEvent.click(add)
+      flush()
+      const reference = screen.getByLabelText(file)
+      const remove = screen.getByText("Remove file")
+      const cancel = screen.getByText("Cancel")
+      fireEvent.input(path, { target: { value: "references/next.md" } })
+      flush()
+      expect(add).toBeEnabled()
+
+      const pending = Promise.withResolvers<{ ok: true }>()
+      vi.mocked(writeSkillFolder).mockReturnValueOnce(pending.promise)
+      fireEvent.click(screen.getByText(submit))
+      flush()
+      for (const field of [markdown, reference, path]) {
+        expect(field).toHaveAttribute("readonly")
+      }
+      for (const button of [add, remove, cancel]) expect(button).toBeDisabled()
+
+      pending.reject(new Error("Save failed"))
+      await screen.findByText("Save failed")
+      expect(markdown).toHaveValue("Alpha")
+      for (const field of [markdown, reference, path]) {
+        expect(field).not.toHaveAttribute("readonly")
+      }
+      for (const button of [add, remove, cancel]) expect(button).toBeEnabled()
+
+      fireEvent.input(markdown, { target: { value: "Bravo" } })
+      flush()
+      fireEvent.click(screen.getByText(submit))
+      await waitFor(() =>
+        expect(screen.queryByLabelText("SKILL.md")).toBeNull()
+      )
+      expect(writeSkillFolder).toHaveBeenLastCalledWith(
+        "here",
+        { uid: "person" },
+        expect.objectContaining({
+          files: { "SKILL.md": "Bravo", [file]: "" },
+        })
+      )
+    }
+  )
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))

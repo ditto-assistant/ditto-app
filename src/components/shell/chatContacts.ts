@@ -153,7 +153,8 @@ const toConversation = (
   detail: isMCPSession(session) ? "MCP session" : undefined,
 })
 
-const connectionForSession = (
+/** The account a chat belongs to, or undefined when that isn't certain. */
+export const connectionForSession = (
   connections: readonly Connection[],
   session: Session
 ): Connection | undefined => {

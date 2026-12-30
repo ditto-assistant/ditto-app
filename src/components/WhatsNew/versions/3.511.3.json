@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Mobile chat list",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open row actions more reliably",
+          "description": "On mobile, pressing and holding a pinned agent, Discord server, or pinned Discord channel opens its menu without starting a drag. Drag and drop remains available on desktop."
+        }
+      ]
+    }
+  ]
+}

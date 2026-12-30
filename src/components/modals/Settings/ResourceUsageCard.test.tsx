@@ -31,6 +31,16 @@ describe("resource credit usage", () => {
     mocks.weeklyLimitsEnabled = false
   })
 
+  it.each([
+    ["free", "Free"],
+    ["payg", "Flex"],
+  ])("names the %s plan Pay as you go, not %s", (planKey, planName) => {
+    mocks.snapshot = resourcesFixture({ planKey, planName })
+    render(() => <ResourceUsageCard />)
+    expect(screen.getByText("Pay as you go")).toBeTruthy()
+    expect(screen.queryByText(planName)).toBeNull()
+  })
+
   it.each(["free", "deposit", "subscription"] as const)(
     "shows existing credits without requiring usage consent or a budget for %s",
     (purchaseType) => {

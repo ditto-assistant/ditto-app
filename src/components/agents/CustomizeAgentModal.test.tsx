@@ -139,6 +139,32 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each(["New Chat", " Main Agent "])(
+    "focuses the rejected Ditto name and clears the error on edit (%s)",
+    (value) => {
+      mountModal()
+      openCustomizeAgentModal(mainAgent, { focusField: "avatar" })
+      flush()
+      const input = screen.getByTestId("customize-agent-name-input")
+      const save = screen.getByTestId("customize-agent-save")
+      fireEvent.input(input, { target: { value } })
+      flush()
+      save.focus()
+      fireEvent.click(save)
+      flush()
+      expect(input).toHaveFocus()
+      expect(input).toHaveAttribute("aria-invalid", "true")
+      expect(input).toHaveAccessibleDescription(
+        "Please choose a different name for Ditto"
+      )
+      expect(mocks.updateChatAgent).not.toHaveBeenCalled()
+      fireEvent.input(input, { target: { value: "Nova" } })
+      flush()
+      expect(input).not.toHaveAttribute("aria-invalid")
+      expect(input).not.toHaveAttribute("aria-describedby")
+    }
+  )
+
   it.each([customAgent, mainAgent])(
     "prevents modified Enter from submitting a $kind name draft",
     (agent) => {
@@ -386,6 +412,34 @@ describe("CustomizeAgentModal", () => {
       )
     }
   )
+
+  it("previews legacy headwear until the avatar itself changes", () => {
+    mountModal()
+    openCustomizeAgentModal({
+      ...customAgent,
+      id: "sim-chat-agent-ops",
+      name: "Ops agent",
+      metadata: { avatar: { body: 2, tint: 1, headwear: 6 } },
+    })
+    flush()
+    const prop = () =>
+      screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")
+        ?.getAttribute("data-pixel-prop")
+    expect(prop()).toBe("scholar")
+    fireEvent.input(screen.getByTestId("customize-agent-name-input"), {
+      target: { value: "Writer" },
+    })
+    flush()
+    expect(prop()).toBe("scholar")
+    fireEvent.click(screen.getByTestId("pixel-color-rose"))
+    flush()
+    expect(prop()).toBe("readers")
+    fireEvent.click(screen.getByTestId("pixel-color-signal"))
+    flush()
+    expect(prop()).toBe("scholar")
+  })
 
   it("keeps Save disabled until the name, shape or color changes", () => {
     mountModal()

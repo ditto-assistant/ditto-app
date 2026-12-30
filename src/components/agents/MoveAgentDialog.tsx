@@ -41,8 +41,8 @@ import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
 import { latestQueryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import { moveInRadioList } from "@/lib/radioListKeys"
 import { cn } from "@/lib/utils"
-import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
  * "Move to another Space…": re-homes an agent (and everything attached to it)
@@ -88,11 +88,7 @@ export const MoveAgentDialog: Component<{
 
   const agentName = () =>
     props.displayName ||
-    chatAgentDisplayName(
-      props.agent,
-      t(msg("Main Agent")),
-      t(msg("Untitled agent"))
-    )
+    chatAgentDisplayName(props.agent, t(msg("Ditto")), t(msg("Untitled agent")))
 
   const groups = createMemo<GraphSwitcherGroup[]>(() => {
     const data = latestQueryData(graphs)
@@ -104,26 +100,6 @@ export const MoveAgentDialog: Component<{
   const target = createMemo(() =>
     destinations().find((g) => moveTargetKg(g) === targetKg())
   )
-
-  // The group headings are visual. All destinations share one radio group.
-  const navigateDestinations = (
-    event: KeyboardEvent & { currentTarget: HTMLDivElement }
-  ) => {
-    if (isComposingKey(event) || event.altKey || event.ctrlKey || event.metaKey)
-      return
-    const forward = event.key === "ArrowDown" || event.key === "ArrowRight"
-    if (!forward && event.key !== "ArrowUp" && event.key !== "ArrowLeft") return
-    const buttons = Array.from(
-      event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')
-    )
-    const index = buttons.findIndex((button) => button === event.target)
-    if (index < 0) return
-    event.preventDefault()
-    const next =
-      buttons[(index + (forward ? 1 : -1) + buttons.length) % buttons.length]
-    next?.focus()
-    next?.click()
-  }
 
   const groupLabel = (group: GraphSwitcherGroup): string => {
     switch (group.kind) {
@@ -236,9 +212,10 @@ export const MoveAgentDialog: Component<{
               </p>
             </Match>
             <Match when={destinations().length > 0}>
+              {/* The group headings are visual. All destinations share one radio group. */}
               <div
                 role="radiogroup"
-                onKeyDown={navigateDestinations}
+                onKeyDown={moveInRadioList}
                 aria-labelledby={`move-agent-${props.agent.id}`}
                 class="max-h-64 space-y-2 overflow-y-auto rounded-md border border-border p-1.5"
               >

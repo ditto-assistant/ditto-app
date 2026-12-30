@@ -698,6 +698,21 @@ describe("DITTO-3133: explicit v5 RevenueCat mapping and legacy gating", () => {
     expect(screen.queryByText("$5.99")).not.toBeInTheDocument()
   })
 
+  it.each(["free", "payg"])(
+    "names the %s plan Pay as you go, like the rest of the app",
+    (planKey) => {
+      mocks.billingResourcesQuery.data = makeV5ResourceSnapshot(planKey)
+      mocks.userQuery.data = {
+        balance: 0,
+        planTier: 0,
+        subscriptionStatus: "free",
+      }
+      render(() => <NativeRevenueCatBillingCard embedded />)
+      expect(screen.getByText("Pay as you go")).toBeInTheDocument()
+      expect(screen.queryByText("Free")).not.toBeInTheDocument()
+    }
+  )
+
   it("does not label unavailable v5 snapshots as Payment needed and normalizes differently-cased plan keys", () => {
     mocks.billingResourcesQuery.data = {
       ...makeV5ResourceSnapshot("solo"),

@@ -84,7 +84,7 @@ function DropdownMenuGroup(
 
 /**
  * An item's action runs on pointerup, before a tap's click. When the action
- * removes the menu (Remove from Favorites takes its whole row away), that click
+ * removes the menu (Remove from favorites takes its whole row away), that click
  * would land on whatever is underneath. Cancelling touchend drops the click.
  */
 function dropTapOnceRemoved(item: HTMLElement) {

@@ -1,11 +1,27 @@
 import { useQueryClient } from "@tanstack/solid-query"
-import { createSignal, flush, For, Show, snapshot, untrack } from "solid-js"
+import {
+  createEffect,
+  createSignal,
+  createUniqueId,
+  flush,
+  For,
+  onCleanup,
+  Show,
+  snapshot,
+  untrack,
+} from "solid-js"
 import type { User } from "firebase/auth"
 import { type SkillFolder, writeSkillFolder } from "@/api/agentSkills"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { Button } from "@/components/ui/button"
 import { msg, T, useT, Var } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
+
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 export function SpaceSkills(props: {
   folders: SkillFolder[]
@@ -13,8 +29,10 @@ export function SpaceSkills(props: {
   principal: () => User
   sameScope: () => boolean
   refresh: () => Promise<unknown>
+  onEditedFoldersDirtyChange?: (dirty: boolean) => void
   onNewFolderDirtyChange?: (dirty: boolean) => void
 }) {
+  const editedFolders = new Set<SkillFolder>()
   const graphs = useCachedAccessibleKnowledgeGraphs()
   const client = useQueryClient()
   const { requestConfirmation } = useConfirmationDialog()
@@ -97,6 +115,7 @@ export function SpaceSkills(props: {
           type="button"
           variant="outline"
           disabled={pending()}
+          onKeyDown={preventRepeatedEnter}
           onClick={() => setCreating(!creating())}
         >
           <Show when={creating()} fallback={<T>New skill folder</T>}>
@@ -111,7 +130,7 @@ export function SpaceSkills(props: {
         </T>
       </p>
       <Show when={creating()}>
-        <FolderFiles files={files()} update={updateFiles} />
+        <FolderFiles pending={pending()} files={files()} update={updateFiles} />
         <Button
           type="button"
           disabled={pending() || !files()["SKILL.md"]?.trim()}
@@ -132,6 +151,22 @@ export function SpaceSkills(props: {
             revision: number
             files: Record<string, string>
           }>()
+          const reportDirty = (dirty: boolean) => {
+            if (dirty) editedFolders.add(folder)
+            else editedFolders.delete(folder)
+            props.onEditedFoldersDirtyChange?.(editedFolders.size > 0)
+          }
+          createEffect(() => {
+            const next = draft()?.files
+            return (
+              !!next &&
+              (Object.keys(next).length !== Object.keys(folder.files).length ||
+                Object.keys(next).some(
+                  (name) => next[name] !== folder.files[name]
+                ))
+            )
+          }, reportDirty)
+          onCleanup(() => reportDirty(false))
           const own = () => folder.home === home && folder.owner === uid
           const linked = () => folder.home !== home
           const modify = (
@@ -191,6 +226,7 @@ export function SpaceSkills(props: {
                   }
                 >
                   <FolderFiles
+                    pending={pending()}
                     files={draft()?.files ?? {}}
                     update={(files) => setDraft((d) => d && { ...d, files })}
                   />
@@ -233,6 +269,7 @@ export function SpaceSkills(props: {
                       </Button>
                       <Button
                         variant="outline"
+                        disabled={pending()}
                         onClick={() => setDraft(undefined)}
                       >
                         <T>Cancel</T>
@@ -342,12 +379,18 @@ export function SpaceSkills(props: {
 }
 
 function FolderFiles(props: {
+  pending: boolean
   files: Record<string, string>
   update: (files: Record<string, string>) => void
 }) {
   const t = useT()
   let editor: HTMLDivElement | undefined
+  // Add file moves focus before the activation key is released.
+  let addedByKeyboard: string | undefined
   const [path, setPath] = createSignal("")
+  const errorId = createUniqueId()
+  const [checked, setChecked] = createSignal(false)
+  const duplicate = () => Object.hasOwn(props.files, path())
   const valid = () =>
     /^[a-zA-Z0-9_+.-]+(?:\/[a-zA-Z0-9_+.-]+)*\.(?:md|txt|csv|json|ya?ml|tsv)$/i.test(
       path()
@@ -355,7 +398,8 @@ function FolderFiles(props: {
     !path()
       .split("/")
       .some((part) => part === "." || part === "..") &&
-    !Object.hasOwn(props.files, path())
+    !duplicate()
+  const invalid = () => checked() && !!path() && !valid()
   return (
     <div
       class="space-y-2"
@@ -370,9 +414,18 @@ function FolderFiles(props: {
               <span class="font-mono break-all">{name}</span>
               <textarea
                 aria-label={name}
+                readonly={props.pending}
                 rows={5}
                 class="mt-1 w-full rounded-md border bg-background p-2 font-mono text-sm"
                 value={props.files[name] ?? ""}
+                onKeyDown={(event) => {
+                  if (addedByKeyboard !== name) return
+                  if (!event.repeat) addedByKeyboard = undefined
+                  else preventRepeatedEnter(event)
+                }}
+                onBlur={() => {
+                  if (addedByKeyboard === name) addedByKeyboard = undefined
+                }}
                 onInput={(e) =>
                   props.update({
                     ...props.files,
@@ -385,6 +438,7 @@ function FolderFiles(props: {
               <Button
                 type="button"
                 variant="outline"
+                disabled={props.pending}
                 aria-label={`${t(msg("Remove file"))} ${name}`}
                 onClick={() => {
                   const next = { ...props.files }
@@ -410,20 +464,28 @@ function FolderFiles(props: {
         </p>
         <div class="flex flex-wrap gap-2">
           <input
+            readonly={props.pending}
             aria-label="Reference path"
+            aria-invalid={invalid() ? "true" : undefined}
+            aria-describedby={invalid() ? errorId : undefined}
             placeholder="references/style.md"
             class="min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
             value={path()}
             maxlength={255}
-            onInput={(e) => setPath(e.currentTarget.value.trim())}
+            onInput={(e) => {
+              setChecked(false)
+              setPath(e.currentTarget.value.trim())
+            }}
+            onBlur={() => setChecked(true)}
           />
           <Button
             type="button"
             variant="outline"
-            disabled={!valid()}
-            onClick={() => {
+            disabled={props.pending || !valid()}
+            onClick={(event) => {
               if (!valid()) return
               const name = path()
+              addedByKeyboard = event.detail === 0 ? name : undefined
               props.update({ ...props.files, [name]: "" })
               setPath("")
               flush()
@@ -435,6 +497,17 @@ function FolderFiles(props: {
             <T>Add file</T>
           </Button>
         </div>
+        <Show when={invalid()}>
+          <p id={errorId} role="alert" class="text-sm text-destructive">
+            {duplicate()
+              ? t(msg("This file already exists. Choose a different path."))
+              : t(
+                  msg(
+                    "Use a relative path without spaces, like references/style.md. Choose a .md, .txt, .csv, .json, .yaml, .yml or .tsv extension."
+                  )
+                )}
+          </p>
+        </Show>
       </Show>
     </div>
   )

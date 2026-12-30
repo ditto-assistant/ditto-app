@@ -462,7 +462,7 @@ describe("AccountSurface", () => {
         screen.queryByRole("textbox", { name: "First name" })
       ).not.toBeInTheDocument()
       await fireEvent.click(
-        screen.getByRole("button", { name: "Back to Account" })
+        screen.getByRole("button", { name: "Back to account" })
       )
       expect(
         screen.queryByTestId("account-settings-hub")
@@ -577,7 +577,7 @@ describe("AccountSurface", () => {
     expect(
       screen.queryByRole("heading", { name: "Private storage" })
     ).toBeNull()
-    expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Back to account" })).toBeNull()
   })
 
   it("shows an unavailable plan after an initial profile request settles without data", () => {
@@ -1298,6 +1298,38 @@ describe("AccountSurface", () => {
     expect(screen.getByText("Pro · Active")).toBeInTheDocument()
     expect(screen.queryByText("Plus · Active")).toBeNull()
     expect(screen.getByText("Manage plan")).toBeInTheDocument()
+  })
+
+  it.each([
+    {
+      planKey: "free",
+      planName: "Free",
+      label: "Compare Pay as you go, Plus and Pro",
+    },
+    { planKey: "payg", planName: "Flex", label: "Pay as you go" },
+  ])("names the $planKey plan Pay as you go", ({ label, ...plan }) => {
+    mocks.settingsTab = "general"
+    mocks.billing = {
+      status: "active",
+      billingModel: "flexible_credits",
+      ...plan,
+    }
+
+    render(() => (
+      <ShellNavigationContext
+        value={{
+          openSidebar: mocks.openSidebar,
+          sidebarOpen: () => false,
+          openQuickSearch: vi.fn(),
+        }}
+      >
+        <AccountSurface settingsSurface={<div>Account settings</div>} />
+      </ShellNavigationContext>
+    ))
+
+    expect(screen.getByText(label)).toBeInTheDocument()
+    expect(screen.queryByText(/\bFree\b/)).toBeNull()
+    expect(screen.queryByText(/Flex/)).toBeNull()
   })
 
   it("switches between saved Ditto accounts from the visible Account page", async () => {

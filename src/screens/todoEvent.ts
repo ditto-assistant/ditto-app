@@ -4,8 +4,8 @@ import { msg } from "@/i18n"
 type Translate = (text: string, vars?: Record<string, string>) => string
 
 const STATUS_LABELS = new Map([
-  ["open", msg("To Do")],
-  ["doing", msg("In Progress")],
+  ["open", msg("To do")],
+  ["doing", msg("In progress")],
   ["done", msg("Done")],
   ["dropped", msg("Won’t do")],
 ])

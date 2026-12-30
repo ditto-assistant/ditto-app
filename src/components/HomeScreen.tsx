@@ -324,7 +324,7 @@ export default function HomeScreen() {
         })
       } else {
         console.error("Native camera capture failed:", error)
-        toast.error(t(msg("Camera Error")), {
+        toast.error(t(msg("Camera error")), {
           description: t(msg("Failed to access camera. Please try again.")),
         })
       }

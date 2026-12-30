@@ -60,7 +60,7 @@ describe("live destination registry", () => {
     for (const [group, tabs] of Object.entries(SETTINGS_TAB_LAYOUTS)) {
       for (const tab of tabs as readonly SettingsSurfaceTab[]) {
         const entry = findLiveDestination(`${group}.${tab}`)
-        if (tab === "dev" || tab === "local-computer") {
+        if (["dev", "local-computer", "launcher"].includes(tab)) {
           expect(entry).toBeNull()
           continue
         }

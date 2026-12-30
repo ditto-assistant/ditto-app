@@ -13,11 +13,13 @@ import {
   createMemo,
   createSignal,
   createStore,
+  flush,
   For,
   Match,
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -26,7 +28,11 @@ import { formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  ignoreHeldEnter,
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
@@ -53,11 +59,13 @@ import {
   goalPieces,
   humanizeInputName,
   inputKind,
+  inputNameFromLabel,
   inputProblems,
   type InputShape,
   insertToken,
   parseDefault,
   relabelInput,
+  renameInputRefs,
   shapeHasChoices,
   shapeTypeAndKind,
   stepUsesInput,
@@ -101,6 +109,7 @@ import {
   repairWidensAuthority,
   tryInputs,
 } from "./workflowRehearsal"
+import { holdStepsInPlace } from "./holdStepsInPlace"
 import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
@@ -166,6 +175,7 @@ import { msg, T, useT } from "@/i18n"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { userQueryKey } from "@/hooks/useUser"
+import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { LOW_DRAFT_CREDITS, useDraftCredits } from "@/hooks/useDraftCredits"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
@@ -196,10 +206,12 @@ import {
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/useRecipes"
 import { CronBuilder } from "@/components/automations/CronBuilder"
 import { cronError } from "@/components/automations/cronFormat"
+import { isCronWithoutDay } from "@/components/automations/cronWithoutDay"
 import {
   RecipeForm,
   type RecipeFormHandle,
 } from "@/components/recipes/RecipeForm"
+import { graphToSimpleSteps } from "./graphToSimpleSteps"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
 import type { JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -418,6 +430,8 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  // A workflow that has been created and may be live. It changes only on Save;
+  // everything else on this page is a draft, and keeps itself.
   const savedWorkflow = () => isEdit() && !props.existing?.draft
   const savedNotifyAbout = untrack(outputRouting)?.notify?.about ?? ""
   // A draft opened again ("Continue editing"): it is kept already, but it was
@@ -488,6 +502,7 @@ export const WorkflowEditor: Component<{
     disposed = true
   })
   const queryClient = useQueryClient()
+  const { requestConfirmation } = useConfirmationDialog()
   // A workflow the backend won't save as written comes back as a sentence
   // shown next to Create (serverError), not as a toast. Creating opens the new
   // workflow's page, which is the confirmation; a toast would cover its title.
@@ -517,8 +532,8 @@ export const WorkflowEditor: Component<{
   // A new workflow whose schedule didn't save says so next to Create (the
   // workflow itself was created), so that failure is not also a toast.
   const createAutomation = useCreateAutomation({
-    quietSuccess: !isEdit(),
-    quietError: !isEdit(),
+    quietSuccess: !savedWorkflow(),
+    quietError: !savedWorkflow(),
   })
   const updateAutomation = useUpdateAutomation({ quietError: true })
   const deleteAutomation = useDeleteAutomation({ quietError: true })
@@ -527,23 +542,33 @@ export const WorkflowEditor: Component<{
   // INLINE on this same page — no navigation. The embedded RecipeForm reports its
   // live spec + validity through this handle; WorkflowEditor owns everything else.
   const [advanced, setAdvanced] = createSignal(!!props.seedAdvancedSpec)
-  // Once the graph editor has been opened it stays mounted (hidden) so toggling
-  // back to the simple list never discards graph work.
-  const [advEntered, setAdvEntered] = createSignal(!!props.seedAdvancedSpec)
   const [advSpec, setAdvSpec] = createSignal<RecipeWriteSpec | null>(
     props.seedAdvancedSpec ?? null
   )
   const [advHandle, setAdvHandle] = createSignal<RecipeFormHandle | null>(null)
+  // The graph was opened by a change Ditto made, not on the steps as they were.
+  let graphOpenedOnChange = false
+  // The graph was filled from the simple steps, so while nobody has changed it
+  // the list already says the same.
+  let graphFromList = false
+  // The steps live in one editor at a time: opening the graph fills it from
+  // the list (or from what Ditto drafted), and going back fills the list from
+  // the graph (see backToSimple).
   const goAdvanced = (spec?: RecipeWriteSpec) => {
-    // Seed the graph from an explicit spec, or (first time) from the simple steps.
-    // Re-entering keeps the graph the user already built.
-    if (spec) setAdvSpec(spec)
-    else if (!advSpec()) setAdvSpec(toRecipeSpec())
-    setAdvEntered(true)
+    if (spec) graphOpenedOnChange = true
+    graphFromList = !spec
+    setAdvSpec(spec ?? toRecipeSpec())
     setAdvanced(true)
   }
+  const closeGraph = () => {
+    setAdvanced(false)
+    setAdvSpec(null)
+    setAdvHandle(null)
+    graphAtOpen = undefined
+  }
 
-  // Draft autosave (new workflows only — never mutate a live recipe mid-edit):
+  // Draft autosave (new workflows and drafts opened again — never mutate a live
+  // recipe mid-edit):
   // persist the step flow as a status:'draft' recipe so progress is never lost,
   // in the simple list AND the graph editor. On save the same row is promoted.
   const draft = useFormDraft({
@@ -563,9 +588,12 @@ export const WorkflowEditor: Component<{
     update: apiUpdateRecipe,
     onDraftCreated: () =>
       queryClient.invalidateQueries({ queryKey: ["recipes"] }),
+    // A name typed after the first save has to reach the list too.
+    onDraftLeft: () => queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
   onSettled(() => {
-    if (props.seedDraftId && !props.existing)
+    if (continuing()) draft.setDraftId(props.existing?.recipeId ?? null)
+    else if (props.seedDraftId && !props.existing)
       draft.setDraftId(props.seedDraftId)
   })
 
@@ -932,7 +960,7 @@ export const WorkflowEditor: Component<{
       }
       built = true
       if (edit) setChangedBlock(edit.block)
-      if (isEdit()) setUnsaved(true)
+      if (savedWorkflow()) setUnsaved(true)
       setKeptPlan(reply.assembled ? (reply.brief ?? null) : null)
       setPendingQuestion(null)
       // What is in the box was not what was just asked for.
@@ -1000,6 +1028,7 @@ export const WorkflowEditor: Component<{
       set((s) => {
         s.steps = toWFSteps(d.steps)
       })
+      setRemovedSteps([])
       setDescription(draftDescription(d.spec.description))
       queueMicrotask(() => outline.adopt(reply.outline))
     } catch {
@@ -1040,10 +1069,74 @@ export const WorkflowEditor: Component<{
     set((s) => {
       s.steps.push(blankStep())
     })
-  const removeStep = (id: number) =>
+  // Steps the person removed that had something in them, newest last, each
+  // with the ids of the steps that were above it. The newest is offered back
+  // where it was, for as long as these are still the same steps.
+  interface RemovedStep {
+    step: WFStep
+    title: string
+    above: number[]
+  }
+  const [removedSteps, setRemovedSteps] = createSignal<RemovedStep[]>([])
+  const lastRemoved = createMemo(() => removedSteps().at(-1))
+  // How many of the steps on screen the removed one comes after.
+  const removedAt = createMemo(() => {
+    const above = lastRemoved()?.above ?? []
+    return f.steps.findLastIndex((s) => above.includes(s.id)) + 1
+  })
+  let addStepEl: HTMLButtonElement | undefined
+  let undoRemoveEl: HTMLButtonElement | undefined
+  const removeStep = (id: number, title: string, event: MouseEvent) => {
+    const at = f.steps.findIndex((s) => s.id === id)
+    if (at < 0 || f.steps.length < 2) return
+    const step = snapshot(f.steps[at])
+    const worthKeeping =
+      step.type === "ask" || !!step.goal.trim() || !!step.script.trim()
+    const above = f.steps.slice(0, at).map((s) => s.id)
+    if (worthKeeping) setRemovedSteps((all) => [...all, { step, title, above }])
     set((s) => {
-      if (s.steps.length > 1) s.steps = s.steps.filter((x) => x.id !== id)
+      s.steps = s.steps.filter((x) => x.id !== id)
     })
+    // With only blank steps left the list would fold, and hide Undo.
+    setStepsOpen(true)
+    // The pressed button goes with its step.
+    flush()
+    moveFocusFromPressed(event, {
+      control: worthKeeping ? undoRemoveEl : addStepEl,
+    })
+  }
+  const undoRemoveStep = (event: MouseEvent) => {
+    const removed = untrack(lastRemoved)
+    if (!removed) return
+    const at = untrack(removedAt)
+    set((s) => {
+      s.steps.splice(at, 0, { ...removed.step })
+    })
+    setRemovedSteps((all) => all.slice(0, -1))
+    flush()
+    moveFocusFromPressed(event, {
+      control: document.getElementById(`wf-step-remove-${removed.step.id}`),
+    })
+  }
+  const removedStepNotice = () => (
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"
+      data-testid="workflow-step-removed"
+    >
+      <span id="wf-step-removed" class="min-w-0 break-words">
+        {t(msg("Removed {{name}}"), { name: lastRemoved()?.title ?? "" })}
+      </span>
+      <TextAction
+        ref={(el: HTMLButtonElement) => {
+          undoRemoveEl = el
+        }}
+        aria-describedby="wf-step-removed"
+        onClick={undoRemoveStep}
+      >
+        <T>Undo</T>
+      </TextAction>
+    </div>
+  )
   const setStep = (id: number, patch: Partial<WFStep>) =>
     set((s) => {
       const step = s.steps.find((x) => x.id === id)
@@ -1159,17 +1252,64 @@ export const WorkflowEditor: Component<{
     set((s) => {
       s.inputs = s.inputs.filter((x) => x.id !== id)
     })
-  // The Name field edits the label. A new input's machine name follows its
-  // label until the person leaves the field (or a step starts reading it, or
-  // the workflow is saved); from then on it is fixed, so renaming an input
-  // never touches the steps or anything that calls the workflow.
+  // The Name field edits the label. The machine name of an input that was
+  // never saved follows it: letter by letter the first time, and after that
+  // when the person leaves the field, together with the steps that read it.
+  // A saved input keeps its name, so nothing that calls the workflow breaks.
   const renameInput = (id: number, label: string) => {
     const input = f.inputs.find((x) => x.id === id)
     if (!input) return
     const others = f.inputs.filter((x) => x.id !== id).map((o) => o.name)
-    const referenced =
-      !!input.name && f.steps.some((s) => stepUsesInput(s, input.name))
-    setInput(id, relabelInput(input, label, others, referenced))
+    setInput(id, relabelInput(input, label, others))
+  }
+  // The person finished typing a name. Every unsaved input is looked at: one
+  // that had to be "topic_2" can be "topic" once the other Topic is Subject.
+  const settleInputNames = () => {
+    const renamed: [from: string, to: string][] = []
+    const removed = removedSteps()
+    set((s) => {
+      for (const input of s.inputs) {
+        if (input.nameFixed || !input.name || !input.label.trim()) continue
+        input.nameSettled = true
+        const from = input.name
+        const to = inputNameFromLabel(
+          input.label,
+          s.inputs.filter((x) => x.id !== input.id).map((x) => x.name)
+        )
+        if (to === from) continue
+        const patches = s.steps.map((step) => renameInputRefs(step, from, to))
+        // One that Undo can bring back has to be able to follow too.
+        const undoable = removed.every((r) => renameInputRefs(r.step, from, to))
+        if (!undoable || patches.includes(null)) continue
+        s.steps.forEach((step, k) => {
+          if (stepUsesInput(step, from)) Object.assign(step, patches[k])
+        })
+        input.name = to
+        renamed.push([from, to])
+      }
+    })
+    if (!renamed.length) return
+    // A removed step that Undo can bring back, and a value typed for a try,
+    // go by the same name.
+    setRemovedSteps((all) =>
+      all.map((r) => ({
+        ...r,
+        step: renamed.reduce(
+          (step, [from, to]) => ({
+            ...step,
+            ...renameInputRefs(step, from, to),
+          }),
+          r.step
+        ),
+      }))
+    )
+    setTryValues((values) =>
+      renamed.reduce((all, [from, to]) => {
+        if (!(from in all)) return all
+        const { [from]: value, ...rest } = all
+        return { ...rest, [to]: value }
+      }, values)
+    )
   }
   const fixInputName = (id: number) => {
     const input = f.inputs.find((x) => x.id === id)
@@ -1210,12 +1350,19 @@ export const WorkflowEditor: Component<{
   const inputLabelsFor = (s: WFStep) =>
     f.inputs
       .filter((i) => stepUsesInput(s, i.name))
-      .map((i) => i.label.trim() || humanizeInputName(i.name))
+      .map((i) => {
+        const label = i.label.trim() || humanizeInputName(i.name)
+        // Shown under the step's text, which has the name it was saved with:
+        // say which one is which when that is not what its label says.
+        return inputNameFromLabel(label) === i.name
+          ? label
+          : `${label} (inputs.${i.name})`
+      })
   const missingInputsFor = (s: WFStep) =>
     unknownInputRefs(
       s,
       f.inputs.map((i) => i.name)
-    )
+    ).map(humanizeInputName)
 
   // "Insert an input": the reference the runner actually resolves, at the
   // caret. An AI goal names it (`inputs.topic`, read off the inputs the runner
@@ -1229,8 +1376,8 @@ export const WorkflowEditor: Component<{
     const text = isCode ? step.script : step.goal
     const start = field?.selectionStart ?? text.length
     const end = field?.selectionEnd ?? text.length
-    // A step reads it now, so its name is fixed from here on.
-    fixInputName(input.id)
+    // A step reads it now, so its name no longer changes on its own.
+    if (!input.nameSettled) setInput(input.id, { nameSettled: true })
     const token = `${isCode ? "context." : ""}inputs.${input.name}`
     const next = insertToken(text, start, end, token)
     setStep(step.id, {
@@ -1486,6 +1633,8 @@ export const WorkflowEditor: Component<{
     )
       return t(msg("Stop after N runs must be a non-negative number."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
+    if (f.runMode === "cron" && isCronWithoutDay(f.cronExpr))
+      return t(msg("Pick a day."))
     if (advanced()) return advHandle()?.validationError() ?? null
     const problem = inputIssues()[0]
     if (problem?.kind === "unnamed") return t(msg("Give each input a name."))
@@ -1573,6 +1722,7 @@ export const WorkflowEditor: Component<{
       advanced: boolean
       advSpec: RecipeWriteSpec | null
       description: string | undefined
+      graphOpenedOnChange: boolean
     }
   }
   const [usedFix, setUsedFix] = createSignal<UsedFix | null>(null)
@@ -1692,6 +1842,7 @@ export const WorkflowEditor: Component<{
       advanced: graph,
       advSpec: graph ? (advHandle()?.spec() ?? null) : null,
       description: untrack(description),
+      graphOpenedOnChange,
     }
     if (fix.draft.needsGraph || graph) {
       const h = advHandle()
@@ -1705,6 +1856,7 @@ export const WorkflowEditor: Component<{
       set((s) => {
         s.steps = toWFSteps(fix.draft.steps)
       })
+      setRemovedSteps([])
       setDescription(draftDescription(fix.draft.spec.description))
     }
     setUsedFix({ note: fix.note, changed: fix.changed, originalKey, before })
@@ -1722,17 +1874,16 @@ export const WorkflowEditor: Component<{
     set((s) => {
       s.steps = before.steps
     })
+    setRemovedSteps([])
     setDescription(before.description)
-    if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
-    else {
-      setAdvanced(false)
-      // The draft was in the simple editor: the graph forgets the fix, so
-      // opening it later seeds it from the restored steps, not from what was
-      // undone. A draft that was in the graph keeps its graph.
-      if (!before.advanced) {
-        setAdvSpec(null)
-        setAdvEntered(false)
-      }
+    if (before.advanced && before.advSpec) {
+      const h = advanced() ? advHandle() : null
+      if (h) h.load(before.advSpec)
+      else goAdvanced(before.advSpec)
+    } else {
+      // The draft was in the simple editor, so the graph goes with the fix.
+      closeGraph()
+      graphOpenedOnChange = before.graphOpenedOnChange
     }
     setUsedFix(null)
     trackWorkflow({ action: "repair_undone" })
@@ -1838,26 +1989,34 @@ export const WorkflowEditor: Component<{
     { defer: true }
   )
 
-  // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
-  // draft pattern; `defer` skips the initial run so an untouched form never
+  // Autosave the draft recipe on change — a new workflow, or a draft opened
+  // again. Mirrors RecipeForm's draft pattern; `defer` skips the initial run so an untouched form never
   // creates an empty draft.
   // Nor does one the person has not changed: a name the plan filled in is not
   // theirs, and goes again when the draft is refused, fails or is stopped.
-  if (!isEdit()) {
+  if (!untrack(savedWorkflow)) {
     const untouched = JSON.stringify(untrack(recipeSpec))
-    const nothingToKeep = (spec: RecipeWriteSpec) =>
-      !draft.draftId() &&
-      !draft.pending() &&
-      JSON.stringify(
-        plannedName && spec.name === plannedName.filled
-          ? { ...spec, name: plannedName.before }
-          : spec
-      ) === untouched
+    let keptHere = false
+    const nothingToKeep = (spec: RecipeWriteSpec) => {
+      // A draft opened again is kept as it is: the graph editor reporting in
+      // is no change to it. After the first one, taking it back is a change.
+      if (continuing()) return !keptHere && !editedSinceOpen()
+      return (
+        !draft.draftId() &&
+        !draft.pending() &&
+        JSON.stringify(
+          plannedName && spec.name === plannedName.filled
+            ? { ...spec, name: plannedName.before }
+            : spec
+        ) === untouched
+      )
+    }
     createEffect(
       () => recipeSpec(),
       (spec) => {
-        if (spec && user()?.uid === editorUserID && !nothingToKeep(spec))
-          draft.autosave(spec)
+        if (!spec || user()?.uid !== editorUserID || nothingToKeep(spec)) return
+        keptHere = true
+        draft.autosave(spec)
       },
       { defer: true }
     )
@@ -1877,6 +2036,172 @@ export const WorkflowEditor: Component<{
     },
     { defer: true }
   )
+
+  // Changes to a workflow that already exists are never autosaved, so leaving
+  // would lose them (a draft opened again loses only what a draft can't hold). The page is compared with how it opened, so typing
+  // something and taking it back is not a change. The step list and the graph
+  // write the same steps in their own ways, so each is compared with its own
+  // start.
+  const scheduleContent = () =>
+    JSON.stringify([
+      f.runMode,
+      // Only the settings the chosen way of running uses.
+      f.runMode === "cron" && f.cronExpr,
+      f.runMode === "once" && f.runAt,
+      scheduled() && [f.timezone, f.maxRuns, f.expiresAt],
+    ])
+  // A change described but not drafted yet is the person's text too.
+  const requestContent = () => (pendingQuestion()?.request ?? prompt()).trim()
+  const listContent = () =>
+    JSON.stringify({
+      spec: toRecipeSpec(),
+      plan: keptPlan(),
+      owner: owner()?.agentId,
+      outputRouting: outputRouting(),
+      schedule: scheduleContent(),
+      request: requestContent(),
+    })
+  const graphContent = (graph: RecipeFormHandle) =>
+    JSON.stringify(graph.content())
+  let listAtOpen = untrack(listContent)
+  const scheduleAtOpen = untrack(scheduleContent)
+  const requestAtOpen = untrack(requestContent)
+  let graphAtOpen: string | undefined
+  createEffect(
+    () => advHandle(),
+    (graph) => {
+      if (graph) graphAtOpen ??= graphContent(graph)
+    }
+  )
+  const editedSinceOpen = (): boolean => {
+    if (graphOpenedOnChange || listContent() !== listAtOpen) return true
+    const graph = advHandle()
+    return (
+      !!graph &&
+      graphAtOpen !== undefined &&
+      graphContent(graph) !== graphAtOpen
+    )
+  }
+  // The schedule this draft would open with next time. A draft has none of its
+  // own: only a repeating one, in the plan its steps still follow.
+  const draftKeepsSchedule = () => {
+    if (props.existing?.automationId)
+      return scheduleContent() === scheduleAtOpen
+    if (f.runMode === "manual") return true
+    return (
+      f.runMode === "cron" &&
+      !!planNow() &&
+      !cronError(f.cronExpr) &&
+      f.timezone === browserTimezone() &&
+      !f.maxRuns &&
+      !f.expiresAt
+    )
+  }
+  const hasUnsavedEdits = (): boolean => {
+    if (savedWorkflow()) return editedSinceOpen()
+    // Created, and the page is still open: its schedule didn't save, and later
+    // edits are no longer kept as a draft.
+    if (createdId()) return true
+    return (
+      continuing() &&
+      editedSinceOpen() &&
+      (requestContent() !== requestAtOpen || !draftKeepsSchedule())
+    )
+  }
+
+  // Back to the simple steps, with the graph's work in them. A list can't hold
+  // branches, loops or control steps, so losing those is asked first.
+  let backToSimpleEl: HTMLButtonElement | undefined
+  let openGraphEl: HTMLButtonElement | undefined
+  const openGraph = (event: MouseEvent) => {
+    goAdvanced()
+    // The pressed button is hidden with the list.
+    flush()
+    moveFocusFromPressed(event, { control: backToSimpleEl })
+  }
+  const showList = (event: MouseEvent) => {
+    closeGraph()
+    setStepsOpen(true)
+    flush()
+    moveFocusFromPressed(event, {
+      // The way back into the graph is there only with technical details on.
+      control: openGraphEl?.isConnected
+        ? openGraphEl
+        : document.getElementById("wf-steps-toggle"),
+    })
+  }
+  const backToSimple = async (event: MouseEvent) => {
+    const open = advHandle()
+    if (graphFromList && (!open || graphContent(open) === graphAtOpen)) {
+      showList(event)
+      return
+    }
+    // Plain data: nothing in the list stays linked to the graph's own store.
+    const read = (): RecipeWriteSpec | null => {
+      const spec = advHandle()?.content() ?? advSpec()
+      return spec && JSON.parse(JSON.stringify(spec))
+    }
+    const asked = read()
+    if (!asked) return
+    const { exact, dropped } = graphToSimpleSteps(asked)
+    if (!exact) {
+      const ok = await requestConfirmation({
+        title: t(msg("Go back to simple steps?")),
+        content: dropped.length
+          ? t(
+              msg(
+                "Simple steps run one after another. Branches, loops and parallel connections will be removed, and so will these steps: {{steps}}. Your other steps stay."
+              ),
+              { steps: andList(dropped, t) }
+            )
+          : t(
+              msg(
+                "Simple steps run one after another. Your steps stay, but branches, loops and parallel connections will be removed."
+              )
+            ),
+        confirmLabel: t(msg("Remove and go back")),
+        cancelLabel: t(msg("Stay in the graph editor")),
+        variant: "destructive",
+      })
+      if (!ok || disposed || !advanced()) return
+    }
+    // Read again: a draft may have landed in the graph while it was asked.
+    const spec = read()
+    if (!spec) return
+    const hadEdits = editedSinceOpen()
+    const flat = graphToSimpleSteps(spec)
+    const before: InputParam[] =
+      graphFromList && graphAtOpen
+        ? (JSON.parse(graphAtOpen).inputSchema ?? [])
+        : []
+    const same = (a: unknown, b: unknown) =>
+      JSON.stringify(a) === JSON.stringify(b)
+    const params = spec.inputSchema ?? []
+    // Inputs the graph left alone stay as the list has them, half-typed
+    // choices and all.
+    const inputs =
+      graphFromList && same(params, before)
+        ? null
+        : params.map((p) => {
+            const mine = f.inputs.find((x) => x.name === p.name)
+            return mine && before.some((b) => same(b, p))
+              ? snapshot(mine)
+              : toEditorInput(p, nextInputId++)
+          })
+    if (inputs)
+      set((s) => {
+        s.inputs = inputs
+      })
+    set((s) => {
+      s.steps = flat.steps.length ? toWFSteps(flat.steps) : [blankStep()]
+    })
+    setRemovedSteps([])
+    setDescription(spec.description || undefined)
+    showList(event)
+    // The same workflow, shown as a list: looking at it is not an edit.
+    if (flat.exact && !hadEdits) listAtOpen = untrack(listContent)
+    else if (!flat.exact) graphOpenedOnChange = true
+  }
 
   // At the plan's workflow limit no draft can be saved, however often it is
   // retried: say so, and what lifts it.
@@ -1903,7 +2228,32 @@ export const WorkflowEditor: Component<{
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
-    if (isEdit() || !draft.pending()) return true
+    if (savedWorkflow() || createdId()) {
+      if (!hasUnsavedEdits()) return true
+      return requestConfirmation({
+        title: t(msg("Discard unsaved changes?")),
+        content: t(
+          msg("Your unsaved changes to this workflow will be discarded.")
+        ),
+        confirmLabel: t(msg("Discard changes")),
+        cancelLabel: t(msg("Keep editing")),
+        variant: "destructive",
+      })
+    }
+    if (hasUnsavedEdits()) {
+      const leave = await requestConfirmation({
+        title: t(msg("Some changes won't be kept")),
+        content: t(
+          msg(
+            "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
+          )
+        ),
+        confirmLabel: t(msg("Save draft and close")),
+        cancelLabel: t(msg("Keep editing")),
+      })
+      if (!leave || disposed || user()?.uid !== editorUserID) return false
+    }
+    if (!draft.pending()) return true
     setLeaving(true)
     try {
       // A failed write has no pending debounce left. Retry the current form,
@@ -1928,10 +2278,23 @@ export const WorkflowEditor: Component<{
     shouldBlock: () =>
       !submitted &&
       !leavingUnsaved &&
-      (submitting() || (!isEdit() && draft.pending())),
+      (submitting() ||
+        hasUnsavedEdits() ||
+        (!savedWorkflow() && draft.pending())),
     beforeLeave: saveDraftBeforeLeave,
   })
   onCleanup(unregisterLeaveGuard)
+  // Closing or reloading the tab can only be asked about by the browser.
+  onSettled(() => {
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (submitted || user()?.uid !== editorUserID || !hasUnsavedEdits())
+        return
+      event.preventDefault()
+      event.returnValue = ""
+    }
+    window.addEventListener("beforeunload", warnBeforeUnload)
+    return () => window.removeEventListener("beforeunload", warnBeforeUnload)
+  })
   createEffect(
     () => user()?.uid,
     (uid) => {
@@ -1942,7 +2305,7 @@ export const WorkflowEditor: Component<{
   // Leaving keeps the draft, so the buttons that leave say so. "Cancel" is for
   // when nothing is kept: a form not changed yet, or edits to a saved workflow.
   const leavingKeepsDraft = () =>
-    !isEdit() && !createdId() && (draft.pending() || !!draft.draftId())
+    !savedWorkflow() && !createdId() && (draft.pending() || !!draft.draftId())
   const LeaveLabel = () => (
     <Show when={leavingKeepsDraft()} fallback={<T>Cancel</T>}>
       <T>Save draft and close</T>
@@ -1963,6 +2326,12 @@ export const WorkflowEditor: Component<{
   let viewHeading: HTMLHeadingElement | undefined
   onSettled(() =>
     scheduleRestoreFocusIfDropped(() => viewHeading, { preventScroll: true })
+  )
+
+  let formEl: HTMLFormElement | undefined
+  let stepsBodyEl: HTMLDivElement | undefined
+  onSettled(() =>
+    formEl ? holdStepsInPlace(formEl, () => stepsBodyEl) : undefined
   )
 
   const showRefusal = (err: unknown) => {
@@ -2073,7 +2442,7 @@ export const WorkflowEditor: Component<{
       missingUsualValues(spec.inputSchema).length > 0
     // The writes this press will make, in order, for the progress list.
     const waitsForDraft =
-      !props.existing && !created && (draft.saving() || draft.pending())
+      !savedWorkflow() && !created && (draft.saving() || draft.pending())
     const writesWorkflow = !(created && created.specKey === specKey)
     const steps: SaveStep[] = []
     if (waitsForDraft)
@@ -2124,8 +2493,12 @@ export const WorkflowEditor: Component<{
         scheduleDeletedBeforeUpdate = true
         if (disposed || user()?.uid !== editorUserID) return
       }
+      // A draft stops saving itself first: a write landing after this one
+      // would turn the workflow back into a draft.
+      const draftId =
+        savedWorkflow() || created ? undefined : await draft.stop()
       const existingId =
-        props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
+        props.existing?.recipeId ?? created?.recipeId ?? draftId
       if (disposed || user()?.uid !== editorUserID) return
       let recipeId = existingId ?? ""
       let recipeKgId = props.existing?.kgId ?? created?.kgId
@@ -2144,7 +2517,7 @@ export const WorkflowEditor: Component<{
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
-      if (!isEdit()) {
+      if (!savedWorkflow()) {
         const first = !created
         created = { recipeId, specKey, kgId: recipeKgId }
         setCreatedId(recipeId)
@@ -2181,7 +2554,7 @@ export const WorkflowEditor: Component<{
               await createAutomation.mutate({
                 ...scheduleSpec(recipeId, recipeKgId),
                 // The same schedule asked for twice is one schedule.
-                ...(isEdit()
+                ...(savedWorkflow()
                   ? {}
                   : { idempotencyKey: scheduleKey(idempotencyKey) }),
               })
@@ -2204,7 +2577,7 @@ export const WorkflowEditor: Component<{
         // The workflow was created and its schedule wasn't: say exactly that,
         // keep the editor open, and let the next press write only the
         // schedule.
-        if (isEdit()) throw err
+        if (savedWorkflow()) throw err
         if (!disposed) {
           setScheduleUnsaved(true)
           setSaveFailure({
@@ -2691,7 +3064,12 @@ export const WorkflowEditor: Component<{
           titleId={titleId}
           control={step.control ?? null}
           showsResult={!!step.control?.showKey}
-          onRemove={f.steps.length > 1 ? () => removeStep(step.id) : undefined}
+          removeId={`wf-step-remove-${step.id}`}
+          onRemove={
+            f.steps.length > 1
+              ? (event) => removeStep(step.id, title(), event)
+              : undefined
+          }
         />
       )
     return (
@@ -2833,11 +3211,12 @@ export const WorkflowEditor: Component<{
               </Show>
               <Show when={f.steps.length > 1}>
                 <DeleteAction
+                  id={`wf-step-remove-${step.id}`}
                   aria-label={t(msg("Remove step {{n}}"), {
                     n: n(),
                   })}
                   title={t(msg("Remove step"))}
-                  onClick={() => removeStep(step.id)}
+                  onClick={(event) => removeStep(step.id, title(), event)}
                 />
               </Show>
             </Show>
@@ -2929,7 +3308,7 @@ export const WorkflowEditor: Component<{
                     </p>
                   </Show>
                   <Show when={missingInputsFor(step).length}>
-                    <p class="text-[var(--app-warning,var(--foreground))]">
+                    <p class="text-amber-700 dark:text-amber-400">
                       {t(
                         msg(
                           "Mentions an input that no longer exists: {{names}}"
@@ -2994,7 +3373,7 @@ export const WorkflowEditor: Component<{
           </Show>
         </div>
         <Show when={!stepEditing(step) && missingInputsFor(step).length}>
-          <p class="mt-2 text-xs text-[var(--app-warning,var(--foreground))]">
+          <p class="mt-2 text-xs text-amber-700 dark:text-amber-400">
             {t(msg("Mentions an input that no longer exists: {{names}}"), {
               names: missingInputsFor(step).join(", "),
             })}
@@ -3144,7 +3523,14 @@ export const WorkflowEditor: Component<{
   }
 
   return (
-    <form onSubmit={save} onKeyDown={holdEnterWhileTryLeads} class={viewStack}>
+    <form
+      ref={(el: HTMLFormElement) => {
+        formEl = el
+      }}
+      onSubmit={save}
+      onKeyDown={holdEnterWhileTryLeads}
+      class={viewStack}
+    >
       <fieldset disabled={leaving() || submitting()} class="contents">
         <BackAction onClick={requestClose}>
           <LeaveLabel />
@@ -3248,7 +3634,9 @@ export const WorkflowEditor: Component<{
           </div>
           <Show when={isEdit() && props.onViewRuns}>
             <ActionRow class="shrink-0">
-              <TextAction onClick={() => props.onViewRuns?.()}>
+              <TextAction
+                onClick={() => runAfterSurfaceLeave(() => props.onViewRuns?.())}
+              >
                 <T>View runs</T>
               </TextAction>
             </ActionRow>
@@ -3323,9 +3711,9 @@ export const WorkflowEditor: Component<{
           </div>
         </Show>
 
-        {/* Draft autosave notice (create only; a chat draft skips the
+        {/* Draft autosave notice (drafts only; a chat draft skips the
           reassurance to keep the page to the draft itself) + failure warning. */}
-        <Show when={!isEdit() && !fromChat()}>
+        <Show when={!savedWorkflow() && !fromChat()}>
           {/* The live region stays mounted so the first "Saving draft…" is
               announced; while it is empty it sits out of the flow. */}
           <p
@@ -3340,7 +3728,7 @@ export const WorkflowEditor: Component<{
             ) : null}
           </p>
         </Show>
-        <Show when={!isEdit() && draft.lastError()}>
+        <Show when={!savedWorkflow() && draft.lastError()}>
           <div
             ref={(el) => {
               draftAlertEl = el
@@ -3817,8 +4205,7 @@ export const WorkflowEditor: Component<{
           </label>
         </Show>
 
-        {/* Simple step list. Stays mounted (hidden) under the graph editor so
-          switching back never loses the linear steps. */}
+        {/* Simple step list. Stays mounted (hidden) under the graph editor. */}
         <div class={[viewStack, { hidden: advanced() }]}>
           {/* The detail behind the outline, one tap away: the things that
               change each time (when there are none yet) and the steps. */}
@@ -3829,6 +4216,7 @@ export const WorkflowEditor: Component<{
                 open={!stepsFolded()}
                 aria-expanded={!stepsFolded() ? "true" : "false"}
                 aria-controls="wf-steps-body"
+                id="wf-steps-toggle"
                 data-testid="workflow-edit-steps"
                 onClick={() => setStepsOpen(stepsFolded())}
               >
@@ -3864,7 +4252,7 @@ export const WorkflowEditor: Component<{
                 scheduled={scheduled()}
                 onAdd={addInput}
                 onLabel={renameInput}
-                onLabelDone={fixInputName}
+                onLabelDone={settleInputNames}
                 onShape={setInputShape}
                 onOptions={setInputOptions}
                 onAllowOther={setInputAllowOther}
@@ -3885,20 +4273,47 @@ export const WorkflowEditor: Component<{
                 step's Allow button can still be found and scrolled to. */}
             <div
               id="wf-steps-body"
+              ref={(el: HTMLDivElement) => {
+                stepsBodyEl = el
+              }}
+              // Remove hands focus to Undo and Undo hands it back.
+              onKeyDown={ignoreHeldEnter}
               class={[sectionStack, { hidden: stepsFolded() }]}
             >
-              <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
+              <For each={f.steps}>
+                {(step, i) => (
+                  <>
+                    <Show when={lastRemoved() && removedAt() === i()}>
+                      {removedStepNotice()}
+                    </Show>
+                    {stepCard(step, i)}
+                  </>
+                )}
+              </For>
+              <Show when={lastRemoved() && removedAt() >= f.steps.length}>
+                {removedStepNotice()}
+              </Show>
               {/* Two rows on a phone, so each link keeps its own 44px. */}
               <div class="flex flex-col sm:flex-row sm:flex-wrap sm:justify-between sm:gap-x-4">
                 <ActionRow>
-                  <TextAction onClick={addStep}>
+                  <TextAction
+                    ref={(el: HTMLButtonElement) => {
+                      addStepEl = el
+                    }}
+                    onClick={addStep}
+                  >
                     <T>Add step</T>
                   </TextAction>
                 </ActionRow>
                 {/* Branches/loops/parallel — the same page, inline, no navigation. */}
                 <Show when={technical()}>
                   <ActionRow>
-                    <TextAction onClick={() => goAdvanced()}>
+                    <TextAction
+                      ref={(el: HTMLButtonElement) => {
+                        openGraphEl = el
+                      }}
+                      onClick={openGraph}
+                    >
                       <T>Need branches or loops? Open the graph editor</T>
                     </TextAction>
                   </ActionRow>
@@ -3925,12 +4340,17 @@ export const WorkflowEditor: Component<{
           </section>
         </div>
 
-        {/* Graph editor: an in-place expansion of this same page. Mounted once
-          opened and toggled with the simple list via `hidden` so no work is lost. */}
-        <Show when={advEntered()}>
-          <div class={[sectionStack, { hidden: !advanced() }]}>
+        {/* Graph editor: an in-place expansion of this same page. Its work goes
+          into the simple steps on the way back (see backToSimple). */}
+        <Show when={advanced()}>
+          <div class={sectionStack}>
             <div class="flex items-center justify-between gap-2">
-              <BackAction onClick={() => setAdvanced(false)}>
+              <BackAction
+                ref={(el: HTMLButtonElement) => {
+                  backToSimpleEl = el
+                }}
+                onClick={(event) => void backToSimple(event)}
+              >
                 <T>Back to simple steps</T>
               </BackAction>
               <span class={cn("flex items-center gap-1.5", helperText)}>
@@ -3976,11 +4396,11 @@ export const WorkflowEditor: Component<{
               }
               onChangeOwner={(next) => {
                 setOwner(next)
-                if (isEdit()) setUnsaved(true)
+                if (savedWorkflow()) setUnsaved(true)
               }}
               onChangeRouting={(next) => {
                 setOutputRouting(next)
-                if (isEdit()) setUnsaved(true)
+                if (savedWorkflow()) setUnsaved(true)
               }}
             />
           </Show>
@@ -4197,9 +4617,7 @@ export const WorkflowEditor: Component<{
               <T>Saving…</T>
             ) : saveFailure() && !createdId() ? (
               <T>Try again</T>
-            ) : continuing() ? (
-              <T>Create workflow</T>
-            ) : isEdit() ? (
+            ) : savedWorkflow() ? (
               <T>Save workflow</T>
             ) : createdId() ? (
               // Created already: what is left is its schedule.

@@ -1,7 +1,7 @@
 import type { JSX } from "@solidjs/web"
 import { createContext, createSignal, Show, useContext } from "solid-js"
 import { COMPANION_HEAD_SHAPES } from "@/components/chat/pixelEngine"
-import { createOnScreen } from "@/components/shell/PaperAvatar"
+import { createOnScreen } from "@/components/shell/avatarMark"
 import {
   PIXEL_PALETTES,
   type PixelColor,

@@ -419,7 +419,7 @@ export function useLiveModeCamera() {
     return Promise.reject(
       new CameraCaptureError({
         reason: "unknown",
-        title: "Camera Switch Unavailable",
+        title: "Camera switch unavailable",
         message:
           "This browser can't reliably switch cameras. Camera sharing is still on.",
         canOpenSettings: false,

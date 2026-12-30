@@ -5,6 +5,7 @@ import {
   type Mark,
   DOMParser as ProseMirrorDOMParser,
   type Node as ProseMirrorNode,
+  type Schema,
   Slice,
 } from "@tiptap/pm/model"
 import { closeHistory } from "@tiptap/pm/history"
@@ -34,6 +35,11 @@ import {
   markdownToEditableHtml,
 } from "./MarkdownWysiwygEditor"
 import { needsRichFormatting } from "./markdownEditorFormatting"
+import {
+  type DocumentMarkdownSource,
+  readDocumentMarkdownSource,
+  writeDocumentMarkdown,
+} from "./documentMarkdownSource"
 
 export class DocumentEditorCompatibilityError extends Error {
   constructor(
@@ -129,6 +135,44 @@ function scrollDocumentMatchIntoView(
     0,
     scrollOwner.scrollTop + coordinates.top - center
   )
+}
+
+/** Insert a table and keep it in view. The pagination plugin may move the new
+ * table to the next page one frame later, after the command's own scroll. */
+export function insertDocumentEditorTable(editor: Editor): boolean {
+  if (!editor.isEditable || editor.isDestroyed) return false
+  const inserted = editor
+    .chain()
+    .focus(undefined, { scrollIntoView: false })
+    .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+    .run()
+  // Pagination asked for its frame during the insert, so this one runs after it.
+  if (inserted)
+    editor.view.dom.ownerDocument.defaultView?.requestAnimationFrame(() =>
+      scrollDocumentTableIntoView(editor)
+    )
+  return inserted
+}
+
+function scrollDocumentTableIntoView(editor: Editor): void {
+  if (editor.isDestroyed) return
+  const scrollOwner = editor.view.dom.closest<HTMLElement>(
+    ".document-content-scroll"
+  )
+  const { node } = editor.view.domAtPos(editor.state.selection.head)
+  const table = (node instanceof Element ? node : node.parentElement)?.closest(
+    "table"
+  )
+  if (!scrollOwner?.clientHeight || !table) return
+  const margin = 24
+  const bounds = scrollOwner.getBoundingClientRect()
+  const rect = table.getBoundingClientRect()
+  const above = rect.top - margin - bounds.top
+  const below = rect.bottom + margin - bounds.bottom
+  // The first row holds the cursor, so its edge wins when the table is taller
+  // than the view.
+  if (above < 0 || below > 0)
+    scrollOwner.scrollTop += below > 0 ? Math.min(below, above) : above
 }
 
 /** Literal, case-insensitive matches may span marks, but never block or atom boundaries. */
@@ -297,7 +341,11 @@ export function setDocumentEditorLineHeight(
 
 const originalDocuments = new WeakMap<
   Editor,
-  { doc: ProseMirrorNode; markdown: string }
+  {
+    doc: ProseMirrorNode
+    markdown: string
+    source?: DocumentMarkdownSource | null
+  }
 >()
 
 // token.raw is unsanitized Markdown source, and the compatibility probes parse
@@ -996,6 +1044,9 @@ const documentImage = (options: DocumentEditorOptions) =>
     },
   })
 
+// Underscores inside a word (API_KEY) are plain text in Markdown.
+const underscoresInWords = /([\p{L}\p{N}])_+(?=[\p{L}\p{N}])/gu
+
 const serializeOne = (element: Element): string => {
   const root = inertDocument.createElement("div")
   root.append(element.cloneNode(true))
@@ -1016,6 +1067,13 @@ const serializeOne = (element: Element): string => {
     /&(?:#(?:\d+|x[0-9a-f]+)|[a-z][a-z0-9]+);/i.test(copy.textContent ?? "")
   )
     copy.classList.add("markdown-html-block")
+  // Markers with spaces on both sides (* x *) are not formatting in Markdown.
+  if (
+    Array.from(copy.querySelectorAll("em,i,strong,b")).some((mark) =>
+      /^\s(?:.*\s)?$/s.test(mark.textContent ?? "")
+    )
+  )
+    copy.classList.add("markdown-html-block")
   // Literal punctuation must not become Markdown on reopening. Safe HTML is
   // already part of the persisted format and avoids ambiguous escaping rules.
   if (!copy.matches("pre") && !needsRichFormatting(copy)) {
@@ -1026,7 +1084,7 @@ const serializeOne = (element: Element): string => {
         continue
       if (
         /[\\`*_[\]<>~]|^[ \t]{0,3}(?:#{1,6}|[-+>]|\d+[.)])\s|^(?:-{3,}|=+)[ \t]*$/.test(
-          text.data
+          text.data.replace(underscoresInWords, "$1")
         )
       ) {
         copy.classList.add("markdown-html-block")
@@ -1123,7 +1181,7 @@ function serializeBlock(element: Element): string {
 export function documentEditorMarkdown(editor: Editor): string {
   const original = originalDocuments.get(editor)
   if (original && editor.state.doc.eq(original.doc)) return original.markdown
-  return serializeDocumentEditorNode(editor.state.doc)
+  return serializeDocumentEditorNode(editor.state.doc, editor)
 }
 
 /** The document as HTML, built where images do not load. */
@@ -1137,11 +1195,91 @@ const inertHTML = (doc: ProseMirrorNode): string => {
   return root.innerHTML
 }
 
-/** Serialize an immutable candidate with the exact same rules as live editing. */
-export function serializeDocumentEditorNode(doc: ProseMirrorNode): string {
+const parseBlocks = (schema: Schema, html: string): ProseMirrorNode =>
+  ProseMirrorDOMParser.fromSchema(schema).parse(container(html), {
+    preserveWhitespace: true,
+  })
+
+/** The opened file by block, read once when the first edit is saved. */
+const documentSource = (editor: Editor): DocumentMarkdownSource | null => {
+  const original = originalDocuments.get(editor)
+  if (!original) return null
+  if (original.source === undefined) {
+    try {
+      original.source = readDocumentMarkdownSource(
+        original.markdown,
+        original.doc,
+        (text) => {
+          // Comments and the like leave nothing in the editor.
+          if (
+            !lexer(text)
+              .map((token) => tokenHTML(token))
+              .join("")
+              .trim()
+          )
+            return []
+          const parsed = parseBlocks(editor.schema, documentEditorHTML(text))
+          return Array.from({ length: parsed.childCount }, (_, index) =>
+            parsed.child(index)
+          )
+        }
+      )
+    } catch (error) {
+      if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+      original.source = null
+    }
+  }
+  return original.source
+}
+
+/** A table as Markdown rows, or null if they would not reopen the same. */
+const markdownTable = (node: ProseMirrorNode): string | null => {
+  const rows: string[] = []
+  for (let row = 0; row < node.childCount; row += 1) {
+    const cells: string[] = []
+    for (let column = 0; column < node.child(row).childCount; column += 1) {
+      const cell = node.child(row).child(column)
+      if (cell.childCount !== 1 || cell.child(0).type.name !== "paragraph")
+        return null
+      const text = cell.child(0).childCount
+        ? serializeNode(cell.child(0)).trim()
+        : ""
+      // A backslash before a pipe would no longer keep the pipe in its cell.
+      if (/\n|\\\|/.test(text) || containsSerializedHTML(text)) return null
+      cells.push(text.replace(/\|/g, "\\|"))
+    }
+    rows.push(`| ${cells.join(" | ")} |`)
+  }
+  const separators: string[] = []
+  node.firstChild?.forEach((cell) => {
+    const align = cell.attrs.textAlign
+    separators.push(
+      align === "center"
+        ? ":---:"
+        : align === "right"
+          ? "---:"
+          : align === "left"
+            ? ":---"
+            : "---"
+    )
+  })
+  rows.splice(1, 0, `| ${separators.join(" | ")} |`)
+  const markdown = rows.join("\n")
+  try {
+    const reopened = parseBlocks(node.type.schema, documentEditorHTML(markdown))
+    return reopened.childCount === 1 && reopened.child(0).eq(node)
+      ? markdown
+      : null
+  } catch (error) {
+    if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+    return null
+  }
+}
+
+const serializeNode = (node: ProseMirrorNode): string => {
   const root = container("")
   root.append(
-    DOMSerializer.fromSchema(doc.type.schema).serializeFragment(doc.content, {
+    DOMSerializer.fromSchema(node.type.schema).serializeNode(node, {
       document: inertDocument,
     })
   )
@@ -1160,6 +1298,32 @@ export function serializeDocumentEditorNode(doc: ProseMirrorNode): string {
     link.replaceWith(anchor)
   }
   return Array.from(root.children).map(serializeBlock).join("\n\n")
+}
+
+// Nodes never change, so a block is only written again after an edit to it.
+const serializedNodes = new WeakMap<ProseMirrorNode, string>()
+
+/**
+ * Serialize an immutable candidate with the exact same rules as live editing.
+ * With its editor, blocks that match the opened file keep the file's own text.
+ */
+export function serializeDocumentEditorNode(
+  doc: ProseMirrorNode,
+  editor?: Editor
+): string {
+  return writeDocumentMarkdown(
+    doc,
+    editor ? documentSource(editor) : null,
+    (node) => {
+      const known = serializedNodes.get(node)
+      if (known !== undefined) return known
+      const markdown =
+        (node.type.name === "table" ? markdownTable(node) : null) ??
+        serializeNode(node)
+      serializedNodes.set(node, markdown)
+      return markdown
+    }
+  )
 }
 
 const contentSignature = (html: string): string => {

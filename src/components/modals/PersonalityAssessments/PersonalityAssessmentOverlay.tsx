@@ -268,13 +268,13 @@ export default function PersonalityAssessmentOverlay() {
   const getFriendlyAssessmentName = (assessmentId: string) => {
     switch (assessmentId) {
       case "big-five":
-        return t(msg("Your Core Nature"))
+        return t(msg("Your core nature"))
       case "mbti":
-        return t(msg("How You See the World"))
+        return t(msg("How you see the world"))
       case "disc":
-        return t(msg("Your Connection Style"))
+        return t(msg("Your connection style"))
       default:
-        return t(msg("Your Personality"))
+        return t(msg("Your personality"))
     }
   }
 
@@ -404,7 +404,7 @@ export default function PersonalityAssessmentOverlay() {
             </div>
             <div class="flex-1 min-w-0">
               <h4 class="font-medium text-sm mb-2">
-                <T>Your Strongest Qualities</T>
+                <T>Your strongest qualities</T>
               </h4>
               <div class="space-y-1">
                 <For each={sortedDimensions}>
@@ -618,7 +618,7 @@ export default function PersonalityAssessmentOverlay() {
               onClick={() => setSelectedAssessment(null)}
               class="mb-4"
             >
-              <T>← Back to Your Insights</T>
+              <T>← Back to your insights</T>
             </Button>
             <p>
               <T>This insight type isn&apos;t supported for display yet</T>
@@ -749,7 +749,7 @@ export default function PersonalityAssessmentOverlay() {
         <>
           <Modal
             id={ModalId.personalityAssessments}
-            title={t(msg("Ditto's Personality"))}
+            title={t(msg("Ditto's personality"))}
             icon={
               <UserCheck class="h-5 w-5 text-[var(--construction-purple)]" />
             }
@@ -760,7 +760,7 @@ export default function PersonalityAssessmentOverlay() {
                 <div class="flex items-start justify-between mb-4 sm:mb-6 gap-3">
                   <div class="min-w-0 flex-1">
                     <h2 class="text-xl sm:text-2xl font-bold text-foreground">
-                      <T>How Well Does Ditto Know You?</T>
+                      <T>How well does Ditto know you?</T>
                     </h2>
                     <p class="text-muted-foreground mt-1 text-sm sm:text-base">
                       <T>Based on your conversations and shared experiences</T>
@@ -792,7 +792,7 @@ export default function PersonalityAssessmentOverlay() {
                           </div>
                           <div class="flex-1">
                             <h3 class="font-semibold text-lg text-foreground mb-1">
-                              <T>Ditto is Getting to Know You Better</T>
+                              <T>Ditto is getting to know you better</T>
                             </h3>
                             <p class="text-[var(--construction-purple)] font-medium">
                               {syncStatus() ||
@@ -852,7 +852,7 @@ export default function PersonalityAssessmentOverlay() {
                         t(msg("An unknown error occurred"))
                       }
                       onRetry={handleRefresh}
-                      retryLabel={t(msg("Try Again"))}
+                      retryLabel={t(msg("Try again"))}
                     />
                   </Match>
 
@@ -869,7 +869,7 @@ export default function PersonalityAssessmentOverlay() {
                           <Brain class="h-12 w-12 text-primary-foreground" />
                         </div>
                         <h3 class="text-2xl font-bold text-foreground mb-2">
-                          <T>Help Ditto Understand You Better</T>
+                          <T>Help Ditto understand you better</T>
                         </h3>
                         <p class="text-muted-foreground mb-8">
                           <T>
@@ -888,7 +888,7 @@ export default function PersonalityAssessmentOverlay() {
                               <MessageSquare class="h-5 w-5 text-[var(--construction-blue)]" />
                             </div>
                             <h4 class="font-semibold text-foreground">
-                              <T>Building Your Connection with Ditto</T>
+                              <T>Building your connection with Ditto</T>
                             </h4>
                           </div>
 
@@ -1007,7 +1007,7 @@ export default function PersonalityAssessmentOverlay() {
                         )}
                       >
                         <Sparkles class="h-5 w-5 mr-2" />
-                        <T>Update Ditto&apos;s Understanding</T>
+                        <T>Update Ditto&apos;s understanding</T>
                       </Button>
                     </div>
                   </Match>
@@ -1026,7 +1026,7 @@ export default function PersonalityAssessmentOverlay() {
                                 </div>
                                 <div class="min-w-0 flex-1">
                                   <h3 class="font-semibold text-base sm:text-lg text-foreground">
-                                    <T>Update Ditto&apos;s Understanding</T>
+                                    <T>Update Ditto&apos;s understanding</T>
                                   </h3>
                                   <div class="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-4 text-xs sm:text-sm text-muted-foreground">
                                     <span>
@@ -1088,7 +1088,7 @@ export default function PersonalityAssessmentOverlay() {
                                     fallback={
                                       <>
                                         <Zap class="h-4 w-4 mr-2" />
-                                        <T>Update Now</T>
+                                        <T>Update now</T>
                                       </>
                                     }
                                   >
@@ -1242,7 +1242,7 @@ export default function PersonalityAssessmentOverlay() {
                                           )
                                         }}
                                       >
-                                        <T>View Full Details</T>
+                                        <T>View full details</T>
                                         <ChevronRight class="h-4 w-4 ml-1" />
                                       </Button>
                                     </div>

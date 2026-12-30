@@ -47,6 +47,7 @@ export function InstructionScopePicker(props: {
   const [open, setOpen] = createSignal(false)
   const [query, setQuery] = createSignal("")
   const [activeRow, setActive] = createSignal(0)
+  let results: HTMLDivElement | undefined
 
   const current = () => props.options.find((o) => o.id === props.value)
   const matches = createMemo(() =>
@@ -123,7 +124,7 @@ export function InstructionScopePicker(props: {
     }
     if (event.key === "Enter") {
       event.preventDefault()
-      pick(rows()[active()])
+      if (!event.repeat) pick(rows()[active()])
       return
     }
     if (event.shiftKey || hasShortcutModifier(event)) return
@@ -148,6 +149,11 @@ export function InstructionScopePicker(props: {
         id={props.id}
         aria-labelledby={`${props.labelId} ${VALUE_ID}`}
         disabled={props.disabled}
+        onKeyDown={(event: KeyboardEvent) => {
+          if (event.key === "Enter" && event.repeat && !isComposingKey(event)) {
+            event.preventDefault()
+          }
+        }}
         class="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-md border border-input bg-background px-3 py-2 text-left text-sm leading-5 transition-colors hover:bg-accent/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50 max-sm:text-base"
       >
         <span
@@ -203,12 +209,15 @@ export function InstructionScopePicker(props: {
             onInput={(event) => {
               setQuery(event.currentTarget.value)
               setActive(0)
+              // Keep the first match visible even when filtering retains the
+              // previously scrolled rows.
+              if (results) results.scrollTop = 0
             }}
             onKeyDown={onKeyDown}
             class="min-h-11 w-full min-w-0 rounded-md bg-transparent pr-3 pl-9 text-sm placeholder:text-muted-foreground max-sm:text-base"
           />
         </div>
-        <div class="min-h-0 flex-1 overflow-y-auto p-1">
+        <div ref={results} class="min-h-0 flex-1 overflow-y-auto p-1">
           <div id={LISTBOX_ID} role="listbox" aria-labelledby={props.labelId}>
             <For each={groups()} keyed={(group) => group.type}>
               {(group) => (

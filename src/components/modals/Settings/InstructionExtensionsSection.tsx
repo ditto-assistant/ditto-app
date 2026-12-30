@@ -75,7 +75,8 @@ export default function InstructionExtensionsSection() {
           a.id !== "main" &&
           a.id !== LEGACY_INSTRUCTION_KEEPER_ID
       ),
-      t
+      t,
+      queryData(agents)?.agents.find((a) => a.id === "main")?.name
     )
   )
   const scopeType = () =>

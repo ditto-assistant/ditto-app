@@ -1,4 +1,6 @@
 import { showComputerPermissionPanel } from "./computerPermissionPanel"
+import { registerLauncher } from "./launcher/launcher"
+import { dialogParentWindow, openDittoWindows } from "./launcher/windows"
 import {
   app,
   BrowserWindow,
@@ -1322,10 +1324,7 @@ const xLocalAuthManager = registerXLocalAuth({
   registerSignInWebContents: (contents) => {
     xSignInWebContents.add(contents)
   },
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-    null,
+  getParentWindow: dialogParentWindow,
 })
 
 registerXWriteService({
@@ -1340,10 +1339,7 @@ registerXWriteService({
   trustedSender,
   isQuitting: () => quitting,
   logError: logDesktopError,
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-    null,
+  getParentWindow: dialogParentWindow,
 })
 
 async function clearXLocalAuthForSignOut(): Promise<void> {
@@ -1364,10 +1360,7 @@ const { manager: instagramLocalAuthManager, driver: instagramCdpDriver } =
     trustedSender,
     isQuitting: () => quitting,
     logError: logDesktopError,
-    getParentWindow: () =>
-      BrowserWindow.getFocusedWindow() ??
-      BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-      null,
+    getParentWindow: dialogParentWindow,
     onDisconnectOrStop: () => {
       instagramWriteServiceRef?.stopScheduler()
     },
@@ -1380,10 +1373,7 @@ const instagramWriteService = registerInstagramWriteService({
   isAppContents: (contents) => desktopAppWebContents.has(contents),
   isQuitting: () => quitting,
   logError: logDesktopError,
-  getParentWindow: () =>
-    BrowserWindow.getFocusedWindow() ??
-    BrowserWindow.getAllWindows().find((window) => !window.isDestroyed()) ??
-    null,
+  getParentWindow: dialogParentWindow,
 })
 instagramWriteServiceRef = instagramWriteService
 
@@ -2173,6 +2163,28 @@ function sendDesktopCommand(command: DesktopCommand): void {
   }
 }
 
+/** The launcher bar. Mac only: it lists .app bundles and floats as an NSPanel. */
+const launcher =
+  process.platform === "darwin"
+    ? registerLauncher({
+        page: join(desktopMainDir, "launcher/index.html"),
+        preload: join(desktopMainDir, "../preload/launcher.cjs"),
+        trustedSender,
+        openAppWindow: () => {
+          const window =
+            openDittoWindows().find((win) =>
+              desktopAppWebContents.has(win.webContents)
+            ) ?? createMainWindow()
+          if (window.isMinimized()) window.restore()
+          window.show()
+          window.focus()
+        },
+        isQuitting: () => quitting,
+        logError: logDesktopError,
+        log: (message) => desktopLogger.log(message),
+      })
+    : undefined
+
 let menuStopped = false
 function createAppMenu(onCheckUpdates?: () => void): void {
   menuStopped =
@@ -2192,6 +2204,7 @@ function createAppMenu(onCheckUpdates?: () => void): void {
       if (history.canGoToOffset(offset)) history.goToOffset(offset)
     },
     onCheckUpdates,
+    onOpenLauncher: launcher?.open,
     onResumeLocalComputer: menuStopped
       ? () => {
           try {
@@ -2864,7 +2877,7 @@ if (hasSingleInstanceLock) {
       activityRegistry: localActivityRegistry,
       getSystemIdleTimeSeconds: () => powerMonitor.getSystemIdleTime(),
       onRestoreAfterIdleAbort: () => {
-        if (BrowserWindow.getAllWindows().length === 0) {
+        if (openDittoWindows().length === 0) {
           createMainWindow()
         }
       },
@@ -2873,12 +2886,13 @@ if (hasSingleInstanceLock) {
     desktopUpdater = updater
     createAppMenu(updater?.check)
     createMainWindow()
+    void launcher?.start()
     // Warm Widevine CDM in the background after the main window is created so
     // cold startup and offline launches are never blocked.
     void ensureWidevineReady()
 
     app.on("activate", () => {
-      if (BrowserWindow.getAllWindows().length === 0) {
+      if (openDittoWindows().length === 0) {
         createMainWindow()
       }
     })

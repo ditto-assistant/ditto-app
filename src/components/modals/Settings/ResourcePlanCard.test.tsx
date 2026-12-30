@@ -260,8 +260,12 @@ describe("resource plans and voluntary migrations", () => {
         })
       )
       renderCard()
-      const titles = await screen.findAllByText(plan.name, { selector: "span" })
-      const title = titles.find((item) => item.closest("p"))!
+      const currentLabel =
+        key === "free" ? FREE_TIER : key === "solo" ? "Plus" : "Pro"
+      const titles = await screen.findAllByText(currentLabel, {
+        selector: "p > span",
+      })
+      const title = titles[0]!
       expect(title.closest("p")).toHaveTextContent(
         key === "free"
           ? "No recurring subscription"
@@ -271,8 +275,6 @@ describe("resource plans and voluntary migrations", () => {
       const choices = screen.getByRole("radiogroup", {
         name: "Choose a Ditto plan",
       })
-      const currentLabel =
-        key === "free" ? FREE_TIER : key === "solo" ? "Plus" : "Pro"
       expect(
         within(choices).getByRole("radio", { name: currentLabel })
       ).toHaveTextContent("Manage")

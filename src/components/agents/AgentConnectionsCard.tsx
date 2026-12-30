@@ -42,6 +42,7 @@ import {
 } from "@/hooks/useMCPKeys"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { isPartnerGuideScope } from "@/lib/partnerOAuth"
 import { useAuth } from "@/hooks/useAuth"
 import { hasErrorStatus } from "@/types/errors"
@@ -131,8 +132,9 @@ export function agentLabelFor(
   labels: { main: string; legacy: string; untitled: string }
 ): string {
   if (!agentId) return labels.legacy
-  if (agentId === MAIN_AGENT_ID) return labels.main
   const agent = agents?.find((a) => a.id === agentId)
+  if (agentId === MAIN_AGENT_ID)
+    return mainAgentVisibleName(agent?.name, labels.main)
   return agent?.name?.trim() || labels.untitled
 }
 
@@ -170,7 +172,7 @@ const AgentConnectionsCard: Component = () => {
 
   const agents = () => retainedAgents
   const labels = () => ({
-    main: t(msg("Main Agent")),
+    main: t(msg("Ditto")),
     legacy: t(msg("By source (legacy)")),
     untitled: t(msg("Untitled agent")),
   })

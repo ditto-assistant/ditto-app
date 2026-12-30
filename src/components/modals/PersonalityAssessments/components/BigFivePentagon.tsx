@@ -68,7 +68,7 @@ export const BigFivePentagon = (props: BigFivePentagonProps) => {
           }
         )}
       >
-        <title>{t(msg("Big Five Personality Pentagon Chart"))}</title>
+        <title>{t(msg("Big Five personality pentagon chart"))}</title>
 
         {/* Grid lines */}
         <polygon

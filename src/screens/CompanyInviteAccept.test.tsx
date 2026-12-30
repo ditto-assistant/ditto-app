@@ -364,9 +364,9 @@ describe("CompanyInviteAccept", () => {
     expect(
       screen.getByText("Prepared for you by Ditto Partner Team")
     ).toBeInTheDocument()
-    expect(screen.getByText("Owner Handoff")).toBeInTheDocument()
+    expect(screen.getByText("Owner handoff")).toBeInTheDocument()
     expect(screen.getByText("24")).toBeInTheDocument()
-    expect(screen.getByText("Protected Audio Lessons")).toBeInTheDocument()
+    expect(screen.getByText("Protected audio lessons")).toBeInTheDocument()
     expect(screen.getByText("Zero shareable links")).toBeInTheDocument()
     expect(mocks.navigate).not.toHaveBeenCalled()
 

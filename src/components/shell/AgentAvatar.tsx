@@ -2,16 +2,15 @@ import { createSignal, Show } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import type { ChatEmoteMood } from "@/lib/chatEmote"
-import {
-  centeredMarkSize,
-  createOnScreen,
-  storedPaperLook,
-} from "./PaperAvatar"
+import type { PixelWish } from "@/components/pixel3d/studio"
+import { centeredMarkSize, createOnScreen } from "./avatarMark"
 import PixelAvatar, {
   PIXEL_PALETTES,
   pixelLookFor,
+  restingPixel,
   storedPixelLook,
 } from "./PixelAvatar"
+import { storedPaperLook } from "./storedPaperLook"
 
 /** A stable 0–359 hue per agent id, so a bot keeps its colour everywhere. */
 export function agentHue(id: string): number {
@@ -35,6 +34,11 @@ function agentPixelLook(agent: ChatAgent) {
 /** The colour an agent's Pixel wears, for surfaces about that agent. */
 export function agentAccent(agent: ChatAgent): string {
   return PIXEL_PALETTES[agentPixelLook(agent).color].accent
+}
+
+/** An agent's small Pixel at rest, to draw outside the app (the launcher). */
+export function agentPixelWish(agent: ChatAgent, size: number): PixelWish {
+  return restingPixel(agentPixelLook(agent), agent.id, size)
 }
 
 /**

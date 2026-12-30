@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "More reliable keyboard actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from repeating sidebar actions",
+          "description": "Holding Enter after an action no longer unexpectedly reopens an app or reverses an edit in the sidebar."
+        }
+      ]
+    }
+  ]
+}

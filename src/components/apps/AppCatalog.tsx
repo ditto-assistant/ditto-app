@@ -2352,14 +2352,15 @@ export const AppCatalog: Component<{
           <Button
             variant="outline"
             class="min-h-11"
-            onClick={() => {
+            onClick={(event) => {
               setSearchInput("")
               setCategory("")
               if (props.connectionDirectory) setDirectoryView("browse")
               dismissConnectRequest()
+              if (event.detail === 0) directorySearch()?.focus()
             }}
           >
-            <T>Browse Apps &amp; services</T>
+            <T>Browse apps &amp; services</T>
           </Button>
         </div>
       </Show>

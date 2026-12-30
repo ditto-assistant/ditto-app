@@ -30,7 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { msg, useT } from "@/i18n"
+import { msg, Plural, useT } from "@/i18n"
 import {
   useAcceptFriendRequest,
   useFriendProfile,
@@ -45,12 +45,19 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useAuth } from "@/hooks/useAuth"
 import { identityInitials } from "@/components/shell/displayIdentity"
 import { peopleSearchLimitLine } from "@/lib/errors/limitRefusal"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import { userAvatarSrc } from "@/lib/userAvatar"
 import { toast } from "@/lib/toast"
 
 type SortDirection = "ascending" | "descending"
 const SEARCH_DEBOUNCE_MS = 250
+
+// Dismiss returns focus to the opener before Enter may be released.
+function preventSearchReopen(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 function initialsFor(user: FriendUser | null | undefined): string {
   return identityInitials(
@@ -131,6 +138,13 @@ export default function FriendsSurface() {
     )
   })
 
+  // Undefined until the list has loaded, and when it could not be loaded.
+  const friendCount = createMemo(() =>
+    friendsQuery.isPending || friendsQuery.isLoading
+      ? undefined
+      : queryData(friendsQuery)?.length
+  )
+
   return (
     <Show
       when={isDesktop()}
@@ -152,7 +166,7 @@ export default function FriendsSurface() {
         <Show
           when={surfaces.selectedFriendshipId()}
           keyed
-          fallback={<FriendSelectionState />}
+          fallback={<FriendSelectionState friendCount={friendCount()} />}
         >
           {(_friendshipId) => (
             <FriendDetail
@@ -168,7 +182,7 @@ export default function FriendsSurface() {
   )
 }
 
-function FriendSelectionState() {
+function FriendSelectionState(props: { friendCount: number | undefined }) {
   const t = useT()
   return (
     <section
@@ -180,14 +194,19 @@ function FriendSelectionState() {
       <div class="depth-scroll friend-selection-scroll">
         <div class="friend-selection-copy">
           <span class="friend-selection-mark" aria-hidden="true">
-            <span>DR</span>
-            <span>MC</span>
-            <span class="friend-selection-icon">
-              <BrandIcon name="people" />
-            </span>
+            <BrandIcon name="people" />
           </span>
-          <h2>{t(msg("Choose a friend"))}</h2>
-          <p>{t(msg("Select a friend to view their profile."))}</p>
+          {/* The directory beside this reports loading and errors. */}
+          <Switch>
+            <Match when={props.friendCount === 0}>
+              <h2>{t(msg("No profile to show yet"))}</h2>
+              <p>{t(msg("Add a friend to see their profile here."))}</p>
+            </Match>
+            <Match when={props.friendCount}>
+              <h2>{t(msg("Choose a friend"))}</h2>
+              <p>{t(msg("Select a friend to view their profile."))}</p>
+            </Match>
+          </Switch>
         </div>
       </div>
     </section>
@@ -207,6 +226,15 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
   const identity = useProfileIdentity()
   const directoryId = createUniqueId()
   let addFriendTrigger: HTMLButtonElement | undefined
+  // The button in this directory that opened the dialog. Unset when it was
+  // opened from elsewhere, such as the Create sheet.
+  let searchOpener: HTMLButtonElement | undefined
+  const openSearch = (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ): void => {
+    searchOpener = event.currentTarget
+    surfaces.openFriendSearch()
+  }
   const [sortDirection, setSortDirection] =
     createSignal<SortDirection>("ascending")
 
@@ -258,7 +286,8 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
             ref={(element) => {
               addFriendTrigger = element
             }}
-            onClick={surfaces.openFriendSearch}
+            onKeyDown={preventSearchReopen}
+            onClick={openSearch}
             aria-haspopup="dialog"
             aria-label={t(msg("Find friends"))}
           >
@@ -277,7 +306,8 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
             ref={(element) => {
               addFriendTrigger = element
             }}
-            onClick={surfaces.openFriendSearch}
+            onKeyDown={preventSearchReopen}
+            onClick={openSearch}
             aria-haspopup="dialog"
             aria-label={t(msg("Add friend"))}
           >
@@ -304,6 +334,7 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
           sortDirection={sortDirection()}
           acceptPending={acceptRequest.isPending}
           removePending={removeFriend.isPending}
+          onFindPeople={openSearch}
           onOpenMyCard={() => surfaces.openSettings("general")}
           onToggleSort={() =>
             setSortDirection((current) =>
@@ -329,11 +360,11 @@ function FriendsDirectory(props: { sidebar?: boolean }) {
           class="portal-scope max-h-[80dvh] overflow-y-auto"
           onCloseAutoFocus={(event) => {
             event.preventDefault()
-            // Desktop owns this action in the shell header; the directory's
-            // duplicate header is hidden there.
-            const trigger =
-              document.getElementById("v2-desktop-add-friend") ??
-              addFriendTrigger
+            // "Find people" goes away once the list has a friend.
+            const trigger = searchOpener?.isConnected
+              ? searchOpener
+              : addFriendTrigger
+            searchOpener = undefined
             trigger?.focus({ preventScroll: true })
           }}
         >
@@ -369,6 +400,9 @@ function ContactsView(props: {
   sortDirection: SortDirection
   acceptPending: boolean
   removePending: boolean
+  onFindPeople: (
+    event: MouseEvent & { currentTarget: HTMLButtonElement }
+  ) => void
   onOpenMyCard: () => void
   onToggleSort: () => void
   onAccept: (id: number) => void
@@ -386,7 +420,7 @@ function ContactsView(props: {
         aria-labelledby={`${props.headingIdPrefix}-my-card-heading`}
       >
         <h2 id={`${props.headingIdPrefix}-my-card-heading`} class="sr-only">
-          My Card
+          My card
         </h2>
         <button
           type="button"
@@ -426,18 +460,18 @@ function ContactsView(props: {
       <Show when={props.requests.length > 0}>
         <section
           class="directory-section"
-          aria-label={t(msg("Friend Requests"))}
+          aria-label={t(msg("Friend requests"))}
         >
           <button
             type="button"
             class="friend-requests-toggle"
             aria-expanded={requestsOpen() ? "true" : "false"}
             aria-controls={requestsContentId}
-            aria-label={`Friend Requests, ${props.requests.length} pending`}
+            aria-label={`Friend requests, ${props.requests.length} pending`}
             onClick={() => setRequestsOpen((open) => !open)}
           >
             <span>
-              <strong>{t(msg("Friend Requests"))}</strong>
+              <strong>{t(msg("Friend requests"))}</strong>
               <small>{props.requests.length}</small>
             </span>
             <BrandIcon name="down" class={requestsOpen() ? "is-open" : ""} />
@@ -516,7 +550,7 @@ function ContactsView(props: {
       >
         <header class="directory-section-header">
           <h2 id={`${props.headingIdPrefix}-all-friends-heading`}>
-            All Friends
+            All friends
           </h2>
           <button
             type="button"
@@ -567,8 +601,13 @@ function ContactsView(props: {
                   {t(msg("Find someone on Ditto to start connecting."))}
                 </small>
               </span>
-              <button type="button" onClick={surfaces.openFriendSearch}>
-                Find people
+              <button
+                type="button"
+                onKeyDown={preventSearchReopen}
+                onClick={props.onFindPeople}
+                aria-haspopup="dialog"
+              >
+                {t(msg("Find people"))}
               </button>
             </div>
           </Match>
@@ -657,6 +696,8 @@ function FriendSearch(props: {
   const results = createMemo<FriendUser[]>(() =>
     search.isPending ? [] : (queryData(search) ?? [])
   )
+  const isSearching = (): boolean =>
+    input().trim() !== term() || search.isPending
   const outgoingPending = createMemo<string[]>(() => {
     if (props.requestsPending) return []
     return props.requests.flatMap((request) => {
@@ -717,45 +758,37 @@ function FriendSearch(props: {
         />
       </label>
 
-      <Switch>
-        <Match when={input().trim().length < 2}>
-          <div class="directory-state">
-            {t(msg("Enter at least two characters to find someone on Ditto."))}
-          </div>
-        </Match>
-        <Match when={input().trim() !== term() || search.isPending}>
-          <div class="directory-state" role="status">
-            Searching profiles…
-          </div>
-        </Match>
-        <Match
-          when={
-            results().length === 0 && peopleSearchLimitLine(search.error, t)
-          }
-        >
-          {(line) => (
-            <div class="directory-state" role="status">
-              {line()}
+      {/* Stays mounted so that each new message is announced. */}
+      <div role="status">
+        <Switch>
+          <Match when={input().trim().length < 2}>
+            <div class="directory-state">
+              {t(
+                msg("Enter at least two characters to find someone on Ditto.")
+              )}
             </div>
-          )}
-        </Match>
-        <Match when={search.isError && results().length === 0}>
-          <div class="directory-state is-error" role="alert">
-            <p>{t(msg("Profiles could not be searched."))}</p>
-            <button
-              type="button"
-              class="directory-primary-action"
-              onClick={() => void search.refetch()}
-            >
-              {t(msg("Try again"))}
-            </button>
-          </div>
-        </Match>
-        <Match when={results().length === 0}>
-          <div class="directory-state">
-            {t(msg("No matching Ditto profiles."))}
-          </div>
-        </Match>
+          </Match>
+          <Match when={isSearching()}>
+            <div class="directory-state">{t(msg("Searching profiles…"))}</div>
+          </Match>
+          <Match when={results().length > 0}>
+            <span class="sr-only">
+              <Plural n={results().length} one="1 result" other="{n} results" />
+            </span>
+          </Match>
+          <Match when={peopleSearchLimitLine(search.error, t)}>
+            {(line) => <div class="directory-state">{line()}</div>}
+          </Match>
+          <Match when={!search.isError}>
+            <div class="directory-state">
+              {t(msg("No matching Ditto profiles."))}
+            </div>
+          </Match>
+        </Switch>
+      </div>
+
+      <Switch>
+        <Match when={input().trim().length < 2 || isSearching()}>{null}</Match>
         <Match when={results().length > 0}>
           <For each={results()}>
             {(profile) => {
@@ -834,6 +867,18 @@ function FriendSearch(props: {
             }}
           </For>
         </Match>
+        <Match when={search.isError && !peopleSearchLimitLine(search.error, t)}>
+          <div class="directory-state is-error" role="alert">
+            <p>{t(msg("Profiles could not be searched."))}</p>
+            <button
+              type="button"
+              class="directory-primary-action"
+              onClick={() => void search.refetch()}
+            >
+              {t(msg("Try again"))}
+            </button>
+          </div>
+        </Match>
       </Switch>
     </div>
   )
@@ -895,7 +940,7 @@ function FriendDetail(props: {
         <button
           type="button"
           class="header-back"
-          aria-label={t(msg("Back to Friends"))}
+          aria-label={t(msg("Back to friends"))}
           onClick={props.onBack}
         >
           <BrandIcon name="back" />

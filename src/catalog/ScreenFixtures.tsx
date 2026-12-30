@@ -408,6 +408,7 @@ function ProjectFixture() {
       projects={{
         projects: () => [project],
         available: () => true,
+        isError: () => false,
         byId: () => new Map([[project.id, project]]),
         applyProject: noop,
         refetch: noop,
@@ -827,7 +828,7 @@ export default function ScreenFixtures(props: { id: string }) {
             writable={false}
             onBack={noop}
             onSelectRun={noop}
-            onDeleted={noop}
+            onDelete={noop}
           />
         </Panel>
       </Match>

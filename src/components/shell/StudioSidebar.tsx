@@ -19,6 +19,11 @@ import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
 import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
+import {
+  notificationsPopoverOpen,
+  toggleNotificationsPopover,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
 import { useProfileIdentity } from "./ProfileMenu"
 import {
   SidebarAccountSwitcher,
@@ -48,6 +53,7 @@ import {
 } from "@/desktop/liveLauncherState"
 import { msg, T, useAppLocale, useT } from "@/i18n"
 import { formatCreditAmount, formatCredits } from "@/lib/billingFormat"
+import { resourcePlanDisplayName } from "@/lib/planTierNames"
 import { toast } from "@/lib/toast"
 import { useStudioSettingsItems } from "./StudioSettingsLayout"
 import StudioSettingsNav from "./StudioSettingsNav"
@@ -159,6 +165,9 @@ export default function StudioSidebar(props: {
           </div>
         </Show>
         <div class="mobile-home__actions">
+          <Show when={chrome.shows("notifications")}>
+            <MobileHomeBell />
+          </Show>
           <Launcher
             mobileHome
             showApps={onAgentsList() && !isStudent()}
@@ -249,6 +258,10 @@ export default function StudioSidebar(props: {
             class="mobile-home__search"
             aria-haspopup="dialog"
             aria-expanded={searchOpen() ? "true" : "false"}
+            onKeyDown={(event) => {
+              // Cancel can return focus here before Enter is released.
+              if (event.key === "Enter" && event.repeat) event.preventDefault()
+            }}
             onClick={() => setSearchOpen(true)}
           >
             <BrandIcon name="search" aria-hidden="true" />
@@ -265,6 +278,38 @@ export default function StudioSidebar(props: {
         />
       </Show>
     </div>
+  )
+}
+
+/** Home covers the chat bar and its bell, so home needs one of its own. */
+function MobileHomeBell() {
+  const t = useT()
+  const unread = () => unreadNotificationCount()
+  return (
+    <button
+      type="button"
+      class="studio-icon-button mobile-home__bell"
+      aria-haspopup="dialog"
+      aria-expanded={notificationsPopoverOpen() ? "true" : "false"}
+      aria-controls="header-notifications-drawer"
+      aria-label={
+        unread() > 0
+          ? t(msg("Notifications, {{count}} unread"), { count: unread() })
+          : t(msg("Notifications"))
+      }
+      onKeyDown={(event) => {
+        // Closing with Enter returns focus here before the key is released.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
+      onClick={() => toggleNotificationsPopover()}
+    >
+      <BrandIcon name="bell" />
+      <Show when={unread() > 0}>
+        <span class="mobile-home__bell-count" aria-hidden="true">
+          {unread() > 99 ? "99+" : unread()}
+        </span>
+      </Show>
+    </button>
   )
 }
 
@@ -684,11 +729,15 @@ function StudioAccount(props: {
       ? current
       : undefined
   }
+  const planName = () => {
+    const current = plan()
+    return current && resourcePlanDisplayName(current, t)
+  }
   const allowance = () => plan()?.flexibleAllowance
   const subtitle = () => {
     const amount = credits()
     if (!amount) return identity.detail()
-    const name = plan()?.planName
+    const name = planName()
     return name ? [name, amount].join(" · ") : amount
   }
   const surfaces = useSurfaceCoordinator()
@@ -835,7 +884,7 @@ function StudioAccount(props: {
               <Gauge size={16} aria-hidden="true" />
               <span class="studio-account-copy">
                 <span class="flex flex-wrap items-center justify-between gap-x-2">
-                  <span>{plan()?.planName || t(msg("Balance"))}</span>{" "}
+                  <span>{planName() || t(msg("Balance"))}</span>{" "}
                   <span class="text-muted-foreground">
                     {allowance()
                       ? t(msg("{{amount}} top-up"), {

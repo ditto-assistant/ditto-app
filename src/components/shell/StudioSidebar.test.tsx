@@ -109,6 +109,7 @@ const mocks = vi.hoisted(() => ({
   signOut: vi.fn(async () => {}),
   signOutAll: vi.fn(async () => {}),
   billingRefetchError: false,
+  billingPlan: { planKey: "pro", planName: "Pro" },
   accountSessions: [
     {
       id: "rowan-session",
@@ -210,7 +211,12 @@ vi.mock("@/hooks/useResourceBilling", () => ({
       data: {
         payerScope: "personal",
         status: "active",
-        planName: "Pro",
+        get planKey() {
+          return mocks.billingPlan.planKey
+        },
+        get planName() {
+          return mocks.billingPlan.planName
+        },
         periodEnd: "2099-01-01",
         flexibleAllowance: { remaining: 100 },
       },
@@ -433,6 +439,21 @@ const openMenu = async (trigger: HTMLElement) => {
 }
 
 describe("Studio sidebar: the agents pane", () => {
+  it("ignores Enter carried back to the phone apps launcher", async () => {
+    render(() => <StudioSidebar mobile />)
+    const launcher = screen.getByRole("button", { name: "Apps and tools" })
+    launcher.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(launcher, held)).toBe(false)
+    expect(fireEvent.keyDown(launcher, { ...held, keyCode: 229 })).toBe(true)
+    expect(launcher).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyUp(launcher, { key: "Enter" })
+    if (fireEvent.keyDown(launcher, { key: "Enter" }))
+      await fireEvent.click(launcher, { detail: 0 })
+    flush()
+    expect(launcher).toHaveAttribute("aria-expanded", "true")
+  })
+
   it.each([false, true])(
     "keeps To-dos in Tools, not in a row of its own (mobile=%s)",
     async (mobile) => {
@@ -577,6 +598,26 @@ describe("Studio sidebar: the agents pane", () => {
     await choose(await screen.findByRole("menuitem", { name: "Send feedback" }))
     expect(mocks.startFeedbackReport).toHaveBeenCalledOnce()
     expect(mocks.openSettings).not.toHaveBeenCalled()
+  })
+  it.each([
+    { planKey: "free", planName: "Free" },
+    { planKey: "payg", planName: "Flex" },
+  ])("names the $planKey plan Pay as you go", async (plan) => {
+    const previous = mocks.billingPlan
+    mocks.billingPlan = plan
+    try {
+      render(() => <StudioSidebar />)
+      const account = screen.getByRole("button", {
+        name: "Account menu for Rowan Ellis",
+      })
+      expect(account).toHaveTextContent("Pay as you go · 2.5B credits")
+      await openMenu(account)
+      expect(
+        await screen.findByRole("menuitem", { name: /^Pay as you go/ })
+      ).toBeVisible()
+    } finally {
+      mocks.billingPlan = previous
+    }
   })
   it("keeps the scoped plan when a background refresh fails", () => {
     mocks.billingRefetchError = true
@@ -1171,8 +1212,45 @@ describe("mobile pane omits deprecated Home row", () => {
       expect(input).toHaveValue("Ditto")
       expect(retry).not.toBeInTheDocument()
       expect(moved ? cancel : input).toHaveFocus()
+      if (!moved) {
+        fireEvent.keyDown(input, { key: "Enter", repeat: true })
+        flush()
+        expect(mocks.search).not.toHaveBeenCalled()
+        expect(input).toHaveFocus()
+        fireEvent.keyUp(input, { key: "Enter" })
+        fireEvent.keyDown(input, { key: "Enter" })
+        flush()
+        expect(mocks.search).toHaveBeenCalledExactlyOnceWith("Ditto")
+      }
     }
   )
+
+  it("keeps phone search closed until a fresh Enter after Cancel", async () => {
+    mocks.surface = "chat"
+    render(() => <StudioSidebar mobile />)
+    const name = "Search agents and chats"
+    const dock = screen.getByRole("button", { name })
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(dock, { key: "Enter", repeat }))
+        fireEvent.click(dock, { detail: 0 })
+      flush()
+    }
+    dock.focus()
+    fireEvent.click(dock)
+    flush()
+    const sheet = await screen.findByRole("dialog", { name })
+    const cancel = within(sheet).getByRole("button", { name: "Cancel" })
+    cancel.focus()
+    fireEvent.keyDown(cancel, { key: "Enter" })
+    fireEvent.click(cancel, { detail: 0 })
+    flush()
+    dock.focus()
+    enter(true)
+    expect(dock).toHaveAttribute("aria-expanded", "false")
+    fireEvent.keyUp(dock, { key: "Enter" })
+    enter(false)
+    expect(await screen.findByRole("dialog", { name })).toBeVisible()
+  })
 
   it("heads the phone home with the space and an Agents title, and opens search from the bottom dock", async () => {
     mocks.surface = "chat"

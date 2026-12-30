@@ -192,7 +192,7 @@ function isSidecarReadyToEnroll(
  *
  * 1. Fetches live credits, SN118 pool standing, and enrolled nodes (`GET /status`).
  * 2. Runs single-use `POST /challenge` -> local Secure Enclave `attest(challenge)`
- *    -> `POST /enroll` when opted in and running (or on manual Re-attest & Sync).
+ *    -> `POST /enroll` when opted in and running (or on manual Re-attest & sync).
  * 3. Sends periodic & lifecycle-triggered `POST /heartbeat` updates (slots,
  *    paused/active state) and refreshes status/credits.
  * 4. Best-effort `POST /revoke` before local sidecar uninstall so uninstall

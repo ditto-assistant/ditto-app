@@ -32,6 +32,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { abortable } from "@/lib/abortable"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill, isSkillName } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -58,8 +59,13 @@ export function AgentSkillsDialog(props: {
   const [selected, setSelected] = createSignal(-1)
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
-  const [message, setMessage] = createSignal("")
+  const [status, setStatus] = createSignal({ text: "", download: false })
+  const setMessage = (text: string) => setStatus({ text, download: false })
+  const setDownloadMessage = (text: string) =>
+    setStatus({ text, download: true })
   let newFolderDirty = false
+  let editedFoldersDirty = false
+  let markdownFile: HTMLInputElement | undefined
   const [source, setSource] = createSignal("")
   const [reloading, setReloading] = createSignal(false)
   const [requiredAppsText, setRequiredAppsText] = createSignal("")
@@ -67,6 +73,7 @@ export function AgentSkillsDialog(props: {
   const [problem, setProblem] = createSignal<{
     index: number
     field: "name" | "markdown"
+    duplicateName?: string
     text: string
   } | null>(null)
   const problemWith = (field: keyof AgentSkill) => {
@@ -99,8 +106,14 @@ export function AgentSkillsDialog(props: {
     refetchOnWindowFocus: false,
     staleTime: 0,
   })
+  // The list saved in the browser can be older than the server's, for example
+  // after a merge. Only the answer to this opening's own request may start the
+  // draft, because the draft then stays put to protect edits.
   createEffect(
-    () => (sameScope() && query.isSuccess ? query.data : undefined),
+    () =>
+      sameScope() && query.isSuccess && query.isFetchedAfterMount
+        ? query.data
+        : undefined,
     (view) => {
       if (!view || draft.view !== null) return
       setDraft((draft) => {
@@ -109,6 +122,8 @@ export function AgentSkillsDialog(props: {
       setSelected(view.skills.length ? 0 : -1)
     }
   )
+  // Offline, the request waits instead of failing.
+  const loadFailed = () => query.isError || query.isPaused
   const requirePrincipal = () => {
     if (!sameScope() || !principal)
       throw new Error("Account or workspace changed. Reopen Skills.")
@@ -190,6 +205,7 @@ export function AgentSkillsDialog(props: {
       })
       setSelected(index)
       setDirty(true)
+      if (markdownFile) markdownFile.value = ""
       setSource("")
       setMessage(
         "Imported as a draft. Review it and save to add it to this Ditto."
@@ -202,6 +218,8 @@ export function AgentSkillsDialog(props: {
   const busy = () => save.isPending || imported.isPending || reloading()
   const current = () => draft.view?.skills[selected()]
   createEffect(selected, () => {
+    // Download feedback describes only the editor we just left.
+    if (status().download) setMessage("")
     setRequiredAppsText(current()?.requiredApps.join(", ") ?? "")
   })
   function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
@@ -212,7 +230,17 @@ export function AgentSkillsDialog(props: {
     })
     setDirty(true)
     setMessage("")
+    const found = problem()
     if (problemWith(key)) setProblem(null)
+    else if (key === "name" && found?.duplicateName) {
+      // Renaming the other skill can resolve the conflict too.
+      const stillDuplicate = draft.view?.skills.some(
+        (skill, i) =>
+          i !== found.index &&
+          (i === index ? value : skill.name) === found.duplicateName
+      )
+      if (!stillDuplicate) setProblem(null)
+    }
   }
   const findProblem = () => {
     const names = new Set<string>()
@@ -229,6 +257,7 @@ export function AgentSkillsDialog(props: {
         return {
           index,
           field: "name" as const,
+          duplicateName: skill.name,
           text: "Each skill must have a unique name. Rename the duplicate before saving.",
         }
       names.add(skill.name)
@@ -241,7 +270,8 @@ export function AgentSkillsDialog(props: {
     }
     return null
   }
-  const submit = () => {
+  let enterFromSave = false
+  const submit = (event: MouseEvent) => {
     const found = findProblem()
     setProblem(found)
     if (!found) {
@@ -253,6 +283,8 @@ export function AgentSkillsDialog(props: {
     // Show the skill's fields before moving focus to the one to change.
     flush()
     const field = found.field === "name" ? nameInput : markdownInput
+    // Validation can move focus before the Save key is released.
+    enterFromSave = found.field === "markdown" && event.detail === 0
     field?.focus()
   }
   const newSkill = () => {
@@ -274,24 +306,38 @@ export function AgentSkillsDialog(props: {
     setSelected(index)
     setDirty(true)
   }
-  const loadFile = async (file?: File) => {
+  const [fileError, setFileError] = createSignal("")
+  const [readingFile, setReadingFile] = createSignal(false)
+  let readId = 0
+  const loadFile = async (input: HTMLInputElement) => {
+    const id = ++readId
+    const file = input.files?.[0]
+    setReadingFile(false)
     if (!file) return
     if (!file.name.toLowerCase().endsWith(".md") || file.size > 65536) {
-      setMessage("Choose a Markdown (.md) file of at most 64 KiB.")
+      input.value = ""
+      setFileError("Choose a Markdown (.md) file of at most 64 KiB.")
       return
     }
+    setFileError("")
+    setReadingFile(true)
     try {
       const text = await file.text()
-      if (sameScope()) setSource(text)
+      if (sameScope() && id === readId) setSource(text)
     } catch {
-      if (sameScope()) setMessage("Couldn't read this file.")
+      if (!sameScope() || id !== readId) return
+      input.value = ""
+      setFileError("Couldn't read this file.")
+    } finally {
+      if (sameScope() && id === readId) setReadingFile(false)
     }
   }
   let confirmingDiscard = false
   const discardAllowed = async (action: "close" | "reload") => {
-    // Reload preserves both the pending Markdown and the new folder files.
+    // Reload preserves the pending Markdown and folder drafts.
     const losingDraft =
-      action === "close" && (newFolderDirty || source().trim())
+      action === "close" &&
+      (newFolderDirty || editedFoldersDirty || source().trim())
     if (!dirty() && !losingDraft) return true
     if (confirmingDiscard) return false
     confirmingDiscard = true
@@ -359,7 +405,7 @@ export function AgentSkillsDialog(props: {
             </T>
           </DialogDescription>
         </DialogHeader>
-        <Show when={query.isError && !draft.view}>
+        <Show when={loadFailed() && !draft.view}>
           <p role="alert">
             <T>Couldn't load skills.</T>
           </p>
@@ -367,7 +413,7 @@ export function AgentSkillsDialog(props: {
             <T>Retry</T>
           </Button>
         </Show>
-        <Show when={query.isPending && !draft.view}>
+        <Show when={!loadFailed() && !draft.view}>
           <p role="status">
             <T>Loading skills…</T>
           </p>
@@ -376,11 +422,16 @@ export function AgentSkillsDialog(props: {
           <fieldset disabled={busy()} class="space-y-4">
             <Show when={sameScope() && principal}>
               <SpaceSkills
-                folders={query.isSuccess ? (query.data.folders ?? []) : []}
+                // A failed refresh retains the last data. Unmounting the
+                // folder editors would also discard their local drafts.
+                folders={query.isPending ? [] : (query.data?.folders ?? [])}
                 kg={initialGraph}
                 principal={requirePrincipal}
                 sameScope={sameScope}
                 refresh={() => query.refetch({ throwOnError: true })}
+                onEditedFoldersDirtyChange={(dirty) => {
+                  editedFoldersDirty = dirty
+                }}
                 onNewFolderDirtyChange={(dirty) => {
                   newFolderDirty = dirty
                 }}
@@ -483,6 +534,18 @@ export function AgentSkillsDialog(props: {
                       class="min-h-48 rounded-md border bg-background p-2 font-mono text-sm"
                       value={current()?.markdown ?? ""}
                       onInput={(e) => change("markdown", e.currentTarget.value)}
+                      onBlur={() => {
+                        enterFromSave = false
+                      }}
+                      onKeyDown={(event) => {
+                        if (!event.repeat) enterFromSave = false
+                        if (
+                          enterFromSave &&
+                          event.key === "Enter" &&
+                          !isComposingKey(event)
+                        )
+                          event.preventDefault()
+                      }}
                     />
                   </label>
                   <Show when={problemWith("markdown")}>
@@ -550,16 +613,20 @@ export function AgentSkillsDialog(props: {
                 </Button>
                 <Button
                   variant="outline"
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={() => {
                     const skill = current()
                     if (!skill || !sameScope()) return
                     try {
                       downloadSkill(snapshot(skill))
-                      setMessage(
+                      setDownloadMessage(
                         "Downloaded SKILL.md with the current editor contents."
                       )
                     } catch (error) {
-                      setMessage(
+                      setDownloadMessage(
                         error instanceof Error
                           ? error.message
                           : "Couldn’t download the skill."
@@ -586,24 +653,39 @@ export function AgentSkillsDialog(props: {
                 <label class="grid gap-1 text-sm">
                   <T>Choose Markdown file</T>
                   <input
+                    ref={markdownFile}
                     type="file"
                     class="w-full min-w-0"
                     accept=".md,text/markdown"
-                    onChange={(e) => void loadFile(e.currentTarget.files?.[0])}
+                    onChange={(e) => void loadFile(e.currentTarget)}
                   />
                 </label>
+                <Show when={fileError()}>
+                  <p role="alert" class="text-sm text-destructive">
+                    {fileError()}
+                  </p>
+                </Show>
                 <label class="grid gap-1 text-sm">
                   <T>Or paste a skill</T>
                   <textarea
                     class="min-h-28 rounded-md border bg-background p-2 font-mono text-sm"
                     value={source()}
-                    onInput={(e) => setSource(e.currentTarget.value)}
+                    onInput={(e) => {
+                      // A slow file read must not overwrite a later paste.
+                      readId++
+                      setReadingFile(false)
+                      setFileError("")
+                      if (markdownFile) markdownFile.value = ""
+                      setSource(e.currentTarget.value)
+                    }}
                   />
                 </label>
                 <Button
                   variant="outline"
                   disabled={
-                    !source().trim() || (draft.view?.skills.length ?? 0) >= 32
+                    readingFile() ||
+                    !source().trim() ||
+                    (draft.view?.skills.length ?? 0) >= 32
                   }
                   onClick={() => imported.mutate()}
                 >
@@ -619,9 +701,9 @@ export function AgentSkillsDialog(props: {
             </p>
           </fieldset>
         </Show>
-        <Show when={message()}>
+        <Show when={status().text}>
           <p role="status" class="text-sm">
-            {message()}
+            {status().text}
           </p>
         </Show>
         <DialogFooter class="gap-2">

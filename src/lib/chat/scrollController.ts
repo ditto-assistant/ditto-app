@@ -371,7 +371,10 @@ interface ControllerOptions {
 }
 
 export interface RevealOptions {
-  /** "nearest" minimal scroll, "center" centres, "start" aligns top at `insetPx`. */
+  /**
+   * "nearest" minimal scroll, "start" aligns top at `insetPx`, "center"
+   * centres, but keeps the target's top at least `insetPx` below the view's.
+   */
   block?: "nearest" | "center" | "start"
   insetPx?: number
   smooth?: boolean
@@ -737,7 +740,11 @@ export function createChatScrollController(
       let delta = 0
       if (block === "start") delta = rect.top - (boxTop + insetPx)
       else if (block === "center")
-        delta = rect.top + rect.height / 2 - (boxTop + box.bottom) / 2
+        // Centring a target taller than the view would hide its start.
+        delta = Math.min(
+          rect.top + rect.height / 2 - (boxTop + box.bottom) / 2,
+          rect.top - (boxTop + insetPx)
+        )
       else if (rect.top < boxTop) delta = rect.top - boxTop
       else if (rect.bottom > box.bottom)
         delta = Math.min(rect.bottom - box.bottom, rect.top - boxTop)

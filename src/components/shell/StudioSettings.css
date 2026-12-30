@@ -121,7 +121,11 @@
   width: 100%;
   min-width: 0;
   min-height: 0;
+  /* clip, not hidden: scrollIntoView() and focus() inside a page can still
+     scroll a hidden box, which slides the page under the top bar where no one
+     can scroll it back. hidden stays for browsers without clip. */
   overflow: hidden;
+  overflow: clip;
 }
 .studio-shell
   .studio-settings-layout[data-space="settings"]
