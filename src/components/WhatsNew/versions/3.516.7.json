@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Make agent settings easier to update",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Jump straight to your Ditto handle",
+          "description": "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor."
+        },
+        {
+          "type": "improved",
+          "title": "Understand model choices for your plan",
+          "description": "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using."
+        }
+      ]
+    }
+  ]
+}
