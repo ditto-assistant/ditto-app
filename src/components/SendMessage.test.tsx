@@ -4762,6 +4762,26 @@ describe("SendMessage", () => {
       expect(mockPrompt).not.toHaveBeenCalled()
     })
 
+    it("leaves Shift+Enter for a newline while mentions are open", async () => {
+      mockUseGitHubStatus.mockReturnValue({
+        data: { connected: true },
+        isLoading: false,
+        isPending: false,
+        status: "success",
+        isSuccess: true,
+      })
+      renderSendMessage()
+      const textarea = screen.getByTestId("chat-composer-textarea")
+      fireEvent.input(textarea, { target: { value: "Use @git" } })
+      expect(
+        fireEvent.keyDown(textarea, { key: "Enter", shiftKey: true })
+      ).toBe(true)
+      expect(textarea).toHaveValue("Use @git")
+      expect(fireEvent.keyDown(textarea, { key: "Enter" })).toBe(false)
+      await waitFor(() => expect(textarea).toHaveValue("Use @GitHub "))
+      expect(mockPrompt).not.toHaveBeenCalled()
+    })
+
     it("accepts a mention with plain Tab and leaves modified Tab alone", async () => {
       mockUseGitHubStatus.mockReturnValue({
         data: { connected: true },

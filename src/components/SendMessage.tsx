@@ -9574,7 +9574,8 @@ export default function SendMessage(props: SendMessageProps) {
       }
       const plainTab =
         e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey
-      if (e.key === "Enter" || plainTab) {
+      const lineBreak = e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey
+      if ((e.key === "Enter" && !lineBreak) || plainTab) {
         e.preventDefault()
         const item = mentionFiltered()[mentionIndex()]
         if (item) handleMentionSelect(item)
