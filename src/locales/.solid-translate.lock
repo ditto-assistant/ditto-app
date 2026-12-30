@@ -93466,6 +93466,14 @@
       "hash": "3dffb153f6e63744",
       "source": "Repeat at most this many times"
     },
+    "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": {
+      "hash": "f5ac3956554a4fc3",
+      "source": "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken."
+    },
+    "The earlier branches already cover every case, so this one is never taken.": {
+      "hash": "8b990164b6951f57",
+      "source": "The earlier branches already cover every case, so this one is never taken."
+    },
     "No step or input here is called “{{key}}”, so there is nothing to check.": {
       "hash": "8c128d9ca2f1c608",
       "source": "No step or input here is called “{{key}}”, so there is nothing to check."

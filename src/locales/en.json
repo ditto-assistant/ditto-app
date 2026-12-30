@@ -13020,6 +13020,8 @@
   "no spending limit": "no spending limit",
   "No spending limit": "No spending limit",
   "No standing approvals yet": "No standing approvals yet",
+  "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.": "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken.",
+  "The earlier branches already cover every case, so this one is never taken.": "The earlier branches already cover every case, so this one is never taken.",
   "No step or input here is called “{{key}}”, so there is nothing to check.": "No step or input here is called “{{key}}”, so there is nothing to check.",
   "No step uses this yet.": "No step uses this yet.",
   "No steps have run yet.": "No steps have run yet.",

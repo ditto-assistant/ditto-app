@@ -1328,6 +1328,30 @@ describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
     ).toEqual(["3. C", "4. D"])
   })
 
+  it("starts the second branch on no, and says when a branch is never taken (DITTO-4973)", () => {
+    const h = mount({ steps: [ask("a"), decide, ask("c"), ask("d")] })
+    for (let i = 0; i < 2; i++) {
+      fireEvent.click(addBranch()!)
+      flush()
+    }
+    expect(
+      (h.spec().edges ?? []).flatMap((e) => (e.guard ? [e.guard.op] : []))
+    ).toEqual(["truthy", "falsy"])
+    expect(screen.queryByText(/never taken/)).toBeNull()
+
+    fireEvent.change(screen.getAllByLabelText("Operator")[1], {
+      target: { value: "truthy" },
+    })
+    flush()
+    expect(
+      screen.getAllByText(/never taken/).map((n) => n.textContent)
+    ).toEqual([
+      "The branch to “3. C” has the same condition and is checked first, so this one is never taken.",
+    ])
+    // A note only: the workflow can still be saved.
+    expect(h.validationError()).toBeNull()
+  })
+
   it("still shows a branch that was saved pointing back, and says how to fix it", () => {
     const h = mount({
       steps: [ask("a"), decide, ask("c")],
