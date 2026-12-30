@@ -2099,9 +2099,11 @@ export const WorkflowEditor: Component<{
   }
   const hasUnsavedEdits = (): boolean => {
     if (savedWorkflow()) return editedSinceOpen()
+    // Created, and the page is still open: its schedule didn't save, and later
+    // edits are no longer kept as a draft.
+    if (createdId()) return true
     return (
       continuing() &&
-      !createdId() &&
       editedSinceOpen() &&
       (requestContent() !== requestAtOpen || !draftKeepsSchedule())
     )
@@ -2226,7 +2228,7 @@ export const WorkflowEditor: Component<{
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
-    if (savedWorkflow()) {
+    if (savedWorkflow() || createdId()) {
       if (!hasUnsavedEdits()) return true
       return requestConfirmation({
         title: t(msg("Discard unsaved changes?")),
@@ -2516,7 +2518,7 @@ export const WorkflowEditor: Component<{
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
       if (!savedWorkflow()) {
-        const first = !created && !isEdit()
+        const first = !created
         created = { recipeId, specKey, kgId: recipeKgId }
         setCreatedId(recipeId)
         if (first) {

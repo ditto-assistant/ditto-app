@@ -604,6 +604,17 @@ describe("workflow draft exits", () => {
     await new Promise((done) => setTimeout(done, 1_000))
     expect(state.update).toHaveBeenCalledTimes(saves)
 
+    // So leaving now would lose that edit and the schedule: it asks.
+    state.confirm.mockResolvedValue(false)
+    const elsewhere = vi.fn()
+    runAfterSurfaceLeave(elsewhere)
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Discard unsaved changes?",
+    })
+    await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
+    expect(elsewhere).not.toHaveBeenCalled()
+
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
@@ -611,6 +622,13 @@ describe("workflow draft exits", () => {
       id: "draft-9",
       spec: { status: "active" },
     })
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+    // It became a workflow once, and is counted once.
+    expect(
+      state.track.mock.calls.filter(
+        ([, props]) => props.action === "workflow_created"
+      )
+    ).toHaveLength(1)
   })
 
   it("stays on an edited workflow until the person agrees to discard", async () => {
