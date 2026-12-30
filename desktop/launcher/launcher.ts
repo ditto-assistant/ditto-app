@@ -42,7 +42,7 @@ import {
   type SpotlightConflict,
 } from "./model"
 import { pickBox } from "./boxPicker"
-import { cutOut } from "./faces"
+import { colorDisc, cutOut } from "./faces"
 import {
   accessibilityTurnedOn,
   type ChatComputer,
@@ -136,11 +136,9 @@ function cutFaces(picture: Buffer, window: Frame, areas: Frame[]) {
   const { width, height } = image.getSize()
   const bitmap = { data: image.toBitmap(), width, height }
   return areas.map((area) => {
-    const face = cutOut(
-      bitmap,
-      { ...area, x: area.x - window.x, y: area.y - window.y },
-      width / window.w
-    )
+    const at = { ...area, x: area.x - window.x, y: area.y - window.y }
+    const scale = width / window.w
+    const face = cutOut(bitmap, at, scale) ?? colorDisc(bitmap, at, scale)
     return (
       face &&
       nativeImage

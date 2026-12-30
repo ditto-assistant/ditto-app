@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import { readChats } from "./chatList"
 import { GROK_WINDOW, grokElements } from "./chatList.fixtures"
-import { type Bitmap, cutOut } from "./faces"
+import { type Bitmap, colorDisc, cutOut } from "./faces"
 
 /** A dark window with filled circles on it: [x, y, radius, brightness]. */
 function shot(
@@ -48,6 +48,23 @@ describe("cutting out a face", () => {
     expect(cutOut(shot(100, 100, [[50, 50, 6, 200]]), area, 1)).toBeNull()
     expect(cutOut(shot(100, 100, []), { ...area, x: 95 }, 1)).toBeNull()
   })
+})
+
+it("falls back to the color of what is there", () => {
+  const area = { x: 0, y: 0, w: 100, h: 50 }
+  // A wide shape, which is no face to cut out, with a small green dot.
+  const image = shot(100, 50, [])
+  for (let i = 0; i < 100 * 50; i++) {
+    const [x, y] = [i % 100, Math.floor(i / 100)]
+    if (x > 5 && x < 95 && y > 14 && y < 40)
+      image.data.set([200, 60, 90, 255], i * 4)
+    if (x < 5 && y < 5) image.data.set([0, 255, 0, 255], i * 4)
+  }
+  expect(cutOut(image, area, 1)).toBeNull()
+  const disc = colorDisc(image, area, 1)
+  expect(pixel(disc, 32, 32)).toEqual([200, 60, 90, 255])
+  expect(pixel(disc, 0, 0)).toEqual([0, 0, 0, 0])
+  expect(colorDisc(shot(100, 50, []), area, 1)).toBeNull()
 })
 
 it("looks for faces above a tile's name and beside a row's", () => {

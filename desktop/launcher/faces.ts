@@ -118,3 +118,45 @@ export function cutOut(
     }
   return { data: out, width: side, height: side }
 }
+
+const DISC = 64
+
+/**
+ * A disc of the color most of `area` has, for a face that can't be cut out
+ * whole. Null when nothing there has a color of its own.
+ */
+export function colorDisc(
+  { data, width, height }: Bitmap,
+  area: Frame,
+  scale: number
+): Bitmap | null {
+  const colors = new Map<number, { size: number; from: number }>()
+  let total = 0
+  const right = Math.min(width, (area.x + area.w) * scale)
+  const bottom = Math.min(height, (area.y + area.h) * scale)
+  for (let y = Math.max(0, Math.round(area.y * scale)); y < bottom; y++)
+    for (let x = Math.max(0, Math.round(area.x * scale)); x < right; x++) {
+      total++
+      const from = (y * width + x) * 4
+      const [a, b, c] = data.subarray(from, from + 3)
+      // Greys are the window, its text or its shadows.
+      if (Math.max(a, b, c) - Math.min(a, b, c) < 40) continue
+      const near = ((a >> 4) << 8) | ((b >> 4) << 4) | (c >> 4)
+      const seen = colors.get(near)
+      if (seen) seen.size++
+      else colors.set(near, { size: 1, from })
+    }
+  const [most] = [...colors.values()].sort((a, b) => b.size - a.size)
+  // A dot for an unread message is far smaller.
+  if (!most || most.size < total * 0.08) return null
+  const out = new Uint8Array(DISC * DISC * 4)
+  const middle = (DISC - 1) / 2
+  for (let i = 0; i < DISC * DISC; i++) {
+    const x = (i % DISC) - middle
+    const y = Math.floor(i / DISC) - middle
+    if (x * x + y * y > middle * middle) continue
+    out.set(data.subarray(most.from, most.from + 3), i * 4)
+    out[i * 4 + 3] = 255
+  }
+  return { data: out, width: DISC, height: DISC }
+}
