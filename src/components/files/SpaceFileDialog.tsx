@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   Show,
@@ -28,12 +29,17 @@ import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, useT } from "@/i18n"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
+import { focusRowOrBeside } from "./fileRowFocus"
 import {
   copiedFile,
   copyFieldValue,
+  fileFolderPath,
+  movedFile,
+  moveFieldValue,
   spaceFileLink,
   validFilePath,
 } from "./spaceFileActions"
@@ -41,6 +47,8 @@ import {
 export default function SpaceFileDialog(props: {
   file: AgentArtifact
   action: "copy" | "move"
+  /** The row's menu button, which asked for the dialog. */
+  trigger?: () => HTMLElement | undefined
   onClose: () => void
 }) {
   const t = useT()
@@ -54,7 +62,7 @@ export default function SpaceFileDialog(props: {
   const source = graph().kgID
   const uid = user()?.uid
   const copying = props.action === "copy"
-  const initial = copying ? copyFieldValue(file, true) : path
+  const initial = copying ? copyFieldValue(file, true) : moveFieldValue(file)
   const [nextPath, setNextPath] = createSignal(initial)
   const [destination, setDestination] = createSignal(source)
   const [error, setError] = createSignal("")
@@ -63,6 +71,7 @@ export default function SpaceFileDialog(props: {
   const [resultName, setResultName] = createSignal("")
   const [resultTitle, setResultTitle] = createSignal("")
   const [edited, setEdited] = createSignal(false)
+  const hintId = createUniqueId()
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -92,17 +101,19 @@ export default function SpaceFileDialog(props: {
     }
   )
   const next = () =>
-    copying ? copiedFile(file, nextPath()) : { path: nextPath(), title }
+    copying ? copiedFile(file, nextPath()) : movedFile(file, nextPath())
   // The typed value is checked too: its extension may be the one people see.
   const validName = () =>
     validFilePath(nextPath(), nextPath()) && validFilePath(next().path, path)
+  const nameTaken = () =>
+    copying && destination() === source && next().path === path
   const allowed = () =>
     current() &&
     !busy() &&
     !resultLink() &&
     (copying ? !!target() : graph().canWrite) &&
     validName() &&
-    (destination() !== source || next().path !== path)
+    (copying ? !nameTaken() : next().path !== path || next().title !== title)
 
   const submit = async () => {
     if (!uid || !allowed()) return
@@ -132,7 +143,7 @@ export default function SpaceFileDialog(props: {
               artifactId: id,
               kg: source,
               path: newPath,
-              title,
+              title: newTitle,
               baseRevision: revision,
             },
             uid
@@ -149,7 +160,13 @@ export default function SpaceFileDialog(props: {
         setResultTitle(newTitle)
         setResultLink(spaceFileLink(alias, saved))
       } else {
-        toast.success(t(msg("File moved")))
+        toast.success(
+          fileFolderPath(newPath) === fileFolderPath(path)
+            ? t(msg("File renamed"))
+            : t(msg("File moved"))
+        )
+        // The row leaves the list when it no longer matches the open folder.
+        holdFocusWhileDropped(focusRowOrBeside(props.trigger?.()))
         props.onClose()
       }
     } catch (e) {
@@ -175,6 +192,7 @@ export default function SpaceFileDialog(props: {
   return (
     <Dialog
       open={!!current()}
+      returnFocusTo={props.trigger}
       onOpenChange={(open) => {
         if (!open && !busy()) props.onClose()
       }}
@@ -284,17 +302,24 @@ export default function SpaceFileDialog(props: {
                   setNextPath(e.currentTarget.value)
                   setError("")
                 }}
-                aria-invalid={validName() ? "false" : "true"}
+                aria-invalid={validName() && !nameTaken() ? "false" : "true"}
+                aria-describedby={hintId}
               />
             </label>
-            <p class="text-sm text-muted-foreground">
+            <p id={hintId} class="text-sm text-muted-foreground">
               {validName()
                 ? copying
-                  ? t(
-                      msg(
-                        "Anyone with access to the destination can read this separate copy. The original and its share links stay where they are."
+                  ? nameTaken()
+                    ? t(
+                        msg(
+                          "The original already has this name. Choose a different name or folder."
+                        )
                       )
-                    )
+                    : t(
+                        msg(
+                          "Anyone with access to the destination can read this separate copy. The original and its share links stay where they are."
+                        )
+                      )
                   : t(
                       msg(
                         "Use / between folders. This moves the file within the current Space and keeps its links."

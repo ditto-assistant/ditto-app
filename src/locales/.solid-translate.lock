@@ -72274,6 +72274,10 @@
       "hash": "3d4106f8ccc23e60",
       "source": "The file changed or a file already uses that path. Refresh the Library and try again."
     },
+    "The original already has this name. Choose a different name or folder.": {
+      "hash": "06390c9ae52ad29b",
+      "source": "The original already has this name. Choose a different name or folder."
+    },
     "The file changed or that path is already taken. Refresh the Library or choose a different name.": {
       "hash": "81e0f921974fa104",
       "source": "The file changed or that path is already taken. Refresh the Library or choose a different name."
