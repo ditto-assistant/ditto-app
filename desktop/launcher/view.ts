@@ -19,6 +19,7 @@ import {
   chatProblem,
   type Destination,
   destinationGroup,
+  namedChats,
   pickerGroups,
 } from "./chats"
 import {
@@ -62,6 +63,8 @@ export type RowAction =
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
   | { type: "pick-chat"; chat: LauncherChat }
+  /** Found by name in the main search: the message comes next. */
+  | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
   | { type: "write-open-chat"; app: LauncherApp }
   | { type: "send-open-chat"; app: LauncherApp; target: OpenChatTarget }
@@ -472,7 +475,14 @@ export function buildView(input: ViewInput): View {
     label: "Results",
     rows: scored.map((hit) => hit.row),
   }
-  const best = Math.max(0, ...scored.map((hit) => hit.match))
+  const named = input.asking || hasFiles ? [] : namedChats(input)
+  const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }
+  // Whichever was named better is what Enter opens. A tie stays with the app.
+  const byName =
+    (named[0]?.score ?? 0) > (scored[0]?.score ?? 0)
+      ? [message, matches]
+      : [matches, message]
+  const best = Math.max(0, ...[...scored, ...named].map((hit) => hit.match))
   const ask = askGroup(input)
 
   const answer = input.asking || hasFiles ? null : calculate(input.text)
@@ -509,7 +519,7 @@ export function buildView(input: ViewInput): View {
       ].filter((group) => group.rows.length > 0),
     }
   if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
-    const others = input.asking || hasFiles ? [] : [matches]
+    const others = input.asking || hasFiles ? [] : byName
     return {
       mode: "prompt",
       groups: [ask, ...others, resultGroup(input.results)].filter(
@@ -521,7 +531,7 @@ export function buildView(input: ViewInput): View {
   return {
     mode: "search",
     groups: [
-      matches,
+      ...byName,
       resultGroup(input.results),
       {
         label: "Ask",
