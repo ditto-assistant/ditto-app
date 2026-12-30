@@ -20394,6 +20394,7 @@
   "This export remains scoped to {0}, even if you switch workspaces elsewhere.": "Cet export reste limité à {0}, même si vous changez d'espace de travail ailleurs.",
   "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.": "Cet export est introuvable. Il appartient peut-être à un autre compte : connectez-vous au compte qui l’a demandé.",
   "This field is required.": "Ce champ est obligatoire.",
+  "This is a long post. X only accepts it from accounts with X Premium.": "C'est un post long. X ne l'accepte que depuis les comptes avec X Premium.",
   "this file": "ce fichier",
   "This file already exists. Choose a different path.": "Ce fichier existe déjà. Choisissez un autre chemin.",
   "This file changed after your edit started": "Ce fichier a été modifié après le début de votre édition",

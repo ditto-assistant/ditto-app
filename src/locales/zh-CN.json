@@ -20394,6 +20394,7 @@
   "This export remains scoped to {0}, even if you switch workspaces elsewhere.": "此导出仍限定于 {0}，即使您切换到其他工作区。",
   "This export wasn't found. It may belong to a different account: sign in to the account that asked for it.": "找不到此次导出。它可能属于其他帐户：请登录申请导出的帐户。",
   "This field is required.": "此字段为必填项。",
+  "This is a long post. X only accepts it from accounts with X Premium.": "这是一篇长帖。X 仅接受 X Premium 账号发布长帖。",
   "this file": "此文件",
   "This file already exists. Choose a different path.": "该文件已存在。请选择其他路径。",
   "This file changed after your edit started": "此文件在您开始编辑后已更改",
