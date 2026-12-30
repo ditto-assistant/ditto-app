@@ -97,6 +97,8 @@ interface ComposerSnapshot {
   replyingTo: MessageReplyDraft | null
 }
 type AttachmentDraft = Pick<ComposerSnapshot, "images" | "documents" | "audios">
+/** What a sent edit carried. */
+type SentEdit = AttachmentDraft & Pick<ComposerSnapshot, "message">
 /** An unsent edit kept with its chat while another chat is open. */
 interface HeldMessageEdit extends AttachmentDraft {
   edit: MessageEditDraft
@@ -150,8 +152,12 @@ interface ComposeContextType {
    * Ends an edit whose original message is gone, wherever the person is now.
    * Returns a function that puts the draft set aside for the edit back in the
    * box, or null when there is none. Call it once the sent text is cleared.
+   * Whatever was added since `sent` stays, without a second copy of `sent`.
    */
-  finishMessageEdit: (edit: MessageEditDraft) => (() => void) | null
+  finishMessageEdit: (
+    edit: MessageEditDraft,
+    sent: SentEdit
+  ) => (() => void) | null
   /** Whether this edit is still open in its chat, holding exactly this text. */
   keepsMessageEdit: (edit: MessageEditDraft, text: string) => boolean
   replyingTo: Accessor<MessageReplyDraft | null>
@@ -328,6 +334,8 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const attachmentDrafts = new Map<string, AttachmentDraft>()
   // Unsent edits of chats that are not open, under the same keys and rules.
   const heldEdits = new Map<string, HeldMessageEdit>()
+  // Files still being checked when their edit was sent join the next draft.
+  const sentEdits = new WeakSet<MessageEditDraft>()
   let previousAttachmentScope: AttachmentScope | null = null
   let attachmentScopeEpoch = 0
   let nextValidationToken = 0
@@ -715,9 +723,13 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     const scope = attachmentScope()
     const account = previousAccountScope
     const epoch = attachmentScopeEpoch
-    const edit = editingMessage()
+    const selectedForEdit = editingMessage()
     return (files: readonly File[]) => {
       flush()
+      const edit =
+        selectedForEdit && sentEdits.has(selectedForEdit)
+          ? null
+          : selectedForEdit
       if (files.length === 0 || account !== previousAccountScope) return
       const key = currentAttachmentKey(scope)
       const active = previousAttachmentScope?.key === key
@@ -931,12 +943,29 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     persistDraft(snapshot.message, snapshot.replyingTo)
   }
 
-  const finishMessageEdit = (edit: MessageEditDraft) => {
+  const finishMessageEdit = (edit: MessageEditDraft, sent: SentEdit) => {
     flush()
+    sentEdits.add(edit)
+    const unsentFiles = (draft: AttachmentDraft): AttachmentDraft => ({
+      images: draft.images.filter((file) => !sent.images.includes(file)),
+      documents: draft.documents.filter(
+        (file) => !sent.documents.includes(file)
+      ),
+      audios: draft.audios.filter((file) => !sent.audios.includes(file)),
+    })
     if (editingMessage() !== edit) {
       // Another chat is open. The edit's own chat already has its draft saved.
-      for (const [key, held] of heldEdits)
-        if (held.edit === edit) heldEdits.delete(key)
+      for (const [key, held] of heldEdits) {
+        if (held.edit !== edit) continue
+        heldEdits.delete(key)
+        const files = attachmentDrafts.get(key)
+        const added = unsentFiles(held)
+        rememberAttachments(key, {
+          images: [...(files?.images ?? []), ...added.images],
+          documents: [...(files?.documents ?? []), ...added.documents],
+          audios: [...(files?.audios ?? []), ...added.audios],
+        })
+      }
       return null
     }
     const before = composerBeforeEdit
@@ -956,16 +985,22 @@ export function ComposeProvider(props: { children: JSX.Element }) {
     return () => {
       flush()
       // Anything in the box now was added while the edit was being sent.
-      const typed = localMessage()
+      const box = localMessage()
+      const typed = (
+        sent.message && box.startsWith(sent.message)
+          ? box.slice(sent.message.length)
+          : box
+      ).trimStart()
+      const added = unsentFiles(readAttachments())
       const message =
         before.message && typed
           ? `${before.message.trimEnd()}\n\n${typed}`
           : before.message || typed
       const reply = replyingTo() ?? before.replyingTo
       setLocalMessage(message)
-      setImages((current) => [...before.images, ...current])
-      setDocuments((current) => [...before.documents, ...current])
-      setAudios((current) => [...before.audios, ...current])
+      setImages([...before.images, ...added.images])
+      setDocuments([...before.documents, ...added.documents])
+      setAudios([...before.audios, ...added.audios])
       setReplyingToSignal(reply)
       setUserHasTyped(true)
       persistDraft(message, reply)

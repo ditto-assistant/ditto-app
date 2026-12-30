@@ -7626,7 +7626,12 @@ export default function SendMessage(props: SendMessageProps) {
             submissionRevision = current
             ownedSubmission.revision = current
           }
-          restoreDraftBehindEdit = finishMessageEdit(messageEdit)
+          restoreDraftBehindEdit = finishMessageEdit(messageEdit, {
+            message: submittedMessageText,
+            images: submittedDraft.images,
+            documents: submittedDraft.documents,
+            audios: submittedDraft.audios,
+          })
           dispatchMemoryUpdated({
             memoryId: messageEdit.pairID,
             action: "deleted",

@@ -253,10 +253,12 @@ const mockIsAnyThreadWaiting = vi.fn(() =>
 )
 const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
 const mockRestoreDraftBehindEdit = vi.fn()
-const mockFinishMessageEdit = vi.fn((_edit: unknown): (() => void) | null => {
-  mockEditingMessage[1](null)
-  return mockRestoreDraftBehindEdit
-})
+const mockFinishMessageEdit = vi.fn(
+  (..._args: unknown[]): (() => void) | null => {
+    mockEditingMessage[1](null)
+    return mockRestoreDraftBehindEdit
+  }
+)
 const mockKeepsMessageEdit = vi.fn(
   (_edit: unknown, _text: string): boolean => false
 )
@@ -9550,6 +9552,10 @@ describe("SendMessage", () => {
 
       await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
       expect(boxAtRestore).toBe("")
+      expect(mockFinishMessageEdit).toHaveBeenCalledWith(
+        expect.objectContaining({ pairID: "pair-edit" }),
+        { message: "revised text", images: [], documents: [], audios: [] }
+      )
       expect(mockMessage[0]()).toBe("half a thought")
     })
 

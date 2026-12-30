@@ -321,6 +321,13 @@ describe("ComposeProvider callback registration", () => {
   })
 })
 
+const sentEdit = (message: string, documents: File[] = []) => ({
+  message,
+  images: [],
+  documents,
+  audios: [],
+})
+
 describe("ComposeProvider message editing", () => {
   it("restores the prior draft and attachments when an edit is canceled", () => {
     const compose = renderComposeProvider()
@@ -404,7 +411,10 @@ describe("ComposeProvider message editing", () => {
     compose().setMessage("new text")
     flush()
 
-    const restore = compose().finishMessageEdit(compose().editingMessage()!)
+    const restore = compose().finishMessageEdit(
+      compose().editingMessage()!,
+      sentEdit("new text")
+    )
     flush()
     expect(compose().editingMessage()).toBeNull()
     expect(compose().message()).toBe("new text")
@@ -429,18 +439,46 @@ describe("ComposeProvider message editing", () => {
     flush()
     compose().beginMessageEdit("pair-2", "old text")
     flush()
-    const restore = compose().finishMessageEdit(compose().editingMessage()!)
+    const restore = compose().finishMessageEdit(
+      compose().editingMessage()!,
+      sentEdit("old text")
+    )
     compose().setMessage("typed since")
     restore?.()
     flush()
     expect(compose().message()).toBe("draft\n\ntyped since")
   })
 
+  it("does not bring the sent text or files back with what was added since", () => {
+    const compose = renderComposeProvider()
+    const sentFile = new File(["sent"], "sent.pdf")
+    const newFile = new File(["new"], "new.pdf")
+    compose().setMessage("draft")
+    flush()
+    compose().beginMessageEdit("pair-2", "old text")
+    flush()
+    compose().setMessage("new text and more")
+    compose().setDocuments([sentFile, newFile])
+    flush()
+    compose().finishMessageEdit(
+      compose().editingMessage()!,
+      sentEdit("new text", [sentFile])
+    )?.()
+    flush()
+    expect(compose().message()).toBe("draft\n\nand more")
+    expect(compose().documents()).toEqual([newFile])
+  })
+
   it("has nothing to bring back when there was no draft", () => {
     const compose = renderComposeProvider()
     compose().beginMessageEdit("pair-2", "old text")
     flush()
-    expect(compose().finishMessageEdit(compose().editingMessage()!)).toBeNull()
+    expect(
+      compose().finishMessageEdit(
+        compose().editingMessage()!,
+        sentEdit("old text")
+      )
+    ).toBeNull()
   })
 
   it("captures the concrete knowledge graph for a shared-message edit", () => {
@@ -928,7 +966,9 @@ describe("ComposeProvider attachment draft ownership", () => {
     compose().beginMessageEdit("pair-b", "another message")
     flush()
 
-    expect(compose().finishMessageEdit(sent)).toBeNull()
+    expect(
+      compose().finishMessageEdit(sent, sentEdit("old message"))
+    ).toBeNull()
     flush()
     expect(compose().editingMessage()?.pairID).toBe("pair-b")
     expect(compose().message()).toBe("another message")
@@ -953,6 +993,32 @@ describe("ComposeProvider attachment draft ownership", () => {
     flush()
     expect(compose().documents()).toEqual([late])
   })
+
+  it.each(["before", "after"])(
+    "keeps a document checked %s its edit was sent from another chat",
+    (when) => {
+      const { compose, setScope } = scopedComposer()
+      const sentFile = file("sent.pdf")
+      const late = file("late.pdf")
+      compose().beginMessageEdit("pair-a", "old message")
+      flush()
+      compose().setDocuments([sentFile])
+      flush()
+      const edit = compose().editingMessage()!
+      const attach = compose().captureDocumentAttachmentTarget()
+      setScope("chat-b")
+      flush()
+      if (when === "before") attach([late])
+      compose().finishMessageEdit(edit, sentEdit("old message", [sentFile]))
+      if (when === "after") attach([late])
+      flush()
+      expect(compose().documents()).toEqual([])
+      setScope("chat-a")
+      flush()
+      expect(compose().editingMessage()).toBeNull()
+      expect(compose().documents()).toEqual([late])
+    }
+  )
 
   it("brings an edit back after a temporary chat", () => {
     const [temporary, setTemporary] = createSignal(false)
