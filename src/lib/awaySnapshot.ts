@@ -29,6 +29,13 @@ const workflowSchema = z.object({
   failures: z.number().optional(),
   failing: z.boolean().optional(),
 })
+/** A notification channel that got messages. Nobody in it waits for a reply. */
+const updateSchema = z.object({
+  sessionId: z.string().min(1),
+  provider: z.string(),
+  name: z.string().optional(),
+  count: z.number().default(1),
+})
 
 /**
  * What a "while you were away" turn points at. It never holds message text or
@@ -42,6 +49,7 @@ export const digestSchema = z.object({
   // What ran while they were away. A list this build cannot read is left out
   // rather than taking the decisions down with it.
   workflows: z.array(workflowSchema).optional().catch(undefined),
+  updates: z.array(updateSchema).optional().catch(undefined),
   counts: z
     .object({
       agentSends: z.number().optional(),
@@ -62,4 +70,5 @@ export const hasAwayRows = (snapshot: AwaySnapshot | undefined): boolean =>
   !!snapshot &&
   (snapshot.actions.length > 0 ||
     (snapshot.emails?.length ?? 0) > 0 ||
-    (snapshot.workflows?.length ?? 0) > 0)
+    (snapshot.workflows?.length ?? 0) > 0 ||
+    (snapshot.updates?.length ?? 0) > 0)

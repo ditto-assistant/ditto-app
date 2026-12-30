@@ -26718,6 +26718,10 @@
       "hash": "ecb1e8e6a5defe05",
       "source": "New chats will appear here."
     },
+    "New clothes": {
+      "hash": "2e98fd7b5ca996d2",
+      "source": "New clothes"
+    },
     "New code task": {
       "hash": "f6e7f40dfef642dd",
       "source": "New code task"
@@ -74118,6 +74122,38 @@
       "hash": "3c56604de73e8e7d",
       "source": "Mute a thread or agent"
     },
+    "1 update": {
+      "hash": "b89662bc1372692e",
+      "source": "1 update"
+    },
+    "{{count}} updates": {
+      "hash": "761fff0718572bba",
+      "source": "{{count}} updates"
+    },
+    "Could not change this notification channel": {
+      "hash": "951cdf68633b45cf",
+      "source": "Could not change this notification channel"
+    },
+    "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply.": {
+      "hash": "68fa0053d32673b7",
+      "source": "For bots and alerts. Ditto still remembers this chat, but your summaries list it as updates, not as someone waiting for a reply."
+    },
+    "Marked as a notification channel. Your summaries list it as updates.": {
+      "hash": "9602c9b25e500071",
+      "source": "Marked as a notification channel. Your summaries list it as updates."
+    },
+    "Memory and notifications": {
+      "hash": "63d714bf49c80da8",
+      "source": "Memory and notifications"
+    },
+    "No longer a notification channel.": {
+      "hash": "69fc44ddf797d43c",
+      "source": "No longer a notification channel."
+    },
+    "Notification channel": {
+      "hash": "ddc6ce29f43faf85",
+      "source": "Notification channel"
+    },
     "Mute conversations and agents": {
       "hash": "09db0e24ec0b5be7",
       "source": "Mute conversations and agents"
@@ -94141,6 +94177,150 @@
     "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later.": {
       "hash": "1bd5a547984ebb8a",
       "source": "Sending an edited message now restores the draft, attachments, and reply that were in the composer. Unsent edits also stay with their conversation when you switch chats, so you can return to them later."
+    },
+    "On phones, chat details now fill the screen and have a close button for an easier-to-read view. Tablets and desktop keep the side pane.": {
+      "hash": "cf002d018a6a9b09",
+      "source": "On phones, chat details now fill the screen and have a close button for an easier-to-read view. Tablets and desktop keep the side pane."
+    },
+    "Open chat details full screen": {
+      "hash": "6cd397e54812f570",
+      "source": "Open chat details full screen"
+    },
+    "See chat details on your phone": {
+      "hash": "b947c6e8fee695e5",
+      "source": "See chat details on your phone"
+    },
+    "A clearer desktop sign-in": {
+      "source": "A clearer desktop sign-in",
+      "hash": "9a0eab29fa911100"
+    },
+    "A more polished look for agent Pixels": {
+      "source": "A more polished look for agent Pixels",
+      "hash": "833416bb603ed606"
+    },
+    "Find people to message": {
+      "source": "Find people to message",
+      "hash": "7d20b1e7ff882c01"
+    },
+    "Find terminal commands faster": {
+      "source": "Find terminal commands faster",
+      "hash": "03f83dc0b43933f9"
+    },
+    "Get command suggestions in the launcher": {
+      "source": "Get command suggestions in the launcher",
+      "hash": "7c88b408d4e8099d"
+    },
+    "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.": {
+      "source": "If someone deletes the message you’re replying to, the reply is now shown as unavailable instead of appearing usable.",
+      "hash": "9dae17fe13355ff1"
+    },
+    "Keep agent moves clear": {
+      "source": "Keep agent moves clear",
+      "hash": "93ec9f2732952617"
+    },
+    "Keep the chosen Space selected during a move": {
+      "source": "Keep the chosen Space selected during a move",
+      "hash": "7b17f08e8bb3838f"
+    },
+    "Know when a replied-to message is unavailable": {
+      "source": "Know when a replied-to message is unavailable",
+      "hash": "f9eba96adca5e6cf"
+    },
+    "Reply to messages with confidence": {
+      "source": "Reply to messages with confidence",
+      "hash": "2104fdf8248d0e36"
+    },
+    "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.": {
+      "source": "Search by name to see which connected chat apps you can use to message someone. Choose an app to open the message step; your message is not sent until you confirm it.",
+      "hash": "f4dd135970aa22d3"
+    },
+    "Search for people in the desktop launcher": {
+      "source": "Search for people in the desktop launcher",
+      "hash": "bb7cf784ba1adec7"
+    },
+    "See when launcher sign-in is in progress": {
+      "source": "See when launcher sign-in is in progress",
+      "hash": "52ca6490b8db1e96"
+    },
+    "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.": {
+      "source": "The desktop launcher now suggests terminal commands by default, using your command history when you open the launcher. You can turn suggestions off, and that choice stays saved.",
+      "hash": "5242af2cc8096b47"
+    },
+    "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.": {
+      "source": "The launcher now tells you when sign-in is waiting and when it finishes. Starting sign-in again no longer cancels an earlier attempt, and the first attempt to finish completes sign-in.",
+      "hash": "51609c82b28009e7"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.",
+      "hash": "c25a348c4900a949"
+    },
+    "A cleaner Apps list": {
+      "hash": "1e0710dda4aff332",
+      "source": "A cleaner Apps list"
+    },
+    "After an agent move fails, holding Enter no longer starts the move again.": {
+      "hash": "191b17694e1e8d0e",
+      "source": "After an agent move fails, holding Enter no longer starts the move again."
+    },
+    "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes.": {
+      "hash": "e20c24b237527e38",
+      "source": "Agent Pixels now have a clean outline and more consistent face sizing across the home list, search, sidebar, and rail. Their outfits also appear at desktop sizes."
+    },
+    "Avoid repeated group toggles": {
+      "hash": "57c33d6cd4bbd869",
+      "source": "Avoid repeated group toggles"
+    },
+    "Change an agent's clothes": {
+      "hash": "a60084da9177dac8",
+      "source": "Change an agent's clothes"
+    },
+    "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose.": {
+      "hash": "7c5b1837f2a80b47",
+      "source": "Holding Enter on a notification group now toggles it only once, so the group stays in the state you chose."
+    },
+    "Keep agent moves under control": {
+      "hash": "45fc134ea82b3ead",
+      "source": "Keep agent moves under control"
+    },
+    "Make an agent's look your own": {
+      "hash": "99e6c68a2e27c3b5",
+      "source": "Make an agent's look your own"
+    },
+    "Prevent a held key from retrying a move": {
+      "hash": "967aba98226892c0",
+      "source": "Prevent a held key from retrying a move"
+    },
+    "Remove the extra count from Apps": {
+      "hash": "3ac0824f345d5c53",
+      "source": "Remove the extra count from Apps"
+    },
+    "See consistent Pixel faces and outfits": {
+      "hash": "e10d0d7aab43af1c",
+      "source": "See consistent Pixel faces and outfits"
+    },
+    "The Apps row no longer includes the extra count. Use Edit apps to open the app editor.": {
+      "hash": "2d17e98972e1b21c",
+      "source": "The Apps row no longer includes the extra count. Use Edit apps to open the app editor."
+    },
+    "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job.": {
+      "hash": "259987fffdfdea03",
+      "source": "Use Customize agent to choose new clothes and save the look. Outfits that match an agent's job now appear only for that job."
+    },
+    "Use notification groups with the keyboard": {
+      "hash": "95ff87757f36b0f3",
+      "source": "Use notification groups with the keyboard"
+    },
+    "Choose where notifications go": {
+      "source": "Choose where notifications go",
+      "hash": "03e36c4b913f6cd8"
+    },
+    "Set a connected chat as a notification channel": {
+      "source": "Set a connected chat as a notification channel",
+      "hash": "c7524057b7e51f50"
+    },
+    "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
+      "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.",
+      "hash": "7b7fa5c743c6f71b"
     }
   }
 }

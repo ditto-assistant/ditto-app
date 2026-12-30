@@ -43,8 +43,8 @@ import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
   addToZshHistory,
   openInTerminal,
+  QuietRuns,
   readShellHistory,
-  runQuietly,
   TERMINALS,
   watchShellHistory,
 } from "./shell"
@@ -129,7 +129,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const home = options.home ?? app.getPath("home")
   let commands: ShellCommand[] = []
   const runs: Record<string, ShellRun> = {}
-  const running = new Map<string, (now?: boolean) => void>()
+  const quietRuns = new QuietRuns(home)
+  /** A command that finished while the launcher was closed. */
+  let finished = ""
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -241,17 +243,15 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   }
 
   const runInBackground = async (line: string): Promise<void> => {
-    // Asked for again: the first may be stuck on a page that was closed.
-    running.get(line)?.()
     const at = Date.now()
-    const { done, stop } = runQuietly(line, home)
-    running.set(line, stop)
+    const ending = quietRuns.start(line)
     runs[line] = { phase: "running", said: "" }
     sendState()
-    const { ok, said } = await done
-    if (running.get(line) !== stop) return
-    running.delete(line)
+    const result = await ending
+    if (!result) return
+    const { ok, said } = result
     runs[line] = ok ? { phase: "done", said: "" } : { phase: "failed", said }
+    if (ok && !panel?.isVisible()) finished = line
     if (ok) await ranCommand(line, at)
     sendState()
     if (options.isQuitting() || !Notification.isSupported()) return
@@ -300,6 +300,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (!panel || panel.isDestroyed() || !panel.isVisible()) return
     panel.hide()
     send({ type: "hidden" })
+    // They have been told now.
+    for (const [line, { phase }] of Object.entries(runs))
+      if (phase === "failed") delete runs[line]
+    sendState()
     // While hidden, so the list never reorders under the person's hand.
     if (!scanning && performance.now() - historyAt > HISTORY_MS)
       void refreshHistory()
@@ -338,6 +342,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     window.show()
     if (process.platform !== "darwin") window.focus()
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
+    // macOS may not be allowed to show the notification that said so.
+    if (finished) send({ type: "notice", text: `Finished: ${finished}` })
+    finished = ""
   }
 
   const refreshSpotlight = async () => {
@@ -424,6 +431,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       window.destroy()
     })
     void refreshApps()
+    // Not before: someone who never opens the launcher has no use for it.
+    if (store.settings.commands && !unwatchHistory) followHistory()
     return window
   }
 
@@ -615,7 +624,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const { chat } = prompt
         if (chat && chat.app.id !== EMAIL_APP) {
           // Sent from behind the bar, which stays to say whether it went.
-          remember(chatKey(chat.id), "")
+          // The name it was found by finds it first the next time.
+          remember(chatKey(chat.id), args[1])
           const id = randomUUID()
           unconfirmed.set(id, prompt)
           deliver({ type: "prompt", id, prompt }, false)
@@ -717,7 +727,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (settings.commands !== before.commands) {
       // Turning it off also forgets what was run from here.
       if (!settings.commands) void store.update({ ran: [] })
-      followHistory()
+      if (panel || !settings.commands) followHistory()
     }
     await refreshSpotlight()
     sendState()
@@ -833,7 +843,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     open: show,
     async start() {
       await store.load()
-      if (store.settings.commands) followHistory()
       applyShortcut()
       if (store.settings.shortcut && !shortcutActive)
         options.logError("The launcher shortcut is taken by another app")
@@ -843,7 +852,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       app.once("will-quit", () => {
         stopWatching()
         unwatchHistory?.()
-        for (const stop of running.values()) stop(true)
+        quietRuns.stopAll()
         if (registered) globalShortcut.unregister(registered)
       })
       // Without a shortcut nobody asked for it, so it costs nothing until the

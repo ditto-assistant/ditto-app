@@ -19,6 +19,7 @@ import {
   chatProblem,
   type Destination,
   destinationGroup,
+  namedChats,
   pickerGroups,
 } from "./chats"
 import {
@@ -34,7 +35,7 @@ import {
   runKey,
 } from "./rank"
 import { calculate } from "./calculate"
-import { commandMatch, isDue, rhythmText } from "./commands"
+import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
 import {
   linkGroup,
   parseLink,
@@ -56,6 +57,8 @@ export type RowAction =
   | { type: "ask"; agentId: string | null }
   | { type: "pick-app"; app: LauncherChatApp }
   | { type: "pick-chat"; chat: LauncherChat }
+  /** Found by name in the main search: the message comes next. */
+  | { type: "write-chat"; chat: LauncherChat }
   | { type: "send-chat"; chat: LauncherChat }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand }
@@ -203,7 +206,8 @@ function shellRow(command: ShellCommand, input: ViewInput): Row {
   const { line, every, terminal } = command
   const run = input.runs[line]
   let detail = every === null ? "" : `Usually every ${rhythmText(every)}`
-  if (run?.phase === "running") detail = "Running…"
+  if (run?.phase === "running")
+    detail = isSignIn(line) ? "Waiting for you to sign in…" : "Running…"
   else if (run?.phase === "done") detail = "Done"
   else if (run) detail = ["Didn’t finish", run.said].filter(Boolean).join(": ")
   return {
@@ -222,7 +226,9 @@ function dueCommands(input: ViewInput): ShellCommand[] {
   const chained = new Set(
     due.filter(({ parts }) => parts.length > 1).flatMap(({ parts }) => parts)
   )
-  return due.filter(({ line }) => !chained.has(line)).slice(0, DUE_SHOWN)
+  return due
+    .filter(({ line }) => !chained.has(line) && !input.runs[line])
+    .slice(0, DUE_SHOWN)
 }
 
 function rankCommands(input: ViewInput, query: string) {
@@ -382,7 +388,18 @@ export function buildView(input: ViewInput): View {
   if (!query && !input.asking && !hasFiles) {
     // Fewer without agents, so the line about them shows without scrolling.
     const shownApps = input.connected ? 8 : 4
+    const ran = (running: boolean) =>
+      input.commands
+        .filter(({ line }) => {
+          const run = input.runs[line]
+          return run && (run.phase === "running") === running
+        })
+        .map((command) => shellRow(command, input))
     const groups: Group[] = [
+      {
+        label: "Commands",
+        rows: ran(false),
+      },
       {
         label: "Time to run",
         rows: dueCommands(input).map((command) => shellRow(command, input)),
@@ -395,6 +412,8 @@ export function buildView(input: ViewInput): View {
             agentRow(agent, { type: "open-agent", id: agent.id })
           ),
       },
+      // Not first, where Return without looking would start it again.
+      { label: "Running", rows: ran(true) },
       {
         label: "Apps",
         rows: frequentApps(apps, usage, now, shownApps).map((app) =>
@@ -452,7 +471,14 @@ export function buildView(input: ViewInput): View {
     label: "Results",
     rows: scored.map((hit) => hit.row),
   }
-  const best = Math.max(0, ...scored.map((hit) => hit.match))
+  const named = input.asking || hasFiles ? [] : namedChats(input)
+  const message: Group = { label: "Message", rows: named.map((hit) => hit.row) }
+  // Whichever was named better is what Enter opens. A tie stays with the app.
+  const byName =
+    (named[0]?.score ?? 0) > (scored[0]?.score ?? 0)
+      ? [message, matches]
+      : [matches, message]
+  const best = Math.max(0, ...[...scored, ...named].map((hit) => hit.match))
   const ask = askGroup(input)
 
   const answer = input.asking || hasFiles ? null : calculate(input.text)
@@ -489,7 +515,7 @@ export function buildView(input: ViewInput): View {
       ].filter((group) => group.rows.length > 0),
     }
   if (input.asking || hasFiles || readsAsPrompt(input.text, best)) {
-    const others = input.asking || hasFiles ? [] : [matches]
+    const others = input.asking || hasFiles ? [] : byName
     return {
       mode: "prompt",
       groups: [ask, ...others, resultGroup(input.results)].filter(
@@ -501,7 +527,7 @@ export function buildView(input: ViewInput): View {
   return {
     mode: "search",
     groups: [
-      matches,
+      ...byName,
       resultGroup(input.results),
       {
         label: "Ask",

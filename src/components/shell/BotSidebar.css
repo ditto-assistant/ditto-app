@@ -500,7 +500,6 @@
   color: var(--app-ink);
 }
 
-.bot-apps-head__hidden-pill,
 .bot-apps-head__done,
 .bot-apps-hidden__show-all,
 .bot-apps-empty__show {
@@ -523,7 +522,6 @@
     border-color var(--app-motion-state) var(--app-ease-out-quart);
 }
 
-.bot-apps-head__hidden-pill:hover,
 .bot-apps-hidden__show-all:hover,
 .bot-apps-empty__show:hover {
   background: var(--app-control-hover);
@@ -1213,13 +1211,11 @@
   }
   .bot-heading__action,
   .bot-recent .bot-thread__open,
-  .bot-apps-head__hidden-pill,
   .bot-apps-head__done,
   .bot-apps-hidden__show-all,
   .bot-apps-empty__show {
     min-height: 44px;
   }
-  .bot-apps-head__hidden-pill,
   .bot-apps-head__done,
   .bot-apps-hidden__show-all,
   .bot-apps-empty__show {
@@ -1236,7 +1232,6 @@
   :is(
     .bot-heading__action,
     .bot-recent .bot-thread__open,
-    .bot-apps-head__hidden-pill,
     .bot-apps-head__done,
     .bot-apps-hidden__show-all,
     .bot-apps-empty__show
@@ -1244,12 +1239,7 @@
   min-height: 44px;
 }
 .studio-sidebar.is-mobile
-  :is(
-    .bot-apps-head__hidden-pill,
-    .bot-apps-head__done,
-    .bot-apps-hidden__show-all,
-    .bot-apps-empty__show
-  ) {
+  :is(.bot-apps-head__done, .bot-apps-hidden__show-all, .bot-apps-empty__show) {
   padding: 0 14px;
   border-radius: 10px;
 }

@@ -5,7 +5,7 @@ import { unwatchFile, watchFile } from "node:fs"
 import { appendFile, mkdir, open, writeFile } from "node:fs/promises"
 import { userInfo } from "node:os"
 import { posix } from "node:path"
-import type { Ran } from "./commands"
+import { isSignIn, type Ran } from "./commands"
 
 /** Enough for years of commands, and quick to read. */
 const MAX_HISTORY_BYTES = 4 * 1024 * 1024
@@ -215,6 +215,46 @@ export function runQuietly(
     )
   })
   return { done, stop }
+}
+
+/** Commands running without a window, by their line. */
+export class QuietRuns {
+  private readonly tries = new Map<string, Set<(now?: boolean) => void>>()
+
+  constructor(
+    private readonly home: string,
+    private readonly run = runQuietly
+  ) {}
+
+  /** How it ended, or null when another try of the same line decides that. */
+  async start(line: string): Promise<RunResult | null> {
+    const tries = this.tries.get(line) ?? new Set()
+    this.tries.set(line, tries)
+    // Each sign-in page reports back to the try that opened it, so the earlier
+    // ones keep waiting: any of the pages may be the one that gets finished.
+    const replaced = isSignIn(line) ? [...tries].slice(0, -2) : [...tries]
+    for (const stop of replaced) {
+      tries.delete(stop)
+      stop()
+    }
+    const { done, stop } = this.run(line, this.home)
+    tries.add(stop)
+    const result = await done
+    if (!tries.delete(stop)) return null
+    if (!result.ok && tries.size > 0) return null
+    this.tries.delete(line)
+    for (const other of tries) {
+      tries.delete(other)
+      other()
+    }
+    return result
+  }
+
+  /** Ditto is quitting. */
+  stopAll(): void {
+    for (const tries of this.tries.values())
+      for (const stop of tries) stop(true)
+  }
 }
 
 /** Terminals that run a .command file they are asked to open. */

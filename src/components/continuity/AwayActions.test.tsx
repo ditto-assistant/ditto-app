@@ -144,6 +144,22 @@ const requested = (part: string) =>
   ).length
 
 describe("AwayActions", () => {
+  it("lists a notification channel as updates, never as someone waiting", async () => {
+    server.messages.jira = [incoming("Omar created a Bug")]
+    mount({
+      updates: [
+        { sessionId: "jira", provider: "slack", name: "#jira", count: 12 },
+      ],
+    })
+    expect(screen.getByText("You are caught up.")).toBeTruthy()
+    expect(await screen.findByText("Omar created a Bug")).toBeTruthy()
+    expect(screen.getByText("12 updates")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Reply" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /#jira/ }))
+    expect(openThread).toHaveBeenCalledWith("jira")
+    expect(choices()).toEqual([])
+  })
+
   it("shows a small toggle, not an empty list, when nothing needs you", () => {
     const { container } = mount({})
     expect(screen.getByRole("button", { name: "Hide summary" })).toBeTruthy()

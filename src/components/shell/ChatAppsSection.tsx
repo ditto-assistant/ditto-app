@@ -674,19 +674,6 @@ export default function ChatAppsSection(props: {
             <span>{heading()}</span>
           </h3>
           <div class="bot-apps-head__actions">
-            <Show when={!editing() && hiddenEntries().length > 0}>
-              <button
-                type="button"
-                class="bot-apps-head__hidden-pill"
-                data-testid="apps-hidden-count"
-                aria-label={t(msg("Show {{count}} hidden apps"), {
-                  count: hiddenEntries().length,
-                })}
-                onClick={toggleEditing}
-              >
-                {t(msg("{{count}} hidden"), { count: hiddenEntries().length })}
-              </button>
-            </Show>
             <Show
               when={editing()}
               fallback={
