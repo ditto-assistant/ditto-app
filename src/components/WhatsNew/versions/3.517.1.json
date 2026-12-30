@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Choose an agent merge target",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Review your merge choice",
+          "description": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
+        },
+        {
+          "type": "improved",
+          "title": "See your main agent's name",
+          "description": "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”"
+        }
+      ]
+    },
+    {
+      "title": "Keep About you edits",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep corrections when switching memories",
+          "description": "Keep unsaved About you changes when you switch to another memory row."
+        }
+      ]
+    }
+  ]
+}

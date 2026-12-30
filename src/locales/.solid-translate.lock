@@ -93489,6 +93489,62 @@
     "Keep the page responsive after confirming": {
       "hash": "ca6ececffe90037a",
       "source": "Keep the page responsive after confirming"
+    },
+    "Know what CLI sign-in allows": {
+      "source": "Know what CLI sign-in allows",
+      "hash": "5488056022b68991"
+    },
+    "Open an existing chat from a merged agent without triggering a page reload.": {
+      "source": "Open an existing chat from a merged agent without triggering a page reload.",
+      "hash": "8bb27bcbc851f93f"
+    },
+    "Open chats after merging agents": {
+      "source": "Open chats after merging agents",
+      "hash": "6d345274b45c674b"
+    },
+    "Open chats from merged agents": {
+      "source": "Open chats from merged agents",
+      "hash": "b986c75fcaa9d97a"
+    },
+    "See CLI sign-in permissions more clearly": {
+      "source": "See CLI sign-in permissions more clearly",
+      "hash": "5b192196b71b9617"
+    },
+    "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.": {
+      "source": "The sign-in screen names the CLI permissions and explains the risks of basic access, helping you choose the access level that fits.",
+      "hash": "bff954f8388db748"
+    },
+    "Choose an agent merge target": {
+      "hash": "534a23a43cab9367",
+      "source": "Choose an agent merge target"
+    },
+    "Keep About you edits": {
+      "hash": "7d75cc31eaeb2839",
+      "source": "Keep About you edits"
+    },
+    "Keep corrections when switching memories": {
+      "hash": "2bd4e402b8afce66",
+      "source": "Keep corrections when switching memories"
+    },
+    "Keep unsaved About you changes when you switch to another memory row.": {
+      "hash": "561cb37500e83797",
+      "source": "Keep unsaved About you changes when you switch to another memory row."
+    },
+    "Review your merge choice": {
+      "hash": "35298a3af3d786d0",
+      "source": "Review your merge choice"
+    },
+    "See your main agent's name": {
+      "hash": "4a4b1c797729d10d",
+      "source": "See your main agent's name"
+    },
+    "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”": {
+      "hash": "4f5cc8745d3ff89c",
+      "source": "The app uses your main agent's sidebar name in places that previously called it “Main Agent.”"
+    },
+    "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
+      "hash": "ba5101487a1db3be",
+      "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
     }
   }
 }
