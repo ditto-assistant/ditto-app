@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep todo keyboard actions predictable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from changing a todo twice",
+          "description": "Holding Enter after completing a todo no longer undoes its completion or unexpectedly starts editing its title."
+        }
+      ]
+    }
+  ]
+}
