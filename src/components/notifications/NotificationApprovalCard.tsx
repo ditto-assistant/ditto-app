@@ -1,0 +1,132 @@
+import { type Component, createSignal, createUniqueId, Show } from "solid-js"
+import { Dynamic, type JSX } from "@solidjs/web"
+import { Bot, ChevronDown, Monitor, Workflow } from "lucide-solid"
+import { msg, useT } from "@/i18n"
+import {
+  type Notification,
+  notificationPreviewText,
+} from "@/components/notifications/notificationList"
+import {
+  originFields,
+  reviewFields,
+  reviewTitle,
+  shortFields,
+  whoAsked,
+} from "./approvalReview"
+import { ReviewFields } from "./ReviewFields"
+
+const ICONS = { agent: Bot, workflow: Workflow, computer: Monitor }
+
+/**
+ * A held tool call as a question: who asks, for what, with which values. The
+ * same card is in the list and in the banner of a new request. Tapping it opens
+ * everything the call would do.
+ */
+export const NotificationApprovalCard: Component<{
+  entry: Notification
+  time?: JSX.Element
+  /** The banner's close button takes the place of the chevron. */
+  hideChevron?: boolean
+  unread?: boolean
+  onOpen?: () => void
+  actions: JSX.Element
+  /** Shown at the end of the opened card. */
+  link?: JSX.Element
+}> = (props) => {
+  const t = useT()
+  const detailId = createUniqueId()
+  const [open, setOpen] = createSignal(false)
+  const review = () => props.entry.approval
+  const who = () => {
+    const known = review()
+    return known
+      ? whoAsked(known, t)
+      : { name: t(msg("An agent")), kind: "agent" as const, where: [] }
+  }
+  const title = () => {
+    const known = review()
+    return known
+      ? reviewTitle(known, t)
+      : props.entry.title.replace(/^Approval needed:\s*(?=\S)/, "")
+  }
+  const short = () => {
+    const known = review()
+    return known ? shortFields(known, t) : { fields: [], more: false }
+  }
+  // Without values to show, the server's own sentence says what is asked.
+  const sentence = () =>
+    props.entry.approvalNotice ??
+    (review() && (short().fields.length || short().more)
+      ? undefined
+      : notificationPreviewText(props.entry))
+  const toggle = () => {
+    setOpen((shown) => !shown)
+    props.onOpen?.()
+  }
+  return (
+    <div class="approval-card" data-open={open() ? "true" : "false"}>
+      <button
+        type="button"
+        class="approval-card-head"
+        data-unread={props.unread ? "true" : undefined}
+        aria-expanded={open() ? "true" : "false"}
+        aria-controls={detailId}
+        onClick={toggle}
+      >
+        <span class="approval-card-icon" aria-hidden="true">
+          <Dynamic component={ICONS[who().kind]} />
+        </span>
+        <span class="approval-card-who">
+          <strong dir="auto">
+            {who().name}
+            <Show when={props.unread}>
+              <span class="notification-unread-dot">
+                <span class="sr-only">{t(msg("Unread"))}</span>
+              </span>
+            </Show>
+          </strong>
+          <span dir="auto">
+            {[...who().where].join(" · ")}
+            <Show when={props.time && who().where.length}>{" · "}</Show>
+            {props.time}
+          </span>
+        </span>
+        <Show when={!props.hideChevron}>
+          <ChevronDown class="approval-card-chevron" aria-hidden="true" />
+        </Show>
+        <span class="approval-card-title" dir="auto">
+          {title()}
+        </span>
+      </button>
+      <Show when={sentence()}>
+        {(text) => (
+          <p class="approval-card-text" dir="auto">
+            {text()}
+          </p>
+        )}
+      </Show>
+      <div id={detailId} class="approval-card-detail">
+        <Show
+          when={open() && review()}
+          fallback={<ReviewFields fields={short().fields} short />}
+        >
+          {(known) => (
+            <>
+              <ReviewFields fields={reviewFields(known(), t)} />
+              <ReviewFields fields={originFields(known(), t)} />
+              {props.link}
+            </>
+          )}
+        </Show>
+      </div>
+      <Show when={review() && !open()}>
+        <button type="button" class="approval-card-more" onClick={toggle}>
+          {t(msg("Review details"))}
+        </button>
+      </Show>
+      <div class="notification-actions approval-card-actions">
+        {props.actions}
+      </div>
+    </div>
+  )
+}

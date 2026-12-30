@@ -302,7 +302,7 @@ describe("a held WhatsApp or Slack message", () => {
       "s.whatsapp.net",
       "4f7c0d4e",
       "Approval required",
-      "Review exact arguments",
+      "Review details",
     ])
       expect(card.textContent).not.toContain(internal)
     expect(screen.getByText("Draft · WhatsApp message")).toBeInTheDocument()
@@ -387,7 +387,7 @@ describe("a held Gmail email", () => {
     expect(screen.getByLabelText("Email message")).toHaveValue(
       "See you Thursday."
     )
-    expect(view.container.textContent).not.toContain("Review exact arguments")
+    expect(view.container.textContent).not.toContain("Review details")
     expect(view.container.textContent).not.toContain("Confirmation required")
     expect(screen.getByText("Draft · Gmail email")).toBeInTheDocument()
   })

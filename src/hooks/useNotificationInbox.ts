@@ -4,6 +4,7 @@ import {
   createMemo,
   createSignal,
   onCleanup,
+  snapshot,
   untrack,
 } from "solid-js"
 import { useMutation, useQuery } from "@tanstack/solid-query"
@@ -46,7 +47,6 @@ import {
   errorDetailFromMetadata,
   fileSuggestionTargetFromNotification,
   getNotification,
-  groupedNotifications,
   isWorkflowFailure,
   keyCreditFromMetadata,
   kindFromServerKind,
@@ -57,6 +57,7 @@ import {
   replaceServerNotifications,
   setNotificationReadSync,
 } from "@/components/notifications/notificationList"
+import type { ApprovalReview } from "@/components/notifications/approvalReview"
 
 /**
  * The durable half of the v2 notification center.
@@ -437,6 +438,30 @@ export function closeListedApproval(
   )
 }
 
+const callArguments = (value: unknown): Record<string, unknown> =>
+  value && typeof value === "object" && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : value === undefined || value === null
+      ? {}
+      : { value }
+
+/** What the row shows of an open call, detached from the query's cache. */
+const approvalReview = (approval: ToolApproval): ApprovalReview => ({
+  toolName: approval.toolName,
+  toolTitle: approval.toolTitle,
+  summary: approval.summary,
+  arguments: callArguments(snapshot(approval.arguments)),
+  presentation: snapshot(approval.presentation),
+  requestedBy: snapshot(approval.requestedBy),
+  surface: approval.surface,
+  endpointId: approval.endpointId,
+  computerName: approval.computerName,
+  computerTargetApp: approval.computerTargetApp,
+  computerTargetOrigin: approval.computerTargetOrigin,
+  createdAt: approval.createdAt,
+  expiresAt: approval.expiresAt,
+})
+
 /** Join durable alerts to the caller's live approval queue. The server page
  * contains recent alerts plus open decisions, but a person may have muted
  * alerts entirely. Project those approvals through the same action guards. */
@@ -474,6 +499,7 @@ export function inboxEntries(
         return {
           ...entry,
           body,
+          approvalNotice: body,
           approvalId: undefined,
           actionable: false,
           done: true,
@@ -484,8 +510,9 @@ export function inboxEntries(
         ? { ...entry, ...settledToolApprovalAlert(t, entry) }
         : entry
     }
-    const listed = {
+    const listed: Notification = {
       ...entry,
+      approval: approvalReview(approval),
       approvalInChat: approval.surface === "chat",
       // The list names the exact chat. An alert may have to guess it.
       approvalChat: approval.chat
@@ -497,7 +524,12 @@ export function inboxEntries(
     }
     const body = reopenedToolApprovalText(t, approval)
     return body
-      ? { ...listed, body, approvedOnCardOnly: true }
+      ? {
+          ...listed,
+          body,
+          approvalNotice: body,
+          approvedOnCardOnly: true,
+        }
       : { ...listed, approvalMark: approval.shownMark ?? undefined }
   }
   for (const row of rows) {
@@ -925,26 +957,25 @@ export async function refreshInboxNotification(
  * which is otherwise a presentational component that renders standalone in
  * tests. The module-level `queryClient` handles the invalidate without one.
  */
-export function dismissInboxNotification(rendered: Notification): void {
-  const { serverId, id } = rendered
-  if (
-    !serverId ||
-    id !== `srv:${serverId}` ||
-    !canDismissNotification(rendered)
-  )
-    return
-  // The same-account click can outlive its page of history. Honor that
-  // dismissal unless a newer row now protects a live decision.
-  const current = getNotification(id)
-  if (current && !canDismissNotification(current)) return
-  // One row can stand for several of a workflow's runs. Dismissing it
-  // dismisses them all, or the next one would take its place.
-  const others = groupedNotifications(rendered)
-  for (const entry of [rendered, ...others]) removeNotification(entry.id)
+export function dismissInboxNotification(
+  ...rendered: readonly Notification[]
+): void {
+  const dismissed = rendered
+    .filter(({ id, serverId }) => {
+      // The same-account click can outlive its page of history. Honor that
+      // dismissal unless a newer row now protects a live decision.
+      const current = getNotification(id)
+      return (
+        !!serverId &&
+        id === `srv:${serverId}` &&
+        (!current || canDismissNotification(current))
+      )
+    })
+    .filter(canDismissNotification)
+  if (dismissed.length === 0) return
+  for (const entry of dismissed) removeNotification(entry.id)
   void Promise.all(
-    [serverId, ...others.map((entry) => entry.serverId!)].map((dismissId) =>
-      dismissNotification(dismissId)
-    )
+    dismissed.map((entry) => dismissNotification(entry.serverId!))
   )
     .catch((error) => {
       // The row is already gone from the UI. A failed DELETE means the next

@@ -92561,6 +92561,94 @@
     "Open the chat to check its outcome.": {
       "hash": "dfc676876b72c566",
       "source": "Open the chat to check its outcome."
+    },
+    "{{name}} replied": {
+      "hash": "d6019ddb3eaa93cb",
+      "source": "{{name}} replied"
+    },
+    "{{count}} notifications": {
+      "hash": "5c4f2732b21e9ae6",
+      "source": "{{count}} notifications"
+    },
+    "Dismiss all from {{name}}": {
+      "hash": "c192f35827f507ac",
+      "source": "Dismiss all from {{name}}"
+    },
+    "1 approval already handled": {
+      "hash": "059f4a1f46ef331c",
+      "source": "1 approval already handled"
+    },
+    "{{count}} approvals already handled": {
+      "hash": "d6dae0b424a78c01",
+      "source": "{{count}} approvals already handled"
+    },
+    "An agent": {
+      "hash": "ea6a03636c62be3a",
+      "source": "An agent"
+    },
+    "Review details": {
+      "hash": "1640b0da3e699184",
+      "source": "Review details"
+    },
+    "Your feedback": {
+      "hash": "cdb1c0a5f34f5f4f",
+      "source": "Your feedback"
+    },
+    "Problems": {
+      "hash": "a7b182f8c24ea564",
+      "source": "Problems"
+    },
+    "Yourself": {
+      "hash": "0ce655a18782957b",
+      "source": "Yourself"
+    },
+    "In": {
+      "hash": "8bc1d53cc57c24b7",
+      "source": "In"
+    },
+    "CC": {
+      "hash": "a56362a10c816abf",
+      "source": "CC"
+    },
+    "BCC": {
+      "hash": "6f911a667d634c19",
+      "source": "BCC"
+    },
+    "{{action}} in {{app}}?": {
+      "hash": "967b636e89539cbc",
+      "source": "{{action}} in {{app}}?"
+    },
+    "{{action}}?": {
+      "hash": "2c928f856c5662e2",
+      "source": "{{action}}?"
+    },
+    "via {{endpoint}}": {
+      "hash": "20c4b4435694fe85",
+      "source": "via {{endpoint}}"
+    },
+    "via one of your endpoints": {
+      "hash": "bd5289083084be86",
+      "source": "via one of your endpoints"
+    },
+    "for {{person}}": {
+      "hash": "992ff9ffb1ed6dbc",
+      "source": "for {{person}}"
+    },
+    "Asked from": {
+      "hash": "1228012dabe28082",
+      "source": "Asked from"
+    },
+    "Session": {
+      "hash": "6959b4159575d8dd",
+      "source": "Session"
+    },
+    "Person": {
+      "hash": "6007db63e18e532c",
+      "source": "Person"
+    },
+    "Asked at": {
+      "hash": "d0294bcf38379405",
+      "source": "Asked at"
     }
   }
 }

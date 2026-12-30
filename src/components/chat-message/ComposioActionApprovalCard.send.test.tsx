@@ -164,7 +164,7 @@ describe("a connected Outlook email", () => {
     await screen.findByRole("heading", { name: "Plans" })
     for (const alarm of [
       "Confirmation required",
-      "Review exact arguments",
+      "Review details",
       "ca_pinned_123",
     ])
       expect(view.container.textContent).not.toContain(alarm)

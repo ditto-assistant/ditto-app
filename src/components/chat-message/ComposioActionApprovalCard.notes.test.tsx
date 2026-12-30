@@ -112,7 +112,7 @@ describe("a held app action that is not what its card showed", () => {
     mocks.get.mockResolvedValue({ ok: row() })
     mocks.approve.mockResolvedValue({ ok: row({ status: "approved" }) })
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     expect(screen.queryByText(/from the chat/)).toBeNull()
     fireEvent.click(approve())
     await waitFor(() =>
@@ -132,7 +132,7 @@ describe("a held app action that is not what its card showed", () => {
     mocks.approve.mockResolvedValueOnce(refused("tool_approval_tool_changed"))
     mocks.approve.mockResolvedValue({ ok: row({ status: "approved" }) })
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     approve().focus()
     const button = approve()
     fireEvent.click(button)
@@ -142,7 +142,7 @@ describe("a held app action that is not what its card showed", () => {
     expect(screen.getAllByRole("alert")).toHaveLength(1)
     expect(screen.queryByText(/server/)).toBeNull()
     expect(screen.getByText("Delete all notes")).toBeInTheDocument()
-    expect(screen.getByText(/"id": "second"/)).toBeInTheDocument()
+    expect(screen.getByText("second")).toBeInTheDocument()
     await waitFor(() =>
       expect(alert.closest("[data-composio-action-notice]")).toBe(
         document.activeElement
@@ -166,7 +166,7 @@ describe("a held app action that is not what its card showed", () => {
     )
     mocks.approve.mockResolvedValue({ ok: row({ status: "approved" }) })
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     const button = approve()
     const again = async () => {
       expect(button).toBeDisabled()
@@ -221,7 +221,7 @@ describe("a held app action that is not what its card showed", () => {
     mocks.get.mockResolvedValue({ ok: reopened() })
     mocks.approve.mockResolvedValue(refused("tool_approval_tool_changed"))
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     fireEvent.click(approve())
     await screen.findByText(CHANGED)
     expect(screen.queryByText(/server text|offline/)).toBeNull()
@@ -237,7 +237,7 @@ describe("a held app action that is not what its card showed", () => {
     mocks.get.mockResolvedValue({ ok: row() })
     mocks.approve.mockResolvedValue({ ok: row({ status: "approved" }) })
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     live(reopened())
     const notice = (await screen.findByText(CHANGED)).closest(
       "[data-composio-action-notice]"
@@ -264,7 +264,7 @@ describe("a held app action that is not what its card showed", () => {
       }),
     })
     mount()
-    const shown = await screen.findByText(/"id": "filled in"/)
+    const shown = await screen.findByText("filled in")
     expect(shown.closest("details")).toHaveAttribute("open")
   })
 
@@ -284,7 +284,7 @@ describe("a held app action that is not what its card showed", () => {
     mocks.get.mockResolvedValue({ ok: row() })
     mocks.approve.mockResolvedValue(refused("tool_approval_tool_changed"))
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     fireEvent.click(approve())
     await screen.findByText(CHANGED)
     expect(approve()).toBeDisabled()
@@ -297,7 +297,7 @@ describe("a held app action that is not what its card showed", () => {
       refused("tool_approval_tool_unchecked", 503)
     )
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     fireEvent.click(approve())
     await screen.findByText(
       "Couldn't check this tool right now. Nothing was run. You can try again in a moment."
@@ -366,7 +366,7 @@ describe("a held app action that is not what its card showed", () => {
       refused("tool_approval_outcome_unknown", 504)
     )
     const first = mount(id)
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     fireEvent.click(approve())
     await locked(1)
     // An old copy of the row, read again later, changes nothing about that.
@@ -398,7 +398,7 @@ describe("a held app action that is not what its card showed", () => {
       ok: row({ status: "failed", noteCode: "tool_approval_call_differs" }),
     })
     mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     fireEvent.click(approve())
     const closed = await screen.findByText("Closed. Nothing was run.")
     await waitFor(() => {
@@ -413,7 +413,7 @@ describe("a held app action that is not what its card showed", () => {
     mocks.get.mockReturnValue(new Promise((done) => (answerRead = done)))
     mocks.approve.mockResolvedValue(refused("tool_approval_tool_changed"))
     const { container } = mount()
-    await screen.findByText(/"id": "first"/)
+    await screen.findByText("first")
     approve().focus()
     const button = approve()
     fireEvent.click(button)
