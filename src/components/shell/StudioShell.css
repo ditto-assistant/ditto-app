@@ -1259,30 +1259,6 @@ html .product-shell.studio-shell .settings-header-trigger {
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
 }
-.studio-shell .header-memory-drawer .workspace-menu-item {
-  min-height: 66px;
-  border-radius: 9px;
-  padding-block: 10px;
-  gap: 10px;
-}
-.studio-shell .header-memory-drawer .workspace-menu-item > .brand-icon {
-  width: 22px;
-  height: 22px;
-}
-.studio-shell .header-memory-drawer .workspace-menu-item[aria-checked="true"] {
-  background: var(--app-studio-accent-soft, var(--app-raised));
-}
-.studio-shell .workspace-menu-name {
-  font-size: 13px;
-}
-.studio-shell .workspace-menu-text small {
-  font-size: 11px;
-}
-.studio-shell .workspace-menu-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--app-muted);
-}
 .studio-shell .header-notifications-drawer {
   display: flex;
   flex-direction: column;

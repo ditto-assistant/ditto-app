@@ -49,6 +49,8 @@ export interface CreateSpaceDialogProps {
   onCreated?: (alias: string) => void
   returnFocusTo?: () => HTMLElement | undefined
   workspaces?: () => readonly AccessibleKnowledgeGraph[]
+  /** What the person already typed when they asked for a new Space. */
+  initialName?: string
 }
 
 export interface SpaceLocationOption {
@@ -225,7 +227,7 @@ export function CreateSpaceDialog(props: CreateSpaceDialogProps) {
     () => props.open,
     (isOpen) => {
       if (!isOpen) return
-      setName("")
+      setName(untrack(() => props.initialName ?? ""))
       setDescription("")
       setOwnersOnly(false)
       const orgIds = new Set(

@@ -77554,6 +77554,50 @@
       "hash": "6e69983870d0caae",
       "source": "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
     },
+    "Current Space": {
+      "source": "Current Space",
+      "hash": "ff06147fa4c907ea"
+    },
+    "Search Spaces": {
+      "source": "Search Spaces",
+      "hash": "283586dda9d57d7e"
+    },
+    "Show as list": {
+      "source": "Show as list",
+      "hash": "4659d26d4a088646"
+    },
+    "No Spaces available.": {
+      "source": "No Spaces available.",
+      "hash": "c637132a35291a3c"
+    },
+    "Couldn’t load Spaces.": {
+      "source": "Couldn’t load Spaces.",
+      "hash": "ff764a74381dba4b"
+    },
+    "Create “{{name}}”": {
+      "source": "Create “{{name}}”",
+      "hash": "ed5a76ffda7ff47d"
+    },
+    "You are here": {
+      "source": "You are here",
+      "hash": "b0b52ce074f3c6d0"
+    },
+    "Copy link to {{name}}": {
+      "source": "Copy link to {{name}}",
+      "hash": "1a56d267437da7c3"
+    },
+    "Recent Spaces": {
+      "source": "Recent Spaces",
+      "hash": "1b1b3f3e4e6457eb"
+    },
+    "Upgrade to {{plan}}": {
+      "source": "Upgrade to {{plan}}",
+      "hash": "7044a04ec2e363e8"
+    },
+    "Spaces found: {{count}}": {
+      "source": "Spaces found: {{count}}",
+      "hash": "4c5fa6c178dc5bc4"
+    },
     "This workflow was already created": {
       "hash": "1486029b4379a029",
       "source": "This workflow was already created"

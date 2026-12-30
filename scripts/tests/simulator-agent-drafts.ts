@@ -121,11 +121,10 @@ async function openSpace(page: Page, name: string) {
       name: /^Memory: .*Activate to switch memories\.$/,
     })
     .click()
-  // The menu scales in; the keyboard selects without chasing the moving item.
-  await page
-    .locator(".workspace-menu")
-    .getByRole("menuitemradio", { name: new RegExp(`^${name}`) })
-    .press("Enter")
+  // The bubbles glide in; the search field selects without chasing them.
+  const search = page.locator(".space-switcher").getByRole("combobox")
+  await search.fill(name)
+  await search.press("Enter")
   await scope
     .getByRole("button", {
       name: `Memory: ${name}. Activate to switch memories.`,

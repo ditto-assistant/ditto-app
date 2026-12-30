@@ -99,12 +99,6 @@ describe("neutral popup content in the shared drawer", () => {
     expect(componentSource("threads/NewThreadModal.tsx")).toContain(
       'data-slot="dialog-footer"'
     )
-    expect(componentSource("GraphSwitcher.tsx")).toContain(
-      'data-slot="dialog-footer"'
-    )
-    expect(componentSource("GraphSwitcher.tsx")).toContain(
-      'class="notification-action is-primary disabled:opacity-50"'
-    )
   })
 
   it("keeps feedback choices neutral and programmatically selected", () => {

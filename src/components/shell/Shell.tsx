@@ -197,7 +197,9 @@ const sidebarOpenGestureIntent = (
 // Always mounted below, so this loads as soon as the shell has rendered. Its
 // field is then there to take focus inside the tap that opens search.
 const QuickSearch = lazy(() => import("@/components/QuickSearch"))
-const GraphSwitcher = lazy(() => import("@/components/GraphSwitcher"))
+const SpaceSwitcherDialog = lazy(
+  () => import("@/components/spaces/SpaceSwitcherDialog")
+)
 const AgentActionModalHost = lazy(
   () => import("@/components/agents/AgentActionModalHost")
 )
@@ -1228,7 +1230,7 @@ export default function Shell(props: ShellProps) {
     { ignoreInputs: false }
   )
   // An open Space palette, from here or from a settings page, closes itself on
-  // the same keys (GraphSwitcher).
+  // the same keys (SpaceSwitcherDialog).
   createHotkey(
     () => registerableKeyboardShortcut("switch-workspace"),
     (event: KeyboardEvent) => {
@@ -1630,9 +1632,12 @@ export default function Shell(props: ShellProps) {
       </div>
       <FileSuggestionsReviewDialog />
       <Show when={spacePaletteOpen()}>
-        <OptionalLazyBoundary name="GraphSwitcher">
+        <OptionalLazyBoundary name="SpaceSwitcherDialog">
           <Loading fallback={null}>
-            <GraphSwitcher onPaletteClose={() => setSpacePaletteOpen(false)} />
+            <SpaceSwitcherDialog
+              announce
+              onClose={() => setSpacePaletteOpen(false)}
+            />
           </Loading>
         </OptionalLazyBoundary>
       </Show>

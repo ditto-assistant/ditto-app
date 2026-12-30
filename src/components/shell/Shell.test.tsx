@@ -166,9 +166,9 @@ const setMainSurface = (value: string): void => {
   flush()
 }
 
-vi.mock("@/components/GraphSwitcher", () => ({
-  default: (props: { onPaletteClose: () => void }) => (
-    <button data-space-palette onClick={() => props.onPaletteClose()}>
+vi.mock("@/components/spaces/SpaceSwitcherDialog", () => ({
+  default: (props: { onClose: () => void }) => (
+    <button data-space-palette onClick={() => props.onClose()}>
       Space palette
     </button>
   ),
