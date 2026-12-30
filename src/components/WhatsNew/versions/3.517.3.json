@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep avatar details visible while customizing",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See existing accessories in the preview",
+          "description": "When you customize an agent, its existing avatar accessories stay visible while you edit its name. They’re replaced when you change the avatar’s color or shape."
+        }
+      ]
+    }
+  ]
+}
