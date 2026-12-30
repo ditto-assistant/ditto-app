@@ -196,6 +196,7 @@ import {
 import { useCreateRecipe, useUpdateRecipe } from "@/hooks/useRecipes"
 import { CronBuilder } from "@/components/automations/CronBuilder"
 import { cronError } from "@/components/automations/cronFormat"
+import { isCronWithoutDay } from "@/components/automations/cronWithoutDay"
 import {
   RecipeForm,
   type RecipeFormHandle,
@@ -1486,6 +1487,8 @@ export const WorkflowEditor: Component<{
     )
       return t(msg("Stop after N runs must be a non-negative number."))
     if (f.runMode === "once" && !f.runAt) return t(msg("Pick a time to run."))
+    if (f.runMode === "cron" && isCronWithoutDay(f.cronExpr))
+      return t(msg("Pick a day."))
     if (advanced()) return advHandle()?.validationError() ?? null
     const problem = inputIssues()[0]
     if (problem?.kind === "unnamed") return t(msg("Give each input a name."))
