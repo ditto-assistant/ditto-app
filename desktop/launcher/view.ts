@@ -34,7 +34,7 @@ import {
   runKey,
 } from "./rank"
 import { calculate } from "./calculate"
-import { commandMatch, isDue, rhythmText } from "./commands"
+import { commandMatch, isDue, isSignIn, rhythmText } from "./commands"
 import {
   linkGroup,
   parseLink,
@@ -203,7 +203,8 @@ function shellRow(command: ShellCommand, input: ViewInput): Row {
   const { line, every, terminal } = command
   const run = input.runs[line]
   let detail = every === null ? "" : `Usually every ${rhythmText(every)}`
-  if (run?.phase === "running") detail = "Running…"
+  if (run?.phase === "running")
+    detail = isSignIn(line) ? "Waiting for you to sign in…" : "Running…"
   else if (run?.phase === "done") detail = "Done"
   else if (run) detail = ["Didn’t finish", run.said].filter(Boolean).join(": ")
   return {
@@ -222,7 +223,9 @@ function dueCommands(input: ViewInput): ShellCommand[] {
   const chained = new Set(
     due.filter(({ parts }) => parts.length > 1).flatMap(({ parts }) => parts)
   )
-  return due.filter(({ line }) => !chained.has(line)).slice(0, DUE_SHOWN)
+  return due
+    .filter(({ line }) => !chained.has(line) && !input.runs[line])
+    .slice(0, DUE_SHOWN)
 }
 
 function rankCommands(input: ViewInput, query: string) {
@@ -382,7 +385,18 @@ export function buildView(input: ViewInput): View {
   if (!query && !input.asking && !hasFiles) {
     // Fewer without agents, so the line about them shows without scrolling.
     const shownApps = input.connected ? 8 : 4
+    const ran = (running: boolean) =>
+      input.commands
+        .filter(({ line }) => {
+          const run = input.runs[line]
+          return run && (run.phase === "running") === running
+        })
+        .map((command) => shellRow(command, input))
     const groups: Group[] = [
+      {
+        label: "Commands",
+        rows: ran(false),
+      },
       {
         label: "Time to run",
         rows: dueCommands(input).map((command) => shellRow(command, input)),
@@ -395,6 +409,8 @@ export function buildView(input: ViewInput): View {
             agentRow(agent, { type: "open-agent", id: agent.id })
           ),
       },
+      // Not first, where Return without looking would start it again.
+      { label: "Running", rows: ran(true) },
       {
         label: "Apps",
         rows: frequentApps(apps, usage, now, shownApps).map((app) =>

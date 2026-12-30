@@ -97,6 +97,10 @@ export function partsOf(line: string): string[] {
 export const needsTerminal = (part: string) =>
   NEEDS_TERMINAL.has(programOf(part))
 
+/** It waits for a person to sign in, often on a page that reports back to it. */
+export const isSignIn = (line: string) =>
+  /\s(log-?in|sign-?in|auth refresh)(\s|$)/i.test(line)
+
 const median = (values: readonly number[]): number => {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)]
