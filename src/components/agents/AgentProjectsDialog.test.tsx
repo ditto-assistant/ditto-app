@@ -25,6 +25,7 @@ const project = (id: string, name: string): Project => ({
   agents: [],
   taskCount: 0,
 })
+vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "maya" }) }),
 }))
@@ -150,6 +151,64 @@ describe("AgentProjectsDialog", () => {
     const reopened = await screen.findAllByTestId("agent-project-option")
     expect(reopened[0]).toHaveAttribute("aria-checked", "false")
     expect(reopened[1]).toHaveAttribute("aria-checked", "true")
+  })
+
+  it("freezes submitted selections and allows editing again after failure", async () => {
+    const pending = Promise.withResolvers<never>()
+    api.setAgentProjects.mockReturnValueOnce(pending.promise)
+    const onClose = vi.fn()
+    openDialog(new QueryClient(), onClose)
+    const [first, second] = await screen.findAllByTestId("agent-project-option")
+    const save = screen.getByTestId("agent-projects-save")
+    await fireEvent.click(first)
+    await fireEvent.click(save)
+    await waitFor(() => expect(save).toBeDisabled())
+    expect(first).toHaveAttribute("aria-disabled", "true")
+    expect(second).toHaveAttribute("aria-disabled", "true")
+    await fireEvent.click(second)
+    expect(second).toHaveAttribute("aria-checked", "false")
+
+    pending.reject(new Error("offline"))
+    await waitFor(() => expect(save).toBeEnabled())
+    expect(onClose).not.toHaveBeenCalled()
+    const options = () => screen.getAllByTestId("agent-project-option")
+    expect(options()[0]).toHaveAttribute("aria-checked", "true")
+    expect(options()[1]).not.toHaveAttribute("aria-disabled")
+    await fireEvent.click(options()[1])
+    await waitFor(() =>
+      expect(options()[1]).toHaveAttribute("aria-checked", "true")
+    )
+  })
+
+  it("waits for a pending save before seeding a reopened dialog", async () => {
+    const saved = {
+      agentId: "agent-1",
+      kgId: "",
+      projects: [project("p1", "backend")],
+    }
+    const pending = Promise.withResolvers<typeof saved>()
+    api.setAgentProjects.mockReturnValueOnce(pending.promise)
+    const client = new QueryClient({
+      defaultOptions: { queries: { staleTime: 30000 } },
+    })
+    const onClose = vi.fn()
+    const dialog = openDialog(client, onClose)
+    const [first] = await screen.findAllByTestId("agent-project-option")
+    await fireEvent.click(first)
+    await fireEvent.click(screen.getByTestId("agent-projects-save"))
+    await waitFor(() => expect(api.setAgentProjects).toHaveBeenCalledTimes(1))
+    dialog.unmount()
+    openDialog(client, onClose)
+    await screen.findByText("Loading projects…")
+    expect(screen.getByTestId("agent-projects-save")).toBeDisabled()
+    expect(screen.queryByTestId("agent-project-option")).toBeNull()
+
+    pending.resolve(saved)
+    const [reopened] = await screen.findAllByTestId("agent-project-option")
+    expect(reopened).toHaveAttribute("aria-checked", "true")
+    expect(reopened).not.toHaveAttribute("aria-disabled")
+    expect(screen.getByTestId("agent-projects-save")).toBeEnabled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 
   it("caches a late save without closing a replacement dialog", async () => {

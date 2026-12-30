@@ -1,5 +1,10 @@
 import "@/components/code/Code.css"
-import { useQuery, useQueryClient } from "@tanstack/solid-query"
+import {
+  useIsMutating,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
 import {
   createEffect,
   createSignal,
@@ -9,7 +14,11 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { listAgentProjects, setAgentProjects } from "@/api/projects"
+import {
+  type AgentProjects,
+  listAgentProjects,
+  setAgentProjects,
+} from "@/api/projects"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -22,6 +31,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { notifyError } from "@/lib/errors"
 import type { JSX } from "@solidjs/web"
 
@@ -43,14 +53,18 @@ export function AgentProjectsDialog(props: {
   const client = useQueryClient()
   const attachmentKey = () =>
     ["agent-projects", props.agentId, kg() ?? ""] as const
+  const pending = useIsMutating(() => ({
+    mutationKey: attachmentKey(),
+    exact: true,
+  }))
+  const saving = () => pending() > 0
   const attached = useQuery(() => ({
     queryKey: attachmentKey(),
     queryFn: () => listAgentProjects(props.agentId, kg() || undefined),
-    enabled: kg() !== undefined,
+    enabled: kg() !== undefined && !saving(),
     retry: false,
   }))
   const [selected, setSelected] = createSignal<ReadonlySet<string> | null>(null)
-  const [saving, setSaving] = createSignal(false)
 
   let disposed = false
   onCleanup(() => {
@@ -59,10 +73,19 @@ export function AgentProjectsDialog(props: {
 
   // Seed the checkboxes once from what is attached; the dialog edits a copy.
   createEffect(
-    () => (attached.isSuccess ? attached.data : undefined),
+    () => {
+      if (saving() || !attached.isSuccess) return
+      // A reopened dialog can still observe the old data as the PUT settles.
+      return (
+        client.getQueryData<AgentProjects>(attachmentKey()) ?? attached.data
+      )
+    },
     (current) => {
-      if (!current || selected()) return
-      setSelected(new Set(current.projects.map((project) => project.id)))
+      if (!current) return
+      setSelected(
+        (draft) =>
+          draft ?? new Set(current.projects.map((project) => project.id))
+      )
     }
   )
 
@@ -70,13 +93,15 @@ export function AgentProjectsDialog(props: {
     if (event.key === "Enter" && event.repeat) event.preventDefault()
   }
 
-  const toggle = (id: string) =>
+  const toggle = (id: string) => {
+    if (saving()) return
     setSelected((current) => {
       const next = new Set(current ?? [])
       if (next.has(id)) next.delete(id)
       else next.add(id)
       return next
     })
+  }
 
   const ready = () => attached.isSuccess && !!selected() && projects.available()
   const retry = () => {
@@ -84,28 +109,39 @@ export function AgentProjectsDialog(props: {
     if (projects.isError()) projects.refetch()
   }
 
-  const save = async () => {
-    const ids = selected()
-    if (!ids || !ready() || saving()) return
-    setSaving(true)
-    try {
-      const queryKey = attachmentKey()
+  const update = useMutation(() => ({
+    mutationKey: attachmentKey(),
+    mutationFn: async ({
+      queryKey,
+      ids,
+    }: {
+      queryKey: ReturnType<typeof attachmentKey>
+      ids: string[]
+    }) => {
       const saved = await setAgentProjects(
-        props.agentId,
-        [...ids],
-        kg() || undefined
+        queryKey[1],
+        ids,
+        queryKey[2] || undefined
       )
-      // Reopening seeds from this cache. Don't recreate a cleared entry.
-      client.setQueriesData({ queryKey, exact: true }, saved)
-      // A different capability dialog may already be open.
+      // Finish the cache update before another dialog can seed its draft.
+      // A slower GET must not overwrite the PUT or recreate a cleared entry.
+      const filter = { queryKey, exact: true }
+      await client.cancelQueries(filter)
+      client.setQueriesData(filter, saved)
+    },
+    onSuccess: () => {
       if (!disposed) props.onClose()
-    } catch (err) {
+    },
+    onError: (err) => {
       notifyError(err, t, {
         operation: t(msg("Couldn't update this Ditto's projects")),
       })
-    } finally {
-      setSaving(false)
-    }
+    },
+  }))
+  const save = () => {
+    const ids = selected()
+    if (!ids || !ready() || saving()) return
+    update.mutate({ queryKey: attachmentKey(), ids: [...ids] })
   }
 
   return (
@@ -157,6 +193,7 @@ export function AgentProjectsDialog(props: {
                   <button
                     type="button"
                     role="checkbox"
+                    {...busyControlAttrs(saving())}
                     aria-checked={
                       (selected()?.has(project.id) ?? false) ? "true" : "false"
                     }
@@ -191,7 +228,7 @@ export function AgentProjectsDialog(props: {
           <Button
             disabled={!ready() || saving()}
             aria-busy={saving() ? "true" : "false"}
-            onClick={() => void save()}
+            onClick={save}
             data-testid="agent-projects-save"
           >
             <T>Save</T>
