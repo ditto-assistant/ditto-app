@@ -456,6 +456,27 @@ export default function CLIDeviceSignIn(props: { page: AuthPageData }) {
                       </p>
                     </section>
                   </Show>
+                  <Show when={(pending().alsoGranted ?? []).length > 0}>
+                    <section
+                      class="space-y-1.5 pt-1 text-xs leading-relaxed text-muted-foreground"
+                      aria-labelledby="cli-device-basics-heading"
+                      data-testid="auth-cli-device-basics"
+                    >
+                      <h2
+                        id="cli-device-basics-heading"
+                        class="font-semibold text-foreground"
+                      >
+                        <T>Every CLI sign-in can also:</T>
+                      </h2>
+                      <ul class="list-disc space-y-0.5 pl-4">
+                        <For each={pending().alsoGranted ?? []}>
+                          {(permission) => (
+                            <li>{permission.title || permission.id}</li>
+                          )}
+                        </For>
+                      </ul>
+                    </section>
+                  </Show>
                   <div class="flex flex-col gap-2.5 pt-1 sm:flex-row sm:gap-3">
                     <Button
                       type="submit"

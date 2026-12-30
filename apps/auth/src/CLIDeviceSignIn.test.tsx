@@ -98,6 +98,22 @@ describe("heyditto CLI device sign-in page (DITTO-3976, DITTO-4008)", () => {
     ).toBe("/auth/device/cancel")
   })
 
+  it("names the basic permissions that come with every sign-in", () => {
+    render(() => (
+      <CLIDeviceSignIn
+        page={authPage({
+          permissions: [],
+          alsoGranted: [
+            { id: "memories:read", title: "Read memories", description: "" },
+          ],
+        })}
+      />
+    ))
+    const basics = screen.getByTestId("auth-cli-device-basics")
+    expect(basics.textContent).toContain("Read memories")
+    expect(basics.querySelector("input")).toBeNull()
+  })
+
   it("leaves out the permissions section when the CLI asked for none", () => {
     render(() => <CLIDeviceSignIn page={authPage({ permissions: [] })} />)
     expect(screen.queryByTestId("auth-cli-device-permissions")).toBeNull()
