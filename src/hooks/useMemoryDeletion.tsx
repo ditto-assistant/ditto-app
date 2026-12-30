@@ -150,7 +150,7 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
     options: MemoryDeletionOptions = {}
   ): void => {
     if (!user()?.uid) return
-    const title = t(msg("Delete Memory?"))
+    const title = t(msg("Delete memory?"))
     const content = t(
       msg(
         "Are you sure you want to delete this memory? This will permanently remove it from your memory collection and clean up any orphaned subjects in your memory index. This action cannot be undone."

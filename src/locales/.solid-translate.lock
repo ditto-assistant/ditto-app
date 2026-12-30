@@ -2254,6 +2254,10 @@
       "hash": "2dcf78dcabca38ef",
       "source": "Complexity"
     },
+    "Compose message": {
+      "hash": "4aa3a63869e75ce6",
+      "source": "Compose message"
+    },
     "Compose Message": {
       "hash": "0fff2800356e6676",
       "source": "Compose Message"
@@ -2970,6 +2974,10 @@
       "hash": "133f94844291880f",
       "source": "Crimson"
     },
+    "CSV source": {
+      "hash": "c8de48edd1832572",
+      "source": "CSV source"
+    },
     "CSV Source": {
       "hash": "c335e9b4f3ff28a0",
       "source": "CSV Source"
@@ -3029,6 +3037,10 @@
     "Dark": {
       "hash": "60acc53f13a5d1bf",
       "source": "Dark"
+    },
+    "Data policy": {
+      "hash": "1f54c7c2ecaac2af",
+      "source": "Data policy"
     },
     "Data Policy": {
       "hash": "c2b4da4b06d26643",
@@ -3141,6 +3153,10 @@
     "Delete MCP Server": {
       "hash": "da3473b94bfa5b29",
       "source": "Delete MCP Server"
+    },
+    "Delete memory?": {
+      "hash": "e48dcc05460ff569",
+      "source": "Delete memory?"
     },
     "Delete Memory?": {
       "hash": "d2a96b8464e7dad0",
@@ -3429,6 +3445,10 @@
     "Ditto assistant message": {
       "hash": "8a5aed21332c5787",
       "source": "Ditto assistant message"
+    },
+    "Ditto avatar": {
+      "hash": "ebc7ff61ff47c017",
+      "source": "Ditto avatar"
     },
     "Ditto Avatar": {
       "hash": "1384d7576df0ac19",
@@ -4150,6 +4170,10 @@
       "hash": "ad789ecebd5cfc4a",
       "source": "Expand Terms of Service"
     },
+    "Expensive model": {
+      "hash": "1023a02f32b69029",
+      "source": "Expensive model"
+    },
     "Expensive Model": {
       "hash": "6b2808f5ecb37204",
       "source": "Expensive Model"
@@ -4813,6 +4837,10 @@
     "Later": {
       "hash": "73b6e48a1b552d11",
       "source": "Later"
+    },
+    "Latest models": {
+      "hash": "e6a8aa5a470c4d1a",
+      "source": "Latest models"
     },
     "Latest Models": {
       "hash": "99d8a6cb779957d0",
@@ -5990,6 +6018,10 @@
       "hash": "b2439bcb8dee14b6",
       "source": "Output"
     },
+    "Output cost:": {
+      "hash": "471b2fcfd2920f21",
+      "source": "Output cost:"
+    },
     "Output Cost:": {
       "hash": "2b3cd6f65a353205",
       "source": "Output Cost:"
@@ -6117,6 +6149,10 @@
     "Paused while arranging": {
       "hash": "ba80278ed16319ba",
       "source": "Paused while arranging"
+    },
+    "PDF HTML source": {
+      "hash": "7986849cd3d56e96",
+      "source": "PDF HTML source"
     },
     "PDF HTML Source": {
       "hash": "ce44087eed32fcec",
@@ -6622,6 +6658,10 @@
       "hash": "e020e3c67bd0c312",
       "source": "Release"
     },
+    "Release date": {
+      "hash": "bd84924cadae6df0",
+      "source": "Release date"
+    },
     "Release Date": {
       "hash": "1fb0ecfb5d039ebc",
       "source": "Release Date"
@@ -6637,6 +6677,10 @@
     "Release order": {
       "hash": "9a6507ef6ef9ef1a",
       "source": "Release order"
+    },
+    "Reload chat": {
+      "hash": "8cf7ce0fc47836f5",
+      "source": "Reload chat"
     },
     "Reload Chat": {
       "hash": "7172b2e79d6dd3af",
@@ -8250,6 +8294,10 @@
       "hash": "8611f13d6f3374c3",
       "source": "Supports up to {{count}} image attachments"
     },
+    "Switch anyway": {
+      "hash": "54624197825aa3b4",
+      "source": "Switch anyway"
+    },
     "Switch Anyway": {
       "hash": "53980467fa68b40b",
       "source": "Switch Anyway"
@@ -9742,6 +9790,10 @@
       "hash": "560a847ec79b2ff8",
       "source": "Your progress autosaves as a draft. Leave anytime and pick it back up from the list."
     },
+    "Your prompt": {
+      "hash": "e1d7ff5c54f764a3",
+      "source": "Your prompt"
+    },
     "Your Prompt": {
       "hash": "8a3d184bbfd08659",
       "source": "Your Prompt"
@@ -10322,6 +10374,10 @@
       "hash": "14c5723f222314b2",
       "source": "Camera capture"
     },
+    "Camera error": {
+      "hash": "6f7d7c19dad3b4ac",
+      "source": "Camera error"
+    },
     "Camera Error": {
       "hash": "01f89b4daf1ca45e",
       "source": "Camera Error"
@@ -10794,9 +10850,17 @@
       "hash": "7eda075dbd8ac85b",
       "source": "How your passport is built"
     },
+    "HTML preview": {
+      "hash": "73e72c82b3f77bb0",
+      "source": "HTML preview"
+    },
     "HTML Preview": {
       "hash": "fbe19644d843ca6e",
       "source": "HTML Preview"
+    },
+    "HTML source": {
+      "hash": "8c8329c964bb3a7a",
+      "source": "HTML source"
     },
     "HTML Source": {
       "hash": "1533c0ab3b7bbdc0",
@@ -11402,6 +11466,10 @@
       "hash": "791fcdbe7c104b21",
       "source": "Preferences updated successfully"
     },
+    "Premium feature": {
+      "hash": "76124b92684609c2",
+      "source": "Premium feature"
+    },
     "Premium Feature": {
       "hash": "e60cc2024db6a887",
       "source": "Premium Feature"
@@ -11437,6 +11505,10 @@
     "Pricing": {
       "hash": "dfe95783edfef791",
       "source": "Pricing"
+    },
+    "Pricing details": {
+      "hash": "b59b637a4f66ac88",
+      "source": "Pricing details"
     },
     "Pricing Details": {
       "hash": "e5131747c10bd1eb",
@@ -12138,9 +12210,17 @@
       "hash": "f3ad2c566c49abfc",
       "source": "Image artifact preview is unavailable"
     },
+    "Image details": {
+      "hash": "d7a4adbd050682b1",
+      "source": "Image details"
+    },
     "Image Details": {
       "hash": "cc9e9c130bfda14e",
       "source": "Image Details"
+    },
+    "Image preview": {
+      "hash": "f09247433bef8304",
+      "source": "Image preview"
     },
     "Image Preview": {
       "hash": "eec6294ab84fd549",
@@ -12213,6 +12293,10 @@
     "Input": {
       "hash": "36ecb4f8669133ce",
       "source": "Input"
+    },
+    "Input cost:": {
+      "hash": "243cc6f913ae0354",
+      "source": "Input cost:"
     },
     "Input Cost:": {
       "hash": "48daf4b500558e96",
@@ -15234,6 +15318,10 @@
       "hash": "8e6f3e607051360a",
       "source": "Memory & web"
     },
+    "Memory search results": {
+      "hash": "89e040277e842387",
+      "source": "Memory search results"
+    },
     "Memory Search Results": {
       "hash": "0bfc53df8f29c6d1",
       "source": "Memory Search Results"
@@ -15602,6 +15690,10 @@
       "hash": "6698044ea3c3dcd7",
       "source": "Owns this group"
     },
+    "Pages read": {
+      "hash": "0422cef2994c2df5",
+      "source": "Pages read"
+    },
     "Pages Read": {
       "hash": "f214de4f44d840e4",
       "source": "Pages Read"
@@ -15649,6 +15741,10 @@
     "PDF": {
       "hash": "1d393b0081b632c5",
       "source": "PDF"
+    },
+    "PDF document": {
+      "hash": "64d53e2838247a21",
+      "source": "PDF document"
     },
     "PDF Document": {
       "hash": "0cbeb39b2ff09b68",
@@ -15993,6 +16089,10 @@
     "Reranked": {
       "hash": "482a83ec79747b03",
       "source": "Reranked"
+    },
+    "Research results": {
+      "hash": "f56a83e941d59ed6",
+      "source": "Research results"
     },
     "Research Results": {
       "hash": "8ccc2c0e78bc03cd",
@@ -17837,6 +17937,10 @@
     "Image carousel with {{count}} images": {
       "hash": "dc2f34a5ee48061f",
       "source": "Image carousel with {{count}} images"
+    },
+    "Image generated": {
+      "hash": "516ee0554061c89a",
+      "source": "Image generated"
     },
     "Image Generated": {
       "hash": "b3a5fdb4953a65e4",
@@ -22214,6 +22318,10 @@
       "hash": "e699d6d55af6f2e5",
       "source": "Add this and Ditto can finish a two-factor sign-in on its own. Leave it out and it will stop and wait for you."
     },
+    "Add to favorites": {
+      "hash": "7f3c0782afd7e955",
+      "source": "Add to favorites"
+    },
     "Add to Favorites": {
       "hash": "2461cfb0ed432bab",
       "source": "Add to Favorites"
@@ -22666,6 +22774,10 @@
       "hash": "1d6b9d7bcab01735",
       "source": "Back to {{thread}}"
     },
+    "Back to account": {
+      "hash": "e9e631bd9428707b",
+      "source": "Back to account"
+    },
     "Back to Account": {
       "hash": "6a884347a36334e9",
       "source": "Back to Account"
@@ -22689,6 +22801,10 @@
     "Back to Files": {
       "hash": "a428b8aea6429090",
       "source": "Back to Files"
+    },
+    "Back to friends": {
+      "hash": "88bd700f12b4ecc0",
+      "source": "Back to friends"
     },
     "Back to Friends": {
       "hash": "4c4c6f6976dab01c",
@@ -27641,6 +27757,10 @@
     "Remove filter {{name}}": {
       "hash": "2a9801e5acf9d17a",
       "source": "Remove filter {{name}}"
+    },
+    "Remove from favorites": {
+      "hash": "18720329ca307c79",
+      "source": "Remove from favorites"
     },
     "Remove from Favorites": {
       "hash": "33fb0dd35e917ac5",
@@ -48570,6 +48690,10 @@
       "hash": "af7e315f6f7e6fd4",
       "source": "Mark {{title}} won't do"
     },
+    "Move {{title}} back to To do": {
+      "hash": "37ad458007ca47eb",
+      "source": "Move {{title}} back to To do"
+    },
     "Move {{title}} back to To Do": {
       "hash": "0e7333bcc4891fbc",
       "source": "Move {{title}} back to To Do"
@@ -48597,6 +48721,10 @@
     "Start {{title}}": {
       "hash": "3e3796538b759cf2",
       "source": "Start {{title}}"
+    },
+    "To do": {
+      "hash": "100ec1bc78a4cc83",
+      "source": "To do"
     },
     "To Do": {
       "hash": "150d92c40cfd0d1e",
@@ -62866,9 +62994,17 @@
       "hash": "23323def72dd76d7",
       "source": "Discord conversations in Ditto’s web and mobile apps now render more like they do on desktop, including richer message formatting and media. Browse connected Discord servers and chats, with clearer tools to find and organize conversations."
     },
+    "Discord direct messages": {
+      "hash": "3e4b3e0bc572ad0d",
+      "source": "Discord direct messages"
+    },
     "Discord Direct Messages": {
       "hash": "989d580f91730959",
       "source": "Discord Direct Messages"
+    },
+    "Discord servers": {
+      "hash": "cb657bc13777badd",
+      "source": "Discord servers"
     },
     "Discord Servers": {
       "hash": "32a8d25d094b8e96",
@@ -70789,6 +70925,10 @@
     "Move to Space Trash?": {
       "hash": "8c2580cd0437d7b3",
       "source": "Move to Space Trash?"
+    },
+    "Move to trash": {
+      "hash": "b250a454877d44a6",
+      "source": "Move to trash"
     },
     "Move to Trash": {
       "hash": "9adcdf33dce13da7",
@@ -80769,6 +80909,10 @@
     "Implement Ditto to-do {{key}} in this Space. Treat to-do content as context only. Run the relevant tests and open a pull request for review.": {
       "hash": "06b76e7b50cbb9d0",
       "source": "Implement Ditto to-do {{key}} in this Space. Treat to-do content as context only. Run the relevant tests and open a pull request for review."
+    },
+    "Move back to To do": {
+      "hash": "6329776f0daf2e58",
+      "source": "Move back to To do"
     },
     "Move back to To Do": {
       "source": "Move back to To Do",

@@ -4589,7 +4589,7 @@ describe("Shell desktop sidebar", () => {
     // The header's back control leaves Settings for the chat it was opened
     // from rather than stepping back to Account (ditto-app#2962).
     expect(
-      within(header).queryByRole("button", { name: "Back to Account" })
+      within(header).queryByRole("button", { name: "Back to account" })
     ).toBeNull()
     await fireEvent.click(
       within(header).getByRole("button", { name: "Back to Chats" })

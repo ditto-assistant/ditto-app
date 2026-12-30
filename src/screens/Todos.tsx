@@ -65,8 +65,8 @@ import { isComposingKey } from "@/lib/isComposingKey"
 // URL.
 
 const SECTIONS: { status: TodoStatus; label: string }[] = [
-  { status: "open", label: msg("To Do") },
-  { status: "doing", label: msg("In Progress") },
+  { status: "open", label: msg("To do") },
+  { status: "doing", label: msg("In progress") },
   { status: "done", label: msg("Done") },
 ]
 // Not a column: the board keeps these folded away underneath (DITTO-4341).
@@ -1124,10 +1124,10 @@ function TodoCard(props: {
               <div class="-mt-1.5 -mr-1.5">
                 <TodoAction
                   icon="back"
-                  label={t(msg("Move {{title}} back to To Do"), {
+                  label={t(msg("Move {{title}} back to To do"), {
                     title: props.item.title,
                   })}
-                  hint={t(msg("Move back to To Do"))}
+                  hint={t(msg("Move back to To do"))}
                   onClick={() => props.onStatus("open")}
                 />
               </div>
@@ -1357,13 +1357,13 @@ function TodoCard(props: {
                 icon={doing() ? "back" : "start"}
                 label={
                   doing()
-                    ? t(msg("Move {{title}} back to To Do"), {
+                    ? t(msg("Move {{title}} back to To do"), {
                         title: props.item.title,
                       })
                     : t(msg("Start {{title}}"), { title: props.item.title })
                 }
                 hint={
-                  doing() ? t(msg("Move back to To Do")) : t(msg("Start work"))
+                  doing() ? t(msg("Move back to To do")) : t(msg("Start work"))
                 }
                 onClick={() => props.onStatus(doing() ? "open" : "doing")}
               />

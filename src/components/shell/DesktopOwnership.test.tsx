@@ -658,7 +658,7 @@ describe("V2 desktop content ownership", () => {
       screen.getByText(/Select a friend to view their profile/)
     ).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Add friend" })).toBeVisible()
-    expect(screen.getByRole("heading", { name: "All Friends" })).toBeVisible()
+    expect(screen.getByRole("heading", { name: "All friends" })).toBeVisible()
   })
 
   it("renders the selected folder's files in the desktop main pane", async () => {

@@ -54,7 +54,7 @@ export default function MemoryNodeModal() {
       id={ModalId.memoryNodeViewer}
       title={
         isRootNode() && !parseConnectorSource(nodeData()?.source)
-          ? t(msg("Your Prompt"))
+          ? t(msg("Your prompt"))
           : t(msg("Memory"))
       }
     >

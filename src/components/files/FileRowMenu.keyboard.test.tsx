@@ -95,7 +95,7 @@ const file = {
 
 const ITEMS = [
   "Open",
-  "Add to Favorites",
+  "Add to favorites",
   "Copy file link",
   "Make a copy…",
   "Move to folder…",
@@ -113,7 +113,7 @@ async function openMenu() {
     <FileRowMenu
       artifact={file}
       onOpen={() => ran("Open")}
-      onToggleFavorite={() => ran("Add to Favorites")}
+      onToggleFavorite={() => ran("Add to favorites")}
     />
   ))
   const trigger = screen.getByRole("button", { name: /file actions for/i })

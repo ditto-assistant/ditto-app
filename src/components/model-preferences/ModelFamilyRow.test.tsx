@@ -129,7 +129,7 @@ describe("ModelFamilyRow", () => {
     ),
     ...([false, undefined] as const).flatMap((tee) => [
       ...CATALOGS.flatMap((id) => [
-        [id, true, tee, "No data retention", "Zero Data Retention"] as const,
+        [id, true, tee, "No data retention", "Zero data retention"] as const,
         [id, false, tee, "May keep prompts", "May keep prompts"] as const,
         [id, undefined, tee, null, "Data policy unavailable"] as const,
       ]),
@@ -158,7 +158,7 @@ describe("ModelFamilyRow", () => {
       const details = within(screen.getByRole("dialog"))
       const headlines = [
         RUNS_IN_TEE,
-        "Zero Data Retention",
+        "Zero data retention",
         "May keep prompts",
         "Data policy unavailable",
       ].filter((text) => details.queryByText(text))

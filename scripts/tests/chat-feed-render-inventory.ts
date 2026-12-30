@@ -225,13 +225,13 @@ const ANCHORED: Array<{
     group: "tool result shapes",
     key: "result:memories",
     file: MPR,
-    anchor: /Fetched Memories/,
+    anchor: /Fetched memories/,
   },
   {
     group: "tool result shapes",
     key: "result:results",
     file: MPR,
-    anchor: /Pages Read/,
+    anchor: /Pages read/,
   },
   {
     group: "tool result shapes",
@@ -267,7 +267,7 @@ const ANCHORED: Array<{
     group: "tool result shapes",
     key: "result:generic",
     file: MPR,
-    anchor: /Research Results/,
+    anchor: /Research results/,
   },
   {
     group: "markdown features",

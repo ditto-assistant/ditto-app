@@ -493,7 +493,7 @@ describe("live camera lifecycle", () => {
     flush()
     expect(hook.selectedCameraId()).toBe("back")
     await expect(hook.flipCamera()).rejects.toMatchObject({
-      info: { title: "Camera Switch Unavailable" },
+      info: { title: "Camera switch unavailable" },
     })
     flush()
     expect(media.getUserMedia).toHaveBeenCalledOnce()
@@ -550,7 +550,7 @@ describe("live camera lifecycle", () => {
     expect(hook.selectedCameraId()).toBe("")
     await expect(hook.flipCamera()).rejects.toMatchObject({
       info: {
-        title: "Camera Switch Unavailable",
+        title: "Camera switch unavailable",
         message: expect.stringContaining("Camera sharing is still on"),
       },
     })
@@ -611,7 +611,7 @@ describe("live camera lifecycle", () => {
     media.getUserMedia.mockResolvedValueOnce(front.stream)
     await hook.startCamera(opts())
     await expect(hook.flipCamera()).rejects.toMatchObject({
-      info: { title: "Camera Switch Unavailable" },
+      info: { title: "Camera switch unavailable" },
     })
     flush()
     expect(media.getUserMedia).toHaveBeenCalledOnce()

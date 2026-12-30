@@ -89,7 +89,7 @@ export function useChatApps(
   // Solid resource (`.latest` included, when there is no prior value) re-throws
   // inside whatever render touches it, and with no boundary short of the
   // chat-level one, a single failed request replaced the whole settings surface
-  // with "Something went wrong — Reload Chat" (reported as: open Settings →
+  // with "Something went wrong — Reload chat" (reported as: open Settings →
   // Apps, screen flashes, then dies; reload, same thing). The resources now
   // resolve to an outcome and the failure is surfaced as retryable state.
   type ListOutcome<T> = { ok: T } | { err: Error }

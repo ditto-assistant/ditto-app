@@ -181,10 +181,10 @@ describe("FriendsSurface", () => {
     render(() => <FriendsSurface />)
 
     const mine = screen
-      .getByRole("region", { name: "My Card" })
+      .getByRole("region", { name: "My card" })
       .querySelector(".person-avatar")
     const friend = screen
-      .getByRole("region", { name: "All Friends" })
+      .getByRole("region", { name: "All friends" })
       .querySelector(".person-row .person-avatar")
     expect(mine?.querySelector("img")).toBeNull()
     expect(mine).toHaveTextContent("AG")
@@ -194,7 +194,7 @@ describe("FriendsSurface", () => {
 
   // DITTO-4114: an account made with an email and password has no name on its
   // sign-in, so the card showed the first half of the email address.
-  it("shows the saved profile name, then the handle, on My Card", () => {
+  it("shows the saved profile name, then the handle, on My card", () => {
     mocks.myAuthName = null
     mocks.myProfileName = { firstName: "Bug", lastName: "Hunter" }
     const first = render(() => <FriendsSurface />)
@@ -215,7 +215,7 @@ describe("FriendsSurface", () => {
 
     expect(
       screen
-        .getByRole("region", { name: "My Card" })
+        .getByRole("region", { name: "My card" })
         .querySelector(".person-avatar img")
     ).toHaveAttribute("src", "https://cdn.example.com/auth/alan.png")
   })
@@ -223,17 +223,17 @@ describe("FriendsSurface", () => {
   it("shows one Friends page without the For You tab", async () => {
     render(() => <FriendsSurface />)
 
-    expect(screen.getByRole("heading", { name: "My Card" })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: "My card" })).toBeInTheDocument()
     expect(
       screen.getByRole("button", { name: /Alan Gothard/ })
     ).toBeInTheDocument()
     expect(
       screen
-        .getByRole("region", { name: "My Card" })
+        .getByRole("region", { name: "My card" })
         .querySelector(".person-avatar img")
     ).toHaveAttribute("src", "https://cdn.example.com/profiles/alan.png")
     const friendAvatar = screen
-      .getByRole("region", { name: "All Friends" })
+      .getByRole("region", { name: "All friends" })
       .querySelector(".person-row .person-avatar")
     const friendAvatarImage = friendAvatar?.querySelector("img")
     expect(friendAvatarImage).toHaveAttribute(
@@ -337,7 +337,7 @@ describe("FriendsSurface", () => {
     expect(friend).toBeVisible()
 
     await fireEvent.click(
-      screen.getByRole("button", { name: "Back to Friends" })
+      screen.getByRole("button", { name: "Back to friends" })
     )
     expect(
       screen.getByRole("heading", { name: "Choose a friend" })
@@ -355,7 +355,7 @@ describe("FriendsSurface", () => {
     expect(screen.getByRole("heading", { name: "Maya Rivera" })).toBeVisible()
     expect(screen.queryByRole("button", { name: "Add friend" })).toBeNull()
     await fireEvent.click(
-      screen.getByRole("button", { name: "Back to Friends" })
+      screen.getByRole("button", { name: "Back to friends" })
     )
     expect(screen.getByRole("button", { name: "Add friend" })).toBeVisible()
     expect(screen.queryByRole("heading", { name: "Maya Rivera" })).toBeNull()
@@ -415,11 +415,11 @@ describe("FriendsSurface", () => {
       1
     )
     const requestsToggle = screen.getByRole("button", {
-      name: "Friend Requests, 1 pending",
+      name: "Friend requests, 1 pending",
     })
     expect(requestsToggle).toHaveAttribute("aria-expanded", "false")
     expect(
-      screen.getByRole("heading", { name: "All Friends" })
+      screen.getByRole("heading", { name: "All friends" })
     ).toBeInTheDocument()
     expect(
       screen.queryByRole("searchbox", { name: "Search friends" })

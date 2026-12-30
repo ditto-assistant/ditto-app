@@ -230,8 +230,8 @@ export default function FileRowMenu(props: {
                 <BrandIcon name="bookmark" />
                 <span>
                   {props.favorite
-                    ? t(msg("Remove from Favorites"))
-                    : t(msg("Add to Favorites"))}
+                    ? t(msg("Remove from favorites"))
+                    : t(msg("Add to favorites"))}
                 </span>
               </DropdownMenuItem>
             )}

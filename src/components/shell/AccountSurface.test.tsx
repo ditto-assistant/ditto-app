@@ -462,7 +462,7 @@ describe("AccountSurface", () => {
         screen.queryByRole("textbox", { name: "First name" })
       ).not.toBeInTheDocument()
       await fireEvent.click(
-        screen.getByRole("button", { name: "Back to Account" })
+        screen.getByRole("button", { name: "Back to account" })
       )
       expect(
         screen.queryByTestId("account-settings-hub")
@@ -577,7 +577,7 @@ describe("AccountSurface", () => {
     expect(
       screen.queryByRole("heading", { name: "Private storage" })
     ).toBeNull()
-    expect(screen.queryByRole("button", { name: "Back to Account" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Back to account" })).toBeNull()
   })
 
   it("shows an unavailable plan after an initial profile request settles without data", () => {

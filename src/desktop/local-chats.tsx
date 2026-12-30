@@ -1246,7 +1246,7 @@ function DiscordOrganizedDirectory(props: {
         >
           <section
             class="ditto-discord-section ditto-discord-section--dms"
-            aria-label="Discord Direct Messages"
+            aria-label="Discord direct messages"
             data-testid="discord-dm-section"
           >
             <div class="ditto-discord-section-head">
@@ -1527,7 +1527,7 @@ function DiscordOrganizedDirectory(props: {
           <Show when={directory().servers.length > 0}>
             <section
               class="ditto-discord-section ditto-discord-section--servers"
-              aria-label="Discord Servers"
+              aria-label="Discord servers"
               data-testid="discord-servers-section"
             >
               <div class="ditto-discord-section-head">

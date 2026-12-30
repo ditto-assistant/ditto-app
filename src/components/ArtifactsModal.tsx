@@ -12228,7 +12228,7 @@ export const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label={t(msg("HTML Source"))}
+          label={t(msg("HTML source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12247,7 +12247,7 @@ export const ArtifactBody: Component<{
             <div class="flex h-full flex-col">
               <div class="flex items-center gap-2 border-b border-border bg-muted/30 px-4 py-2">
                 <span class="text-[11px] font-medium text-muted-foreground">
-                  {serviceUrl() ? <T>Live App</T> : <T>HTML Preview</T>}
+                  {serviceUrl() ? <T>Live app</T> : <T>HTML preview</T>}
                 </span>
                 <Show when={!serviceUrl() && meta()?.projectType === "app"}>
                   <span class="flex items-center gap-1.5 rounded bg-orange-500/10 px-2 py-0.5 text-[10px] font-medium text-orange-400">
@@ -12340,7 +12340,7 @@ export const ArtifactBody: Component<{
                     sandbox={legacyHtmlFrameSandbox()}
                     class="flex-1 border-0 bg-white"
                     srcdoc={extractHtmlFromCodeBlock(props.content)}
-                    title={t(msg("HTML Preview"))}
+                    title={t(msg("HTML preview"))}
                   />
                 }
               >
@@ -12363,7 +12363,7 @@ export const ArtifactBody: Component<{
                       srcdoc={privateAppNotice(
                         t(msg("This app is private to its Space."))
                       )}
-                      title={t(msg("Live App"))}
+                      title={t(msg("Live app"))}
                     />
                   </Match>
                   <Match when={liveSrc()} keyed>
@@ -12372,7 +12372,7 @@ export const ArtifactBody: Component<{
                         sandbox={legacyHtmlFrameSandbox(url)}
                         class="flex-1 border-0 bg-white"
                         src={url}
-                        title={t(msg("Live App"))}
+                        title={t(msg("Live app"))}
                       />
                     )}
                   </Match>
@@ -12410,7 +12410,7 @@ export const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label={t(msg("CSV Source"))}
+          label={t(msg("CSV source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}
@@ -12578,7 +12578,7 @@ export const ArtifactBody: Component<{
         }
       >
         <SourceCodeEditor
-          label={t(msg("PDF HTML Source"))}
+          label={t(msg("PDF HTML source"))}
           value={props.content}
           setValue={props.setContent}
           onSave={props.onSave}

@@ -386,7 +386,7 @@ function ContactsView(props: {
         aria-labelledby={`${props.headingIdPrefix}-my-card-heading`}
       >
         <h2 id={`${props.headingIdPrefix}-my-card-heading`} class="sr-only">
-          My Card
+          My card
         </h2>
         <button
           type="button"
@@ -426,18 +426,18 @@ function ContactsView(props: {
       <Show when={props.requests.length > 0}>
         <section
           class="directory-section"
-          aria-label={t(msg("Friend Requests"))}
+          aria-label={t(msg("Friend requests"))}
         >
           <button
             type="button"
             class="friend-requests-toggle"
             aria-expanded={requestsOpen() ? "true" : "false"}
             aria-controls={requestsContentId}
-            aria-label={`Friend Requests, ${props.requests.length} pending`}
+            aria-label={`Friend requests, ${props.requests.length} pending`}
             onClick={() => setRequestsOpen((open) => !open)}
           >
             <span>
-              <strong>{t(msg("Friend Requests"))}</strong>
+              <strong>{t(msg("Friend requests"))}</strong>
               <small>{props.requests.length}</small>
             </span>
             <BrandIcon name="down" class={requestsOpen() ? "is-open" : ""} />
@@ -516,7 +516,7 @@ function ContactsView(props: {
       >
         <header class="directory-section-header">
           <h2 id={`${props.headingIdPrefix}-all-friends-heading`}>
-            All Friends
+            All friends
           </h2>
           <button
             type="button"
@@ -895,7 +895,7 @@ function FriendDetail(props: {
         <button
           type="button"
           class="header-back"
-          aria-label={t(msg("Back to Friends"))}
+          aria-label={t(msg("Back to friends"))}
           onClick={props.onBack}
         >
           <BrandIcon name="back" />

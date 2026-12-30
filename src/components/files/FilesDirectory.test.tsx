@@ -1719,7 +1719,7 @@ describe("FilesDirectory", () => {
             fireEvent.keyDown(trigger, { key: "Enter" })
             flush()
             const item = await screen.findByRole("menuitem", {
-              name: "Remove from Favorites",
+              name: "Remove from favorites",
             })
             fireEvent.keyDown(item, { key: "Enter" })
           }
