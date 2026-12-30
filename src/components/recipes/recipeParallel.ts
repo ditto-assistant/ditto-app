@@ -139,6 +139,6 @@ export function checkSidewaysDrop(
   if (looping) return { ok: false, reason: "conditional", key: looping.from }
   const broken = brokenRead(edges, after, reads)
   return broken
-    ? { ok: false, reason: "conditional", key: broken.producer }
+    ? { ok: false, reason: "conditional", key: broken.step }
     : { ok: true }
 }

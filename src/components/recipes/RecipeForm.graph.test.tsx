@@ -67,6 +67,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 }))
 
 import { toast } from "@/lib/toast"
+import { computeParallelRewire } from "./recipeParallel"
 import {
   listSetsOrder,
   RecipeForm,
@@ -1478,6 +1479,32 @@ describe("branches on a decision step (DITTO-4959, DITTO-4960)", () => {
 })
 
 describe("dragging a card beside a conditional one (DITTO-4966)", () => {
+  it("still makes a valid graph when a loop becomes the start", () => {
+    const edges = computeParallelRewire(
+      [
+        { from: "a", to: "b", kind: "seq" },
+        { from: "b", to: "c", kind: "seq" },
+        { from: "c", to: "d", kind: "seq" },
+        { from: "d", to: "x", kind: "seq" },
+        { from: "c", to: "b", kind: "loop_back" },
+      ],
+      [],
+      "a",
+      "x"
+    )!
+    const nodes = ["a", "b", "c", "d", "x"].map((key) => ({
+      key,
+      name: key,
+      kind: "agentic" as const,
+    }))
+    expect(
+      validateRecipeGraph(
+        nodes,
+        edges.map((e) => ({ ...e, maxIterations: 3 }))
+      )
+    ).toBeNull()
+  })
+
   const step = (id: string, kind: "agentic" | "router" = "agentic") => ({
     id,
     key: id,

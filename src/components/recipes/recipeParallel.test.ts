@@ -163,8 +163,9 @@ describe("checkSidewaysDrop (DITTO-4966)", () => {
     const edges = [e("a", "r"), e("r", "b"), e("b", "c"), e("c", "d")]
     const kindOf = (k: string) => (k === "r" ? "router" : "agentic")
     const reads = [{ step: "r", producer: "a" }]
+    // Names the step that holds the condition: that is what has to change.
     expect(checkSidewaysDrop(edges, "a", "c", kindOf, reads)).toEqual(
-      refused("a")
+      refused("r")
     )
     expect(checkSidewaysDrop(edges, "d", "c", kindOf, reads)).toEqual({
       ok: true,
