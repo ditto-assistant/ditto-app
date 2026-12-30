@@ -61,7 +61,7 @@ import {
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
-import { cronError, formatCron } from "@/components/automations/cronFormat"
+import { formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
@@ -93,6 +93,7 @@ import { WorkflowEditor } from "./WorkflowEditor"
 import {
   automationSchedule,
   automationToSpec,
+  draftEditorSchedule,
   type EditorSchedule,
   recipeToWriteSpec,
   simpleSeedSteps,
@@ -580,18 +581,10 @@ const WorkflowsSurface: Component = () => {
       // The editor copies this once, and a draft then saves itself over it. A
       // copy from before Edit was pressed may lack the last sitting's changes.
       if (readAt < el.askedAt) return
-      // A draft has no schedule of its own yet: the one its request asked for
-      // is in the plan it was built from, so reopening the draft keeps it.
-      const planCron = r.plan?.cron
-      const schedule: EditorSchedule | undefined =
-        r.status === "draft" &&
-        !el.automationId &&
-        el.schedule?.runMode === "manual" &&
-        typeof planCron === "string" &&
-        planCron !== "" &&
-        !cronError(planCron)
-          ? { runMode: "cron", cronExpr: planCron }
-          : el.schedule
+      // A draft has no schedule row until it is created: it keeps the choice
+      // itself, so reopening it shows the same one.
+      const schedule =
+        (el.automationId ? undefined : draftEditorSchedule(r)) ?? el.schedule
       const steps = simpleSeedSteps(r)
       setEditLoad(null)
       if (!steps) {

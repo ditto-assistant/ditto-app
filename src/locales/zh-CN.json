@@ -23152,6 +23152,7 @@
   "Your download is encrypted. Keep your vault password or recovery kit: you will need the one that was valid when you downloaded this passport to restore it.": "你的下载文件已加密。请保管好保险库密码或恢复工具包：你需要使用下载此 Passport 时有效的凭据来恢复它。",
   "Your download should start now. If it doesn't, press Download again.": "下载现在应该会开始。如果没有，请再次点击“下载”。",
   "Your draft is kept. It won't run until you create it.": "你的草稿已保留。在你创建之前，它不会运行。",
+  "Your draft is saved, but it can't keep a request you haven't sent yet.": "您的草稿会保存，但无法保留尚未发送的请求。",
   "Your draft is still here.": "您的草稿仍在这里。",
   "Your draft stays here. Send it when you’re ready.": "你的草稿会保留在这里。准备好后再发送。",
   "Your earlier request already created this Space, so no second copy was made.": "您之前的请求已创建此空间，因此未创建第二个副本。",

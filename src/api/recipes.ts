@@ -452,6 +452,18 @@ export const RecipeIssueSchema = z.object({
     .transform((v) => v ?? []),
 })
 
+// When a draft is to run once it is created: "When it runs" as the person left
+// it, finished or not. Times are ISO; the rest is as typed.
+export const DraftScheduleSchema = z.object({
+  runMode: z.enum(["manual", "cron", "once", "event"]),
+  cronExpr: z.string().default(""),
+  runAt: z.string().default(""),
+  timezone: z.string().default(""),
+  maxRuns: z.string().default(""),
+  expiresAt: z.string().default(""),
+})
+export type DraftSchedule = z.infer<typeof DraftScheduleSchema>
+
 export const RecipeSchema = z.object({
   id: z.string(),
   userId: z.string(),
@@ -527,6 +539,9 @@ export const RecipeSchema = z.object({
   // The plan the steps were assembled from, when Ditto built the workflow
   // that way and no step has been changed by hand since.
   plan: WorkflowPlanSchema.nullish(),
+  // Drafts only. Nothing runs from it: a live workflow's schedule is an
+  // automation. Absent on older backends.
+  draftSchedule: DraftScheduleSchema.nullish().catch(undefined),
   // Agent ownership & output routing (DITTO-3564). Absent on older backends.
   author: z
     .object({
@@ -824,6 +839,8 @@ export interface RecipeWriteSpec {
   // The plan the steps were assembled from, sent back as it came. The backend
   // stores it only when it still assembles into exactly these steps.
   plan?: WorkflowPlan
+  // Stored with a draft, and dropped once the workflow is live.
+  draftSchedule?: DraftSchedule
   // Agent ownership & output routing (DITTO-3564).
   // Backend WriteSpec decodes flat `ownerAgentId`; `owner` is kept optional for
   // legacy payloads and read-side helpers.

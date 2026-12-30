@@ -23152,6 +23152,7 @@
   "Your download is encrypted. Keep your vault password or recovery kit: you will need the one that was valid when you downloaded this passport to restore it.": "ダウンロードは暗号化されています。Vaultパスワードまたはリカバリーキットを保管してください。このPassportをダウンロードした時点で有効だったものが、復元時に必要になります。",
   "Your download should start now. If it doesn't, press Download again.": "ダウンロードが開始されます。開始されない場合は、もう一度「ダウンロード」を押してください。",
   "Your draft is kept. It won't run until you create it.": "下書きは保持されています。作成するまで実行されません。",
+  "Your draft is saved, but it can't keep a request you haven't sent yet.": "下書きは保存されますが、まだ送信していないリクエストは保存できません。",
   "Your draft is still here.": "下書きはまだここにあります。",
   "Your draft stays here. Send it when you’re ready.": "下書きはここに残ります。準備ができたら送信してください。",
   "Your earlier request already created this Space, so no second copy was made.": "以前のリクエストですでにこのスペースが作成されているため、2つ目のコピーは作成されませんでした。",

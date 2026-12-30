@@ -551,11 +551,61 @@ describe("workflow draft exits", () => {
     expect(state.create).not.toHaveBeenCalled()
   })
 
-  it("says what a reopened draft can't keep before leaving it", async () => {
+  it("keeps the schedule with the draft, in both sittings, without asking", async () => {
+    const sent = (calls: unknown[][]) =>
+      (calls.at(-1)?.at(-1) as { draftSchedule?: unknown } | undefined)
+        ?.draftSchedule
+    // The first sitting: nothing is kept until there is something typed.
+    renderEditor()
+    fireEvent.click(screen.getByRole("radio", { name: "On a schedule" }))
+    flush()
+    editGoal("Ready at nine")
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    await screen.findByText("Workflow list")
+    expect(state.create.mock.calls[0][1]).toMatchObject({
+      status: "draft",
+      draftSchedule: { runMode: "cron", cronExpr: "0 9 * * *" },
+    })
+    cleanup()
+
+    // Reopened: a change to when it runs is a change to the draft.
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    for (const [name, runMode] of [
+      ["When an event arrives", "event"],
+      ["Once, at a time", "once"],
+      ["Only when I start it", "manual"],
+      ["On a schedule", "cron"],
+    ]) {
+      const saves = state.update.mock.calls.length
+      fireEvent.click(screen.getByRole("radio", { name }))
+      flush()
+      await waitFor(
+        () => expect(state.update.mock.calls.length).toBeGreaterThan(saves),
+        { timeout: 3_000 }
+      )
+      expect(sent(state.update.mock.calls)).toMatchObject({ runMode })
+    }
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+    // A schedule row is made by Create, never by a draft.
+    expect(state.createSchedule).not.toHaveBeenCalled()
+  })
+
+  it("says that a reopened draft can't keep a request not sent yet", async () => {
     state.confirm.mockResolvedValue(false)
     const closed = renderEditor({ recipeId: "draft-9", draft: true })
     editGoal("Second sitting")
-    fireEvent.click(screen.getByRole("radio", { name: "On a schedule" }))
+    fireEvent.input(
+      screen.getByRole("textbox", { name: /Describe a change/ }),
+      { target: { value: "Also post it to Slack" } }
+    )
     flush()
     const leave = () =>
       fireEvent.click(
@@ -565,6 +615,8 @@ describe("workflow draft exits", () => {
     await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
     expect(state.confirm.mock.calls[0][0]).toMatchObject({
       title: "Some changes won't be kept",
+      content:
+        "Your draft is saved, but it can't keep a request you haven't sent yet.",
     })
     await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
     expect(closed).not.toHaveBeenCalled()

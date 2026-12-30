@@ -1,12 +1,14 @@
 import { snapshot } from "solid-js"
 import type { Automation, AutomationWriteSpec } from "@/api/automations"
 import type {
+  DraftSchedule,
   InputParam,
   Recipe,
   RecipeWriteSpec,
   WorkflowOutputRouting,
   WorkflowOwner,
 } from "@/api/recipes"
+import { cronError } from "@/components/automations/cronFormat"
 import { keptStepLimits, type SimpleSeedStep } from "./simpleStepSpec"
 import type { WorkflowBacking } from "./workflowSavePlan"
 
@@ -149,6 +151,56 @@ export const automationSchedule = (a: Automation): EditorSchedule =>
         }
       : { runMode: "once", runAt: toLocalInput(a.runAt), timezone: a.timezone }
 
+// "When it runs", as a draft keeps it. The inputs hold local wall-clock times;
+// the draft may be opened again somewhere else, so it keeps the instant.
+export const toDraftSchedule = (f: {
+  runMode: DraftSchedule["runMode"]
+  cronExpr: string
+  runAt: string
+  timezone: string
+  maxRuns: string
+  expiresAt: string
+}): DraftSchedule => {
+  const iso = (local: string) => {
+    const at = new Date(local)
+    return Number.isNaN(at.getTime()) ? "" : at.toISOString()
+  }
+  const cron = f.runMode === "cron"
+  return {
+    runMode: f.runMode,
+    cronExpr: cron ? f.cronExpr : "",
+    runAt: f.runMode === "once" ? iso(f.runAt) : "",
+    timezone: f.runMode === "manual" ? "" : f.timezone,
+    maxRuns: cron ? f.maxRuns.trim() : "",
+    expiresAt: cron ? iso(f.expiresAt) : "",
+  }
+}
+
+/** The schedule a draft without a schedule row opens with. */
+export const draftEditorSchedule = (
+  recipe: Pick<Recipe, "status" | "draftSchedule" | "plan">
+): EditorSchedule | undefined => {
+  if (recipe.status !== "draft") return undefined
+  const kept = recipe.draftSchedule
+  if (kept) {
+    const maxRuns = Number(kept.maxRuns)
+    return {
+      runMode: kept.runMode,
+      ...(kept.cronExpr ? { cronExpr: kept.cronExpr } : {}),
+      ...(kept.runAt ? { runAt: toLocalInput(kept.runAt) } : {}),
+      ...(kept.timezone ? { timezone: kept.timezone } : {}),
+      ...(maxRuns > 0 ? { maxRuns } : {}),
+      ...(kept.expiresAt ? { expiresAt: toLocalInput(kept.expiresAt) } : {}),
+    }
+  }
+  // Saved before drafts kept their schedule: the one its request asked for is
+  // in the plan it was built from.
+  const cron = recipe.plan?.cron
+  return typeof cron === "string" && cron !== "" && !cronError(cron)
+    ? { runMode: "cron", cronExpr: cron }
+    : undefined
+}
+
 /**
  * A saved workflow's steps as the simple editor takes them, or undefined when
  * its flow branches (edges or control steps) and needs the graph editor. A
@@ -213,7 +265,7 @@ export function workflowEditSeed(
     outputRouting: recipe.outputRouting ?? undefined,
     schedule: automation
       ? automationSchedule(automation)
-      : ({ runMode: "manual" } as EditorSchedule),
+      : (draftEditorSchedule(recipe) ?? { runMode: "manual" }),
     existing: {
       recipeId: recipe.id,
       automationId: automation?.id,

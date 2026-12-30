@@ -23152,6 +23152,7 @@
   "Your download is encrypted. Keep your vault password or recovery kit: you will need the one that was valid when you downloaded this passport to restore it.": "Tu descarga está cifrada. Guarda la contraseña de la bóveda o el kit de recuperación: necesitarás el que fuera válido cuando descargaste este passport para restaurarlo.",
   "Your download should start now. If it doesn't, press Download again.": "La descarga debería comenzar ahora. Si no lo hace, vuelve a pulsar Descargar.",
   "Your draft is kept. It won't run until you create it.": "Tu borrador se conserva. No se ejecutará hasta que lo crees.",
+  "Your draft is saved, but it can't keep a request you haven't sent yet.": "Tu borrador se guarda, pero no puede conservar una solicitud que aún no has enviado.",
   "Your draft is still here.": "Tu borrador sigue aquí.",
   "Your draft stays here. Send it when you’re ready.": "Tu borrador permanece aquí. Envíalo cuando estés listo.",
   "Your earlier request already created this Space, so no second copy was made.": "Tu solicitud anterior ya creó este espacio, así que no se creó una segunda copia.",

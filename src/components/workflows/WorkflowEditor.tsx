@@ -214,6 +214,7 @@ import {
 } from "@/components/recipes/RecipeForm"
 import { graphToSimpleSteps } from "./graphToSimpleSteps"
 import { planWorkflowSave, type WorkflowBacking } from "./workflowSavePlan"
+import { toDraftSchedule } from "./workflowEditSeed"
 import type { JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
 
@@ -1511,6 +1512,12 @@ export const WorkflowEditor: Component<{
     return props.source && !isEdit() ? { ...spec, source: props.source } : spec
   }
 
+  // A draft has no schedule row until it is created, so it keeps "When it
+  // runs" itself. One that has a row (created once, then a draft again) keeps
+  // that one.
+  const draftSchedule = (): Pick<RecipeWriteSpec, "draftSchedule"> =>
+    props.existing?.automationId ? {} : { draftSchedule: toDraftSchedule(f) }
+
   // The workflow as sentences (see WorkflowOutline). While Ditto builds, it is
   // the outline of the plan; after that, of the steps in the editor.
   const outline = useWorkflowOutline({
@@ -2029,8 +2036,8 @@ export const WorkflowEditor: Component<{
       )
     }
     createEffect(
-      () => recipeSpec(),
-      (spec) => {
+      () => ({ spec: recipeSpec(), schedule: draftSchedule() }),
+      ({ spec, schedule }) => {
         if (
           !spec ||
           user()?.uid !== editorUserID ||
@@ -2039,7 +2046,7 @@ export const WorkflowEditor: Component<{
         )
           return
         keptHere = true
-        draft.autosave(spec)
+        draft.autosave({ ...spec, ...schedule })
       },
       { defer: true }
     )
@@ -2105,21 +2112,10 @@ export const WorkflowEditor: Component<{
       graphContent(graph) !== graphAtOpen
     )
   }
-  // The schedule this draft would open with next time. A draft has none of its
-  // own: only a repeating one, in the plan its steps still follow.
-  const draftKeepsSchedule = () => {
-    if (props.existing?.automationId)
-      return scheduleContent() === scheduleAtOpen
-    if (f.runMode === "manual") return true
-    return (
-      f.runMode === "cron" &&
-      !!planNow() &&
-      !cronError(f.cronExpr) &&
-      f.timezone === browserTimezone() &&
-      !f.maxRuns &&
-      !f.expiresAt
-    )
-  }
+  // A draft keeps its schedule (draftSchedule), unless it has a row of its own,
+  // which only Create changes.
+  const draftKeepsSchedule = () =>
+    !props.existing?.automationId || scheduleContent() === scheduleAtOpen
   const hasUnsavedEdits = (): boolean => {
     if (savedWorkflow()) return editedSinceOpen()
     // Created, and the page is still open: its schedule didn't save, and later
@@ -2267,11 +2263,17 @@ export const WorkflowEditor: Component<{
     if (hasUnsavedEdits()) {
       const leave = await requestConfirmation({
         title: t(msg("Some changes won't be kept")),
-        content: t(
-          msg(
-            "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
-          )
-        ),
+        content: draftKeepsSchedule()
+          ? t(
+              msg(
+                "Your draft is saved, but it can't keep a request you haven't sent yet."
+              )
+            )
+          : t(
+              msg(
+                "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
+              )
+            ),
         confirmLabel: t(msg("Save draft and close")),
         cancelLabel: t(msg("Keep editing")),
       })
@@ -2284,7 +2286,7 @@ export const WorkflowEditor: Component<{
       // while retaining the same draft id from any successful earlier create.
       if (draft.lastError()) {
         const spec = recipeSpec()
-        if (spec) draft.autosave(spec)
+        if (spec) draft.autosave({ ...spec, ...draftSchedule() })
       }
       await draft.flush()
       if (!disposed && draft.lastError()) queueMicrotask(showDraftAlert)

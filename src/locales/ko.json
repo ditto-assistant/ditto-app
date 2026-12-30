@@ -23152,6 +23152,7 @@
   "Your download is encrypted. Keep your vault password or recovery kit: you will need the one that was valid when you downloaded this passport to restore it.": "다운로드한 파일은 암호화되어 있습니다. 보관함 비밀번호 또는 복구 키트를 보관하세요. 이 Passport를 다운로드했을 때 유효했던 비밀번호나 복구 키트가 복원에 필요합니다.",
   "Your download should start now. If it doesn't, press Download again.": "이제 다운로드가 시작됩니다. 시작되지 않으면 다시 다운로드를 누르세요.",
   "Your draft is kept. It won't run until you create it.": "초안이 저장되었습니다. 생성할 때까지 실행되지 않습니다.",
+  "Your draft is saved, but it can't keep a request you haven't sent yet.": "초안은 저장되지만, 아직 보내지 않은 요청은 저장할 수 없습니다.",
   "Your draft is still here.": "작성 중인 초안이 아직 남아 있습니다.",
   "Your draft stays here. Send it when you’re ready.": "초안은 여기에 유지됩니다. 준비가 되면 보내세요.",
   "Your earlier request already created this Space, so no second copy was made.": "이전 요청으로 이미 이 스페이스가 생성되었으므로 두 번째 복사본은 만들어지지 않았습니다.",

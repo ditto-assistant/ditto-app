@@ -77530,6 +77530,10 @@
       "hash": "ed36f7e6ce4d249a",
       "source": "Your changes here weren't saved."
     },
+    "Your draft is saved, but it can't keep a request you haven't sent yet.": {
+      "hash": "5883ae945415a7b8",
+      "source": "Your draft is saved, but it can't keep a request you haven't sent yet."
+    },
     "Your unsaved changes to this workflow will be discarded.": {
       "source": "Your unsaved changes to this workflow will be discarded.",
       "hash": "e432894f4e06467d"

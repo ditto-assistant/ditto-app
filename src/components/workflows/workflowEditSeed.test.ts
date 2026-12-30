@@ -1,7 +1,11 @@
 import { describe, expect, it } from "vitest"
 import type { Automation } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
-import { workflowEditSeed } from "./workflowEditSeed"
+import {
+  draftEditorSchedule,
+  toDraftSchedule,
+  workflowEditSeed,
+} from "./workflowEditSeed"
 
 const step = (id: string, kind = "agentic") => ({
   id,
@@ -152,5 +156,73 @@ describe("workflowEditSeed", () => {
       agentId: "agent-eng",
       agentUserId: "u1",
     })
+  })
+})
+
+describe("a draft's schedule", () => {
+  const typed = {
+    runMode: "manual" as const,
+    cronExpr: "0 9 * * *",
+    runAt: "",
+    timezone: "America/Denver",
+    maxRuns: "",
+    expiresAt: "",
+  }
+  const reopened = (form: Parameters<typeof toDraftSchedule>[0]) =>
+    draftEditorSchedule(
+      recipe({ status: "draft", draftSchedule: toDraftSchedule(form) })
+    )
+
+  it("opens again as it was left, finished or not", () => {
+    expect(
+      reopened({
+        ...typed,
+        runMode: "cron",
+        cronExpr: "30 10 * *",
+        maxRuns: "5",
+        expiresAt: "2027-02-01T08:00",
+      })
+    ).toEqual({
+      runMode: "cron",
+      cronExpr: "30 10 * *",
+      timezone: "America/Denver",
+      maxRuns: 5,
+      expiresAt: "2027-02-01T08:00",
+    })
+    expect(
+      reopened({ ...typed, runMode: "once", runAt: "2027-01-05T10:45" })
+    ).toEqual({
+      runMode: "once",
+      runAt: "2027-01-05T10:45",
+      timezone: "America/Denver",
+    })
+    // No time picked yet.
+    expect(reopened({ ...typed, runMode: "once" })).toEqual({
+      runMode: "once",
+      timezone: "America/Denver",
+    })
+    expect(reopened({ ...typed, runMode: "event" })?.runMode).toBe("event")
+    expect(reopened(typed)).toEqual({ runMode: "manual" })
+  })
+
+  it("goes before the one in the plan, which older drafts still use", () => {
+    const plan = { cron: "0 9 * * 1" }
+    expect(
+      draftEditorSchedule(
+        recipe({
+          status: "draft",
+          plan,
+          draftSchedule: toDraftSchedule(typed),
+        })
+      )
+    ).toEqual({ runMode: "manual" })
+    expect(draftEditorSchedule(recipe({ status: "draft", plan }))).toEqual({
+      runMode: "cron",
+      cronExpr: "0 9 * * 1",
+    })
+    // A live workflow's schedule is its automation.
+    expect(
+      draftEditorSchedule(recipe({ status: "active", plan }))
+    ).toBeUndefined()
   })
 })
