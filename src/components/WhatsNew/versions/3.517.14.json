@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow drafts up to date",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Save reopened drafts automatically",
+          "description": "When you reopen a workflow draft, your changes now autosave to the draft until you create it. If you leave a created workflow with an unsaved schedule, Ditto asks before you go."
+        }
+      ]
+    }
+  ]
+}
