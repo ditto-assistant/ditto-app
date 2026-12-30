@@ -66,6 +66,7 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
   priceLabel: () => "",
 }))
 
+import { toast } from "@/lib/toast"
 import {
   listSetsOrder,
   RecipeForm,
@@ -1252,5 +1253,67 @@ describe("Parallel in the connect menu (DITTO-4963)", () => {
     })
     flush()
     expect(edges().sort()).toEqual(["a>b:parallel", "a>c:parallel"])
+  })
+})
+
+describe("dragging a card beside a conditional one (DITTO-4966)", () => {
+  const step = (id: string, kind: "agentic" | "router" = "agentic") => ({
+    id,
+    key: id,
+    name: `Step ${id}`,
+    kind,
+    goal: kind === "agentic" ? `Do ${id}.` : "",
+  })
+  const guard = {
+    key: "a",
+    op: "truthy" as const,
+    value: "",
+    otherwise: "skip" as const,
+  }
+
+  it.each([
+    ["b", "c"],
+    ["c", "r"],
+  ])("keeps the condition and says why: %s beside %s", (dragged, target) => {
+    HTMLElement.prototype.setPointerCapture ??= () => {}
+    HTMLElement.prototype.releasePointerCapture ??= () => {}
+    const info = vi.spyOn(toast, "info")
+    let handle: RecipeFormHandle | undefined
+    const { container } = render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Branching",
+            steps: [step("a"), step("r", "router"), step("b"), step("c")],
+            edges: [
+              { from: "a", to: "r", kind: "seq" },
+              { from: "r", to: "b", kind: "seq" },
+              { from: "r", to: "c", kind: "branch", guard },
+            ],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    const before = JSON.stringify(handle!.spec().edges)
+    const card = (key: string) =>
+      container.querySelector<HTMLElement>(`[data-node-key="${key}"]`)!
+    const beside = {
+      pointerId: 1,
+      clientX: parseFloat(card(target).style.left) + 240,
+      clientY: parseFloat(card(target).style.top) + 20,
+    }
+    const reason = /tied to a condition or a loop/
+    fireEvent.pointerDown(card(dragged), { pointerId: 1 })
+    fireEvent.pointerMove(window, beside)
+    flush()
+    expect(screen.getByText(reason)).toBeTruthy()
+    fireEvent.pointerUp(window, beside)
+    flush()
+    expect(JSON.stringify(handle!.spec().edges)).toBe(before)
+    expect(info).toHaveBeenCalledWith(expect.stringMatching(reason))
+    info.mockRestore()
   })
 })

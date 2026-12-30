@@ -29,6 +29,15 @@ export type ParallelPlan<E extends ParallelEdge> =
       reason: "never" | "alone" | "conditional"
     }
 
+// Whether a step runs again when a loop does.
+export const inLoop = (edges: ParallelEdge[], key: string): boolean =>
+  edges.some(
+    (e) =>
+      e.kind === "loop_back" &&
+      canReach(edges, e.to, key) &&
+      canReach(edges, key, e.from)
+  )
+
 /**
  * planParallel works out how to make `to` start right after `from`, at the same
  * time as the other steps that follow `from`.
@@ -67,18 +76,11 @@ export function planParallel<E extends ParallelEdge>(
   const after = rest.filter((e) => e.from === to && forward(e))
 
   if (cut.length > 0) {
-    const inLoop = (key: string) =>
-      rest.some(
-        (e) =>
-          e.kind === "loop_back" &&
-          canReach(rest, e.to, key) &&
-          canReach(rest, key, e.from)
-      )
     if (
       picksOne(to) ||
       [...cut, ...after].some((e) => e.kind === "branch") ||
       freedFrom.some(picksOne) ||
-      [from, to, ...freedFrom].some(inLoop)
+      [from, to, ...freedFrom].some((key) => inLoop(rest, key))
     )
       return { ok: false, reason: "conditional" }
   }
@@ -111,6 +113,14 @@ function nameList(names: string[]): string {
   }
 }
 
+export const tiedNote = (to: string, t: TranslateFn): string =>
+  t(
+    msg(
+      "{{to}} is tied to a condition or a loop. Change its connections first."
+    ),
+    { to }
+  )
+
 // What choosing Parallel does, or why it can't be chosen.
 export function parallelNote<E extends ParallelEdge>(
   plan: ParallelPlan<E>,
@@ -126,13 +136,7 @@ export function parallelNote<E extends ParallelEdge>(
         msg("No other step after {{from}} can run at the same time."),
         names
       )
-    if (plan.reason === "conditional")
-      return t(
-        msg(
-          "{{to}} is tied to a condition or a loop. Change its connections first."
-        ),
-        names
-      )
+    if (plan.reason === "conditional") return tiedNote(names.to, t)
     return ""
   }
   return plan.freedFrom.length > 0

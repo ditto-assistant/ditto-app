@@ -1,4 +1,6 @@
 import type { EdgeKind } from "@/api/recipes"
+import { routesExclusively } from "./recipeBranch"
+import { inLoop } from "./recipeParallelPlan"
 
 export interface RewireEdge {
   from: string
@@ -57,7 +59,13 @@ export function computeParallelRewire(
   const aPreds = next
     .filter((e) => e.to === targetKey && fwd(e))
     .map((e) => e.from)
-  if (aPreds.length === 0) return null // target is the entry — can't fork
+  if (aPreds.length === 0)
+    // Dropped beside the step right after it: side by side is the same either
+    // way round, so move that one up instead. Otherwise the target is the
+    // entry, with nothing to fork from.
+    return bSuccs.includes(targetKey) && bPreds.length > 0
+      ? computeParallelRewire(edges, spineKeys, targetKey, draggedKey)
+      : null
 
   // Re-stitch the dragged node's OLD neighbors so nothing is orphaned — but skip
   // a predecessor that already forks into the parallel group (it reaches those
@@ -83,4 +91,50 @@ export function computeParallelRewire(
       next.push({ from: draggedKey, to: s, kind: "seq" })
 
   return next
+}
+
+export type SidewaysDrop =
+  | { ok: true }
+  // never: there is nothing to do here, so the drop isn't offered.
+  | { ok: false; reason: "never" }
+  // conditional: it would lose or bypass a condition or a loop somebody drew.
+  | { ok: false; reason: "conditional"; key: string }
+
+/**
+ * checkSidewaysDrop says whether `draggedKey` can go beside `targetKey`.
+ * Moving a step rewrites the connections around both steps as plain ones, which
+ * can't carry a condition, and a step pulled into or out of a loop would run a
+ * different number of times.
+ *
+ * `edges` are the explicit edges (a linear workflow's chain written out).
+ */
+export function checkSidewaysDrop(
+  edges: RewireEdge[],
+  draggedKey: string,
+  targetKey: string,
+  kindOf: (key: string) => string | undefined
+): SidewaysDrop {
+  if (!computeParallelRewire(edges, [], draggedKey, targetKey))
+    return { ok: false, reason: "never" }
+  const forward = edges.filter((e) => e.kind !== "loop_back")
+  const tied = (key: string) =>
+    inLoop(edges, key) ||
+    forward.some(
+      (e) =>
+        (e.from === key || e.to === key) &&
+        (e.kind === "branch" || routesExclusively(kindOf(e.from) ?? ""))
+    )
+  const key = [draggedKey, targetKey].find(tied)
+  if (key) return { ok: false, reason: "conditional", key }
+  // A loop needs a step after it, so the last one can't be taken away.
+  const looping = forward.find(
+    (e) =>
+      e.to === draggedKey &&
+      inLoop(edges, e.from) &&
+      !forward.some((o) => o.from === draggedKey) &&
+      !forward.some((o) => o.from === e.from && o.to !== draggedKey)
+  )
+  return looping
+    ? { ok: false, reason: "conditional", key: looping.from }
+    : { ok: true }
 }

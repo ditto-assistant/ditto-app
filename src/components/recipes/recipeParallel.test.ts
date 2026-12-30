@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest"
-import { computeParallelRewire, type RewireEdge } from "./recipeParallel"
+import {
+  checkSidewaysDrop,
+  computeParallelRewire,
+  type RewireEdge,
+} from "./recipeParallel"
 
 const e = (from: string, to: string, kind = "seq"): RewireEdge => ({
   from,
@@ -103,5 +107,65 @@ describe("computeParallelRewire", () => {
     expect(out).not.toBeNull()
     // the loop_back survives.
     expect(set(out).has("b>a:loop_back")).toBe(true)
+  })
+})
+
+describe("checkSidewaysDrop (DITTO-4966)", () => {
+  const check = (
+    edges: RewireEdge[],
+    dragged: string,
+    target: string,
+    kinds: Record<string, string> = {}
+  ) => checkSidewaysDrop(edges, dragged, target, (k) => kinds[k] ?? "agentic")
+  const refused = (key: string) => ({ ok: false, reason: "conditional", key })
+
+  // a → r (router) → b always, or c on a condition.
+  const branched = [e("a", "r"), e("r", "b"), e("r", "c", "branch")]
+  const router = { r: "router" }
+
+  it("allows it in a plain chain", () => {
+    expect(check([e("a", "b"), e("b", "c")], "c", "b")).toEqual({ ok: true })
+  })
+
+  it("refuses beside a step that has a condition, and moving that step", () => {
+    const free = [...branched, e("a", "x")]
+    expect(check(free, "x", "c", router)).toEqual(refused("c"))
+    expect(check(branched, "b", "c", router)).toEqual(refused("b"))
+    expect(check(branched, "c", "r", router)).toEqual(refused("c"))
+    expect(check(free, "x", "r", router)).toEqual(refused("r"))
+  })
+
+  it("refuses moving a step into or out of a loop", () => {
+    const loop = [
+      e("a", "b"),
+      e("b", "c"),
+      e("c", "d"),
+      e("d", "x"),
+      e("c", "b", "loop_back"),
+    ]
+    expect(check(loop, "c", "d")).toEqual(refused("c"))
+    expect(check(loop, "x", "c")).toEqual(refused("c"))
+    expect(check(loop, "x", "d")).toEqual({ ok: true })
+  })
+
+  it("isn't offered beside the first step", () => {
+    const chain = [e("a", "b"), e("b", "c")]
+    expect(check(chain, "b", "a")).toEqual({ ok: false, reason: "never" })
+    expect(check(chain, "a", "b")).toEqual({ ok: false, reason: "never" })
+  })
+
+  it("puts a step beside the one right after it", () => {
+    const chain = [e("a", "b"), e("b", "c"), e("c", "d")]
+    expect(check(chain, "b", "c")).toEqual({ ok: true })
+    expect(
+      set(computeParallelRewire(chain, ["a", "b", "c", "d"], "b", "c")!)
+    ).toEqual(
+      set([
+        e("a", "b", "parallel"),
+        e("a", "c", "parallel"),
+        e("b", "d"),
+        e("c", "d"),
+      ])
+    )
   })
 })
