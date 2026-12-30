@@ -446,6 +446,25 @@ describe("AgentSkillsDialog", () => {
     expect(field).toHaveAccessibleDescription("Add instructions before saving.")
     expect(mocks.save).not.toHaveBeenCalled()
   })
+  it("blocks Enter carried from Save but allows newlines in instructions", async () => {
+    show()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "New skill" })
+    )
+    const save = screen.getByRole("button", { name: "Save skills" })
+    save.focus()
+    await fireEvent.click(save, { detail: 0 })
+    const field = screen.getByLabelText("Markdown instructions")
+    expect(field).toHaveFocus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+    expect(field).toHaveAccessibleDescription("Add instructions before saving.")
+    await fireEvent.keyUp(field, { key: "Enter" })
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(field, held)).toBe(true)
+  })
   it("doesn't say a disabled skill is available", async () => {
     mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
     show()
