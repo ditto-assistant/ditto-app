@@ -160,6 +160,8 @@ interface ChatMessageProps {
     delete?: boolean
     feedback?: boolean
   }
+  /** Shown as a saved memory, not as a chat message: Delete says so. */
+  isMemoryView?: boolean
   /** Stores a report itself, for replies that are never saved as a pair. */
   reportHandler?: ReportHandler
   /**
@@ -309,18 +311,26 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     : () => true
   const { openMessageContextMenu } = useMessageContextMenu()
 
+  const deletionOptions = () => ({
+    kgID: props.kgID,
+    kind:
+      props.isMemoryView || props.isAgentSaved
+        ? ("memory" as const)
+        : ("message" as const),
+  })
+
   const onDelete = () => {
     if (props.source === "onboarding") return
     triggerHaptic(HapticPattern.Light)
     // A message still saving is deleted too: the row goes now and its save is
     // cancelled (useMemoryDeletion → pendingMessageDeletes, ditto-app#4064).
-    confirmMemoryDeletion(props.menuProps.id, { kgID: props.kgID })
+    confirmMemoryDeletion(props.menuProps.id, deletionOptions())
   }
 
   const onDeleteDirect = deleteMemory
     ? () => {
         if (props.source === "onboarding") return
-        void deleteMemory(props.menuProps.id, { kgID: props.kgID })
+        void deleteMemory(props.menuProps.id, deletionOptions())
       }
     : undefined
 

@@ -3174,6 +3174,30 @@
       "hash": "da3473b94bfa5b29",
       "source": "Delete MCP Server"
     },
+    "Delete message?": {
+      "hash": "0464d777d1568a1c",
+      "source": "Delete message?"
+    },
+    "Deleting message...": {
+      "hash": "50d6466d60689acc",
+      "source": "Deleting message..."
+    },
+    "Failed to delete message": {
+      "hash": "5ce4aeba4357203a",
+      "source": "Failed to delete message"
+    },
+    "Message deleted": {
+      "hash": "7e94d4b9a46bed9b",
+      "source": "Message deleted"
+    },
+    "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone.": {
+      "hash": "3f13a765133a6113",
+      "source": "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone."
+    },
+    "This memory will be permanently deleted. This can't be undone.": {
+      "hash": "4ca4aa1c95d7a90f",
+      "source": "This memory will be permanently deleted. This can't be undone."
+    },
     "Delete memory?": {
       "hash": "e48dcc05460ff569",
       "source": "Delete memory?"
