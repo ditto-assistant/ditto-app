@@ -3453,6 +3453,7 @@
   "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": "특정 스페이스를 선택하면 해당 스페이스만 읽습니다. 다이렉트 메시지에서는 개인 메모리를 항상 사용할 수 있습니다.",
   "Check status": "상태 확인",
   "Check storage again": "저장 공간 다시 확인",
+  "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": "워크플로에서 해당 단계의 코드를 확인한 다음 다시 실행하세요. 오류 세부 정보에 무엇이 잘못되었는지 정확히 나와 있습니다.",
   "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": "워크플로에서 해당 단계의 지침과 도구를 확인한 다음 다시 실행하세요. 오류 세부 정보에 무엇이 잘못되었는지 정확히 나와 있습니다.",
   "Check that the bot is unblocked and the token is current.": "봇이 차단 해제되어 있고 토큰이 최신 상태인지 확인하세요.",
   "Check the bot token": "봇 토큰 확인",

@@ -3453,6 +3453,7 @@
   "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": "勾选特定空间，即可只读取这些空间。在私信中，你的个人记忆始终可用。",
   "Check status": "查看状态",
   "Check storage again": "再次检查存储空间",
+  "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": "请检查工作流中该步骤的代码，然后重新运行。错误详情会准确说明出了什么问题。",
   "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": "请检查工作流中该步骤的说明和工具，然后重新运行。错误详情会准确说明出了什么问题。",
   "Check that the bot is unblocked and the token is current.": "请确认机器人未被阻止，且令牌仍然有效。",
   "Check the bot token": "检查机器人令牌",

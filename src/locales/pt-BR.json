@@ -3453,6 +3453,7 @@
   "Check specific Spaces to limit reads to just those. In direct messages, your personal memory is always available.": "Marque Spaces específicos para limitar a leitura apenas a eles. Nas mensagens diretas, sua memória pessoal está sempre disponível.",
   "Check status": "Verificar status",
   "Check storage again": "Verificar o armazenamento novamente",
+  "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": "Verifique o código dessa etapa no fluxo de trabalho e execute-o novamente. Os detalhes do erro informam exatamente o que deu errado.",
   "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": "Verifique as instruções e as ferramentas dessa etapa no fluxo de trabalho e execute-a novamente. Os detalhes do erro informam exatamente o que deu errado.",
   "Check that the bot is unblocked and the token is current.": "Verifique se o bot não está bloqueado e se o token está atualizado.",
   "Check the bot token": "Verifique o token do bot",
