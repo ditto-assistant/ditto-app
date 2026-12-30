@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer navigation labels",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See translated page names and to-dos",
+          "description": "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board."
+        }
+      ]
+    }
+  ]
+}
