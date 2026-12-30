@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Run workflow steps in parallel",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose parallel connections with clear guidance",
+          "description": "Parallel connections now run steps side by side instead of waiting for an earlier connection. Ditto explains the effect before you choose and prevents changes that would break a condition or loop."
+        }
+      ]
+    }
+  ]
+}

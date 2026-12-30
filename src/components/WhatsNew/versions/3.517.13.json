@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow loop paths in workflow graphs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See loop connections beside the steps they pass",
+          "description": "The graph editor now lays out loop connections beside the steps they pass, making it easier to follow the workflow’s paths."
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand workflow costs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when workflow costs can vary",
+          "description": "Fan out and sub-workflow steps now show that their costs can vary, and Ditto counts fan out steps in the workflow’s projected cost. Check the step details and cards for a clearer estimate before running a workflow."
+        }
+      ]
+    }
+  ]
+}

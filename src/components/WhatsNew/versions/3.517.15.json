@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow decisions connected",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve decision branches when editing",
+          "description": "Decision branches stay attached to later steps when you add or move workflow steps, and renaming an answer keeps its connections in place."
+        }
+      ]
+    },
+    {
+      "title": "Make desktop launcher commands more reliable",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Handle command completion and history reliably",
+          "description": "Commands that finish after suggestions close are no longer added to history, quitting Ditto ends running commands, and Ditto can try failed history reads again."
+        }
+      ]
+    }
+  ]
+}
