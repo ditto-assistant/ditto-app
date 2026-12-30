@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "A cleaner Apps row",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See a simpler Apps row",
+          "description": "The Apps row no longer shows a count. Use Edit apps beside it to open the app editor."
+        }
+      ]
+    }
+  ]
+}
