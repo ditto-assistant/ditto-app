@@ -13,11 +13,13 @@ import {
   createMemo,
   createSignal,
   createStore,
+  flush,
   For,
   Match,
   onCleanup,
   onSettled,
   Show,
+  snapshot,
   Switch,
   untrack,
 } from "solid-js"
@@ -26,7 +28,10 @@ import { formatCredits } from "@/lib/billingFormat"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  moveFocusFromPressed,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { hasErrorStatus } from "@/types/errors"
 import { GoalText } from "./GoalText"
 import { readWorkflowRefusal } from "./workflowRefusal"
@@ -101,6 +106,7 @@ import {
   repairWidensAuthority,
   tryInputs,
 } from "./workflowRehearsal"
+import { holdStepsInPlace } from "./holdStepsInPlace"
 import { missingApps, stepToolNames } from "./workflowConnections"
 import { ConnectAppButton } from "./ConnectAppButton"
 import { type BuildStage, WorkflowBuildProgress } from "./WorkflowBuildProgress"
@@ -1001,6 +1007,7 @@ export const WorkflowEditor: Component<{
       set((s) => {
         s.steps = toWFSteps(d.steps)
       })
+      setRemovedSteps([])
       setDescription(draftDescription(d.spec.description))
       queueMicrotask(() => outline.adopt(reply.outline))
     } catch {
@@ -1041,10 +1048,85 @@ export const WorkflowEditor: Component<{
     set((s) => {
       s.steps.push(blankStep())
     })
-  const removeStep = (id: number) =>
+  // Steps the person removed that had something in them, newest last, each
+  // with the ids of the steps that were above it. The newest is offered back
+  // where it was, for as long as these are still the same steps.
+  interface RemovedStep {
+    step: WFStep
+    title: string
+    above: number[]
+  }
+  const [removedSteps, setRemovedSteps] = createSignal<RemovedStep[]>([])
+  const lastRemoved = createMemo(() => removedSteps().at(-1))
+  // How many of the steps on screen the removed one comes after.
+  const removedAt = createMemo(() => {
+    const above = lastRemoved()?.above ?? []
+    return f.steps.findLastIndex((s) => above.includes(s.id)) + 1
+  })
+  let addStepEl: HTMLButtonElement | undefined
+  let undoRemoveEl: HTMLButtonElement | undefined
+  const removeStep = (id: number, title: string, event: MouseEvent) => {
+    const at = f.steps.findIndex((s) => s.id === id)
+    if (at < 0 || f.steps.length < 2) return
+    const step = snapshot(f.steps[at])
+    const worthKeeping =
+      step.type === "ask" || !!step.goal.trim() || !!step.script.trim()
+    const above = f.steps.slice(0, at).map((s) => s.id)
+    if (worthKeeping) setRemovedSteps((all) => [...all, { step, title, above }])
     set((s) => {
-      if (s.steps.length > 1) s.steps = s.steps.filter((x) => x.id !== id)
+      s.steps = s.steps.filter((x) => x.id !== id)
     })
+    // With only blank steps left the list would fold, and hide Undo.
+    setStepsOpen(true)
+    // The pressed button goes with its step.
+    flush()
+    moveFocusFromPressed(event, {
+      control: worthKeeping ? undoRemoveEl : addStepEl,
+    })
+  }
+  const undoRemoveStep = (event: MouseEvent) => {
+    const removed = untrack(lastRemoved)
+    if (!removed) return
+    const at = untrack(removedAt)
+    set((s) => {
+      s.steps.splice(at, 0, { ...removed.step })
+    })
+    setRemovedSteps((all) => all.slice(0, -1))
+    flush()
+    moveFocusFromPressed(event, {
+      control: document.getElementById(`wf-step-remove-${removed.step.id}`),
+    })
+  }
+  // Remove hands focus to Undo and Undo hands it back, so an Enter held down
+  // would press them in turn.
+  const ignoreHeldEnter = (event: KeyboardEvent) => {
+    if (
+      event.repeat &&
+      event.key === "Enter" &&
+      event.target instanceof Element &&
+      event.target.closest("button")
+    )
+      event.preventDefault()
+  }
+  const removedStepNotice = () => (
+    <div
+      class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground"
+      data-testid="workflow-step-removed"
+    >
+      <span id="wf-step-removed" class="min-w-0 break-words">
+        {t(msg("Removed {{name}}"), { name: lastRemoved()?.title ?? "" })}
+      </span>
+      <TextAction
+        ref={(el: HTMLButtonElement) => {
+          undoRemoveEl = el
+        }}
+        aria-describedby="wf-step-removed"
+        onClick={undoRemoveStep}
+      >
+        <T>Undo</T>
+      </TextAction>
+    </div>
+  )
   const setStep = (id: number, patch: Partial<WFStep>) =>
     set((s) => {
       const step = s.steps.find((x) => x.id === id)
@@ -1708,6 +1790,7 @@ export const WorkflowEditor: Component<{
       set((s) => {
         s.steps = toWFSteps(fix.draft.steps)
       })
+      setRemovedSteps([])
       setDescription(draftDescription(fix.draft.spec.description))
     }
     setUsedFix({ note: fix.note, changed: fix.changed, originalKey, before })
@@ -1725,6 +1808,7 @@ export const WorkflowEditor: Component<{
     set((s) => {
       s.steps = before.steps
     })
+    setRemovedSteps([])
     setDescription(before.description)
     if (before.advanced && before.advSpec) advHandle()?.load(before.advSpec)
     else {
@@ -1966,6 +2050,12 @@ export const WorkflowEditor: Component<{
   let viewHeading: HTMLHeadingElement | undefined
   onSettled(() =>
     scheduleRestoreFocusIfDropped(() => viewHeading, { preventScroll: true })
+  )
+
+  let formEl: HTMLFormElement | undefined
+  let stepsBodyEl: HTMLDivElement | undefined
+  onSettled(() =>
+    formEl ? holdStepsInPlace(formEl, () => stepsBodyEl) : undefined
   )
 
   const showRefusal = (err: unknown) => {
@@ -2694,7 +2784,12 @@ export const WorkflowEditor: Component<{
           titleId={titleId}
           control={step.control ?? null}
           showsResult={!!step.control?.showKey}
-          onRemove={f.steps.length > 1 ? () => removeStep(step.id) : undefined}
+          removeId={`wf-step-remove-${step.id}`}
+          onRemove={
+            f.steps.length > 1
+              ? (event) => removeStep(step.id, title(), event)
+              : undefined
+          }
         />
       )
     return (
@@ -2836,11 +2931,12 @@ export const WorkflowEditor: Component<{
               </Show>
               <Show when={f.steps.length > 1}>
                 <DeleteAction
+                  id={`wf-step-remove-${step.id}`}
                   aria-label={t(msg("Remove step {{n}}"), {
                     n: n(),
                   })}
                   title={t(msg("Remove step"))}
-                  onClick={() => removeStep(step.id)}
+                  onClick={(event) => removeStep(step.id, title(), event)}
                 />
               </Show>
             </Show>
@@ -3147,7 +3243,14 @@ export const WorkflowEditor: Component<{
   }
 
   return (
-    <form onSubmit={save} onKeyDown={holdEnterWhileTryLeads} class={viewStack}>
+    <form
+      ref={(el: HTMLFormElement) => {
+        formEl = el
+      }}
+      onSubmit={save}
+      onKeyDown={holdEnterWhileTryLeads}
+      class={viewStack}
+    >
       <fieldset disabled={leaving() || submitting()} class="contents">
         <BackAction onClick={requestClose}>
           <LeaveLabel />
@@ -3888,13 +3991,34 @@ export const WorkflowEditor: Component<{
                 step's Allow button can still be found and scrolled to. */}
             <div
               id="wf-steps-body"
+              ref={(el: HTMLDivElement) => {
+                stepsBodyEl = el
+              }}
+              onKeyDown={ignoreHeldEnter}
               class={[sectionStack, { hidden: stepsFolded() }]}
             >
-              <For each={f.steps}>{(step, i) => stepCard(step, i)}</For>
+              <For each={f.steps}>
+                {(step, i) => (
+                  <>
+                    <Show when={lastRemoved() && removedAt() === i()}>
+                      {removedStepNotice()}
+                    </Show>
+                    {stepCard(step, i)}
+                  </>
+                )}
+              </For>
+              <Show when={lastRemoved() && removedAt() >= f.steps.length}>
+                {removedStepNotice()}
+              </Show>
               {/* Two rows on a phone, so each link keeps its own 44px. */}
               <div class="flex flex-col sm:flex-row sm:flex-wrap sm:justify-between sm:gap-x-4">
                 <ActionRow>
-                  <TextAction onClick={addStep}>
+                  <TextAction
+                    ref={(el: HTMLButtonElement) => {
+                      addStepEl = el
+                    }}
+                    onClick={addStep}
+                  >
                     <T>Add step</T>
                   </TextAction>
                 </ActionRow>
