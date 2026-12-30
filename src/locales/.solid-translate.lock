@@ -42674,6 +42674,54 @@
       "hash": "e0926fdac700b094",
       "source": "Terminal"
     },
+    "Another app is using this shortcut.": {
+      "hash": "74b0008e2282843b",
+      "source": "Another app is using this shortcut."
+    },
+    "Commands run without a window. Press ⌥ Return to run one here instead.": {
+      "hash": "7ee93ebd61887ea2",
+      "source": "Commands run without a window. Press ⌥ Return to run one here instead."
+    },
+    "Couldn’t load the launcher’s settings": {
+      "hash": "d0b442e6c20f0996",
+      "source": "Couldn’t load the launcher’s settings"
+    },
+    "Couldn’t save that. Try again.": {
+      "hash": "6701cf048af4f9db",
+      "source": "Couldn’t save that. Try again."
+    },
+    "Launcher": {
+      "hash": "22614ace1aef7766",
+      "source": "Launcher"
+    },
+    "Learns from your terminal history, which stays on this Mac. Commands that look like they hold a password or key are left out.": {
+      "hash": "a74d27f765e67287",
+      "source": "Learns from your terminal history, which stays on this Mac. Commands that look like they hold a password or key are left out."
+    },
+    "Open the launcher": {
+      "hash": "28d396e6323de4b4",
+      "source": "Open the launcher"
+    },
+    "Opens the launcher from any app.": {
+      "hash": "d8d7f07641ecca15",
+      "source": "Opens the launcher from any app."
+    },
+    "Spotlight still uses ⌘ Space": {
+      "hash": "3b0f7385011d1854",
+      "source": "Spotlight still uses ⌘ Space"
+    },
+    "Suggest commands you run often": {
+      "hash": "dc35509a2b553de5",
+      "source": "Suggest commands you run often"
+    },
+    "Terminal commands": {
+      "hash": "142fa9db5f3c9aff",
+      "source": "Terminal commands"
+    },
+    "Turn it off under Keyboard Shortcuts, Spotlight, Show Spotlight search.": {
+      "hash": "1ce4af1c38cac04b",
+      "source": "Turn it off under Keyboard Shortcuts, Spotlight, Show Spotlight search."
+    },
     "Terminal command": {
       "hash": "20afb9018c53a9a0",
       "source": "Terminal command"

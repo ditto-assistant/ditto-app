@@ -24,6 +24,7 @@ import {
   Models,
   Plug,
   ReceiptSettings,
+  Rocket,
   ShieldCheck,
   SkillsSettings,
   UsageSettings,
@@ -37,7 +38,10 @@ import { SETTINGS_TAB_FEATURE_FLAGS } from "@/lib/settingsFeatureFlags"
 import { msg } from "@/i18n"
 import type { SettingsSurfaceTab } from "@/hooks/useHomeScreen"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
-import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import {
+  isLauncherSettingsVisible,
+  isLocalComputerSettingsVisible,
+} from "@/lib/localComputerSettings"
 import { SETTINGS_TABS } from "@/lib/navigationSpaces"
 import type { JSX } from "@solidjs/web"
 
@@ -175,6 +179,13 @@ export const settingsPages = (): SettingsPage[] => [
     icon: () => <HardDrive size={16} />,
     section: "Ditto",
     tabs: ["local-computer"],
+  },
+  {
+    // Only where Ditto has a launcher bar: the Mac app.
+    label: msg("Launcher"),
+    icon: () => <Rocket size={16} />,
+    section: "Ditto",
+    tabs: ["launcher"],
   },
   {
     label: msg("Spaces & sharing"),
@@ -573,6 +584,24 @@ export const settingsNavItems = (): SettingsNavItem[] => [
     ],
   },
   {
+    id: "launcher" as const,
+    label: msg("Launcher"),
+    pageTitle: msg("Launcher"),
+    get icon() {
+      return <Rocket size={16} />
+    },
+    section: "Ditto" as const,
+    aliases: [
+      "launcher shortcut",
+      "command space",
+      "spotlight",
+      "raycast",
+      "terminal commands",
+      "ghostty",
+      "iterm",
+    ],
+  },
+  {
     id: "models",
     label: msg("Models"),
     get icon() {
@@ -908,6 +937,7 @@ export const isSettingsNavItemVisible = (
   if (item.id === "local-computer") {
     return isLocalComputerSettingsVisible() || featureOn(FLAG_LOCAL_COMPUTERS)
   }
+  if (item.id === "launcher") return isLauncherSettingsVisible()
   const flags = SETTINGS_TAB_FEATURE_FLAGS[item.id]
   return !flags || flags.some(featureOn)
 }
