@@ -1020,7 +1020,7 @@ export const ComposioActionApprovalCard: Component<{
 
   const argumentsShown = () =>
     // The server's row is what runs; the chat keeps what was asked for first.
-    serverState()?.arguments ?? spec().arguments
+    serverState()?.arguments ?? spec().arguments ?? {}
 
   useWaiting(() => state() === "pending")
   const canCollapse = createMemo(
