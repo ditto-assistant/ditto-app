@@ -19986,9 +19986,9 @@
       "hash": "2df1c626aac7d855",
       "source": "Choose how Ditto sounds and responds in Live mode."
     },
-    "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes.": {
-      "hash": "4ff8f9f4be18b005",
-      "source": "Choose the agent that keeps everything. Nothing is lost; {0} is removed once the merge completes."
+    "Everything in {{source}} moves to the agent you choose. Then {{source}} is removed for good. This can't be undone.": {
+      "hash": "ba6ce36aa6c87112",
+      "source": "Everything in {{source}} moves to the agent you choose. Then {{source}} is removed for good. This can't be undone."
     },
     "Compress tool descriptions": {
       "hash": "c7616cd55a147f76",

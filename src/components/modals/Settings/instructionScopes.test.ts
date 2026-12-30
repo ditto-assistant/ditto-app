@@ -35,7 +35,7 @@ describe("buildInstructionScopes", () => {
     )
     expect(scopes.map((o) => [o.type, o.name])).toEqual([
       ["account", "Your account"],
-      ["agent", "Main Agent"],
+      ["agent", "Ditto"],
       ["agent", "Ditto Code"],
       ["agent", "Planner"],
       ["conversation", "Sam"],

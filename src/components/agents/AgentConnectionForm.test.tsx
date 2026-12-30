@@ -92,7 +92,7 @@ describe("AgentConnectionForm", () => {
     renderForm()
     const select = screen.getByLabelText("Agent") as HTMLSelectElement
     const labels = Array.from(select.options).map((o) => o.textContent)
-    expect(labels).toEqual(["Main Agent", "Work", "New agent…"])
+    expect(labels).toEqual(["Ditto", "Work", "New agent…"])
   })
 
   it("reveals the new agent name field and validates it", async () => {

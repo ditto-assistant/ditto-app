@@ -1,3 +1,4 @@
+import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { queryData } from "@/lib/queryData"
 import { EditorState } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
@@ -11034,7 +11035,11 @@ const AgentBadge: Component<{ agentId?: string; class?: string }> = (props) => {
   const { sessions, sidebarAgents } = useThreads()
   const label = () => {
     const normalized = normalizeArtifactAgentId(props.agentId)
-    if (normalized === "main") return t(msg("Main Agent"))
+    if (normalized === "main")
+      return mainAgentVisibleName(
+        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
+        t(msg("Ditto"))
+      )
     return (
       sidebarAgents()
         .find(
@@ -11071,7 +11076,11 @@ const FolderAgentBadge: Component<{ agentIds: string[] }> = (props) => {
   const { sessions, sidebarAgents } = useThreads()
   const agentLabel = (agentId: string) => {
     const normalized = normalizeArtifactAgentId(agentId)
-    if (normalized === "main") return t(msg("Main Agent"))
+    if (normalized === "main")
+      return mainAgentVisibleName(
+        sidebarAgents().find((agent) => isMainAgentID(agent.id))?.name,
+        t(msg("Ditto"))
+      )
     return (
       sidebarAgents()
         .find(

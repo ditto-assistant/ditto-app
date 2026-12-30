@@ -253,7 +253,7 @@ it("restores an agent draft when selecting an already cached scope", async () =>
   })
   press(scopeTrigger)
   const mainAgent = await screen.findByRole("option", {
-    name: "Main Agent",
+    name: "Ditto",
   })
   press(mainAgent)
   await waitFor(() =>
@@ -425,7 +425,7 @@ it("lets one agent override a style choice and saves it to that agent", async ()
   mocks.scopeData = (scope) => (scope === "main" ? agent : account)
   mount()
   press(await screen.findByRole("button", { name: /^Apply to/ }))
-  press(await screen.findByRole("option", { name: "Main Agent" }))
+  press(await screen.findByRole("option", { name: "Ditto" }))
   const tone = await screen.findByRole("button", { name: /^Tone/ })
   await waitFor(() => expect(tone).toHaveTextContent("Default (account)"))
   expect(
@@ -875,7 +875,7 @@ it("loads another scope even when its revision is lower than the current one", a
   mount()
   await screen.findByRole("textbox", { name: "Style" })
   press(await screen.findByRole("button", { name: /^Apply to/ }))
-  press(await screen.findByRole("option", { name: "Main Agent" }))
+  press(await screen.findByRole("option", { name: "Ditto" }))
   await waitFor(() =>
     expect(screen.getByRole("textbox", { name: "Style" })).toHaveValue(
       "Agent instruction"

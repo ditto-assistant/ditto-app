@@ -311,7 +311,10 @@ import {
 import { isAutoModel } from "@/lib/autoModel"
 import { openProviderKeys } from "@/lib/providerKeys"
 import { createHomePlacementPrefetch } from "@/lib/homePlacementPrefetch"
-import { mainAgentDisplayName } from "@/lib/mainAgentIdentity"
+import {
+  mainAgentDisplayName,
+  mainAgentVisibleName,
+} from "@/lib/mainAgentIdentity"
 import {
   cancelQueuedConversationMoveIf,
   conversationMoveScope,
@@ -3125,7 +3128,7 @@ export default function SendMessage(props: SendMessageProps) {
             : [
                 {
                   id: MAIN_SESSION_ID,
-                  name: t(msg("Main Agent")),
+                  name: "",
                   kind: "main",
                   mainThreadId: MAIN_SESSION_ID,
                   kgId: scopeKg,
@@ -3142,8 +3145,9 @@ export default function SendMessage(props: SendMessageProps) {
             .map((agent) => ({
               agent,
               displayName:
-                agent.name.trim() ||
-                (agent.kind === "main" ? t(msg("Main Agent")) : agent.id),
+                agent.kind === "main"
+                  ? mainAgentVisibleName(agent.name, t(msg("Ditto")))
+                  : agent.name.trim() || agent.id,
             }))
             .sort((a, b) => {
               const aCurrent =
@@ -3167,7 +3171,7 @@ export default function SendMessage(props: SendMessageProps) {
                 displayLabel: displayName,
                 detail:
                   agent.kind === "main"
-                    ? t(msg("Main Ditto agent"))
+                    ? t(msg("Your main agent"))
                     : t(msg("Ditto agent")),
                 trailing: isCurrent ? t(msg("Current")) : undefined,
                 token,
