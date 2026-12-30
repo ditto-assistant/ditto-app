@@ -750,6 +750,9 @@ function RailItem(props: {
           else props.onContextMenu?.(event)
         }}
         onKeyDown={(event: KeyboardEvent) => {
+          // Cancel can return focus here before Enter is released.
+          if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+            event.preventDefault()
           if (
             !props.onContextMenu ||
             props.suppressMenu ||

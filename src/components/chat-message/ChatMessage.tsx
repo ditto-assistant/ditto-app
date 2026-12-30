@@ -2,7 +2,8 @@ import type { ReportHandler } from "@/hooks/usePairFeedback"
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel, isDittoNotice } from "@/lib/memory-utils"
-import { Bot, Pencil } from "@/components/shell/AppIcons"
+import { Bot, ChevronRight, Pencil } from "@/components/shell/AppIcons"
+import { BrandIcon } from "@/components/shell/Brand"
 import {
   type Accessor,
   createContext,
@@ -1332,14 +1333,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           {(provenance) => (
                             <button
                               type="button"
+                              class="gen-ui-provenance"
                               data-gen-ui-provenance
+                              title={t(msg("Open {{name}}"), {
+                                name: provenance().cardTitle,
+                              })}
                               onClick={() => reviveGenUICard(provenance().uiId)}
                             >
-                              <span aria-hidden="true">▣</span>
+                              <BrandIcon
+                                name="card-stack-check"
+                                aria-hidden="true"
+                              />
                               <span>{provenance().cardTitle}</span>
                               <Show when={provenance().actionLabel}>
                                 <span>· {provenance().actionLabel}</span>
                               </Show>
+                              <ChevronRight aria-hidden="true" />
                             </button>
                           )}
                         </Show>
