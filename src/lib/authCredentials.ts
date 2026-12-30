@@ -153,7 +153,7 @@ const ALL_FEDERATED_PROVIDERS: readonly FederatedProviderID[] = [
 export function linkableFederatedProviders(
   user: User | null
 ): FederatedProviderID[] {
-  if (!user) return []
+  if (!user || import.meta.env.MODE === "chrome-extension") return []
   const linked = new Set(describeProviders(user).federated)
   const isNative = Capacitor.isNativePlatform()
   return ALL_FEDERATED_PROVIDERS.filter((providerID) => {
@@ -291,7 +291,8 @@ function requireActiveUser(): User {
 export function confirmableProviders(user: User | null): FederatedProviderID[] {
   // Desktop signs in through the browser, which only the sign-in screen does.
   // Its own popup has no session, and Google refuses to open there.
-  if (isDesktopApp()) return []
+  // Chrome extension MV3 builds omit Firebase's popup OAuth loader.
+  if (isDesktopApp() || import.meta.env.MODE === "chrome-extension") return []
   const active = user?.uid === getActiveAuth().currentUser?.uid
   return describeProviders(user).federated.filter(
     (id) =>
