@@ -8,6 +8,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { msg, T, useT } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { cn } from "@/lib/utils"
 import {
   SettingsActionRow,
@@ -191,6 +192,11 @@ export const SettingsAppRow: Component<{
           }
           ariaHaspopup={props.ariaHaspopup ?? "dialog"}
           disabled={props.disabled}
+          onActivateKeyDown={(event: KeyboardEvent) => {
+            // Closing connection details can return focus while Enter is held.
+            if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+              event.preventDefault()
+          }}
           onActivate={() => onOpen()()}
         >
           {props.footer}

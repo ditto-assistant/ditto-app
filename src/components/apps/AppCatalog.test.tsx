@@ -2434,6 +2434,12 @@ describe("AppCatalog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Check the connection link"
     )
+    fireEvent.click(
+      screen.getByRole("button", { name: "Browse Apps & services" }),
+      { detail: 1 }
+    )
+    flush()
+    expect(screen.getByRole("searchbox")).not.toHaveFocus()
   })
 
   // backend#4606: a Google Docs sign-in nobody finished left the app reading
@@ -3073,8 +3079,16 @@ describe("AppCatalog", () => {
       if (scenario === "moved") connected.focus()
       await Promise.resolve()
       if (scenario === "pointer") expect(search).not.toHaveFocus()
-      else if (scenario === "original") expect(trigger).toHaveFocus()
-      else if (scenario === "moved") expect(connected).toHaveFocus()
+      else if (scenario === "original") {
+        expect(trigger).toHaveFocus()
+        const held = { key: "Enter", repeat: true }
+        expect(fireEvent.keyDown(trigger, held)).toBe(false)
+        expect(fireEvent.keyDown(trigger, { ...held, isComposing: true })).toBe(
+          true
+        )
+        expect(fireEvent.keyDown(trigger, { key: "Enter" })).toBe(true)
+        expect(fireEvent.keyDown(trigger, { key: " " })).toBe(true)
+      } else if (scenario === "moved") expect(connected).toHaveFocus()
       else expect(search).toHaveFocus()
       expect(mocks.connect).not.toHaveBeenCalled()
     }
@@ -3151,12 +3165,15 @@ describe("AppCatalog", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "This connection isn't available for your account"
     )
-    fireEvent.click(
-      screen.getByRole("button", { name: "Browse Apps & services" })
-    )
+    const browse = screen.getByRole("button", {
+      name: "Browse Apps & services",
+    })
+    browse.focus()
+    fireEvent.click(browse, { detail: 0 })
     flush()
     await waitFor(() => expect(window.location.search).toBe(""))
     expect(screen.getByRole("searchbox")).toHaveValue("")
+    expect(screen.getByRole("searchbox")).toHaveFocus()
     expect(
       screen.queryByRole("region", { name: /^Review .* connection$/ })
     ).not.toBeInTheDocument()

@@ -198,6 +198,7 @@ type SettingsActionRowProps = SettingsActionRowCommonProps &
     | {
         href: string
         onActivate?: never
+        onActivateKeyDown?: never
         disabled?: never
         target?: JSX.AnchorHTMLAttributes<HTMLAnchorElement>["target"]
         rel?: string
@@ -205,6 +206,7 @@ type SettingsActionRowProps = SettingsActionRowCommonProps &
     | {
         href?: never
         onActivate: () => void
+        onActivateKeyDown?: (event: KeyboardEvent) => void
         disabled?: boolean
         target?: never
         rel?: never
@@ -243,6 +245,7 @@ export const SettingsActionRow: Component<SettingsActionRowProps> = (props) => (
           }
           aria-haspopup={props.ariaHaspopup}
           disabled={props.disabled}
+          onKeyDown={props.onActivateKeyDown}
           onClick={() => props.onActivate?.()}
         />
       }
