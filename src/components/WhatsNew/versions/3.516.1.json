@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Transfer agents with confidence",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid accidental retries after a transfer error",
+          "description": "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly."
+        }
+      ]
+    }
+  ]
+}
