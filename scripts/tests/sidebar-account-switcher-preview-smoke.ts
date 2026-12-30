@@ -4,8 +4,9 @@
  *
  * Two real preview accounts (`hero`, `friend`) in one browser:
  *
- *   1. Sign in as hero; the sidebar account menu lists hero, checked, and
- *      Add another account. Leave a composer draft as hero.
+ *   1. Sign in as hero; the sidebar account menu offers Add another account
+ *      and no account row, since hero's own row is right below it. Leave a
+ *      composer draft as hero.
  *   2. Add another account → /login (hero listed as signed in) → sign in as
  *      friend. The menu now lists both, friend checked, hero with its handle.
  *      Hero's draft is not in friend's composer.
@@ -185,7 +186,15 @@ const composer = (page: Page) =>
 const accountMenu = (page: Page) => page.locator(".studio-account-menu")
 const rows = (page: Page) => accountMenu(page).getByRole("menuitemradio")
 
-async function openMenu(page: Page): Promise<void> {
+// In every account menu, whether or not it lists accounts.
+const logOutItem = (page: Page) =>
+  accountMenu(page).getByRole("menuitem", { name: "Log out", exact: true })
+
+/** With one account signed in, the menu inside the sidebar lists no accounts. */
+async function openMenu(
+  page: Page,
+  accountsListed: "one" | "several" = "several"
+): Promise<void> {
   // A switch that is still finishing (a restore through the shared HeyDitto
   // session takes a few seconds) keeps the menu open with every row disabled
   // and then closes it. Reusing that menu races its close: the next click
@@ -197,20 +206,15 @@ async function openMenu(page: Page): Promise<void> {
       { timeout: 30_000 }
     )
     .catch(() => undefined)
-  if (
-    await rows(page)
-      .first()
-      .isVisible()
-      .catch(() => false)
-  )
-    return
+  const opened =
+    accountsListed === "one" ? logOutItem(page) : rows(page).first()
+  if (await opened.isVisible().catch(() => false)) return
   await trigger(page).click()
-  await rows(page).first().waitFor({ timeout: 15_000 })
+  await opened.waitFor({ timeout: 15_000 })
 }
 async function closeMenu(page: Page): Promise<void> {
   await page.keyboard.press("Escape").catch(() => undefined)
-  await rows(page)
-    .first()
+  await logOutItem(page)
     .waitFor({ state: "hidden", timeout: 5_000 })
     .catch(() => undefined)
 }
@@ -495,7 +499,7 @@ try {
   )
 
   stage = "one-account menu"
-  await openMenu(page)
+  await openMenu(page, "one")
   await page.waitForTimeout(400) // open animation
   await page.screenshot({ path: `${output}/1-menu-one-account.png` })
   const coveredOne = await coveredMenuItems(page)
@@ -505,9 +509,10 @@ try {
     coveredOne.join("; ")
   )
   expect(
-    "menu lists hero, checked",
-    (await rows(page).count()) === 1 &&
-      (await rows(page).first().getAttribute("aria-checked")) === "true",
+    "one-account menu: no account row, hero is named right below",
+    (await rows(page).count()) === 0 &&
+      !!handles.hero &&
+      (await triggerHandle(page)) === handles.hero,
     `${await rows(page).count()} account rows`
   )
   expect(
@@ -529,7 +534,7 @@ try {
   )
 
   stage = "add another account"
-  await openMenu(page)
+  await openMenu(page, "one")
   await page.getByRole("menuitem", { name: "Add another account" }).click()
   await page.waitForURL((url) => url.pathname === "/login", { timeout: 30_000 })
   const heroListed = await page
