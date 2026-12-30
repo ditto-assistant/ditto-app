@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Build and branch workflows more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Branch from any workflow step",
+          "description": "You can add a “Branch if…” condition from any step. Ditto adds the needed router, asks for a value to compare, and places skipped steps beside the branch that passes them."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep your merge destination in view",
+          "description": "The agent you submitted as the merge destination stays visible while the merge is in progress."
+        }
+      ]
+    }
+  ]
+}
