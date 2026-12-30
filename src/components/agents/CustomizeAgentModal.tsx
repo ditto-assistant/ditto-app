@@ -230,6 +230,12 @@ export function CustomizeAgentModal() {
                       : ""
                   }
                   size={88}
+                  // Only an avatar edit replaces the stored Paper accessories.
+                  paperLook={
+                    avatarChanged()
+                      ? undefined
+                      : storedPaperLook(current().agent.metadata.avatar)
+                  }
                   pixelLook={{ color: color(), shape: shape() }}
                 />
               </div>
