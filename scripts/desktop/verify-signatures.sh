@@ -175,7 +175,11 @@ echo "Verifying Computer Use helper: $helper"
 require_dev_id_signature "Ditto Computer Use.app" "$helper" "ai.heyditto.computer-use"
 require_designated_requirement "Ditto Computer Use.app" "$helper" "ai.heyditto.computer-use"
 
-require_dev_id_signature "Ditto Computer Use.app engine" "$helper/Contents/Helpers/cua-driver" "ai.heyditto.computer-use.engine"
+helper_engine="$helper/Contents/Helpers/cua-driver"
+require_dev_id_signature "Ditto Computer Use.app engine" "$helper_engine" "ai.heyditto.computer-use.engine"
+require_designated_requirement "Ditto Computer Use.app engine" "$helper_engine" "ai.heyditto.computer-use.engine"
+engine_entitlements="$(extract_entitlement_keys "$helper_engine")"
+[ -z "$engine_entitlements" ] || fail "Ditto Computer Use.app engine must not carry hardened-runtime relaxation entitlements; found: $(printf '%s' "$engine_entitlements" | tr '\n' ',')"
 
 helper_entitlements="$(extract_entitlement_keys "$helper")"
 [ -z "$helper_entitlements" ] || fail "Ditto Computer Use.app must not carry hardened-runtime relaxation entitlements; found: $(printf '%s' "$helper_entitlements" | tr '\n' ',')"

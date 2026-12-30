@@ -532,28 +532,37 @@ function registerLiveBridge({
         "No app window is at that point. The menu bar and Dock need a keyboard shortcut or computer_open_app.",
       );
     let raised = false;
-    const result = await actInWindow({
-      call: async (name, args) => {
-        if (name === "computer_list_windows") return call(name, args, owner);
-        if (name === "computer_get_window_state") {
-          const state = await call(name, args, owner);
-          // Reading the window just brought forward is the required look.
-          if (raised) needsObserve = false;
-          return state;
-        }
-        raised = name === "computer_bring_to_front";
-        return performAction(name, args, owner);
-      },
-      windows,
-      target,
-      point,
-      action,
-      menus,
-    });
-    // The click may have changed which app is in front.
-    frontCache = null;
-    keyboardAppPid = undefined;
-    return resultText(result);
+    let completed = false;
+    try {
+      const result = await actInWindow({
+        call: async (name, args) => {
+          if (name === "computer_list_windows") return call(name, args, owner);
+          if (name === "computer_get_window_state") {
+            const state = await call(name, args, owner);
+            // Reading the window just brought forward is the required look.
+            if (raised) needsObserve = false;
+            return state;
+          }
+          const acted = await performAction(name, args, owner);
+          if (name === "computer_bring_to_front") raised = true;
+          return acted;
+        },
+        windows,
+        target,
+        point,
+        action,
+        menus,
+      });
+      completed = true;
+      return resultText(result);
+    } finally {
+      // The click may have changed which app is in front. So does bringing a
+      // window forward, even when a later step fails.
+      if (completed || raised) {
+        frontCache = null;
+        keyboardAppPid = undefined;
+      }
+    }
   }
 
   async function frontPid() {

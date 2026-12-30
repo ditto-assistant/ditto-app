@@ -140,6 +140,7 @@ function fixture({
       }
       if (name === "computer_list_windows") return { structuredContent: { windows } };
       if (name === "computer_get_window_state") {
+        if (state.failWindowRead) throw new Error("window read failed");
         unverified = false;
         return { structuredContent: { pid: args.pid, window_id: args.window_id } };
       }
@@ -525,6 +526,29 @@ test("opening an app activates the launched process before the next keyboard act
   );
   await live.tool("computer_press_key", { key: "l", modifiers: ["cmd"] });
   assert.equal(live.calls.at(-1)[1].pid, 88);
+});
+
+test("a click that fails after raising its window no longer ties typing to the opened app", async () => {
+  const window = (pid, window_id, z_index, bounds) => ({ pid, window_id, layer: 0, z_index, bounds });
+  const live = fixture({
+    windows: [
+      window(10, 1, 1, { x: 0, y: 0, width: 1512, height: 982 }),
+      window(11, 2, 5, { x: 100, y: 100, width: 800, height: 600 }),
+    ],
+  });
+  live.bridge.startSession();
+  await live.invoke("capture");
+  await live.tool("computer_open_app", { name: "Google Chrome" });
+  live.state.failWindowRead = true;
+  // This point is in the covered window, so it comes forward first.
+  assert.equal(
+    (await live.tool("computer_drag", { from_x: 0, from_y: 0, to_x: 100, to_y: 100 })).ok,
+    false,
+  );
+  assert.deepEqual(live.calls.at(-2), ["computer_bring_to_front", { pid: 10, window_id: 1 }]);
+  live.state.failWindowRead = false;
+  assert.equal((await live.tool("computer_type_text", { text: "hello" })).ok, true);
+  assert.equal(live.calls.at(-1)[1].pid, 10);
 });
 
 test("opening an app without a valid launched PID cannot report foreground success", async () => {
