@@ -93081,6 +93081,54 @@
     "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message.": {
       "hash": "795b12b5841585f2",
       "source": "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message."
+    },
+    "Avoid accidental retries after a transfer error": {
+      "source": "Avoid accidental retries after a transfer error",
+      "hash": "f2c9db98049a6093"
+    },
+    "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly.": {
+      "source": "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly.",
+      "hash": "f0ff4f7e4018eea4"
+    },
+    "Navigate and edit tables more clearly": {
+      "source": "Navigate and edit tables more clearly",
+      "hash": "7339ea3f5ee4e8ab"
+    },
+    "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.": {
+      "source": "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.",
+      "hash": "ba611f20c1cb5a61"
+    },
+    "Review requests in Notifications": {
+      "source": "Review requests in Notifications",
+      "hash": "e6b90c9de762711b"
+    },
+    "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.": {
+      "source": "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.",
+      "hash": "de96f81270ed07ff"
+    },
+    "See who is asking and what they want to do": {
+      "source": "See who is asking and what they want to do",
+      "hash": "5ee3133c27b8d664"
+    },
+    "Transfer agents with confidence": {
+      "source": "Transfer agents with confidence",
+      "hash": "668c5746583a7c1e"
+    },
+    "Work with document tables": {
+      "source": "Work with document tables",
+      "hash": "3dc9e64ea18d3f5c"
+    },
+    "Edit workflow steps with confidence": {
+      "hash": "74f35e54973257d9",
+      "source": "Edit workflow steps with confidence"
+    },
+    "Keep your place and undo removed steps": {
+      "hash": "a3595bf990c83d52",
+      "source": "Keep your place and undo removed steps"
+    },
+    "The step list stays in place while you type, even as the workflow details above it appear. If you remove a step with content, you can undo the change and restore it where it was.": {
+      "hash": "1b3fef8ec3e0460e",
+      "source": "The step list stays in place while you type, even as the workflow details above it appear. If you remove a step with content, you can undo the change and restore it where it was."
     }
   }
 }
