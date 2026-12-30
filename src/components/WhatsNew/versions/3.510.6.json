@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make sign-in and account screens easier to read",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use sentence case on sign-in, invite, and error screens",
+          "description": "Sign-in, invitation, and error messages now use sentence case for clearer, more consistent wording across account screens."
+        }
+      ]
+    }
+  ]
+}
