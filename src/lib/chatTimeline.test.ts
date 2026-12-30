@@ -382,6 +382,24 @@ describe("buildChatTimeline turn rows", () => {
     }
   })
 
+  it("keeps a stopped turn above the saved turn after it when this device's clock is ahead", () => {
+    const timeline = buildChatTimeline(
+      [
+        memory("pair-1", "2026-09-01T10:00:00Z"),
+        memory("remote-stopped", "2026-09-01T10:09:00Z"),
+        memory("pair-2", "2026-09-01T10:05:00Z"),
+        memory("remote-live", "2026-09-01T10:10:00Z"),
+      ],
+      []
+    )
+    expect(timeline.map((entry) => entry.key)).toEqual([
+      "memory:pair-1",
+      "memory:remote-stopped",
+      "memory:pair-2",
+      "memory:remote-live",
+    ])
+  })
+
   it("draws one row when two copies of a turn share a key", () => {
     try {
       rememberMessageRenderKey("pair-9", "remote-turn-9")
