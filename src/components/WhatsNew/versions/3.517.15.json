@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflow decisions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep decision branches working as answers change",
+          "description": "Decision branches can now check later steps, and renaming an answer updates the branches that refer to it."
+        }
+      ]
+    }
+  ]
+}

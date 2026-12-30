@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Organize your todos",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep parent selections in sync with the project",
+          "description": "Changing a todo's project now clears a parent that does not belong to the new project. A parent that belongs to the project stays selected while you type a project key."
+        }
+      ]
+    },
+    {
+      "title": "Transfer agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the recipient visible while sending",
+          "description": "Ditto keeps the selected recipient visible while it sends an agent transfer."
+        }
+      ]
+    }
+  ]
+}
