@@ -97,7 +97,7 @@ describe("AgentClaim", () => {
 
     fireEvent.click(claimButton())
     flush()
-    expect(await screen.findByText("Agent Account Claimed")).toBeInTheDocument()
+    expect(await screen.findByText("Agent account claimed")).toBeInTheDocument()
     expect(mocks.claim).toHaveBeenCalledOnce()
     expect(mocks.claim).toHaveBeenCalledWith("claim-token")
     expect(screen.queryByTestId("acting-account-chooser")).toBeNull()

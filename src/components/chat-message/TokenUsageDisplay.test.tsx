@@ -213,6 +213,30 @@ describe("TokenUsageDisplay", () => {
     expect(screen.getByRole("button").textContent).not.toContain("steps")
   })
 
+  it("says why a short reply in a long chat costs more", () => {
+    render(() => (
+      <TokenUsageDisplay
+        detailsOnly
+        usage={{
+          ...baseUsage,
+          agentTurns: 1,
+          inputTokens: 106_641,
+          cachedInputTokens: undefined,
+          outputTokens: 4,
+          longPrompt: { thresholdTokens: 100_000, inputRateMultiplier: 5 },
+        }}
+      />
+    ))
+    expect(screen.getByTestId("token-usage-long-prompt")).toHaveTextContent(
+      "Long chats cost more: from 100,000 input tokens in one model call, this model charges 5× its usual input rate."
+    )
+  })
+
+  it("says nothing about long chats at the usual rate", () => {
+    render(() => <TokenUsageDisplay detailsOnly usage={baseUsage} />)
+    expect(screen.queryByTestId("token-usage-long-prompt")).toBeNull()
+  })
+
   it("shows the estimated input composition when provided", () => {
     render(() => (
       <TokenUsageDisplay

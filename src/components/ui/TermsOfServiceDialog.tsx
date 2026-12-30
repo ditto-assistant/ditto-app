@@ -136,14 +136,14 @@ export default function TermsOfServiceDialog(props: TermsOfServiceProps) {
     if (requiresAcceptance()) {
       showConfirmationDialog({
         drawerPriority: true,
-        title: t(msg("Sign Out")),
+        title: t(msg("Sign out")),
         content: t(
           msg(
             "You need to accept the Terms of Service to keep using Ditto. You can sign out instead."
           )
         ),
-        confirmLabel: t(msg("Sign Out")),
-        cancelLabel: t(msg("Keep Reviewing")),
+        confirmLabel: t(msg("Sign out")),
+        cancelLabel: t(msg("Keep reviewing")),
         variant: "destructive",
         onConfirm: async () => {
           await signOut()

@@ -504,9 +504,16 @@ export function NewThreadModal() {
     return () => clearTimeout(id)
   })
 
+  // The Publish section saves on its own, so its edits are not part of
+  // hasUnsavedEdits (which decides what Save changes sends).
+  let publishUnsaved = false
   const hasUnsavedDraft = () => {
     if (isEditing()) {
-      return hasUnsavedEdits() || (!isEditingChat() && noteText().trim() !== "")
+      return (
+        publishUnsaved ||
+        hasUnsavedEdits() ||
+        (!isEditingChat() && noteText().trim() !== "")
+      )
     }
     return (
       title().trim() !== "" ||
@@ -1013,7 +1020,7 @@ export function NewThreadModal() {
     moveFocusFromPressed(event, { field: noteRef })
   }
 
-  // Removing a chip hands focus to its suggestion while Enter may still be down.
+  // Removing a chip or closing a dialog can return focus while Enter is held.
   const preventRepeatedToggle = (event: KeyboardEvent) => {
     if (event.key === "Enter" && event.repeat) event.preventDefault()
   }
@@ -1306,6 +1313,7 @@ export function NewThreadModal() {
                     <AgentModelField
                       threadId={session().id}
                       kgId={activeKgID() ?? ""}
+                      leave={requestClose}
                       onMoved={() => {
                         const movedAgentId =
                           sessionAgentId(session()) || session().id
@@ -1333,12 +1341,18 @@ export function NewThreadModal() {
                     {/* Publishing to anyone on Ditto with a fee per message
                       (DITTO-2182). Renders nothing unless the backend says
                       it is available for this account. */}
-                    <AgentPublishSection agentId={sessionAgentId(session())} />
+                    <AgentPublishSection
+                      agentId={sessionAgentId(session())}
+                      leave={requestClose}
+                      onUnsavedChange={(unsaved) => {
+                        publishUnsaved = unsaved
+                      }}
+                    />
                     {/* Dedicated per-agent email address via AWS SES (DITTO-3137).
                       Renders nothing unless the backend says it is available. */}
                     <AgentEmailSection
                       agentId={sessionAgentId(session())}
-                      onViewPlans={requestClose}
+                      leave={requestClose}
                     />
                     {/* Individual agent sharing with specific people (collab-shared-agent). */}
                     <AgentSharingSection
@@ -1900,6 +1914,7 @@ export function NewThreadModal() {
                   <button
                     type="button"
                     data-testid="edit-agent-projects-button"
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("projects")}
                     class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
@@ -1925,6 +1940,7 @@ export function NewThreadModal() {
                   <button
                     type="button"
                     data-testid="edit-agent-skills-button"
+                    onKeyDown={preventRepeatedToggle}
                     onClick={() => setCapabilityDialog("skills")}
                     class="flex min-h-16 items-center gap-3 rounded-2xl border border-border px-4 py-3 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >

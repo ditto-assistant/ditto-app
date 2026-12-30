@@ -1,4 +1,4 @@
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 /// <reference lib="dom" />
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { QueryClient } from "@tanstack/solid-query"
@@ -64,6 +64,12 @@ vi.mock("@/hooks/toolApprovalDecisions", () => ({
   declineToolApproval: mocks.reject,
 }))
 
+vi.mock("@/components/chat-message/ToolApprovalCard", () => ({
+  ToolApprovalCard: (props: { proposal: { spec: { approvalId: string } } }) => (
+    <div data-testid="full-request">{props.proposal.spec.approvalId}</div>
+  ),
+}))
+
 const seedApproval = (overrides: Record<string, unknown> = {}): void => {
   upsertNotification({
     id: "srv:notification-1",
@@ -113,7 +119,11 @@ describe("V2 notification tool approvals", () => {
       toggleNotificationsPopover(true)
       flush()
       render(() => <NotificationList compact />)
-      fireEvent.click(screen.getByText("Approval needed: Delete page"))
+      if (!pending) {
+        fireEvent.click(screen.getByText("1 approval already handled"))
+        flush()
+      }
+      fireEvent.click(screen.getByText(/Delete page/))
       flush()
       expect(isNotificationUnread("srv:notification-1")).toBe(false)
       expect(notificationsPopoverOpen()).toBe(true)
@@ -481,9 +491,76 @@ describe("V2 notification tool approvals", () => {
     seedApproval({ ...closed, outcomeUnknown: true })
     flush()
     render(() => <NotificationList />)
+    const handled = "1 approval already handled"
     expect(screen.queryByText("No action needed")).toBeNull()
+    expect(screen.queryByText(handled)).toBeNull()
     seedApproval(closed)
     flush()
-    expect(screen.getByText("No action needed")).toBeInTheDocument()
+    expect(screen.getByText(handled)).toBeInTheDocument()
+  })
+})
+
+describe("a request that has to be read first", () => {
+  afterEach(() => {
+    resetNotificationsForTest()
+    vi.clearAllMocks()
+  })
+
+  it("opens the whole request instead of offering Allow", async () => {
+    setNotificationScope("user-1")
+    seedApproval({ approvedAfterReading: true })
+    render(() => <NotificationList />)
+    flush()
+    expect(screen.queryByRole("button", { name: /^Allow/ })).toBeNull()
+    expect(screen.queryByTestId("full-request")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Review request/ }))
+    expect((await screen.findByTestId("full-request")).textContent).toBe(
+      "approval-1"
+    )
+    expect(mocks.approve).not.toHaveBeenCalled()
+    // The card has its own Reject.
+    expect(screen.queryByRole("button", { name: /don't run/i })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: /^Hide request/ }))
+    await waitFor(() => expect(screen.queryByTestId("full-request")).toBeNull())
+  })
+
+  it("keeps the request out of a closed list and of another account", async () => {
+    setNotificationScope("user-1")
+    seedApproval({ approvedAfterReading: true })
+    const [active, setActive] = createSignal(true)
+    render(() => <NotificationList active={active()} />)
+    flush()
+    const open = () =>
+      fireEvent.click(screen.getByRole("button", { name: /^Review request/ }))
+    open()
+    await screen.findByTestId("full-request")
+    setActive(false)
+    flush()
+    expect(screen.queryByTestId("full-request")).toBeNull()
+    setActive(true)
+    flush()
+    await screen.findByTestId("full-request")
+    setNotificationScope("user-2")
+    seedApproval({ approvedAfterReading: true })
+    flush()
+    expect(screen.queryByTestId("full-request")).toBeNull()
+  })
+
+  it("gives the focus back to the list when the decided request goes", async () => {
+    setNotificationScope("user-1")
+    seedApproval({ approvedAfterReading: true })
+    render(() => <NotificationList />)
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: /^Review request/ }))
+    const card = await screen.findByTestId("full-request")
+    card.tabIndex = -1
+    card.focus()
+    expect(document.activeElement).toBe(card)
+    seedApproval({ approvedAfterReading: true, approvalId: undefined })
+    flush()
+    expect(screen.queryByTestId("full-request")).toBeNull()
+    await waitFor(() =>
+      expect(document.activeElement?.className).toContain("notification-row")
+    )
   })
 })

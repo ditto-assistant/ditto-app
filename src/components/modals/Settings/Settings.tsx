@@ -20,6 +20,7 @@ import {
   InstructionExtensionsSection,
   KeyboardShortcutsTabContent,
   KnowledgeGraphsTabContent,
+  LauncherTabContent,
   LocalComputerTabContent,
   MCPKeysTabContent,
   MCPServersTabContent,
@@ -88,7 +89,10 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { isDevSettingsTabVisible } from "@/lib/apiBase"
-import { isLocalComputerSettingsVisible } from "@/lib/localComputerSettings"
+import {
+  isLauncherSettingsVisible,
+  isLocalComputerSettingsVisible,
+} from "@/lib/localComputerSettings"
 import { createPersistedScrollPositions } from "@/lib/scroll-position-persistence"
 import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { useSimulatorGate } from "@/simulator/useSimulatorGate"
@@ -341,6 +345,8 @@ function useSettingsContent(
         return (
           <LocalComputerTabContent onOpenImport={() => onTabChange("import")} />
         )
+      case "launcher":
+        return <LauncherTabContent />
       case "models":
         return <ModelPreferencesModal />
       case "voice":
@@ -778,6 +784,14 @@ export function SettingsSurfaceContent(props: {
                       }
                     >
                       {content.tabContent("local-computer")}
+                    </Match>
+                    <Match
+                      when={
+                        activeTab() === "launcher" &&
+                        isLauncherSettingsVisible()
+                      }
+                    >
+                      {content.tabContent("launcher")}
                     </Match>
                     <Match when={activeTab() === "models"}>
                       {content.tabContent("models")}

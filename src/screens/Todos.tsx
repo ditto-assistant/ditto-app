@@ -65,8 +65,8 @@ import { isComposingKey } from "@/lib/isComposingKey"
 // URL.
 
 const SECTIONS: { status: TodoStatus; label: string }[] = [
-  { status: "open", label: msg("To Do") },
-  { status: "doing", label: msg("In Progress") },
+  { status: "open", label: msg("To do") },
+  { status: "doing", label: msg("In progress") },
   { status: "done", label: msg("Done") },
 ]
 // Not a column: the board keeps these folded away underneath (DITTO-4341).
@@ -1124,10 +1124,10 @@ function TodoCard(props: {
               <div class="-mt-1.5 -mr-1.5">
                 <TodoAction
                   icon="back"
-                  label={t(msg("Move {{title}} back to To Do"), {
+                  label={t(msg("Move {{title}} back to To do"), {
                     title: props.item.title,
                   })}
-                  hint={t(msg("Move back to To Do"))}
+                  hint={t(msg("Move back to To do"))}
                   onClick={() => props.onStatus("open")}
                 />
               </div>
@@ -1357,13 +1357,13 @@ function TodoCard(props: {
                 icon={doing() ? "back" : "start"}
                 label={
                   doing()
-                    ? t(msg("Move {{title}} back to To Do"), {
+                    ? t(msg("Move {{title}} back to To do"), {
                         title: props.item.title,
                       })
                     : t(msg("Start {{title}}"), { title: props.item.title })
                 }
                 hint={
-                  doing() ? t(msg("Move back to To Do")) : t(msg("Start work"))
+                  doing() ? t(msg("Move back to To do")) : t(msg("Start work"))
                 }
                 onClick={() => props.onStatus(doing() ? "open" : "doing")}
               />
@@ -1577,12 +1577,19 @@ function IssueEditor(props: {
   let openingTitle = false
   const begin = () => {
     openingTitle = true
+    // A double-click presses Edit again. Keep what has been typed.
+    if (props.editing) {
+      titleField?.focus()
+      return
+    }
     const { id, title, notes } = props.item
     setBase({ id, title, notes })
     setTitle(title)
     setNotes(notes)
     props.onEditingChange(true)
-    holdFocus(() => titleField, {})
+    // Edit stays on the page, so focus isn't dropped: move it.
+    flush()
+    titleField?.focus()
   }
   const close = () => {
     props.onEditingChange(false)
@@ -1623,78 +1630,79 @@ function IssueEditor(props: {
     }
   }
   return (
-    <Show
-      when={props.editing}
-      fallback={
-        <TodoAction
-          icon="pencil"
-          label={t(msg("Edit {{name}}"), { name: props.item.title })}
-          hint={t(msg("Edit details"))}
-          ref={(el) => {
-            editAction = el
-          }}
-          onClick={begin}
-        />
-      }
-    >
-      <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
-        <label class="block">
-          <T>To-do title</T>
-          <textarea
-            ref={(el) => {
-              titleField = el
-            }}
-            class="block w-full rounded-md border p-2"
-            rows={2}
-            value={title()}
-            readonly={update.isPending}
-            onInput={(e) => setTitle(e.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (!event.repeat) openingTitle = false
-              else if (openingTitle) preventRepeatedEnter(event)
-            }}
-            onBlur={() => {
-              openingTitle = false
-            }}
-          />
-        </label>
-        <label class="block">
-          <T>Description</T>
-          <textarea
-            class="block w-full rounded-md border p-2"
-            rows={6}
-            value={notes()}
-            readonly={update.isPending}
-            onInput={(e) => setNotes(e.currentTarget.value)}
-          />
-        </label>
-        <Show when={conflict()}>
-          <p role="alert">
-            <T>This to-do changed. Copy your edits before reopening it.</T>
-          </p>
-        </Show>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            type="submit"
-            class="h-auto min-h-8 max-w-full whitespace-normal py-1"
-            disabled={
-              conflict() || !changed() || !title().trim() || update.isPending
-            }
-          >
-            <T>Save changes</T>
-          </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant="secondary"
-            disabled={update.isPending}
-            onClick={close}
-          >
-            <T>Cancel</T>
-          </Button>
-        </div>
-      </form>
-    </Show>
+    <>
+      {/* Stays in place while editing, so the other actions don't move under
+          the pointer. */}
+      <TodoAction
+        icon="pencil"
+        label={t(msg("Edit {{name}}"), { name: props.item.title })}
+        hint={t(msg("Edit details"))}
+        expanded={props.editing}
+        ref={(el) => {
+          editAction = el
+        }}
+        onClick={begin}
+      />
+      <Show when={props.editing}>
+        <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
+          <label class="block">
+            <T>To-do title</T>
+            <textarea
+              ref={(el) => {
+                titleField = el
+              }}
+              class="block w-full rounded-md border p-2"
+              rows={2}
+              value={title()}
+              readonly={update.isPending}
+              onInput={(e) => setTitle(e.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (!event.repeat) openingTitle = false
+                else if (openingTitle) preventRepeatedEnter(event)
+              }}
+              onBlur={() => {
+                openingTitle = false
+              }}
+            />
+          </label>
+          <label class="block">
+            <T>Description</T>
+            <textarea
+              class="block w-full rounded-md border p-2"
+              rows={6}
+              value={notes()}
+              readonly={update.isPending}
+              onInput={(e) => setNotes(e.currentTarget.value)}
+            />
+          </label>
+          <Show when={conflict()}>
+            <p role="alert">
+              <T>This to-do changed. Copy your edits before reopening it.</T>
+            </p>
+          </Show>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              type="submit"
+              class="h-auto min-h-8 max-w-full whitespace-normal py-1"
+              disabled={
+                conflict() || !changed() || !title().trim() || update.isPending
+              }
+            >
+              <T>Save changes</T>
+            </Button>
+            <Button
+              size="sm"
+              type="button"
+              variant="secondary"
+              disabled={update.isPending}
+              onClick={close}
+            >
+              <T>Cancel</T>
+            </Button>
+          </div>
+        </form>
+      </Show>
+    </>
   )
 }

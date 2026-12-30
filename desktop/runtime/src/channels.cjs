@@ -39,7 +39,7 @@ const SAFE_DIAGNOSTIC_CODES = new Set([
 ]);
 
 function classifyDiagnosticError(code, rawMessage) {
-  if (typeof rawMessage === "string" && /"code"\s*:\s*40333\b/.test(rawMessage))
+  if (typeof rawMessage === "string" && /"code"\s*:\s*40333\b|Cloudflare 40333/.test(rawMessage))
     return "discord_blocked_40333";
   const cleanCode = typeof code === "string" ? code.trim().toLowerCase() : "";
   if (SAFE_DIAGNOSTIC_CODES.has(cleanCode)) return cleanCode;

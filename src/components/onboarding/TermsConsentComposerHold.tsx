@@ -56,7 +56,7 @@ export default function TermsConsentComposerHold(props: { class?: string }) {
           data-testid="composer-review-terms"
           onClick={() => setOpen(true)}
         >
-          {t(msg("Review Terms"))}
+          {t(msg("Review terms"))}
         </button>
       </Show>
       <Show when={open()}>

@@ -123,6 +123,7 @@ import { DESKTOP_MEDIA_QUERY } from "@/lib/shell"
 import {
   useAgentArtifactRead,
   useAgentArtifactShare,
+  useCreateAgentArtifact,
   useDeleteAgentArtifact,
   useGrantShareAccess,
   usePublishAgentArtifactShare,
@@ -138,6 +139,7 @@ import {
   writableActiveGraphTarget,
 } from "@/hooks/useActiveGraph"
 import { useUser } from "@/hooks/useUser"
+import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import { useMemoryViewer } from "@/hooks/useMemoryViewer"
 import { useAuth } from "@/hooks/useAuth"
 import {
@@ -206,6 +208,12 @@ import {
 } from "@/components/files/fileRename"
 import type { ComponentProps, JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
+
+// A held Enter can reverse a toggle or activate a newly focused menu item.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
 
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
@@ -324,6 +332,13 @@ export default function FilePreview(props: {
   // The last save failed for want of a connection.
   let saveNeedsConnection = false
   const [saveError, setSaveError] = createSignal("")
+  // The save failed because there is no file to save to any more.
+  const [fileMissing, setFileMissing] = createSignal(false)
+  // The text that "Load latest" replaced, or that restoring it replaced.
+  const [setAside, setSetAside] = createSignal<{
+    content: string
+    isLatest: boolean
+  } | null>(null)
   const [saved, setSaved] = createSignal(false)
   const [restoredDraft, setRestoredDraft] = createSignal(false)
   const [localDraftAvailable, setLocalDraftAvailable] = createSignal(true)
@@ -365,6 +380,7 @@ export default function FilePreview(props: {
   const { user: authUser, accountScopedStateVersion } = useAuth()
   const initialPrincipalScope = JSON.stringify([authUser()?.uid, activeKgID()])
   const { viewMemory } = useMemoryViewer()
+  const { viewArtifact } = useArtifactViewer()
   const { handleImageClick } = useImageViewerHandler()
   const docxEnabled = useFeature(FLAG_DOCX_ARTIFACTS)
   const appCustomDomainsEnabled = useFeature(APP_CUSTOM_DOMAINS_FLAG)
@@ -379,6 +395,7 @@ export default function FilePreview(props: {
     { allAgentIds }
   )
   const updateArtifact = useUpdateAgentArtifactContent({ failOffline: true })
+  const createArtifact = useCreateAgentArtifact()
   const renameArtifact = useRenameAgentArtifact()
   // The open dialog hides toasts, so it shows its own failures.
   const reportDeleteError = (message: string): void => {
@@ -583,9 +600,12 @@ export default function FilePreview(props: {
     return scope ? fileDraftKey(scope) : null
   }
   const dirty = () => draft() !== draftSourceContent()
+  // The draft is safe in its own new file, so leaving needs no question.
+  let savedAsNewFile = false
   const updateDraft = (content: string): void => {
     if (content === draft()) return
 
+    savedAsNewFile = false
     setDraft(content)
     // Opening recovered work alone must not publish it. A new edit resumes
     // autosave; otherwise the recovery banner offers an explicit Save.
@@ -594,7 +614,8 @@ export default function FilePreview(props: {
   const status = createMemo(() => {
     if (savePending()) return t(msg("Saving…"))
     if (saveConflict()) return t(msg("Save conflict"))
-    if (saveError()) return t(msg("Save failed"))
+    if (saveError())
+      return fileMissing() ? t(msg("Not saved")) : t(msg("Save failed"))
     if (detail()?.truncated) return t(msg("Partial preview"))
     if (dirty())
       return localDraftAvailable()
@@ -668,6 +689,9 @@ export default function FilePreview(props: {
         setRenaming(false)
         setSaveConflict(false)
         setSaveError("")
+        setFileMissing(false)
+        setSetAside(null)
+        savedAsNewFile = false
         saveNeedsConnection = false
         setSavePending(false)
         setConflictResolutionPending(false)
@@ -777,7 +801,7 @@ export default function FilePreview(props: {
     resolve?.(allowed)
   }
   const unregisterLeaveGuard = registerSurfaceLeaveGuard({
-    shouldBlock: () => dirty() || savePending(),
+    shouldBlock: () => !savedAsNewFile && (dirty() || savePending()),
     beforeLeave: () =>
       new Promise<boolean>((resolve) => {
         resolveLeave = resolve
@@ -1441,6 +1465,7 @@ export default function FilePreview(props: {
   })
   /** Menu keyboard model: arrows move, Home/End jump, Escape closes. */
   const onActionsKeyDown = (event: KeyboardEvent): void => {
+    preventRepeatedEnter(event)
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
@@ -1737,6 +1762,55 @@ export default function FilePreview(props: {
     if (failure) sendErrorFeedback(failure, t, "Files")
   }
 
+  let stopFocusHold: (() => void) | undefined
+  onCleanup(() => stopFocusHold?.())
+  /**
+   * For a banner button that its press disables or removes: focus goes back to
+   * the button if it is still there to press, or else to the file's text.
+   */
+  const focusAfterPress = (pressed?: HTMLButtonElement): void => {
+    stopFocusHold?.()
+    if (disposed) return
+    stopFocusHold = holdFocusWhileDropped(
+      () => {
+        if (pressed?.isConnected && !pressed.disabled) return pressed
+        const retry = saveError()
+          ? rootRef?.querySelector<HTMLElement>(".preview-save-error button")
+          : null
+        if (retry) return retry
+        // On a phone, focus in the text would open the keyboard.
+        const text = isDesktop()
+          ? rootRef?.querySelector<HTMLElement>(
+              ".document-editor .ProseMirror, .preview-canvas > textarea"
+            )
+          : null
+        return text ?? rootRef
+      },
+      {
+        preventScroll: true,
+        windowMs: 2000,
+        extraDropped: (active) => active === rootRef,
+      }
+    )
+  }
+
+  const isMissingFile = (error: unknown): boolean =>
+    hasErrorStatus(error, 404) && getErrorCode(error) === "artifact_not_found"
+  const showSaveError = (error: unknown): void => {
+    const missing = isMissingFile(error)
+    setFileMissing(missing)
+    // The server gives the same answer when access to the file was taken away.
+    setSaveError(
+      missing
+        ? t(
+            msg(
+              "This file was deleted, or you no longer have access to it. Save your text as a new file to keep it."
+            )
+          )
+        : t(msg("The file could not be saved. Your edits are still here."))
+    )
+  }
+
   // One write at a time. A second one would carry the same base revision and come back as
   // a conflict with the person's own change.
   let saveInFlight: { key: string; done: Promise<boolean> } | null = null
@@ -1808,10 +1882,7 @@ export default function FilePreview(props: {
       if (!stillOwnsDraft(scopeKey)) return false
       saveNeedsConnection = isConnectionError(error)
       if (hasErrorStatus(error, 409)) setSaveConflict(true)
-      else
-        setSaveError(
-          t(msg("The file could not be saved. Your edits are still here."))
-        )
+      else showSaveError(error)
       return false
     } finally {
       if (stillOwnsDraft(scopeKey)) setSavePending(false)
@@ -2126,12 +2197,20 @@ export default function FilePreview(props: {
     artifactId: string
   ): Promise<AgentArtifactReadResult | undefined> => {
     const refreshed = await readQuery.refetch()
-    if (!stillOwnsDraft(scopeKey) || !refreshed.isSuccess) return undefined
+    if (!stillOwnsDraft(scopeKey)) return undefined
+    if (!refreshed.isSuccess) {
+      // Deleted since the conflict: there is no other version to choose.
+      if (isMissingFile(refreshed.error)) {
+        setSaveConflict(false)
+        showSaveError(refreshed.error)
+      }
+      return undefined
+    }
     const current = refreshed.data
     return current?.artifact.id === artifactId ? current : undefined
   }
 
-  const reloadLatest = async (): Promise<void> => {
+  const reloadLatest = async (pressed: HTMLButtonElement): Promise<void> => {
     const key = draftOwnershipKey()
     if (!key || conflictResolutionPending()) return
     const artifactId = props.target.artifactId
@@ -2139,16 +2218,35 @@ export default function FilePreview(props: {
     setConflictResolutionPending(true)
     try {
       const current = await refetchConflictVersion(key, artifactId)
-      // Reload replaces the draft the user agreed to discard at click time.
+      // Reload replaces the draft as it was at click time, and sets it aside.
       // Typing while the read is pending creates newer work, which stays local.
-      if (current && draft() === requestedDraft)
+      if (current && draft() === requestedDraft) {
+        setSetAside(
+          requestedDraft === current.content
+            ? null
+            : { content: requestedDraft, isLatest: false }
+        )
         replaceDraftWithRemote(current, true)
+      }
     } finally {
-      if (stillOwnsDraft(key)) setConflictResolutionPending(false)
+      if (stillOwnsDraft(key)) {
+        setConflictResolutionPending(false)
+        focusAfterPress(pressed)
+      }
     }
   }
 
-  const keepMyEdits = async (): Promise<void> => {
+  /** Swaps the text with the one set aside, so neither press loses anything. */
+  const swapSetAside = (): void => {
+    const other = setAside()
+    if (!other || !canEditContent()) return
+    setSetAside({ content: draft(), isLatest: !other.isLatest })
+    setDraft(other.content)
+    setRestoredDraft(false)
+    setEditorRestoreToken((token) => token + 1)
+  }
+
+  const keepMyEdits = async (pressed: HTMLButtonElement): Promise<void> => {
     const key = draftOwnershipKey()
     if (!key || conflictResolutionPending()) return
     const artifactId = props.target.artifactId
@@ -2163,13 +2261,77 @@ export default function FilePreview(props: {
         content,
       })
     } finally {
-      if (stillOwnsDraft(key)) setConflictResolutionPending(false)
+      if (stillOwnsDraft(key)) {
+        setConflictResolutionPending(false)
+        focusAfterPress(pressed)
+      }
     }
+  }
+
+  /** The way out when the file is gone: the text becomes a file of its own. */
+  const saveAsNewFile = async (): Promise<AgentArtifact | undefined> => {
+    const key = draftOwnershipKey()
+    const scope = draftScope()
+    const file = artifact()
+    if (!key || !scope || !file || savePending()) return undefined
+    const content = draft()
+    setSavePending(true)
+    try {
+      const created = await createArtifact.mutate({
+        agentId: scope.agentId,
+        kg: scope.kgID,
+        path: file.path,
+        title: file.title,
+        artifactType: ["html", "csv"].includes(file.artifactType)
+          ? file.artifactType
+          : "markdown",
+        fileType: file.fileType,
+        contentType: file.contentType,
+        originalFilename: file.originalFilename,
+        content,
+        keepBoth: true,
+        suppressErrorToast: true,
+      })
+      if (!stillOwnsDraft(key)) return undefined
+      // Typed while the file was being created: the new file opens with it.
+      if (draft() !== content)
+        writeFileDraft(
+          { ...scope, agentId: created.agentId, artifactId: created.id },
+          {
+            content: draft(),
+            sourceContent: content,
+            baseRevision: created.revision,
+          }
+        )
+      clearFileDraft(scope)
+      savedAsNewFile = true
+      toast.success(
+        t(msg("Saved as a new file: {{name}}"), { name: previewTitle(created) })
+      )
+      return created
+    } catch {
+      if (stillOwnsDraft(key))
+        setSaveError(
+          t(msg("The new file could not be saved. Your edits are still here."))
+        )
+      return undefined
+    } finally {
+      if (stillOwnsDraft(key)) setSavePending(false)
+    }
+  }
+  const saveAsNewFileAndOpen = async (): Promise<void> => {
+    const created = await saveAsNewFile()
+    if (created) viewArtifact(created.id, created.agentId)
+    focusAfterPress()
   }
 
   const saveBeforeLeave = async (): Promise<void> => {
     const key = draftOwnershipKey()
     if (!key || savePending()) return
+    if (fileMissing() && saveError()) {
+      if (await saveAsNewFile()) finishLeave(true)
+      return
+    }
     if (await save()) {
       if (stillOwnsDraft(key)) finishLeave(true)
     }
@@ -2299,7 +2461,7 @@ export default function FilePreview(props: {
     if (!file) return
     // Unsaved text edits export what the user sees rather than the last
     // saved revision.
-    if (draft() && draft() !== draftSourceContent()) {
+    if (dirty()) {
       downloadBlob(
         new Blob([draft()], { type: file.contentType || "text/plain" }),
         artifactFileDownloadName(file) || previewDownloadName(file)
@@ -2497,6 +2659,7 @@ export default function FilePreview(props: {
       onMouseDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         actionsPointerWasOpen = undefined
+        preventRepeatedEnter(event)
         if (actionsOpen() && event.key === "Escape") {
           event.preventDefault()
           event.stopPropagation()
@@ -2884,6 +3047,7 @@ export default function FilePreview(props: {
                     : t(msg("Show file preview"))
                   : t(msg("Show file source"))
               }
+              onKeyDown={preventRepeatedEnter}
               onClick={toggleViewModePreservingScroll}
             >
               <BrandIcon name="code-mode" />
@@ -3012,6 +3176,10 @@ export default function FilePreview(props: {
                   class="preview-ribbon-action preview-download"
                   aria-label={t(msg("Download"))}
                   title={t(msg("Download"))}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && event.repeat)
+                      event.preventDefault()
+                  }}
                   onClick={() => void download()}
                   disabled={fileDownload.downloading(artifact()?.id ?? "")}
                 >
@@ -3041,6 +3209,7 @@ export default function FilePreview(props: {
                   ? t(msg("Exit full screen"))
                   : t(msg("View full screen"))
               }
+              onKeyDown={preventRepeatedEnter}
               onClick={toggleFullscreen}
             >
               <BrandIcon name={fullscreen() ? "collapse" : "expand"} />
@@ -3087,16 +3256,64 @@ export default function FilePreview(props: {
         </div>
       </Show>
       <Show when={saveError()}>
-        <div class="preview-conflict" role="alert">
+        <div class="preview-conflict preview-save-error" role="alert">
           <span>{saveError()}</span>
-          <Button
-            variant="outline"
-            disabled={savePending()}
-            onClick={() => void save()}
+          <Show
+            when={fileMissing()}
+            fallback={
+              <Button
+                variant="outline"
+                disabled={savePending()}
+                onClick={() => void save().then(() => focusAfterPress())}
+              >
+                {t(msg("Retry save"))}
+              </Button>
+            }
           >
-            {t(msg("Retry save"))}
-          </Button>
+            <Button
+              variant="outline"
+              disabled={savePending()}
+              onClick={() => void saveAsNewFileAndOpen()}
+            >
+              {t(msg("Save as a new file"))}
+            </Button>
+          </Show>
         </div>
+      </Show>
+      <Show when={!saveConflict() && !saveError() && setAside()}>
+        {(other) => (
+          <div class="preview-conflict" role="status">
+            <span>
+              {other().isLatest
+                ? t(
+                    msg(
+                      "Your edits are back. The version they replaced is kept here until you leave this file."
+                    )
+                  )
+                : t(
+                    msg(
+                      "Latest version loaded. Your edits are kept here until you leave this file."
+                    )
+                  )}
+            </span>
+            <div class="preview-conflict-actions">
+              <button type="button" onClick={swapSetAside}>
+                {other().isLatest
+                  ? t(msg("Switch back"))
+                  : t(msg("Restore my edits"))}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSetAside(null)
+                  focusAfterPress()
+                }}
+              >
+                {t(msg("Dismiss"))}
+              </button>
+            </div>
+          </div>
+        )}
       </Show>
       <Show when={leaveOpen()}>
         <Dialog
@@ -3111,11 +3328,17 @@ export default function FilePreview(props: {
                 {t(msg("Save changes before leaving?"))}
               </DialogTitle>
               <DialogDescription>
-                {t(
-                  msg(
-                    "Save updates this file. Discard removes your unsaved edits from this device."
-                  )
-                )}
+                {fileMissing() && saveError()
+                  ? t(
+                      msg(
+                        "Discard removes your unsaved edits from this device."
+                      )
+                    )
+                  : t(
+                      msg(
+                        "Save updates this file. Discard removes your unsaved edits from this device."
+                      )
+                    )}
               </DialogDescription>
             </DialogHeader>
             <Show when={saveConflict()}>
@@ -3145,7 +3368,11 @@ export default function FilePreview(props: {
                 disabled={savePending() || saveConflict()}
                 onClick={() => void saveBeforeLeave()}
               >
-                {savePending() ? t(msg("Saving…")) : t(msg("Save and leave"))}
+                {savePending()
+                  ? t(msg("Saving…"))
+                  : fileMissing() && saveError()
+                    ? t(msg("Save as a new file"))
+                    : t(msg("Save and leave"))}
               </Button>
             </DialogFooter>
           </DialogContent>
@@ -3161,14 +3388,14 @@ export default function FilePreview(props: {
             <button
               type="button"
               disabled={conflictResolutionPending()}
-              onClick={() => void reloadLatest()}
+              onClick={(event) => void reloadLatest(event.currentTarget)}
             >
               <T>Load latest</T>
             </button>
             <button
               type="button"
               disabled={updateArtifact.isPending || conflictResolutionPending()}
-              onClick={() => void keepMyEdits()}
+              onClick={(event) => void keepMyEdits(event.currentTarget)}
             >
               <T>Keep my edits</T>
             </button>

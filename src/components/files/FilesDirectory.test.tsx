@@ -16,6 +16,7 @@ import {
   runNotificationAction,
 } from "@/components/notifications/notificationList"
 import { toast } from "@/lib/toast"
+import { DittoBackendError } from "@/types/errors"
 import { DittoHTTPError } from "@/types/errors"
 import { FilesDirectoryProvider, useFilesDirectory } from "./FilesDirectory"
 import {
@@ -34,6 +35,7 @@ import {
   setFilesRouteState,
 } from "@/hooks/useHomeScreen"
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
+import { FilesSidebarDirectory } from "./FilesSurface"
 import Library from "./Library"
 import type { ProjectSummary } from "./filesState"
 
@@ -82,6 +84,7 @@ const sharedArtifact = {
 const mocks = vi.hoisted(() => ({
   sessionsEmpty: false,
   agentMetadata: [] as { id: string; mainThreadId: string; name: string }[],
+  fileError: vi.fn(),
   createArtifact: vi.fn(),
   openFiles: vi.fn(),
   openImage: vi.fn(),
@@ -243,6 +246,12 @@ vi.mock("@/api/agentJobs", async (original) => ({
   redeployAgentApp: mocks.redeployApp,
 }))
 
+vi.mock("@/lib/errors/errorInbox", async (importOriginal) => {
+  const original =
+    await importOriginal<typeof import("@/lib/errors/errorInbox")>()
+  mocks.fileError.mockImplementation(original.fileErrorNotification)
+  return { ...original, fileErrorNotification: mocks.fileError }
+})
 vi.mock("@/lib/docxImport", () => ({
   encodeValidatedDocxFileInWorker: (...args: [File, AbortSignal?]) =>
     mocks.encodeDocx(...args),
@@ -581,6 +590,63 @@ describe("FilesDirectory", () => {
     )
   })
 
+  it("keeps both files when a name is taken and confirms the name it was saved under", async () => {
+    mocks.createArtifact.mockResolvedValueOnce({
+      ...artifact,
+      title: "notes (2).txt",
+    })
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: [new File(["two"], "notes.txt", { type: "text/plain" })],
+      },
+    })
+    await waitFor(() =>
+      expect(toast.success).toHaveBeenCalledExactlyOnceWith(
+        "Uploaded notes (2).txt"
+      )
+    )
+    expect(mocks.createArtifact).toHaveBeenCalledWith(
+      expect.objectContaining({ keepBoth: true, suppressErrorToast: true })
+    )
+  })
+
+  it("reports a failed upload once, by file name and without server text", async () => {
+    mocks.createArtifact.mockRejectedValueOnce(
+      new DittoBackendError({
+        status: 409,
+        message: "artifact revision conflict",
+        code: "artifact_path_taken",
+      })
+    )
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: {
+        files: [new File(["two"], "notes.txt", { type: "text/plain" })],
+      },
+    })
+    await waitFor(() =>
+      expect(mocks.fileError).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          title: "Couldn't upload notes.txt",
+          message:
+            "A file with this name already exists. Choose another name and try again.",
+        }),
+        expect.anything()
+      )
+    )
+    expect(toast.error).not.toHaveBeenCalled()
+    expect(toast.success).not.toHaveBeenCalled()
+  })
+
   it("confirms several uploads once and counts only the files that uploaded", async () => {
     mocks.createArtifact
       .mockResolvedValueOnce(artifact)
@@ -601,7 +667,10 @@ describe("FilesDirectory", () => {
     await waitFor(() =>
       expect(toast.success).toHaveBeenCalledExactlyOnceWith("Uploaded 2 files")
     )
-    expect(toast.error).toHaveBeenCalledOnce()
+    expect(mocks.fileError).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ title: "Couldn't upload b.txt" }),
+      expect.anything()
+    )
   })
 
   it.each([
@@ -1719,7 +1788,7 @@ describe("FilesDirectory", () => {
             fireEvent.keyDown(trigger, { key: "Enter" })
             flush()
             const item = await screen.findByRole("menuitem", {
-              name: "Remove from Favorites",
+              name: "Remove from favorites",
             })
             fireEvent.keyDown(item, { key: "Enter" })
           }
@@ -2115,7 +2184,11 @@ describe("FilesDirectory", () => {
           opening = directory.openProject(project)
         }
         flush()
-        upload.resolve({ ...artifact, contentType: "text/plain" })
+        upload.resolve({
+          ...artifact,
+          title: "notes.txt",
+          contentType: "text/plain",
+        })
         await waitFor(() =>
           expect(toast.success).toHaveBeenCalledExactlyOnceWith(
             "Uploaded notes.txt"
@@ -3072,6 +3145,76 @@ describe("FilesDirectory", () => {
     expect(screen.getByTestId("matches")).toHaveTextContent(
       "Project brief,Meeting notes,Shared roadmap"
     )
+  })
+
+  it("shows a file's size in Docs only when it is known", () => {
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 0 }] }]
+    mocks.feed.bump()
+    const { container } = render(() => (
+      <FilesDirectoryProvider>
+        <FileDirectoryList variant="main" />
+      </FilesDirectoryProvider>
+    ))
+    expect(container).toHaveTextContent("Project brief")
+    expect(container).not.toHaveTextContent("0 KB")
+
+    mocks.feed.loaded = [{ items: [{ ...artifact, sizeBytes: 44_032 }] }]
+    mocks.feed.bump()
+    flush()
+    expect(container).toHaveTextContent("43 KB")
+  })
+
+  it("keeps the sidebar's Docs count whatever the filters or search show", () => {
+    vi.useFakeTimers()
+    try {
+      let directory!: ReturnType<typeof useFilesDirectory>
+      const Capture = () => {
+        directory = useFilesDirectory()
+        return <FilesSidebarDirectory />
+      }
+      mocks.feed.loaded = [
+        {
+          items: [artifact, { ...otherArtifact, path: "Notes/Meeting.md" }],
+        },
+      ]
+      mocks.feed.bump()
+      render(() => (
+        <FilesDirectoryProvider>
+          <Capture />
+        </FilesDirectoryProvider>
+      ))
+      directory.selectCategory("docs")
+      flush()
+      const docs = screen.getByRole("button", { name: "Open Docs folder" })
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.selectFolderFilter("Notes")
+      flush()
+      expect(directory.artifacts()).toHaveLength(1)
+      expect(docs).toHaveTextContent("2 items")
+      directory.selectFolderFilter(null)
+
+      // The server answers a search with only the files that match it.
+      directory.setQuery("brief")
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+      vi.advanceTimersByTime(250)
+      mocks.feed.loaded = [{ items: [artifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("2 items")
+
+      directory.setQuery("")
+      flush()
+      expect(docs).toHaveTextContent("1 item")
+
+      mocks.feed.remaining = [{ items: [otherArtifact] }]
+      mocks.feed.bump()
+      flush()
+      expect(docs).toHaveTextContent("1+ items")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("renders the same directory truth through main and sidebar adapters", () => {

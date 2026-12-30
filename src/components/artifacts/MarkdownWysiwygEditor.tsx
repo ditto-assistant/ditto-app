@@ -108,6 +108,19 @@ const hasInlineCodeSpan = (value: string) => {
   return false
 }
 
+// Underscores only mark emphasis at the edge of a word; inside one, as in
+// API_KEY, they are text. No lookbehind: older iOS versions cannot parse it.
+const wordCharacter = "[\\p{L}\\p{N}]"
+const underscoreContent = `(?=[^\\s_])((?:${wordCharacter}_+(?=${wordCharacter})|[^_\\n])+)`
+const underscoreStrongPattern = new RegExp(
+  `(^|[^\\p{L}\\p{N}])__${underscoreContent}__(?![\\p{L}\\p{N}])`,
+  "gu"
+)
+const underscoreEmphasisPattern = new RegExp(
+  `(^|[^\\p{L}\\p{N}_])_${underscoreContent}_(?![\\p{L}\\p{N}_])`,
+  "gu"
+)
+
 const inlineMarkdownToEditableHtml = (value: string) => {
   const protectedHtml: string[] = []
   let longestTokenPrefixRun = 0
@@ -304,11 +317,11 @@ const inlineMarkdownToEditableHtml = (value: string) => {
     .replace(/&lt;u&gt;([^<\n]+)&lt;\/u&gt;/gi, (_, text: string) =>
       protect(`${underlineOpenTag}${text}${underlineCloseTag}`)
     )
-    .replace(/\*\*([^*\n]+)\*\*/g, "<strong>$1</strong>")
-    .replace(/__([^_\n]+)__/g, "<strong>$1</strong>")
+    .replace(/\*\*(?!\s(?:[^*\n]*\s)?\*)([^*\n]+)\*\*/g, "<strong>$1</strong>")
+    .replace(underscoreStrongPattern, "$1<strong>$2</strong>")
     .replace(/~~([^~\n]+)~~/g, "<del>$1</del>")
-    .replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>")
-    .replace(/(^|[^_])_([^_\n]+)_/g, "$1<em>$2</em>")
+    .replace(/(^|[^*])\*(?!\s(?:[^*\n]*\s)?\*)([^*\n]+)\*/g, "$1<em>$2</em>")
+    .replace(underscoreEmphasisPattern, "$1<em>$2</em>")
 
   const protectedTokenPattern = new RegExp(`${tokenPrefix}(\\d+)\uE001`, "g")
   return html.replace(

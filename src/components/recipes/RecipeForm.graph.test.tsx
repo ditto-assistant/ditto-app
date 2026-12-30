@@ -67,9 +67,11 @@ vi.mock("@/components/model-preferences/ModelPicker", () => ({
 }))
 
 import {
+  listSetsOrder,
   RecipeForm,
   type RecipeFormHandle,
   restitchEdgesAfterRemoval,
+  restoreEdgesAfterUndo,
   validateRecipeGraph,
 } from "./RecipeForm"
 import catalog from "@/simulator/fixtures/workflowTemplates.json"
@@ -266,6 +268,29 @@ describe("validateRecipeGraph (finding #5)", () => {
     expect(err!.message).toMatch(/both write/i)
   })
 
+  it("says which step needs one after it when a loop has no exit", () => {
+    const steps = [
+      { key: "a", name: "Draft", kind: "agentic" as const },
+      { key: "b", name: "Review", kind: "agentic" as const },
+      { key: "c", name: "Send", kind: "agentic" as const },
+    ]
+    const edges = [
+      { from: "a", to: "b", kind: "seq" as const },
+      { from: "b", to: "a", kind: "loop_back" as const, maxIterations: 3 },
+    ]
+    const err = validateRecipeGraph(steps.slice(0, 2), edges)
+    expect(err?.nodeKey).toBe("b")
+    expect(err?.message).toBe(
+      "This workflow has no step to end on. Add a step after “Review” to run when the loop is over."
+    )
+    expect(
+      validateRecipeGraph(steps, [
+        ...edges,
+        { from: "b", to: "c", kind: "seq" as const },
+      ])
+    ).toBeNull()
+  })
+
   it("rejects a router with a loop_back out-edge", () => {
     const err = validateRecipeGraph(
       [
@@ -303,7 +328,7 @@ describe("validateRecipeGraph (finding #5)", () => {
       ]
     )
     expect(err).not.toBeNull()
-    expect(err!.message).toMatch(/only works out of a router/i)
+    expect(err!.message).toMatch(/can't choose between paths by itself/i)
   })
 })
 
@@ -568,6 +593,11 @@ describe("decision steps", () => {
       /this decision's answer/,
     ],
     [
+      "a size compared with a word",
+      g("triage.category", "gt", "ten"),
+      /Enter a number to compare with/,
+    ],
+    [
       "a value the answer can't be",
       g("triage.category", "equals", "bug"),
       /can't be/,
@@ -802,5 +832,338 @@ describe("decision steps", () => {
     ])
     expect(handle.validationError()).toBeNull()
     expect(screen.getByTestId("decision-answer-fields")).toBeTruthy()
+  })
+})
+
+describe("RecipeForm keeps what it has no field for", () => {
+  it("sends back an input's choices and a question step's form", () => {
+    const topic = {
+      name: "topic",
+      label: "Topic",
+      type: "string" as const,
+      required: true,
+      description: "",
+      kind: "select" as const,
+      options: [{ value: "news", label: "News" }],
+      allowOther: true,
+    }
+    const control = { questions: [{ name: "ok", type: "string" as const }] }
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Ask first",
+            steps: [
+              { key: "q", name: "Ask", kind: "ask", control: control as never },
+            ],
+            inputSchema: [topic],
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    const spec = handle!.spec()
+    expect(spec.inputSchema).toEqual([topic])
+    expect(spec.steps[0].control).toEqual(control)
+  })
+})
+
+describe("restoreEdgesAfterUndo", () => {
+  const ids = (edges: { from: string; to: string }[]) =>
+    edges.map((e) => `${e.from}>${e.to}`)
+
+  it("gives back the same graph, in order, when nothing changed", () => {
+    const before = [
+      edge("a", "b", "branch"),
+      edge("a", "c", "branch"),
+      edge("b", "c"),
+      edge("b", "a", "loop_back"),
+    ]
+    const after = restitchEdgesAfterRemoval(before, "b")
+    expect(restoreEdgesAfterUndo(after, before, "b", ["a", "c", "b"])).toEqual(
+      before
+    )
+  })
+
+  it("keeps connections changed since, and drops ones to missing steps", () => {
+    const before = [edge("a", "b"), edge("b", "c"), edge("b", "gone")]
+    // The bridge a>c was turned into a branch, and a new step came after c.
+    const now = [edge("a", "c", "branch"), edge("c", "d")]
+    expect(
+      ids(restoreEdgesAfterUndo(now, before, "b", ["a", "c", "d", "b"]))
+    ).toEqual(["a>b", "b>c", "a>c", "c>d"])
+  })
+})
+
+describe("listSetsOrder", () => {
+  it("is true for a plain chain in list order only", () => {
+    const keys = ["a", "b", "c"]
+    expect(listSetsOrder([], keys)).toBe(true)
+    expect(listSetsOrder([edge("a", "b"), edge("b", "c")], keys)).toBe(true)
+    expect(listSetsOrder([edge("a", "c"), edge("c", "b")], keys)).toBe(false)
+    expect(
+      listSetsOrder([edge("a", "b"), edge("b", "c"), edge("a", "c")], keys)
+    ).toBe(false)
+    expect(
+      listSetsOrder([edge("a", "b"), edge("b", "c", "branch")], keys)
+    ).toBe(false)
+  })
+})
+
+describe("removing and moving steps in the graph", () => {
+  const step = (key: string) => ({
+    key,
+    name: `Step ${key}`,
+    kind: "agentic" as const,
+    goal: `Goal ${key}`,
+  })
+  const open = (edges: RecipeWriteSpec["edges"], keys = ["a", "b", "c"]) => {
+    let handle!: RecipeFormHandle
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          onDone={() => {}}
+          onReady={(value) => {
+            handle = value
+          }}
+          initialSpec={{ name: "W", steps: keys.map(step), edges }}
+        />
+      ))
+    )
+    flush()
+    return handle
+  }
+  const card = (key: string) =>
+    document.querySelector<HTMLElement>(`[data-node-key="${key}"]`)!
+  const press = (name: string) => {
+    fireEvent.click(screen.getByRole("button", { name }))
+    flush()
+  }
+  const removeStep = (key: string) => {
+    fireEvent.click(card(key))
+    flush()
+    press("Remove step")
+  }
+  const stepKeys = (handle: RecipeFormHandle) =>
+    handle.content().steps.map((s) => s.key)
+
+  it("brings a removed step back with its text and connections", () => {
+    const handle = open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "a", to: "c", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+      {
+        from: "b",
+        to: "a",
+        kind: "loop_back",
+        maxIterations: 3,
+        guard: { key: "x", op: "exists", value: "", otherwise: "skip" },
+      },
+    ])
+    const before = handle.content()
+    removeStep("b")
+    expect(stepKeys(handle)).toEqual(["a", "c"])
+    expect(screen.getByText("Removed Step b")).toBeTruthy()
+    const undo = screen.getByRole("button", { name: "Undo" })
+    expect(document.activeElement === undo).toBe(true)
+
+    press("Undo")
+    expect(handle.content()).toEqual(before)
+    expect(document.activeElement === card("b")).toBe(true)
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("undoes several removals, newest first", () => {
+    const handle = open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+    ])
+    const before = handle.content()
+    removeStep("a")
+    removeStep("b")
+    press("Undo")
+    press("Undo")
+    expect(handle.content()).toEqual(before)
+  })
+
+  it("puts a step back in a list without drawing connections", () => {
+    const handle = open([])
+    removeStep("a")
+    press("Undo")
+    expect(stepKeys(handle)).toEqual(["a", "b", "c"])
+    expect(handle.content().edges).toEqual([])
+  })
+
+  it("connects a step that comes back after its last connection went", () => {
+    const handle = open([{ from: "a", to: "b", kind: "seq" }], ["a", "b"])
+    removeStep("b")
+    press("Add step")
+    press("Undo")
+    expect(handle.content().edges).toHaveLength(2)
+    expect(handle.validationError() ?? "").not.toMatch(/reach|connect/i)
+  })
+
+  it("forgets removed steps when another workflow is loaded", () => {
+    const handle = open([])
+    removeStep("b")
+    handle.load({ name: "Other", steps: [step("z"), step("y")], edges: [] })
+    flush()
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+  })
+
+  it("moves a step along a plain chain of connections", () => {
+    const handle = open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+    ])
+    fireEvent.click(card("b"))
+    flush()
+    press("Move step down")
+    expect(stepKeys(handle)).toEqual(["a", "c", "b"])
+    expect(handle.content().edges?.map((e) => `${e.from}>${e.to}`)).toEqual([
+      "a>c",
+      "c>b",
+    ])
+  })
+
+  it("turns moving off, and says why, when connections set the order", () => {
+    open([
+      { from: "a", to: "b", kind: "seq" },
+      { from: "b", to: "c", kind: "seq" },
+      { from: "a", to: "c", kind: "seq" },
+    ])
+    fireEvent.click(card("b"))
+    flush()
+    for (const name of ["Move step up", "Move step down"]) {
+      const button = screen.getByRole<HTMLButtonElement>("button", { name })
+      expect(button.disabled).toBe(true)
+      const note = document.getElementById(
+        button.getAttribute("aria-describedby")!
+      )
+      expect(note?.textContent).toMatch(/Connections set the order/)
+    }
+  })
+})
+
+describe("branching from a step that can't pick a path (DITTO-4945)", () => {
+  const step = (key: string, name: string) => ({
+    key,
+    name,
+    kind: "agentic" as const,
+    goal: `Do ${name}`,
+    outputKey: key,
+  })
+  const mount = (edges?: RecipeWriteSpec["edges"]) => {
+    let handle: RecipeFormHandle | undefined
+    render(
+      withQuery(() => (
+        <RecipeForm
+          embedded
+          initialSpec={{
+            name: "Three",
+            steps: [step("a", "One"), step("b", "Two"), step("c", "Three")],
+            edges,
+          }}
+          onReady={(h) => (handle = h)}
+          onDone={() => {}}
+        />
+      ))
+    )
+    return handle!
+  }
+  const seq = (from: string, to: string) => ({
+    from,
+    to,
+    kind: "seq" as const,
+  })
+
+  it("adds a step that can when a connection is turned into a branch", () => {
+    const handle = mount([seq("a", "b"), seq("b", "c")])
+    fireEvent.click(
+      screen.getByRole("button", { name: /Edit .* from One to Two/ })
+    )
+    flush()
+    fireEvent.change(screen.getByLabelText("Connection type"), {
+      target: { value: "branch" },
+    })
+    flush()
+    const { steps, edges } = handle.spec()
+    expect(steps.map((s) => s.name)).toEqual([
+      "One",
+      "Choose a path",
+      "Two",
+      "Three",
+    ])
+    const router = steps[1].key!
+    expect(steps[1].kind).toBe("router")
+    expect(edges!.map((e) => [e.from, e.to, e.kind])).toEqual([
+      ["b", "c", "seq"],
+      ["a", router, "seq"],
+      [router, "b", "branch"],
+    ])
+    expect(handle.validationError()).toBeNull()
+
+    // The branch stays open, and asks for a value it can compare with.
+    fireEvent.input(screen.getByLabelText("Context key"), {
+      target: { value: "a" },
+    })
+    flush()
+    expect(handle.validationError()).toBe(
+      "Connection from Choose a path to Two: Enter a value to compare with."
+    )
+    fireEvent.input(screen.getByLabelText("Value"), {
+      target: { value: "yes" },
+    })
+    flush()
+    expect(handle.validationError()).toBeNull()
+    expect(handle.spec().edges!.at(-1)?.guard).toMatchObject({
+      key: "a",
+      value: "yes",
+    })
+  })
+
+  it("clears a branch that read the step's own result when it becomes a router", () => {
+    const handle = mount([
+      {
+        from: "a",
+        to: "c",
+        kind: "branch",
+        guard: { key: "a", op: "truthy", value: "", otherwise: "skip" },
+      },
+      seq("a", "b"),
+      seq("b", "c"),
+    ])
+    expect(handle.validationError()).toMatch(/can't choose between paths/)
+    fireEvent.change(screen.getByLabelText("Type"), {
+      target: { value: "router" },
+    })
+    flush()
+    const branch = handle.spec().edges!.find((e) => e.to === "c")
+    expect(branch?.guard ?? null).toBeNull()
+    expect(handle.validationError()).toMatch(/Add a condition to the others/)
+    // A router has no result to name.
+    expect(screen.queryByLabelText("Output key")).toBeNull()
+    expect(handle.spec().steps[0].outputKey).toBe("")
+  })
+
+  it("refuses a number comparison without a number, on loops too", () => {
+    const err = validateRecipeGraph(
+      [step("a", "One"), step("b", "Two")],
+      [
+        seq("a", "b"),
+        {
+          from: "a",
+          to: "a",
+          kind: "loop_back",
+          maxIterations: 2,
+          guard: { key: "a", op: "lt", value: "ten", otherwise: "skip" },
+        },
+      ]
+    )
+    expect(err?.message).toMatch(/Enter a number to compare with/)
   })
 })

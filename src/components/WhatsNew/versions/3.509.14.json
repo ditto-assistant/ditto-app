@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Download agent skills reliably",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated downloads when holding Enter",
+          "description": "Holding Enter on Download SKILL.md now starts just one download, so you won't get duplicate files."
+        }
+      ]
+    }
+  ]
+}

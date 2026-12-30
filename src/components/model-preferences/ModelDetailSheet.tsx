@@ -121,7 +121,7 @@ export const ModelDetailSheet: Component<ModelDetailSheetProps> = (props) => {
                 )}
               >
                 <span>
-                  <T>View Full Details</T>
+                  <T>View full details</T>
                 </span>
                 <ChevronRight class="w-5 h-5" />
               </button>

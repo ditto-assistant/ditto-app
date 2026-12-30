@@ -18,6 +18,21 @@ export interface LauncherApp {
   used?: UsageEntry
 }
 
+/** A browser profile, such as "Work" in Google Chrome. */
+export interface LauncherProfile {
+  id: string
+  /** The browser it belongs to. */
+  appId: string
+  browser: string
+  directory: string
+  name: string
+  email: string
+  /** What the person calls it here, or empty. */
+  nickname: string
+  /** When Chrome last used it, only for ordering. */
+  activeAt: number
+}
+
 export interface LauncherAgent {
   id: string
   name: string
@@ -96,7 +111,11 @@ export interface LauncherPrompt {
   files: LauncherFile[]
 }
 
-export type LauncherCommand = "new-chat" | "settings" | "live"
+export type LauncherCommand =
+  | "new-chat"
+  | "settings"
+  | "launcher-settings"
+  | "live"
 
 /** What the Ditto window is asked to do. */
 export type LauncherAppEvent =
@@ -119,6 +138,36 @@ export type SpotlightConflict = "none" | "command-space"
 export interface LauncherSettings {
   /** An Electron accelerator, or null while no shortcut is chosen. */
   shortcut: string | null
+  /** Suggest terminal commands, learned from the shell's history. */
+  commands: boolean
+  /** Which terminal opens a command that needs one. */
+  terminal: string
+}
+
+/** What Ditto's settings page shows about the bar. */
+export interface LauncherPreferences extends LauncherSettings {
+  shortcutActive: boolean
+  spotlight: SpotlightConflict
+  /** The terminals on this Mac that can be chosen. */
+  terminals: string[]
+}
+
+/** A command worth running again, or a few usually run together. */
+export interface ShellCommand {
+  /** What runs. Also its id: the panel can only name one it was given. */
+  line: string
+  parts: string[]
+  used: UsageEntry
+  last: number | null
+  /** How long usually passes before it is run again. */
+  every: number | null
+  /** It can't run without a terminal window. */
+  terminal: boolean
+}
+
+export interface ShellRun {
+  phase: "running" | "done" | "failed"
+  said: string
 }
 
 export interface UsageEntry {
@@ -137,11 +186,15 @@ export type LauncherPanelEvent =
   | {
       type: "state"
       apps: LauncherApp[]
+      profiles: LauncherProfile[]
       snapshot: LauncherSnapshot | null
       usage: LauncherUsage
       settings: LauncherSettings
       shortcutActive: boolean
       spotlight: SpotlightConflict
+      commands: ShellCommand[]
+      /** The ones running now, or whose last run failed, by line. */
+      runs: Record<string, ShellRun>
     }
   | { type: "icons"; icons: Record<string, string> }
   | { type: "shown" }

@@ -65,6 +65,26 @@
   min-height: 44px;
 }
 
+.mobile-home__bell {
+  position: relative;
+}
+.mobile-home__bell-count {
+  position: absolute;
+  top: 3px;
+  right: 1px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  border-radius: 999px;
+  padding-inline: 4px;
+  background: var(--app-ink);
+  color: var(--app-canvas);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
 /* Just the avatar in the header; its menu also holds account switching and Settings. */
 .studio-account.is-compact {
   width: 44px;
@@ -135,7 +155,11 @@
 .studio-sidebar.is-mobile .bot-app-tile,
 .studio-sidebar.is-mobile .bot-app-tile *,
 .studio-sidebar.is-mobile .bot-thread__open,
-.studio-sidebar.is-mobile .bot-thread__open * {
+.studio-sidebar.is-mobile .bot-thread__open *,
+.studio-sidebar.is-mobile .ditto-discord-server-header,
+.studio-sidebar.is-mobile .ditto-discord-server-header *,
+.studio-sidebar.is-mobile .ditto-discord-row-btn,
+.studio-sidebar.is-mobile .ditto-discord-row-btn * {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -580,34 +604,60 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.home-pin[data-long-pressing],
-[data-lifted] {
+.home-pin[data-long-pressing] {
   opacity: 0.6;
 }
-.home-pins[data-dragging] {
-  outline: 2px dashed var(--app-action);
-  outline-offset: -2px;
-  border-radius: 16px;
+.home-pin__avatar {
+  display: grid;
 }
-.home-pin[data-drop] {
+/* Reordering: the whole tile is the handle, so it takes the touch at once. */
+.home-pins[data-reordering] .home-pin[data-pin-id] {
+  touch-action: none;
+  cursor: grab;
+}
+.home-pins[data-reordering] .home-pin:disabled {
+  opacity: 0.45;
+}
+.home-pins[data-reordering]
+  .home-pin[data-pin-id]:not([data-dragging])
+  .home-pin__avatar {
+  animation: bot-app-wiggle 280ms ease-in-out infinite;
+}
+.home-pins[data-reordering] .home-pin:nth-child(2n) .home-pin__avatar {
+  animation-delay: -90ms;
+}
+.home-pin[data-dragging] {
+  position: relative;
+  z-index: 2;
   background: var(--app-raised);
+  box-shadow: 0 12px 28px rgb(0 0 0 / 24%);
 }
-.home-pin-ghost {
-  position: fixed;
-  pointer-events: none;
-  z-index: 150;
-  transform: translate(-50%, -100%);
+.home-pins-reorder {
   display: flex;
   align-items: center;
-  gap: 6px;
-  max-width: 75vw;
-  border-radius: 24px;
-  background: var(--app-raised);
-  color: var(--app-ink);
-  padding: 4px 16px 4px 6px;
-  box-shadow: 0 6px 18px #0003;
-  overflow: hidden;
-  white-space: nowrap;
+  justify-content: center;
+  gap: 12px;
+  padding: 8px 0 4px;
+  color: var(--app-muted);
+  font-size: 14px;
+}
+.home-pins-reorder__done {
+  min-width: 72px;
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: 999px;
+  background: var(--app-action);
+  color: var(--app-action-ink);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: reduce) {
+  .home-pins[data-reordering]
+    .home-pin[data-pin-id]:not([data-dragging])
+    .home-pin__avatar {
+    animation: none;
+    outline: 1.5px dashed color-mix(in oklch, var(--app-ink) 32%, transparent);
+    border-radius: 999px;
+  }
 }
 .home-apps-overlay {
   position: fixed;

@@ -485,7 +485,7 @@ describe("DesktopMacRunner", () => {
     await waitFor(() => {
       expect(
         screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
-      ).toBe("Tier 2 Verified")
+      ).toBe("Tier 2 verified")
       expect(
         screen.getByTestId("desktop-mac-runner-pool-badge").textContent
       ).toBe("Registered (Shadow / Tier 2)")
@@ -504,7 +504,7 @@ describe("DesktopMacRunner", () => {
     })
   })
 
-  it("renders live synced status, Tier 2 verified/blocked posture, pause/resume, preferences, Re-attest & Sync, and best-effort revoke on uninstall", async () => {
+  it("renders live synced status, Tier 2 verified/blocked posture, pause/resume, preferences, Re-attest & sync, and best-effort revoke on uninstall", async () => {
     setTestFlags({ ditto_mac_compute: true })
     const { raw, push } = mountBridge(activeRunningStatus())
     mount()
@@ -515,7 +515,7 @@ describe("DesktopMacRunner", () => {
     await waitFor(() =>
       expect(
         screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
-      ).toBe("Tier 2 Verified")
+      ).toBe("Tier 2 verified")
     )
     expect(
       screen.getByTestId("desktop-mac-runner-pool-badge").textContent
@@ -533,7 +533,7 @@ describe("DesktopMacRunner", () => {
       screen.getByTestId("desktop-mac-runner-last-synced").textContent
     ).not.toContain("Not synced yet")
 
-    // Re-attest & Sync triggers a fresh challenge -> attest -> enroll round trip.
+    // Re-attest & sync triggers a fresh challenge -> attest -> enroll round trip.
     fireEvent.click(screen.getByTestId("desktop-mac-runner-sync-button"))
     await waitFor(() => {
       expect(apiMocks.requestMacComputeChallenge).toHaveBeenCalledTimes(1)
@@ -541,7 +541,7 @@ describe("DesktopMacRunner", () => {
       expect(apiMocks.enrollMacComputeNode).toHaveBeenCalledTimes(1)
     })
 
-    // Push Tier 2 Blocked posture with reasons (fails closed immediately).
+    // Push Tier 2 blocked posture with reasons (fails closed immediately).
     push(
       activeRunningStatus({
         securityPosture: {
@@ -562,10 +562,10 @@ describe("DesktopMacRunner", () => {
     await waitFor(() => {
       expect(
         screen.getByTestId("desktop-mac-runner-tier2-badge").textContent
-      ).toBe("Tier 2 Blocked")
+      ).toBe("Tier 2 blocked")
       expect(
         screen.getByTestId("desktop-mac-runner-pool-badge").textContent
-      ).toBe("Pending Tier 2 Verification")
+      ).toBe("Pending Tier 2 verification")
     })
     const reasonsEl = screen.getByTestId("desktop-mac-runner-tier2-reasons")
     expect(reasonsEl.textContent).toContain("sip-disabled-or-unverified")
@@ -667,7 +667,7 @@ describe("DesktopMacRunner", () => {
     ).toBeTruthy()
   })
 
-  it("shows Offline / Sync Error without leaking raw backend messages, allows retry, and never blocks uninstall when offline", async () => {
+  it("shows Offline / sync error without leaking raw backend messages, allows retry, and never blocks uninstall when offline", async () => {
     setTestFlags({ ditto_mac_compute: true })
     apiMocks.getMacComputeStatus.mockRejectedValueOnce(
       new DittoBackendError({
@@ -684,7 +684,7 @@ describe("DesktopMacRunner", () => {
     )
     expect(
       screen.getByTestId("desktop-mac-runner-pool-badge").textContent
-    ).toBe("Offline / Sync Error")
+    ).toBe("Offline / sync error")
     expect(syncErrorEl.textContent).toContain("Couldn't sync Ditto Mac Compute")
     expect(syncErrorEl.textContent).toContain(
       "Try syncing again in a few minutes."

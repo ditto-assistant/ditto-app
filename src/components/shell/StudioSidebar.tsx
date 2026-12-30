@@ -19,6 +19,11 @@ import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
 import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
+import {
+  notificationsPopoverOpen,
+  toggleNotificationsPopover,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
 import { useProfileIdentity } from "./ProfileMenu"
 import {
   SidebarAccountSwitcher,
@@ -160,6 +165,9 @@ export default function StudioSidebar(props: {
           </div>
         </Show>
         <div class="mobile-home__actions">
+          <Show when={chrome.shows("notifications")}>
+            <MobileHomeBell />
+          </Show>
           <Launcher
             mobileHome
             showApps={onAgentsList() && !isStudent()}
@@ -250,6 +258,10 @@ export default function StudioSidebar(props: {
             class="mobile-home__search"
             aria-haspopup="dialog"
             aria-expanded={searchOpen() ? "true" : "false"}
+            onKeyDown={(event) => {
+              // Cancel can return focus here before Enter is released.
+              if (event.key === "Enter" && event.repeat) event.preventDefault()
+            }}
             onClick={() => setSearchOpen(true)}
           >
             <BrandIcon name="search" aria-hidden="true" />
@@ -266,6 +278,38 @@ export default function StudioSidebar(props: {
         />
       </Show>
     </div>
+  )
+}
+
+/** Home covers the chat bar and its bell, so home needs one of its own. */
+function MobileHomeBell() {
+  const t = useT()
+  const unread = () => unreadNotificationCount()
+  return (
+    <button
+      type="button"
+      class="studio-icon-button mobile-home__bell"
+      aria-haspopup="dialog"
+      aria-expanded={notificationsPopoverOpen() ? "true" : "false"}
+      aria-controls="header-notifications-drawer"
+      aria-label={
+        unread() > 0
+          ? t(msg("Notifications, {{count}} unread"), { count: unread() })
+          : t(msg("Notifications"))
+      }
+      onKeyDown={(event) => {
+        // Closing with Enter returns focus here before the key is released.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
+      onClick={() => toggleNotificationsPopover()}
+    >
+      <BrandIcon name="bell" />
+      <Show when={unread() > 0}>
+        <span class="mobile-home__bell-count" aria-hidden="true">
+          {unread() > 99 ? "99+" : unread()}
+        </span>
+      </Show>
+    </button>
   )
 }
 

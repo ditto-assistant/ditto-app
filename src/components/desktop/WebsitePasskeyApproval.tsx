@@ -140,7 +140,7 @@ export default function WebsitePasskeyApproval(props: {
                 />
               </label>
               <Button type="submit" disabled={busy() || !password()}>
-                <T>Unlock Vault</T>
+                <T>Unlock vault</T>
               </Button>
             </form>
           }

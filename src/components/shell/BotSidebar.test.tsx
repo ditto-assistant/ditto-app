@@ -1356,6 +1356,30 @@ describe("BotSidebar", () => {
     expect(screen.getByRole("button", { name: "Discord" })).toHaveFocus()
   })
 
+  const checkReturnedEnter = (button: HTMLElement) => {
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(button, held)).toBe(false)
+    expect(fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(button, { key: "Enter" })
+    expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  }
+
+  it("keeps app editing stable when Enter is held across Edit and Done", async () => {
+    mocks.counts = { providers: [{ provider: "telegram", total: 12 }] }
+    render(() => <BotSidebar />)
+    const button = (name: string) => screen.getByRole("button", { name })
+    let current = button("Edit apps")
+    current.focus()
+    for (const name of ["Done", "Edit apps"]) {
+      fireEvent.click(current, { detail: 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      current = button(name)
+      expect(current).toHaveFocus()
+      checkReturnedEnter(current)
+    }
+  })
+
   const messagingPaths = ["desktop", "search", "launcher", "pointer", "moved"]
   const clientPaths = ["client desktop", "client search", "client launcher"]
   it.each([...messagingPaths, ...clientPaths])(
@@ -1421,6 +1445,7 @@ describe("BotSidebar", () => {
           ? screen.getByText(scenario === "search" ? "Dock" : "Launcher")
           : tile()
       )
+      if (scenario === "desktop") checkReturnedEnter(tile())
     }
   )
 
@@ -3971,35 +3996,151 @@ describe("BotSidebar", () => {
     }
   )
 
-  it("releases a mobile pin drag after a modifier key is pressed", () => {
+  it("opens the menu when a held mobile pin moves, without dragging it", () => {
     vi.useFakeTimers()
     try {
-      mocks.agents = () => [agent("ops", { name: "Ops", pinned: true })]
+      mocks.agents = () => [
+        agent("ops", { name: "Ops", pinned: true }),
+        agent("dev", { name: "Dev", pinned: true }),
+      ]
       render(() => (
-        <div class="studio-sidebar-scroll">
-          <BotSidebar mobile />
-        </div>
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <div class="studio-sidebar-scroll">
+              <BotSidebar mobile />
+            </div>
+          </ContextMenuProvider>
+        </QueryClientProvider>
       ))
+      const names = () =>
+        [...document.querySelectorAll(".home-pin__name")].map(
+          (el) => el.textContent
+        )
+      const before = names()
       const pin = screen.getByRole("button", { name: /^Ops/ })
-      pin.focus()
       pin.dispatchEvent(makeTouchPointer("pointerdown"))
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
-      window.dispatchEvent(makeTouchPointer("pointermove", { clientX: 160 }))
       flush()
-      expect(pin).toHaveAttribute("data-lifted")
-      const scroll = () =>
-        pin.dispatchEvent(
-          new Event("touchmove", { bubbles: true, cancelable: true })
-        )
-      expect(scroll()).toBe(false)
-      fireEvent.keyDown(pin, { key: "Shift" })
-      window.dispatchEvent(makeTouchPointer("pointerup", { clientX: 160 }))
+      // The menu is up while the finger is still down.
+      expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy()
+      window.dispatchEvent(makeTouchPointer("pointermove", { clientX: 260 }))
+      window.dispatchEvent(makeTouchPointer("pointerup", { clientX: 260 }))
       flush()
-      expect(pin).not.toHaveAttribute("data-lifted")
-      expect(scroll()).toBe(true)
+      expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy()
+      expect(names()).toEqual(before)
+      expect(mocks.updateAgent).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  describe("reordering mobile pins", () => {
+    const names = () =>
+      [...document.querySelectorAll(".home-pin__name")].map(
+        (el) => el.textContent
+      )
+    const tile = (id: string) =>
+      document.querySelector<HTMLElement>(`[data-pin-id="${id}"]`)!
+    const renderPins = (ids: string[]) => {
+      mocks.agents = () =>
+        ids.map((id) => agent(id, { name: id, pinned: true }))
+      return render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <BotSidebar mobile />
+          </ContextMenuProvider>
+        </QueryClientProvider>
+      ))
+    }
+    const openMenu = (id: string) => {
+      fireEvent.keyDown(tile(id), { key: "F10", shiftKey: true })
+      flush()
+    }
+    const enter = (id: string) => {
+      openMenu(id)
+      fireEvent.click(screen.getByRole("menuitem", { name: "Reorder pins" }))
+      flush()
+    }
+    const layOut = (ids: string[]) =>
+      ids.forEach((id, i) => {
+        tile(id).getBoundingClientRect = () => new DOMRect(i * 100, 0, 100, 100)
+      })
+
+    it("offers it only when there are two pins to swap", () => {
+      renderPins(["one"])
+      openMenu("one")
+      expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy()
+      expect(
+        screen.queryByRole("menuitem", { name: "Reorder pins" })
+      ).toBeNull()
+    })
+
+    it("drags a pin, remembers the order and opens no chat or menu", () => {
+      const view = renderPins(["one", "two", "three"])
+      const [first, , last] = names().slice(1) as string[]
+      const start = names().slice(1) as string[]
+      enter(first)
+      layOut(start)
+      tile(first).dispatchEvent(
+        makeTouchPointer("pointerdown", { clientX: 50, clientY: 50 })
+      )
+      window.dispatchEvent(
+        makeTouchPointer("pointermove", { clientX: 250, clientY: 50 })
+      )
+      flush()
+      expect(tile(first)).toHaveAttribute("data-dragging")
+      expect(tile(last).style.order).toBe("2")
+      window.dispatchEvent(
+        makeTouchPointer("pointerup", { clientX: 250, clientY: 50 })
+      )
+      fireEvent.click(tile(first))
+      flush()
+      const moved = ["Ditto", start[1], start[2], first]
+      expect(names()).toEqual(moved)
+      expect(screen.queryByRole("menu")).toBeNull()
+      expect(mocks.openThread).not.toHaveBeenCalled()
+      expect(mocks.updateAgent).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole("button", { name: "Done" }))
+      flush()
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull()
+      view.unmount()
+      renderPins(["one", "two", "three"])
+      expect(names()).toEqual(moved)
+    })
+
+    it("puts the pin back when the touch is cancelled", () => {
+      renderPins(["one", "two"])
+      const start = names()
+      const first = start[1] as string
+      enter(first)
+      layOut(start.slice(1) as string[])
+      tile(first).dispatchEvent(
+        makeTouchPointer("pointerdown", { clientX: 50, clientY: 50 })
+      )
+      window.dispatchEvent(
+        makeTouchPointer("pointermove", { clientX: 150, clientY: 50 })
+      )
+      window.dispatchEvent(makeTouchPointer("pointercancel"))
+      flush()
+      expect(tile(first)).not.toHaveAttribute("data-dragging")
+      expect(names()).toEqual(start)
+    })
+
+    it("moves a pin with the arrow keys, keeps focus and leaves on Escape", () => {
+      renderPins(["one", "two"])
+      const [, first, second] = names() as string[]
+      enter(first)
+      tile(first).focus()
+      fireEvent.keyDown(tile(first), { key: "ArrowRight" })
+      flush()
+      expect(names()).toEqual(["Ditto", second, first])
+      expect(tile(first)).toHaveFocus()
+      expect(tile(first)).toHaveAccessibleName(`Reorder ${first}`)
+      fireEvent.keyDown(tile(first), { key: "Escape" })
+      flush()
+      expect(screen.queryByRole("button", { name: "Done" })).toBeNull()
+    })
   })
 
   it("puts Ditto first and shows pinned agents only once on mobile", () => {

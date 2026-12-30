@@ -355,6 +355,13 @@ export const MemorySchema: z.ZodType<Memory> = z.object({
         })
         .optional()
         .catch(undefined),
+      longPrompt: z
+        .object({
+          thresholdTokens: z.number(),
+          inputRateMultiplier: z.number(),
+        })
+        .optional()
+        .catch(undefined),
       estimatedInputBreakdown: z
         .object({
           systemPromptTokens: z.number(),

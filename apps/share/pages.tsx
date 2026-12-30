@@ -811,7 +811,7 @@ function Profile(data: D.ProfileData, env: Env) {
               id="shared-files"
               class="mb-6 rounded-lg border border-border bg-card p-6 shadow-paper max-sm:p-4"
             >
-              <h2 class="mb-4 text-base font-bold">Shared Content</h2>
+              <h2 class="mb-4 text-base font-bold">Shared content</h2>
               <ul>
                 {data.Shares?.map((share) => (
                   <>

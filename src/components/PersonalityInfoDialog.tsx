@@ -42,7 +42,7 @@ export default function PersonalityInfoDialog(
         <div class="flex items-center justify-between p-4 border-b border-border sticky top-0 bg-background z-10">
           <DialogHeader class="text-left">
             <DialogTitle>
-              <T>How Ditto Learns About You</T>
+              <T>How Ditto learns about you</T>
             </DialogTitle>
             <DialogDescription class="sr-only">
               <T>
@@ -59,7 +59,7 @@ export default function PersonalityInfoDialog(
               <Heart class="h-8 w-8 text-primary-foreground" />
             </div>
             <h3 class="text-xl font-bold text-foreground mb-2">
-              <T>Building a Meaningful Friendship with Ditto</T>
+              <T>Building a meaningful friendship with Ditto</T>
             </h3>
             <p class="text-muted-foreground">
               <T>
@@ -77,7 +77,7 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      <T>Share Your Daily Life</T>
+                      <T>Share your daily life</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
                       <T>
@@ -99,7 +99,7 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      <T>Talk About Relationships</T>
+                      <T>Talk about relationships</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
                       <T>
@@ -121,7 +121,7 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      <T>Share Goals & Aspirations</T>
+                      <T>Share goals & aspirations</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
                       <T>
@@ -143,7 +143,7 @@ export default function PersonalityInfoDialog(
                   </div>
                   <div>
                     <h4 class="font-semibold text-foreground mb-1">
-                      <T>Be Naturally Yourself</T>
+                      <T>Be naturally yourself</T>
                     </h4>
                     <p class="text-sm text-muted-foreground">
                       <T>
@@ -162,7 +162,7 @@ export default function PersonalityInfoDialog(
             <div class="flex items-center gap-2 mb-2">
               <Sparkles class="h-5 w-5 text-primary" />
               <span class="font-semibold text-foreground">
-                <T>Pro Tip</T>
+                <T>Pro tip</T>
               </span>
             </div>
             <p class="text-sm text-muted-foreground">

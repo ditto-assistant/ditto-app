@@ -32,6 +32,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { msg, T, useT } from "@/i18n"
 import { abortable } from "@/lib/abortable"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill, isSkillName } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
@@ -58,7 +59,10 @@ export function AgentSkillsDialog(props: {
   const [selected, setSelected] = createSignal(-1)
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
-  const [message, setMessage] = createSignal("")
+  const [status, setStatus] = createSignal({ text: "", download: false })
+  const setMessage = (text: string) => setStatus({ text, download: false })
+  const setDownloadMessage = (text: string) =>
+    setStatus({ text, download: true })
   let newFolderDirty = false
   let editedFoldersDirty = false
   let markdownFile: HTMLInputElement | undefined
@@ -206,6 +210,8 @@ export function AgentSkillsDialog(props: {
   const busy = () => save.isPending || imported.isPending || reloading()
   const current = () => draft.view?.skills[selected()]
   createEffect(selected, () => {
+    // Download feedback describes only the editor we just left.
+    if (status().download) setMessage("")
     setRequiredAppsText(current()?.requiredApps.join(", ") ?? "")
   })
   function change<K extends keyof AgentSkill>(key: K, value: AgentSkill[K]) {
@@ -256,7 +262,8 @@ export function AgentSkillsDialog(props: {
     }
     return null
   }
-  const submit = () => {
+  let enterFromSave = false
+  const submit = (event: MouseEvent) => {
     const found = findProblem()
     setProblem(found)
     if (!found) {
@@ -268,6 +275,8 @@ export function AgentSkillsDialog(props: {
     // Show the skill's fields before moving focus to the one to change.
     flush()
     const field = found.field === "name" ? nameInput : markdownInput
+    // Validation can move focus before the Save key is released.
+    enterFromSave = found.field === "markdown" && event.detail === 0
     field?.focus()
   }
   const newSkill = () => {
@@ -405,7 +414,9 @@ export function AgentSkillsDialog(props: {
           <fieldset disabled={busy()} class="space-y-4">
             <Show when={sameScope() && principal}>
               <SpaceSkills
-                folders={query.isSuccess ? (query.data.folders ?? []) : []}
+                // A failed refresh retains the last data. Unmounting the
+                // folder editors would also discard their local drafts.
+                folders={query.isPending ? [] : (query.data?.folders ?? [])}
                 kg={initialGraph}
                 principal={requirePrincipal}
                 sameScope={sameScope}
@@ -515,6 +526,18 @@ export function AgentSkillsDialog(props: {
                       class="min-h-48 rounded-md border bg-background p-2 font-mono text-sm"
                       value={current()?.markdown ?? ""}
                       onInput={(e) => change("markdown", e.currentTarget.value)}
+                      onBlur={() => {
+                        enterFromSave = false
+                      }}
+                      onKeyDown={(event) => {
+                        if (!event.repeat) enterFromSave = false
+                        if (
+                          enterFromSave &&
+                          event.key === "Enter" &&
+                          !isComposingKey(event)
+                        )
+                          event.preventDefault()
+                      }}
                     />
                   </label>
                   <Show when={problemWith("markdown")}>
@@ -591,11 +614,11 @@ export function AgentSkillsDialog(props: {
                     if (!skill || !sameScope()) return
                     try {
                       downloadSkill(snapshot(skill))
-                      setMessage(
+                      setDownloadMessage(
                         "Downloaded SKILL.md with the current editor contents."
                       )
                     } catch (error) {
-                      setMessage(
+                      setDownloadMessage(
                         error instanceof Error
                           ? error.message
                           : "Couldn’t download the skill."
@@ -670,9 +693,9 @@ export function AgentSkillsDialog(props: {
             </p>
           </fieldset>
         </Show>
-        <Show when={message()}>
+        <Show when={status().text}>
           <p role="status" class="text-sm">
-            {message()}
+            {status().text}
           </p>
         </Show>
         <DialogFooter class="gap-2">

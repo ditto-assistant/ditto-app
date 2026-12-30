@@ -6,6 +6,7 @@ import {
   BellOff,
   EyeOff,
   GitMerge,
+  Move,
   Send,
   Volume2,
 } from "lucide-solid"
@@ -568,6 +569,7 @@ export function useSidebarContextMenus() {
     options?: {
       displayName?: string
       onTogglePin?: () => void
+      onReorderPins?: () => void
       onShowHistory?: () => void
       onHide?: () => void
       onArchive?: () => void
@@ -897,6 +899,17 @@ export function useSidebarContextMenus() {
                 watchAgentMoveFocus(
                   agent.pinned ? ".bot-row__open" : ".home-pin"
                 ),
+            },
+          ]
+        : []),
+      ...(options?.onReorderPins
+        ? [
+            {
+              kind: "item" as const,
+              id: "reorder-pins",
+              label: t(msg("Reorder pins")),
+              icon: () => <Move size={14} />,
+              onSelect: options.onReorderPins,
             },
           ]
         : []),

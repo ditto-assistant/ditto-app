@@ -63,7 +63,7 @@ type TabCopy = { label: string; description: string; aliases: string[] }
 const TAB_DESTINATIONS: Record<
   Exclude<
     SettingsSurfaceTab,
-    "friends" | "archived" | "dev" | "local-computer"
+    "friends" | "archived" | "dev" | "local-computer" | "launcher"
   >,
   TabCopy
 > = {
@@ -284,7 +284,8 @@ function tabDestinations(): LiveDestination[] {
       tab === "dev" ||
       tab === "friends" ||
       tab === "archived" ||
-      tab === "local-computer"
+      tab === "local-computer" ||
+      tab === "launcher"
     )
       continue
     // Keys are a wire contract, so the former Customize pages keep their

@@ -363,14 +363,14 @@ export default function DesktopMacRunner() {
     if (eligible === null) return null
     if (!eligible) {
       return {
-        label: t(msg("Tier 2 Blocked")),
+        label: t(msg("Tier 2 blocked")),
         variant: "warning" as const,
       }
     }
     return {
       label: sync.activeNode()
-        ? t(msg("Tier 2 Verified"))
-        : t(msg("Tier 2 Ready")),
+        ? t(msg("Tier 2 verified"))
+        : t(msg("Tier 2 ready")),
       variant: "success" as const,
     }
   })
@@ -379,7 +379,7 @@ export default function DesktopMacRunner() {
     const currentSync = sync.syncState()
     if (currentSync === "offline" || currentSync === "error") {
       return {
-        label: t(msg("Offline / Sync Error")),
+        label: t(msg("Offline / sync error")),
         variant: "warning" as const,
       }
     }
@@ -389,7 +389,7 @@ export default function DesktopMacRunner() {
       (sync.activeNode() !== null && sync.effectiveTier2Eligible() === false)
     ) {
       return {
-        label: t(msg("Pending Tier 2 Verification")),
+        label: t(msg("Pending Tier 2 verification")),
         variant: "warning" as const,
       }
     }
@@ -518,7 +518,7 @@ export default function DesktopMacRunner() {
                 >
                   <div class="space-y-1">
                     <h4 class="text-sm font-semibold text-foreground">
-                      <T>Opt-In Consent &amp; Risk Acknowledgment</T>
+                      <T>Opt-in consent &amp; risk acknowledgment</T>
                     </h4>
                     <p class="text-xs text-muted-foreground">
                       <T>
@@ -607,7 +607,7 @@ export default function DesktopMacRunner() {
                       data-testid="desktop-mac-runner-install-button"
                       onClick={() => void handleInstall()}
                     >
-                      <T>Install &amp; Enable Sidecar</T>
+                      <T>Install &amp; enable sidecar</T>
                     </Button>
                     <Button
                       variant="outline"
@@ -943,7 +943,7 @@ export default function DesktopMacRunner() {
                   />
                   <Show
                     when={sync.syncing()}
-                    fallback={<T>Re-attest &amp; Sync</T>}
+                    fallback={<T>Re-attest &amp; sync</T>}
                   >
                     <T>Syncing…</T>
                   </Show>
@@ -956,7 +956,7 @@ export default function DesktopMacRunner() {
                   data-testid="desktop-mac-runner-uninstall-button"
                   onClick={() => void handleUninstall()}
                 >
-                  <T>Uninstall Sidecar</T>
+                  <T>Uninstall sidecar</T>
                 </Button>
               </div>
             </div>

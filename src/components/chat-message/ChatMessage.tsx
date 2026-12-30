@@ -2,7 +2,8 @@ import type { ReportHandler } from "@/hooks/usePairFeedback"
 import type { MessageContext } from "@/types/messageContext"
 import type { MentionChain, RespondingAgent } from "@/api/LLM"
 import { agentSaveSourceLabel, isDittoNotice } from "@/lib/memory-utils"
-import { Bot, Pencil } from "@/components/shell/AppIcons"
+import { Bot, ChevronRight, Pencil } from "@/components/shell/AppIcons"
+import { BrandIcon } from "@/components/shell/Brand"
 import {
   type Accessor,
   createContext,
@@ -39,6 +40,8 @@ import {
 } from "@/lib/haptics"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { getPlatformInfo, isNativePlatform } from "@/lib/platform"
+import { isComposingKey } from "@/lib/isComposingKey"
+import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { formatChatTimestamp } from "@/lib/time"
 import { cn } from "@/lib/utils"
 import { messageTokenUsage } from "@/lib/messageTokenUsage"
@@ -246,6 +249,11 @@ interface ChatMessageProps {
    * bubble's alignment on every layout): the end-of-turn workflow suggestion.
    */
   afterReply?: JSX.Element
+  /**
+   * Drawn in place of the reply's saved text (the "while you were away"
+   * list). The sender line, with `note` beside the name, and the ⋯ menu stay.
+   */
+  answer?: { note: string; render: () => JSX.Element }
   /**
    * This turn came from the bounded v5 feed (DITTO-2802): its parts are only
    * those shown by default, and the summary says where to read the rest.
@@ -574,6 +582,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
     null
   let swallowNextClick = false
   let swallowReset: number | undefined
+  let sheetTrigger: HTMLButtonElement | undefined
+  const changeSheetOpen = (open: boolean) => {
+    setActionSheetOpen(open)
+    if (open) return
+    swallowNextClick = false
+    const trigger = sheetTrigger
+    sheetTrigger = undefined
+    if (trigger) {
+      scheduleRestoreFocusIfDropped(
+        () => (actionSheetOpen() ? null : trigger),
+        {
+          preventScroll: true,
+        }
+      )
+    }
+  }
   const cancelPress = () => {
     if (!press) return
     clearTimeout(press.timer)
@@ -830,6 +854,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
   createEffect(usesActionSheet, (uses) => {
     if (uses) return
     cancelPress()
+    sheetTrigger = undefined
     setActionSheetOpen(false)
     swallowNextClick = false
     clearTimeout(swallowReset)
@@ -946,8 +971,8 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                       src={props.isUser ? avatar() : DITTO_AVATAR}
                       alt={
                         props.isUser
-                          ? t(msg("User Avatar"))
-                          : t(msg("Ditto Avatar"))
+                          ? t(msg("User avatar"))
+                          : t(msg("Ditto avatar"))
                       }
                       class="object-cover"
                       draggable={false}
@@ -1070,7 +1095,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               onBindReport={(open) => {
                 setReportOpener(() => open)
               }}
-              onReportSubmitted={() => setActionSheetOpen(false)}
+              onReportSubmitted={() => changeSheetOpen(false)}
             />
           </Show>
         </Show>
@@ -1172,7 +1197,18 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
               type="button"
               class="sr-only focus-visible:not-sr-only message-action-sheet-trigger"
               data-testid="message-action-sheet-trigger"
-              onClick={() => setActionSheetOpen(true)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || !event.repeat) return
+                if (!isComposingKey(event)) event.preventDefault()
+              }}
+              onClick={(event) => {
+                sheetTrigger =
+                  event.detail === 0 &&
+                  document.activeElement === event.currentTarget
+                    ? event.currentTarget
+                    : undefined
+                setActionSheetOpen(true)
+              }}
             >
               <T>Message actions</T>
             </button>
@@ -1327,14 +1363,22 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                           {(provenance) => (
                             <button
                               type="button"
+                              class="gen-ui-provenance"
                               data-gen-ui-provenance
+                              title={t(msg("Open {{name}}"), {
+                                name: provenance().cardTitle,
+                              })}
                               onClick={() => reviveGenUICard(provenance().uiId)}
                             >
-                              <span aria-hidden="true">▣</span>
+                              <BrandIcon
+                                name="card-stack-check"
+                                aria-hidden="true"
+                              />
                               <span>{provenance().cardTitle}</span>
                               <Show when={provenance().actionLabel}>
                                 <span>· {provenance().actionLabel}</span>
                               </Show>
+                              <ChevronRight aria-hidden="true" />
                             </button>
                           )}
                         </Show>
@@ -1357,6 +1401,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                     hideToolDetails={isAssistantBubble()}
                                     liveProgress={liveProgress()}
                                     answerBubble={isAssistantBubble()}
+                                    answer={props.answer?.render}
                                     usageInMenu={usageInMenu()}
                                     saveAsWorkflow={props.saveAsWorkflow}
                                     feed={feedFor("output")}
@@ -1391,6 +1436,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                               {props.respondingAgent?.name ||
                                                 assistantDisplayName()}
                                             </span>
+                                            <Show when={props.answer?.note}>
+                                              <span class="font-normal text-muted-foreground">
+                                                {props.answer?.note}
+                                              </span>
+                                            </Show>
                                             <Show
                                               when={
                                                 props.mentionChain
@@ -1663,10 +1713,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
       <Show when={usesActionSheet() && actionSheetOpen()}>
         <MessageActionSheet
           open={actionSheetOpen()}
-          onOpenChange={(open) => {
-            if (!open) swallowNextClick = false
-            setActionSheetOpen(open)
-          }}
+          onOpenChange={changeSheetOpen}
           onCopy={copyMessage}
           canReply={canReply()}
           onReply={onReply}

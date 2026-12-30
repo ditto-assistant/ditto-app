@@ -3219,7 +3219,7 @@ const LoginForm = (props: LoginFormProps) => {
                     }}
                     class="w-full"
                   >
-                    <T>Back to Sign In</T>
+                    <T>Back to sign in</T>
                   </Button>
                 </div>
               </Match>
@@ -3269,7 +3269,7 @@ const LoginForm = (props: LoginFormProps) => {
                   disabled={isAuthBusy()}
                   class="w-full"
                 >
-                  <T>Back to Sign In</T>
+                  <T>Back to sign in</T>
                 </Button>
               </Match>
 
@@ -3557,7 +3557,7 @@ const LoginForm = (props: LoginFormProps) => {
                     class="w-full bg-card"
                   >
                     {verificationResendButtonLabel(
-                      t(msg("Resend Verification Email"))
+                      t(msg("Resend verification email"))
                     )}
                   </Button>
                 </Show>

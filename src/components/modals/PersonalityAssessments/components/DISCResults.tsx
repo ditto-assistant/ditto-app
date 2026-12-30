@@ -73,7 +73,7 @@ const DISCResults = (props: DISCResultsProps) => {
         <div class="flex items-center gap-2">
           <Award class="h-5 w-5 text-[var(--construction-green-text)]" />
           <h2 class="text-xl font-semibold">
-            <T>DISC Personality Results</T>
+            <T>DISC personality results</T>
           </h2>
         </div>
       </div>
@@ -83,7 +83,7 @@ const DISCResults = (props: DISCResultsProps) => {
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Your DISC Profile</T>
+              <T>Your DISC profile</T>
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-4">
@@ -108,7 +108,7 @@ const DISCResults = (props: DISCResultsProps) => {
                   {props.results.primary_style.id.toUpperCase()}
                 </Badge>
                 <CardTitle class="text-lg">
-                  <T>Primary Style</T>
+                  <T>Primary style</T>
                 </CardTitle>
               </div>
             </CardHeader>
@@ -132,7 +132,7 @@ const DISCResults = (props: DISCResultsProps) => {
                   {props.results.secondary_style.id.toUpperCase()}
                 </Badge>
                 <CardTitle class="text-lg">
-                  <T>Secondary Style</T>
+                  <T>Secondary style</T>
                 </CardTitle>
               </div>
             </CardHeader>
@@ -147,11 +147,11 @@ const DISCResults = (props: DISCResultsProps) => {
           </Card>
         </div>
 
-        {/* Dimension Scores */}
+        {/* Dimension scores */}
         <Card>
           <CardHeader>
             <CardTitle class="text-lg">
-              <T>Dimension Breakdown</T>
+              <T>Dimension breakdown</T>
             </CardTitle>
           </CardHeader>
           <CardContent class="space-y-6">

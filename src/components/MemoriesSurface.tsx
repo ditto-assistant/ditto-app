@@ -318,7 +318,7 @@ const MemoriesSurface: Component = () => {
             type="button"
             class="icon-action"
             onClick={leaveMemories}
-            aria-label={t(msg("Back to Files"))}
+            aria-label={t(msg("Back to files"))}
           >
             <BrandIcon name="back" />
           </button>

@@ -161,6 +161,11 @@ interface FilesDirectory {
   artifacts: Accessor<AgentArtifact[]>
   folderArtifacts: Accessor<AgentArtifact[]>
   projects: Accessor<ProjectSummary[]>
+  /**
+   * How many files the open folder holds, whatever the search or filters show.
+   * `more` means older files aren't loaded yet; null means not known.
+   */
+  folderTotal: Accessor<{ count: number; more: boolean } | null>
   categoryLabel: Accessor<string>
   categoryPending: Accessor<boolean>
   categoryError: Accessor<boolean>
@@ -1019,6 +1024,46 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     return sortProjects(matchingProjects, sort())
   }
 
+  const folderTotalScope = () =>
+    `${user()?.uid ?? ""}:${activeGraphKgID() ?? ""}:${category()}`
+  // A search replaces the loaded files with its results, so the total from
+  // before the search is kept until the search is cleared.
+  const heldFolderTotal = createMemo(
+    (
+      previous?: { scope: string; count: number; more: boolean } | null
+    ): { scope: string; count: number; more: boolean } | null => {
+      const scope = folderTotalScope()
+      if (searchTerm()) return previous?.scope === scope ? previous : null
+      if (
+        artifactsQuery.isPending ||
+        (category() === "projects" && projectsQuery.isPending)
+      )
+        return null
+      const files = fetchedArtifacts()
+      const more = !!artifactsQuery.hasNextPage
+      if (category() === "projects") {
+        const count =
+          files.filter(isLegacyAppArtifact).length +
+          (queryData(projectsQuery) ?? []).length
+        return { scope, count, more }
+      }
+      const opened =
+        category() === "recents"
+          ? new Set(
+              recentFiles().map(
+                (entry) => `${entry.agentId}:${entry.artifactId}`
+              )
+            )
+          : null
+      const count = files.filter(
+        (artifact) =>
+          artifactMatchesCategory(artifact, category()) &&
+          (!opened || opened.has(recentFileKey(artifact)))
+      ).length
+      return { scope, count, more }
+    }
+  )
+
   /**
    * Category, search and project-ness are narrowed IN SQL. Agent and source
    * cannot be: /api/v5/artifacts/recent takes no agent param, and
@@ -1492,9 +1537,18 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
     // Files that still need a confirmation. Audio that is indexed into a Space
     // reports its own result.
     const unconfirmedNames: string[] = []
+    const reportFailure = (cause: unknown, name: string): void => {
+      notifyError(cause, t, {
+        operation: t(msg("Couldn't upload {{name}}"), { name }),
+        where: "Library upload",
+      })
+    }
     try {
       for (const file of Array.from(files)) {
         let confirmed = false
+        // Until the file is read, a failure is about the file itself and its
+        // own message says what is wrong with it.
+        let fileRead = false
         const wordFormatError = validateDocxFilename(file)
         if (wordFormatError) {
           if (sameScope()) toast.error(wordFormatError)
@@ -1555,6 +1609,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             const { readWorkbook, workbookLibrarySnapshot } =
               await import("../workbook/workbookEngine")
             const workbook = await readWorkbook(await file.arrayBuffer())
+            fileRead = true
             const principal = user()
             if (!principal || !sameScope()) return
             const uploaded = await uploadFile(file, "workbooks", {
@@ -1563,6 +1618,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             if (uploaded instanceof Error) throw uploaded
             if (!sameScope()) return
             createdArtifact = await createArtifact.mutate({
+              suppressErrorToast: true,
               kg: kgID,
               agentId: "main",
               title: file.name,
@@ -1579,13 +1635,14 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               },
             })
           } catch (cause) {
-            if (sameScope())
+            if (!sameScope()) return
+            if (fileRead) reportFailure(cause, file.name)
+            else
               toast.error(
                 cause instanceof Error
                   ? cause.message
                   : "Could not upload this workbook."
               )
-            if (!sameScope()) return
             continue
           }
         } else if (isAudioUploadFile(file)) {
@@ -1606,9 +1663,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               path: uploadPath,
               ingestToGraph: Boolean(parseSpaceAppIdFromKg(kgID)),
               suppressErrorToast: true,
+              keepBoth: true,
             })
             if (!sameScope()) return
             createdArtifact = uploadedAudio.artifact
+            const savedName = createdArtifact.title || file.name
             confirmed = Boolean(
               uploadedAudio.ingestJob ||
               uploadedAudio.ingestError ||
@@ -1618,12 +1677,12 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               toast.success(
                 t(
                   msg("Uploaded {{name}} and queued indexing for Course Coach"),
-                  { name: file.name }
+                  { name: savedName }
                 )
               )
             } else if (uploadedAudio.ingestError) {
               toast.error(
-                `Uploaded ${file.name}, but indexing could not start: ${uploadedAudio.ingestError}`
+                `Uploaded ${savedName}, but indexing could not start: ${uploadedAudio.ingestError}`
               )
             } else if (parseSpaceAppIdFromKg(kgID)) {
               toast.error(
@@ -1631,10 +1690,8 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               )
             }
           } catch (cause) {
-            if (sameScope()) {
-              toast.error(getErrorMessage(cause))
-            }
             if (!sameScope()) return
+            reportFailure(cause, file.name)
             continue
           }
         } else {
@@ -1648,8 +1705,11 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
                       await file.arrayBuffer()
                     ),
                   }
+            fileRead = true
             if (!sameScope()) return
             createdArtifact = await createArtifact.mutate({
+              suppressErrorToast: true,
+              keepBoth: true,
               kg: kgID,
               agentId: "main",
               title: file.name,
@@ -1667,17 +1727,18 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
               ...content,
             })
           } catch (cause) {
-            if (sameScope()) {
-              toast.error(getErrorMessage(cause))
-            }
             if (!sameScope()) return
+            if (isWordDoc && !fileRead) toast.error(getErrorMessage(cause))
+            else reportFailure(cause, file.name)
             continue
           }
         }
         if (!sameScope()) return
         uploadedCount += 1
-        // Name the file as the Library lists it, never by its storage path.
-        if (!confirmed) unconfirmedNames.push(file.name)
+        // Name the file as the Library lists it, never by its storage path. A
+        // second "notes.txt" is saved as "notes (2).txt".
+        if (!confirmed)
+          unconfirmedNames.push(createdArtifact.title || file.name)
         const uploadedType = createdArtifact.contentType.trim().toLowerCase()
         if (FOLDER_CATEGORIES.has(category())) {
           // Inside a folder, follow the file to the folder that shows it.
@@ -1764,6 +1825,7 @@ export function FilesDirectoryProvider(props: { children: JSX.Element }) {
             matchesAgent(artifact.agentId)
           ),
         projects,
+        folderTotal: heldFolderTotal,
         categoryLabel,
         categoryPending,
         categoryError,

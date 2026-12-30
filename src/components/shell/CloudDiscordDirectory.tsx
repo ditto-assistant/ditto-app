@@ -42,6 +42,10 @@ import {
 } from "@/desktop/discord-server-order"
 import { useCloudDiscordBot } from "@/desktop/useCloudDiscordBot"
 import { useCloudDiscordDirectory } from "@/hooks/useCloudDiscordDirectory"
+import {
+  createMobileLongPress,
+  type MobileLongPressTrigger,
+} from "@/lib/mobileLongPress"
 import { useConnectorConnections } from "@/hooks/useConnectorMessages"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
@@ -221,6 +225,8 @@ export function CloudDiscordPane(props: {
   const surfaces = useSurfaceCoordinator()
   const threads = useThreads()
   const contextMenu = useContextMenu()
+  const longPress = createMobileLongPress({ enabled: () => !!props.mobile })
+  onCleanup(longPress.dispose)
   const pinnedChannels = useDiscordPinnedChannels()
   const serverOrder = useDiscordServerOrder()
   const cloudBot = useCloudDiscordBot()
@@ -461,7 +467,12 @@ export function CloudDiscordPane(props: {
   const canonicalServerOrderKey = (server: CloudDiscordServerGroup): string =>
     discordServerOrderKey(server.guildId, pinAccountFor(server.accountId))
 
-  const canReorderServers = () => !isSearching() && visibleServers().length > 1
+  // Touch holds open the row's menu, which has Move up and Move down, so rows
+  // are only draggable outside the mobile layout.
+  const canDragServers = () =>
+    !props.mobile && !isSearching() && visibleServers().length > 1
+  const canOpenServerMenu = () =>
+    !isSearching() && directory().servers.length > 1
 
   const isServerActive = (server: CloudDiscordServerGroup): boolean => {
     const activeId = threads.activeThreadId()
@@ -569,10 +580,10 @@ export function CloudDiscordPane(props: {
   const openServerContextMenu = (
     server: CloudDiscordServerGroup,
     index: number,
-    event: MouseEvent
+    trigger: MouseEvent | MobileLongPressTrigger
   ) => {
+    if (!canOpenServerMenu()) return
     const allServers = directory().servers
-    if (isSearching() || allServers.length < 2) return
     const allKeys = allServers.map(canonicalServerOrderKey)
     const key = canonicalServerOrderKey(server)
     const entries: ContextMenuEntry[] = [
@@ -605,8 +616,14 @@ export function CloudDiscordPane(props: {
         },
       },
     ]
-    contextMenu.openFromEvent(event, entries, {
-      ariaLabel: `Server actions for ${server.guildName || "Discord server"}`,
+    const ariaLabel = `Server actions for ${server.guildName || "Discord server"}`
+    if ("preventDefault" in trigger) {
+      contextMenu.openFromEvent(trigger, entries, { ariaLabel })
+      return
+    }
+    contextMenu.openAt({ x: trigger.x, y: trigger.y }, entries, {
+      ariaLabel,
+      returnFocusTo: trigger.returnFocusTo,
     })
   }
 
@@ -648,7 +665,7 @@ export function CloudDiscordPane(props: {
   const openChannelContextMenu = (
     server: CloudDiscordServerGroup,
     entry: CloudDiscordEntry,
-    trigger: MouseEvent | HTMLButtonElement
+    trigger: MouseEvent | MobileLongPressTrigger | HTMLButtonElement
   ) => {
     const guildId = entry.display.guildId || server.guildId
     const channelId = pinIdForEntry(entry)
@@ -735,6 +752,13 @@ export function CloudDiscordPane(props: {
       contextMenu.openFromEvent(trigger, entries, { ariaLabel })
       return
     }
+    if (!(trigger instanceof HTMLButtonElement)) {
+      contextMenu.openAt({ x: trigger.x, y: trigger.y }, entries, {
+        ariaLabel,
+        returnFocusTo: trigger.returnFocusTo,
+      })
+      return
+    }
     const rect = trigger.getBoundingClientRect()
     contextMenu.openAt({ x: rect.right, y: rect.bottom + 4 }, entries, {
       ariaLabel,
@@ -805,6 +829,11 @@ export function CloudDiscordPane(props: {
       entry.display.threadKind === "group" ||
       entry.display.threadKind === "group-dm"
     const labelText = entry.display.title
+    const press = server
+      ? longPress.rowHandlers((trigger) =>
+          openChannelContextMenu(server, entry, trigger)
+        )
+      : undefined
 
     return (
       <div
@@ -821,11 +850,7 @@ export function CloudDiscordPane(props: {
             "ditto-discord-row--has-actions": hasActions,
           },
         ]}
-        onContextMenu={
-          server
-            ? (event) => openChannelContextMenu(server, entry, event)
-            : undefined
-        }
+        onContextMenu={press?.onContextMenu}
       >
         <button
           type="button"
@@ -833,7 +858,15 @@ export function CloudDiscordPane(props: {
           data-chat-thread-id={entry.session.id}
           data-discord-row-kind={entry.display.isDirect ? "dm" : "channel"}
           aria-current={isSelected() ? "page" : undefined}
-          onClick={() => openSession(entry.session)}
+          onPointerDown={press?.onPointerDown}
+          onPointerMove={press?.onPointerMove}
+          onPointerUp={press?.onPointerUp}
+          onPointerCancel={press?.onPointerCancel}
+          onKeyDown={press?.onKeyDown}
+          onClick={(event) => {
+            if (longPress.consumeSuppressedClick(event)) return
+            openSession(entry.session)
+          }}
         >
           <Show
             when={entry.display.isDirect}
@@ -1121,7 +1154,7 @@ export function CloudDiscordPane(props: {
           <Show when={showDMsSection()}>
             <section
               class="ditto-discord-section ditto-discord-section--dms"
-              aria-label={t(msg("Discord Direct Messages"))}
+              aria-label={t(msg("Discord direct messages"))}
               data-testid="discord-dm-section"
             >
               <div class="ditto-discord-section-head">
@@ -1238,7 +1271,7 @@ export function CloudDiscordPane(props: {
           <Show when={!showingBotOnly() && directory().servers.length > 0}>
             <section
               class="ditto-discord-section ditto-discord-section--servers"
-              aria-label={t(msg("Discord Servers"))}
+              aria-label={t(msg("Discord servers"))}
               data-testid="discord-servers-section"
             >
               <div class="ditto-discord-section-head">
@@ -1299,6 +1332,11 @@ export function CloudDiscordPane(props: {
                       const active = () => isServerActive(server)
                       const serverHasUnread = () => server.unreadCount > 0
                       const orderKey = () => canonicalServerOrderKey(server)
+                      const press = longPress.rowHandlers(
+                        (trigger) =>
+                          openServerContextMenu(server, serverIndex(), trigger),
+                        { enabled: canOpenServerMenu }
+                      )
                       return (
                         <div
                           class={[
@@ -1319,7 +1357,7 @@ export function CloudDiscordPane(props: {
                           data-discord-guild-id={server.guildId}
                           data-discord-server-key={orderKey()}
                           onDragOver={(event) => {
-                            if (!canReorderServers()) return
+                            if (!canDragServers()) return
                             const draggedKey = readServerDragKey(event)
                             if (draggedKey) {
                               if (draggedKey === orderKey()) return
@@ -1359,7 +1397,7 @@ export function CloudDiscordPane(props: {
                             event.stopPropagation()
                             clearServerDragState()
                             if (
-                              !canReorderServers() ||
+                              !canDragServers() ||
                               draggedKey === orderKey()
                             ) {
                               return
@@ -1401,9 +1439,9 @@ export function CloudDiscordPane(props: {
                               },
                             ]}
                             aria-expanded={expanded() ? "true" : "false"}
-                            draggable={canReorderServers() ? "true" : "false"}
+                            draggable={canDragServers() ? "true" : "false"}
                             onDragStart={(event) => {
-                              if (!canReorderServers()) return
+                              if (!canDragServers()) return
                               const selection = event.view?.getSelection()
                               if (selection && !selection.isCollapsed) return
                               event.stopPropagation()
@@ -1422,14 +1460,20 @@ export function CloudDiscordPane(props: {
                               }
                             }}
                             onDragEnd={clearServerDragState}
-                            onContextMenu={(event) =>
-                              openServerContextMenu(
-                                server,
-                                serverIndex(),
-                                event
-                              )
-                            }
-                            onClick={() => toggleServer(server)}
+                            onPointerDown={press.onPointerDown}
+                            onPointerMove={press.onPointerMove}
+                            onPointerUp={press.onPointerUp}
+                            onPointerCancel={press.onPointerCancel}
+                            onKeyDown={press.onKeyDown}
+                            onContextMenu={(event) => {
+                              if (canOpenServerMenu())
+                                press.onContextMenu(event)
+                            }}
+                            onClick={(event) => {
+                              if (longPress.consumeSuppressedClick(event))
+                                return
+                              toggleServer(server)
+                            }}
                           >
                             <Show
                               when={server.guildAvatarUrl}
@@ -1505,6 +1549,7 @@ export function CloudDiscordPane(props: {
                                       const channelId = () =>
                                         pinIdForEntry(node.channel)
                                       const canDrag = () =>
+                                        !props.mobile &&
                                         server.pinnedChannels.length > 1
                                       const sKey = server.guildKey
                                       const readPinPayload = (

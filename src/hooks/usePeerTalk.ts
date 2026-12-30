@@ -83,12 +83,17 @@ export function useSendPeerTalkMessage(
 ) {
   const queryClient = useQueryClient()
   return useMutation(() => ({
-    mutationFn: async (vars: { body: string; clientMessageID: string }) => {
+    mutationFn: async (vars: {
+      body: string
+      clientMessageID: string
+      maxFeeCredits: number
+    }) => {
       const result = await sendPeerTalkMessage(
         handle(),
         address(),
         vars.body,
-        vars.clientMessageID
+        vars.clientMessageID,
+        vars.maxFeeCredits
       )
       if (result.err) throw result.err
       return result.ok.message

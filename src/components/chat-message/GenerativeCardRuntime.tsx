@@ -172,7 +172,6 @@ const CARD_ADAPTERS = [
   defineCardAdapter("gen_ui", GenUICardTransportSchema, (value, context) => (
     <GenUICard
       value={value}
-      showHeader={context.placement !== "deck"}
       conversationThreadID={context.conversationThreadID}
       pageQuestions={
         context.placement === "chat" || context.placement === "deck"

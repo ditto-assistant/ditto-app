@@ -25,6 +25,21 @@ describe("GoalText", () => {
     expect(container.textContent).not.toContain("inputs.")
   })
 
+  it("marks an input the workflow no longer has as missing", () => {
+    const { container } = render(() => (
+      <p>
+        <GoalText
+          text="Write about inputs.topic for inputs.team"
+          inputs={[{ name: "team", label: "Team" }]}
+        />
+      </p>
+    ))
+    expect(container.textContent).toBe("Write about Topic (missing) for Team")
+    expect(
+      container.querySelector('[data-input-token="missing"]')?.textContent
+    ).toBe("Topic (missing)")
+  })
+
   it("names an earlier step's result instead of its key", () => {
     const { container } = render(() => (
       <p>

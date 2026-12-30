@@ -46,13 +46,24 @@ const initial: AgentSkillsView = {
   ],
 }
 vi.mock("@/lib/useDittoQuery", () => ({
-  useDittoQuery: () => ({
-    isSuccess: true,
-    isPending: false,
-    isError: false,
-    data: createStore(structuredClone(initial))[0],
-    refetch: mocks.refetch,
-  }),
+  useDittoQuery: () => {
+    const [failed, setFailed] = createSignal(false)
+    return {
+      get isSuccess() {
+        return !failed()
+      },
+      isPending: false,
+      get isError() {
+        return failed()
+      },
+      data: createStore(structuredClone(initial))[0],
+      refetch: async (...args: unknown[]) => {
+        const result = await mocks.refetch(...args)
+        setFailed(!!result.isError)
+        return result
+      },
+    }
+  },
 }))
 vi.mock("@/api/agentSkills", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/api/agentSkills")>()),
@@ -373,6 +384,33 @@ describe("AgentSkillsDialog", () => {
       expect(field).toBeValid()
     }
   )
+  it("clears download feedback when switching or creating skills", async () => {
+    show()
+    const click = async (name: string) =>
+      fireEvent.click(await screen.findByRole("button", { name }))
+    await click("New skill")
+    await fireEvent.input(screen.getByLabelText("Name"), {
+      target: { value: "INVALID" },
+    })
+    await click("Download SKILL.md")
+    const warning = /Choose a lowercase skill name/
+    expect(screen.getByText(warning)).toBeVisible()
+    await click("meeting-prep")
+    expect(screen.queryByText(warning)).toBeNull()
+    await click("INVALID")
+    expect(screen.queryByText(warning)).toBeNull()
+    await click("Download SKILL.md")
+    expect(screen.getByText(warning)).toBeVisible()
+    await click("New skill")
+    expect(screen.queryByText(warning)).toBeNull()
+
+    await click("meeting-prep")
+    vi.spyOn(skillMarkdown, "downloadSkill").mockReturnValue(undefined)
+    await click("Download SKILL.md")
+    expect(screen.getByText(/Downloaded SKILL.md/)).toBeVisible()
+    await click("INVALID")
+    expect(screen.queryByText(/Downloaded SKILL.md/)).toBeNull()
+  })
   it("downloads the skill only once per Enter press", async () => {
     const download = vi
       .spyOn(skillMarkdown, "downloadSkill")
@@ -418,6 +456,25 @@ describe("AgentSkillsDialog", () => {
     expect(field).toHaveFocus()
     expect(field).toHaveAccessibleDescription("Add instructions before saving.")
     expect(mocks.save).not.toHaveBeenCalled()
+  })
+  it("blocks Enter carried from Save but allows newlines in instructions", async () => {
+    show()
+    await fireEvent.click(
+      await screen.findByRole("button", { name: "New skill" })
+    )
+    const save = screen.getByRole("button", { name: "Save skills" })
+    save.focus()
+    await fireEvent.click(save, { detail: 0 })
+    const field = screen.getByLabelText("Markdown instructions")
+    expect(field).toHaveFocus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, held)).toBe(false)
+    expect(fireEvent.keyDown(field, { ...held, keyCode: 229 })).toBe(true)
+    expect(field).toHaveAccessibleDescription("Add instructions before saving.")
+    await fireEvent.keyUp(field, { key: "Enter" })
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(field, held)).toBe(true)
   })
   it("doesn't say a disabled skill is available", async () => {
     mocks.save.mockImplementation((_agent, _kg, view) => Promise.resolve(view))
@@ -494,13 +551,48 @@ describe("AgentSkillsDialog", () => {
       )
     )
   })
+  it("retains folder edits and discard protection across a failed reload", async () => {
+    initial.folders = [
+      {
+        id: "report",
+        owner: "user-a",
+        home: "user_memories_user-a",
+        revision: 1,
+        skill: { ...initial.skills[0], name: "report" },
+        files: { "SKILL.md": "Saved" },
+      },
+    ]
+    mocks.refetch.mockResolvedValueOnce({ data: initial, isError: true })
+    mocks.refetch.mockResolvedValue({ data: initial })
+    show()
+    await fireEvent.click(await screen.findByText(/\/report/))
+    await fireEvent.click(screen.getByRole("button", { name: "Edit files" }))
+    await fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: "Unsaved report" },
+    })
+    const reload = screen.getByRole("button", { name: "Reload saved skills" })
+    await fireEvent.click(reload)
+    await screen.findByText("Couldn't load the saved skills. Try again.")
+    expect(screen.getByLabelText("SKILL.md")).toHaveValue("Unsaved report")
+    await fireEvent.click(reload)
+    await screen.findByText("Loaded the latest saved skills.")
+    expect(screen.getByLabelText("SKILL.md")).toHaveValue("Unsaved report")
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    await screen.findByRole("button", { name: "Keep editing" })
+    expect(mocks.closed).not.toHaveBeenCalled()
+  })
   it("reports reload failures and preserves the loaded draft", async () => {
     mocks.refetch.mockResolvedValue({ data: initial, isError: true })
     show()
     await fireEvent.click(
       await screen.findByRole("button", { name: "Reload saved skills" })
     )
-    await screen.findByText("Couldn't load the saved skills. Try again.")
+    const error = await screen.findByText(
+      "Couldn't load the saved skills. Try again."
+    )
+    await fireEvent.click(screen.getByRole("button", { name: "New skill" }))
+    await fireEvent.click(screen.getByRole("button", { name: "meeting-prep" }))
+    expect(error).toBeVisible()
     expect(screen.getByLabelText("Markdown instructions")).toHaveValue(
       "Read notes"
     )

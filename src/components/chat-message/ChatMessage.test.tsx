@@ -467,7 +467,7 @@ describe("ChatMessage", () => {
       />
     ))
 
-    expect(screen.getByAltText("User Avatar")).toHaveAttribute(
+    expect(screen.getByAltText("User avatar")).toHaveAttribute(
       "src",
       "https://example.com/profile.png"
     )
@@ -503,7 +503,7 @@ describe("ChatMessage", () => {
       />
     ))
 
-    expect(screen.queryByAltText("User Avatar")).not.toBeInTheDocument()
+    expect(screen.queryByAltText("User avatar")).not.toBeInTheDocument()
     expect(
       screen.queryByRole("img", { name: "User message" })
     ).not.toBeInTheDocument()
@@ -1049,6 +1049,7 @@ describe("gen UI provenance chip", () => {
     expect(chip).not.toBeNull()
     expect(chip?.textContent).toContain("Review the launch checklist")
     expect(chip?.textContent).toContain("Hold")
+    expect(chip).toHaveAttribute("title", "Open Review the launch checklist")
   })
 
   it("labels an echo without display copy from history, else generically", () => {

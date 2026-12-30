@@ -49,11 +49,6 @@
   .workflow-directory-open {
     width: 100%;
   }
-  /* Under the row's text, on its left edge: the first label lines up with
-     the title (a quiet button's padding is 12px). */
-  .workflow-directory-actions {
-    margin-left: -12px;
-  }
 }
 
 /* Suggested for you: quiet, above the list, only when there is something.

@@ -380,7 +380,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
       )
       return [
         {
-          title: t(msg("Search Results")),
+          title: t(msg("Search results")),
           families: groupIntoFamiliesNewestFirst(matchingModels),
         },
       ].filter((section) => section.families.length > 0)
@@ -435,7 +435,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
     appendSection(t(msg("Favorites")), favorites)
     appendSection(t(msg("Ditto Picks")), dittoPicks)
     appendSection(
-      t(msg("Latest Models")),
+      t(msg("Latest models")),
       models.filter((model) => !listedModelIds.has(model.name)),
       groupIntoFamiliesNewestFirst
     )
@@ -571,7 +571,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
 
     showConfirmationDialog({
       drawerPriority: true,
-      title: t(msg("Expensive Model")),
+      title: t(msg("Expensive model")),
       content: () => (
         <div class="space-y-3">
           <div class="flex items-center gap-2 text-[var(--app-ink)]">
@@ -600,7 +600,7 @@ export function ModelSwitchModal(props: ModelSwitchModalProps) {
           </p>
         </div>
       ),
-      confirmLabel: t(msg("Switch Anyway")),
+      confirmLabel: t(msg("Switch anyway")),
       cancelLabel: t(msg("Cancel")),
       variant: "destructive",
       onConfirm,

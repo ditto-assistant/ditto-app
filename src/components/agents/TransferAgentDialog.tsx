@@ -141,11 +141,7 @@ export const TransferAgentDialog: Component<{
 
   const agentName = () =>
     props.displayName ||
-    chatAgentDisplayName(
-      props.agent,
-      t(msg("Main Agent")),
-      t(msg("Untitled agent"))
-    )
+    chatAgentDisplayName(props.agent, t(msg("Ditto")), t(msg("Untitled agent")))
   const pending = createMemo<AgentTransfer | null>(
     () => queryData(pendingQuery) ?? null
   )
@@ -336,6 +332,11 @@ export const TransferAgentDialog: Component<{
             fallback={
               <Button
                 disabled={!effectiveTarget() || create.isPending}
+                onKeyDown={(event) => {
+                  // A failed request can re-enable the button before keyup.
+                  if (event.key !== "Enter" || !event.repeat) return
+                  if (!isComposingKey(event)) event.preventDefault()
+                }}
                 onClick={send}
               >
                 <Send class="h-4 w-4" />

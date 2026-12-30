@@ -835,7 +835,7 @@ export default function Modal({
                             <div class="text-center p-8 space-y-4 max-w-lg">
                               <Crown class="h-12 w-12 mx-auto text-primary" />
                               <h3 class="text-2xl font-bold">
-                                <T>Premium Feature</T>
+                                <T>Premium feature</T>
                               </h3>
                               {/* Custom sales pitch if provided */}
                               <Show

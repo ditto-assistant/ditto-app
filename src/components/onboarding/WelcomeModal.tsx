@@ -47,7 +47,7 @@ export default function WelcomeModal(props: {
   needsTerms: boolean
   onDone: (choice: WelcomeChoice) => void
   /**
-   * Opened on request (the held composer's Review Terms): consent can be put
+   * Opened on request (the held composer's Review terms): consent can be put
    * off, so the × and Escape close it without recording anything.
    */
   onDismiss?: () => void

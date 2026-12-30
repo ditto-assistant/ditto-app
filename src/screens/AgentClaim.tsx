@@ -185,7 +185,7 @@ export default function AgentClaim() {
             </div>
           </div>
           <CardTitle class="text-2xl">
-            <T>Claim Agent Account</T>
+            <T>Claim agent account</T>
           </CardTitle>
           <p class="text-sm text-muted-foreground mt-2">
             <T>Open the agent's claim link to attach it to your Ditto login.</T>
@@ -212,7 +212,7 @@ export default function AgentClaim() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Agent Account Claimed</T>
+                    <T>Agent account claimed</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1 break-all">
                     {claimedAgentUserID()}
@@ -310,7 +310,7 @@ export default function AgentClaim() {
                 </div>
                 <div>
                   <h3 class="text-lg font-semibold">
-                    <T>Claim Failed</T>
+                    <T>Claim failed</T>
                   </h3>
                   <p class="text-sm text-muted-foreground mt-1">
                     {errorMessage() ||
@@ -328,7 +328,7 @@ export default function AgentClaim() {
                   }}
                   class="w-full"
                 >
-                  <T>Try Again</T>
+                  <T>Try again</T>
                 </Button>
               </div>
             </Match>
@@ -338,7 +338,7 @@ export default function AgentClaim() {
               <form onSubmit={handleSubmit} class="space-y-6">
                 <div class="space-y-2">
                   <label for="agent-claim-link" class="text-sm font-medium">
-                    <T>Claim Link</T>
+                    <T>Claim link</T>
                   </label>
                   <div class="relative">
                     <KeyRound class="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />

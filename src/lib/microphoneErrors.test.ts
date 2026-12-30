@@ -7,7 +7,7 @@ describe("classifyMicrophoneError", () => {
 
     expect(classifyMicrophoneError(error, { isNative: true })).toEqual({
       reason: "denied",
-      title: "Microphone Permission Needed",
+      title: "Microphone permission needed",
       message:
         "Microphone access is disabled for Ditto. Open Settings to grant microphone permission.",
       canOpenSettings: true,

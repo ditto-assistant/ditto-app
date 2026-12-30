@@ -122,6 +122,36 @@ describe("Needs you projection", () => {
     })
   })
 
+  it("stops asking once a request is over, but not while that is unknown", () => {
+    const row = InboxRowSchema.parse({
+      id: "approval-alert",
+      type: "tool_approval_requested",
+      resourceType: "tool_approval",
+      resourceId: "flag",
+      title: "Approval needed: backroom: update feature flag",
+      body: "backroom_update_feature_flag was called through one of your endpoints and can change or delete things, so it is waiting for you. It has not run.",
+    })
+    const pending = {
+      id: "flag",
+      status: "pending",
+      toolName: "backroom_update_feature_flag",
+    } as ToolApproval
+
+    const [settled] = inboxEntries([row], "person", [], t)
+    expect(settled).toMatchObject({
+      title: "backroom: update feature flag",
+      body: "This request was already decided or has expired.",
+    })
+    const described = { ...row, body: "Click New Note in Notes on MacBook" }
+    expect(inboxEntries([described], "person", [], t)[0].body).toBe(
+      described.body
+    )
+    for (const approvals of [undefined, [pending]]) {
+      const [waiting] = inboxEntries([row], "person", approvals, t)
+      expect(waiting).toMatchObject({ title: row.title, body: row.body })
+    }
+  })
+
   it("says why a call is open again, and has the mark of any other", () => {
     const row = InboxRowSchema.parse({
       id: "approval-alert",

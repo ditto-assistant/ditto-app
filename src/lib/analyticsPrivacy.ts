@@ -354,6 +354,7 @@ export const ANALYTICS_PATH_WORDS: ReadonlySet<string> = new Set([
   "join",
   "keyboard",
   "kg",
+  "launcher",
   "local-computer",
   "login",
   "map",

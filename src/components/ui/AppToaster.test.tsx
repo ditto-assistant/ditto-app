@@ -15,9 +15,11 @@ import {
   observeTopDrawerGeometry,
 } from "@/lib/topDrawer"
 import {
+  enqueueNotificationPeek,
   notificationList,
   notificationPeek,
   resetNotificationsForTest,
+  upsertNotification,
 } from "@/components/notifications/notificationList"
 
 vi.unmock("@/lib/toast")
@@ -40,6 +42,7 @@ vi.mock("@/components/notifications/NotificationsPanel", () => ({
     </span>
   ),
   NotificationApprovalActions: () => null,
+  ApprovalCardLink: () => null,
   NotificationsPopover: () => null,
 }))
 vi.mock("@/components/WhatsNew/WhatsNew", () => ({ default: () => null }))
@@ -56,6 +59,24 @@ afterEach(() => {
 })
 
 describe("shared top notification drawer", () => {
+  it("announces an approval with who asked for it", async () => {
+    render(() => <AppToaster />)
+    upsertNotification({
+      id: "srv:n1",
+      kind: "tool_approval",
+      title: "Approval needed: Delete page",
+      body: "Claude Code asked to use it.",
+      severity: "warning",
+      approvalId: "approval-1",
+      timestamp: Date.now(),
+    })
+    enqueueNotificationPeek("srv:n1")
+    flush()
+    const said = await screen.findByRole("status")
+    expect(said.textContent).toContain("Delete page")
+    expect(said.textContent).toContain("Claude Code asked to use it.")
+  })
+
   it.each([
     ["carbon", "light", "#ffffff"],
     ["carbon", "dark", "#111111"],

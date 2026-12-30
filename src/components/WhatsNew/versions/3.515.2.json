@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Document checklists",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep checklist text beside its checkbox",
+          "description": "Checklist item text now appears beside its checkbox in documents, and empty checkboxes are easier to distinguish from checked ones."
+        }
+      ]
+    }
+  ]
+}

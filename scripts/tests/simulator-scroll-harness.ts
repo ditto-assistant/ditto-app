@@ -10682,7 +10682,7 @@ async function main() {
 
           const retry = page
             .locator("#main-content")
-            .getByRole("button", { name: "Try Again" })
+            .getByRole("button", { name: "Try again" })
           const originalRetry = await retry.elementHandle()
           await retry.press("Enter")
           await originalRetry.waitForElementState("hidden", { timeout: 45_000 })

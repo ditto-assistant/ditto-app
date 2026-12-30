@@ -3271,6 +3271,48 @@
       "source": "settingsNav"
     },
     {
+      "id": "settings.launcher",
+      "title": "Launcher",
+      "summary": "Set up the Mac launcher bar: the shortcut that opens it from any app, whether it suggests terminal commands you run often, and which terminal opens them. Suggestions are learned from your shell history, which stays on the Mac.",
+      "availability": "conditional",
+      "constraints": [
+        "Only shown inside the Ditto Desktop app on a Mac."
+      ],
+      "category": "code",
+      "kind": "settings-tab",
+      "deepLink": "/settings/launcher",
+      "exampleQueries": [
+        "change the launcher shortcut",
+        "open Ditto with command space",
+        "run a terminal command from the launcher",
+        "use Ghostty for launcher commands"
+      ],
+      "howTo": [
+        "Open Settings → Launcher in Ditto Desktop on a Mac",
+        "Pick a shortcut under Open the launcher",
+        "Turn on Suggest commands you run often, then type part of a command in the launcher and press Return to run it without a window, or ⌥ Return to run it in your terminal"
+      ],
+      "keywords": [
+        "launcher",
+        "launcher shortcut",
+        "command space",
+        "spotlight",
+        "raycast",
+        "terminal commands",
+        "ghostty",
+        "iterm",
+        "shortcut",
+        "terminal",
+        "shell history"
+      ],
+      "requires": [],
+      "requiresAny": [],
+      "platforms": [
+        "web"
+      ],
+      "source": "settingsNav"
+    },
+    {
       "id": "settings.local-computer",
       "title": "On this computer",
       "summary": "Manage Ditto Desktop capabilities on this computer: local project and coding engine setup, local memory indexing and search, Ditto workspace tasks, account linking and Remote Control, local bridges (Obsidian and OmniSynth), and Cloud Browser Network / Ditto Edge.",

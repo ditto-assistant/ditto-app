@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Workflows are easier to review and edit",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the full workflow in the graph editor",
+          "description": "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent."
+        },
+        {
+          "type": "improved",
+          "title": "Keep workflow details when changing editors",
+          "description": "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost."
+        }
+      ]
+    }
+  ]
+}

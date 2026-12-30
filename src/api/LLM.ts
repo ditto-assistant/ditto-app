@@ -161,6 +161,15 @@ export interface TokenUsage {
   excludedToolGroups?: string[]
   blockedSideEffects?: BlockedSideEffect[]
   memoryComputation?: MemoryComputationSummary
+  /**
+   * Set when a model call in the turn was long enough to pay the model's
+   * long-prompt rate: from `thresholdTokens` of input, input costs
+   * `inputRateMultiplier` times the usual rate.
+   */
+  longPrompt?: {
+    thresholdTokens: number
+    inputRateMultiplier: number
+  }
   estimatedInputBreakdown?: {
     systemPromptTokens: number
     toolSchemaTokens: number

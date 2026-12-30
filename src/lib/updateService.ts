@@ -1089,7 +1089,7 @@ const activateNow = async (
  * The reload is preceded by a draft flush. Every composer's text is already in
  * local storage by the time this runs — that is what makes it survivable at
  * all — but the SERVER copy may still be sitting behind a 300 ms debounce, and
- * a user who presses "Update Now" should not have to reopen this device to see
+ * a user who presses "Update now" should not have to reopen this device to see
  * the draft on their phone. The flush is bounded: an update the user asked for
  * must not hang on a slow network, and the local copy is already safe.
  */

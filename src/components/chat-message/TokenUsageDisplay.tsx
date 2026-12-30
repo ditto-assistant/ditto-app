@@ -24,6 +24,10 @@ const exactCountFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0,
 })
 
+const rateFormatter = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 1,
+})
+
 const modelSpend = (nanoUsd: number) =>
   nanoUsd > 0 && nanoUsd < 10_000
     ? "<$0.00001"
@@ -676,6 +680,30 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                   : costLabel()}
               </span>
             </DetailRow>
+            {/* Without this, a one-word reply in a long chat costs more than
+                the long reply before it for no visible reason. */}
+            <Show when={props.usage.longPrompt}>
+              {(longPrompt) => (
+                <div
+                  class="text-muted-foreground/60"
+                  data-testid="token-usage-long-prompt"
+                >
+                  {t(
+                    msg(
+                      "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate."
+                    ),
+                    {
+                      tokens: exactCountFormatter.format(
+                        longPrompt().thresholdTokens
+                      ),
+                      times: rateFormatter.format(
+                        longPrompt().inputRateMultiplier
+                      ),
+                    }
+                  )}
+                </div>
+              )}
+            </Show>
             <Show when={props.usage.coveredByDitto}>
               <DetailRow label={t(msg("You paid"))} tone="covered">
                 <T>$0 · Covered by Ditto</T>
