@@ -1,4 +1,4 @@
-import { createMemo, createSignal, onCleanup } from "solid-js"
+import { createMemo, createSignal } from "solid-js"
 import type { ChatAgent } from "@/api/chatAgents"
 import type {
   MobileLongPressController,
@@ -40,29 +40,28 @@ export function createMobileAgentPins(options: {
   const pending = new Set<string>()
   // Membership is server-owned. Keep a device preference for relative order,
   // retaining IDs from directory pages that haven't loaded yet.
-  async function move(agent: ChatAgent, index: number | null) {
+  async function setPinned(agent: ChatAgent, pin: boolean) {
     const key = options.scope()
     if (!options.enabled() || agent.kind === "main" || pending.has(agent.id))
       return
     const ids = pinned()
       .map((a) => a.id)
       .filter((id) => id !== agent.id)
-    const before = index === null ? undefined : ids[index]
-    if (agent.pinned !== (index !== null)) {
+    if (agent.pinned !== pin) {
       pending.add(agent.id)
       try {
-        await options.save(agent, index !== null)
+        await options.save(agent, pin)
       } catch {
         return
       } finally {
         pending.delete(agent.id)
       }
     }
+    // A newly pinned agent goes last.
     const next = [...new Set([...readOrder(key), ...ids])].filter(
       (id) => id !== agent.id
     )
-    if (index !== null)
-      next.splice(before ? next.indexOf(before) : next.length, 0, agent.id)
+    if (pin) next.push(agent.id)
     try {
       localStorage.setItem(key, JSON.stringify(next))
     } catch {
@@ -71,157 +70,35 @@ export function createMobileAgentPins(options: {
     refresh((n) => n + 1)
   }
 
-  const [drag, setDrag] = createSignal<{
-    agent: ChatAgent
-    x: number
-    y: number
-    index: number | null | undefined
-  }>()
-  let cancel: (() => void) | undefined
-  onCleanup(() => cancel?.())
-  // Register before touchstart. Let native scrolling win until the long
-  // press fires, then prevent the browser cancelling the pointer stream.
-  function bind(el: HTMLElement) {
-    const block = (e: TouchEvent) => {
-      if (cancel && e.cancelable) e.preventDefault()
-    }
-    el.addEventListener("touchmove", block, { passive: false })
-    onCleanup(() => el.removeEventListener("touchmove", block))
-  }
-  function handlers(
-    row: () => ChatAgent,
-    open: MobileLongPressOpen,
-    enabled: () => boolean
-  ) {
-    let pointer: number | undefined
-    const press = options.press.rowHandlers(
-      (trigger) => {
-        if (
-          pointer === undefined ||
-          trigger instanceof MouseEvent ||
-          !options.enabled() ||
-          !trigger.returnFocusTo
-        ) {
-          open(trigger)
-          return
-        }
-        // Keyboard input can clear the pending press during an active drag.
-        const dragPointer = pointer
-        const target = trigger.returnFocusTo
-        const scroller = target.closest<HTMLElement>(".studio-sidebar-scroll")
-        const grid = scroller?.querySelector<HTMLElement>(".home-pins")
-        if (!grid || !scroller) {
-          open(trigger)
-          return
-        }
-        cancel?.()
-        const scope = options.scope()
-        const agent = row()
-        const controller = new AbortController()
-        const config = { capture: true, signal: controller.signal }
-        let frame = 0
-        let x = trigger.x,
-          y = trigger.y
-        function stop() {
-          controller.abort()
-          cancelAnimationFrame(frame)
-          cancel = undefined
-          target.removeAttribute("data-lifted")
-          setDrag(undefined)
-        }
-        cancel = stop
-        target.setAttribute("data-lifted", "")
-        const valid = () =>
-          target.isConnected &&
-          options.enabled() &&
-          scope === options.scope() &&
-          row().id === agent.id
-        const hit = () => {
-          const area = scroller.getBoundingClientRect()
-          if (
-            x < area.left ||
-            x > area.right ||
-            y < area.top ||
-            y > area.bottom
-          )
-            return undefined
-          const box = grid.getBoundingClientRect()
-          if (y > box.bottom) return null
-          if (y < box.top) return undefined
-          const tile = document
-            .elementFromPoint(x, y)
-            ?.closest<HTMLElement>("[data-pin-index]")
-          return tile
-            ? Math.max(0, Number(tile.dataset.pinIndex) - 1)
-            : pinned().length
-        }
-        const update = () => {
-          if (!valid()) {
-            stop()
-            return
-          }
-          const box = scroller.getBoundingClientRect()
-          const speed =
-            Math.max(0, y - box.bottom + 48) - Math.max(0, box.top + 48 - y)
-          if (speed)
-            scroller.scrollTop += Math.max(-14, Math.min(14, speed / 3))
-          setDrag({ agent, x, y, index: hit() })
-          frame = speed ? requestAnimationFrame(update) : 0
-        }
-        window.addEventListener(
-          "pointermove",
-          (e) => {
-            if (e.pointerId !== dragPointer) return
-            x = e.clientX
-            y = e.clientY
-            if (!drag() && Math.hypot(x - trigger.x, y - trigger.y) < 6) return
-            cancelAnimationFrame(frame)
-            update()
-          },
-          config
-        )
-        window.addEventListener(
-          "pointerup",
-          (e) => {
-            if (e.pointerId !== dragPointer) return
-            x = e.clientX
-            y = e.clientY
-            const moved = !!drag()
-            const index = hit()
-            stop()
-            if (!valid()) return
-            if (!moved) open(trigger)
-            else if (index !== undefined && (index !== null || agent.pinned))
-              void move(agent, index)
-          },
-          config
-        )
-        window.addEventListener("pointercancel", stop, config)
-        window.addEventListener("pointerdown", stop, config)
-        window.addEventListener("blur", stop, config)
-        window.addEventListener(
-          "keydown",
-          (e) => {
-            if (e.key === "Escape") stop()
-          },
-          config
-        )
-      },
-      { enabled }
+  function setOrder(ids: string[]) {
+    const key = options.scope()
+    const moved = new Set(ids)
+    const slots = ids.values()
+    // Refill only the slots of the pins on screen. IDs that haven't loaded yet
+    // keep theirs.
+    const next = [...new Set([...readOrder(key), ...ids])].map((id) =>
+      moved.has(id) ? slots.next().value! : id
     )
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch {
+      return
+    }
+    refresh((n) => n + 1)
+  }
+
+  // Pressing and holding a row only opens its menu. Dragging used to share that
+  // gesture, so a finger that moved during the hold lost the menu.
+  function handlers(open: MobileLongPressOpen, enabled: () => boolean) {
+    const press = options.press.rowHandlers(open, { enabled })
     return {
       ...press,
       onKeyDown: (event: KeyboardEvent) => {
-        pointer = undefined
         // Pin and Unpin can move focus to the new row before keyup.
         if (event.key === "Enter" && event.repeat) event.preventDefault()
         press.onKeyDown(event)
       },
-      onPointerDown: (event: PointerEvent) => {
-        pointer = event.pointerId
-        press.onPointerDown(event)
-      },
     }
   }
-  return { pinned, handlers, drag, bind, move }
+  return { pinned, handlers, setPinned, setOrder }
 }

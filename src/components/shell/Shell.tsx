@@ -39,6 +39,7 @@ import { markStudioShell } from "@/lib/studioShellMark"
 import { setTopDrawerHeaderBusy } from "@/lib/topDrawer"
 import { OptionalLazyBoundary } from "@/components/ChatFeedErrorBoundary"
 import ActivityIsland from "@/components/shell/ActivityIsland"
+import { showCardsRequests } from "@/components/files/cardSurfaceState"
 import {
   notificationsPopoverOpen,
   toggleNotificationsPopover,
@@ -196,7 +197,9 @@ const sidebarOpenGestureIntent = (
 // Always mounted below, so this loads as soon as the shell has rendered. Its
 // field is then there to take focus inside the tap that opens search.
 const QuickSearch = lazy(() => import("@/components/QuickSearch"))
-const GraphSwitcher = lazy(() => import("@/components/GraphSwitcher"))
+const SpaceSwitcherDialog = lazy(
+  () => import("@/components/spaces/SpaceSwitcherDialog")
+)
 const AgentActionModalHost = lazy(
   () => import("@/components/agents/AgentActionModalHost")
 )
@@ -506,6 +509,12 @@ export default function Shell(props: ShellProps) {
   // destination forward. See surfaceNavigation for why this is not inferred
   // from the active thread.
   createEffect(surfaceNavigationRequests, (count, previous) => {
+    if (previous === undefined || count === previous) return
+    if (!isDesktop() && sidebarOpen()) closeSidebar()
+  })
+  // "View all" opens the inbox in the stage without navigating anywhere. Home
+  // steps aside for it too.
+  createEffect(showCardsRequests, (count, previous) => {
     if (previous === undefined || count === previous) return
     if (!isDesktop() && sidebarOpen()) closeSidebar()
   })
@@ -1221,7 +1230,7 @@ export default function Shell(props: ShellProps) {
     { ignoreInputs: false }
   )
   // An open Space palette, from here or from a settings page, closes itself on
-  // the same keys (GraphSwitcher).
+  // the same keys (SpaceSwitcherDialog).
   createHotkey(
     () => registerableKeyboardShortcut("switch-workspace"),
     (event: KeyboardEvent) => {
@@ -1623,9 +1632,12 @@ export default function Shell(props: ShellProps) {
       </div>
       <FileSuggestionsReviewDialog />
       <Show when={spacePaletteOpen()}>
-        <OptionalLazyBoundary name="GraphSwitcher">
+        <OptionalLazyBoundary name="SpaceSwitcherDialog">
           <Loading fallback={null}>
-            <GraphSwitcher onPaletteClose={() => setSpacePaletteOpen(false)} />
+            <SpaceSwitcherDialog
+              announce
+              onClose={() => setSpacePaletteOpen(false)}
+            />
           </Loading>
         </OptionalLazyBoundary>
       </Show>
@@ -2408,8 +2420,8 @@ function ShellHeader(props: {
         <button
           type="button"
           class="studio-icon-button header-search-trigger"
-          aria-label="Search Ditto"
-          title="Search Ditto"
+          aria-label={t(msg("Search Ditto"))}
+          title={t(msg("Search Ditto"))}
           aria-expanded={headerSearchOpen() ? "true" : "false"}
           onClick={props.onOpenQuickSearch}
         >
@@ -2504,7 +2516,11 @@ function ShellHeader(props: {
           <button
             type="button"
             class="studio-icon-button"
-            aria-label={props.isDesktop ? "Expand sidebar" : "Open app menu"}
+            aria-label={
+              props.isDesktop
+                ? t(msg("Expand sidebar"))
+                : t(msg("Open app menu"))
+            }
             aria-haspopup={props.isDesktop ? undefined : "dialog"}
             aria-expanded={
               (props.isDesktop ? false : shellNavigation.sidebarOpen())
@@ -2681,7 +2697,7 @@ function ShellHeader(props: {
                     <button
                       type="button"
                       class="icon-action quick-search-close"
-                      aria-label="Close search"
+                      aria-label={t(msg("Close search"))}
                       onClick={props.onDismissQuickSearch}
                     >
                       <BrandIcon name="close" />

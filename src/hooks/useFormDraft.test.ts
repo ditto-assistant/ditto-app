@@ -28,16 +28,18 @@ function setup(overrides?: { debounceMs?: number; maxWaitMs?: number }) {
     ok: { id: "d1", ...spec },
   }))
   let draft!: ReturnType<typeof useFormDraft<Spec, { id: string }>>
+  const onDraftLeft = vi.fn()
   const dispose = createRoot((d) => {
     draft = useFormDraft<Spec, { id: string }>({
       create,
       update,
+      onDraftLeft,
       debounceMs: overrides?.debounceMs ?? 800,
       maxWaitMs: overrides?.maxWaitMs ?? 0,
     })
     return d
   })
-  return { create, update, draft, dispose }
+  return { create, update, draft, dispose, onDraftLeft }
 }
 
 describe("useFormDraft", () => {
@@ -77,6 +79,39 @@ describe("useFormDraft", () => {
     expect(create).not.toHaveBeenCalled()
     dispose()
   })
+
+  it.each(["flush", "stop"] as const)(
+    "%s() saves an edit made while an earlier save is still on its way",
+    async (settle) => {
+      const { update, draft, dispose } = setup({ debounceMs: 10 })
+      draft.setDraftId("d1")
+      flush()
+      let land!: () => void
+      update.mockImplementationOnce(
+        (_u, _id, spec) =>
+          new Promise((done) => {
+            land = () => done({ ok: { id: "d1", ...spec } })
+          })
+      )
+      draft.autosave({ goal: "first" })
+      await sleep(30)
+      expect(update).toHaveBeenCalledTimes(1)
+      draft.autosave({ goal: "second" })
+      const settled = draft[settle]()
+      land()
+      await settled
+      flush()
+      expect(update.mock.calls.map((call) => call[2].goal)).toEqual([
+        "first",
+        "second",
+      ])
+      expect(draft.pending()).toBe(false)
+      // Nothing is left to land after the caller moved on.
+      await sleep(30)
+      expect(update).toHaveBeenCalledTimes(2)
+      dispose()
+    }
+  )
 
   it("maxWait forces a save during long uninterrupted typing", async () => {
     // Debounce longer than maxWait, and keep typing faster than the debounce so
@@ -241,4 +276,67 @@ describe("useFormDraft", () => {
       if (reason === "account change") dispose()
     }
   )
+
+  describe("onDraftLeft", () => {
+    const saveNow = async (
+      draft: ReturnType<typeof setup>["draft"],
+      goal: string
+    ) => {
+      draft.autosave({ goal })
+      flush()
+      await draft.flush()
+      flush()
+    }
+
+    it("reports once, on close, a draft changed after it was created", async () => {
+      const { draft, dispose, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      await saveNow(draft, "a step and a name")
+      await saveNow(draft, "a step and another name")
+      expect(onDraftLeft).not.toHaveBeenCalled()
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).toHaveBeenCalledTimes(1)
+    })
+
+    it("stays quiet when nothing changed after the create", async () => {
+      const { draft, dispose, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).not.toHaveBeenCalled()
+    })
+
+    it("stays quiet when the draft was handed to a submit", async () => {
+      const { draft, dispose, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      await saveNow(draft, "a step and a name")
+      await draft.stop()
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).not.toHaveBeenCalled()
+    })
+
+    it("reports a save that lands after the form closed", async () => {
+      const { draft, dispose, update, onDraftLeft } = setup()
+      await saveNow(draft, "a step")
+      const started = Promise.withResolvers<void>()
+      const landed = Promise.withResolvers<{ ok: { id: string } & Spec }>()
+      update.mockImplementationOnce(() => {
+        started.resolve()
+        return landed.promise
+      })
+      draft.autosave({ goal: "a step and a name" })
+      flush()
+      const saving = draft.flush()
+      await started.promise
+      dispose()
+      await sleep(0)
+      expect(onDraftLeft).not.toHaveBeenCalled()
+      landed.resolve({ ok: { id: "d1", goal: "a step and a name" } })
+      await saving
+      await sleep(0)
+      expect(onDraftLeft).toHaveBeenCalledTimes(1)
+    })
+  })
 })

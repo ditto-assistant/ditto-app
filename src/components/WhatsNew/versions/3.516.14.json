@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open chats after merging agents",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Open chats from merged agents",
+          "description": "Open an existing chat from a merged agent without triggering a page reload."
+        }
+      ]
+    }
+  ]
+}

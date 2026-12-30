@@ -2,7 +2,7 @@ import { formatFileSize } from "@/components/files/fileSize"
 import { canCopyFile, spaceFileLink } from "./spaceFileActions"
 import SpaceFileDialog from "./SpaceFileDialog"
 import GeneratedImageReportDialog from "./GeneratedImageReportDialog"
-import { Flag } from "lucide-solid"
+import { Download, Flag } from "lucide-solid"
 import { createSignal, lazy, Loading, Show } from "solid-js"
 import { toast } from "@/lib/toast"
 import type { AgentArtifact } from "@/api/agentArtifacts"
@@ -324,7 +324,7 @@ export default function FileRowMenu(props: {
               }
               onSelect={handleDownload}
             >
-              <BrandIcon name="down" />
+              <Download class="size-5" aria-hidden="true" />
               <span>Download</span>
             </DropdownMenuItem>
           </Show>
@@ -363,6 +363,7 @@ export default function FileRowMenu(props: {
           <SpaceFileDialog
             file={props.artifact}
             action={mode}
+            trigger={() => trigger}
             onClose={() => setAction(null)}
           />
         )}

@@ -27,6 +27,16 @@ interface Row extends DecisionField {
   // The allowed values as typed ("spam, abuse, "), so a trailing comma
   // survives until the next value is typed.
   enumText: string
+  // The name branches read this field by. It follows `name`, except while the
+  // name is empty or taken by another field. "" for a new field until its name
+  // is first left, so a half-typed name never picks up another field's branch.
+  readAs: string
+}
+
+/** A field that branches read as `from` is now called `to`. */
+export interface FieldRename {
+  from: string
+  to: string
 }
 
 const withoutEnum = (extra: Record<string, unknown>) => {
@@ -39,6 +49,11 @@ const valuesOf = (text: string): string[] =>
     .split(",")
     .map((v) => v.trim())
     .filter(Boolean)
+
+const nameTaken = (list: Row[], row: Row) =>
+  list.some(
+    (r) => r.id !== row.id && (r.name === row.name || r.readAs === row.name)
+  )
 
 let rowCounter = 0
 
@@ -56,7 +71,8 @@ const plain = (v: unknown): unknown => {
 export const DecisionAnswerFields: Component<{
   outputKey: string
   schema: unknown
-  onChange: (schema: Record<string, unknown>) => void
+  // `renames` are the fields whose branches have to follow a new name.
+  onChange: (schema: Record<string, unknown>, renames: FieldRename[]) => void
   selectClass: string
   optionClass: string
 }> = (props) => {
@@ -67,12 +83,24 @@ export const DecisionAnswerFields: Component<{
       ...f,
       id: rowCounter++,
       enumText: f.enum.join(", "),
+      readAs: f.name,
     })),
   })
-  const emit = () =>
-    props.onChange(
-      decisionSchemaOf(
-        rows.list.map((r) => ({
+  // One change to the rows: the schema and the renames are read from the same
+  // draft, before the store has settled.
+  const change = (edit: (list: Row[]) => Row[]) => {
+    let schema: Record<string, unknown> = {}
+    const renames: FieldRename[] = []
+    setRows((s) => {
+      s.list = edit(s.list)
+      for (const r of s.list) {
+        if (!r.readAs || !r.name || r.name === r.readAs) continue
+        if (nameTaken(s.list, r)) continue
+        renames.push({ from: r.readAs, to: r.name })
+        r.readAs = r.name
+      }
+      schema = decisionSchemaOf(
+        s.list.map((r) => ({
           name: r.name,
           type: r.type,
           enum: r.type === "string" ? valuesOf(r.enumText) : [],
@@ -82,35 +110,38 @@ export const DecisionAnswerFields: Component<{
         })),
         base
       )
-    )
-  const update = (id: number, patch: Partial<Row>) => {
+    })
+    props.onChange(schema, renames)
+  }
+  // A new field has its first full name: from now on its branches follow it.
+  const settleName = (id: number) =>
     setRows((s) => {
       const r = s.list.find((x) => x.id === id)
-      if (r) Object.assign(r, patch)
+      if (r && !r.readAs && r.name && !nameTaken(s.list, r)) r.readAs = r.name
     })
-    emit()
-  }
-  const add = () => {
-    setRows((s) => {
-      s.list.push({
+  const update = (id: number, patch: Partial<Row>) =>
+    change((list) => {
+      const r = list.find((x) => x.id === id)
+      if (r) Object.assign(r, patch)
+      return list
+    })
+  const add = () =>
+    change((list) => [
+      ...list,
+      {
         id: rowCounter++,
         name: "",
         type: "string",
         enum: [],
         enumText: "",
+        readAs: "",
         description: "",
         required: true,
         extra: {},
-      })
-    })
-    emit()
-  }
-  const remove = (id: number) => {
-    setRows((s) => {
-      s.list = s.list.filter((x) => x.id !== id)
-    })
-    emit()
-  }
+      },
+    ])
+  const remove = (id: number) =>
+    change((list) => list.filter((x) => x.id !== id))
   const key = () => props.outputKey.trim() || "decision"
 
   return (
@@ -148,6 +179,7 @@ export const DecisionAnswerFields: Component<{
                       name: e.currentTarget.value.replace(/[\s.]+/g, "_"),
                     })
                   }
+                  onBlur={() => settleName(row().id)}
                 />
                 <select
                   class={props.selectClass + " h-8"}

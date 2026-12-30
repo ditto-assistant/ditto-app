@@ -491,6 +491,12 @@ describe("AccountMergeWizard", () => {
       },
     })
     renderWizard()
+    expect(screen.getByTestId("merge-general-hint")).toHaveTextContent(
+      /encryption set up/i
+    )
+    expect(screen.getByTestId("merge-general-hint")).toHaveTextContent(
+      /running deletion/i
+    )
     await fireEvent.click(
       screen.getByRole("radio", { name: /^The other account/ })
     )
@@ -531,7 +537,7 @@ describe("AccountMergeWizard", () => {
     )
     await waitFor(() =>
       expect(screen.getByTestId("merge-step-waiting")).toHaveTextContent(
-        "Waiting for other@work.com to approve"
+        "Request sent to other@work.com. If this account exists, the request is waiting there for 24 hours. Check the spelling."
       )
     )
     expect(state.create.mock.calls[0][1]).toMatchObject({

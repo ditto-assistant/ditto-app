@@ -53,6 +53,11 @@ import {
 } from "@/components/automations/automationsShared"
 import { ConnectAppButton } from "@/components/workflows/ConnectAppButton"
 import { GoalText } from "@/components/workflows/GoalText"
+import {
+  humanizeInputName,
+  inputLabel,
+  unknownInputRefs,
+} from "@/components/workflows/workflowInputs"
 import { RunHistorySort } from "@/components/workflows/RunHistorySort"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import {
@@ -78,7 +83,6 @@ import {
   stepToolNames,
   usesConnectableApp,
 } from "@/components/workflows/workflowConnections"
-import { inputLabel } from "@/components/workflows/workflowInputs"
 import { useStartGuide } from "@/components/workflows/startGuide"
 import { GenUIField } from "@/components/chat-message/GenUIFields"
 import {
@@ -100,6 +104,7 @@ import { deleteWorkflowText } from "@/components/workflows/deleteWorkflowText"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import { RecipeWarnings } from "./RecipeWarnings"
+import { CONDITION_OP_LABELS } from "./conditionText"
 import {
   RecipeCanvas,
   recipeToCanvasEdges,
@@ -125,8 +130,8 @@ function conditionSummary(
     not_exists: msg("missing"),
     gt: ">",
     lt: "<",
-    truthy: msg("is truthy"),
-    falsy: msg("is falsy"),
+    truthy: CONDITION_OP_LABELS.truthy,
+    falsy: CONDITION_OP_LABELS.falsy,
   }
   const op = t(glyphs[c.op] ?? c.op)
   const value = c.value ? ` "${c.value}"` : ""
@@ -242,8 +247,26 @@ export const RecipeDetail: Component<{
   const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))
 
   const inputParams = () => recipe().inputSchema ?? []
+  // Inputs a step still reads that the workflow no longer has: it runs, but
+  // gets nothing in their place.
+  const missingInputsFor = (s: Recipe["steps"][number]) =>
+    unknownInputRefs(
+      {
+        type:
+          s.kind === "script"
+            ? "script"
+            : s.kind === "agentic" || s.kind === "decision"
+              ? "agentic"
+              : "ask",
+        goal: s.goal,
+        script: s.script,
+        inputMapping: s.inputMapping,
+        condition: s.condition,
+      },
+      inputParams().map((p) => p.name)
+    ).map(humanizeInputName)
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
-  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe(), t))
   // The flow diagram earns its space only when the workflow branches, loops
   // or runs steps side by side; a straight line is fully told by the list.
   const branches = createMemo(() => {
@@ -748,6 +771,16 @@ export const RecipeDetail: Component<{
                         />
                       </Show>
                     </p>
+                    <Show when={missingInputsFor(s).length}>
+                      <p class="mt-1 text-xs text-amber-700 dark:text-amber-400">
+                        {t(
+                          msg(
+                            "Mentions an input that no longer exists: {{names}}"
+                          ),
+                          { names: missingInputsFor(s).join(", ") }
+                        )}
+                      </p>
+                    </Show>
                     {/* Keyed by app: a catalog refresh mid-connect must not
                         remount the button that is waiting on it. */}
                     <For

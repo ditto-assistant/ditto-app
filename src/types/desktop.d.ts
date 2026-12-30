@@ -4,6 +4,8 @@ import type {
   LauncherDictation,
   LauncherResult,
   LauncherSnapshot,
+  LauncherPreferences,
+  LauncherSettings,
 } from "../../desktop/launcher/model"
 import type { DesktopCapabilitiesBridge } from "./desktopCapabilities"
 import type { DesktopChannelBridge, DesktopSyncBridge } from "./desktopChannels"
@@ -30,6 +32,12 @@ export interface DittoDesktopLauncherAPI {
   promptDone(id: string, sent: boolean, reason?: string): Promise<unknown>
   /** Absent before the bar could write in other chat apps. */
   fieldPicked?(id: string, index?: number | null): Promise<unknown>
+  /** For the settings page. Absent on desktop builds without one. */
+  preferences?(): Promise<LauncherPreferences | false>
+  configure?(
+    patch: Partial<LauncherSettings>
+  ): Promise<LauncherPreferences | false>
+  openKeyboardSettings?(): Promise<unknown>
   onEvent(callback: (event: LauncherAppEvent) => void): () => void
 }
 

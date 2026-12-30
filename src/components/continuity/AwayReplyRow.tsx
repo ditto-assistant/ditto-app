@@ -2,6 +2,8 @@ import { createEffect, createMemo, createSignal, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import {
+  CONNECTOR_SEND_MAX_BYTES,
+  CONNECTOR_SEND_MAX_FILES,
   type ConnectorMessage,
   ConnectorMessagesPageSchema,
   connectorReplyDraftPath,
@@ -9,11 +11,21 @@ import {
   sendConnectorMessage,
 } from "@/api/connectors"
 import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import {
+  MAX_DISCORD_ATTACHMENT_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+  MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+  MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
+} from "@/desktop/local-chat-model"
 import { useAuth } from "@/hooks/useAuth"
 import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
 import { msg, useAppLocale } from "@/i18n"
 import type { AwayAction } from "@/lib/awaySnapshot"
 import { awayMoment } from "@/lib/awayDigestTime"
+import {
+  addConnectorFiles,
+  connectorFileRejectionMessage,
+} from "@/lib/connectorChat"
 import { toUserFacingError } from "@/lib/errors/userFacingError"
 import {
   clearGenUIDraft,
@@ -24,7 +36,23 @@ import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { cn } from "@/lib/utils"
-import { awayPrimary, awayQuiet, AwayRow } from "./AwayRow"
+import { AwayReplyBox } from "./AwayReplyBox"
+import { awayQuiet, AwayRow } from "./AwayRow"
+
+/** What one message can carry in the app it goes to. */
+const imageLimits = (provider?: string) =>
+  provider === "googlemessages"
+    ? {
+        maxFiles: MAX_GOOGLE_MESSAGES_ATTACHMENTS,
+        maxBytes: MAX_GOOGLE_MESSAGES_TOTAL_BYTES,
+        maxFileBytes: MAX_GOOGLE_MESSAGES_ATTACHMENT_BYTES,
+      }
+    : {
+        maxFiles: CONNECTOR_SEND_MAX_FILES,
+        maxBytes: CONNECTOR_SEND_MAX_BYTES,
+        maxFileBytes:
+          provider === "discord" ? MAX_DISCORD_ATTACHMENT_BYTES : undefined,
+      }
 
 /** The newest message, read from the conversation itself each time. */
 const latestKey = (sessionID: string) => ["away-latest-message", sessionID]
@@ -109,23 +137,45 @@ export function AwayReplyRow(props: {
 
   const [sending, setSending] = createSignal(false)
   const [failure, setFailure] = createSignal("")
+  // Pasted images wait here with the words and go out as one message.
+  const [images, setImages] = createSignal<readonly File[]>([])
+  function addImages(pasted: File[]) {
+    if (inFlight) return
+    const chosen = addConnectorFiles(
+      images(),
+      pasted,
+      imageLimits(props.item.provider)
+    )
+    setImages(chosen.files)
+    setFailure(connectorFileRejectionMessage(chosen, t))
+  }
   // One id per message to send, kept across retries so the server can tell a
-  // retry from a second message. Different words are a different message.
-  let attempt: { text: string; id: string } | undefined
+  // retry from a second message. Different words or images are a different one.
+  let attempt: { text: string; files: readonly File[]; id: string } | undefined
   let inFlight = false
-  async function send() {
-    // What is in the box, even if it was typed in this same moment.
-    const body = (box?.value ?? value()).trim()
+  async function send(body: string) {
     const user = auth.user()
     const session = props.item.id
     const key = draftKey()
-    if (!body || inFlight || !user || user.uid !== props.owner) return
+    const files = images()
+    if (
+      (!body && !files.length) ||
+      inFlight ||
+      !user ||
+      user.uid !== props.owner
+    )
+      return
     const refreshChat = () =>
       void client.invalidateQueries({
         queryKey: ["connector-messages", user.uid, session],
       })
-    if (attempt?.text !== body)
-      attempt = { text: body, id: crypto.randomUUID() }
+    // By file, not by list: a paste that was turned away leaves a new list.
+    const same =
+      attempt?.text === body &&
+      attempt.files.length === files.length &&
+      files.every((file, i) => file === attempt?.files[i])
+    if (!attempt || !same)
+      attempt = { text: body, files, id: crypto.randomUUID() }
     inFlight = true
     setSending(true)
     setFailure("")
@@ -133,7 +183,7 @@ export function AwayReplyRow(props: {
       session,
       body,
       attempt.id,
-      {},
+      { files },
       user
     )
     // A send that failed on the way back may still have arrived. Read the chat
@@ -148,6 +198,7 @@ export function AwayReplyRow(props: {
       // sent: a reply from another device is not this one.
       if (newest.text.trim() === body) {
         attempt = undefined
+        setImages([])
         clearGenUIDraft(key)
       }
       refreshChat()
@@ -158,26 +209,13 @@ export function AwayReplyRow(props: {
       return
     }
     attempt = undefined
+    setImages([])
     clearGenUIDraft(key)
     // The send is the newest message, whatever the app echoes back.
     setSent({ ...result.ok, isFromSelf: true })
     void client.invalidateQueries({ queryKey: latestKey(session) })
     refreshChat()
   }
-
-  let box: HTMLTextAreaElement | undefined
-  const fit = () => {
-    if (!box) return
-    box.style.height = "auto"
-    box.style.height = `${Math.min(box.scrollHeight, 200)}px`
-  }
-  createEffect(
-    () => [value(), props.open] as const,
-    () => {
-      fit()
-    }
-  )
-  const fieldId = () => `away-reply-${props.item.id}`
 
   return (
     <Show
@@ -225,82 +263,39 @@ export function AwayReplyRow(props: {
         onClose={() => props.onClose()}
         onClear={() => props.onClear()}
       >
-        <div class="flex flex-col gap-2">
-          <label
-            for={fieldId()}
-            class="min-h-5 text-[13px] text-muted-foreground"
+        <AwayReplyBox
+          id={`away-reply-${props.item.id}`}
+          open={props.open}
+          value={value()}
+          hint={hint()}
+          sending={sending()}
+          failure={failure()}
+          onInput={(reply) => saveGenUIDraft(draftKey(), { reply })}
+          onSend={(text) => void send(text)}
+          images={images()}
+          onPasteImages={addImages}
+          onRemoveImage={(file) => {
+            setImages((all) => all.filter((one) => one !== file))
+            setFailure("")
+          }}
+        >
+          <button
+            type="button"
+            class={awayQuiet}
+            {...busyControlAttrs(props.busy)}
+            onClick={() => props.onOpenChat()}
           >
-            <span class={cn(hint() && "sr-only")}>{t(msg("Your reply"))}</span>
-            <Show when={hint()}>
-              <span role="status">{hint()}</span>
-            </Show>
-          </label>
-          <div class="flex items-end gap-1.5 rounded-[26px] border border-border bg-card py-1 pr-1 pl-4 focus-within:border-ring">
-            <textarea
-              id={fieldId()}
-              ref={(element) => {
-                box = element
-                queueMicrotask(() => {
-                  fit()
-                  // A tap on a phone opens the row, not the keyboard.
-                  if (window.matchMedia?.("(pointer: fine)").matches)
-                    element.focus({ preventScroll: true })
-                })
-              }}
-              rows={1}
-              value={value()}
-              readonly={sending()}
-              class="min-h-11 min-w-0 flex-1 resize-none bg-transparent p-0! py-2.5! text-base leading-6 [box-shadow:none]! outline-none!"
-              onInput={(event) =>
-                saveGenUIDraft(draftKey(), {
-                  reply: event.currentTarget.value,
-                })
-              }
-              onKeyDown={(event) => {
-                if (
-                  event.key === "Enter" &&
-                  (event.metaKey || event.ctrlKey) &&
-                  !event.isComposing
-                ) {
-                  event.preventDefault()
-                  void send()
-                }
-              }}
-            />
-            <button
-              type="button"
-              class={awayPrimary}
-              aria-disabled={sending() || !value().trim() ? "true" : undefined}
-              aria-busy={sending() ? "true" : undefined}
-              onClick={() => void send()}
-            >
-              {sending() ? t(msg("Sending…")) : t(msg("Send"))}
-            </button>
-          </div>
-          <Show when={failure()}>
-            <p role="alert" class="text-sm text-destructive">
-              {failure()}
-            </p>
-          </Show>
-          <div class="-ml-3 flex flex-wrap">
-            <button
-              type="button"
-              class={awayQuiet}
-              {...busyControlAttrs(props.busy)}
-              onClick={() => props.onOpenChat()}
-            >
-              {t(msg("Open chat"))}
-            </button>
-            <button
-              type="button"
-              class={cn(awayQuiet, "md:hidden")}
-              {...busyControlAttrs(props.busy)}
-              onClick={() => props.onClear()}
-            >
-              {t(msg("Skip"))}
-            </button>
-          </div>
-        </div>
+            {t(msg("Open chat"))}
+          </button>
+          <button
+            type="button"
+            class={cn(awayQuiet, "md:hidden")}
+            {...busyControlAttrs(props.busy)}
+            onClick={() => props.onClear()}
+          >
+            {t(msg("Skip"))}
+          </button>
+        </AwayReplyBox>
       </AwayRow>
     </Show>
   )

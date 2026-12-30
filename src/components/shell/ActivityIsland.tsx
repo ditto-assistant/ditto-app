@@ -13,6 +13,7 @@ import {
   toggleNotificationsPopover,
   unreadNotificationCount,
 } from "@/components/notifications/notificationList"
+import { msg, useT } from "@/i18n"
 import { useRunningJobCount } from "@/hooks/useAgentJobs"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import {
@@ -31,6 +32,7 @@ const EXPANDED_TASK_INK_PATH =
  * physical island; notification feedback is owned by the shared top drawer.
  */
 export default function ActivityIsland() {
+  const t = useT()
   const [expanded, setExpanded] = createSignal(false)
   const [freshNotification, setFreshNotification] = createSignal(false)
   const surfaces = useSurfaceCoordinator()
@@ -157,7 +159,9 @@ export default function ActivityIsland() {
         aria-haspopup="dialog"
         aria-controls="header-notifications-drawer"
         aria-label={
-          unread() > 0 ? `Notifications, ${unread()} unread` : "Notifications"
+          unread() > 0
+            ? t(msg("Notifications, {{count}} unread"), { count: unread() })
+            : t(msg("Notifications"))
         }
         onKeyDown={(event) => {
           if (event.key === "Enter" && event.repeat) event.preventDefault()

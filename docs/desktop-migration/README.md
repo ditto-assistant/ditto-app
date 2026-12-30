@@ -437,7 +437,7 @@ ported, and why, are in `computer-live-dispositions.json`.
 - Not activated: the cloud computer relay (backend #3477 is open and absent
   from the served API), so no computer lease leaves the device.
 - Packaging: `desktop:build:computer` compiles the two Swift helpers. The
-  third-party cmux-cua engine app is fetched only with `--with-engine` and is
+  third-party cua-driver engine is fetched only with `--with-engine` and is
   checksum-pinned. Everything is unsigned (ad-hoc at most); Developer ID
   signing, notarization and TCC entitlements are owner-gated.
 

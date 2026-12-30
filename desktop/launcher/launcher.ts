@@ -5,6 +5,7 @@ import {
   globalShortcut,
   ipcMain,
   nativeImage,
+  Notification,
   screen,
   shell,
 } from "electron"
@@ -13,6 +14,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
+import { learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
 import type { FieldDescription } from "./messageField"
 import {
@@ -24,7 +26,9 @@ import {
   type LauncherApp,
   type LauncherAppEvent,
   type LauncherPanelEvent,
+  type LauncherPreferences,
   type LauncherPrompt,
+  type LauncherSettings,
   type LauncherSnapshot,
   MAX_PROMPT_LENGTH,
   parseChats,
@@ -32,6 +36,8 @@ import {
   parsePrompt,
   parseResults,
   parseSnapshot,
+  type ShellCommand,
+  type ShellRun,
   type SpotlightConflict,
 } from "./model"
 import {
@@ -43,7 +49,15 @@ import {
 } from "./openChat"
 import { chatAppId, hasNewChat, openChatProblem } from "./openChatView"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
-import { appKey, chatKey, recordUsage } from "./rank"
+import { appKey, chatKey, recordUsage, runKey } from "./rank"
+import {
+  addToZshHistory,
+  openInTerminal,
+  readShellHistory,
+  runQuietly,
+  TERMINALS,
+  watchShellHistory,
+} from "./shell"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
 import { markLauncherWindow } from "./windows"
@@ -78,6 +92,8 @@ export interface LauncherOptions {
   renderIcon?: (path: string) => Promise<Buffer | null>
   readSpotlight?: () => Promise<SpotlightConflict>
   readHistory?: typeof readAppHistory
+  /** Where the shell keeps its history, and commands start. */
+  home?: string
 }
 
 export interface LauncherHandle {
@@ -127,6 +143,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   /** macOS takes focus to ask for the microphone; that must not hide us. */
   let dictating = false
   let shownAt = 0
+  const home = options.home ?? app.getPath("home")
+  let commands: ShellCommand[] = []
+  const runs: Record<string, ShellRun> = {}
+  const running = new Map<string, (now?: boolean) => void>()
+  let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
   /** A message waits in the bar while the person is in System Settings. */
   let keepDraft = false
@@ -176,6 +197,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       settings: store.settings,
       shortcutActive,
       spotlight,
+      commands,
+      runs,
     })
 
   let historyAt = -Infinity
@@ -187,6 +210,103 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       used: history.get(row.id) ?? row.used,
     }))
     sendState()
+  }
+
+  /** The shell's history has commands the list doesn't know yet. */
+  let commandsStale = true
+  const refreshCommands = async () => {
+    commandsStale = false
+    // Said while the launcher was open; the new list knows when it ran.
+    for (const [line, { phase }] of Object.entries(runs))
+      if (phase === "done") delete runs[line]
+    const history = store.settings.commands ? await readShellHistory(home) : []
+    // Turned off while it was read.
+    if (!store.settings.commands) {
+      commands = []
+      sendState()
+      return
+    }
+    commands = learnCommands(mergeRuns(history, store.ran), Date.now())
+    sendState()
+  }
+  const commandsFailed = (error: unknown) => {
+    // Read again the next time the launcher closes.
+    commandsStale = true
+    options.logError("Could not read the shell history", error)
+  }
+
+  const followHistory = () => {
+    unwatchHistory?.()
+    unwatchHistory = store.settings.commands
+      ? watchShellHistory(home, () => {
+          commandsStale = true
+          if (!panel?.isVisible()) void refreshCommands().catch(commandsFailed)
+        })
+      : undefined
+    void refreshCommands().catch(commandsFailed)
+  }
+
+  const ranCommand = async (line: string, at: number) => {
+    // Turned off while it ran.
+    if (!store.settings.commands) return
+    await store.update({ ran: [...store.ran, { line, at }].slice(-1000) })
+    await addToZshHistory(home, line, at).catch(commandsFailed)
+    commandsStale = true
+    if (!panel?.isVisible()) await refreshCommands().catch(commandsFailed)
+  }
+
+  const terminals = () =>
+    apps.filter((row) => (TERMINALS as readonly string[]).includes(row.name))
+
+  const runInTerminal = async (line: string): Promise<boolean> => {
+    const found = terminals()
+    const terminal =
+      found.find((row) => row.name === store.settings.terminal) ??
+      found.find((row) => row.name === "Terminal")
+    try {
+      if (!terminal) throw new Error("No terminal was found")
+      await openInTerminal(
+        line,
+        terminal.id,
+        join(app.getPath("userData"), "launcher-terminal")
+      )
+    } catch (error) {
+      options.logError("Could not open a terminal", error)
+      show()
+      send({ type: "notice", text: "The terminal could not be opened." })
+      return false
+    }
+    await ranCommand(line, Date.now())
+    return true
+  }
+
+  const runInBackground = async (line: string): Promise<void> => {
+    // Asked for again: the first may be stuck on a page that was closed.
+    running.get(line)?.()
+    const at = Date.now()
+    const { done, stop } = runQuietly(line, home)
+    running.set(line, stop)
+    runs[line] = { phase: "running", said: "" }
+    sendState()
+    const { ok, said } = await done
+    if (running.get(line) !== stop) return
+    running.delete(line)
+    runs[line] = ok ? { phase: "done", said: "" } : { phase: "failed", said }
+    if (ok) await ranCommand(line, at)
+    sendState()
+    if (options.isQuitting() || !Notification.isSupported()) return
+    const notification = new Notification({
+      title: ok ? "Command finished" : "Command didn’t finish",
+      // What it said can be private: a click shows that in the launcher.
+      body: line,
+      silent: ok,
+    })
+    if (!ok)
+      notification.on("click", () => {
+        show()
+        send({ type: "notice", text: said || "That command didn’t finish." })
+      })
+    notification.show()
   }
 
   const refreshProfiles = async () => {
@@ -223,6 +343,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     // While hidden, so the list never reorders under the person's hand.
     if (!scanning && performance.now() - historyAt > HISTORY_MS)
       void refreshHistory()
+    if (commandsStale) void refreshCommands().catch(commandsFailed)
     if (!scanning) void refreshProfiles()
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
@@ -496,6 +617,20 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         send({ type: "notice", text: outcome.problem })
         return false
       }
+      case "run": {
+        // Only something it was given: the panel never names a command to run.
+        const [line, query, inTerminal] = args
+        const found = commands.find((command) => command.line === line)
+        if (!found) return false
+        hide()
+        remember(runKey(found.line), query)
+        if (inTerminal === true || found.terminal)
+          return runInTerminal(found.line)
+        void runInBackground(found.line).catch((error: unknown) =>
+          options.logError("Could not finish a launcher command", error)
+        )
+        return true
+      }
       case "open-profile": {
         const [id, query, link] = args
         const profile = profiles.find((row) => row.id === id)
@@ -545,6 +680,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         if (
           command !== "new-chat" &&
           command !== "settings" &&
+          command !== "launcher-settings" &&
           command !== "live"
         )
           return false
@@ -619,10 +755,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       case "shortcut": {
         const shortcut = args[0]
         if (shortcut !== null && !isLauncherShortcut(shortcut)) return false
-        void store.update({ settings: { shortcut } })
-        applyShortcut()
-        await refreshSpotlight()
-        sendState()
+        await configure({ shortcut })
         return shortcut === null || shortcutActive
       }
       case "keyboard-settings":
@@ -650,6 +783,42 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       options.logError("Could not register the launcher shortcut", error)
     }
     if (shortcutActive) registered = shortcut
+  }
+
+  const configure = async (value: unknown) => {
+    const patch = (value ?? {}) as Partial<Record<string, unknown>>
+    const settings: LauncherSettings = { ...store.settings }
+    const { shortcut, commands: suggest, terminal } = patch
+    if (shortcut === null || isLauncherShortcut(shortcut))
+      settings.shortcut = shortcut
+    if (typeof suggest === "boolean") settings.commands = suggest
+    if (terminals().some((row) => row.name === terminal))
+      settings.terminal = terminal as string
+    const before = store.settings
+    void store.update({ settings })
+    if (settings.shortcut !== before.shortcut) {
+      applyShortcut()
+      if (settings.shortcut) ensurePanel()
+    }
+    if (settings.commands !== before.commands) {
+      // Turning it off also forgets what was run from here.
+      if (!settings.commands) void store.update({ ran: [] })
+      followHistory()
+    }
+    await refreshSpotlight()
+    sendState()
+  }
+
+  const preferences = async (): Promise<LauncherPreferences> => {
+    // Without a shortcut nothing has listed the apps yet.
+    if (apps.length === 0) await refreshApps()
+    await refreshSpotlight()
+    return {
+      ...store.settings,
+      shortcutActive,
+      spotlight,
+      terminals: terminals().map((row) => row.name),
+    }
   }
 
   const forgetApp = (contents: WebContents) => {
@@ -688,6 +857,12 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           if (waiting) event.sender.send(LAUNCHER_APP_EVENT, waiting.event)
           return true
         }
+        case "preferences":
+          return preferences()
+        case "configure":
+          return configure(value).then(preferences)
+        case "keyboard-settings":
+          return shell.openExternal(KEYBOARD_SETTINGS_URL).then(() => true)
         case "publish":
           // Null when signed out: the last account's agents must not linger.
           snapshot = parseSnapshot(value)
@@ -755,6 +930,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     open: show,
     async start() {
       await store.load()
+      if (store.settings.commands) followHistory()
       applyShortcut()
       if (store.settings.shortcut && !shortcutActive)
         options.logError("The launcher shortcut is taken by another app")
@@ -763,6 +939,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       })
       app.once("will-quit", () => {
         stopWatching()
+        unwatchHistory?.()
+        for (const stop of running.values()) stop(true)
         if (registered) globalShortcut.unregister(registered)
       })
       // Without a shortcut nobody asked for it, so it costs nothing until the

@@ -467,6 +467,8 @@ export const AutomationForm: Component<{
       queryClient.invalidateQueries({ queryKey: ["automations"] })
       props.onDraftId?.(id)
     },
+    onDraftLeft: () =>
+      queryClient.invalidateQueries({ queryKey: ["automations"] }),
   })
   // When resuming a draft from the list, autosaves PATCH that same row and submit
   // promotes it (draft → active).

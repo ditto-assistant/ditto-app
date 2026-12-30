@@ -284,6 +284,108 @@ const FORBIDDEN_NETWORK_PATTERNS = [
   /\bsendBeacon\s*\(/,
 ]
 
+const REMOTE_CODE_SCANNED_EXTENSIONS = new Set([
+  ".js",
+  ".mjs",
+  ".cjs",
+  ".html",
+  ".htm",
+  ".css",
+  ".json",
+])
+
+/**
+ * Manifest V3 / Chrome Web Store ("Blue Argon") remotely hosted code checks.
+ * Any match in any packaged extension file — including lazy chunks and dead
+ * code — fails packaging and release before upload.
+ */
+export const FORBIDDEN_REMOTE_CODE_RULES = [
+  {
+    name: "Google API script loader (apis.google.com/js)",
+    pattern: /https?:\/\/apis\.google\.com\/js\b|\bapis\.google\.com\/js\//i,
+  },
+  {
+    name: "reCAPTCHA script loader",
+    pattern:
+      /https?:\/\/(?:www\.)?(?:google\.com|recaptcha\.net)\/recaptcha\/|\brecaptcha\/(?:api|enterprise)\.js\b/i,
+  },
+  {
+    name: "gstatic remote script loader",
+    pattern:
+      /https?:\/\/(?:www\.)?gstatic\.com\/(?:(?:firebasejs|recaptcha)\/|[^\s"'`<>()]*\.(?:mjs|cjs|js)\b)/i,
+  },
+  {
+    name: "remote analytics or tag manager script",
+    pattern:
+      /https?:\/\/(?:www\.)?(?:googletagmanager\.com\/|google-analytics\.com\/(?:analytics|ga|gtag)\.js|connect\.facebook\.net\/|cdn\.segment\.com\/|plausible\.io\/js\/)/i,
+  },
+  {
+    name: "public JS CDN URL",
+    pattern:
+      /https?:\/\/(?:unpkg\.com|cdn\.jsdelivr\.net|cdnjs\.cloudflare\.com|esm\.sh|cdn\.skypack\.dev|skypack\.dev|ajax\.googleapis\.com|code\.jquery\.com)\//i,
+  },
+  {
+    name: "remote <script src> tag",
+    pattern: /<script\b[^>]*\bsrc\s*=\s*["'`]?(?:https?:|\/\/)/i,
+  },
+  {
+    name: "remote importScripts() call",
+    pattern: /\bimportScripts\s*\(\s*["'`]https?:/i,
+  },
+  {
+    name: "remote dynamic import() call",
+    pattern: /\bimport\s*\(\s*["'`]https?:/i,
+  },
+  {
+    name: "remote JavaScript file URL",
+    pattern:
+      /https?:\/\/[^\s"'`<>()\\,;]+\.(?:mjs|cjs|js)(?=[?#"'`\s<>)\]}]|$)/i,
+  },
+]
+
+function isRemoteCodeScannedFile(name) {
+  const lower = name.toLowerCase()
+  for (const ext of REMOTE_CODE_SCANNED_EXTENSIONS) {
+    if (lower.endsWith(ext)) return true
+  }
+  return false
+}
+
+export function findRemoteHostedCodeViolations(entries) {
+  const violations = []
+  for (const entry of entries) {
+    if (!isRemoteCodeScannedFile(entry.name)) continue
+    const text = entry.data.toString("utf8")
+    for (const rule of FORBIDDEN_REMOTE_CODE_RULES) {
+      const match = rule.pattern.exec(text)
+      if (match) {
+        const start = Math.max(0, match.index - 24)
+        const end = Math.min(text.length, match.index + match[0].length + 40)
+        violations.push({
+          file: entry.name,
+          rule: rule.name,
+          match: match[0],
+          snippet: text.slice(start, end).replace(/\s+/g, " "),
+        })
+      }
+    }
+  }
+  return violations
+}
+
+export function validateNoRemoteHostedCode(entries) {
+  const violations = findRemoteHostedCodeViolations(entries)
+  if (violations.length > 0) {
+    const details = violations
+      .slice(0, 20)
+      .map((v) => `  - ${v.file}: ${v.rule} (matched "${v.match}")`)
+      .join("\n")
+    throw new Error(
+      `Chrome Web Store Manifest V3 remotely hosted code check failed (${violations.length} violation(s)):\n${details}`
+    )
+  }
+}
+
 export function validateExtensionSourceInvariants(entries) {
   for (const entry of entries) {
     if (!entry.name.endsWith(".js") && !entry.name.endsWith(".mjs")) continue
@@ -433,6 +535,7 @@ export function packageCompanionExtension({
   }
   validateCompanionManifest(manifest, extensionDir)
   const entries = packageFiles(extensionDir, manifest, rendererDir)
+  validateNoRemoteHostedCode(entries)
   const nestedManifest = entries.find(({ name }) =>
     name.toLowerCase().endsWith("/manifest.json")
   )

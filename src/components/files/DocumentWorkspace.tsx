@@ -3,6 +3,7 @@ import { Portal } from "@solidjs/web"
 import { PanelRightClose, PanelRightOpen } from "lucide-solid"
 import { msg, useT } from "@/i18n"
 import "./DocumentWorkspace.css"
+import type { TiptapEditorHTMLElement } from "@tiptap/core"
 import type { JSX } from "@solidjs/web"
 
 interface DocumentHeading {
@@ -29,6 +30,8 @@ export default function DocumentWorkspace(props: {
   let workspaceRef: HTMLDivElement | undefined
   let scrollOwner: HTMLElement | undefined
   let frame = 0
+  /** The heading last followed from the outline, and where that left the view. */
+  let followed: { element: HTMLElement; scrollTop: number } | undefined
   let outlineChosen = false
   let desktopOutlineDismissable = false
 
@@ -36,6 +39,17 @@ export default function DocumentWorkspace(props: {
     if (!scrollOwner) return
     const top = scrollOwner.getBoundingClientRect().top + 32
     const entries = headings()
+    // A short last section can't scroll up to the top line. Its heading stays
+    // marked until the view moves away from where following it ended.
+    if (
+      followed &&
+      Math.abs(scrollOwner.scrollTop - followed.scrollTop) <= 1 &&
+      entries.some((entry) => entry.element === followed?.element)
+    ) {
+      setCurrent(followed.element)
+      return
+    }
+    followed = undefined
     let active = entries[0]?.element
     for (const entry of entries) {
       if (entry.element.getBoundingClientRect().top > top) break
@@ -171,7 +185,14 @@ export default function DocumentWorkspace(props: {
       scrollOwner.getBoundingClientRect().top -
       32
     const editor = heading.closest<HTMLElement>("[contenteditable='true']")
-    if (editor) {
+    const tiptap = (editor as TiptapEditorHTMLElement | null)?.editor
+    if (tiptap) {
+      // Move the editor's own selection first. Given only a DOM selection right
+      // after focus, ProseMirror takes one at the very start for a browser reset
+      // and scrolls back to the old cursor.
+      tiptap.commands.setTextSelection(tiptap.view.posAtDOM(heading, 0))
+      tiptap.view.focus()
+    } else if (editor) {
       editor.focus({ preventScroll: true })
       const range = window.document.createRange()
       range.selectNodeContents(heading)
@@ -185,6 +206,8 @@ export default function DocumentWorkspace(props: {
     }
     // Never scroll the app shell or its navigation when following an outline.
     scrollOwner.scrollTop = Math.max(0, top)
+    // Read it back: the browser stops at the end of the document.
+    followed = { element: heading, scrollTop: scrollOwner.scrollTop }
     setCurrent(heading)
   }
 

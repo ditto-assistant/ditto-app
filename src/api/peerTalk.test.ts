@@ -233,6 +233,9 @@ describe("peerTalkFailure", () => {
     expect(
       peerTalkFailure(backend(400, "peer_message_invalid", "fix_input"))
     ).toBe("invalid")
+    expect(peerTalkFailure(backend(409, "peer_fee_changed", "retry"))).toBe(
+      "fee_changed"
+    )
   })
 
   it("treats any 404 as unavailable and an unknown failure as other", () => {
@@ -257,7 +260,8 @@ describe("sendPeerTalkMessage", () => {
       "@peyton",
       "agent_main",
       "hello",
-      "6f1c3c2e-6d43-4bd4-9a2a-3d5c4c4f0b11"
+      "6f1c3c2e-6d43-4bd4-9a2a-3d5c4c4f0b11",
+      1_000_000
     )
     expect(result.err).toBeUndefined()
     expect(result.ok?.message.status).toBe("delivered")
@@ -269,6 +273,7 @@ describe("sendPeerTalkMessage", () => {
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({
       body: "hello",
       client_message_id: "6f1c3c2e-6d43-4bd4-9a2a-3d5c4c4f0b11",
+      max_fee_credits: 1_000_000,
     })
   })
 
@@ -285,7 +290,7 @@ describe("sendPeerTalkMessage", () => {
         { status: 402, headers: { "content-type": "application/json" } }
       )
     )
-    const result = await sendPeerTalkMessage("@peyton", "", "hi", "id-1")
+    const result = await sendPeerTalkMessage("@peyton", "", "hi", "id-1", 0)
     expect(result.err).toBeDefined()
     expect(peerTalkFailure(result.err)).toBe("insufficient_credits")
   })

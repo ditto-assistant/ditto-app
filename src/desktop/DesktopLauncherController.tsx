@@ -385,6 +385,8 @@ export default function DesktopLauncherController() {
         }
         runAfterSurfaceLeave(() => {
           if (event.command === "settings") surfaces.openSettings()
+          else if (event.command === "launcher-settings")
+            surfaces.openSettings("launcher")
           else surfaces.openNewChat()
           void showShell()
         })

@@ -17,6 +17,18 @@ const { ComputerService } = createRequire(import.meta.url)(
   "../runtime/src/computer-service.cjs"
 ) as { ComputerService: new (options: object) => Record<string, unknown> }
 
+const { buildCatalog } = createRequire(import.meta.url)(
+  "../runtime/src/computer-engine.cjs"
+) as {
+  buildCatalog: (tools: unknown[]) => {
+    name: string
+    inputSchema: { properties: object }
+  }[]
+}
+const { tools: engineTools } = createRequire(import.meta.url)(
+  "../runtime/tests/fixtures/cua-driver-tools.json"
+) as { tools: unknown[] }
+
 const claude = { id: "/Applications/Claude.app", name: "Claude" }
 const slack = { id: "/Applications/Slack.app", name: "Slack" }
 const clock = { id: "/Applications/Clock.app", name: "Clock" }
@@ -36,7 +48,13 @@ const view = (input: Partial<ViewInput>) =>
     agents: [],
     results: [],
     usage: { items: {}, learned: {} },
-    settings: { shortcut: "Command+Space" },
+    settings: {
+      shortcut: "Command+Space",
+      commands: false,
+      terminal: "Terminal",
+    },
+    commands: [],
+    runs: {},
     shortcutActive: true,
     spotlight: "none",
     now: Date.UTC(2026, 11, 1),
@@ -113,6 +131,7 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     failKeys: false,
     emptyLooks: 0,
     stopped: false,
+    truncated: false,
     denied: false,
     ...change,
   }
@@ -145,6 +164,8 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
         looks++
         if (looks <= app.emptyLooks) return { elements: [] }
         return {
+          snapshot_id: `s${looks}`,
+          truncated: app.truncated,
           elements: [
             { role: "AXStaticText", value: "hi", element_token: `s${looks}:x` },
             ...app.boxes.map((row, index) => ({
@@ -188,52 +209,36 @@ function mac(boxes: Box[], change: Record<string, unknown> = {}) {
     bundleIdForPid: async () => "com.example",
     namesForBundleId: async () => ["Claude"],
   } as object) as Record<string, any> & ChatComputer
-  const tool = (name: string, readOnlyHint: boolean) => ({
-    name: `computer_${name}`,
-    annotations: { readOnlyHint },
-    inputSchema: {
-      properties: Object.fromEntries(
-        (
-          {
-            list_apps: "",
-            list_windows: "pid on_screen_only",
-            get_window_state: "pid window_id include_screenshot max_elements",
-            bring_to_front: "pid window_id",
-            press_key:
-              "pid window_id element_token key modifiers delivery_mode",
-          }[name] ?? ""
-        )
-          .split(" ")
-          .map((key) => [key, {}])
-      ),
-    },
-  })
-  service.catalog = [
-    tool("list_apps", true),
-    tool("list_windows", true),
-    tool("get_window_state", true),
-    tool("bring_to_front", false),
-    tool("press_key", false),
-  ]
+  service.catalog = buildCatalog(engineTools).map((tool) => ({
+    ...tool,
+    name: `computer_${tool.name}`,
+  }))
   service.runtime = { pid: 0, directory: "/nowhere" }
   let screenRecording = change.permission !== false
   service.restart = vi.fn(async () => {
     screenRecording ||= change.granted === true
   })
   service.request = async (
-    request: { method: string; name: string; args: any },
+    request: { method: string },
     { keep = false } = {}
   ) => {
     if (request.method === "permissions_status")
       return { accessibility: true, screen_recording: screenRecording }
     if (keep) return { socket: { once: () => {}, destroy: () => {} } }
-    if (request.method !== "call" || request.name === "set_config") return {}
-    // The shipped driver refuses what its schema does not list.
-    expect(request.args).not.toHaveProperty("tree_format")
-    const { isError, ...structuredContent } = engine(
-      request.name,
-      request.args
-    ) as { isError?: boolean }
+    return {}
+  }
+  service.callTool = async (name: string, args: Record<string, unknown>) => {
+    const { session: _session, ...given } = args
+    const { inputSchema } = buildCatalog(engineTools).find(
+      (tool) => tool.name === name
+    )!
+    // The driver refuses anything its schema does not list.
+    expect(Object.keys(inputSchema.properties)).toEqual(
+      expect.arrayContaining(Object.keys(given))
+    )
+    const { isError, ...structuredContent } = engine(name, given) as {
+      isError?: boolean
+    }
     return { isError, structuredContent }
   }
   const known: Record<string, KnownField> = {}
@@ -345,6 +350,16 @@ describe("sending into the open conversation", () => {
   it("takes the only large box when nobody can be asked", async () => {
     const it = mac([box(), box({ role: "AXTextField", label: "", y: 20 })])
     expect(await it.send()).toEqual({ sent: true })
+  })
+
+  it("trusts only a known box when it cannot see the whole window", async () => {
+    const it = mac([box()], { truncated: true })
+    expect(await it.send()).toEqual(problem(/tell where to write in Claude/))
+    expect(it.keys).toEqual([])
+    it.app.truncated = false
+    await it.send()
+    it.app.truncated = true
+    expect(await it.send("Again")).toEqual({ sent: true })
   })
 
   it("never writes in a search box", async () => {

@@ -1,3 +1,4 @@
+import { simulatorAwayEmails } from "./awayMail"
 import {
   DISCORD_EVENTS_THREAD_ID,
   simulatorDiscordEvents,
@@ -2021,6 +2022,14 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                     ? {}
                     : {
                         counts: { agentSends: 2, waitingChats: 2 },
+                        emails: simulatorAwayEmails().map((email, i) => ({
+                          ...email,
+                          state:
+                            sessionStorage.getItem("sim-away-email-" + i) ===
+                            "skip"
+                              ? "skipped"
+                              : undefined,
+                        })),
                         workflows: [
                           {
                             recipeId: "sim-away-recipe",

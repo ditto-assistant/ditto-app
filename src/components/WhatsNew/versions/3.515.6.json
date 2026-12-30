@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep skill edits when a reload fails",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve unsaved folder changes",
+          "description": "If reloading skill folders fails, your unsaved edits stay in the editor so you can continue working without losing them."
+        }
+      ]
+    }
+  ]
+}

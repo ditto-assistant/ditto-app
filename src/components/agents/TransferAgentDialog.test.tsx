@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@solidjs/testing-library"
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { afterEach, beforeEach, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { DittoBackendError } from "@/types/errors"
@@ -7,16 +7,25 @@ import { TransferAgentDialog } from "./TransferAgentDialog"
 
 const mocks = vi.hoisted(() => ({
   search: vi.fn(),
+  sending: vi.fn(() => false),
   send: vi.fn().mockResolvedValue(undefined),
 }))
 
 vi.mock("@/api/friends", () => ({ searchUsers: mocks.search }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ accountSessions: () => [] }),
+  useAuth: () => ({
+    user: () => ({ uid: "me" }),
+    accountSessions: () => [{ uid: "other", displayName: "Other account" }],
+  }),
 }))
 vi.mock("@/hooks/useChatAgents", () => ({
   useAgentTransfer: () => ({ data: null, isSuccess: true }),
-  useCreateAgentTransfer: () => ({ mutate: mocks.send, isPending: false }),
+  useCreateAgentTransfer: () => ({
+    mutate: mocks.send,
+    get isPending() {
+      return mocks.sending()
+    },
+  }),
   useCancelAgentTransfer: () => ({ mutate: vi.fn(), isPending: false }),
 }))
 
@@ -37,6 +46,7 @@ const customAgent: ChatAgent = {
 beforeEach(() => {
   vi.useFakeTimers()
   mocks.search.mockReset()
+  mocks.sending.mockReset()
   mocks.send.mockClear()
 })
 
@@ -114,6 +124,64 @@ it("requires a fresh Enter to send after picking a recipient", async () => {
     input: { target: "@sampatel" },
     kg: undefined,
   })
+})
+
+it("keeps the submitted recipient until a failed transfer settles", async () => {
+  const [sending, setSending] = createSignal(false)
+  mocks.sending.mockImplementation(sending)
+  const request = Promise.withResolvers<void>()
+  mocks.send.mockImplementationOnce(() => {
+    setSending(true)
+    return request.promise.finally(() => setSending(false))
+  })
+  mocks.search.mockResolvedValueOnce([{ username: "jordanlee" }])
+  renderDialog()
+  const field = typeRecipient("@jordan")
+  await vi.advanceTimersByTimeAsync(300)
+  flush()
+  const result = screen.getByRole("button", { name: "@jordanlee" })
+  const account = screen.getByRole("button", { name: "Other account" })
+  fireEvent.click(screen.getByRole("button", { name: "Send transfer" }))
+  flush()
+  expect(field).toHaveAttribute("readonly")
+  expect(screen.getByRole("button", { name: "Close" })).toBeEnabled()
+  for (const button of [result, account]) {
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(button)
+  }
+  fireEvent.keyDown(field, { key: "Enter" })
+  flush()
+  expect(field).toHaveValue("@jordan")
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+
+  request.reject(new Error("Transfer failed"))
+  await vi.advanceTimersByTimeAsync(0)
+  flush()
+  expect(field).not.toHaveAttribute("readonly")
+  fireEvent.click(result)
+  flush()
+  expect(field).toHaveValue("@jordanlee")
+  fireEvent.click(account)
+  flush()
+  expect(field).toHaveValue("Other account")
+})
+
+it("blocks held Enter on Send transfer after a failed request", async () => {
+  renderDialog()
+  mocks.send.mockRejectedValueOnce(new Error("Transfer failed"))
+  typeRecipient("@example")
+  const button = screen.getByRole("button", { name: "Send transfer" })
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  fireEvent.click(button)
+  await vi.advanceTimersByTimeAsync(0)
+  const held = { key: "Enter", repeat: true }
+  expect(fireEvent.keyDown(button, held)).toBe(false)
+  expect(fireEvent.keyDown(button, { ...held, isComposing: true })).toBe(true)
+  expect(mocks.send).toHaveBeenCalledTimes(1)
+  fireEvent.keyUp(button, { key: "Enter" })
+  expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+  fireEvent.click(button)
+  expect(mocks.send).toHaveBeenCalledTimes(2)
 })
 
 it("waits for lookup and composition to finish before sending a typed handle", async () => {

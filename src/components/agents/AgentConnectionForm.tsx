@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ThemedSelect } from "@/components/ui/themed-select"
 import { msg, T, useT } from "@/i18n"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { cn } from "@/lib/utils"
 
 import {
@@ -70,7 +71,7 @@ function attachableAgents(agents: ChatAgent[] | undefined): ChatAgent[] {
 }
 
 /**
- * Picks the agent an external connection writes into: the Main Agent, one of
+ * Picks the agent an external connection writes into: the main agent, one of
  * the user's agents, or a new agent named inline. Shared by the MCP key form,
  * the OAuth consent screen and the connection settings.
  */
@@ -85,7 +86,13 @@ export function AgentPicker(props: {
 }) {
   const t = useT()
   const options = createMemo(() => [
-    { value: MAIN_AGENT_ID, label: t(msg("Main Agent")) },
+    {
+      value: MAIN_AGENT_ID,
+      label: mainAgentVisibleName(
+        props.agents?.find((a) => a.id === MAIN_AGENT_ID)?.name,
+        t(msg("Ditto"))
+      ),
+    },
     ...attachableAgents(props.agents).map((a) => ({
       value: a.id,
       label: a.name || t(msg("Untitled agent")),

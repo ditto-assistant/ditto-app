@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Automation } from "@/api/automations"
 
 const state = vi.hoisted(() => ({
+  confirm: vi.fn(),
   updateRecipe: vi.fn(),
   updateAutomation: vi.fn(),
   // Set by the test: the recipe query's result, as a signal.
@@ -64,6 +65,9 @@ vi.mock("@/hooks/useRecipes", () => ({
     isPending: false,
     mutate: state.updateRecipe,
   }),
+}))
+vi.mock("@/hooks/useConfirmationDialog", () => ({
+  useConfirmationDialog: () => ({ requestConfirmation: state.confirm }),
 }))
 vi.mock("@/hooks/useAutomations", () => {
   const mutation = () => ({ isPending: false, mutate: vi.fn() })
@@ -133,6 +137,7 @@ beforeEach(() => {
   state.recipe = r
   setRecipe = set
   state.failed = false
+  state.confirm.mockReset().mockResolvedValue(true)
   state.updateRecipe.mockReset().mockResolvedValue({ id: "r1" })
   state.updateAutomation.mockReset().mockResolvedValue({ id: "a1" })
 })

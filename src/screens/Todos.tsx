@@ -284,7 +284,12 @@ function Board(props: {
       (i) =>
         !i.parentId &&
         i.status !== "dropped" &&
-        (!key() || (i.projectKey || "LIFE") === key())
+        (!key() ||
+          (i.projectKey || "LIFE") === key() ||
+          // Keep the selected option visible while its key is being typed.
+          (project() === "+" &&
+            i.id === parent() &&
+            (i.projectKey || "LIFE").startsWith(key())))
     )
   )
   const visible = createMemo(() =>
@@ -313,7 +318,20 @@ function Board(props: {
         ? hasErrorStatus(todos.error, 404) || hasErrorStatus(todos.error, 403)
         : todos.isSuccess && total() === 0))
   const editable = () => props.writable && todos.isSuccess && !todos.isError
-  const parentItem = () => parents().find((i) => i.id === parent())
+  const selectedEpic = () => parents().find((i) => i.id === parent())
+  // A prefix can be a valid key itself, but cannot accept this parent.
+  const parentItem = () => {
+    const epic = selectedEpic()
+    return !key() || (epic?.projectKey || "LIFE") === key() ? epic : undefined
+  }
+  // A chosen epic that was deleted or marked Won't do leaves the menu. Forget
+  // it too, or nothing more could be added.
+  createEffect(
+    () => todos.isSuccess && !todos.isError && !!parent() && !selectedEpic(),
+    (gone) => {
+      if (gone) setParent("")
+    }
+  )
   // Stays true while another page loads, so the add form isn't redrawn under
   // someone typing in it.
   const opened = createMemo<boolean>((was) => !!was || todos.isSuccess)
@@ -616,11 +634,21 @@ function Board(props: {
               </select>
               <Show when={project() === "+"}>
                 <Input
-                  class="w-36 uppercase"
+                  class="w-36 uppercase placeholder:normal-case"
                   aria-label={t(msg("Project key"))}
                   placeholder={t(msg("e.g. ENG"))}
                   value={newKey()}
-                  onInput={(e) => setNewKey(e.currentTarget.value)}
+                  onInput={(e) => {
+                    const value = e.currentTarget.value
+                    const next = value.trim().toUpperCase()
+                    const epic = selectedEpic()
+                    if (epic && !(epic.projectKey || "LIFE").startsWith(next))
+                      setParent("")
+                    setNewKey(value)
+                  }}
+                  onBlur={() => {
+                    if (selectedEpic() && !parentItem()) setParent("")
+                  }}
                   maxlength={10}
                   disabled={adds.saving()}
                 />
@@ -839,14 +867,11 @@ function Board(props: {
               !props.issue &&
               active() === 0 &&
               // "No matches" would be wrong above a match in Won't do.
-              (total() === 0 || !(filter() || project()))
+              (total() === 0 || !filtering())
             }
           >
             <p class="text-sm text-muted-foreground" data-testid="todos-empty">
-              <Show
-                when={filter() || project()}
-                fallback={<T>Nothing to do yet.</T>}
-              >
+              <Show when={filtering()} fallback={<T>Nothing to do yet.</T>}>
                 <T>No matches. Clear the search or choose another project.</T>
               </Show>
             </p>
@@ -1577,12 +1602,19 @@ function IssueEditor(props: {
   let openingTitle = false
   const begin = () => {
     openingTitle = true
+    // A double-click presses Edit again. Keep what has been typed.
+    if (props.editing) {
+      titleField?.focus()
+      return
+    }
     const { id, title, notes } = props.item
     setBase({ id, title, notes })
     setTitle(title)
     setNotes(notes)
     props.onEditingChange(true)
-    holdFocus(() => titleField, {})
+    // Edit stays on the page, so focus isn't dropped: move it.
+    flush()
+    titleField?.focus()
   }
   const close = () => {
     props.onEditingChange(false)
@@ -1623,78 +1655,79 @@ function IssueEditor(props: {
     }
   }
   return (
-    <Show
-      when={props.editing}
-      fallback={
-        <TodoAction
-          icon="pencil"
-          label={t(msg("Edit {{name}}"), { name: props.item.title })}
-          hint={t(msg("Edit details"))}
-          ref={(el) => {
-            editAction = el
-          }}
-          onClick={begin}
-        />
-      }
-    >
-      <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
-        <label class="block">
-          <T>To-do title</T>
-          <textarea
-            ref={(el) => {
-              titleField = el
-            }}
-            class="block w-full rounded-md border p-2"
-            rows={2}
-            value={title()}
-            readonly={update.isPending}
-            onInput={(e) => setTitle(e.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (!event.repeat) openingTitle = false
-              else if (openingTitle) preventRepeatedEnter(event)
-            }}
-            onBlur={() => {
-              openingTitle = false
-            }}
-          />
-        </label>
-        <label class="block">
-          <T>Description</T>
-          <textarea
-            class="block w-full rounded-md border p-2"
-            rows={6}
-            value={notes()}
-            readonly={update.isPending}
-            onInput={(e) => setNotes(e.currentTarget.value)}
-          />
-        </label>
-        <Show when={conflict()}>
-          <p role="alert">
-            <T>This to-do changed. Copy your edits before reopening it.</T>
-          </p>
-        </Show>
-        <div class="flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            type="submit"
-            class="h-auto min-h-8 max-w-full whitespace-normal py-1"
-            disabled={
-              conflict() || !changed() || !title().trim() || update.isPending
-            }
-          >
-            <T>Save changes</T>
-          </Button>
-          <Button
-            size="sm"
-            type="button"
-            variant="secondary"
-            disabled={update.isPending}
-            onClick={close}
-          >
-            <T>Cancel</T>
-          </Button>
-        </div>
-      </form>
-    </Show>
+    <>
+      {/* Stays in place while editing, so the other actions don't move under
+          the pointer. */}
+      <TodoAction
+        icon="pencil"
+        label={t(msg("Edit {{name}}"), { name: props.item.title })}
+        hint={t(msg("Edit details"))}
+        expanded={props.editing}
+        ref={(el) => {
+          editAction = el
+        }}
+        onClick={begin}
+      />
+      <Show when={props.editing}>
+        <form class="order-last mt-2 w-full space-y-2 text-sm" onSubmit={save}>
+          <label class="block">
+            <T>To-do title</T>
+            <textarea
+              ref={(el) => {
+                titleField = el
+              }}
+              class="block w-full rounded-md border p-2"
+              rows={2}
+              value={title()}
+              readonly={update.isPending}
+              onInput={(e) => setTitle(e.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (!event.repeat) openingTitle = false
+                else if (openingTitle) preventRepeatedEnter(event)
+              }}
+              onBlur={() => {
+                openingTitle = false
+              }}
+            />
+          </label>
+          <label class="block">
+            <T>Description</T>
+            <textarea
+              class="block w-full rounded-md border p-2"
+              rows={6}
+              value={notes()}
+              readonly={update.isPending}
+              onInput={(e) => setNotes(e.currentTarget.value)}
+            />
+          </label>
+          <Show when={conflict()}>
+            <p role="alert">
+              <T>This to-do changed. Copy your edits before reopening it.</T>
+            </p>
+          </Show>
+          <div class="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              type="submit"
+              class="h-auto min-h-8 max-w-full whitespace-normal py-1"
+              disabled={
+                conflict() || !changed() || !title().trim() || update.isPending
+              }
+            >
+              <T>Save changes</T>
+            </Button>
+            <Button
+              size="sm"
+              type="button"
+              variant="secondary"
+              disabled={update.isPending}
+              onClick={close}
+            >
+              <T>Cancel</T>
+            </Button>
+          </div>
+        </form>
+      </Show>
+    </>
   )
 }

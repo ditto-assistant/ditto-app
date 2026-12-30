@@ -167,4 +167,18 @@ describe("Space Library actions", () => {
       })
     )
   })
+  it("says why a copy can't take the original's own name", async () => {
+    mount("copy")
+    const field = await screen.findByRole("textbox")
+    await fireEvent.input(field, { target: { value: "Report" } })
+    expect(field).toHaveAccessibleDescription(
+      "The original already has this name. Choose a different name or folder."
+    )
+    expect(field).toBeInvalid()
+    expect(screen.getByRole("button", { name: "Create copy" })).toBeDisabled()
+    // Another folder is enough.
+    await fireEvent.input(field, { target: { value: "Docs/Report" } })
+    expect(field).toBeValid()
+    expect(screen.getByRole("button", { name: "Create copy" })).toBeEnabled()
+  })
 })

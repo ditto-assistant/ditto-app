@@ -223,12 +223,17 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
     }
   }
 
-  const correct = async (fact: MemoryFact, next: string) => {
+  const correct = async (
+    fact: MemoryFact,
+    next: string,
+    onSaved: () => void
+  ) => {
     setRowBusy(true)
     try {
       const input = { topic: fact.topic, entity: fact.entity, value: next }
       if (facts.sovereign()) await facts.save(input, fact.id)
       else await facts.save(input)
+      onSaved()
       track("memories", { action: "fact_correct" })
       setEditingId(null)
     } catch (error) {
@@ -456,7 +461,9 @@ const FactsBody: Component<{ facts: MemoryFactsController }> = ({ facts }) => {
                             }
                             onEdit={() => setEditingId(fact.id)}
                             onCancelEdit={() => setEditingId(null)}
-                            onSave={(value) => void correct(fact, value)}
+                            onSave={(value, onSaved) =>
+                              void correct(fact, value, onSaved)
+                            }
                             onRemove={() => void remove(fact)}
                             onViewSource={() => {
                               // The id is the memory's own, in the
@@ -492,17 +499,22 @@ const FactRow: Component<{
   openingSource: boolean
   onEdit: () => void
   onCancelEdit: () => void
-  onSave: (value: string) => void
+  onSave: (value: string, onSaved: () => void) => void
   onRemove: () => void
   onViewSource: () => void
 }> = (props) => {
   const t = useT()
   let correctButton: HTMLButtonElement | undefined
+  // Keep edits with this fact while another row has the shared editor.
+  // The keyed scope and fact rows discard drafts on lock or replacement.
+  const [edit, setEdit] = createSignal<string | undefined>(undefined)
+  const draft = () => edit() ?? props.fact.value
+  const resetDraft = () => setEdit(undefined)
   const cancelEdit = () => {
+    resetDraft()
     props.onCancelEdit()
     scheduleRestoreFocusIfDropped(() => correctButton)
   }
-  const [draft, setDraft] = createSignal("")
   const about = () => entityLabel(props.fact.entity, props.fact.value)
   const described = () =>
     about() ? `${about()}: ${props.fact.value}` : props.fact.value
@@ -571,10 +583,7 @@ const FactRow: Component<{
               aria-label={t(msg("Correct: {{fact}}"), { fact: described() })}
               title={t(msg("Correct"))}
               onKeyDown={preventRepeatEnter}
-              onClick={() => {
-                setDraft(props.fact.value)
-                props.onEdit()
-              }}
+              onClick={props.onEdit}
             >
               <Pencil />
             </Button>
@@ -598,7 +607,7 @@ const FactRow: Component<{
             if (props.busy) return
             const next = draft().trim()
             if (!next || next === props.fact.value) cancelEdit()
-            else props.onSave(next)
+            else props.onSave(next, resetDraft)
           }}
         >
           <Show when={about()}>
@@ -618,7 +627,7 @@ const FactRow: Component<{
             readonly={props.busy}
             maxlength={200}
             aria-label={t(msg("Corrected value"))}
-            onInput={(event) => setDraft(event.currentTarget.value)}
+            onInput={(event) => setEdit(event.currentTarget.value)}
             onKeyDown={(event) => {
               if (isComposingKey(event)) return
               preventRepeatEnter(event)

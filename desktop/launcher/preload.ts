@@ -22,6 +22,8 @@ import {
   type LauncherUsage,
   MAX_FILE_BYTES,
   MAX_FILES,
+  type ShellCommand,
+  type ShellRun,
   type SpotlightConflict,
 } from "./model"
 import { openChatProblem, type OpenChatTarget } from "./openChatView"
@@ -40,6 +42,7 @@ const GLYPHS = {
   keyboard:
     "M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Zm3 4h.01M11 10h.01M15 10h.01M8 14h8",
   sum: "M8 5v6M5 8h6M14 8h5M5.5 14.5l5 5M10.5 14.5l-5 5M14 15.5h5M14 18.5h5",
+  terminal: "m5 7 5 5-5 5M12.5 17H19",
   check: "m5 12.5 4.5 4.5L19 7.5",
   mic: "M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-6 8a6 6 0 0 0 12 0M12 17v4",
 } as const
@@ -53,9 +56,15 @@ const state = {
   profileSteps: [] as { step: ProfileStep; text: string }[],
   snapshot: null as LauncherSnapshot | null,
   usage: { items: {}, learned: {} } as LauncherUsage,
-  settings: { shortcut: null } as LauncherSettings,
+  settings: {
+    shortcut: null,
+    commands: false,
+    terminal: "Terminal",
+  } as LauncherSettings,
   shortcutActive: false,
   spotlight: "none" as SpotlightConflict,
+  commands: [] as ShellCommand[],
+  runs: {} as Record<string, ShellRun>,
   results: [] as LauncherResult[],
   resultsQuery: "",
   asking: false,
@@ -237,7 +246,9 @@ function run(ui: Elements) {
             ? "Open"
             : selected.action.type === "copy"
               ? "Copy"
-              : "Choose"
+              : selected.action.type === "run"
+                ? "Run"
+                : "Choose"
     const hint = (key: string, text: string) => {
       const node = element("span")
       node.append(element("kbd", "", key), document.createTextNode(text))
@@ -246,6 +257,8 @@ function run(ui: Elements) {
     const hints: Node[] = []
     const tab = tabOf(selected)
     if (selected?.action.type === "open-agent") hints.push(hint("→", "Write"))
+    if (selected?.action.type === "run" && !selected.action.terminal)
+      hints.push(hint("⌥↵", `Run in ${state.settings.terminal}`))
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
     if (selected?.action.type === "open-profile")
       hints.push(hint("⌘E", "Nickname"))
@@ -281,6 +294,8 @@ function run(ui: Elements) {
       settings: state.settings,
       shortcutActive: state.shortcutActive,
       spotlight: state.spotlight,
+      commands: state.commands,
+      runs: state.runs,
       now: Date.now(),
     })
     rows = view.groups.flatMap((group) => group.rows)
@@ -671,7 +686,7 @@ function run(ui: Elements) {
     fit()
   }
 
-  const act = async (action: RowAction) => {
+  const act = async (action: RowAction, inTerminal = false) => {
     if (state.sending) return
     const query = input.value
     switch (action.type) {
@@ -698,6 +713,10 @@ function run(ui: Elements) {
       case "open-app":
         clear()
         await invoke("open-app", action.id, query)
+        return
+      case "run":
+        clear()
+        await invoke("run", action.line, query, inTerminal || action.terminal)
         return
       case "open-profile":
         clear()
@@ -798,7 +817,7 @@ function run(ui: Elements) {
       const agents = state.snapshot?.agents ?? []
       void ask(agents.find((agent) => agent.main)?.id ?? null)
     } else if (event.key === "Enter" && !event.shiftKey) {
-      if (!event.repeat && row) void act(row.action)
+      if (!event.repeat && row) void act(row.action, event.altKey)
     } else if (event.key === "Escape") escape()
     else if (event.key === "ArrowDown") move(1)
     else if (event.key === "ArrowUp") move(-1)
@@ -851,7 +870,8 @@ function run(ui: Elements) {
       state.selected = null
       draw()
       fit()
-    } else if (event.metaKey && event.key === ",") openSettings()
+    } else if (event.metaKey && event.key === ",")
+      void act({ type: "command", command: "launcher-settings" })
     else if (event.metaKey && /^[1-9]$/.test(event.key)) {
       const nth = rows[Number(event.key) - 1]
       if (nth) void act(nth.action)
@@ -984,6 +1004,8 @@ function run(ui: Elements) {
           state.settings = message.settings
           state.shortcutActive = message.shortcutActive
           state.spotlight = message.spotlight
+          state.commands = message.commands
+          state.runs = message.runs
           draw()
           break
         case "icons":

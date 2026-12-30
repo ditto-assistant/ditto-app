@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Prevent repeated agent merge attempts",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Avoid repeated merge attempts after a failure",
+          "description": "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts."
+        }
+      ]
+    }
+  ]
+}

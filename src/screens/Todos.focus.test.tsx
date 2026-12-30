@@ -322,6 +322,20 @@ it("focuses the title to edit, and the edit button after saving or cancelling", 
   expect(screen.getByText("Alpha two")).toBeTruthy()
 })
 
+it("keeps Edit in place, so pressing it twice only edits", () => {
+  press("button", "Details for Alpha")
+  press("button", "Edit Alpha")
+  const title = screen.getByLabelText("To-do title")
+  expect(document.activeElement === title).toBe(true)
+  type(title, "Alpha draft")
+  const edit = screen.getByRole("button", { name: "Edit Alpha" })
+  expect(edit.getAttribute("aria-expanded")).toBe("true")
+  press("button", "Edit Alpha")
+  expect(document.activeElement === title).toBe(true)
+  expect((title as HTMLTextAreaElement).value).toBe("Alpha draft")
+  expect(screen.queryByLabelText("Link URL")).toBeNull()
+})
+
 it("opens the link field focused, and Escape or the icon closes it", () => {
   const icon = "Add link to Alpha"
   press("button", "Details for Alpha")
@@ -361,4 +375,37 @@ it("stays on the pressed control when the change fails", async () => {
   press("checkbox", "Mark Alpha as done")
   await waitFor(() => expect(notifyError).toHaveBeenCalled())
   expect(focusedName()).toBe("Mark Alpha as done")
+})
+
+const parentMenu = () => screen.getByLabelText<HTMLSelectElement>("Parent epic")
+const pickParent = (id: string) => {
+  fireEvent.change(parentMenu(), { target: { value: id } })
+  flush()
+  expect(parentMenu().value).toBe(id)
+}
+const addTodo = (title: string) => {
+  const box = screen.getByLabelText<HTMLInputElement>("New to-do")
+  fireEvent.input(box, { target: { value: title } })
+  flush()
+  expect(screen.getByRole("button", { name: "Add" })).toBeEnabled()
+  fireEvent.submit(box.closest("form")!)
+}
+
+it.each([
+  ["deleted", () => deleteCard("Alpha")],
+  [
+    "marked Won't do",
+    async () => {
+      press("button", "Details for Alpha")
+      press("button", "Mark Alpha won't do")
+      await screen.findByRole("button", { name: "Won’t do (1)" })
+    },
+  ],
+])("adds a to-do after its chosen epic is %s", async (_name, leave) => {
+  pickParent("a")
+  await leave()
+  await waitFor(() => expect(parentMenu().value).toBe(""))
+  addTodo("Next one")
+  await screen.findByText("Next one")
+  expect(server.rows.at(-1)).not.toHaveProperty("parentId")
 })

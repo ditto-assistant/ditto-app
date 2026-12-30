@@ -401,6 +401,37 @@ export const settingsTabProse: AuthoredSettingsTab[] = [
     ],
   },
   {
+    tab: "launcher",
+    availability: "conditional",
+    platforms: ["web"],
+    constraints: ["Only shown inside the Ditto Desktop app on a Mac."],
+    category: "code",
+    summary:
+      "Set up the Mac launcher bar: the shortcut that opens it from any app, whether it suggests terminal commands you run often, and which terminal opens them. Suggestions are learned from your shell history, which stays on the Mac.",
+    exampleQueries: [
+      "change the launcher shortcut",
+      "open Ditto with command space",
+      "run a terminal command from the launcher",
+      "use Ghostty for launcher commands",
+    ],
+    howTo: [
+      "Open Settings → Launcher in Ditto Desktop on a Mac",
+      "Pick a shortcut under Open the launcher",
+      "Turn on Suggest commands you run often, then type part of a command in the launcher and press Return to run it without a window, or ⌥ Return to run it in your terminal",
+    ],
+    keywords: [
+      "launcher",
+      "shortcut",
+      "command space",
+      "spotlight",
+      "raycast",
+      "terminal",
+      "shell history",
+      "ghostty",
+      "iterm",
+    ],
+  },
+  {
     tab: "email-sequences",
     category: "integrations",
     summary:

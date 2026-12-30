@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the page responsive after confirming",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Continue using the page after a confirmation",
+          "description": "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating."
+        }
+      ]
+    }
+  ]
+}

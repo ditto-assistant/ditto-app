@@ -5,6 +5,7 @@ import {
   routerEndpointName,
 } from "@/components/shell/dittoCodeFilter"
 import { msg, type useT } from "@/i18n"
+import { mainAgentVisibleName } from "@/lib/mainAgentIdentity"
 import { mcpHarnessIdentity } from "@/lib/mcpHarness"
 import { DITTO_CODE_INSTRUCTION_SCOPE } from "@/lib/settingsDeepLinks"
 
@@ -110,11 +111,17 @@ function tellApart(
  */
 export function buildInstructionScopes(
   agents: readonly ChatAgent[],
-  t: Translate
+  t: Translate,
+  mainName?: string
 ): InstructionScopeOption[] {
   let options: InstructionScopeOption[] = [
     { id: "", type: "account", name: t(msg("Your account")), detail: "" },
-    { id: "main", type: "agent", name: t(msg("Main Agent")), detail: "" },
+    {
+      id: "main",
+      type: "agent",
+      name: mainAgentVisibleName(mainName, t(msg("Ditto"))),
+      detail: "",
+    },
     {
       id: DITTO_CODE_INSTRUCTION_SCOPE,
       type: "agent",

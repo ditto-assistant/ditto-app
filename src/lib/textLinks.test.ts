@@ -1,0 +1,55 @@
+import { describe, expect, it } from "vitest"
+import { splitTextLinks } from "./textLinks"
+
+const links = (text: string) =>
+  splitTextLinks(text).flatMap((part) => part.href ?? [])
+
+describe("splitTextLinks", () => {
+  it.each([
+    ["see https://example.com/page", ["https://example.com/page"]],
+    ["http://a.com and\nHTTPS://b.com/x", ["http://a.com", "HTTPS://b.com/x"]],
+    [
+      "Read https://a.com/x. Then (https://b.com/y)!",
+      ["https://a.com/x", "https://b.com/y"],
+    ],
+    [
+      "https://en.wikipedia.org/wiki/Ditto_(bird), ok",
+      ["https://en.wikipedia.org/wiki/Ditto_(bird)"],
+    ],
+    ["https://a.com/?q=1&b=2#it's", ["https://a.com/?q=1&b=2#it's"]],
+    [
+      "[docs](https://a.com/d) <https://b.com>",
+      ["https://a.com/d", "https://b.com"],
+    ],
+    [
+      "**https://a.com/d** '" + "https://b.com'",
+      ["https://a.com/d", "https://b.com"],
+    ],
+    [
+      "[docs|https://a.com/d|smart-link] {color}https://b.com{color}",
+      ["https://a.com/d", "https://b.com"],
+    ],
+    ["请看https://a.com/d。谢谢", ["https://a.com/d"]],
+  ])("finds the addresses in %j", (text, expected) => {
+    expect(links(text)).toEqual(expected)
+  })
+
+  it.each([
+    "",
+    "no address here",
+    "javascript:alert(1) data:text/html,x mailto:a@b.com ftp://a.com file:///etc",
+    "javascript://https:/x ditto://chat/1 example.com www.example.com",
+    "https:// http://... xhttps://a.com http://%",
+  ])("leaves %j as text", (text) => {
+    expect(links(text)).toEqual([])
+  })
+
+  it("keeps every character of the text", () => {
+    const text = "  a https://a.com/x.\n\n(https://b.com) http://% end "
+    expect(
+      splitTextLinks(text)
+        .map((part) => part.text)
+        .join("")
+    ).toBe(text)
+  })
+})

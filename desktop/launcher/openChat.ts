@@ -30,7 +30,6 @@ interface ToolResult {
 }
 
 interface ComputerSession {
-  tools: { name: string; inputSchema?: { properties?: object } }[]
   call(name: string, args: Record<string, unknown>): Promise<ToolResult>
   close(): void
 }
@@ -75,6 +74,13 @@ export interface OpenChatOptions {
 export type OpenChatOutcome =
   | { sent: true }
   | { sent: false; problem: string; needsPermission?: true }
+
+/** One look at a window. */
+interface Look {
+  fields: Field[]
+  /** False when the driver ran out of time or room before the end. */
+  complete: boolean
+}
 
 /** A reason to stop that is written for the person. */
 class Problem extends Error {
@@ -174,20 +180,7 @@ export async function sendToOpenChat(
     session = active
 
     const call = async (tool: string, args: Record<string, unknown>) => {
-      const name = `computer_${tool}`
-      const accepted = active.tools.find((row) => row.name === name)
-        ?.inputSchema?.properties
-      // The shipped driver and the next one differ in what they accept.
-      const result = await active.call(
-        name,
-        accepted
-          ? Object.fromEntries(
-              Object.entries(args).filter(([key]) =>
-                Object.hasOwn(accepted, key)
-              )
-            )
-          : args
-      )
+      const result = await active.call(`computer_${tool}`, args)
       if (result.structuredContent?.decision === "refused_locally")
         throw new Problem(`Ditto isn’t allowed to use ${app.name} on this Mac.`)
       return result
@@ -199,26 +192,34 @@ export async function sendToOpenChat(
     if (!window) throw new Problem(`No window is open in ${app.name}.`)
     const target = { pid, window_id: window.id }
 
-    const look = async (): Promise<Field[] | null> => {
+    const look = async (): Promise<Look | null> => {
       const result = await call("get_window_state", {
         ...target,
         include_screenshot: false,
         tree_format: "elements",
-        max_elements: 2000,
+        // A web page nests far deeper than the driver looks unless told to.
+        max_elements: 5000,
+        max_depth: 100,
+        timeout_ms: 4000,
       })
-      return result.isError
+      const state = result.structuredContent
+      return result.isError || !state
         ? null
-        : readFields(result.structuredContent?.elements, window.frame)
+        : {
+            fields: readFields(state.elements, window.frame),
+            complete:
+              state.truncated !== true && state.elements_complete !== false,
+          }
     }
     /** Looks until `check` finds what it wants. */
     const lookFor = async <T>(
       ms: number,
-      check: (fields: Field[]) => T | null
+      check: (fields: Field[], complete: boolean) => T | null
     ): Promise<T | null> => {
       const end = now() + ms
       for (;;) {
-        const fields = await look()
-        const found = fields && check(fields)
+        const seen = await look()
+        const found = seen && check(seen.fields, seen.complete)
         if (found) return found
         if (now() >= end) return null
         await wait(150)
@@ -229,12 +230,18 @@ export async function sendToOpenChat(
     await call("bring_to_front", target)
     // An app describes its page only once it is asked, so the first looks can
     // come back empty.
-    const fields = await lookFor(4_000, (found) =>
-      found.length ? found : null
-    )
-    if (!fields)
+    let partial: Field[] = []
+    const fields = await lookFor(4_000, (found, complete) => {
+      if (found.length && !complete) partial = found
+      return found.length && complete ? found : null
+    })
+    if (!fields && !partial.length)
       throw new Problem(`No conversation is open in ${app.name} right now.`)
-    const field = await chooseField(appId, fields, options)
+    // With part of the window missing, a better box could be too. Only one
+    // that is known from before will do.
+    const field = fields
+      ? await chooseField(appId, fields, options)
+      : findKnown(partial, options.known[appId])
     if (!field)
       throw new Problem(`Couldn’t tell where to write in ${app.name}.`)
     // Someone's half-written message is never sent along, or replaced.
@@ -267,7 +274,7 @@ export async function sendToOpenChat(
       if (!filled) {
         // This box may be the wrong one, so the next try looks afresh.
         options.remember(appId, null)
-        const empty = (await look())?.every((row) => !holds(row, text))
+        const empty = (await look())?.fields.every((row) => !holds(row, text))
         throw new Problem(result.isError && empty ? lost : unsent)
       }
     } finally {
@@ -277,8 +284,12 @@ export async function sendToOpenChat(
 
     stage = "sent"
     await press(filled, "return", [])
-    const gone = await lookFor(4_000, (found) =>
-      found.length && !found.some((row) => holds(row, text)) ? true : null
+    const gone = await lookFor(4_000, (found, complete) =>
+      found.length &&
+      (complete || findAgain(found, box)) &&
+      !found.some((row) => holds(row, text))
+        ? true
+        : null
     )
     return gone ? { sent: true } : { sent: false, problem: unsure }
   } catch (error) {
@@ -323,7 +334,9 @@ async function findWindow(call: Call, pid: number) {
         frame &&
         frame.w >= 240 &&
         frame.h >= 200 &&
-        Number(row.layer ?? 0) === 0
+        Number(row.layer ?? 0) === 0 &&
+        // Set only on a popup or a screen sharing marker.
+        !row.kind
         ? [{ id, frame, z: Number(row.z_index ?? 0) || 0 }]
         : []
     })

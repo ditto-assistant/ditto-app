@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Choose a Chrome profile",
+      "features": [
+        {
+          "type": "new",
+          "title": "Pick a profile when launching Chrome",
+          "description": "The desktop launcher now lets you choose which Chrome profile to open, making it easier to use the right browser account."
+        }
+      ]
+    }
+  ]
+}

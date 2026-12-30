@@ -13,6 +13,7 @@ import {
 } from "./scripts/build/app-navigation.ts"
 import { sharedAppChunk } from "./scripts/build/app-chunks.ts"
 import { bucketSelectorListsPlugin } from "./scripts/build/bucket-selector-lists.ts"
+import { chromeExtensionStripRemoteCodePlugin } from "./scripts/build/chrome-extension-strip-remote-code.ts"
 import { oneByteScriptsPlugin } from "./scripts/build/one-byte-scripts.ts"
 import { preloadFullAppPlugin } from "./scripts/build/preload-full-app.ts"
 import { splitLargeAssetPlugin } from "./scripts/build/split-large-asset.ts"
@@ -305,6 +306,7 @@ export default defineConfig(({ mode }) => ({
         })
       },
     },
+    mode === "chrome-extension" && chromeExtensionStripRemoteCodePlugin(),
     !isSimulator && dropSimulatorAssets(),
     isNativeShell(mode) && checkAppShell("native-shell"),
     isWebShell(mode) && checkAppShell("app-shell"),
@@ -670,6 +672,34 @@ export default defineConfig(({ mode }) => ({
           },
         ],
       }),
+      // In Chrome extension builds, use Firebase's official MV3 web-extension
+      // Auth build and no-op Capacitor stubs so zero remote script loaders
+      // (gapi, reCAPTCHA) are bundled into the Chrome Web Store package.
+      ...(mode === "chrome-extension" && !isSimulator
+        ? [
+            {
+              find: /^firebase\/auth$/,
+              replacement: resolve(
+                import.meta.dirname,
+                "src/lib/chromeExtensionFirebaseAuth.ts"
+              ),
+            },
+            {
+              find: /^@capacitor-firebase\/authentication$/,
+              replacement: resolve(
+                import.meta.dirname,
+                "src/lib/chromeExtensionCapacitorAuth.ts"
+              ),
+            },
+            {
+              find: /^@capacitor-firebase\/messaging$/,
+              replacement: resolve(
+                import.meta.dirname,
+                "src/lib/chromeExtensionCapacitorMessaging.ts"
+              ),
+            },
+          ]
+        : []),
       { find: "@", replacement: resolve(import.meta.dirname, "src") },
     ],
     extensions: [".js", ".jsx", ".ts", ".tsx"],

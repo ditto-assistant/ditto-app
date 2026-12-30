@@ -1,8 +1,9 @@
 import { requestSettings } from "@/hooks/useHomeScreen"
+import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
 
 // Places inside Settings pages that other pages link to: Ditto Code's
-// instructions are a scope of Instructions & style, and Teleport is a tab
-// under Data controls.
+// instructions are a scope of Instructions & style, Teleport is a tab under
+// Data controls, and the Ditto handle is a field in the Account profile.
 
 /**
  * Scope value Instructions & style uses for Ditto Code's instructions. The
@@ -39,4 +40,27 @@ export function takeRequestedInstructionScope(): string | null {
 /** Open Teleport under Data controls. */
 export function openTeleport(): void {
   requestSettings("teleport")
+}
+
+/** The Ditto handle field in the Account page's profile form. */
+export const DITTO_HANDLE_FIELD_ID = "account-ditto-handle"
+
+let stopHandleFocus: (() => void) | undefined
+
+/** Open the Account page on its Ditto handle field. */
+export function openHandleField(): void {
+  requestSettings("general")
+  stopHandleFocus?.()
+  // Until the field has had focus once, it also takes it from whatever a
+  // closing dialog gave it back to. After that, only a remount of the form
+  // (its queries settling) brings focus back.
+  let landed = false
+  stopHandleFocus = holdFocusWhileDropped(
+    () => {
+      const field = document.getElementById(DITTO_HANDLE_FIELD_ID)
+      if (field && document.activeElement === field) landed = true
+      return field
+    },
+    { extraDropped: () => !landed, waitThroughTyping: true }
+  )
 }

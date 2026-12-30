@@ -813,7 +813,16 @@ export const AppCatalog: Component<{
     )
     if (starting) return
     if (uid && pendingComposioAppConnect(uid, app.slug)) return
+    // Tab can reach the panel before the debounced search settles.
+    const hadFocus = connectionReview?.contains(document.activeElement)
     setReviewApp(undefined)
+    if (hadFocus) {
+      queueMicrotask(() => {
+        if (!filters?.isConnected || filters.closest("[hidden], [inert]"))
+          return
+        restoreFocusIfDropped(directorySearch())
+      })
+    }
   })
 
   const catalog = useComposioApps(() => ({

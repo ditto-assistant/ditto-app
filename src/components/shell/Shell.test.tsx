@@ -166,9 +166,9 @@ const setMainSurface = (value: string): void => {
   flush()
 }
 
-vi.mock("@/components/GraphSwitcher", () => ({
-  default: (props: { onPaletteClose: () => void }) => (
-    <button data-space-palette onClick={() => props.onPaletteClose()}>
+vi.mock("@/components/spaces/SpaceSwitcherDialog", () => ({
+  default: (props: { onClose: () => void }) => (
+    <button data-space-palette onClick={() => props.onClose()}>
       Space palette
     </button>
   ),
@@ -3213,6 +3213,10 @@ describe("Shell desktop sidebar", () => {
     })
     expect(account).toBeVisible()
     expect(account).toHaveClass("is-compact")
+    // Home covers the chat bar, so notifications open from here too.
+    expect(
+      within(header).getByRole("button", { name: /^Notifications/ })
+    ).toBeVisible()
     expect(
       within(drawer).getByRole("heading", { level: 1, name: "Agents" })
     ).toBeVisible()
@@ -4649,7 +4653,7 @@ describe("Shell desktop sidebar", () => {
 
   it.each([
     ["settings", "Einstellungen"],
-    ["todos", "Aufgaben"],
+    ["todos", "To-dos"],
     ["files", "Bibliothek"],
     ["archived", "Archiviert"],
   ])("names the %s page in the person's language", async (surface, name) => {

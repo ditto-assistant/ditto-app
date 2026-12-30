@@ -19,7 +19,7 @@ export interface Field {
   role: string
   /** Label words that name nobody. */
   label: string
-  /** The app's own id for it. Only newer drivers report one. */
+  /** The app's own id for it, when it has one. */
   id: string
   focused: boolean
   /** Share of the window, from its top left corner. */

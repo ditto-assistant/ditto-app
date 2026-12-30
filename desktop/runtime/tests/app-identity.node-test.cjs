@@ -6,7 +6,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { ComputerService } = require("../src/computer-service.cjs");
 
-const READS = new Set(["list_apps", "list_windows", "get_window_state", "zoom", "get_desktop_state"]);
+const READS = new Set(["list_apps", "list_windows", "get_window_state"]);
 const TOOLS = [...READS, "click", "press_key", "bring_to_front", "launch_app"];
 const box = (x) => ({ x, y: 0, width: 100, height: 100 });
 // The engine's shapes: windows carry a localized name and no bundle ID, and apps
@@ -31,7 +31,7 @@ const APPS = [
 ];
 
 async function open(t, options = {}) {
-  const { ratio, windows, apps } = { ratio: 1, windows: WINDOWS, apps: APPS, ...options };
+  const { windows, apps } = { windows: WINDOWS, apps: APPS, ...options };
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "app-identity-"));
   t.after(() => fs.rmSync(dataDir, { recursive: true, force: true }));
   const service = new ComputerService({
@@ -45,12 +45,15 @@ async function open(t, options = {}) {
       })[id] ?? [],
   });
   const sent = [];
-  // As in the engine, only the on-screen list is front to back.
-  const listWindows = (args) => {
-    const list = args.on_screen_only ? windows.filter((window) => window.is_on_screen) : [...windows].reverse();
-    return { windows: list.map((window, i) => ({ ...window, z_index: list.length - i })) };
-  };
-  const state = { ratio };
+  // As in the engine, z_index gives the order rather than the list itself, and
+  // panels above normal windows are listed only for a named process.
+  const listWindows = ({ on_screen_only, pid }) => ({
+    windows: windows
+      .map((window, i) => ({ ...window, z_index: windows.length - i }))
+      .filter((window) => (pid === undefined ? !window.layer : window.pid === pid))
+      .filter((window) => !on_screen_only || window.is_on_screen)
+      .reverse(),
+  });
   const structured = {
     list_apps: { apps },
   };
@@ -62,8 +65,6 @@ async function open(t, options = {}) {
     if (method === "session_begin")
       return { socket: Object.assign(new EventEmitter(), { destroy() {} }) };
     if (name === "list_windows") structured[name] = listWindows(args);
-    if (name === "get_desktop_state")
-      structured[name] = { screenshot_width: 1000 * state.ratio, screen_width: 1000 };
     if (name === "list_apps" && !apps) return { isError: true, content: [] };
     if (!structured[name]) sent.push({ name, args });
     return { content: [], structuredContent: structured[name] };
@@ -84,7 +85,14 @@ async function open(t, options = {}) {
     if (sent.length === before) assert.equal(result.structuredContent?.code, "denied_locally");
     return sent.length > before;
   };
-  return { service, allowed, state };
+  // The window under a point, as the pointing ring checks it.
+  const pointAllowed = async (x) => {
+    const args = { x, y: 50 };
+    const target = await service.resolveTrustedTarget(args, session.id, "computer_highlight");
+    const options = { requireVerifiedTarget: true };
+    return service.localPolicy.evaluate("computer_highlight", args, target, options).allowed;
+  };
+  return { service, session, sent, allowed, pointAllowed };
 }
 
 const routes = {
@@ -93,7 +101,6 @@ const routes = {
   "pid and window": (pid, window_id) => ["click", { pid, window_id, x: 1, y: 1 }],
   "bring to front": (pid) => ["bring_to_front", { pid }],
   "window read": (pid, window_id) => ["get_window_state", { pid, window_id }],
-  zoom: (_pid, window_id) => ["zoom", { window_id, x1: 0, y1: 0, x2: 9, y2: 9 }],
 };
 for (const [route, call] of Object.entries(routes))
   test(`apps are matched by bundle ID: ${route}`, async (t) => {
@@ -125,6 +132,9 @@ test("apps are matched by bundle ID: launch", async (t) => {
   assert.equal(await launch({ bundle_id: "com.apple.Notes" }), true);
   assert.equal(await launch({ bundle_id: "com.example.unlisted" }), true);
   assert.equal(await launch({ name: "Not Listed" }), false);
+  assert.equal(await launch({ name: "/Applications/Notes.app" }), true, "path");
+  assert.equal(await launch({ name: "/Applications/Passwords.app" }), false, "protected path");
+  assert.equal(await launch({ name: "/Elsewhere/Notes.app" }), false, "unlisted path");
   assert.equal(await launch({ name: "../Applications/Notes" }), false);
   for (const entry of ["com.apple.iCal", "Kalender", "Calendar"]) {
     service.localPolicy.setDeniedApps([entry]);
@@ -161,34 +171,39 @@ test("a window must belong to the named process", async (t) => {
   assert.equal(await allowed("click", { pid: 8, window_id: 12345, x: 1, y: 1 }), false);
 });
 
-for (const ratio of [1, 2])
-  test(`a desktop point is matched to the top visible window at ${ratio}x`, async (t) => {
-    const { allowed } = await open(t, { ratio });
-    const click = (x) => allowed("click", { x: x * ratio, y: 50 * ratio, scope: "desktop" });
-    assert.equal(await click(50), false, "built-in list");
-    assert.equal(await click(250), true, "ordinary app");
-    assert.equal(await click(425), true, "ordinary app under a hidden window");
-    assert.equal(await click(850), false, "no bundle ID");
-    assert.equal(await click(950), false, "no window");
-  });
-
-test("a desktop point follows a change in the display scale", async (t) => {
-  const { allowed, state } = await open(t, { ratio: 1 });
-  assert.equal(await allowed("click", { x: 250, y: 50, scope: "desktop" }), true);
-  state.ratio = 3;
-  assert.equal(await allowed("click", { x: 250, y: 50, scope: "desktop" }), false);
+test("a point is matched to the top visible window", async (t) => {
+  const { pointAllowed } = await open(t);
+  assert.equal(await pointAllowed(50), false, "built-in list");
+  assert.equal(await pointAllowed(250), true, "ordinary app");
+  assert.equal(await pointAllowed(425), true, "ordinary app under a hidden window");
+  assert.equal(await pointAllowed(850), false, "no bundle ID");
+  assert.equal(await pointAllowed(950), false, "no window");
 });
 
-test("a desktop point needs a known display scale", async (t) => {
-  const { allowed } = await open(t, { ratio: NaN });
-  assert.equal(await allowed("click", { x: 250, y: 50, scope: "desktop" }), false);
+test("a desktop click never reaches the engine", async (t) => {
+  const { session, sent } = await open(t);
+  for (const x of [50, 250, 850, 950]) {
+    const result = await session.call("computer_click", { x, y: 50, scope: "desktop" }, true);
+    assert.equal(result.isError, true);
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("a panel is matched through its process", async (t) => {
+  const panel = { layer: 101, app_name: "Panel", bounds: box(0), is_on_screen: true };
+  const { allowed } = await open(t, {
+    windows: [...WINDOWS, { ...panel, pid: 8, window_id: 82 }, { ...panel, pid: 7, window_id: 72 }],
+  });
+  assert.equal(await allowed("click", { pid: 8, window_id: 82, x: 1, y: 1 }), true);
+  assert.equal(await allowed("click", { pid: 7, window_id: 72, x: 1, y: 1 }), false);
+  assert.equal(await allowed("click", { pid: 8, window_id: 72, x: 1, y: 1 }), false);
 });
 
 test("a long window list keeps the front windows", async (t) => {
   const back = Array.from({ length: 400 }, (_, i) => ({
     pid: 8, window_id: 1000 + i, app_name: "Notizen", bounds: box(0), is_on_screen: true,
   }));
-  const { allowed } = await open(t, { windows: [...WINDOWS, ...back] });
-  assert.equal(await allowed("click", { x: 50, y: 50, scope: "desktop" }), false);
+  const { allowed, pointAllowed } = await open(t, { windows: [...WINDOWS, ...back] });
+  assert.equal(await pointAllowed(50), false);
   assert.equal(await allowed("click", { pid: 8, window_id: 80, x: 1, y: 1 }), true);
 });

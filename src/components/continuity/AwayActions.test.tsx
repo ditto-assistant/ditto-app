@@ -8,6 +8,7 @@ import {
   hasAwayRows,
 } from "@/lib/awaySnapshot"
 import { clearAllGenUIDrafts, genUIDraftFor } from "@/lib/genUIDrafts"
+import { DittoHTTPError } from "@/types/errors"
 import AwayActions from "./AwayActions"
 
 const fetchDittoAPI = vi.hoisted(() => vi.fn())
@@ -38,6 +39,12 @@ vi.mock("@/hooks/useAgentTaskNavigation", () => ({ requestAgentTask }))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "u1" }) }),
 }))
+vi.mock("@/hooks/useThreads", () => ({
+  useThreads: () => ({ sessions: () => [], sidebarAgents: () => [] }),
+}))
+vi.mock("@/hooks/useActiveGraph", () => ({
+  useActiveGraphKgID: () => () => undefined,
+}))
 vi.mock("@/components/chat-message/feedCards", () => ({
   ToolApprovalCard: () => <p>The approval card</p>,
 }))
@@ -59,6 +66,9 @@ let server: {
   messages: Record<string, object[]>
   draft: () => unknown
   approvals: Record<string, object>
+  /** Emails by thread, and what a send answers. */
+  mail: Record<string, object | Error>
+  send: () => unknown
   unreadable?: boolean
 }
 beforeEach(() => {
@@ -66,7 +76,11 @@ beforeEach(() => {
     messages: { t1: [incoming("Still on for 10?")] },
     draft: () => ({ ok: { draft: "Yes, 10 works", needsDecision: false } }),
     approvals: {},
+    mail: {},
+    send: () => ({ ok: { state: "sent" } }),
   }
+  URL.createObjectURL = () => "blob:image"
+  URL.revokeObjectURL = () => {}
   fetchDittoAPI.mockImplementation(
     async (url: string | ((uid: string) => string)) => {
       const path = typeof url === "function" ? url("u1") : url
@@ -79,6 +93,13 @@ beforeEach(() => {
           ok: { messages: server.messages[thread[1]] ?? [], hasMore: false },
         }
       if (thread) return server.draft()
+      if (path === "/api/v5/home/away-mail/draft-reply") return server.draft()
+      if (path === "/api/v5/home/away-mail/send") return server.send()
+      if (path.startsWith("/api/v5/home/away-mail?")) {
+        const found =
+          server.mail[new URLSearchParams(path.split("?")[1]).get("thread")!]
+        return found instanceof Error ? { err: found } : { ok: found }
+      }
       const approval = path.match(/tool-approvals\/(.+)$/)
       if (approval) return { ok: server.approvals[approval[1]] }
       throw new Error(`unexpected request ${path}`)
@@ -167,6 +188,24 @@ describe("AwayActions", () => {
     expect(screen.getByRole("heading").textContent).toBe("One thing needs you.")
   })
 
+  it("grows the box to the whole draft where CSS cannot", async () => {
+    // jsdom has no layout: one 20px line for every ten characters.
+    const height = vi
+      .spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get")
+      .mockImplementation(function (this: HTMLTextAreaElement) {
+        return Math.ceil(this.value.length / 10) * 20
+      })
+    const draft = "A long draft. ".repeat(30).trim()
+    server.draft = () => ({ ok: { draft, needsDecision: true } })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() => expect(box.value).toBe(draft))
+    await vi.waitFor(() => expect(box.style.height).toBe("840px"))
+    height.mockRestore()
+  })
+
   it("keeps what the person typed when the draft arrives late", async () => {
     let answer = (_: unknown) => {}
     server.draft = () => new Promise((resolve) => (answer = resolve))
@@ -199,6 +238,83 @@ describe("AwayActions", () => {
     expect(box.value).toBe("")
     fireEvent.click(screen.getByRole("button", { name: "Send" }))
     expect(sendConnectorMessage).not.toHaveBeenCalled()
+  })
+
+  it("sends pasted images with the words, and a retry is the same message", async () => {
+    sendConnectorMessage.mockResolvedValueOnce({ err: new Error("offline") })
+    sendConnectorMessage.mockResolvedValueOnce({
+      ok: incoming("Yes, 10 works", { isFromSelf: true }),
+    })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+    await vi.waitFor(() => expect(box.value).toBe("Yes, 10 works"))
+    const image = (name: string) => new File(["x"], name, { type: "image/png" })
+    const paste = (...files: File[]) =>
+      fireEvent.paste(box, { clipboardData: { files, items: [] } })
+    paste(image("map.png"), image("menu.png"))
+    // Plain text still pastes as text.
+    expect(paste(new File(["x"], "a.txt", { type: "text/plain" }))).toBe(true)
+    fireEvent.click(await screen.findByRole("button", { name: /menu.png/ }))
+    await vi.waitFor(() =>
+      expect(screen.queryByRole("img", { name: "menu.png" })).toBeNull()
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByRole("alert")).toBeTruthy()
+    // The image is still there to try again with.
+    expect(screen.getByRole("img", { name: "map.png" })).toBeTruthy()
+    // A paste the app turns away changes nothing, so this is still a retry.
+    const huge = image("huge.png")
+    Object.defineProperty(huge, "size", { value: 100 * 1024 * 1024 })
+    const RealFile = File
+    vi.stubGlobal(
+      "File",
+      class extends RealFile {
+        constructor(
+          parts: BlobPart[],
+          name: string,
+          options?: FilePropertyBag
+        ) {
+          super(parts, name, options)
+          if (parts[0] === huge)
+            Object.defineProperty(this, "size", { value: huge.size })
+        }
+      }
+    )
+    paste(huge)
+    vi.unstubAllGlobals()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert").textContent).toMatch(/too large/)
+    )
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    const [first, second] = sendConnectorMessage.mock.calls
+    expect(first[1]).toBe("Yes, 10 works")
+    expect(first[3].files.map((f: File) => f.name)).toEqual(["map.png"])
+    expect(second.slice(1, 4)).toEqual(first.slice(1, 4))
+  })
+
+  it("sends an image on its own", async () => {
+    server.draft = () => ({ err: new Error("nope") })
+    sendConnectorMessage.mockResolvedValueOnce({
+      ok: incoming("", { isFromSelf: true }),
+    })
+    mount({ actions: [reply("t1")] })
+    await screen.findByText("Still on for 10?")
+    fireEvent.click(screen.getByRole("button", { name: "Reply: Dana" }))
+    const box = await screen.findByRole("textbox")
+    fireEvent.paste(box, {
+      clipboardData: {
+        files: [new File(["x"], "map.png", { type: "image/png" })],
+        items: [],
+      },
+    })
+    await screen.findByRole("img", { name: "map.png" })
+    fireEvent.click(screen.getByRole("button", { name: "Send" }))
+    expect(await screen.findByText("Replied to Dana")).toBeTruthy()
+    expect(sendConnectorMessage.mock.calls[0][1]).toBe("")
   })
 
   it("does not offer another try when a failed send had arrived", async () => {
@@ -419,5 +535,190 @@ describe("AwayActions", () => {
       })
     )
     expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+  })
+
+  describe("email", () => {
+    const priya = {
+      account: "ca1",
+      thread: "e1",
+      label: "Priya",
+      waiting: true,
+    }
+    const unsent = {
+      account: "ca1",
+      thread: "e2",
+      draft: "r-2",
+      label: "Sam",
+    }
+    const email = {
+      state: "waiting",
+      messageId: "m1",
+      sentAt: "2026-12-22T11:00:00Z",
+      name: "Priya Raman",
+      subject: "Checklist",
+      text: "Can you send it?",
+      to: ["priya@northwind.example"],
+      url: "https://mail.google.com/mail/?authuser=me#all/e1",
+    }
+    const saved = {
+      ...email,
+      state: "draft",
+      messageId: "d1",
+      name: "Sam Okafor",
+      subject: "Photos",
+      text: "These are great",
+      to: ["sam@okafor.example"],
+    }
+    const failure = (code: string, status: number) =>
+      new DittoHTTPError(status, "no", { payload: { code } })
+    const sends = () =>
+      fetchDittoAPI.mock.calls
+        .filter(([url]) => url === "/api/v5/home/away-mail/send")
+        .map(([, , options]) => options.body)
+    beforeEach(() => {
+      server.mail = { e1: email, e2: saved }
+    })
+
+    it("drafts an answer on Reply, says where it goes, and sends it", async () => {
+      mount({ emails: [priya] })
+      expect(screen.getByRole("heading").textContent).toBe(
+        "One thing needs you."
+      )
+      expect(await screen.findByText("Can you send it?")).toBeTruthy()
+      expect(screen.getByText("Checklist")).toBeTruthy()
+      expect(requested("draft-reply")).toBe(0)
+      fireEvent.click(screen.getByRole("button", { name: /^Reply: Priya/ }))
+      expect(
+        await screen.findByText("To: priya@northwind.example")
+      ).toBeTruthy()
+      const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+      await vi.waitFor(() => expect(box.value).toBe("Yes, 10 works"))
+      expect(sends()).toEqual([])
+      fireEvent.input(box, { target: { value: "Here it is" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(await screen.findByText("Replied to Priya Raman")).toBeTruthy()
+      expect(sends()).toEqual([
+        { account: "ca1", thread: "e1", messageId: "m1", text: "Here it is" },
+      ])
+      expect(screen.getByRole("heading").textContent).toBe("You are caught up.")
+    })
+
+    it("shows a draft in full and sends it as it was saved", async () => {
+      mount({ emails: [unsent] })
+      // Theirs to finish, but nobody is waiting for it.
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+        "Nobody is waiting on you."
+      )
+      expect(await screen.findByText("Photos")).toBeTruthy()
+      fireEvent.click(screen.getByRole("button", { name: /^Review: Sam/ }))
+      expect(await screen.findByText("To: sam@okafor.example")).toBeTruthy()
+      expect(
+        screen.getByRole("link", { name: "Open in Gmail" }).getAttribute("href")
+      ).toContain("https://mail.google.com/")
+      expect(requested("draft-reply")).toBe(0)
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(await screen.findByText("Sent to Sam Okafor")).toBeTruthy()
+      expect(sends()).toEqual([
+        { account: "ca1", thread: "e2", messageId: "d1", draft: "r-2" },
+      ])
+    })
+
+    it("counts a waiting email whose answer they had started", async () => {
+      mount({ emails: [{ ...unsent, waiting: true }] })
+      expect(screen.getByRole("heading").textContent).toBe(
+        "One thing needs you."
+      )
+      expect(
+        await screen.findByText("You started a reply: Photos")
+      ).toBeTruthy()
+    })
+
+    it("shows the newer email when one came in, and keeps their words", async () => {
+      server.send = () => {
+        server.mail.e1 = { ...email, messageId: "m2", text: "Never mind!" }
+        return { err: failure("away_mail_changed", 409) }
+      }
+      mount({ emails: [priya] })
+      await screen.findByText("Can you send it?")
+      fireEvent.click(screen.getByRole("button", { name: /^Reply: Priya/ }))
+      const box = (await screen.findByRole("textbox")) as HTMLTextAreaElement
+      fireEvent.input(box, { target: { value: "Here it is" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "This changed in Gmail. Check it again before you send it."
+      )
+      expect(await screen.findByText("Never mind!")).toBeTruthy()
+      expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toBe(
+        "Here it is"
+      )
+    })
+
+    it("does not offer another try when a failed send went out", async () => {
+      server.send = () => {
+        server.mail.e1 = { ...email, state: "answered" }
+        return { err: new Error("connection reset") }
+      }
+      mount({ emails: [priya] })
+      await screen.findByText("Can you send it?")
+      fireEvent.click(screen.getByRole("button", { name: /^Reply: Priya/ }))
+      const box = await screen.findByRole("textbox")
+      fireEvent.input(box, { target: { value: "Here it is" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect(await screen.findByText("Replied to Priya Raman")).toBeTruthy()
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
+
+    it("sends them to Gmail when nobody knows whether it went out", async () => {
+      server.send = () => ({ err: failure("away_mail_unconfirmed", 502) })
+      mount({ emails: [priya] })
+      await screen.findByText("Can you send it?")
+      fireEvent.click(screen.getByRole("button", { name: /^Reply: Priya/ }))
+      const box = await screen.findByRole("textbox")
+      fireEvent.input(box, { target: { value: "Here it is" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Gmail didn't confirm this email was sent. Check your Sent folder before sending it again."
+      )
+    })
+
+    it("knows a draft that was sent or deleted in Gmail", async () => {
+      server.mail.e2 = failure("away_mail_gone", 404)
+      mount({ emails: [unsent] })
+      expect(await screen.findByText("No longer a draft: Sam")).toBeTruthy()
+      expect(screen.getByRole("heading", { level: 2 }).textContent).toBe(
+        "You are caught up."
+      )
+    })
+
+    it("offers another read when Gmail cannot be reached", async () => {
+      server.mail.e1 = failure("away_mail_unavailable", 503)
+      mount({ emails: [priya] })
+      const again = await screen.findByRole("button", {
+        name: "Try again: Priya",
+      })
+      expect(screen.getByRole("heading").textContent).toBe(
+        "One thing needs you."
+      )
+      server.mail.e1 = email
+      fireEvent.click(again)
+      expect(await screen.findByText("Can you send it?")).toBeTruthy()
+    })
+
+    it("skips an email by its place among the emails", async () => {
+      mount({ actions: [reply("t1")], emails: [unsent, priya] })
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Skip: Priya Raman" })
+      )
+      expect(await screen.findByText("Skipped: Priya")).toBeTruthy()
+      fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
+      await screen.findByRole("button", { name: /^Reply: Priya/ })
+      const posted = fetchDittoAPI.mock.calls
+        .filter(([url]) => url === "/api/v5/home/away-digest")
+        .map(([, , { body }]) => [body.choice, body.index, body.target])
+      expect(posted).toEqual([
+        ["skip", 1, "email"],
+        ["restore", 1, "email"],
+      ])
+    })
   })
 })

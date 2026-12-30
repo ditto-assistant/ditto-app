@@ -19,6 +19,11 @@ import { useHasConnectedApps } from "@/hooks/useHasConnectedApps"
 import { DesktopUpdateButton } from "@/desktop/DesktopUpdateButton"
 import { AppMark, BrandIcon } from "./Brand"
 import TemporaryChatsSidebar from "./TemporaryChatsSidebar"
+import {
+  notificationsPopoverOpen,
+  toggleNotificationsPopover,
+  unreadNotificationCount,
+} from "@/components/notifications/notificationList"
 import { useProfileIdentity } from "./ProfileMenu"
 import {
   SidebarAccountSwitcher,
@@ -160,6 +165,9 @@ export default function StudioSidebar(props: {
           </div>
         </Show>
         <div class="mobile-home__actions">
+          <Show when={chrome.shows("notifications")}>
+            <MobileHomeBell />
+          </Show>
           <Launcher
             mobileHome
             showApps={onAgentsList() && !isStudent()}
@@ -273,6 +281,38 @@ export default function StudioSidebar(props: {
   )
 }
 
+/** Home covers the chat bar and its bell, so home needs one of its own. */
+function MobileHomeBell() {
+  const t = useT()
+  const unread = () => unreadNotificationCount()
+  return (
+    <button
+      type="button"
+      class="studio-icon-button mobile-home__bell"
+      aria-haspopup="dialog"
+      aria-expanded={notificationsPopoverOpen() ? "true" : "false"}
+      aria-controls="header-notifications-drawer"
+      aria-label={
+        unread() > 0
+          ? t(msg("Notifications, {{count}} unread"), { count: unread() })
+          : t(msg("Notifications"))
+      }
+      onKeyDown={(event) => {
+        // Closing with Enter returns focus here before the key is released.
+        if (event.key === "Enter" && event.repeat) event.preventDefault()
+      }}
+      onClick={() => toggleNotificationsPopover()}
+    >
+      <BrandIcon name="bell" />
+      <Show when={unread() > 0}>
+        <span class="mobile-home__bell-count" aria-hidden="true">
+          {unread() > 99 ? "99+" : unread()}
+        </span>
+      </Show>
+    </button>
+  )
+}
+
 /**
  * Desktop: one panel. Its header holds Search and the launcher; Library,
  * Code and Settings take over the panel when open, with a way
@@ -292,11 +332,10 @@ function StudioDesktopSidebar(props: {
   const activeGraph = useActiveGraphState()
   const isStudent = () => activeGraphIsStudent(activeGraph())
   const courseShowing = useCourseHomeShowing()
-  // Tools and the space switcher share the slot under the header.
+  // Tools open in the slot under the header.
   const [headHost, setHeadHost] = createSignal<HTMLElement>()
-  const [settingsSpaceHost, setSettingsSpaceHost] = createSignal<HTMLElement>()
   const [accountHost, setAccountHost] = createSignal<HTMLElement>()
-  const inlineMenu = createInlineMenus<"space" | "tools" | "account">()
+  const inlineMenu = createInlineMenus<"tools" | "account">()
   const settingsActive = () => mainSurface() === "settings"
   const destination = () => destinationForSurface(mainSurface())
   const filesActive = () => destination() === "files"
@@ -353,10 +392,7 @@ function StudioDesktopSidebar(props: {
             fallback={<h2>{panelTitle()}</h2>}
           >
             <h2 class="sr-only">{panelTitle()}</h2>
-            <SidebarSpaceSwitcher
-              inline={inlineMenu("space", headHost)}
-              onNavigate={props.onNavigate}
-            />
+            <SidebarSpaceSwitcher onNavigate={props.onNavigate} />
           </Show>
           <button
             type="button"
@@ -372,8 +408,7 @@ function StudioDesktopSidebar(props: {
             onNavigate={props.onNavigate}
           />
         </header>
-        {/* Tools and the spaces open here, above Ditto, and move the pane
-            down. */}
+        {/* Tools open here, above Ditto, and move the pane down. */}
         <div
           ref={[setHeadHost, keepFocusOutside, foldInlineMenu()]}
           class="studio-inline-menu-host"
@@ -400,14 +435,8 @@ function StudioDesktopSidebar(props: {
           }
         >
           <div class="studio-settings-space">
-            <SidebarSpaceSwitcher
-              inline={inlineMenu("space", settingsSpaceHost)}
-            />
+            <SidebarSpaceSwitcher />
           </div>
-          <div
-            ref={[setSettingsSpaceHost, keepFocusOutside, foldInlineMenu()]}
-            class="studio-inline-menu-host"
-          />
         </Show>
         {/* Folded, the rail carries the sections (one tablist, one set of
             tab ids). */}
@@ -520,11 +549,7 @@ function StudioDesktopSidebar(props: {
           studentKgID={activeGraph().kgID}
           space={
             chrome.shows("workspace") ? (
-              <SidebarSpaceSwitcher
-                iconOnly
-                placement="right-start"
-                onNavigate={props.onNavigate}
-              />
+              <SidebarSpaceSwitcher iconOnly onNavigate={props.onNavigate} />
             ) : undefined
           }
           account={

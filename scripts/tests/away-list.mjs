@@ -58,7 +58,18 @@ async function walk(width) {
   }
 
   await list.waitFor()
-  await headline("Four")
+  await headline("Five")
+
+  // A long draft is read before it is sent, so none of it may be cut off.
+  await list.getByRole("button", { name: "Reply: Theo Marsh" }).click()
+  const long = list.getByRole("textbox")
+  await page.waitForFunction(
+    () => document.querySelector("[data-away-list] textarea")?.value
+  )
+  await onScreen("the long draft", long)
+  const size = await long.evaluate((el) => [el.scrollHeight, el.clientHeight])
+  if (size[1] < 100 || size[0] > size[1] + 1)
+    failures.push(`${width}: a ${size[0]}px draft is in a ${size[1]}px box`)
 
   const reply = list.getByRole("button", { name: "Reply: Dana Ellis" })
   await reply.click()
@@ -66,8 +77,47 @@ async function walk(width) {
   await box.waitFor()
   await onScreen("the reply box", box)
   await box.fill("See you at 10")
+  // A pasted screenshot waits in the box and goes with the words.
+  await box.evaluate(async (el) => {
+    const canvas = Object.assign(document.createElement("canvas"), {
+      width: 320,
+      height: 200,
+    })
+    const paint = canvas.getContext("2d")
+    paint.fillStyle = "#3aa6b9"
+    paint.fillRect(0, 0, 320, 200)
+    const blob = await new Promise((done) => canvas.toBlob(done))
+    const clipboardData = new DataTransfer()
+    clipboardData.items.add(new File([blob], "image.png", { type: blob.type }))
+    el.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData,
+        bubbles: true,
+        cancelable: true,
+      })
+    )
+  })
+  await list.getByRole("img", { name: /^pasted-/ }).waitFor()
+  await onScreen("the box with an image", box)
+  if (process.env.SHOTS)
+    await page.screenshot({ path: `${process.env.SHOTS}/image-${width}.png` })
   await list.getByRole("button", { name: "Send", exact: true }).click()
+  await headline("Four")
+
+  // An email: its answer names where it goes, and a draft is shown whole.
+  await list.getByRole("button", { name: "Reply: Priya Raman" }).click()
+  await list.getByText("To: priya@northwind.example").waitFor()
+  const answer = list.getByRole("textbox")
+  await answer.fill("Thursday at 2 works")
+  await onScreen("the email reply box", answer)
+  await list.getByRole("button", { name: "Send", exact: true }).click()
+  await list.getByText("Replied to Priya Raman").waitFor()
   await headline("Three")
+  await list.getByRole("button", { name: "Review: Sam Okafor" }).click()
+  const sendDraft = list.getByRole("button", { name: "Send", exact: true })
+  await onScreen("the unsent draft", sendDraft)
+  await sendDraft.click()
+  await list.getByText("Sent to Sam Okafor").waitFor()
 
   await list
     .getByRole("button", { name: /^Review:/ })
@@ -78,6 +128,8 @@ async function walk(width) {
   await onScreen("the approval", approve)
   await approve.click()
   await headline("Two")
+  const wide = await list.evaluate((el) => el.scrollWidth - el.clientWidth)
+  if (wide > 0) failures.push(`${width}: the list is ${wide}px too wide`)
   await page.close()
 }
 

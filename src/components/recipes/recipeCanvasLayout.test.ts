@@ -7,6 +7,10 @@ import {
   type CanvasEdge,
   type CanvasNode,
   layoutRecipe,
+  loopPath,
+  loopRoutes,
+  skipLanes,
+  skipPath,
 } from "./recipeCanvasLayout"
 
 describe("layoutRecipe", () => {
@@ -151,5 +155,127 @@ describe("workflow templates", () => {
         expect(keys.has(e.to), `${t.label}: edge to ${e.to}`).toBe(true)
       }
     }
+  })
+})
+
+describe("connections that pass a step (DITTO-4946)", () => {
+  const nodes = ["a", "b", "c", "d"].map((key) => ({
+    key,
+    kind: "agentic" as const,
+  }))
+  const spine = [
+    { from: "a", to: "b", kind: "seq" as const },
+    { from: "b", to: "c", kind: "seq" as const },
+    { from: "c", to: "d", kind: "seq" as const },
+  ]
+  const skip = (from: string, to: string) => ({
+    from,
+    to,
+    kind: "branch" as const,
+  })
+
+  it("run and carry their label right of the cards they pass", () => {
+    const edges = [...spine, skip("a", "c")]
+    const layout = layoutRecipe(nodes, edges)
+    const lanes = skipLanes(layout, edges)
+    const b = layout.placed.get("b")!
+    expect([...lanes.keys()]).toEqual(["a>c"])
+    const lane = lanes.get("a>c")!
+    expect(lane.x).toBeGreaterThan(b.x + b.w)
+
+    const path = skipPath(
+      layout.placed.get("a")!,
+      layout.placed.get("c")!,
+      lane.x,
+      layout.dims.gapY
+    )
+    // Straight down the lane for the whole height of the card it passes.
+    const [, from, to] = path.match(/([\d.]+) L [\d.]+ ([\d.]+)/)!
+    expect(Number(from)).toBeLessThanOrEqual(b.y)
+    expect(Number(to)).toBeGreaterThanOrEqual(b.y + b.h)
+  })
+
+  it("get their own lanes and label heights when they pass the same step", () => {
+    const edges = [...spine, skip("a", "c"), skip("a", "d"), skip("b", "d")]
+    const lanes = [...skipLanes(layoutRecipe(nodes, edges), edges).values()]
+    expect(lanes).toHaveLength(3)
+    for (const [i, p] of lanes.entries())
+      for (const q of lanes.slice(i + 1)) {
+        expect(Math.abs(p.x - q.x)).toBeGreaterThanOrEqual(24)
+        expect(Math.abs(p.labelY - q.labelY)).toBeGreaterThan(40)
+      }
+  })
+})
+
+describe("loops that pass a step (DITTO-4964)", () => {
+  const nodes = ["a", "b", "c", "d"].map((key) => ({
+    key,
+    kind: "agentic" as const,
+  }))
+  const spine = [
+    { from: "a", to: "b", kind: "seq" as const },
+    { from: "b", to: "c", kind: "seq" as const },
+    { from: "c", to: "d", kind: "seq" as const },
+  ]
+  const loop = (from: string, to: string) => ({
+    from,
+    to,
+    kind: "loop_back" as const,
+  })
+  const routesOf = (...loops: ReturnType<typeof loop>[]) => {
+    const edges = [...spine, ...loops]
+    const layout = layoutRecipe(nodes, edges)
+    return { layout, routes: loopRoutes(layout, edges) }
+  }
+
+  it("run left of the cards they pass", () => {
+    const { layout, routes } = routesOf(loop("c", "a"))
+    const route = routes.get("c>a")!
+    const [a, b, c] = ["a", "b", "c"].map((k) => layout.placed.get(k)!)
+    expect(route.passes).toBe(true)
+    expect(route.x).toBeLessThan(b.x)
+    // The line is straight for the whole height of the card it passes.
+    const [, from, to] = loopPath(c, a, route).match(
+      /, -?[\d.]+ ([\d.]+) L -?[\d.]+ ([\d.]+) Q/
+    )!
+    expect(Number(from)).toBeGreaterThanOrEqual(b.y + b.h)
+    expect(Number(to)).toBeLessThanOrEqual(b.y)
+  })
+
+  it("clear parallel steps they pass", () => {
+    const wide = [
+      { from: "a", to: "b", kind: "parallel" as const },
+      { from: "a", to: "c", kind: "parallel" as const },
+      { from: "b", to: "d", kind: "seq" as const },
+      { from: "c", to: "d", kind: "seq" as const },
+      loop("d", "a"),
+    ]
+    const layout = layoutRecipe(nodes, wide)
+    expect(loopRoutes(layout, wide).get("d>a")!.x).toBeLessThan(
+      Math.min(...layout.order.map((n) => n.x))
+    )
+  })
+
+  it("leave a loop between neighbours in the gap between its cards", () => {
+    const { layout, routes } = routesOf(loop("b", "a"), loop("c", "a"))
+    const short = routes.get("b>a")!
+    const [a, b] = ["a", "b"].map((k) => layout.placed.get(k)!)
+    expect(short.passes).toBe(false)
+    expect(short.labelY).toBe((a.y + a.h + b.y) / 2)
+    // The one around it clears the short loop's remove button too.
+    expect(routes.get("c>a")!.x).toBeLessThan(short.x - 24)
+  })
+
+  it("get their own lanes and label heights when they overlap", () => {
+    const { routes } = routesOf(loop("d", "a"), loop("c", "a"), loop("d", "b"))
+    const all = [...routes.values()]
+    expect(all).toHaveLength(3)
+    for (const [i, p] of all.entries())
+      for (const q of all.slice(i + 1)) {
+        expect(Math.abs(p.x - q.x)).toBeGreaterThanOrEqual(24)
+        expect(Math.abs(p.labelY - q.labelY)).toBeGreaterThan(40)
+      }
+    // The longest runs outside the others.
+    expect(routes.get("d>a")!.x).toBe(Math.min(...all.map((l) => l.x)))
   })
 })

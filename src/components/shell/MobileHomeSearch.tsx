@@ -349,6 +349,7 @@ export default function MobileHomeSearch(props: {
               onKeyDown={(event) => {
                 if (
                   event.key !== "Enter" ||
+                  event.repeat ||
                   isComposingKey(event) ||
                   event.altKey ||
                   event.ctrlKey ||

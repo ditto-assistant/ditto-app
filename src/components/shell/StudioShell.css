@@ -1259,30 +1259,6 @@ html .product-shell.studio-shell .settings-header-trigger {
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
 }
-.studio-shell .header-memory-drawer .workspace-menu-item {
-  min-height: 66px;
-  border-radius: 9px;
-  padding-block: 10px;
-  gap: 10px;
-}
-.studio-shell .header-memory-drawer .workspace-menu-item > .brand-icon {
-  width: 22px;
-  height: 22px;
-}
-.studio-shell .header-memory-drawer .workspace-menu-item[aria-checked="true"] {
-  background: var(--app-studio-accent-soft, var(--app-raised));
-}
-.studio-shell .workspace-menu-name {
-  font-size: 13px;
-}
-.studio-shell .workspace-menu-text small {
-  font-size: 11px;
-}
-.studio-shell .workspace-menu-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--app-muted);
-}
 .studio-shell .header-notifications-drawer {
   display: flex;
   flex-direction: column;
@@ -3265,9 +3241,12 @@ html:not(.dark) .studio-shell.product-shell {
 .header-notifications-drawer[data-docked="true"] .notifications-header-actions {
   container: notifications-actions / inline-size;
   grid-area: 1 / 1;
-  flex-wrap: nowrap;
+  /* Longer languages take a second line instead of running under the bell. */
+  flex-wrap: wrap;
   justify-content: flex-start;
   gap: 6px;
+  /* One line is as tall as the close button, so both center on the bar. */
+  padding-block: 5px;
   margin-left: -8px;
   /* From the close button's track to 6px short of the notch. */
   margin-right: calc(var(--bar-actions-width, 66px) + 12px);
@@ -3313,6 +3292,10 @@ html:not(.dark) .studio-shell.product-shell {
     .header-notifications-drawer[data-docked="true"]
     .notifications-view-all {
     min-height: 44px;
+  }
+  .header-notifications-drawer[data-docked="true"]
+    .notifications-header-actions {
+    padding-block: 0;
   }
 }
 #v2-top-drawer-root
@@ -3384,6 +3367,7 @@ html:not(.dark) .studio-shell.product-shell {
 }
 .header-notifications-drawer[data-docked="true"] .top-drawer-icon-button {
   grid-area: 1 / 2;
+  align-self: start;
   justify-self: end;
   margin-right: -10px;
 }

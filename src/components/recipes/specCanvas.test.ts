@@ -75,9 +75,11 @@ describe("isGraphSpec", () => {
   })
 })
 
+const english = (text: string) => text
+
 describe("specToCanvas", () => {
   it("maps every step to a node keyed for its edges", () => {
-    const { nodes } = specToCanvas(branchy)
+    const { nodes } = specToCanvas(branchy, english)
     expect(nodes.map((n) => n.key)).toEqual(["g", "r", "x", "p"])
     expect(nodes.map((n) => n.kind)).toEqual([
       "agentic",
@@ -88,29 +90,35 @@ describe("specToCanvas", () => {
   })
 
   it("carries guards and loop caps onto the edges", () => {
-    const { edges } = specToCanvas(branchy)
+    const { edges } = specToCanvas(branchy, english)
     expect(edges).toHaveLength(4)
     const branch = edges.find((e) => e.to === "x")
     expect(branch?.kind).toBe("branch")
-    expect(branch?.guardLabel).toBe("findings falsy")
+    expect(branch?.guardLabel).toBe("findings is no or empty")
     const loop = edges.find((e) => e.kind === "loop_back")
     expect(loop?.maxIterations).toBe(2)
   })
 
   it("drops dangling edges instead of rendering them broken", () => {
-    const { edges } = specToCanvas({
-      name: "dangling",
-      steps: [{ name: "A", kind: "agentic", key: "a" }],
-      edges: [{ from: "a", to: "ghost", kind: "seq" }],
-    })
+    const { edges } = specToCanvas(
+      {
+        name: "dangling",
+        steps: [{ name: "A", kind: "agentic", key: "a" }],
+        edges: [{ from: "a", to: "ghost", kind: "seq" }],
+      },
+      english
+    )
     expect(edges).toEqual([])
   })
 
   it("names untitled steps rather than rendering an empty card", () => {
-    const { nodes } = specToCanvas({
-      name: "x",
-      steps: [{ name: "   ", kind: "agentic", key: "a" }],
-    })
+    const { nodes } = specToCanvas(
+      {
+        name: "x",
+        steps: [{ name: "   ", kind: "agentic", key: "a" }],
+      },
+      english
+    )
     expect(nodes[0].name).toBe("Untitled step")
   })
 })

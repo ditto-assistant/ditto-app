@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Browse files with clearer details",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the Docs count and file sizes accurate",
+          "description": "The Docs count now reflects the full collection even when filters are active. Files with an unknown size no longer appear to be 0 KB."
+        }
+      ]
+    }
+  ]
+}
