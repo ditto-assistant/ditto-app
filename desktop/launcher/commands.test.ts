@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   commandMatch,
   isDue,
@@ -111,6 +111,19 @@ describe("commands run together", () => {
     expect(lines([...mornings, ...later(mornings, -60_000, AWS)])[0]).toBe(
       `${AWS} && ${GCLOUD}`
     )
+  })
+
+  it("keeps one order when neither is usually first", () => {
+    const [even, odd] = [0, 1].map((n) =>
+      mornings.filter((_, i) => i < 4 && i % 2 === n)
+    )
+    const mixed = [
+      ...even.flatMap((run) => [run, ...later([run], 60_000, AWS)]),
+      ...odd.flatMap((run) => [run, ...later([run], -60_000, AWS)]),
+    ]
+    const order = `${AWS} && ${GCLOUD}`
+    expect(lines(mixed)).toContain(order)
+    expect(lines(mixed.toReversed())).toContain(order)
   })
 
   it("reads a chain that was typed as one", () => {
@@ -271,6 +284,26 @@ describe.skipIf(process.platform === "win32")("running a command", () => {
   it("stops everything it started when it takes too long", async () => {
     const { done } = runQuietly("sleep 30; echo late", home, "/bin/bash", 300)
     expect(await done).toMatchObject({ ok: false })
+  })
+
+  it("ends a command that ignores hanging up when Ditto quits", async () => {
+    const file = join(home, "pid")
+    const { done, stop } = runQuietly(
+      "trap '' HUP; echo $$ > pid; while :; do sleep 0.1; done",
+      home,
+      "/bin/bash"
+    )
+    const pid = await vi.waitFor(async () => {
+      const text = await readFile(file, "utf8")
+      expect(text).toMatch(/\d+\n/)
+      return Number(text)
+    })
+    const asked = performance.now()
+    stop(true)
+    expect(await done).toMatchObject({ ok: false })
+    // Without being told, it is only killed two seconds later.
+    expect(performance.now() - asked).toBeLessThan(1500)
+    expect(() => process.kill(pid, 0)).toThrow()
   })
 
   it("adds to zsh's history the way the file is written", async () => {

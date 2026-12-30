@@ -129,7 +129,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const home = options.home ?? app.getPath("home")
   let commands: ShellCommand[] = []
   const runs: Record<string, ShellRun> = {}
-  const running = new Map<string, () => void>()
+  const running = new Map<string, (now?: boolean) => void>()
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -189,8 +189,11 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     commands = learnCommands(mergeRuns(history, store.ran), Date.now())
     sendState()
   }
-  const commandsFailed = (error: unknown) =>
+  const commandsFailed = (error: unknown) => {
+    // Read again the next time the launcher closes.
+    commandsStale = true
     options.logError("Could not read the shell history", error)
+  }
 
   const followHistory = () => {
     unwatchHistory?.()
@@ -204,6 +207,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   }
 
   const ranCommand = async (line: string, at: number) => {
+    // Turned off while it ran.
+    if (!store.settings.commands) return
     await store.update({ ran: [...store.ran, { line, at }].slice(-1000) })
     await addToZshHistory(home, line, at).catch(commandsFailed)
     commandsStale = true
@@ -838,7 +843,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       app.once("will-quit", () => {
         stopWatching()
         unwatchHistory?.()
-        for (const stop of running.values()) stop()
+        for (const stop of running.values()) stop(true)
         if (registered) globalShortcut.unregister(registered)
       })
       // Without a shortcut nobody asked for it, so it costs nothing until the
