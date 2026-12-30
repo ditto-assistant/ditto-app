@@ -92397,6 +92397,30 @@
     "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file.": {
       "hash": "98c5b2ec753571db",
       "source": "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file."
+    },
+    "Keep search closed when canceling": {
+      "source": "Keep search closed when canceling",
+      "hash": "8a8056bc6901d55f"
+    },
+    "On mobile, holding Enter while canceling search no longer reopens the search field.": {
+      "source": "On mobile, holding Enter while canceling search no longer reopens the search field.",
+      "hash": "6bfe23bb86b1742a"
+    },
+    "Prevent search from reopening after Cancel": {
+      "source": "Prevent search from reopening after Cancel",
+      "hash": "a4dd1b66e32b0796"
+    },
+    "Update to the friends list": {
+      "hash": "045c42a66de74767",
+      "source": "Update to the friends list"
+    },
+    "When you have no friends yet, the details pane no longer asks you to select someone or shows placeholder initials. The Add friend dialog also returns focus to its opener when closed and announces the outcome of each search.": {
+      "hash": "d746594a953daa70",
+      "source": "When you have no friends yet, the details pane no longer asks you to select someone or shows placeholder initials. The Add friend dialog also returns focus to its opener when closed and announces the outcome of each search."
+    },
+    "When your friends list is empty": {
+      "hash": "2a4f180091441945",
+      "source": "When your friends list is empty"
     }
   }
 }
