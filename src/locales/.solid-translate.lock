@@ -92925,6 +92925,30 @@
     "Keep checklist text beside its checkbox": {
       "hash": "23a670aa6afa9142",
       "source": "Keep checklist text beside its checkbox"
+    },
+    "Shift+Enter now adds a new line in the composer, even while suggestions are open.": {
+      "source": "Shift+Enter now adds a new line in the composer, even while suggestions are open.",
+      "hash": "81cb0e4db9d56248"
+    },
+    "Use Shift+Enter to add a new line": {
+      "source": "Use Shift+Enter to add a new line",
+      "hash": "36d07003b50c36f9"
+    },
+    "Write messages while suggestions are open": {
+      "source": "Write messages while suggestions are open",
+      "hash": "31fdc0dc8d4ca421"
+    },
+    "Keep the new name after moving": {
+      "hash": "8163187d326e5098",
+      "source": "Keep the new name after moving"
+    },
+    "Move items with their new name": {
+      "hash": "e59faf938f2973b9",
+      "source": "Move items with their new name"
+    },
+    "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row.": {
+      "hash": "e3ed70f0d356038a",
+      "source": "Moving an item to a folder now updates its Library title to the name you entered. If you try to make a copy with the original's name, the dialog explains why it can't; after a move, focus returns to the moved item or the next row."
     }
   }
 }
