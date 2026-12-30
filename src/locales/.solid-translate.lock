@@ -93257,6 +93257,70 @@
     "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears.": {
       "hash": "9cd46f9938457022",
       "source": "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears."
+    },
+    "is equal to": {
+      "hash": "cb9f40319a5334e0",
+      "source": "is equal to"
+    },
+    "is not equal to": {
+      "hash": "f3bab6c4fffd2963",
+      "source": "is not equal to"
+    },
+    "does not contain": {
+      "hash": "80ccd8c9b9af87ac",
+      "source": "does not contain"
+    },
+    "does not exist": {
+      "hash": "79847c6c39a89a70",
+      "source": "does not exist"
+    },
+    "is greater than": {
+      "hash": "4ccdd13ee51ec57c",
+      "source": "is greater than"
+    },
+    "is less than": {
+      "hash": "ebc99a61d4ae18f2",
+      "source": "is less than"
+    },
+    "is yes or not empty": {
+      "hash": "994f8a365684c000",
+      "source": "is yes or not empty"
+    },
+    "is no or empty": {
+      "hash": "5c9a4d911a84d046",
+      "source": "is no or empty"
+    },
+    "Condition": {
+      "hash": "39b36d38d6eb03c8",
+      "source": "Condition"
+    },
+    "Cost varies": {
+      "hash": "f85ebe4716e68bcc",
+      "source": "Cost varies"
+    },
+    "e.g. {{example}}": {
+      "hash": "02c0cc5d15b0814f",
+      "source": "e.g. {{example}}"
+    },
+    "Step result or input to check": {
+      "hash": "e85490c02d47e58a",
+      "source": "Step result or input to check"
+    },
+    "Repeat at most this many times": {
+      "hash": "3dffb153f6e63744",
+      "source": "Repeat at most this many times"
+    },
+    "No step or input here is called “{{key}}”, so there is nothing to check.": {
+      "hash": "8c128d9ca2f1c608",
+      "source": "No step or input here is called “{{key}}”, so there is nothing to check."
+    },
+    "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over.": {
+      "hash": "c4768b6d462d110e",
+      "source": "This workflow has no step to end on. Add a step after “{{name}}” to run when the loop is over."
+    },
+    "{{name}}: a loop needs a limit of at least 1 repeat.": {
+      "hash": "ab19103f7ab08025",
+      "source": "{{name}}: a loop needs a limit of at least 1 repeat."
     }
   }
 }

@@ -104,6 +104,7 @@ import { deleteWorkflowText } from "@/components/workflows/deleteWorkflowText"
 import { workflowEditSeed } from "@/components/workflows/workflowEditSeed"
 import { RecipeIssues } from "./RecipeIssues"
 import { RecipeWarnings } from "./RecipeWarnings"
+import { CONDITION_OP_LABELS } from "./conditionText"
 import {
   RecipeCanvas,
   recipeToCanvasEdges,
@@ -129,8 +130,8 @@ function conditionSummary(
     not_exists: msg("missing"),
     gt: ">",
     lt: "<",
-    truthy: msg("is truthy"),
-    falsy: msg("is falsy"),
+    truthy: CONDITION_OP_LABELS.truthy,
+    falsy: CONDITION_OP_LABELS.falsy,
   }
   const op = t(glyphs[c.op] ?? c.op)
   const value = c.value ? ` "${c.value}"` : ""
@@ -265,7 +266,7 @@ export const RecipeDetail: Component<{
       inputParams().map((p) => p.name)
     ).map(humanizeInputName)
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
-  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
+  const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe(), t))
   // The flow diagram earns its space only when the workflow branches, loops
   // or runs steps side by side; a straight line is fully told by the list.
   const branches = createMemo(() => {
