@@ -93345,6 +93345,142 @@
     "{{name}}: a loop needs a limit of at least 1 repeat.": {
       "hash": "ab19103f7ab08025",
       "source": "{{name}}: a loop needs a limit of at least 1 repeat."
+    },
+    "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.": {
+      "source": "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.",
+      "hash": "8dc73881db446bb0"
+    },
+    "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly.": {
+      "source": "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly.",
+      "hash": "75daeb69c09026fb"
+    },
+    "Avoid repeated friend requests": {
+      "source": "Avoid repeated friend requests",
+      "hash": "8bc311e82dea363b"
+    },
+    "Avoid repeated merge attempts after a failure": {
+      "source": "Avoid repeated merge attempts after a failure",
+      "hash": "1b6bcbc288f6b5fd"
+    },
+    "Check the current price before sending": {
+      "source": "Check the current price before sending",
+      "hash": "fa4c72b213620d6d"
+    },
+    "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.": {
+      "source": "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.",
+      "hash": "2919798fd9796adf"
+    },
+    "Edit workflow inputs with confidence": {
+      "source": "Edit workflow inputs with confidence",
+      "hash": "978ccdaa9076687f"
+    },
+    "Get a warning before leaving unsaved changes": {
+      "source": "Get a warning before leaving unsaved changes",
+      "hash": "4d8567b819b073d3"
+    },
+    "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it.": {
+      "source": "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it.",
+      "hash": "7e5dcdc2864b0c25"
+    },
+    "Jump straight to your Ditto handle": {
+      "source": "Jump straight to your Ditto handle",
+      "hash": "a6f8f14248fc332a"
+    },
+    "Keep input names in sync across workflow steps": {
+      "source": "Keep input names in sync across workflow steps",
+      "hash": "42e743ebed1d809a"
+    },
+    "Keep paid-agent messages up to date": {
+      "source": "Keep paid-agent messages up to date",
+      "hash": "855f708e83ca6b63"
+    },
+    "Keep the Add friend dialog from reopening": {
+      "source": "Keep the Add friend dialog from reopening",
+      "hash": "0fb3e6e79b288dd1"
+    },
+    "Keep the workflow outline in view": {
+      "source": "Keep the workflow outline in view",
+      "hash": "1f42f6dd3c6e7ba3"
+    },
+    "Keep workflow details when changing editors": {
+      "source": "Keep workflow details when changing editors",
+      "hash": "275909b127eaaec6"
+    },
+    "Make agent settings easier to update": {
+      "source": "Make agent settings easier to update",
+      "hash": "eeef8f1197f8c8d6"
+    },
+    "Make Ditto name errors easier to fix": {
+      "source": "Make Ditto name errors easier to fix",
+      "hash": "288dcd3de7b597dc"
+    },
+    "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.": {
+      "source": "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.",
+      "hash": "5f4814628df4a10b"
+    },
+    "Prevent repeated agent merge attempts": {
+      "source": "Prevent repeated agent merge attempts",
+      "hash": "646cddef44276aea"
+    },
+    "Protect workflow edits": {
+      "source": "Protect workflow edits",
+      "hash": "8eea2a72cbfc556e"
+    },
+    "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.": {
+      "source": "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.",
+      "hash": "c36e5d45677ccb8c"
+    },
+    "See reserved-name errors beside the name field": {
+      "source": "See reserved-name errors beside the name field",
+      "hash": "46b28a19a799bd69"
+    },
+    "See the full workflow in the graph editor": {
+      "source": "See the full workflow in the graph editor",
+      "hash": "b8cd5c7ca51750b8"
+    },
+    "See the full workflow when an input is missing": {
+      "source": "See the full workflow when an input is missing",
+      "hash": "47f310c09602041a"
+    },
+    "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent.": {
+      "source": "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent.",
+      "hash": "688ba273ab6fd00e"
+    },
+    "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost.": {
+      "source": "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost.",
+      "hash": "e0fb707ae240cf33"
+    },
+    "Understand model choices for your plan": {
+      "source": "Understand model choices for your plan",
+      "hash": "c9ada700fe2e11e1"
+    },
+    "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.": {
+      "source": "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.",
+      "hash": "feb8a4b1c822cb17"
+    },
+    "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.": {
+      "source": "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.",
+      "hash": "a3e863f4c5d67f51"
+    },
+    "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.": {
+      "source": "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.",
+      "hash": "a754669d4e33323a"
+    },
+    "Workflows are easier to review and edit": {
+      "source": "Workflows are easier to review and edit",
+      "hash": "2ff0e96033eb3309"
+    },
+    "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating.": {
+      "hash": "c42edf90420ef4e9",
+      "source": "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating."
+    },
+    "Continue using the page after a confirmation": {
+      "hash": "56bdd9470d329dc6",
+      "source": "Continue using the page after a confirmation"
+    },
+    "Keep the page responsive after confirming": {
+      "hash": "ca6ececffe90037a",
+      "source": "Keep the page responsive after confirming"
     }
   }
 }
