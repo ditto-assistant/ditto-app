@@ -110,6 +110,27 @@ describe("document formatting toolbar", () => {
     expect(screen.getByRole("toolbar")).toHaveAttribute("data-narrow", "true")
   })
 
+  it("gives every table action its own icon and sets the deletes apart", () => {
+    mount("A document")
+    press(screen.getByRole("button", { name: "Insert table" }))
+    const icon = (name: string) =>
+      screen.getByRole("button", { name }).querySelector("svg")!.innerHTML
+    const inserts = [
+      "Insert table",
+      "Divider",
+      "Insert row below",
+      "Insert column right",
+    ]
+    const deletes = ["Delete row", "Delete column", "Delete table"]
+    expect(new Set([...inserts, ...deletes].map(icon)).size).toBe(7)
+    for (const name of inserts)
+      expect(screen.getByRole("button", { name })).not.toHaveClass(
+        "is-destructive"
+      )
+    for (const name of deletes)
+      expect(screen.getByRole("button", { name })).toHaveClass("is-destructive")
+  })
+
   it("shows the document's supported keyboard shortcuts", async () => {
     const { editor } = mount("A document")
     select(editor, "document")

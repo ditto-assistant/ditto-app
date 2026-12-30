@@ -6,6 +6,7 @@ import {
   AlignRight,
   Bold,
   ChevronDown,
+  Grid2x2X,
   Italic,
   Keyboard,
   Link as LinkIcon,
@@ -23,6 +24,7 @@ import {
   Undo2,
 } from "lucide-solid"
 import {
+  type Component,
   createMemo,
   createSignal,
   createUniqueId,
@@ -49,7 +51,16 @@ import { msg, useT } from "@/i18n"
 import { getInteractiveOverlayRoot } from "@/lib/interactive-overlay-root"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { documentToolbarState, type ToggleState } from "./documentToolbarState"
-import { setDocumentEditorLineHeight } from "./documentEditorEngine"
+import {
+  insertDocumentEditorTable,
+  setDocumentEditorLineHeight,
+} from "./documentEditorEngine"
+import {
+  DeleteColumnIcon,
+  DeleteRowIcon,
+  InsertColumnRightIcon,
+  InsertRowBelowIcon,
+} from "./documentTableIcons"
 import { editorFontFamilyCSS } from "./markdownEditorFormatting"
 import { typedLinkHref } from "./typedLinkHref"
 import DocumentToolbarScrollbar from "./DocumentToolbarScrollbar"
@@ -240,15 +251,16 @@ export default function DocumentEditorToolbar(
 
   function Tool(tool: {
     label: string
-    icon: typeof Bold
+    icon: Component<{ size?: number; "aria-hidden"?: "true" }>
     onClick: () => void
     disabled?: boolean
+    destructive?: boolean
     pressed?: ToggleState
   }) {
     return (
       <button
         type="button"
-        class="doc-tool"
+        class={["doc-tool", { "is-destructive": !!tool.destructive }]}
         aria-label={tool.label}
         title={tool.label}
         aria-pressed={
@@ -745,11 +757,12 @@ export default function DocumentEditorToolbar(
         <Tool
           label={t(msg("Insert table"))}
           icon={Table2}
-          onClick={() =>
-            run((chain) =>
-              chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-            )
-          }
+          onClick={() => {
+            const instance = props.editor()
+            if (!instance || disabled()) return
+            commandCount += 1
+            insertDocumentEditorTable(instance)
+          }}
         />
         <Tool
           label={t(msg("Quote"))}
@@ -765,31 +778,34 @@ export default function DocumentEditorToolbar(
         <Show when={active("table")}>
           <Tool
             label={t(msg("Insert row below"))}
-            icon={Plus}
+            icon={InsertRowBelowIcon}
             disabled={!can((instance) => instance.can().addRowAfter())}
             onClick={() => run((chain) => chain.addRowAfter())}
           />
           <Tool
             label={t(msg("Insert column right"))}
-            icon={Plus}
+            icon={InsertColumnRightIcon}
             disabled={!can((instance) => instance.can().addColumnAfter())}
             onClick={() => run((chain) => chain.addColumnAfter())}
           />
           <Tool
             label={t(msg("Delete row"))}
-            icon={Minus}
+            icon={DeleteRowIcon}
+            destructive
             disabled={!can((instance) => instance.can().deleteRow())}
             onClick={() => run((chain) => chain.deleteRow())}
           />
           <Tool
             label={t(msg("Delete column"))}
-            icon={Minus}
+            icon={DeleteColumnIcon}
+            destructive
             disabled={!can((instance) => instance.can().deleteColumn())}
             onClick={() => run((chain) => chain.deleteColumn())}
           />
           <Tool
             label={t(msg("Delete table"))}
-            icon={Table2}
+            icon={Grid2x2X}
+            destructive
             disabled={!can((instance) => instance.can().deleteTable())}
             onClick={() => run((chain) => chain.deleteTable())}
           />

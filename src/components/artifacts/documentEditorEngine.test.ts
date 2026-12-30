@@ -15,6 +15,7 @@ import {
   type DocumentEditorOptions,
   findDocumentEditorMatches,
   hydrateDocumentEditorImages,
+  insertDocumentEditorTable,
   parseDocumentEditorContent,
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
@@ -159,6 +160,44 @@ describe("document editor engine", () => {
     expect(shell.scrollTop).toBe(77)
     expect(input).toHaveFocus()
   })
+
+  it.each([
+    { name: "below the view", top: 520, bottom: 680, scrolled: 204 },
+    { name: "partly below the view", top: 460, bottom: 620, scrolled: 144 },
+    { name: "already visible", top: 200, bottom: 360, scrolled: 0 },
+    { name: "above the view", top: 40, bottom: 200, scrolled: -84 },
+    { name: "taller than the view", top: 300, bottom: 1200, scrolled: 176 },
+  ])(
+    "shows a new table that pagination left $name",
+    ({ top, bottom, scrolled }) => {
+      let frame: FrameRequestCallback = () => {}
+      const editor = mount("Before")
+      const canvas = document.createElement("div")
+      canvas.className = "document-content-scroll"
+      Object.defineProperty(canvas, "clientHeight", { value: 400 })
+      vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+        top: 100,
+        bottom: 500,
+      } as DOMRect)
+      canvas.append(editor.view.dom.parentElement!)
+      document.body.append(canvas)
+      const nextFrame = vi.spyOn(window, "requestAnimationFrame")
+      nextFrame.mockImplementation((callback) => {
+        frame = callback
+        return 1
+      })
+      expect(insertDocumentEditorTable(editor)).toBe(true)
+      nextFrame.mockRestore()
+      expect(editor.isActive("table")).toBe(true)
+      canvas.scrollTop = 1000
+      vi.spyOn(
+        editor.view.dom.querySelector("table")!,
+        "getBoundingClientRect"
+      ).mockReturnValue({ top, bottom } as DOMRect)
+      frame(0)
+      expect(canvas.scrollTop - 1000).toBe(scrolled)
+    }
+  )
 
   it("highlights matches independently of focus without persisting decoration or undo history", () => {
     const onUpdate = vi.fn()
