@@ -5,6 +5,7 @@ import { isCalm, noteLate, onCalm } from "./calm"
 import { faceFor } from "./faces"
 import { type Frame, frame } from "./frames"
 import { atEase } from "./idle"
+import { LISTED } from "./listed"
 import { addLights, addSun, PixelModel, SharedRings } from "./model"
 import { armPoseFor, createRigStepper } from "./rig"
 import { Smooth } from "./smooth"
@@ -37,6 +38,8 @@ export type PixelWish = {
   activity?: string
   /** Picks how it stands, so a list isn't all alike. */
   seed?: number
+  /** One of a list of agents. `width` and `height` include LISTED.room. */
+  listed?: boolean
   /** The whole figure, standing free, as on the composer. */
   figure?: PixelFigure
 }
@@ -67,6 +70,10 @@ const CLOSE = 133
 const WIDE = 146
 /** Outline width, in model units. Small Pixels need a bolder line. */
 const BOLD = 3.6
+/** The same in a list, where the line is in the Pixel's own colour. */
+const FINE = 1.4
+/** Units across the box of a Pixel in a list, and how far down it goes. */
+const LIST = { units: 120, bottom: -7 }
 /** Where Pixel stands in the close picture. It sinks a little to sit. */
 const MIDDLE = 3
 const heightAtEase = (frame: Frame) => 55 - 5 * frame.sit
@@ -422,6 +429,20 @@ class Studio {
     this.camera.updateProjectionMatrix()
   }
 
+  /**
+   * Points the camera at a Pixel in a list. `back` is 0 up close and 1 with
+   * room for props.
+   */
+  aimListed(back = 0) {
+    const units = lerp(LIST.units, WIDE, back)
+    const bottom = lerp(LIST.bottom, 54 - WIDE / 2, back)
+    this.aimSquare(
+      units * LISTED.room,
+      lerp(MIDDLE, 0, back),
+      bottom + units * (LISTED.room / 2 - LISTED.below)
+    )
+  }
+
   /** Finds room on the sheet for a picture. */
   private room(w: number, h: number) {
     const { renderer, free } = this
@@ -551,16 +572,21 @@ class Studio {
     const { model, stage } = this.extra()
     const at = restingFrame(wish)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(wish.mood), 1, canvas.width)
+    model.setFace(faceFor(wish.mood), 1, boxOf(wish, canvas.width))
     model.settle()
     stage.frame(undefined, at.x)
     stage.play(undefined, 0, 0, { base: at })
-    stage.look(BOLD, dark)
+    stage.look(wish.listed ? FINE : BOLD, dark, wish.listed)
     const { hat } = model
-    this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(at) + hat / 2)
+    if (wish.listed) this.aimListed()
+    else this.aimSquare(CLOSE + hat, MIDDLE, heightAtEase(at) + hat / 2)
     this.shoot(model, canvas)
   }
 }
+
+/** How wide Pixel itself is shown, without the room a list leaves around it. */
+const boxOf = (wish: PixelWish, width = wish.width) =>
+  wish.listed ? width / LISTED.room : width
 
 /** One Pixel on the page. */
 class Seat {
@@ -633,7 +659,7 @@ class Seat {
     // Small ones all move on the same beat, with nothing to draw in between.
     const beat = Math.floor((now + EARLY) / BEAT)
     const left = (beat + 1) * BEAT - now
-    const small = !!this.player && wish.width <= SMALL
+    const small = !!this.player && boxOf(wish) <= SMALL
     if (small && !this.stale && beat === this.beat) return left
     this.beat = beat
     this.blank = false
@@ -746,7 +772,11 @@ class Player {
       ? 0
       : Math.max(0, 1 - Math.abs((now % 5.3) - 3.1) / 0.09)
     model.setLook(wish.path, wish.color, wish.outfit)
-    model.setFace(faceFor(this.mood), 1 - Math.max(blink, swap), canvas.width)
+    model.setFace(
+      faceFor(this.mood),
+      1 - Math.max(blink, swap),
+      boxOf(wish, canvas.width)
+    )
 
     const base = activity?.at(t) ?? restingFrame(wish)
     stage.frame(activity?.scene, base.x, k)
@@ -756,17 +786,19 @@ class Player {
       base,
       from: this.from,
     })
-    stage.look(BOLD, studio.dark)
+    stage.look(wish.listed ? FINE : BOLD, studio.dark, wish.listed)
     // Step back to make room for the props, and in again afterwards.
     this.units = lerp(this.wasUnits, activity ? WIDE : CLOSE, k)
     // 0 up close, 1 with room for props.
     const back = (this.units - CLOSE) / (WIDE - CLOSE)
     const hat = lerp(model.hat, model.room, back)
-    studio.aimSquare(
-      this.units + hat,
-      lerp(MIDDLE, 0, back),
-      lerp(heightAtEase(this.last), 54, back) + hat / 2
-    )
+    if (wish.listed) studio.aimListed(back)
+    else
+      studio.aimSquare(
+        this.units + hat,
+        lerp(MIDDLE, 0, back),
+        lerp(heightAtEase(this.last), 54, back) + hat / 2
+      )
     studio.shoot(model, canvas)
     if (still) return NEVER
     return activity?.once && age > activity.once + 0.5 ? NEVER : 0
