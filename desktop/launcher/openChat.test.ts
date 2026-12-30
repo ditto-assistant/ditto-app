@@ -567,6 +567,20 @@ describe("sending to a chat from the app's own list", () => {
     expect(it.keys).toEqual(["cmd+v", "return"])
   })
 
+  it("only goes there when there is no message", async () => {
+    const it = listing()
+    const go = (name: string) =>
+      sendToOpenChat(claude, "", { ...it.options, chat: chat(name) })
+    expect(await go("Hiring")).toEqual({ sent: true })
+    expect(it.clicks).toEqual(["Hiring"])
+    expect(it.keys).toEqual([])
+    it.app.onClick = () => {}
+    expect(await go("Launch")).toEqual({
+      sent: false,
+      problem: "Couldn’t open “Launch”.",
+    })
+  })
+
   it("leaves the open one as it is", async () => {
     const it = listing()
     expect(await sendTo(it, "Launch")).toEqual({ sent: true })

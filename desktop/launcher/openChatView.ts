@@ -118,8 +118,9 @@ export function openChatGroup(
           ),
         ]
   )
+  const writing = !!text.trim() || files.length > 0
   const now: Group = {
-    label: "Send to",
+    label: writing ? "Send to" : "Open or send to",
     rows: [
       open
         ? row("current", open, `Open in ${app.name}`)
@@ -133,7 +134,7 @@ export function openChatGroup(
             row(
               "new",
               "New chat",
-              `Fills it in. Press Enter in ${app.name} to send`
+              writing ? `Fills it in. Press Enter in ${app.name} to send` : ""
             ),
           ]
         : []),

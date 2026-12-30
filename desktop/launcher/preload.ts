@@ -249,13 +249,15 @@ function run(ui: Elements) {
       ? ""
       : selected.action.type === "ask" ||
           selected.action.type === "send-chat" ||
-          selected.action.type === "send-open-chat"
+          (selected.action.type === "send-open-chat" &&
+            (input.value.trim() || files.length > 0))
         ? "Send"
         : selected.action.type === "open-agent"
           ? "Open chat"
           : selected.action.type === "write-chat"
             ? "Write"
             : selected.action.type === "open-app" ||
+                selected.action.type === "send-open-chat" ||
                 selected.action.type === "open-profile"
               ? "Open"
               : selected.action.type === "copy"
@@ -699,9 +701,8 @@ function run(ui: Elements) {
     if (state.dictation !== "off" || state.openChatBusy) return
     const text = input.value.trim()
     const pictures = files.map(({ file }) => file)
-    const problem =
-      openChatProblem(app, target, text, pictures) ||
-      (text ? "" : "Type a message first")
+    // With nothing written, it goes there instead.
+    const problem = openChatProblem(app, target, text, pictures)
     if (problem) {
       say(problem)
       return
@@ -1018,12 +1019,14 @@ function run(ui: Elements) {
     edited()
     if (phase === "done" && send && state.to?.step === "chat")
       void ask(null, state.to.chat)
-    else if (phase === "done" && send && state.to?.step === "open-chat")
+    else if (phase === "done" && send && state.to?.step === "open-chat") {
+      // Nothing was heard, which is not a wish to leave the bar.
+      if (!input.value.trim()) return say("Didn’t catch that")
       void sendOpenChat(
         state.to.app,
         parseChatTarget(chosen?.replace("open-chat:", "")) ?? "current"
       )
-    else if (phase === "done" && send) {
+    } else if (phase === "done" && send) {
       const row = rows.find((candidate) => candidate.key === chosen)
       void ask(
         row?.action.type === "ask"

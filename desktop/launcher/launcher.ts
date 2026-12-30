@@ -660,15 +660,23 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           return false
         const text = raw.trim()
         const pictures = parseFiles(attached)
-        if (!text || openChatProblem(chatApp, target, text, pictures))
-          return false
+        if (openChatProblem(chatApp, target, text, pictures)) return false
         // One left behind must not go unnoticed.
         if (Array.isArray(attached) && attached.length !== pictures.length)
           return false
         hide()
-        const outcome =
+        // These need no permission: macOS opens them.
+        const opening =
           target === "new"
-            ? await shell.openExternal(newClaudeChat(text)).then(
+            ? shell.openExternal(newClaudeChat(text))
+            : target === "current" && !text
+              ? shell.openPath(chatApp.id).then((problem) => {
+                  if (problem) throw new Error(problem)
+                })
+              : null
+        const outcome =
+          opening !== null
+            ? await opening.then(
                 () => ({ sent: true as const }),
                 () => ({
                   sent: false as const,
@@ -696,7 +704,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               })
         // A reason can name a chat, and a chat can name a person.
         const how = outcome.sent
-          ? "sent"
+          ? text
+            ? "sent"
+            : "opened"
           : outcome.placed
             ? "placed"
             : outcome.problem?.replace(/“.*”/su, "a chat")

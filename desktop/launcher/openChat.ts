@@ -144,7 +144,7 @@ class Problem extends Error {
 
 /** Documented to open a new chat with the message filled in, never sent. */
 export const newClaudeChat = (text: string) =>
-  `claude://claude.ai/new?q=${encodeURIComponent(text)}`
+  `claude://claude.ai/new${text ? `?q=${encodeURIComponent(text)}` : ""}`
 
 /**
  * A small Mac helper holds the clipboard and gives back what was on it when
@@ -214,6 +214,7 @@ export async function accessibilityTurnedOn(
   return false
 }
 
+/** With no text, it only goes to the chat. */
 export async function sendToOpenChat(
   app: LauncherApp,
   text: string,
@@ -311,9 +312,12 @@ export async function sendToOpenChat(
           list(seen).open === chat.name ? true : null
         )
         if (!opened)
-          throw new Problem(`Couldn’t open “${chat.name}”. Nothing was sent.`)
+          throw new Problem(
+            `Couldn’t open “${chat.name}”.${text ? " Nothing was sent." : ""}`
+          )
       }
     }
+    if (!text) return { sent: true }
     // An app describes its page only once it is asked, so the first looks can
     // come back empty.
     let partial: Field[] = []
