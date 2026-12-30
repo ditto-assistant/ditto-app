@@ -3850,7 +3850,6 @@
   "Choose where a secret works": "비밀이 사용되는 위치 선택",
   "Choose where chats come from": "채팅 출처 선택",
   "Choose where each Space goes": "각 스페이스가 어디로 이동할지 선택",
-  "Choose where notifications go": "알림을 받을 곳 선택",
   "Choose where web links open by default.": "웹 링크가 기본적으로 열릴 위치를 선택하세요.",
   "Choose whether a subject is visible, hidden, or locked from its details. Use Show hidden in the subject list to find hidden subjects, and manage locked subjects in Settings under Security. Unlock them with a passkey or PIN.": "세부 정보에서 주제를 표시하거나 숨기거나 잠글지 선택할 수 있습니다. 숨겨진 주제를 찾으려면 주제 목록에서 숨겨진 항목 표시를 사용하고, 설정의 보안에서 잠긴 주제를 관리하세요. 패스키 또는 PIN으로 잠금을 해제할 수 있습니다.",
   "Choose whether Ditto can access your built-in browser history.": "Ditto가 내장 브라우저 기록에 액세스할 수 있는지 선택하세요.",
@@ -17724,7 +17723,6 @@
   "Sessions": "세션",
   "Sessions are always listed. Turn on trace recording to also keep every request as a JSON object in your storage, grouped by session.": "세션은 항상 나열됩니다. 추적 기록을 켜서 모든 요청을 세션별로 그룹화된 JSON 객체로 저장소에 보관할 수도 있습니다.",
   "Sessions currently allowed to use your secrets without asking again.": "현재 비밀번호를 다시 묻지 않고 사용할 수 있도록 허용된 세션입니다.",
-  "Set a connected chat as a notification channel": "연결된 채팅을 알림 채널로 설정",
   "Set a Ditto handle first to create your agent email subdomain.": "에이전트 이메일 하위 도메인을 만들려면 먼저 Ditto 핸들을 설정하세요.",
   "Set a fee for messages to your agent": "에이전트에 보내는 메시지의 요금을 설정하세요",
   "Set a key for supported connectors": "지원되는 커넥터의 키 설정",
@@ -23012,7 +23010,6 @@
   "You can now edit your first and last name in your profile settings for better personalization": "이제 프로필 설정에서 이름과 성을 수정하여 더욱 맞춤화된 환경을 이용할 수 있습니다.",
   "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access.": "이제 친구가 사용자 이름을 설정하지 않았더라도 공유 파일에 대한 액세스 권한을 부여할 수 있습니다. 공유에 실패하면 Ditto가 문제를 설명하고 선택 항목을 저장된 액세스 권한과 동기화된 상태로 유지합니다.",
   "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": "이제 언제든지 헤더에서 설정을 나갈 수 있으므로, 단계를 놓쳐도 Ditto의 다른 기능으로 이동할 방법이 사라지지 않습니다. 추천 팀이 다른 채팅에 표시될 때 해당 팀을 추가하거나 무시하는 것도 응답으로 간주되며, Ditto에서 해당 응답을 저장하지 못한 경우 다시 시도할 수 있습니다.",
-  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "이제 연결된 채팅의 메뉴에서 메모리 저장 및 음소거 옵션과 함께 해당 채팅을 알림 채널로 설정할 수 있습니다.",
   "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet.": "이제 Ditto가 메모리에서 연결을 계속 구축하는 동안에도 라이브러리에서 주제를 열 수 있습니다. 아직 세부 정보 보기가 없는 행을 선택할 필요가 없습니다.",
   "You can now open the Ditto pane directly from the Home header when using its compact layout.": "이제 컴팩트 레이아웃을 사용할 때 홈 헤더에서 바로 Ditto 패널을 열 수 있습니다.",
   "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.": "이제 + 메뉴를 사용할 때와 마찬가지로 PDF, 스프레드시트 및 기타 파일을 작성창에 붙여넣을 수 있습니다. 파일을 붙여넣어도 컴퓨터에서 복사한 파일 이름이 추가 메시지 텍스트로 삽입되지 않습니다.",
@@ -23578,5 +23575,8 @@
   "Zoom In": "확대",
   "Zoom level": "확대/축소 수준",
   "Zoom out": "축소",
-  "Zoom Out": "축소"
+  "Zoom Out": "축소",
+  "Choose where notifications go": "알림을 받을 곳 선택",
+  "Set a connected chat as a notification channel": "연결된 채팅을 알림 채널로 설정",
+  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "이제 연결된 채팅의 메뉴에서 메모리 저장 및 음소거 옵션과 함께 해당 채팅을 알림 채널로 설정할 수 있습니다."
 }

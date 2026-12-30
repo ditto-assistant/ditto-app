@@ -3850,7 +3850,6 @@
   "Choose where a secret works": "Auswählen, wo ein Geheimnis funktioniert",
   "Choose where chats come from": "Wähle aus, woher Chats stammen",
   "Choose where each Space goes": "Wähle aus, wohin jeder Space verschoben wird",
-  "Choose where notifications go": "Wähle aus, wohin Benachrichtigungen gesendet werden",
   "Choose where web links open by default.": "Wähle aus, wo Weblinks standardmäßig geöffnet werden.",
   "Choose whether a subject is visible, hidden, or locked from its details. Use Show hidden in the subject list to find hidden subjects, and manage locked subjects in Settings under Security. Unlock them with a passkey or PIN.": "Lege in den Details fest, ob ein Thema sichtbar, verborgen oder gesperrt ist. Verwende in der Themenliste „Verborgene anzeigen“, um verborgene Themen zu finden, und verwalte gesperrte Themen in den Einstellungen unter „Sicherheit“. Entsperre sie mit einem Passkey oder einer PIN.",
   "Choose whether Ditto can access your built-in browser history.": "Wähle aus, ob Ditto auf deinen Verlauf im integrierten Browser zugreifen darf.",
@@ -17724,7 +17723,6 @@
   "Sessions": "Sitzungen",
   "Sessions are always listed. Turn on trace recording to also keep every request as a JSON object in your storage, grouped by session.": "Sitzungen werden immer aufgelistet. Aktivieren Sie die Trace-Aufzeichnung, um auch jede Anfrage als JSON-Objekt in Ihrem Speicher, gruppiert nach Sitzung, zu speichern.",
   "Sessions currently allowed to use your secrets without asking again.": "Sitzungen, die derzeit deine Geheimnisse verwenden dürfen, ohne erneut zu fragen.",
-  "Set a connected chat as a notification channel": "Einen verbundenen Chat als Benachrichtigungskanal festlegen",
   "Set a Ditto handle first to create your agent email subdomain.": "Lege zuerst einen Ditto-Handle fest, um deine Agent-E-Mail-Subdomain zu erstellen.",
   "Set a fee for messages to your agent": "Lege eine Gebühr für Nachrichten an deinen Agenten fest",
   "Set a key for supported connectors": "Einen Schlüssel für unterstützte Konnektoren festlegen",
@@ -23012,7 +23010,6 @@
   "You can now edit your first and last name in your profile settings for better personalization": "Du kannst jetzt deinen Vor- und Nachnamen in deinen Profileinstellungen bearbeiten, um die Personalisierung zu verbessern",
   "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access.": "Du kannst jetzt einem Freund Zugriff auf eine freigegebene Datei gewähren, auch wenn er noch keinen Benutzernamen festgelegt hat. Falls das Teilen fehlschlägt, erklärt Ditto das Problem und hält die Auswahl mit dem gespeicherten Zugriff synchron.",
   "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": "Du kannst die Einrichtung jetzt jederzeit über die Kopfzeile verlassen. So führt ein übersprungener Schritt nicht dazu, dass du keinen Zugriff mehr auf den restlichen Bereich von Ditto hast. Wenn ein vorgeschlagenes Team in einem anderen Chat angezeigt wird, gilt das Hinzufügen oder Ausblenden ebenfalls als deine Antwort. Wenn Ditto diese Antwort nicht speichern konnte, kannst du es erneut versuchen.",
-  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "Du kannst jetzt über das Menü eines verbundenen Chats diesen als Benachrichtigungskanal festlegen – neben den Optionen zum Speichern von Erinnerungen und Stummschalten.",
   "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet.": "Sie können jetzt ein Thema aus der Bibliothek öffnen, während Ditto in den Erinnerungen noch seine Verknüpfungen erstellt, statt eine Zeile auszuwählen, für die noch keine Detailansicht verfügbar ist.",
   "You can now open the Ditto pane directly from the Home header when using its compact layout.": "Du kannst den Ditto-Bereich jetzt direkt über den Home-Header öffnen, wenn du das kompakte Layout verwendest.",
   "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.": "Du kannst jetzt PDFs, Tabellen und andere Dateien in den Editor einfügen, genauso wie über das +-Menü. Beim Einfügen einer Datei wird der von deinem Computer kopierte Dateiname nicht als zusätzlicher Nachrichtentext hinzugefügt.",
@@ -23578,5 +23575,8 @@
   "Zoom In": "Vergrößern",
   "Zoom level": "Zoomstufe",
   "Zoom out": "Verkleinern",
-  "Zoom Out": "Verkleinern"
+  "Zoom Out": "Verkleinern",
+  "Choose where notifications go": "Wähle aus, wohin Benachrichtigungen gesendet werden",
+  "Set a connected chat as a notification channel": "Einen verbundenen Chat als Benachrichtigungskanal festlegen",
+  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "Du kannst jetzt über das Menü eines verbundenen Chats diesen als Benachrichtigungskanal festlegen – neben den Optionen zum Speichern von Erinnerungen und Stummschalten."
 }

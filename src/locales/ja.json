@@ -3850,7 +3850,6 @@
   "Choose where a secret works": "シークレットの使用場所を選択",
   "Choose where chats come from": "チャットの取得元を選択",
   "Choose where each Space goes": "各スペースの移動先を選択",
-  "Choose where notifications go": "通知の送信先を選択",
   "Choose where web links open by default.": "ウェブリンクをデフォルトで開く場所を選択します。",
   "Choose whether a subject is visible, hidden, or locked from its details. Use Show hidden in the subject list to find hidden subjects, and manage locked subjects in Settings under Security. Unlock them with a passkey or PIN.": "詳細から、サブジェクトを表示、非表示、またはロックのいずれにするかを選択できます。非表示のサブジェクトを見つけるには、サブジェクトリストで「非表示を表示」を使用してください。ロックされたサブジェクトは、設定の「セキュリティ」で管理できます。パスキーまたはPINでロックを解除します。",
   "Choose whether Ditto can access your built-in browser history.": "Dittoが内蔵ブラウザーの履歴にアクセスできるかどうかを選択します。",
@@ -17724,7 +17723,6 @@
   "Sessions": "セッション",
   "Sessions are always listed. Turn on trace recording to also keep every request as a JSON object in your storage, grouped by session.": "セッションは常に一覧表示されます。トレース記録をオンにすると、すべてのリクエストがJSONオブジェクトとしてストレージに保存され、セッションごとにグループ化されます。",
   "Sessions currently allowed to use your secrets without asking again.": "現在、再度確認せずにシークレットの使用を許可されているセッション",
-  "Set a connected chat as a notification channel": "接続済みのチャットを通知チャンネルに設定",
   "Set a Ditto handle first to create your agent email subdomain.": "エージェント用メールサブドメインを作成するには、まずDittoハンドルを設定してください。",
   "Set a fee for messages to your agent": "エージェントへのメッセージ料金を設定",
   "Set a key for supported connectors": "対応しているコネクタのキーを設定する",
@@ -23012,7 +23010,6 @@
   "You can now edit your first and last name in your profile settings for better personalization": "プロフィール設定で姓と名を編集して、よりパーソナライズできるようになりました",
   "You can now grant a friend access to a shared file even if they haven’t set a username. If sharing fails, Ditto explains the issue and keeps the selection in sync with the saved access.": "ユーザー名を設定していない友達にも、共有ファイルへのアクセス権を付与できるようになりました。共有に失敗した場合は、Dittoが問題を説明し、選択内容を保存済みのアクセス権と同期します。",
   "You can now leave setup from the header at any time, so a missed step won't leave you without a way to reach the rest of Ditto. Adding or dismissing a suggested team also counts as your answer when the team appears in another chat, and Ditto lets you retry if it couldn't save that answer.": "これで、ヘッダーからいつでもセットアップを終了できるようになりました。手順を飛ばしても、Dittoの他の機能にアクセスできなくなることはありません。おすすめのチームが別のチャットに表示されたときは、そのチームを追加するか閉じることで回答したことになり、回答を保存できなかった場合はDittoで再試行できます。",
-  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "接続済みのチャットのメニューから、メモリへの保存やミュートのオプションと同様に、そのチャットを通知チャンネルとして設定できるようになりました。",
   "You can now open a subject from the Library while Ditto is still building its connections in Memories, instead of selecting a row that has no detail view yet.": "Dittoが「メモリー」で関連付けを構築中でも、詳細表示のない行を選択するのではなく、「ライブラリ」から対象を開けるようになりました。",
   "You can now open the Ditto pane directly from the Home header when using its compact layout.": "コンパクトレイアウトの使用時に、ホームのヘッダーからDittoペインを直接開けるようになりました。",
   "You can now paste PDFs, spreadsheets, and other files into the composer, just as you can with the + menu. Pasting a file won’t add the filename copied by your computer as extra message text.": "これで、+ メニューを使う場合と同じように、PDF、スプレッドシート、その他のファイルを作成画面に貼り付けられるようになりました。ファイルを貼り付けても、コンピューターでコピーされたファイル名が追加のメッセージテキストとして挿入されることはありません。",
@@ -23578,5 +23575,8 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Choose where notifications go": "通知の送信先を選択",
+  "Set a connected chat as a notification channel": "接続済みのチャットを通知チャンネルに設定",
+  "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": "接続済みのチャットのメニューから、メモリへの保存やミュートのオプションと同様に、そのチャットを通知チャンネルとして設定できるようになりました。"
 }
