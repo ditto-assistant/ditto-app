@@ -107,3 +107,67 @@ it("retries a failed pre-move account_merge_failed request in the simulator", as
     stage: "data_moved",
   })
 })
+
+it("allows starting a merge while an incoming pending request exists and supports decline-all and decline-for-good undo", async () => {
+  resetAccountMergeSimulatorState(["incoming"])
+  const listed = await fetchDittoAPI(
+    "/api/v5/account-merge",
+    z.object({
+      requests: z.array(z.object({ id: z.string(), role: z.string() })),
+      pendingIncomingCount: z.number(),
+    })
+  )
+  expect(listed.err).toBeUndefined()
+  expect(listed.ok!.pendingIncomingCount).toBe(1)
+  const incomingId = listed.ok!.requests[0]!.id
+
+  // Incoming pending request must not block starting an outgoing merge.
+  const space = personalGraphs()[0]
+  const started = await fetchDittoAPI(
+    "/api/v5/account-merge",
+    z.object({ id: z.string() }).passthrough(),
+    {
+      method: "POST",
+      body: {
+        targetEmail: SIM_GMAIL_ACCOUNT.email,
+        confirmEmail: SIM_PRIMARY_ACCOUNT.email,
+        plan: {
+          spaces: [{ source: space!.appID, action: "merge", into: "main" }],
+        },
+      },
+    }
+  )
+  expect(started.err).toBeUndefined()
+
+  // Decline incoming for good, list declines, and undo.
+  const declined = await fetchDittoAPI(
+    `/api/v5/account-merge/${incomingId}/cancel`,
+    z.object({ ok: z.boolean() }),
+    { method: "POST", body: { forGood: true } }
+  )
+  expect(declined.err).toBeUndefined()
+
+  const declines = await fetchDittoAPI(
+    "/api/v5/account-merge/declines",
+    z.object({ declines: z.array(z.object({ id: z.string() })) })
+  )
+  expect(declines.err).toBeUndefined()
+  expect(declines.ok!.declines).toHaveLength(1)
+
+  const undone = await fetchDittoAPI(
+    `/api/v5/account-merge/declines/${declines.ok!.declines[0]!.id}`,
+    z.object({ ok: z.boolean() }),
+    { method: "DELETE" }
+  )
+  expect(undone.err).toBeUndefined()
+
+  // Decline-all clears open incoming requests and returns { ok: true, declined }.
+  resetAccountMergeSimulatorState(["incoming"])
+  const declinedAll = await fetchDittoAPI(
+    "/api/v5/account-merge/decline-all",
+    z.object({ ok: z.boolean(), declined: z.number() }),
+    { method: "POST", body: {} }
+  )
+  expect(declinedAll.err).toBeUndefined()
+  expect(declinedAll.ok).toEqual({ ok: true, declined: 1 })
+})

@@ -93081,6 +93081,90 @@
     "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message.": {
       "hash": "795b12b5841585f2",
       "source": "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message."
+    },
+    "Another account": {
+      "hash": "6b8873e8a8d9e553",
+      "source": "Another account"
+    },
+    "Before merging, make sure both accounts have encryption set up if either has encrypted Spaces, and that neither account has a running deletion.": {
+      "hash": "f586e53aa2df705c",
+      "source": "Before merging, make sure both accounts have encryption set up if either has encrypted Spaces, and that neither account has a running deletion."
+    },
+    "Couldn't decline incoming merge requests": {
+      "hash": "195d94a04ab19a95",
+      "source": "Couldn't decline incoming merge requests"
+    },
+    "Couldn't decline the merge request": {
+      "hash": "5367f2a6c8a4d485",
+      "source": "Couldn't decline the merge request"
+    },
+    "Couldn't load declined merge senders": {
+      "hash": "52287a257d462d41",
+      "source": "Couldn't load declined merge senders"
+    },
+    "Couldn't undo that decline": {
+      "hash": "e65d017050e76090",
+      "source": "Couldn't undo that decline"
+    },
+    "Decline all": {
+      "hash": "40e5737c2c4124c5",
+      "source": "Decline all"
+    },
+    "Decline for good": {
+      "hash": "79e2787313954c72",
+      "source": "Decline for good"
+    },
+    "Declined for good {0}. Future merge requests from this account are hidden.": {
+      "hash": "d542eede4c313908",
+      "source": "Declined for good {0}. Future merge requests from this account are hidden."
+    },
+    "Declined merge senders": {
+      "hash": "71d582ad7c8ecb6b",
+      "source": "Declined merge senders"
+    },
+    "Future merge requests from this account are hidden.": {
+      "hash": "9d5cf5bf6d506a71",
+      "source": "Future merge requests from this account are hidden."
+    },
+    "If this account exists, the request is waiting there for 24 hours. Check the spelling. Ditto deletes {0} after {1} approves. Nothing moves until then.": {
+      "hash": "a484a5095b4dfcaa",
+      "source": "If this account exists, the request is waiting there for 24 hours. Check the spelling. Ditto deletes {0} after {1} approves. Nothing moves until then."
+    },
+    "Incoming merge requests declined": {
+      "hash": "5d68e64f27496dac",
+      "source": "Incoming merge requests declined"
+    },
+    "Merge request declined for good": {
+      "hash": "81099eae49baef6e",
+      "source": "Merge request declined for good"
+    },
+    "Merge sender unblocked": {
+      "hash": "63749735c01cc15e",
+      "source": "Merge sender unblocked"
+    },
+    "Newest requests appear first. Decline any you don't expect.": {
+      "hash": "02b198a3df8a4bb5",
+      "source": "Newest requests appear first. Decline any you don't expect."
+    },
+    "Request sent to {0}. If this account exists, the request is waiting there for 24 hours. Check the spelling.": {
+      "hash": "7fe08a2a323384ff",
+      "source": "Request sent to {0}. If this account exists, the request is waiting there for 24 hours. Check the spelling."
+    },
+    "Showing the newest {0} of {1} incoming merge requests": {
+      "hash": "11b62981292dbb07",
+      "source": "Showing the newest {0} of {1} incoming merge requests"
+    },
+    "Sign in to that account, open Settings › Account › Merge or delete account, and approve the request. Ditto deletes {0} after approval. Nothing moves until then, and you can cancel the request from the same page.": {
+      "hash": "663e2ae41cdef5dd",
+      "source": "Sign in to that account, open Settings › Account › Merge or delete account, and approve the request. Ditto deletes {0} after approval. Nothing moves until then, and you can cancel the request from the same page."
+    },
+    "Try again to view or unblock accounts you declined.": {
+      "hash": "ca9d25c6142afac8",
+      "source": "Try again to view or unblock accounts you declined."
+    },
+    "{0} incoming merge requests": {
+      "hash": "cb224d70c26b0dd6",
+      "source": "{0} incoming merge requests"
     }
   }
 }

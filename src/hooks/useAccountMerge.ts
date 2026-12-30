@@ -335,6 +335,9 @@ export function useCancelAccountMerge() {
       )
     },
     onError: (error, vars) => {
+      void queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+      })
       notifyError(error, t, {
         operation: vars.decline
           ? t(msg("Couldn't decline the merge request"))
@@ -365,6 +368,9 @@ export function useDeclineAllAccountMerges() {
         toast.success(t(msg("Incoming merge requests declined")))
       },
       onError: (error) => {
+        void queryClient.invalidateQueries({
+          queryKey: [ACCOUNT_MERGE_REQUESTS_KEY],
+        })
         notifyError(error, t, {
           operation: t(msg("Couldn't decline incoming merge requests")),
           where: WHERE,
@@ -402,6 +408,9 @@ export function useUndoAccountMergeDecline() {
       toast.success(t(msg("Merge sender unblocked")))
     },
     onError: (error) => {
+      void queryClient.invalidateQueries({
+        queryKey: [ACCOUNT_MERGE_DECLINES_KEY],
+      })
       notifyError(error, t, {
         operation: t(msg("Couldn't undo that decline")),
         where: WHERE,

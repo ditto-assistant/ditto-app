@@ -529,15 +529,17 @@ const sameEmail = (a: unknown, b: string) =>
   a.trim() !== "" &&
   a.trim().toLowerCase() === b.trim().toLowerCase()
 
-const live = (uid: string) =>
+const hasRunningOrFinishFailed = (uid: string) =>
   requests.some(
     (r) =>
       (r.sourceUid === uid || r.targetUid === uid) &&
-      (advance(r).status === "pending" ||
-        r.status === "running" ||
+      (advance(r).status === "running" ||
         // A merge whose last step needs finishing still holds both accounts.
         (r.status === "failed" && r.errorCode === "finish_failed"))
   )
+
+const hasOutgoingPending = (uid: string) =>
+  requests.some((r) => r.sourceUid === uid && advance(r).status === "pending")
 
 export const accountMergeRoutes: SimulatorRoute[] = [
   // ----- Space merge -----
@@ -695,7 +697,7 @@ export const accountMergeRoutes: SimulatorRoute[] = [
           : "account_merge_confirm_private_chats",
         "Not confirmed"
       )
-    if (live(uid) || live(targetUid))
+    if (hasOutgoingPending(uid) || hasRunningOrFinishFailed(uid))
       return coded(409, "account_merge_in_progress", "In progress")
     const plan = normalizePlan(uid, targetUid, body.plan)
     if (!plan) return coded(400, "account_merge_invalid", "Invalid plan")
@@ -730,6 +732,11 @@ export const accountMergeRoutes: SimulatorRoute[] = [
       return coded(400, "account_merge_invalid", "Invalid plan")
     if (blockers(request.sourceUid).length > 0)
       return coded(409, "account_merge_blocked", "Blocked")
+    if (
+      hasRunningOrFinishFailed(request.sourceUid) ||
+      hasRunningOrFinishFailed(request.targetUid)
+    )
+      return coded(409, "account_merge_in_progress", "In progress")
     request.status = "running"
     request.stage = "data_moved"
     request.targetApprovedAt = new Date().toISOString()
@@ -813,7 +820,7 @@ export const accountMergeRoutes: SimulatorRoute[] = [
         }
       }
     }
-    return { declined: count }
+    return { ok: true, declined: count }
   }),
   route("GET", "/api/v5/account-merge/declines", (ctx) => {
     const uid = actingUid(ctx)

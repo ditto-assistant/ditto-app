@@ -51,6 +51,7 @@ import {
 import { ConfirmCancelledError } from "@/lib/confirmIdentity"
 import { queryData } from "@/lib/queryData"
 import { toast } from "@/lib/toast"
+import { getErrorStatus } from "@/types/errors"
 import {
   DeletionWarning,
   ExpiresIn,
@@ -150,6 +151,14 @@ function AccountMergeRequests() {
   // this account would silently expire.
   const loadFailed = () =>
     requestsQuery.isError && queryData(requestsQuery) === undefined
+  // Ignore 404 during a rolling deploy where the frontend ships ahead of the
+  // /declines endpoint, but surface real load errors so users can retry.
+  const declinesLoadFailed = () =>
+    declinesQuery.isError &&
+    queryData(declinesQuery) === undefined &&
+    getErrorStatus(declinesQuery.error) !== 404
+
+  const busy = () => cancel.isPending || declineAll.isPending || retry.isPending
 
   return (
     <Show
@@ -157,7 +166,8 @@ function AccountMergeRequests() {
         requests().length > 0 ||
         loadFailed() ||
         history().length > 0 ||
-        declines().length > 0
+        declines().length > 0 ||
+        declinesLoadFailed()
       }
     >
       <Show when={history().length > 0}>
@@ -208,7 +218,26 @@ function AccountMergeRequests() {
               }
             />
           </Show>
-          <Show when={totalPendingIncoming() > 1}>
+          <For each={otherRequests()} keyed={(request) => request.id}>
+            {(request) => (
+              <MergeRequestRow
+                request={request()}
+                busy={busy()}
+                onReview={() => setReviewing(snapshot(request()))}
+                onCancel={(decline, forGood) =>
+                  void cancel
+                    .mutate({ id: request().id, decline, forGood })
+                    .catch(() => {})
+                }
+                onRetry={() =>
+                  void retry.mutate({ id: request().id }).catch(() => {})
+                }
+              />
+            )}
+          </For>
+          <Show
+            when={incomingPending().length > 0 && totalPendingIncoming() > 1}
+          >
             <SettingsRow
               title={
                 <Show
@@ -237,9 +266,7 @@ function AccountMergeRequests() {
                 <ModalButton
                   variant="outline"
                   class={rowButton}
-                  disabled={
-                    cancel.isPending || declineAll.isPending || retry.isPending
-                  }
+                  disabled={busy()}
                   onClick={() => void declineAll.mutate({}).catch(() => {})}
                   data-testid="merge-decline-all"
                 >
@@ -248,13 +275,11 @@ function AccountMergeRequests() {
               }
             />
           </Show>
-          <For each={requests()} keyed={(request) => request.id}>
+          <For each={incomingPending()} keyed={(request) => request.id}>
             {(request) => (
               <MergeRequestRow
                 request={request()}
-                busy={
-                  cancel.isPending || declineAll.isPending || retry.isPending
-                }
+                busy={busy()}
                 onReview={() => setReviewing(snapshot(request()))}
                 onCancel={(decline, forGood) =>
                   void cancel
@@ -269,11 +294,33 @@ function AccountMergeRequests() {
           </For>
         </SettingsGroup>
       </Show>
-      <Show when={declines().length > 0}>
+      <Show when={declines().length > 0 || declinesLoadFailed()}>
         <SettingsGroup
           title={<T>Declined merge senders</T>}
           class="account-merge-declines"
         >
+          <Show when={declinesLoadFailed()}>
+            <SettingsRow
+              tone="warning"
+              role="alert"
+              icon={<TriangleAlert class="size-4" aria-hidden="true" />}
+              title={<T>Couldn't load declined merge senders</T>}
+              description={
+                <T>Try again to view or unblock accounts you declined.</T>
+              }
+              action={
+                <ModalButton
+                  variant="outline"
+                  class={rowButton}
+                  disabled={declinesQuery.isFetching}
+                  onClick={() => void declinesQuery.refetch()}
+                  data-testid="merge-declines-retry"
+                >
+                  <T>Try again</T>
+                </ModalButton>
+              }
+            />
+          </Show>
           <For each={declines()} keyed={(entry) => entry.id}>
             {(entry) => (
               <SettingsRow
@@ -284,16 +331,15 @@ function AccountMergeRequests() {
                 }
                 description={
                   <Show
-                    when={entry().createdAt}
+                    when={formatMergeTime(entry().createdAt)}
                     fallback={
                       <T>Future merge requests from this account are hidden.</T>
                     }
                   >
-                    {(at) => (
+                    {(when) => (
                       <T>
-                        Declined for good{" "}
-                        <Var name="when">{formatMergeTime(at())}</Var>. Future
-                        merge requests from this account are hidden.
+                        Declined for good <Var name="when">{when()}</Var>.
+                        Future merge requests from this account are hidden.
                       </T>
                     )}
                   </Show>
@@ -596,7 +642,11 @@ function MergeRequestRow(props: {
               >
                 <T>Decline for good</T>
               </ModalButton>
-              <ModalButton class={rowButton} onClick={() => props.onReview()}>
+              <ModalButton
+                class={rowButton}
+                disabled={props.busy}
+                onClick={() => props.onReview()}
+              >
                 <T>Review</T>
               </ModalButton>
             </span>
