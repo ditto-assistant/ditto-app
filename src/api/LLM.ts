@@ -60,6 +60,11 @@ export interface PromptRequestContext {
   platform: string
   androidStreamingModeration: string
   timezoneOffset: number
+  /**
+   * This app can show a message inside the running reply (`chat.user_message`),
+   * so the backend may put one sent mid-reply there.
+   */
+  showsJoinedMessages: true
 }
 
 export function getPromptRequestContext(
@@ -75,6 +80,7 @@ export function getPromptRequestContext(
         ? ANDROID_STREAMING_MODERATION_OBFUSCATED_V1
         : "",
     timezoneOffset: getUserTimezoneOffset(),
+    showsJoinedMessages: true,
   }
 }
 

@@ -60,6 +60,8 @@ export interface ContentV2 {
   // (set by the backend on read), so the app can open it as an editable artifact
   // instead of a download-only file.
   artifactId?: string
+  /** On a `user_message` part: the turn id the message had on its own. */
+  messageId?: string
   // image-specific properties
   alt?: string
   // reasoning-specific properties
