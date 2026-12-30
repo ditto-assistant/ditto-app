@@ -58,11 +58,13 @@ import {
   goalPieces,
   humanizeInputName,
   inputKind,
+  inputNameFromLabel,
   inputProblems,
   type InputShape,
   insertToken,
   parseDefault,
   relabelInput,
+  renameInputRefs,
   shapeHasChoices,
   shapeTypeAndKind,
   stepUsesInput,
@@ -1242,17 +1244,61 @@ export const WorkflowEditor: Component<{
     set((s) => {
       s.inputs = s.inputs.filter((x) => x.id !== id)
     })
-  // The Name field edits the label. A new input's machine name follows its
-  // label until the person leaves the field (or a step starts reading it, or
-  // the workflow is saved); from then on it is fixed, so renaming an input
-  // never touches the steps or anything that calls the workflow.
+  // The Name field edits the label. The machine name of an input that was
+  // never saved follows it: letter by letter the first time, and after that
+  // when the person leaves the field, together with the steps that read it.
+  // A saved input keeps its name, so nothing that calls the workflow breaks.
   const renameInput = (id: number, label: string) => {
     const input = f.inputs.find((x) => x.id === id)
     if (!input) return
     const others = f.inputs.filter((x) => x.id !== id).map((o) => o.name)
-    const referenced =
-      !!input.name && f.steps.some((s) => stepUsesInput(s, input.name))
-    setInput(id, relabelInput(input, label, others, referenced))
+    setInput(id, relabelInput(input, label, others))
+  }
+  // The person finished typing a name. Every unsaved input is looked at: one
+  // that had to be "topic_2" can be "topic" once the other Topic is Subject.
+  const settleInputNames = () => {
+    const renamed: [from: string, to: string][] = []
+    set((s) => {
+      for (const input of s.inputs) {
+        if (input.nameFixed || !input.name || !input.label.trim()) continue
+        input.nameSettled = true
+        const from = input.name
+        const to = inputNameFromLabel(
+          input.label,
+          s.inputs.filter((x) => x.id !== input.id).map((x) => x.name)
+        )
+        if (to === from) continue
+        const patches = s.steps.map((step) => renameInputRefs(step, from, to))
+        if (patches.includes(null)) continue
+        s.steps.forEach((step, k) => {
+          if (stepUsesInput(step, from)) Object.assign(step, patches[k])
+        })
+        input.name = to
+        renamed.push([from, to])
+      }
+    })
+    if (!renamed.length) return
+    // A removed step that Undo can bring back, and a value typed for a try,
+    // go by the same name.
+    setRemovedSteps((all) =>
+      all.map((r) => ({
+        ...r,
+        step: renamed.reduce(
+          (step, [from, to]) => ({
+            ...step,
+            ...renameInputRefs(step, from, to),
+          }),
+          r.step
+        ),
+      }))
+    )
+    setTryValues((values) =>
+      renamed.reduce((all, [from, to]) => {
+        if (!(from in all)) return all
+        const { [from]: value, ...rest } = all
+        return { ...rest, [to]: value }
+      }, values)
+    )
   }
   const fixInputName = (id: number) => {
     const input = f.inputs.find((x) => x.id === id)
@@ -1293,12 +1339,19 @@ export const WorkflowEditor: Component<{
   const inputLabelsFor = (s: WFStep) =>
     f.inputs
       .filter((i) => stepUsesInput(s, i.name))
-      .map((i) => i.label.trim() || humanizeInputName(i.name))
+      .map((i) => {
+        const label = i.label.trim() || humanizeInputName(i.name)
+        // Shown under the step's text, which has the name it was saved with:
+        // say which one is which when that is not what its label says.
+        return inputNameFromLabel(label) === i.name
+          ? label
+          : `${label} (inputs.${i.name})`
+      })
   const missingInputsFor = (s: WFStep) =>
     unknownInputRefs(
       s,
       f.inputs.map((i) => i.name)
-    )
+    ).map(humanizeInputName)
 
   // "Insert an input": the reference the runner actually resolves, at the
   // caret. An AI goal names it (`inputs.topic`, read off the inputs the runner
@@ -1312,8 +1365,8 @@ export const WorkflowEditor: Component<{
     const text = isCode ? step.script : step.goal
     const start = field?.selectionStart ?? text.length
     const end = field?.selectionEnd ?? text.length
-    // A step reads it now, so its name is fixed from here on.
-    fixInputName(input.id)
+    // A step reads it now, so its name no longer changes on its own.
+    if (!input.nameSettled) setInput(input.id, { nameSettled: true })
     const token = `${isCode ? "context." : ""}inputs.${input.name}`
     const next = insertToken(text, start, end, token)
     setStep(step.id, {
@@ -3028,7 +3081,7 @@ export const WorkflowEditor: Component<{
                     </p>
                   </Show>
                   <Show when={missingInputsFor(step).length}>
-                    <p class="text-[var(--app-warning,var(--foreground))]">
+                    <p class="text-amber-700 dark:text-amber-400">
                       {t(
                         msg(
                           "Mentions an input that no longer exists: {{names}}"
@@ -3093,7 +3146,7 @@ export const WorkflowEditor: Component<{
           </Show>
         </div>
         <Show when={!stepEditing(step) && missingInputsFor(step).length}>
-          <p class="mt-2 text-xs text-[var(--app-warning,var(--foreground))]">
+          <p class="mt-2 text-xs text-amber-700 dark:text-amber-400">
             {t(msg("Mentions an input that no longer exists: {{names}}"), {
               names: missingInputsFor(step).join(", "),
             })}
@@ -3970,7 +4023,7 @@ export const WorkflowEditor: Component<{
                 scheduled={scheduled()}
                 onAdd={addInput}
                 onLabel={renameInput}
-                onLabelDone={fixInputName}
+                onLabelDone={settleInputNames}
                 onShape={setInputShape}
                 onOptions={setInputOptions}
                 onAllowOther={setInputAllowOther}

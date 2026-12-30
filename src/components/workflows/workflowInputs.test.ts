@@ -16,6 +16,7 @@ import {
   optionsToText,
   parseDefault,
   relabelInput,
+  renameInputRefs,
   shapeTypeAndKind,
   stepUsesInput,
   textToOptions,
@@ -177,7 +178,7 @@ describe("labels and names", () => {
   it("gives a legacy input a label only when the person edits it", () => {
     const legacy = param({ name: "repo_name", description: "Which repo" })
     const i = toEditorInput(legacy, 1)
-    const renamed = { ...i, ...relabelInput(i, "Repository", [], false) }
+    const renamed = { ...i, ...relabelInput(i, "Repository", []) }
     expect(renamed.name).toBe("repo_name")
     expect(editorInputsToSchema([renamed])).toEqual([
       { ...legacy, label: "Repository" },
@@ -191,7 +192,7 @@ describe("labels and names", () => {
     const saved = param({ name: "topic", label: "Topic" })
     const i = toEditorInput(saved, 1)
     expect(i.label).toBe("Topic")
-    const patch = relabelInput(i, "Research subject", [], false)
+    const patch = relabelInput(i, "Research subject", [])
     expect(patch).not.toHaveProperty("name")
     expect(editorInputsToSchema([{ ...i, ...patch }])).toEqual([
       { ...saved, label: "Research subject" },
@@ -200,28 +201,68 @@ describe("labels and names", () => {
 
   it("lets a new input's name follow its label until it is fixed", () => {
     let i = blankEditorInput(1)
-    i = { ...i, ...relabelInput(i, "Repo", ["topic"], false) }
+    i = { ...i, ...relabelInput(i, "Repo", ["topic"]) }
     expect(i.name).toBe("repo")
-    i = { ...i, ...relabelInput(i, "Repository", ["topic"], false) }
+    i = { ...i, ...relabelInput(i, "Repository", ["topic"]) }
     expect(i.name).toBe("repository")
     // Clear of the others' names.
-    const clash = relabelInput(blankEditorInput(2), "Topic", ["topic"], false)
+    const clash = relabelInput(blankEditorInput(2), "Topic", ["topic"])
     expect(clash.name).toBe("topic_2")
-    // Once fixed (the person left the field, or the workflow was saved), the
-    // name stays put.
-    i = { ...i, nameFixed: true }
-    i = { ...i, ...relabelInput(i, "GitHub repository", [], false) }
+    // Once the person has finished typing it, only the label changes here:
+    // the editor moves the name and the steps that read it together.
+    i = { ...i, nameSettled: true }
+    i = { ...i, ...relabelInput(i, "GitHub repository", []) }
     expect(i).toMatchObject({ name: "repository", label: "GitHub repository" })
   })
+})
 
-  it("fixes a new input's name as soon as a step reads it", () => {
-    const i = { ...blankEditorInput(1), label: "Repo", name: "repo" }
-    const patch = relabelInput(i, "Repository", [], true)
-    expect(patch).toEqual({
-      label: "Repository",
-      labelEdited: true,
-      nameFixed: true,
+describe("renameInputRefs", () => {
+  const step = (over: object) => ({
+    type: "agentic" as const,
+    goal: "",
+    script: "",
+    ...over,
+  })
+
+  it("renames every way a step reads the input, and nothing else", () => {
+    expect(
+      renameInputRefs(
+        step({
+          goal: 'On inputs.topic, not inputs.topics or myinputs.topic: inputs["topic"].',
+          inputMapping: { a: "inputs.topic", b: "inputs.topic.x", c: "topic" },
+        }),
+        "topic",
+        "subject"
+      )
+    ).toEqual({
+      goal: 'On inputs.subject, not inputs.topics or myinputs.topic: inputs["subject"].',
+      script: "",
+      inputMapping: {
+        a: "inputs.subject",
+        b: "inputs.subject.x",
+        c: "topic",
+      },
     })
+    expect(
+      renameInputRefs(
+        step({ type: "script", script: "return context.inputs.topic" }),
+        "topic",
+        "subject"
+      )?.script
+    ).toBe("return context.inputs.subject")
+  })
+
+  it("refuses code that may read the input another way", () => {
+    expect(
+      renameInputRefs(
+        step({
+          type: "script",
+          script: "const { topic } = context.inputs\nreturn topic",
+        }),
+        "topic",
+        "subject"
+      )
+    ).toBeNull()
   })
 })
 

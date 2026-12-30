@@ -28,10 +28,12 @@ import type {
  */
 
 /**
- * An input has two names. `name` is the machine key steps read
- * (`inputs.<name>`) and callers pass values by; it is derived once, from the
- * first label typed, and never changes after that, so renaming an input can
- * never cut a step or a caller off. `label` is what people see and edit.
+ * An input has two names. `label` is what people see and edit. `name` is the
+ * machine key steps read (`inputs.<name>`) and callers pass values by; it is
+ * derived from the label. Once the workflow is saved it never changes, so a
+ * rename can't cut a caller off. Until then nothing outside the editor knows
+ * it, so a rename moves it, and the steps that read it with it (see
+ * renameInputRefs).
  */
 
 /** One input as the simple editor holds it. */
@@ -40,12 +42,15 @@ export interface EditorInput {
   id: number
   // What people see and edit ("Repository").
   label: string
-  // The persisted name steps read it by (`inputs.<name>`). Follows the label
-  // only until it is fixed.
+  // The persisted name steps read it by (`inputs.<name>`).
   name: string
-  // The name no longer follows the label: the input was loaded, the person
-  // left its name field, a step reads it, or the workflow was saved.
+  // The name never changes again: the input was loaded, or the workflow was
+  // saved.
   nameFixed: boolean
+  // The person has finished typing a name once, so steps may read it. From
+  // then on the name follows the label only when they finish typing again,
+  // and the steps are changed with it.
+  nameSettled: boolean
   // The person changed the label. A loaded input with no label (saved before
   // labels existed) gains one only then.
   labelEdited: boolean
@@ -386,6 +391,7 @@ export function toEditorInput(p: InputParam, id: number): EditorInput {
     label: inputLabel(p),
     name: p.name,
     nameFixed: true,
+    nameSettled: true,
     labelEdited: false,
     type: p.type,
     kind: p.kind,
@@ -405,6 +411,7 @@ export function blankEditorInput(id: number): EditorInput {
     label: "",
     name: "",
     nameFixed: false,
+    nameSettled: false,
     labelEdited: false,
     type: "string",
     optionsText: "",
@@ -417,22 +424,16 @@ export function blankEditorInput(id: number): EditorInput {
 }
 
 /**
- * The change a new label makes. The label always changes; the name follows it
- * only while it is not fixed and nothing reads it yet (`referenced`), and then
- * it stays clear of the other inputs' names.
+ * The change a new label makes while it is typed. The label always changes;
+ * the name follows letter by letter only the first time, before any step can
+ * read it, and then it stays clear of the other inputs' names.
  */
 export function relabelInput(
   input: EditorInput,
   label: string,
-  otherNames: Iterable<string>,
-  referenced: boolean
+  otherNames: Iterable<string>
 ): Partial<EditorInput> {
-  if (input.nameFixed || referenced)
-    return {
-      label,
-      labelEdited: true,
-      ...(input.name ? { nameFixed: true } : {}),
-    }
+  if (input.nameFixed || input.nameSettled) return { label, labelEdited: true }
   return {
     label,
     labelEdited: true,
@@ -591,6 +592,45 @@ export function stepUsesInput(step: StepRefs, name: string): boolean {
 }
 
 /**
+ * What changes in a step when the input it reads as `inputs.<from>` becomes
+ * `inputs.<to>`. Null when that can't be done safely: code that also has the
+ * name on its own may read it some other way (`const { topic } =
+ * context.inputs`), so the input has to keep its name.
+ */
+export function renameInputRefs(
+  step: StepRefs,
+  from: string,
+  to: string
+): Pick<StepRefs, "goal" | "script" | "inputMapping"> | null {
+  const rename = (text: string) =>
+    text
+      .replace(dotRef(from), `$1inputs.${to}`)
+      .replace(bracketRef(from), `$1inputs[$2${to}$2]`)
+  const goal = rename(step.goal)
+  const script = rename(step.script)
+  if (
+    step.type === "script" &&
+    /\binputs\b/.test(script) &&
+    new RegExp(`(^|[^\\w$])${escapeRe(from)}(?![\\w$])`).test(script)
+  )
+    return null
+  const m = step.inputMapping
+  const old = `inputs.${from}`
+  const inputMapping =
+    m && typeof m === "object" && !Array.isArray(m)
+      ? Object.fromEntries(
+          Object.entries(m).map(([key, v]) => [
+            key,
+            typeof v === "string" && (v === old || v.startsWith(`${old}.`))
+              ? `inputs.${to}${v.slice(old.length)}`
+              : v,
+          ])
+        )
+      : m
+  return { goal, script, inputMapping }
+}
+
+/**
  * Names a step's goal or code reads as `inputs.<name>` that are not among
  * `declared`: a reference left behind by a removed input.
  */
@@ -611,8 +651,14 @@ export function unknownInputRefs(
   return [...out]
 }
 
-/** A stretch of goal text, or an input reference shown as the input's name. */
-export type GoalPiece = { text: string } | { input: string } | { step: string }
+/**
+ * A stretch of goal text, or an input reference shown as the input's name.
+ * `missing` marks one the workflow does not have (any more).
+ */
+export type GoalPiece =
+  | { text: string }
+  | { input: string; missing?: true }
+  | { step: string }
 
 /** An earlier step a goal may read from, by the key its result is saved as. */
 export interface EarlierStep {
@@ -628,11 +674,12 @@ const anyRef =
 /**
  * A goal as a person reads it: each `inputs.repository` becomes the input's
  * label ("Repository"), or for one that is not declared, its name in plain
- * words. Text around the references is kept as written.
+ * words, marked missing when the workflow's `inputs` are known. Text around
+ * the references is kept as written.
  */
 export function goalPieces(
   goal: string,
-  inputs: readonly Pick<InputParam, "name" | "label">[] = [],
+  inputs?: readonly Pick<InputParam, "name" | "label">[],
   earlier: readonly EarlierStep[] = []
 ): GoalPiece[] {
   return withStepRefs(inputPieces(goal, inputs), earlier)
@@ -676,16 +723,20 @@ function withStepRefs(
 
 function inputPieces(
   goal: string,
-  inputs: readonly Pick<InputParam, "name" | "label">[]
+  inputs?: readonly Pick<InputParam, "name" | "label">[]
 ): GoalPiece[] {
-  const byName = new Map(inputs.map((p) => [p.name, inputLabel(p)]))
+  const byName = new Map(inputs?.map((p) => [p.name, inputLabel(p)]))
   const pieces: GoalPiece[] = []
   let at = 0
   for (const m of goal.matchAll(anyRef)) {
     const name = m[2] ?? m[4]
     const start = (m.index ?? 0) + m[1].length
     if (start > at) pieces.push({ text: goal.slice(at, start) })
-    pieces.push({ input: byName.get(name) ?? humanizeInputName(name) })
+    const label = byName.get(name)
+    pieces.push({
+      input: label ?? humanizeInputName(name),
+      ...(inputs && label === undefined ? { missing: true } : {}),
+    })
     at = (m.index ?? 0) + m[0].length
   }
   if (at < goal.length) pieces.push({ text: goal.slice(at) })

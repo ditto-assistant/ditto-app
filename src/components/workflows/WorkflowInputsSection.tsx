@@ -4,7 +4,9 @@ import {
   createUniqueId,
   For,
   onCleanup,
+  onSettled,
   Show,
+  untrack,
 } from "solid-js"
 import {
   type EditorInput,
@@ -50,8 +52,8 @@ const KIND_OPTIONS: [InputShape, string][] = [
 /**
  * "Things that change each time": the workflow's inputs, in plain words. Each
  * one is a name, the kind of value it holds, its usual value, and whether a run
- * needs it. The "Name" is the input's label; the name steps read it by is set
- * once and never shown here. The model and its rules live in
+ * needs it. The "Name" is the input's label; the name steps read it by is
+ * derived from it and never shown here. The model and its rules live in
  * workflowInputs.ts; WorkflowEditor owns the state because inserting an input
  * also touches steps.
  */
@@ -63,10 +65,10 @@ export const WorkflowInputsSection: Component<{
   // Runs on a schedule, where nobody is there to fill a missing value in.
   scheduled: boolean
   onAdd: () => void
-  // The label changed; the machine name follows it until onLabelDone.
+  // The label changed.
   onLabel: (id: number, label: string) => void
-  // The person left the name field: a new input's machine name is fixed.
-  onLabelDone: (id: number) => void
+  // The person finished typing a name.
+  onLabelDone: () => void
   onShape: (id: number, shape: InputShape) => void
   // The choices of a "one of a list" or "several of a list" input.
   onOptions: (id: number, text: string) => void
@@ -80,6 +82,35 @@ export const WorkflowInputsSection: Component<{
   const [confirming, setConfirming] = createSignal<number | null>(null)
   const nameFields = new Map<number, HTMLInputElement>()
   let addButton: HTMLButtonElement | undefined
+
+  // A field left empty is only called out once the person has moved on from
+  // it. Moving on is often a press on another button, and the message pushes
+  // that button down: it waits for the press to end, or the click would miss.
+  let pressed = false
+  let waiting: (() => void)[] = []
+  const afterPress = (then: () => void) => {
+    if (pressed) waiting.push(then)
+    else setTimeout(then)
+  }
+  onSettled(() => {
+    const press = () => {
+      pressed = true
+    }
+    const release = () => {
+      pressed = false
+      const due = waiting
+      waiting = []
+      setTimeout(() => due.forEach((then) => then()))
+    }
+    window.addEventListener("pointerdown", press, true)
+    window.addEventListener("pointerup", release, true)
+    window.addEventListener("pointercancel", release, true)
+    return () => {
+      window.removeEventListener("pointerdown", press, true)
+      window.removeEventListener("pointerup", release, true)
+      window.removeEventListener("pointercancel", release, true)
+    }
+  })
 
   const stepList = (steps: number[]) => {
     const names = steps.map((n) => t(msg("Step {{n}}"), { n }))
@@ -177,9 +208,27 @@ export const WorkflowInputsSection: Component<{
               const kind = () => inputShape(input)
               const optionsId = `${id}-options`
               const optionsHintId = `${id}-options-hint`
-              const noChoices = () => problemFor(index(), "noChoices")
+              // What was loaded with a gap says so at once.
+              const loaded = untrack(() => !!input.original)
+              const [nameLeft, setNameLeft] = createSignal(loaded)
+              const [choicesLeft, setChoicesLeft] = createSignal(loaded)
+              const leave = (e: FocusEvent) => {
+                const target = e.target as HTMLElement
+                // Switching to another window is not leaving the field.
+                if (document.activeElement === target) return
+                const row = e.currentTarget as HTMLElement
+                const leftRow = !row.contains(e.relatedTarget as Node | null)
+                const name = leftRow || target.id === nameId
+                const choices = leftRow || target.id === optionsId
+                afterPress(() => {
+                  if (name) setNameLeft(true)
+                  if (choices) setChoicesLeft(true)
+                })
+              }
+              const noChoices = () =>
+                choicesLeft() && problemFor(index(), "noChoices")
               const used = () => props.usedBy(input)
-              const unnamed = () => problemFor(index(), "unnamed")
+              const unnamed = () => nameLeft() && problemFor(index(), "unnamed")
               const duplicate = () => problemFor(index(), "duplicate")
               const badDefault = () => problemFor(index(), "badDefault")
               const noUsual = () => !input.defaultText.trim()
@@ -188,7 +237,7 @@ export const WorkflowInputsSection: Component<{
                 props.scheduled && input.required && noUsual()
               onCleanup(() => nameFields.delete(input.id))
               return (
-                <li class={cardBox}>
+                <li class={cardBox} onFocusOut={leave}>
                   <fieldset class="flex flex-col gap-3">
                     <legend class="sr-only">
                       {cardTitle(input, index() + 1)}
@@ -217,7 +266,10 @@ export const WorkflowInputsSection: Component<{
                           onInput={(e) =>
                             props.onLabel(input.id, e.currentTarget.value)
                           }
-                          onBlur={() => props.onLabelDone(input.id)}
+                          // Enter saves without leaving the field; it
+                          // fires change first.
+                          onChange={() => props.onLabelDone()}
+                          onBlur={() => props.onLabelDone()}
                         />
                         <Show when={duplicate() || unnamed()}>
                           <p id={nameErrorId} class="text-xs text-destructive">
@@ -241,12 +293,13 @@ export const WorkflowInputsSection: Component<{
                           class={fieldControl}
                           value={shapeValue(kind())}
                           disabled={kind() === "structured"}
-                          onChange={(e) =>
+                          onChange={(e) => {
+                            setChoicesLeft(false)
                             props.onShape(
                               input.id,
                               shapeFromValue(e.currentTarget.value)
                             )
-                          }
+                          }}
                         >
                           <For each={KIND_OPTIONS}>
                             {([value, label]) => (
