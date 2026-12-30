@@ -842,6 +842,62 @@ describe("MessagePartsRenderer activity grouping", () => {
     }
   )
 
+  it("draws a message sent mid-reply where it came in, before its answer", () => {
+    const call = (id: string): ContentV2[] => [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id, name: "search_web", args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id, output: "{}" },
+      },
+    ]
+    const before: ContentV2[] = [
+      { type: "text", content: "Looking it up." },
+      ...call("a"),
+      {
+        type: "user_message",
+        messageId: "turn-2",
+        content: "Add the weather too",
+      },
+    ]
+    const [parts, setParts] = createSignal(before)
+    const [streaming, setStreaming] = createSignal(true)
+    const { container } = render(() => (
+      <MessagePartsRenderer
+        parts={parts()}
+        isMessageStreaming={streaming()}
+        keyPrefix="joined"
+        compactAssistant
+        hideToolDetails
+        answerBubble
+      />
+    ))
+    const follows = (a: Element, b: Element) =>
+      !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING)
+    const bubble = screen.getByTestId("joined-user-message")
+    expect(bubble).toHaveTextContent("Add the weather too")
+    // Ditto works on it under it, not above it.
+    expect(follows(bubble, screen.getByTestId("chat-typing-label"))).toBe(true)
+
+    setParts([
+      ...before,
+      ...call("b"),
+      { type: "text", content: "Both are ready." },
+    ])
+    setStreaming(false)
+    flush()
+    expect(screen.getByTestId("joined-user-message")).toBe(bubble)
+    expect(screen.queryByTestId("chat-typing-label")).toBeNull()
+    const answer = container.querySelector(".chat-answer-bubble")!
+    expect(answer).toHaveTextContent("Both are ready.")
+    expect(answer).not.toHaveTextContent("Add the weather too")
+    expect(follows(bubble, answer)).toBe(true)
+  })
+
   it.each([
     ["text alone", undefined, skillFallback, ""],
     ["missing revision", importResult({ revision: 0 }), skillFallback, ""],
