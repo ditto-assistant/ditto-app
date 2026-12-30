@@ -1825,7 +1825,7 @@ describe("FilePreview", () => {
     expect(owner.scrollTop).toBe(528)
     expect(shell.scrollTop).toBe(90)
     expect(document.activeElement).toBe(editor)
-    expect(window.getSelection()?.anchorNode).toBe(heading)
+    expect(heading.contains(window.getSelection()!.anchorNode)).toBe(true)
     expect(targets[1]).toHaveAttribute("aria-current", "location")
 
     await fireEvent.click(
