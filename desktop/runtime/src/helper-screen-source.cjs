@@ -56,7 +56,9 @@ function createHelperScreenSource(service, nativeImage) {
         const session = await pending
         if (pending !== sessionPromise || !ready()) return null
         // Use normal tool dispatch for serialization, STOP, local policy and audit.
-        const result = await session.call("computer_get_desktop_state", {})
+        const result = await session.call("computer_get_desktop_state", {
+          max_image_dimension: Math.max(maxWidth, maxHeight),
+        })
         if (pending !== sessionPromise || !ready()) return null
         if (result.isError) return failed()
         const png = result.content?.find(item => item.type === "image" && item.mimeType === "image/png")
