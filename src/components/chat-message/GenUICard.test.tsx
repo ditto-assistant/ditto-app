@@ -561,6 +561,50 @@ describe("GenUICard structured inputs", () => {
     expect(view.queryByText("Fill in the form first.")).toBeNull()
   })
 
+  it("drops the empty-form message once a choice is picked", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [],
+          sections: [
+            {
+              type: "options",
+              title: "Split",
+              body: "",
+              items: [
+                {
+                  id: "push",
+                  label: "Push day",
+                  description: "",
+                  value: "",
+                  status: "ready",
+                },
+              ],
+            },
+          ],
+          actions: ["Log it", "Plan it"].map((label) => ({
+            id: label,
+            label,
+            kind: "respond" as const,
+            response: "",
+            style: "secondary" as const,
+          })),
+        }}
+      />
+    ))
+    const click = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }))
+      flush()
+    }
+    click(/Log it/)
+    click(/Submit/)
+    expect(await view.findByText("Fill in the form first.")).toBeInTheDocument()
+    click(/Push day/)
+    expect(view.queryByText("Fill in the form first.")).toBeNull()
+  })
+
   it("puts an answer straight after a label that is a question", async () => {
     const seen: string[] = []
     listen((request) => seen.push(request.response))

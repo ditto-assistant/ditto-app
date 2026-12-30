@@ -533,7 +533,11 @@ export const GenUICard: Component<{
         ? t(msg("Fill in the highlighted fields first."))
         : ""
     }
-    if (missing() === "answer" && !formatFieldAnswers())
+    if (
+      missing() === "answer" &&
+      !formatFieldAnswers() &&
+      !formatPickedAnswers()
+    )
       return t(msg("Fill in the form first."))
     return ""
   }
