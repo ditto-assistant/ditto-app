@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Find your way between Spaces",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Explore Spaces in a searchable cloud",
+          "description": "The Space switcher now groups Spaces by owner in a cloud, with search, keyboard navigation, recent Spaces, and a list view. On phones, use the crown to move between Spaces, with reduced motion settings respected."
+        }
+      ]
+    }
+  ]
+}

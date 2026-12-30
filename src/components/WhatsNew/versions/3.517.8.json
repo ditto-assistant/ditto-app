@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Connect workflow steps",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep the connection form open when choosing a suggestion",
+          "description": "Selecting a suggested value no longer closes the connection form, so you can finish setting up the connection."
+        }
+      ]
+    }
+  ]
+}

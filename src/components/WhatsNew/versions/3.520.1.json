@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit workflows across tabs",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the notice in view while editing",
+          "description": "When another tab creates a workflow from the same draft, the notice explaining that Ditto has stopped saving changes now stays visible as you edit steps further down the form."
+        }
+      ]
+    }
+  ]
+}

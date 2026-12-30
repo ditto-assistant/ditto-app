@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make workflow decision branches easier to follow",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Give each branch its own condition",
+          "description": "New decision branches now use an unclaimed condition instead of repeating the first one. The editor also flags branches that can never run."
+        }
+      ]
+    }
+  ]
+}
