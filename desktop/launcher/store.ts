@@ -1,5 +1,6 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises"
 import { dirname } from "node:path"
+import type { Ran } from "./commands"
 import {
   LAUNCHER_SHORTCUTS,
   type LauncherSettings,
@@ -10,11 +11,16 @@ import {
 interface LauncherStoreData {
   settings: LauncherSettings
   usage: LauncherUsage
+  /** Commands run from the launcher, for when they are due again. */
+  ran: Ran[]
 }
+
+const MAX_RAN = 1000
 
 export function parseStore(value: unknown): LauncherStoreData {
   const data = (value && typeof value === "object" ? value : {}) as {
-    settings?: { shortcut?: unknown }
+    settings?: { shortcut?: unknown; commands?: unknown; terminal?: unknown }
+    ran?: unknown
     usage?: { items?: unknown; learned?: unknown }
   }
   const items: Record<string, UsageEntry> = {}
@@ -29,10 +35,23 @@ export function parseStore(value: unknown): LauncherStoreData {
     if (typeof id === "string" && Number.isFinite(at))
       learned[query] = { id, at: at as number }
   }
-  const shortcut = data.settings?.shortcut
+  const { shortcut, commands, terminal } = data.settings ?? {}
+  const ran = (Array.isArray(data.ran) ? data.ran : []).flatMap(
+    (entry: unknown): Ran[] => {
+      const { line, at } = (entry ?? {}) as { line?: unknown; at?: unknown }
+      return typeof line === "string" && Number.isFinite(at)
+        ? [{ line, at: at as number }]
+        : []
+    }
+  )
   return {
-    settings: { shortcut: isLauncherShortcut(shortcut) ? shortcut : null },
+    settings: {
+      shortcut: isLauncherShortcut(shortcut) ? shortcut : null,
+      commands: commands === true,
+      terminal: typeof terminal === "string" ? terminal : "Terminal",
+    },
     usage: { items, learned },
+    ran: ran.slice(-MAX_RAN),
   }
 }
 
@@ -70,6 +89,10 @@ export class LauncherStore {
 
   get usage(): LauncherUsage {
     return this.data.usage
+  }
+
+  get ran(): Ran[] {
+    return this.data.ran
   }
 
   update(patch: Partial<LauncherStoreData>): Promise<void> {

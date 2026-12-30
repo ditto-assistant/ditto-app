@@ -10,6 +10,8 @@ import {
   type LauncherResult,
   type LauncherSettings,
   type LauncherUsage,
+  type ShellCommand,
+  type ShellRun,
   type SpotlightConflict,
 } from "./model"
 import {
@@ -20,6 +22,7 @@ import {
 } from "./chats"
 import {
   frequentApps,
+  habit,
   matchScore,
   normalizeQuery,
   orderAgents,
@@ -27,11 +30,14 @@ import {
   rankAgents,
   rankApps,
   readsAsPrompt,
+  runKey,
 } from "./rank"
 import { calculate } from "./calculate"
+import { commandMatch, isDue, rhythmText } from "./commands"
 
 export type RowAction =
   | { type: "open-app"; id: string }
+  | { type: "run"; line: string; terminal: boolean }
   | { type: "copy"; text: string }
   | { type: "open-agent"; id: string }
   | { type: "ask"; agentId: string | null }
@@ -59,6 +65,7 @@ export type RowIcon =
         | "ask"
         | "check"
         | "sum"
+        | "terminal"
     }
 
 export interface Row {
@@ -97,6 +104,8 @@ export interface ViewInput {
   settings: LauncherSettings
   shortcutActive: boolean
   spotlight: SpotlightConflict
+  commands: readonly ShellCommand[]
+  runs: Readonly<Record<string, ShellRun>>
   now: number
 }
 
@@ -106,6 +115,9 @@ export interface View {
 }
 
 const MATCHES = 8
+/** So a program with many commands leaves room for everything else. */
+const COMMAND_MATCHES = 4
+const DUE_SHOWN = 2
 
 const COMMANDS: {
   command: LauncherCommand
@@ -165,6 +177,58 @@ const appRow = (app: LauncherApp): Row => ({
   action: { type: "open-app", id: app.id },
 })
 
+function shellRow(command: ShellCommand, input: ViewInput): Row {
+  const { line, every, terminal } = command
+  const run = input.runs[line]
+  let detail = every === null ? "" : `Usually every ${rhythmText(every)}`
+  if (run?.phase === "running") detail = "Running…"
+  else if (run?.phase === "done") detail = "Done"
+  else if (run) detail = ["Didn’t finish", run.said].filter(Boolean).join(": ")
+  return {
+    key: runKey(line),
+    title: line,
+    detail,
+    icon: { type: "glyph", name: "terminal" },
+    kind: "Command",
+    action: { type: "run", line, terminal },
+  }
+}
+
+/** Commands whose time has come. One in a chain isn't also listed alone. */
+function dueCommands(input: ViewInput): ShellCommand[] {
+  const due = input.commands.filter((command) => isDue(command, input.now))
+  const chained = new Set(
+    due.filter(({ parts }) => parts.length > 1).flatMap(({ parts }) => parts)
+  )
+  return due.filter(({ line }) => !chained.has(line)).slice(0, DUE_SHOWN)
+}
+
+function rankCommands(input: ViewInput, query: string) {
+  return input.commands
+    .map((command) => {
+      const match = commandMatch(query, command)
+      return {
+        match,
+        score:
+          match +
+          habit(
+            input.usage,
+            runKey(command.line),
+            query,
+            input.now,
+            command.used
+          ) +
+          (isDue(command, input.now) ? 120 : 0) +
+          // Doing the whole errand comes just before doing half of it.
+          (command.parts.length > 1 ? 30 : 0),
+        row: shellRow(command, input),
+      }
+    })
+    .filter(({ match }) => match > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, COMMAND_MATCHES)
+}
+
 const commandRow = ({ command, title, icon }: (typeof COMMANDS)[number]) => ({
   key: `command:${command}`,
   title,
@@ -174,18 +238,25 @@ const commandRow = ({ command, title, icon }: (typeof COMMANDS)[number]) => ({
   action: { type: "command", command } as const,
 })
 
+/** The first shortcut is chosen right here; everything after, in Ditto. */
 function settingsRow(settings: LauncherSettings): Row {
-  const chosen = LAUNCHER_SHORTCUTS.find(
-    (option) => option.accelerator === settings.shortcut
-  )
-  return {
-    key: "settings",
-    title: chosen ? "Launcher shortcut" : "Set a launcher shortcut",
-    detail: chosen?.label ?? "Open this bar from any app",
-    icon: { type: "glyph", name: "keyboard" },
-    kind: "Ditto",
-    action: { type: "settings" },
-  }
+  return settings.shortcut
+    ? {
+        key: "settings",
+        title: "Launcher Settings",
+        detail: "Shortcut and terminal commands",
+        icon: { type: "glyph", name: "settings" },
+        kind: "Ditto",
+        action: { type: "command", command: "launcher-settings" },
+      }
+    : {
+        key: "settings",
+        title: "Set a launcher shortcut",
+        detail: "Open this bar from any app",
+        icon: { type: "glyph", name: "keyboard" },
+        kind: "Ditto",
+        action: { type: "settings" },
+      }
 }
 
 const askGroup = (input: ViewInput): Group => {
@@ -289,6 +360,10 @@ export function buildView(input: ViewInput): View {
     const shownApps = input.connected ? 8 : 4
     const groups: Group[] = [
       {
+        label: "Time to run",
+        rows: dueCommands(input).map((command) => shellRow(command, input)),
+      },
+      {
         label: "Agents",
         rows: orderAgents(agents, usage, now)
           .slice(0, 6)
@@ -322,7 +397,7 @@ export function buildView(input: ViewInput): View {
     ]
     // Until there is a shortcut, choosing one is the thing to do here.
     if (!input.settings.shortcut) {
-      groups[3].rows.pop()
+      groups.at(-1)!.rows.pop()
       groups.unshift({ label: "Set up", rows: [settingsRow(input.settings)] })
     }
     return { mode: "search", groups: groups.filter((g) => g.rows.length > 0) }
@@ -338,6 +413,7 @@ export function buildView(input: ViewInput): View {
       ...hit,
       row: agentRow(hit.item, { type: "open-agent", id: hit.item.id }),
     })),
+    ...rankCommands(input, query),
     ...[...COMMANDS.map(commandRow), settings].map((row) => {
       const match = matchScore(query, row.title)
       // An app or agent of the same name is what was meant.
