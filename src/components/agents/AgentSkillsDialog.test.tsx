@@ -10,6 +10,7 @@ import {
 import { createSignal } from "solid-js"
 import { createStore } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import * as skillMarkdown from "@/lib/skillMarkdown"
 import { createTopDrawerDialogSlot } from "@/lib/topDrawer"
 import type { AgentSkillsView } from "@/api/agentSkills"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
@@ -372,6 +373,26 @@ describe("AgentSkillsDialog", () => {
       expect(field).toBeValid()
     }
   )
+  it("downloads the skill only once per Enter press", async () => {
+    const download = vi
+      .spyOn(skillMarkdown, "downloadSkill")
+      .mockReturnValue(undefined)
+    show()
+    const button = await screen.findByRole("button", {
+      name: "Download SKILL.md",
+    })
+    button.focus()
+    const enter = async (repeat: boolean) => {
+      if (fireEvent.keyDown(button, { key: "Enter", repeat }))
+        await fireEvent.click(button, { detail: 0 })
+    }
+    await enter(false)
+    await enter(true)
+    expect(download).toHaveBeenCalledTimes(1)
+    await fireEvent.keyUp(button, { key: "Enter" })
+    await enter(false)
+    expect(download).toHaveBeenCalledTimes(2)
+  })
   it("adds only one skill per Enter press", async () => {
     show()
     const add = await screen.findByRole("button", { name: "New skill" })
