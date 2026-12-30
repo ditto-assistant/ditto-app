@@ -92501,6 +92501,18 @@
     "Workflow management": {
       "hash": "6e78b46561b3bb7f",
       "source": "Workflow management"
+    },
+    "Clearer navigation labels": {
+      "hash": "ab8d514dcdde8ada",
+      "source": "Clearer navigation labels"
+    },
+    "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board.": {
+      "hash": "4865dc0a8dab7e1d",
+      "source": "Page names in the top bar and tab titles are now translated. The “Open to-dos” label also now clearly points to the to-do board."
+    },
+    "See translated page names and to-dos": {
+      "hash": "b7820f5424c9f9f1",
+      "source": "See translated page names and to-dos"
     }
   }
 }
