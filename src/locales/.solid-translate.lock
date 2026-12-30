@@ -93081,6 +93081,30 @@
     "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message.": {
       "hash": "795b12b5841585f2",
       "source": "On phones, holding Enter no longer repeatedly activates message actions. When an action sheet closes, focus returns to the message."
+    },
+    "Navigate and edit tables more clearly": {
+      "hash": "7339ea3f5ee4e8ab",
+      "source": "Navigate and edit tables more clearly"
+    },
+    "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.": {
+      "hash": "ba611f20c1cb5a61",
+      "source": "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place."
+    },
+    "Review requests in Notifications": {
+      "hash": "e6b90c9de762711b",
+      "source": "Review requests in Notifications"
+    },
+    "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.": {
+      "hash": "de96f81270ed07ff",
+      "source": "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion."
+    },
+    "See who is asking and what they want to do": {
+      "hash": "5ee3133c27b8d664",
+      "source": "See who is asking and what they want to do"
+    },
+    "Work with document tables": {
+      "hash": "3dc9e64ea18d3f5c",
+      "source": "Work with document tables"
     }
   }
 }
