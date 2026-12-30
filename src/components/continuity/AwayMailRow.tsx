@@ -137,7 +137,14 @@ export function AwayMailRow(props: {
             ? t(
                 msg("This changed in Gmail. Check it again before you send it.")
               )
-            : toUserFacingError(result.err, t).message
+            : getErrorCode(result.err) === "away_mail_unconfirmed"
+              ? t(
+                  msg(
+                    "{{app}} didn't confirm this email was sent. Check your Sent folder before sending it again."
+                  ),
+                  { app: "Gmail" }
+                )
+              : toUserFacingError(result.err, t).message
         )
       return
     }

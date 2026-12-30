@@ -668,6 +668,19 @@ describe("AwayActions", () => {
       expect(screen.queryByRole("alert")).toBeNull()
     })
 
+    it("sends them to Gmail when nobody knows whether it went out", async () => {
+      server.send = () => ({ err: failure("away_mail_unconfirmed", 502) })
+      mount({ emails: [priya] })
+      await screen.findByText("Can you send it?")
+      fireEvent.click(screen.getByRole("button", { name: /^Reply: Priya/ }))
+      const box = await screen.findByRole("textbox")
+      fireEvent.input(box, { target: { value: "Here it is" } })
+      fireEvent.click(screen.getByRole("button", { name: "Send" }))
+      expect((await screen.findByRole("alert")).textContent).toBe(
+        "Gmail didn't confirm this email was sent. Check your Sent folder before sending it again."
+      )
+    })
+
     it("knows a draft that was sent or deleted in Gmail", async () => {
       server.mail.e2 = failure("away_mail_gone", 404)
       mount({ emails: [unsent] })
