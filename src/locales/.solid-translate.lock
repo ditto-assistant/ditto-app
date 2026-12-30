@@ -91557,6 +91557,18 @@
     "Prevent held Enter from changing the wrong item": {
       "hash": "7cbada6aecbb4020",
       "source": "Prevent held Enter from changing the wrong item"
+    },
+    "Changes you make to project selections are no longer lost when an earlier save finishes. Closing the Projects dialog also won't close another dialog you opened while the save was in progress.": {
+      "hash": "22a5844a8a461ecb",
+      "source": "Changes you make to project selections are no longer lost when an earlier save finishes. Closing the Projects dialog also won't close another dialog you opened while the save was in progress."
+    },
+    "Keep project changes while saving": {
+      "hash": "645146ecdc8fd7cd",
+      "source": "Keep project changes while saving"
+    },
+    "Protect project selections during a save": {
+      "hash": "78b37d3b50f28e2b",
+      "source": "Protect project selections during a save"
     }
   }
 }
