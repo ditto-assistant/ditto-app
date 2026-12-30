@@ -93165,6 +93165,86 @@
     "{0} incoming merge requests": {
       "hash": "cb224d70c26b0dd6",
       "source": "{0} incoming merge requests"
+    },
+    "Avoid accidental retries after a transfer error": {
+      "source": "Avoid accidental retries after a transfer error",
+      "hash": "f2c9db98049a6093"
+    },
+    "Edit workflow steps with confidence": {
+      "source": "Edit workflow steps with confidence",
+      "hash": "74f35e54973257d9"
+    },
+    "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly.": {
+      "source": "Holding Enter after an agent transfer fails no longer retries the transfer repeatedly.",
+      "hash": "f0ff4f7e4018eea4"
+    },
+    "Keep your place and undo removed steps": {
+      "source": "Keep your place and undo removed steps",
+      "hash": "a3595bf990c83d52"
+    },
+    "Navigate and edit tables more clearly": {
+      "source": "Navigate and edit tables more clearly",
+      "hash": "7339ea3f5ee4e8ab"
+    },
+    "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.": {
+      "source": "Open approvals appear first as cards that identify the agent or program making the request and show its values with readable labels. Open a card to see all the details and where the request came from; chat approval cards also present values with labels instead of raw JSON. When you answer an approval, its card collapses to one line, while other notifications group by sender and open in place.",
+      "hash": "ba611f20c1cb5a61"
+    },
+    "Review requests in Notifications": {
+      "source": "Review requests in Notifications",
+      "hash": "e6b90c9de762711b"
+    },
+    "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.": {
+      "source": "Row, column, and table actions now have distinct icons, with delete actions highlighted. Followed headings stay marked when they cannot scroll to the top, jumps to a title no longer return to the previous cursor, and new tables stay in view after insertion.",
+      "hash": "de96f81270ed07ff"
+    },
+    "See who is asking and what they want to do": {
+      "source": "See who is asking and what they want to do",
+      "hash": "5ee3133c27b8d664"
+    },
+    "The step list stays in place while you type, even as the workflow details above it appear. If you remove a step with content, you can undo the change and restore it where it was.": {
+      "source": "The step list stays in place while you type, even as the workflow details above it appear. If you remove a step with content, you can undo the change and restore it where it was.",
+      "hash": "1b3fef8ec3e0460e"
+    },
+    "Transfer agents with confidence": {
+      "source": "Transfer agents with confidence",
+      "hash": "668c5746583a7c1e"
+    },
+    "Work with document tables": {
+      "source": "Work with document tables",
+      "hash": "3dc9e64ea18d3f5c"
+    },
+    "After you rename a workflow, recipe, or automation draft and close it, its list entry now shows the name you entered instead of “Untitled draft.”": {
+      "hash": "44a8066dbee87060",
+      "source": "After you rename a workflow, recipe, or automation draft and close it, its list entry now shows the name you entered instead of “Untitled draft.”"
+    },
+    "Choose whether to accept a merge request": {
+      "hash": "c76bb0ce4df46c28",
+      "source": "Choose whether to accept a merge request"
+    },
+    "Keep your drafts and profile up to date": {
+      "hash": "9871a87f1b2f4b55",
+      "source": "Keep your drafts and profile up to date"
+    },
+    "Keep your profile description when validation runs": {
+      "hash": "9fe445be926122bd",
+      "source": "Keep your profile description when validation runs"
+    },
+    "Manage account merge requests": {
+      "hash": "aaedff0f4092ec15",
+      "source": "Manage account merge requests"
+    },
+    "See a draft's updated name in the list": {
+      "hash": "6b928cbff4c88196",
+      "source": "See a draft's updated name in the list"
+    },
+    "The account merge wizard now gives the receiving account controls to decline a request, making the choice to merge clear.": {
+      "hash": "f80bec297836bb4f",
+      "source": "The account merge wizard now gives the receiving account controls to decline a request, making the choice to merge clear."
+    },
+    "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears.": {
+      "hash": "9cd46f9938457022",
+      "source": "Your profile description is no longer lost if you press and hold Enter while a settings validation message appears."
     }
   }
 }
