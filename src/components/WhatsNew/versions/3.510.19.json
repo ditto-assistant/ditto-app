@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Sidebar keyboard controls",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Cancel without opening a chat",
+          "description": "Holding Enter after choosing Cancel in the sidebar no longer opens an agent chat by accident."
+        }
+      ]
+    }
+  ]
+}

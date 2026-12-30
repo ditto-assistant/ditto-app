@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Richer away replies",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Include images in an away reply",
+          "description": "Paste images into your reply in the away summary and send them together with your text as one message."
+        }
+      ]
+    },
+    {
+      "title": "To-do improvements",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Open links and edit to-dos in place",
+          "description": "Web addresses in to-do activity now open as links, and editing a to-do keeps you in place instead of moving you away from it."
+        }
+      ]
+    }
+  ]
+}
