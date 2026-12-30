@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Close connection details without losing your place",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Return focus after canceling a sign-in",
+          "description": "After canceling a sign-in and closing its connection details with Escape, keyboard focus returns to the connection you opened. If that control is no longer available, focus returns to search."
+        }
+      ]
+    }
+  ]
+}
