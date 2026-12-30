@@ -541,6 +541,8 @@ const WorkflowsSurface: Component = () => {
     name: string
     schedule: EditorSchedule
     revisePrompt?: string
+    // When Edit was pressed: the steps shown are read after this.
+    askedAt: number
   } | null>(null)
   // What was typed in "Describe it" before Escape backed out of a new
   // workflow. New workflow puts it back; Cancel and Create let it go.
@@ -570,10 +572,14 @@ const WorkflowsSurface: Component = () => {
       recipe: editRecipeQ.isSuccess
         ? snapshot(queryData(editRecipeQ))
         : undefined,
+      readAt: editRecipeQ.dataUpdatedAt,
     }),
-    ({ el, uid, recipe: r }) => {
+    ({ el, uid, recipe: r, readAt }) => {
       if (!el || el.userId !== uid) return
       if (!r || r.id !== el.recipeId) return
+      // The editor copies this once, and a draft then saves itself over it. A
+      // copy from before Edit was pressed may lack the last sitting's changes.
+      if (readAt < el.askedAt) return
       // A draft has no schedule of its own yet: the one its request asked for
       // is in the plan it was built from, so reopening the draft keeps it.
       const planCron = r.plan?.cron
@@ -591,7 +597,7 @@ const WorkflowsSurface: Component = () => {
       if (!steps) {
         // Branches/loops → open the editor straight into its inline graph editor.
         setEditorSeed({
-          name: el.name,
+          name: r.status === "draft" ? r.name : el.name,
           runsInChat: r.runsInChat === true,
           owner: r.owner ?? undefined,
           outputRouting: r.outputRouting ?? undefined,
@@ -611,7 +617,7 @@ const WorkflowsSurface: Component = () => {
         return
       }
       setEditorSeed({
-        name: el.name,
+        name: r.status === "draft" ? r.name : el.name,
         // A guide stays a guide: the editor saves this flag every time, so a
         // seed without it would turn the guide into an ordinary workflow.
         runsInChat: r.runsInChat === true,
@@ -735,6 +741,15 @@ const WorkflowsSurface: Component = () => {
     }
   )
 
+  // Reads the workflow again even when a copy is at hand: draft autosaves write
+  // it without touching that copy.
+  const loadForEdit = (
+    load: Omit<NonNullable<ReturnType<typeof editLoad>>, "askedAt">
+  ) => {
+    void queryClient.invalidateQueries({ queryKey: ["recipe", load.recipeId] })
+    setEditLoad({ ...load, askedAt: Date.now() })
+  }
+
   function editWorkflow(row: WorkflowRow, revisePrompt?: string) {
     // Every selection supersedes the previous fetch, including legacy rows
     // that seed synchronously and never need a recipe request of their own.
@@ -742,7 +757,7 @@ const WorkflowsSurface: Component = () => {
     if (row.kind === "automation") {
       const a = row.automation
       if (a.executionMode === "recipe" && a.recipeId) {
-        setEditLoad({
+        loadForEdit({
           rowKey: rowKey(row),
           userId: authUser()?.uid,
           automationId: a.id,
@@ -770,7 +785,7 @@ const WorkflowsSurface: Component = () => {
         setCreatingNew(true)
       }
     } else {
-      setEditLoad({
+      loadForEdit({
         rowKey: rowKey(row),
         userId: authUser()?.uid,
         recipeId: row.recipe.id,

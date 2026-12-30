@@ -80,6 +80,39 @@ describe("useFormDraft", () => {
     dispose()
   })
 
+  it.each(["flush", "stop"] as const)(
+    "%s() saves an edit made while an earlier save is still on its way",
+    async (settle) => {
+      const { update, draft, dispose } = setup({ debounceMs: 10 })
+      draft.setDraftId("d1")
+      flush()
+      let land!: () => void
+      update.mockImplementationOnce(
+        (_u, _id, spec) =>
+          new Promise((done) => {
+            land = () => done({ ok: { id: "d1", ...spec } })
+          })
+      )
+      draft.autosave({ goal: "first" })
+      await sleep(30)
+      expect(update).toHaveBeenCalledTimes(1)
+      draft.autosave({ goal: "second" })
+      const settled = draft[settle]()
+      land()
+      await settled
+      flush()
+      expect(update.mock.calls.map((call) => call[2].goal)).toEqual([
+        "first",
+        "second",
+      ])
+      expect(draft.pending()).toBe(false)
+      // Nothing is left to land after the caller moved on.
+      await sleep(30)
+      expect(update).toHaveBeenCalledTimes(2)
+      dispose()
+    }
+  )
+
   it("maxWait forces a save during long uninterrupted typing", async () => {
     // Debounce longer than maxWait, and keep typing faster than the debounce so
     // the trailing edge never fires on its own — only maxWait can save.

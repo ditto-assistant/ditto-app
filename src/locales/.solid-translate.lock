@@ -77490,6 +77490,14 @@
       "source": "Your unsaved changes to this Ditto will be discarded.",
       "hash": "6f9d50e564819d8b"
     },
+    "Some changes won't be kept": {
+      "hash": "d763d94c555d11db",
+      "source": "Some changes won't be kept"
+    },
+    "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet.": {
+      "hash": "6e69983870d0caae",
+      "source": "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
+    },
     "Your unsaved changes to this workflow will be discarded.": {
       "source": "Your unsaved changes to this workflow will be discarded.",
       "hash": "e432894f4e06467d"

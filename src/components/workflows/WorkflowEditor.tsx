@@ -430,6 +430,8 @@ export const WorkflowEditor: Component<{
   })
 
   const isEdit = () => !!props.existing
+  // A workflow that has been created and may be live. It changes only on Save;
+  // everything else on this page is a draft, and keeps itself.
   const savedWorkflow = () => isEdit() && !props.existing?.draft
   const savedNotifyAbout = untrack(outputRouting)?.notify?.about ?? ""
   // A draft opened again ("Continue editing"): it is kept already, but it was
@@ -530,8 +532,8 @@ export const WorkflowEditor: Component<{
   // A new workflow whose schedule didn't save says so next to Create (the
   // workflow itself was created), so that failure is not also a toast.
   const createAutomation = useCreateAutomation({
-    quietSuccess: !isEdit(),
-    quietError: !isEdit(),
+    quietSuccess: !savedWorkflow(),
+    quietError: !savedWorkflow(),
   })
   const updateAutomation = useUpdateAutomation({ quietError: true })
   const deleteAutomation = useDeleteAutomation({ quietError: true })
@@ -565,7 +567,8 @@ export const WorkflowEditor: Component<{
     graphAtOpen = undefined
   }
 
-  // Draft autosave (new workflows only — never mutate a live recipe mid-edit):
+  // Draft autosave (new workflows and drafts opened again — never mutate a live
+  // recipe mid-edit):
   // persist the step flow as a status:'draft' recipe so progress is never lost,
   // in the simple list AND the graph editor. On save the same row is promoted.
   const draft = useFormDraft({
@@ -589,7 +592,8 @@ export const WorkflowEditor: Component<{
     onDraftLeft: () => queryClient.invalidateQueries({ queryKey: ["recipes"] }),
   })
   onSettled(() => {
-    if (props.seedDraftId && !props.existing)
+    if (continuing()) draft.setDraftId(props.existing?.recipeId ?? null)
+    else if (props.seedDraftId && !props.existing)
       draft.setDraftId(props.seedDraftId)
   })
 
@@ -956,7 +960,7 @@ export const WorkflowEditor: Component<{
       }
       built = true
       if (edit) setChangedBlock(edit.block)
-      if (isEdit()) setUnsaved(true)
+      if (savedWorkflow()) setUnsaved(true)
       setKeptPlan(reply.assembled ? (reply.brief ?? null) : null)
       setPendingQuestion(null)
       // What is in the box was not what was just asked for.
@@ -1985,26 +1989,34 @@ export const WorkflowEditor: Component<{
     { defer: true }
   )
 
-  // Autosave the draft recipe on change — new workflows only. Mirrors RecipeForm's
-  // draft pattern; `defer` skips the initial run so an untouched form never
+  // Autosave the draft recipe on change — a new workflow, or a draft opened
+  // again. Mirrors RecipeForm's draft pattern; `defer` skips the initial run so an untouched form never
   // creates an empty draft.
   // Nor does one the person has not changed: a name the plan filled in is not
   // theirs, and goes again when the draft is refused, fails or is stopped.
-  if (!isEdit()) {
+  if (!untrack(savedWorkflow)) {
     const untouched = JSON.stringify(untrack(recipeSpec))
-    const nothingToKeep = (spec: RecipeWriteSpec) =>
-      !draft.draftId() &&
-      !draft.pending() &&
-      JSON.stringify(
-        plannedName && spec.name === plannedName.filled
-          ? { ...spec, name: plannedName.before }
-          : spec
-      ) === untouched
+    let keptHere = false
+    const nothingToKeep = (spec: RecipeWriteSpec) => {
+      // A draft opened again is kept as it is: the graph editor reporting in
+      // is no change to it. After the first one, taking it back is a change.
+      if (continuing()) return !keptHere && !editedSinceOpen()
+      return (
+        !draft.draftId() &&
+        !draft.pending() &&
+        JSON.stringify(
+          plannedName && spec.name === plannedName.filled
+            ? { ...spec, name: plannedName.before }
+            : spec
+        ) === untouched
+      )
+    }
     createEffect(
       () => recipeSpec(),
       (spec) => {
-        if (spec && user()?.uid === editorUserID && !nothingToKeep(spec))
-          draft.autosave(spec)
+        if (!spec || user()?.uid !== editorUserID || nothingToKeep(spec)) return
+        keptHere = true
+        draft.autosave(spec)
       },
       { defer: true }
     )
@@ -2026,29 +2038,34 @@ export const WorkflowEditor: Component<{
   )
 
   // Changes to a workflow that already exists are never autosaved, so leaving
-  // would lose them. The page is compared with how it opened, so typing
+  // would lose them (a draft opened again loses only what a draft can't hold). The page is compared with how it opened, so typing
   // something and taking it back is not a change. The step list and the graph
   // write the same steps in their own ways, so each is compared with its own
   // start.
+  const scheduleContent = () =>
+    JSON.stringify([
+      f.runMode,
+      // Only the settings the chosen way of running uses.
+      f.runMode === "cron" && f.cronExpr,
+      f.runMode === "once" && f.runAt,
+      scheduled() && [f.timezone, f.maxRuns, f.expiresAt],
+    ])
+  // A change described but not drafted yet is the person's text too.
+  const requestContent = () => (pendingQuestion()?.request ?? prompt()).trim()
   const listContent = () =>
     JSON.stringify({
       spec: toRecipeSpec(),
       plan: keptPlan(),
       owner: owner()?.agentId,
       outputRouting: outputRouting(),
-      runMode: f.runMode,
-      // Only the settings the chosen way of running uses.
-      schedule: [
-        f.runMode === "cron" && f.cronExpr,
-        f.runMode === "once" && f.runAt,
-        scheduled() && [f.timezone, f.maxRuns, f.expiresAt],
-      ],
-      // A change described but not drafted yet is the person's text too.
-      request: (pendingQuestion()?.request ?? prompt()).trim(),
+      schedule: scheduleContent(),
+      request: requestContent(),
     })
   const graphContent = (graph: RecipeFormHandle) =>
     JSON.stringify(graph.content())
   let listAtOpen = untrack(listContent)
+  const scheduleAtOpen = untrack(scheduleContent)
+  const requestAtOpen = untrack(requestContent)
   let graphAtOpen: string | undefined
   createEffect(
     () => advHandle(),
@@ -2056,14 +2073,37 @@ export const WorkflowEditor: Component<{
       if (graph) graphAtOpen ??= graphContent(graph)
     }
   )
-  const hasUnsavedEdits = (): boolean => {
-    if (!isEdit()) return false
+  const editedSinceOpen = (): boolean => {
     if (graphOpenedOnChange || listContent() !== listAtOpen) return true
     const graph = advHandle()
     return (
       !!graph &&
       graphAtOpen !== undefined &&
       graphContent(graph) !== graphAtOpen
+    )
+  }
+  // The schedule this draft would open with next time. A draft has none of its
+  // own: only a repeating one, in the plan its steps still follow.
+  const draftKeepsSchedule = () => {
+    if (props.existing?.automationId)
+      return scheduleContent() === scheduleAtOpen
+    if (f.runMode === "manual") return true
+    return (
+      f.runMode === "cron" &&
+      !!planNow() &&
+      !cronError(f.cronExpr) &&
+      f.timezone === browserTimezone() &&
+      !f.maxRuns &&
+      !f.expiresAt
+    )
+  }
+  const hasUnsavedEdits = (): boolean => {
+    if (savedWorkflow()) return editedSinceOpen()
+    return (
+      continuing() &&
+      !createdId() &&
+      editedSinceOpen() &&
+      (requestContent() !== requestAtOpen || !draftKeepsSchedule())
     )
   }
 
@@ -2126,7 +2166,7 @@ export const WorkflowEditor: Component<{
     // Read again: a draft may have landed in the graph while it was asked.
     const spec = read()
     if (!spec) return
-    const hadEdits = hasUnsavedEdits()
+    const hadEdits = editedSinceOpen()
     const flat = graphToSimpleSteps(spec)
     const before: InputParam[] =
       graphFromList && graphAtOpen
@@ -2186,7 +2226,8 @@ export const WorkflowEditor: Component<{
   const saveDraftBeforeLeave = async (): Promise<boolean> => {
     if (submitting()) return false
     if (disposed || user()?.uid !== editorUserID) return false
-    if (hasUnsavedEdits())
+    if (savedWorkflow()) {
+      if (!hasUnsavedEdits()) return true
       return requestConfirmation({
         title: t(msg("Discard unsaved changes?")),
         content: t(
@@ -2196,7 +2237,21 @@ export const WorkflowEditor: Component<{
         cancelLabel: t(msg("Keep editing")),
         variant: "destructive",
       })
-    if (isEdit() || !draft.pending()) return true
+    }
+    if (hasUnsavedEdits()) {
+      const leave = await requestConfirmation({
+        title: t(msg("Some changes won't be kept")),
+        content: t(
+          msg(
+            "Your steps are saved in the draft, but a draft can't keep when it runs or a request you haven't sent yet."
+          )
+        ),
+        confirmLabel: t(msg("Save draft and close")),
+        cancelLabel: t(msg("Keep editing")),
+      })
+      if (!leave || disposed || user()?.uid !== editorUserID) return false
+    }
+    if (!draft.pending()) return true
     setLeaving(true)
     try {
       // A failed write has no pending debounce left. Retry the current form,
@@ -2221,7 +2276,9 @@ export const WorkflowEditor: Component<{
     shouldBlock: () =>
       !submitted &&
       !leavingUnsaved &&
-      (submitting() || hasUnsavedEdits() || (!isEdit() && draft.pending())),
+      (submitting() ||
+        hasUnsavedEdits() ||
+        (!savedWorkflow() && draft.pending())),
     beforeLeave: saveDraftBeforeLeave,
   })
   onCleanup(unregisterLeaveGuard)
@@ -2246,7 +2303,7 @@ export const WorkflowEditor: Component<{
   // Leaving keeps the draft, so the buttons that leave say so. "Cancel" is for
   // when nothing is kept: a form not changed yet, or edits to a saved workflow.
   const leavingKeepsDraft = () =>
-    !isEdit() && !createdId() && (draft.pending() || !!draft.draftId())
+    !savedWorkflow() && !createdId() && (draft.pending() || !!draft.draftId())
   const LeaveLabel = () => (
     <Show when={leavingKeepsDraft()} fallback={<T>Cancel</T>}>
       <T>Save draft and close</T>
@@ -2383,7 +2440,7 @@ export const WorkflowEditor: Component<{
       missingUsualValues(spec.inputSchema).length > 0
     // The writes this press will make, in order, for the progress list.
     const waitsForDraft =
-      !props.existing && !created && (draft.saving() || draft.pending())
+      !savedWorkflow() && !created && (draft.saving() || draft.pending())
     const writesWorkflow = !(created && created.specKey === specKey)
     const steps: SaveStep[] = []
     if (waitsForDraft)
@@ -2434,8 +2491,12 @@ export const WorkflowEditor: Component<{
         scheduleDeletedBeforeUpdate = true
         if (disposed || user()?.uid !== editorUserID) return
       }
+      // A draft stops saving itself first: a write landing after this one
+      // would turn the workflow back into a draft.
+      const draftId =
+        savedWorkflow() || created ? undefined : await draft.stop()
       const existingId =
-        props.existing?.recipeId ?? created?.recipeId ?? (await draft.stop())
+        props.existing?.recipeId ?? created?.recipeId ?? draftId
       if (disposed || user()?.uid !== editorUserID) return
       let recipeId = existingId ?? ""
       let recipeKgId = props.existing?.kgId ?? created?.kgId
@@ -2454,8 +2515,8 @@ export const WorkflowEditor: Component<{
       }
       // The workflow is kept, whatever becomes of its schedule below.
       if (!disposed) setUnsaved(false)
-      if (!isEdit()) {
-        const first = !created
+      if (!savedWorkflow()) {
+        const first = !created && !isEdit()
         created = { recipeId, specKey, kgId: recipeKgId }
         setCreatedId(recipeId)
         if (first) {
@@ -2491,7 +2552,7 @@ export const WorkflowEditor: Component<{
               await createAutomation.mutate({
                 ...scheduleSpec(recipeId, recipeKgId),
                 // The same schedule asked for twice is one schedule.
-                ...(isEdit()
+                ...(savedWorkflow()
                   ? {}
                   : { idempotencyKey: scheduleKey(idempotencyKey) }),
               })
@@ -2514,7 +2575,7 @@ export const WorkflowEditor: Component<{
         // The workflow was created and its schedule wasn't: say exactly that,
         // keep the editor open, and let the next press write only the
         // schedule.
-        if (isEdit()) throw err
+        if (savedWorkflow()) throw err
         if (!disposed) {
           setScheduleUnsaved(true)
           setSaveFailure({
@@ -3648,9 +3709,9 @@ export const WorkflowEditor: Component<{
           </div>
         </Show>
 
-        {/* Draft autosave notice (create only; a chat draft skips the
+        {/* Draft autosave notice (drafts only; a chat draft skips the
           reassurance to keep the page to the draft itself) + failure warning. */}
-        <Show when={!isEdit() && !fromChat()}>
+        <Show when={!savedWorkflow() && !fromChat()}>
           {/* The live region stays mounted so the first "Saving draft…" is
               announced; while it is empty it sits out of the flow. */}
           <p
@@ -3665,7 +3726,7 @@ export const WorkflowEditor: Component<{
             ) : null}
           </p>
         </Show>
-        <Show when={!isEdit() && draft.lastError()}>
+        <Show when={!savedWorkflow() && draft.lastError()}>
           <div
             ref={(el) => {
               draftAlertEl = el
@@ -4333,11 +4394,11 @@ export const WorkflowEditor: Component<{
               }
               onChangeOwner={(next) => {
                 setOwner(next)
-                if (isEdit()) setUnsaved(true)
+                if (savedWorkflow()) setUnsaved(true)
               }}
               onChangeRouting={(next) => {
                 setOutputRouting(next)
-                if (isEdit()) setUnsaved(true)
+                if (savedWorkflow()) setUnsaved(true)
               }}
             />
           </Show>
@@ -4554,9 +4615,7 @@ export const WorkflowEditor: Component<{
               <T>Saving…</T>
             ) : saveFailure() && !createdId() ? (
               <T>Try again</T>
-            ) : continuing() ? (
-              <T>Create workflow</T>
-            ) : isEdit() ? (
+            ) : savedWorkflow() ? (
               <T>Save workflow</T>
             ) : createdId() ? (
               // Created already: what is left is its schedule.
