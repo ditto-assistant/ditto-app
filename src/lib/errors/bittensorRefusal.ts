@@ -379,6 +379,93 @@ export function bittensorRefusal(
           )
         )
       )
+    // Lock to subscribe (lib/alphaLock.ts).
+    case "alpha_lock_unavailable":
+    case "alpha_lock_chain_unavailable":
+      return verdict(
+        t(msg("Couldn't reach the Bittensor network")),
+        t(
+          msg(
+            "Any alpha you locked is safe in your wallet. Try again in a few minutes."
+          )
+        ),
+        "retry",
+        true
+      )
+    case "alpha_lock_rate_limited":
+      return verdict(
+        t(msg("Too many checks")),
+        t(msg("Wait a moment, then check your lock again.")),
+        "wait",
+        true
+      )
+    case "alpha_lock_failed":
+      return verdict(
+        t(msg("Couldn't check your lock")),
+        t(
+          msg(
+            "Any alpha you locked is safe in your wallet, and Ditto checks again on its own every 15 minutes."
+          )
+        ),
+        "retry",
+        true
+      )
+    case "alpha_lock_other_hotkey":
+      return verdict(
+        t(msg("This wallet has a lock with someone else")),
+        t(
+          msg(
+            "Nothing was locked. A wallet can hold one lock on the subnet at a time. Use another wallet, or move that lock to Ditto first."
+          )
+        )
+      )
+    case "alpha_lock_not_enough_stake":
+      return verdict(
+        t(msg("Not enough staked alpha")),
+        t(
+          msg(
+            "Nothing was locked. This wallet stakes less SN118 alpha than that amount. Lower it, or stake more first."
+          )
+        ),
+        "fix_input"
+      )
+    case "alpha_lock_wallet_not_here":
+      return verdict(
+        t(msg("That wallet isn't in this browser")),
+        t(
+          msg(
+            "Nothing was locked. Open the wallet extension that holds your linked coldkey, or use btcli."
+          )
+        )
+      )
+    case "alpha_lock_wallet_timeout":
+      return verdict(
+        t(msg("Your wallet didn't answer")),
+        t(msg("Nothing was sent. Try again when you're ready.")),
+        "retry",
+        true
+      )
+    case "alpha_lock_tx_failed":
+      return verdict(
+        t(msg("The lock didn't go through")),
+        t(
+          msg(
+            "The network refused it, so nothing was locked. Check that the wallet has a little TAO for the network fee."
+          )
+        ),
+        "retry",
+        true
+      )
+    case "alpha_lock_tx_pending":
+      // It may still land: a second attempt would lock twice as much.
+      return verdict(
+        t(msg("Your lock may still go through")),
+        t(
+          msg(
+            "It was sent but isn't confirmed yet. Don't lock again: wait a few minutes, then use Check my lock."
+          )
+        )
+      )
     // Desktop instant start (DITTO-3077): the key on this computer.
     case "bittensor_device_wallet_unavailable":
       return verdict(

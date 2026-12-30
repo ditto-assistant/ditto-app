@@ -880,6 +880,8 @@ const simulatorFeatureFlagSeedKeys = [
   // Settings → Usage → Pay with crypto (TAO / $DITTO), answered by
   // routes/chainGamma.ts.
   "chain_gamma_credits",
+  // Settings → Usage → Lock alpha to subscribe, answered by routes/alphaLock.ts.
+  "alpha_lock_subscriptions",
   // Desktop Video Studio (Settings → On this computer). Only Desktop builds
   // render it; the simulator answers the flag so a fake Desktop bridge can.
   "video_studio",

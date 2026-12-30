@@ -105,3 +105,20 @@ export function btcliMoveCommand(
     : BTCLI_NEW_KEY_PLACEHOLDER
   return `btcli gamma move --netuid ${SN118_NETUID} --origin-hotkey ${quote(originHotkey, shell)} --destination-hotkey ${destination} --amount-gamma all`
 }
+
+/**
+ * Locks SN118 alpha to Ditto's hotkey for a plan (`btcli tx lock-stake`, the
+ * LockStake intent). A lock unlocks over time until `set-perpetual-lock` says
+ * otherwise, so the card always shows both commands.
+ */
+export function btcliLockCommand(
+  hotkey: string,
+  amountAlpha: string | null,
+  shell: BtcliShell = btcliShell()
+): string {
+  return `btcli tx lock-stake --netuid ${SN118_NETUID} --hotkey ${quote(hotkey, shell)} --amount-alpha ${amountAlpha ?? BTCLI_ALPHA_PLACEHOLDER}`
+}
+
+export function btcliPerpetualLockCommand(): string {
+  return `btcli tx set-perpetual-lock --netuid ${SN118_NETUID} --enabled`
+}

@@ -19,6 +19,7 @@ import {
   stakePositionsFromJSON,
   trustedRpcUrl,
 } from "./chainCodec"
+import type { AlphaLockChain } from "@/lib/alphaLock"
 import type { ChainEndpoint, ChainGammaChain } from "./payment"
 import { sendUntilFinalized } from "./txWait"
 import type { WalletTransactionSigner } from "@/lib/bittensorWallet"
@@ -38,7 +39,12 @@ function runtimeCall(
 
 function subtensorTx(
   api: ApiPromise,
-  name: "mintGamma" | "mintGammaWithStake" | "spendGamma"
+  name:
+    | "mintGamma"
+    | "mintGammaWithStake"
+    | "spendGamma"
+    | "lockStake"
+    | "setPerpetualLock"
 ): (...args: unknown[]) => SubmittableExtrinsic<"promise"> {
   const fn = api.tx["subtensorModule"]?.[name]
   if (typeof fn !== "function") {
@@ -129,9 +135,8 @@ function sendSignedByWallet(
   )
 }
 
-export async function connectChainGamma(
-  endpoint: ChainEndpoint
-): Promise<ChainGammaChain> {
+/** Connects to a trusted node on the expected chain, or throws. */
+async function openApi(endpoint: ChainEndpoint): Promise<ApiPromise> {
   const url = trustedRpcUrl(endpoint.rpcUrl)
   // Any failure to reach the node (refused socket, DNS, a handshake that
   // never completes) is "unavailable" to callers, and leaves no open
@@ -156,6 +161,73 @@ export async function connectChainGamma(
     await api.disconnect().catch(() => undefined)
     throw error
   }
+  return api
+}
+
+async function readStakePositions(
+  api: ApiPromise,
+  coldkey: string,
+  netuid: number,
+  excludeHotkeys: readonly string[]
+) {
+  const section = (api.call as unknown as Record<string, unknown>)[
+    "stakeInfoRuntimeApi"
+  ] as Record<string, RuntimeCall | undefined> | undefined
+  const call = section?.["getStakeInfoForColdkey"]
+  if (!call) return []
+  return stakePositionsFromJSON(
+    (await call(coldkey)).toJSON(),
+    netuid,
+    excludeHotkeys
+  )
+}
+
+/**
+ * The chain adapter for Lock to subscribe (DITTO-5006). The person's coldkey
+ * signs; the alpha never leaves their wallet.
+ */
+export async function connectAlphaLock(
+  endpoint: ChainEndpoint
+): Promise<AlphaLockChain> {
+  const api = await openApi(endpoint)
+  const netuid = endpoint.netuid
+  return {
+    async stakedUnits(coldkey) {
+      const positions = await readStakePositions(api, coldkey, netuid, [])
+      return positions.reduce((sum, p) => sum + p.alphaUnits, 0n)
+    },
+    async lock(input, onSubmitted) {
+      // A new lock unlocks over time unless the coldkey says otherwise, so
+      // both calls go in one signature: either both happen or neither does.
+      const calls = [
+        ...(input.addUnits > 0n
+          ? [
+              subtensorTx(api, "lockStake")(
+                input.hotkey,
+                netuid,
+                input.addUnits
+              ),
+            ]
+          : []),
+        subtensorTx(api, "setPerpetualLock")(netuid, true),
+      ]
+      const batchAll = api.tx["utility"]?.["batchAll"]
+      if (typeof batchAll !== "function") {
+        throw new ChainGammaError("chain_gamma_unavailable", "no batchAll call")
+      }
+      const tx = batchAll(calls) as SubmittableExtrinsic<"promise">
+      return sendSignedByWallet(api, tx, input, onSubmitted, "stake")
+    },
+    async disconnect() {
+      await api.disconnect().catch(() => undefined)
+    },
+  }
+}
+
+export async function connectChainGamma(
+  endpoint: ChainEndpoint
+): Promise<ChainGammaChain> {
+  const api = await openApi(endpoint)
   const netuid = endpoint.netuid
 
   async function balances(addresses: string[]) {
@@ -267,16 +339,7 @@ export async function connectChainGamma(
     },
 
     async stakePositions(coldkey, excludeHotkeys) {
-      const section = (api.call as unknown as Record<string, unknown>)[
-        "stakeInfoRuntimeApi"
-      ] as Record<string, RuntimeCall | undefined> | undefined
-      const call = section?.["getStakeInfoForColdkey"]
-      if (!call) return []
-      return stakePositionsFromJSON(
-        (await call(coldkey)).toJSON(),
-        netuid,
-        excludeHotkeys
-      )
+      return readStakePositions(api, coldkey, netuid, excludeHotkeys)
     },
 
     async mintWithStake(input, onSubmitted) {

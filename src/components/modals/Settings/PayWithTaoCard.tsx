@@ -2171,7 +2171,7 @@ const PhaseLine: Component<{
   </Show>
 )
 
-const CommandBlock: Component<{ command: string; testId?: string }> = (
+export const CommandBlock: Component<{ command: string; testId?: string }> = (
   props
 ) => {
   const t = useT()
