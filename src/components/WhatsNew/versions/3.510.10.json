@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More clarity when chatting and uploading files",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when a reply uses the long-chat rate",
+          "description": "Token usage details now indicate when Ditto applies the long-chat rate to a reply, so you can better understand its usage."
+        },
+        {
+          "type": "improved",
+          "title": "Keep both files when names match",
+          "description": "When you upload a file whose name is already in use, Ditto keeps both files and confirms the saved name. If an upload fails, the message identifies the file."
+        }
+      ]
+    }
+  ]
+}
