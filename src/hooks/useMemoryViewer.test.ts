@@ -37,7 +37,28 @@ describe("memory viewer isolation", () => {
     const pending = viewer.viewMemoryBySourcePairID("resolving")
     graph = "kg1"
     await pending
-    expect(open).toHaveBeenCalledWith({ id: "ready" })
+    expect(open).toHaveBeenCalledWith({ id: "ready", kgID: undefined })
+  })
+  it("opens a memory with the Space it is in", async () => {
+    const viewer = useMemoryViewer()
+    graph = "app_team_owner"
+    readRecalled.mockResolvedValue({ id: "recalled" })
+    await viewer.viewMemory("in-space")
+    await viewer.viewMemory("in-space") // from the cache
+    expect(open.mock.calls).toEqual([
+      [{ id: "recalled", kgID: "app_team_owner" }],
+      [{ id: "recalled", kgID: "app_team_owner" }],
+    ])
+    // A person's facts come from their main memory, whatever they are viewing.
+    await viewer.viewMemory("fact", "")
+    expect(open).toHaveBeenLastCalledWith({ id: "recalled", kgID: "" })
+    // A source read is not scoped, so the server's answer is what counts.
+    readSource.mockResolvedValueOnce({ id: "a", kgID: "user_memories_a" })
+    await viewer.viewMemoryBySourcePairID("personal")
+    expect(open).toHaveBeenLastCalledWith({ id: "a", kgID: "" })
+    readSource.mockResolvedValueOnce({ id: "b", kgID: "app_other_owner" })
+    await viewer.viewMemoryBySourcePairID("elsewhere")
+    expect(open).toHaveBeenLastCalledWith({ id: "b", kgID: "app_other_owner" })
   })
   it("rejects a source when the unresolved Space changes", async () => {
     graph = undefined
@@ -66,10 +87,14 @@ describe("memory viewer isolation", () => {
       expect(fetch).toHaveBeenCalledTimes(1)
       auth.currentUser = { uid: "b" }
       await view("pair")
-      expect(open).toHaveBeenLastCalledWith({ id: "two" })
+      expect(open).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "two" })
+      )
       graph = "another"
       await view("pair")
-      expect(open).toHaveBeenLastCalledWith({ id: "three" })
+      expect(open).toHaveBeenLastCalledWith(
+        expect.objectContaining({ id: "three" })
+      )
       if (route === "recall") {
         expect(fetch).toHaveBeenNthCalledWith(1, "pair", "")
         expect(fetch).toHaveBeenLastCalledWith("pair", "another")

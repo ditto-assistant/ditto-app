@@ -1073,8 +1073,11 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                 hasCopyableRenderedMarkdown() && actionText() !== undefined
               }
               copyUnformattedSource={actionText() ?? ""}
+              // Not in the memory window: the document would open behind it.
               saveResponseSource={
-                !connectorSource() && hasCopyableRenderedMarkdown()
+                !props.isMemoryView &&
+                !connectorSource() &&
+                hasCopyableRenderedMarkdown()
                   ? actionText()
                   : undefined
               }
