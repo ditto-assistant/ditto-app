@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Schedule and start workflows",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Choose a day for weekly schedules",
+          "description": "When setting a workflow to run weekly without choosing a day, you’re now asked which day it should run."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep Settings in place when opening a workflow starter",
+          "description": "Opening a workflow starter from Settings no longer shifts the page layout."
+        }
+      ]
+    }
+  ]
+}
