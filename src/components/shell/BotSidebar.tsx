@@ -1596,6 +1596,7 @@ export default function BotSidebar(props: {
                     >
                       <span class="home-pin__avatar">
                         <AgentAvatar
+                          listed
                           agent={agent()}
                           size={88}
                           working={isWorking(agent())}
@@ -1683,6 +1684,7 @@ export default function BotSidebar(props: {
                       }}
                     >
                       <AgentAvatar
+                        listed
                         agent={main()}
                         size={props.mobile ? 44 : 40}
                         working={isWorking(main())}
@@ -2086,6 +2088,7 @@ export default function BotSidebar(props: {
                                 }}
                               >
                                 <AgentAvatar
+                                  listed
                                   agent={agent()}
                                   size={
                                     mobilePins() ? 52 : props.mobile ? 44 : 36
@@ -2273,6 +2276,7 @@ export default function BotSidebar(props: {
                               onClick={openShared}
                             >
                               <AgentAvatar
+                                listed
                                 agent={sharedAvatarAgent()}
                                 size={mobilePins() ? 52 : 36}
                                 working={isThreadStreaming(
@@ -2841,6 +2845,7 @@ function BotThreads(props: {
                 when={appMeta()}
                 fallback={
                   <AgentAvatar
+                    listed
                     agent={current()}
                     size={32}
                     working={props.isWorking(current())}
