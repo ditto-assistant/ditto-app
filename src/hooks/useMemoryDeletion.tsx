@@ -75,10 +75,11 @@ export const createMemoryDeletion = (): MemoryDeletionResult => {
         : await deleteConversation(docId)
 
       if (result instanceof Error) {
+        // notifyError files a notice of its own; it can't replace this one.
+        toast.dismiss(toastId)
         notifyError(result, t, {
           operation: failedText(),
           where: "Delete memory",
-          id: String(toastId),
           transient: true,
         })
         if (options.onError) {

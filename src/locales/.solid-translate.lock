@@ -22134,6 +22134,10 @@
       "hash": "91bd58c83335b24d",
       "source": "1 failed"
     },
+    "1 failed run": {
+      "source": "1 failed run",
+      "hash": "7341baa81c58cba9"
+    },
     "1 file from your chats": {
       "hash": "b019d232ec1455e5",
       "source": "1 file from your chats"
@@ -23301,6 +23305,10 @@
     "Check {{name}} connection": {
       "hash": "0aa15f4be4abe793",
       "source": "Check {{name}} connection"
+    },
+    "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong.": {
+      "hash": "c4cbeb83e6dba79e",
+      "source": "Check that step's code in the workflow, then run it again. The error details say exactly what went wrong."
     },
     "Check that step's instructions and tools in the workflow, then run it again. The error details say exactly what went wrong.": {
       "hash": "abeb60ee1533e5c6",
@@ -94358,6 +94366,10 @@
       "hash": "0ca255191a185d26",
       "source": "See current items in your lists"
     },
+    "This is a long post. X only accepts it from accounts with X Premium.": {
+      "hash": "59561fcc78edac8d",
+      "source": "This is a long post. X only accepts it from accounts with X Premium."
+    },
     "This field is required.": {
       "hash": "68cadcee19d24b1a",
       "source": "This field is required."
@@ -94385,6 +94397,98 @@
     "Fill in the form first.": {
       "hash": "704ddd08ef2b9517",
       "source": "Fill in the form first."
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.",
+      "hash": "b8ae4ab05c50bf7a"
+    },
+    "Clearer question cards": {
+      "source": "Clearer question cards",
+      "hash": "81a684b8b920636c"
+    },
+    "Close a memory when it’s deleted": {
+      "source": "Close a memory when it’s deleted",
+      "hash": "db1bab64b9c16f2e"
+    },
+    "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.": {
+      "source": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.",
+      "hash": "67e690bd6ac17684"
+    },
+    "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.": {
+      "source": "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.",
+      "hash": "36fc5727c7574e5c"
+    },
+    "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.": {
+      "source": "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.",
+      "hash": "5254dfdb7080ea8c"
+    },
+    "Keep deleted memories out of view": {
+      "source": "Keep deleted memories out of view",
+      "hash": "57b0b305a1864f94"
+    },
+    "Keep the conversation flowing": {
+      "source": "Keep the conversation flowing",
+      "hash": "102ab4eee427bff7"
+    },
+    "Keep tool permissions open while holding Enter": {
+      "source": "Keep tool permissions open while holding Enter",
+      "hash": "fcd187ce32f17351"
+    },
+    "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.": {
+      "source": "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.",
+      "hash": "b993d9fcd775d025"
+    },
+    "Prevent repeated changes when holding Enter": {
+      "source": "Prevent repeated changes when holding Enter",
+      "hash": "47de9ca62da3b1a3"
+    },
+    "Search chat history": {
+      "source": "Search chat history",
+      "hash": "e82222090987ca85"
+    },
+    "See when older messages are loading": {
+      "source": "See when older messages are loading",
+      "hash": "85fe205a0b299562"
+    },
+    "Send a message while Ditto is replying": {
+      "source": "Send a message while Ditto is replying",
+      "hash": "fc2d300a94a3b21e"
+    },
+    "Smoother file editing": {
+      "source": "Smoother file editing",
+      "hash": "41eb6bc7b12dc030"
+    },
+    "Smoother tool selection": {
+      "source": "Smoother tool selection",
+      "hash": "1ddd400103be228e"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "source": "Switch between preview and source without disrupting edits",
+      "hash": "d1f1e1241a0ddba9"
+    },
+    "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.": {
+      "source": "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.",
+      "hash": "1ca523f1157e7101"
+    },
+    "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results.": {
+      "hash": "dc2f3a44c643276f",
+      "source": "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results."
+    },
+    "Clear validation messages when you make a choice": {
+      "hash": "923fa928020cd36a",
+      "source": "Clear validation messages when you make a choice"
+    },
+    "Keep keyboard focus after loading more results": {
+      "hash": "6eeb9383ff7ad7f8",
+      "source": "Keep keyboard focus after loading more results"
+    },
+    "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label.": {
+      "hash": "cbef76ab6754b22e",
+      "source": "Question cards now clear outdated errors when you choose an answer and explain empty-answer issues clearly, whatever the field label."
+    },
+    "Search chat media": {
+      "hash": "6b7c68ddd299d82c",
+      "source": "Search chat media"
     },
     "Alpha to lock in total": {
       "hash": "32e20f6531724e5d",

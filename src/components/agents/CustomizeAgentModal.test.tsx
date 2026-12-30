@@ -442,7 +442,7 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
-  it("previews legacy headwear until the avatar itself changes", () => {
+  it("preserves legacy headwear through name, color and shape edits", () => {
     mountModal()
     openCustomizeAgentModal({
       ...customAgent,
@@ -464,7 +464,12 @@ describe("CustomizeAgentModal", () => {
     expect(prop()).toBe("scholar")
     fireEvent.click(screen.getByTestId("pixel-color-rose"))
     flush()
-    expect(prop()).toBe("readers")
+    expect(prop()).toBe("scholar")
+    fireEvent.click(screen.getByTestId("pixel-shape-round"))
+    flush()
+    expect(prop()).toBe("scholar")
+    fireEvent.click(screen.getByTestId("pixel-shape-tall"))
+    flush()
     fireEvent.click(screen.getByTestId("pixel-color-signal"))
     flush()
     expect(prop()).toBe("scholar")

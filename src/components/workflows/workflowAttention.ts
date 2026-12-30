@@ -1,4 +1,5 @@
 import type { Automation } from "@/api/automations"
+import { readableRunError } from "@/components/recipes/runPresentation"
 import { msg } from "@/i18n"
 
 /**
@@ -43,7 +44,7 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
         summary: msg(
           "Paused automatically after failing {{count}} runs in a row. Fix the problem below, then resume it."
         ),
-        detail: a.attentionDetail,
+        detail: readableRunError(a.attentionDetail),
         resumable: true,
       }
     case "paused_budget":
@@ -113,7 +114,7 @@ export function attentionFor(a: Automation): WorkflowAttention | null {
           : msg(
               "The last {{count}} runs failed. It stays on schedule; if it keeps failing it pauses itself."
             ),
-      detail: a.attentionDetail,
+      detail: readableRunError(a.attentionDetail),
       resumable: false,
     }
   }

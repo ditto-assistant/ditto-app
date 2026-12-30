@@ -6,6 +6,7 @@ import {
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { decisionOutcome } from "@/api/recipes"
+import { readableRunError } from "@/components/recipes/runPresentation"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestThread } from "@/hooks/useHomeScreen"
 import { useWorkflowStatus } from "@/hooks/useRecipes"
@@ -21,6 +22,10 @@ import {
   TextAction,
 } from "./WorkflowActions"
 import { destinationKindLabel, wakeModeLabel } from "./WorkflowOwnershipFields"
+
+/** A button that wraps inside its column instead of running past the card. */
+const wrappingAction =
+  "h-auto min-h-7! max-w-full shrink whitespace-normal py-0.5 text-left wrap-anywhere"
 
 function sessionIdFromChatHref(href: string | undefined): string | null {
   if (!href) return null
@@ -97,6 +102,14 @@ export const WorkflowStatusCard: Component<{
           return t(msg("Runs on demand"))
         }
 
+        const failureStreak = () => {
+          const count = s().health.consecutiveFailures
+          if (count <= 0) return ""
+          return count === 1
+            ? t(msg("1 failed run"))
+            : t(msg("{{count}} consecutive failures"), { count })
+        }
+
         return (
           <section
             data-testid="workflow-status-card"
@@ -124,19 +137,16 @@ export const WorkflowStatusCard: Component<{
                     when={!waitsForCreator(s().health)}
                     fallback={<T>Paused</T>}
                   >
-                    {s().health.attentionDetail ||
-                      (s().health.consecutiveFailures > 0
-                        ? t(msg("{{count}} consecutive failures"), {
-                            count: s().health.consecutiveFailures,
-                          })
-                        : s().health.attention)}
+                    {readableRunError(s().health.attentionDetail) ||
+                      failureStreak() ||
+                      s().health.attention}
                   </Show>
                 </span>
               </Show>
             </div>
 
             <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Owning agent</T>
                 </dt>
@@ -148,6 +158,7 @@ export const WorkflowStatusCard: Component<{
                   />
                   <TextAction
                     data-testid="workflow-status-owner-link"
+                    class={wrappingAction}
                     onClick={() => openChatSession(ownerThreadId(), s().kgId)}
                   >
                     {ownerName()}
@@ -155,7 +166,7 @@ export const WorkflowStatusCard: Component<{
                 </dd>
               </div>
 
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Output &amp; wake</T>
                 </dt>
@@ -176,7 +187,7 @@ export const WorkflowStatusCard: Component<{
                 </dd>
               </div>
 
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Schedule</T>
                 </dt>
@@ -190,7 +201,7 @@ export const WorkflowStatusCard: Component<{
                 </dd>
               </div>
 
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Last run</T>
                 </dt>
@@ -207,6 +218,7 @@ export const WorkflowStatusCard: Component<{
                       <div class="flex flex-wrap items-center gap-1.5">
                         <TextAction
                           data-testid="workflow-status-last-run-btn"
+                          class={cn(wrappingAction, "flex-wrap")}
                           onClick={openLastRun}
                         >
                           <StatusBadge status={lr().status} />
@@ -303,7 +315,9 @@ export const WorkflowStatusCard: Component<{
                       <li class="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span class="min-w-0 truncate text-muted-foreground">
                           {fmtShortDateTime(fail.finishedAt || fail.createdAt)}
-                          {fail.errorMessage ? ` · ${fail.errorMessage}` : ""}
+                          {fail.errorMessage
+                            ? ` · ${readableRunError(fail.errorMessage)}`
+                            : ""}
                         </span>
                         <Show when={props.onSelectRun}>
                           <TextAction

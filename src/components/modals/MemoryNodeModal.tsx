@@ -121,6 +121,7 @@ export default function MemoryNodeModal() {
                           {/* User prompt message - use v2 input array */}
                           <ChatMessage
                             isMemoryView
+                            kgID={data().kgID}
                             content={prompt}
                             inputParts={data().input}
                             timestamp={data().timestamp}
@@ -135,6 +136,7 @@ export default function MemoryNodeModal() {
                           {/* Response message - use v2 output array */}
                           <ChatMessage
                             isMemoryView
+                            kgID={data().kgID}
                             content={response}
                             outputParts={data().output}
                             timestamp={data().timestamp}
@@ -153,6 +155,7 @@ export default function MemoryNodeModal() {
                     {(imported) => (
                       <ChatMessage
                         isMemoryView
+                        kgID={data().kgID}
                         outputParts={[
                           ...(data().input ?? []),
                           ...(data().output ?? []),

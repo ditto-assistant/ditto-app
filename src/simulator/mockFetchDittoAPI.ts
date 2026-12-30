@@ -8518,7 +8518,7 @@ const handleSimulatorRequest = (
   }
 
   const deleteConversationMatch = path.match(
-    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)(?:\?|$)/
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")

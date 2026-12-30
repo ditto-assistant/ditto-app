@@ -260,12 +260,8 @@ export function CustomizeAgentModal() {
                       : ""
                   }
                   size={88}
-                  // Only an avatar edit replaces the stored Paper accessories.
-                  paperLook={
-                    bodyChanged()
-                      ? undefined
-                      : storedPaperLook(current().agent.metadata.avatar)
-                  }
+                  // A color or shape edit leaves the stored Paper accessories intact.
+                  paperLook={storedPaperLook(current().agent.metadata.avatar)}
                   pixelLook={{
                     color: color(),
                     shape: shape(),
@@ -273,6 +269,7 @@ export function CustomizeAgentModal() {
                       pickedOutfit() ??
                       storedPixelLook(current().agent.metadata.avatar)?.outfit,
                   }}
+                  still
                 />
                 <Show when={canChangeClothes()}>
                   <Button

@@ -304,11 +304,41 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
     () => ({ kind: "image" }),
     () => 30
   )
-  const items = createMemo(() =>
-    (queryData(query)?.pages.flatMap((page) => page.items) ?? []).filter(
+  let grid: HTMLDivElement | undefined
+  let loadButton: HTMLButtonElement | undefined
+  const loadMedia = async (event: MouseEvent) => {
+    if (query.isFetching) return
+    const button = event.currentTarget as HTMLButtonElement
+    const keyboard = event.detail === 0 && document.activeElement === button
+    const thread = props.threadId
+    if (query.isError && !query.isFetchNextPageError) await query.refetch()
+    else await query.fetchNextPage()
+    if (!keyboard) return
+    // A retry or final page can remove the button. Don't open the phone keyboard.
+    scheduleRestoreFocusIfDropped(() => {
+      if (
+        button.isConnected ||
+        !grid?.isConnected ||
+        grid.closest("[hidden], [inert]") ||
+        thread !== props.threadId
+      )
+        return
+      if (loadButton?.isConnected) return loadButton
+      return grid
+        .closest(".chat-search-media")
+        ?.querySelector<HTMLButtonElement>(
+          '.chat-search-media__tabs button[aria-pressed="true"]'
+        )
+    })
+  }
+  const items = createMemo(() => {
+    // A failed next page keeps earlier pages but isn't a refetch error.
+    if (query.isPending) return []
+    const data = query.isFetchNextPageError ? query.data : queryData(query)
+    return (data?.pages.flatMap((page) => page.items) ?? []).filter(
       (artifact) => isImageArtifact(artifact)
     )
-  )
+  })
   return (
     <>
       <Show when={query.isPending}>
@@ -316,7 +346,7 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           <T>Loading media…</T>
         </p>
       </Show>
-      <Show when={query.isError && items().length === 0}>
+      <Show when={query.isError}>
         <p class="chat-search-media__hint" role="alert">
           <T>Couldn’t load this chat’s media.</T>
         </p>
@@ -333,7 +363,12 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           <T>Images sent in this chat will appear here.</T>
         </p>
       </Show>
-      <div class="chat-search-media__artifacts">
+      <div
+        class="chat-search-media__artifacts"
+        ref={(element) => {
+          grid = element
+        }}
+      >
         <For each={items()} keyed={(artifact) => artifact.id}>
           {(artifact) => (
             <button
@@ -359,18 +394,21 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           )}
         </For>
       </div>
-      <Show when={query.hasNextPage}>
+      <Show when={query.hasNextPage || query.isError}>
         <button
+          ref={(element) => {
+            loadButton = element
+          }}
           type="button"
           class="context-load-more"
-          {...busyControlAttrs(query.isFetchingNextPage)}
-          onClick={() => {
-            if (!query.isFetchingNextPage) void query.fetchNextPage()
-          }}
+          {...busyControlAttrs(query.isFetching)}
+          onClick={(event) => void loadMedia(event)}
         >
-          {query.isFetchingNextPage
+          {query.isFetching
             ? t(msg("Loading more…"))
-            : t(msg("Load more"))}
+            : query.isError
+              ? t(msg("Try again"))
+              : t(msg("Load more"))}
         </button>
       </Show>
     </>
