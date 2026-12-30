@@ -395,11 +395,16 @@ export class Stage {
     root.position.y += SHOT.y
   }
 
-  /** Outline width as it should look in the picture, whatever the scale. */
-  look(line: number) {
+  /**
+   * Outline width as it should look in the picture, whatever the scale. A
+   * `tinted` one takes after what it goes round.
+   */
+  look(line: number, tinted = false) {
     const others = [...this.scenes.values()].flatMap((s) => s.others ?? [])
-    for (const m of [this.model, ...others])
+    for (const m of [this.model, ...others]) {
       m.setLine(line / this.model.root.scale.x)
+      m.setTinted(tinted)
+    }
   }
 
   dispose() {

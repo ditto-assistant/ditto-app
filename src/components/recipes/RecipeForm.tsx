@@ -110,6 +110,11 @@ import {
   RecipeCanvas,
 } from "./RecipeCanvas"
 import { computeParallelRewire } from "./recipeParallel"
+import {
+  type ConditionRead,
+  parallelNote,
+  planParallel,
+} from "./recipeParallelPlan"
 import { ContextKeyPicker } from "./ContextKeyPicker"
 import {
   CONDITION_OP_LABELS,
@@ -118,7 +123,14 @@ import {
 } from "./conditionText"
 import { planBranch, routesExclusively } from "./recipeBranch"
 import { UnknownKeyNote } from "./UnknownKeyNote"
-import { DecisionAnswerFields } from "./DecisionAnswerFields"
+import {
+  type DecisionAnswer,
+  neverTaken,
+  nextDecisionGuard,
+} from "./branchReach"
+import { DecisionAnswerFields, type FieldRename } from "./DecisionAnswerFields"
+import { renameAnswer } from "./renameAnswer"
+import { canReach } from "./recipeCanvasLayout"
 import {
   decisionFieldsOf,
   decisionGuardKeys,
@@ -165,6 +177,31 @@ function stepCostLabel(step: StepForm, models: LLMModel[]): string {
     AGENTIC_EST_OUTPUT_TOKENS
   )
   return cost === 0 ? "Free" : `${formatCostPerPrompt(cost)} / run (est.)`
+}
+
+// runsOtherWork: a step that starts AI work of its own, which has no price to
+// project: jobs for a fan-out's items, or another workflow's steps.
+const runsOtherWork = (kind: NodeKind): boolean =>
+  kind === "fanout" || kind === "subrecipe"
+
+// stepCostNote says what a step without a model picker costs. A fan-out runs AI
+// jobs for its items, and a sub-workflow costs what its own steps cost.
+function stepCostNote(step: StepForm, t: TranslateFn): string {
+  switch (step.kind) {
+    case "fanout": {
+      const max = step.control?.maxItems
+      if (!max || max <= 0) return t(msg("Uses credits for each item."))
+      return max === 1
+        ? t(msg("Uses credits for each item, up to 1 item."))
+        : t(msg("Uses credits for each item, up to {{max}} items."), { max })
+    }
+    case "subrecipe":
+      return t(msg("Cost depends on the workflow this step runs."))
+    case "script":
+      return t(msg("Script step — deterministic, runs with no model cost."))
+    default:
+      return t(msg("This step has no model cost."))
+  }
 }
 
 const csv = (s: string) =>
@@ -215,26 +252,6 @@ const conditionToSpec = (c: ConditionForm): StepCondition | undefined =>
       }
     : undefined
 
-// firstDecisionGuard is a new decision branch's starting condition: its first
-// answer field, true for a yes/no one and the first allowed value for a text
-// one, so the branch is valid as soon as it is added. Null when the decision
-// has no fields yet.
-function firstDecisionGuard(
-  outputKey: string,
-  schema: unknown
-): StepCondition | null {
-  const field = decisionFieldsOf(schema)[0]
-  const key = outputKey.trim()
-  if (!field || !key) return null
-  const guardKey = `${key}.${field.name}`
-  if (field.type === "boolean")
-    return { key: guardKey, op: "truthy", value: "", otherwise: "skip" }
-  const values = decisionGuardValues(key, schema, guardKey)
-  return values.length > 0
-    ? { key: guardKey, op: "equals", value: values[0], otherwise: "skip" }
-    : { key: guardKey, op: "exists", value: "", otherwise: "skip" }
-}
-
 // nodeKey generates a stable client-side node key so edges can reference a step
 // before it has a persisted id. Editing an existing recipe reuses the step id as
 // the key, so its edges round-trip unchanged.
@@ -274,6 +291,15 @@ interface StepForm {
 // so it has none, even when it still carries one from its earlier type.
 const resultKey = (s: Pick<StepForm, "kind" | "outputKey">): string =>
   s.kind === "router" ? "" : s.outputKey.trim()
+
+// A step a connection could go to, and whether it runs before the step the
+// connection leaves from.
+interface StepChoice {
+  key: string
+  label: string
+  runsBefore: boolean
+  listedAfter: boolean
+}
 
 // EdgeForm is one typed edge as edited in the form; from/to are step keys.
 interface EdgeForm {
@@ -816,18 +842,26 @@ export function validateRecipeGraph(
   const entry = ids.find((id) => !hasForwardIn.has(id)) ?? ids[0]
 
   // Bounded cycles: the seq/branch/parallel sub-graph must be a DAG (loops must
-  // use a bounded loop_back edge). Checked first for a clearer message.
-  const cycleNode = findForwardCycle(ids, forwardOut)
-  if (cycleNode)
+  // use a bounded loop_back edge). Checked first for a clearer message. Named
+  // on the step the connection leaves from, since that is where it's changed.
+  const back = findForwardCycle(ids, forwardOut)
+  if (back) {
+    const kind = steps[ids.indexOf(back.from)].kind
     return {
-      nodeKey: cycleNode,
+      nodeKey: back.from,
       message: t(
-        msg(
-          "{{name}}: this forms an unbounded cycle — express a loop with a loop-back edge (which caps iterations)."
-        ),
-        { name: label(cycleNode) }
+        // A step that picks a path can't loop back.
+        routesExclusively(kind)
+          ? msg(
+              "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or remove it."
+            )
+          : msg(
+              "{{from}} leads back to {{to}}, which runs before it. Choose a later step for that connection, or change it to loop back."
+            ),
+        { from: label(back.from), to: label(back.to) }
       ),
     }
+  }
 
   // Reachability from the entry over ALL out-edges (loop_back included).
   const reached = new Set<string>([entry])
@@ -889,19 +923,19 @@ export function validateRecipeGraph(
 }
 
 // findForwardCycle detects a cycle over the non-loop_back edges (white/gray/black
-// DFS). Returns a node id on the cycle, or null when the sub-graph is a DAG.
+// DFS). Returns the edge that closes it, or null when the sub-graph is a DAG.
 function findForwardCycle(
   ids: string[],
   forwardOut: (id: string) => GraphEdgeLike[]
-): string | null {
+): GraphEdgeLike | null {
   const color = new Map<string, number>() // 0 white, 1 gray, 2 black
-  let found: string | null = null
+  let found: GraphEdgeLike | null = null
   const dfs = (id: string): boolean => {
     color.set(id, 1)
     for (const e of forwardOut(id)) {
       const c = color.get(e.to) ?? 0
       if (c === 1) {
-        found = e.to
+        found = e
         return true
       }
       if (c === 0 && dfs(e.to)) return true
@@ -1592,14 +1626,21 @@ export const RecipeForm: Component<{
   )
   // Projected per-run cost across all agentic steps (scripts are free). unknown
   // is true when a step has no price to project: it is on Auto (the default for
-  // a step with no model chosen) or the model catalog is still loading.
+  // a step with no model chosen), the model catalog is still loading, or it is a
+  // fan-out or sub-workflow (otherWork).
   const projectedRunCost = createMemo(() => {
     const catalog = models.allModels()
     let total = 0
     let agentic = 0
+    let otherWork = 0
     let unknown = false
     let auto = 0
     for (const s of f.steps) {
+      if (runsOtherWork(s.kind)) {
+        otherWork++
+        unknown = true
+        continue
+      }
       if (!callsAModel(s.kind)) continue
       agentic++
       if (stepAutoLevelOf(s.model)) auto++
@@ -1614,7 +1655,10 @@ export const RecipeForm: Component<{
         AGENTIC_EST_OUTPUT_TOKENS
       )
     }
-    return { total, agentic, unknown, allAuto: auto === agentic }
+    // Nothing worth adding up: every AI step is on Auto, or the steps that have
+    // a price are free next to a step that has none ("≥ Free" says nothing).
+    const noTotal = auto === agentic || (otherWork > 0 && total < 0.001)
+    return { total, agentic, otherWork, unknown, noTotal }
   })
 
   // Agentic generation: describe the recipe once and let the model design the
@@ -1659,6 +1703,7 @@ export const RecipeForm: Component<{
       state.inputSchema = draft.inputSchema
     })
     setRemovedSteps([])
+    heldAnswerKeys.clear()
     const errs = data.issues.filter((i) => i.severity === "error").length
     setGenNote(
       data.ok
@@ -1810,6 +1855,78 @@ export const RecipeForm: Component<{
         }
       }
     })
+  }
+
+  // The name a decision's branches still read while its output key is empty or
+  // the same as another step's, by step key.
+  const heldAnswerKeys = new Map<string, string>()
+
+  // Everything that reads a decision's answer follows a rename, in the steps
+  // Undo can bring back too. `key` is the name that answer goes by.
+  const renameAnswerOf = (
+    stepKey: string,
+    key: string,
+    renames: FieldRename[]
+  ) => {
+    if (!key || renames.length === 0) return
+    const others = untrack(() =>
+      f.steps
+        .filter((s) => s.key !== stepKey)
+        .map((s) => ({ key: s.key, outputKey: resultKey(s) }))
+    )
+    const shared = others.some((s) => s.outputKey === key)
+    set((state) => {
+      for (const { from, to } of renames)
+        renameAnswer(state, from, to, shared ? stepKey : undefined)
+    })
+    setRemovedSteps((all) =>
+      all.map((entry) => {
+        const { condition, control } = entry.step
+        const step = {
+          ...entry.step,
+          condition: { ...condition },
+          control: control && {
+            ...control,
+            ...(control.inputMap ? { inputMap: { ...control.inputMap } } : {}),
+          },
+        }
+        const edges = entry.edges.map((e) => ({ ...e, guard: { ...e.guard } }))
+        const own = shared || resultKey(step) === key ? stepKey : undefined
+        for (const { from, to } of renames)
+          renameAnswer({ steps: [step], edges }, from, to, own)
+        return { ...entry, step, edges }
+      })
+    )
+  }
+
+  const setAnswerFields = (
+    schema: Record<string, unknown>,
+    renames: FieldRename[]
+  ) => {
+    const step = f.steps[selectedIndex()]
+    if (!step) return
+    const key = heldAnswerKeys.get(step.key) ?? step.outputKey.trim()
+    setStepField("outputSchema", schema)
+    renameAnswerOf(
+      step.key,
+      key,
+      renames.map((r) => ({ from: `${key}.${r.from}`, to: `${key}.${r.to}` }))
+    )
+  }
+
+  const setOutputKey = (value: string) => {
+    const step = f.steps[selectedIndex()]
+    if (!step) return
+    const from = heldAnswerKeys.get(step.key) ?? step.outputKey.trim()
+    setStepField("outputKey", value)
+    if (step.kind !== "decision" || !from) return
+    const to = value.trim()
+    if (!to || f.steps.some((s) => s.key !== step.key && resultKey(s) === to)) {
+      heldAnswerKeys.set(step.key, from)
+      return
+    }
+    heldAnswerKeys.delete(step.key)
+    renameAnswerOf(step.key, from, [{ from, to }])
   }
 
   const canMoveSteps = createMemo(() =>
@@ -1992,6 +2109,28 @@ export const RecipeForm: Component<{
     return s ? `${idx + 1}. ${s.name.trim() || "Step"}` : key
   }
 
+  // A decision's answer, for reading the conditions on its branches.
+  const answerOf = (key: string): DecisionAnswer | undefined => {
+    const s = f.steps.find((step) => step.key === key)
+    return s?.kind === "decision"
+      ? { outputKey: s.outputKey, schema: s.outputSchema }
+      : undefined
+  }
+  // Where a step's connections can go. One that already leads to this step runs
+  // before it, so only a loop can go back there.
+  const branchChoices = (from: string): StepChoice[] => {
+    const keys = f.steps.map((s) => s.key)
+    const edges = f.edges.length > 0 ? f.edges : chainEdges(keys)
+    return keys
+      .map((key, i) => ({
+        key,
+        label: stepLabelByKey(key),
+        runsBefore: canReach(edges, key, from),
+        listedAfter: i > keys.indexOf(from),
+      }))
+      .filter((c) => c.key !== from)
+  }
+
   // --- unified canvas state ---
   // The canvas is the single edit surface: click a node to open its inspector,
   // "+" adds a step, dragging a port draws an edge. Selection auto-lands on the
@@ -2029,6 +2168,18 @@ export const RecipeForm: Component<{
     setSelectedKey(null)
   }
   // Patch the currently selected edge in place.
+  // Whether the inspector can offer Parallel, and what it would disconnect.
+  const selectedEdgeParallel = (edge: EdgeForm) => {
+    const plan = parallelPlan(edge.from, edge.to)
+    return {
+      enabled: plan.ok,
+      note:
+        plan.ok && plan.freedFrom.length > 0
+          ? parallelNote(plan, edge.from, edge.to, stepLabelByKey, t)
+          : "",
+    }
+  }
+
   const patchSelectedEdge = (patch: Partial<EdgeForm>) => {
     const cur = selectedEdge()
     if (!cur) return
@@ -2038,6 +2189,10 @@ export const RecipeForm: Component<{
       const router = branchFrom(cur.from, to, { ...guard })
       // Keep the branch open, so its condition can be filled in.
       selectEdge(router, to)
+      return
+    }
+    if (patch.kind === "parallel") {
+      runInParallel(cur.from, cur.to)
       return
     }
     set((state) => {
@@ -2090,12 +2245,16 @@ export const RecipeForm: Component<{
         ifLabel: conditionLabel(s.condition, t) || undefined,
         // The card has room for one short line; the full sentence is its tooltip.
         costLabel:
-          cost === AUTO_COST_LABEL
+          runsOtherWork(s.kind) || cost === AUTO_COST_LABEL
             ? t(msg("Cost varies"))
             : cost && cost !== "No model cost"
               ? cost
               : undefined,
-        costTitle: cost === AUTO_COST_LABEL ? AUTO_COST_LABEL : undefined,
+        costTitle: runsOtherWork(s.kind)
+          ? stepCostNote(s, t)
+          : cost === AUTO_COST_LABEL
+            ? AUTO_COST_LABEL
+            : undefined,
         perItem: s.kind === "fanout",
       }
     })
@@ -2165,6 +2324,48 @@ export const RecipeForm: Component<{
     selectNode(created.key)
   }
 
+  // The connections as a graph: a linear workflow's chain written out.
+  const explicitEdges = (): EdgeForm[] =>
+    f.edges.length > 0
+      ? f.edges
+      : f.steps.slice(1).map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
+
+  const conditionReads = createMemo<ConditionRead[]>(() => {
+    const read = (step: string, condition: ConditionForm) => {
+      const key = condition.enabled ? condition.key.trim() : ""
+      if (!key) return []
+      return f.steps
+        .filter((s) => {
+          const result = resultKey(s)
+          return result && (key === result || key.startsWith(`${result}.`))
+        })
+        .map((s) => ({ step, producer: s.key }))
+    }
+    return [
+      ...f.steps.flatMap((s) => read(s.key, s.condition)),
+      ...f.edges.flatMap((e) => read(e.from, e.guard)),
+    ]
+  })
+
+  const parallelPlan = (from: string, to: string) =>
+    planParallel(
+      explicitEdges(),
+      from,
+      to,
+      (key) => f.steps.find((s) => s.key === key)?.kind,
+      blankEdge,
+      conditionReads()
+    )
+
+  // Start `to` right after `from`, beside the other steps that follow `from`.
+  const runInParallel = (from: string, to: string) => {
+    const plan = parallelPlan(from, to)
+    if (!plan.ok) return
+    set((state) => {
+      state.edges = plan.edges.map((e) => ({ ...e, guard: { ...e.guard } }))
+    })
+  }
+
   // Branch from a step that can't pick a path itself, by way of a router right
   // after it. Returns the key of the router the branch leaves from.
   const branchFrom = (
@@ -2172,14 +2373,8 @@ export const RecipeForm: Component<{
     to: string,
     guard: ConditionForm
   ): string => {
-    const chain =
-      f.edges.length > 0
-        ? f.edges
-        : f.steps
-            .slice(1)
-            .map((s, i) => blankEdge(f.steps[i].key, s.key, "seq"))
     const plan = planBranch(
-      chain,
+      explicitEdges(),
       from,
       to,
       (key) => f.steps.find((s) => s.key === key)?.kind === "router",
@@ -2218,6 +2413,10 @@ export const RecipeForm: Component<{
     const source = f.steps.find((s) => s.key === from)
     if (kind === "branch" && source && !routesExclusively(source.kind)) {
       branchFrom(from, to, conditionToForm(guard))
+      return
+    }
+    if (kind === "parallel") {
+      runInParallel(from, to)
       return
     }
     set((state) => {
@@ -2342,6 +2541,7 @@ export const RecipeForm: Component<{
           state.inputSchema = form.inputSchema
         })
         setRemovedSteps([])
+        heldAnswerKeys.clear()
         setSelectedKey(form.steps[0]?.key ?? null)
         setSelectedEdgeKey(null)
       },
@@ -2705,18 +2905,36 @@ export const RecipeForm: Component<{
             branch, loop, or fan out.
           </p>
           <div class="flex shrink-0 items-center gap-2">
-            <Show when={projectedRunCost().agentic > 0}>
+            <Show
+              when={
+                projectedRunCost().agentic > 0 ||
+                projectedRunCost().otherWork > 0
+              }
+            >
               <span
                 class="rounded-full border border-input bg-muted/30 px-2.5 py-1 text-xs text-muted-foreground"
-                title="Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run."
+                title={t(
+                  msg(
+                    "Estimated model spend per run. Script steps are free. AI steps with a chosen model are projected from it. Steps on Auto are not included, because Ditto picks their model each run. Fan out and sub-workflow steps are not included, because their cost depends on what they run."
+                  )
+                )}
               >
                 <Show
-                  when={!projectedRunCost().allAuto}
-                  fallback="Cost depends on the models Auto picks"
+                  when={!projectedRunCost().noTotal}
+                  fallback={
+                    projectedRunCost().otherWork > 0
+                      ? t(msg("Cost varies"))
+                      : "Cost depends on the models Auto picks"
+                  }
                 >
-                  {projectedRunCost().unknown ? "≥ " : "~"}
+                  {projectedRunCost().unknown ? "≥ " : ""}
                   <span class="font-medium text-foreground">
-                    {formatCostPerPrompt(projectedRunCost().total)}
+                    {projectedRunCost().unknown
+                      ? formatCostPerPrompt(projectedRunCost().total).replace(
+                          "~",
+                          ""
+                        )
+                      : formatCostPerPrompt(projectedRunCost().total)}
                   </span>{" "}
                   / run
                 </Show>
@@ -2799,6 +3017,7 @@ export const RecipeForm: Component<{
             onRemoveEdge={removeEdge}
             onReorder={reorderStep}
             onMakeParallel={makeParallel}
+            conditionReads={conditionReads()}
           />
         </div>
 
@@ -2859,12 +3078,7 @@ export const RecipeForm: Component<{
                 priorKeys={availableContextKeys(Math.max(0, selectedIndex()))}
                 models={models.allModels()}
                 outgoing={f.edges.filter((e) => e.from === sel.key)}
-                stepChoices={f.steps
-                  .filter((st) => st.key !== sel.key)
-                  .map((st) => ({
-                    key: st.key,
-                    label: stepLabelByKey(st.key),
-                  }))}
+                stepChoices={branchChoices(sel.key)}
                 contextKeys={allContextKeys()}
                 onAddBranch={(to) =>
                   connectEdge(
@@ -2872,7 +3086,17 @@ export const RecipeForm: Component<{
                     to,
                     "branch",
                     sel.kind === "decision"
-                      ? firstDecisionGuard(sel.outputKey, sel.outputSchema)
+                      ? nextDecisionGuard(
+                          {
+                            outputKey: sel.outputKey,
+                            schema: sel.outputSchema,
+                          },
+                          f.edges
+                            .filter(
+                              (e) => e.from === sel.key && e.kind === "branch"
+                            )
+                            .map((e) => e.guard)
+                        )
                       : null,
                     0
                   )
@@ -2883,6 +3107,8 @@ export const RecipeForm: Component<{
                 }
                 onRemoveBranch={(to) => removeEdge(sel.key, to)}
                 onField={setStepField}
+                onAnswerFields={setAnswerFields}
+                onOutputKey={setOutputKey}
                 canMove={canMoveSteps()}
                 onRemove={(event) => removeStep(selectedIndex(), event)}
                 onMove={(dir) => moveStep(selectedIndex(), dir)}
@@ -2906,6 +3132,10 @@ export const RecipeForm: Component<{
                 fromLabel={stepLabelByKey(edge.from)}
                 toLabel={stepLabelByKey(edge.to)}
                 contextKeys={allContextKeys()}
+                parallel={selectedEdgeParallel(edge)}
+                branches={f.edges.filter((e) => e.from === edge.from)}
+                decision={answerOf(edge.from)}
+                labelOf={stepLabelByKey}
                 onChange={patchSelectedEdge}
                 onRemove={removeSelectedEdge}
                 onClose={() => setSelectedEdgeKey(null)}
@@ -2969,13 +3199,19 @@ const StepInspector: Component<{
   // Router routing controls: this node's outgoing edges + the candidate targets
   // and mutators to edit them without leaving the step (router kind only).
   outgoing: EdgeForm[]
-  stepChoices: { key: string; label: string }[]
+  stepChoices: StepChoice[]
   contextKeys: string[]
   onAddBranch: (to: string) => void
   onUpdateBranch: (to: string, patch: Partial<EdgeForm>) => void
   onRetargetBranch: (oldTo: string, newTo: string) => void
   onRemoveBranch: (to: string) => void
   onField<K extends keyof StepForm>(key: K, value: StepForm[K]): void
+  // A decision's answer fields, with the renames its branches follow.
+  onAnswerFields: (
+    schema: Record<string, unknown>,
+    renames: FieldRename[]
+  ) => void
+  onOutputKey: (value: string) => void
   // False when connections, not the list, decide when each step runs.
   canMove: boolean
   onRemove: (event: MouseEvent) => void
@@ -3124,7 +3360,7 @@ const StepInspector: Component<{
           <DecisionAnswerFields
             outputKey={s().outputKey}
             schema={s().outputSchema}
-            onChange={(schema) => props.onField("outputSchema", schema)}
+            onChange={props.onAnswerFields}
             selectClass={selectClass}
             optionClass={optionClass}
           />
@@ -3233,9 +3469,7 @@ const StepInspector: Component<{
                 <Input
                   id={id}
                   value={s().outputKey}
-                  onInput={(e) =>
-                    props.onField("outputKey", e.currentTarget.value)
-                  }
+                  onInput={(e) => props.onOutputKey(e.currentTarget.value)}
                   placeholder="e.g. weather"
                 />
               )}
@@ -3292,9 +3526,7 @@ const StepInspector: Component<{
         <Show
           when={callsAModel(s().kind)}
           fallback={
-            <p class="text-xs text-muted-foreground">
-              Script step — deterministic, runs with no model cost.
-            </p>
+            <p class="text-xs text-muted-foreground">{stepCostNote(s(), t)}</p>
           }
         >
           <StepModelField
@@ -3886,17 +4118,64 @@ const SubrecipeControlFields: Component<{
   )
 }
 
+// NeverTakenNote says that a branch of a router or a decision can't run,
+// because the ones checked before it match first. A note, not an error: the
+// workflow still runs, and an order may be changed later.
+const NeverTakenNote: Component<{
+  branch: EdgeForm
+  // Every connection leaving the same step, in the order they are checked.
+  branches: EdgeForm[]
+  decision?: DecisionAnswer
+  labelOf: (key: string) => string
+}> = (props) => {
+  const t = useT()
+  const note = () => {
+    if (props.branch.kind !== "branch") return ""
+    const at = props.branches.findIndex((e) => e.to === props.branch.to)
+    const earlier = props.branches
+      .slice(0, Math.max(at, 0))
+      .filter((e) => e.kind === "branch")
+    const why = neverTaken(
+      props.branch.guard,
+      earlier.map((e) => e.guard),
+      props.decision
+    )
+    if (!why) return ""
+    return why === "covered"
+      ? t(
+          msg(
+            "The earlier branches already cover every case, so this one is never taken."
+          )
+        )
+      : t(
+          msg(
+            "The branch to “{{step}}” has the same condition and is checked first, so this one is never taken."
+          ),
+          { step: props.labelOf(earlier[why.sameAs].to) }
+        )
+  }
+  return (
+    <div role="status">
+      <Show when={note()}>
+        <p class="break-words text-xs leading-snug text-amber-700 dark:text-amber-400">
+          {note()}
+        </p>
+      </Show>
+    </div>
+  )
+}
+
 // RouterBranchesEditor edits a router's outgoing connections inline in the step
 // panel, so its routing logic is editable without hunting for each edge on the
 // canvas. Each row is one out-edge: its type (next/branch/loop-back/parallel), a
 // guard (branch = take-if, loop = repeat-while), a loop cap, and the target step.
 const RouterBranchesEditor: Component<{
   branches: EdgeForm[]
-  stepChoices: { key: string; label: string }[]
+  stepChoices: StepChoice[]
   contextKeys: string[]
   // Set for a decision: its branches read its own answer, so the keys offered
   // are its fields and a field with fixed values offers those values.
-  decision?: { outputKey: string; schema: unknown }
+  decision?: DecisionAnswer
   onAdd: (to: string) => void
   onUpdate: (to: string, patch: Partial<EdgeForm>) => void
   onRetarget: (oldTo: string, newTo: string) => void
@@ -3915,17 +4194,31 @@ const RouterBranchesEditor: Component<{
           key
         )
       : []
+  // The lists below can change while a branch is open. A select applies its
+  // value once, so each option also says whether it is the chosen one; without
+  // that, a redrawn list falls back to its first option.
+  //
   // A decision picks a branch; it never loops back.
   const edgeKindOpts = () =>
     props.decision
       ? EDGE_KIND_OPTS.filter((o) => o.value !== "loop_back")
       : EDGE_KIND_OPTS
-  // First target not already wired from this router — so "Add branch" never
-  // silently collapses onto an existing edge.
+  // The step a new branch goes to: one that can come next and isn't already
+  // wired from here, so "Add branch" never makes a cycle or collapses onto an
+  // existing edge. The nearest one further down the list, if there is any.
   const nextTarget = () => {
     const used = new Set(props.branches.map((b) => b.to))
-    return props.stepChoices.find((c) => !used.has(c.key))?.key
+    const free = props.stepChoices.filter(
+      (c) => !c.runsBefore && !used.has(c.key)
+    )
+    return (free.find((c) => c.listedAfter) ?? free[0])?.key
   }
+  // A step that runs before this one is offered only to a loop, or when the
+  // connection already goes there, so it can be seen and changed.
+  const targetsFor = (b: EdgeForm) =>
+    props.stepChoices.filter(
+      (c) => !c.runsBefore || b.kind === "loop_back" || c.key === b.to
+    )
   return (
     <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
       <div class="flex items-baseline justify-between gap-2">
@@ -3979,7 +4272,11 @@ const RouterBranchesEditor: Component<{
                   >
                     <For each={edgeKindOpts()}>
                       {(o) => (
-                        <option class={optionClass} value={o.value}>
+                        <option
+                          class={optionClass}
+                          value={o.value}
+                          selected={o.value === b.kind}
+                        >
                           {o.label}
                         </option>
                       )}
@@ -4073,7 +4370,11 @@ const RouterBranchesEditor: Component<{
                               </option>
                               <For each={guardValues(b.guard.key)}>
                                 {(v) => (
-                                  <option class={optionClass} value={v}>
+                                  <option
+                                    class={optionClass}
+                                    value={v}
+                                    selected={v === b.guard.value}
+                                  >
                                     {v}
                                   </option>
                                 )}
@@ -4124,9 +4425,13 @@ const RouterBranchesEditor: Component<{
                         props.onRetarget(b.to, e.currentTarget.value)
                       }
                     >
-                      <For each={props.stepChoices}>
+                      <For each={targetsFor(b)}>
                         {(c) => (
-                          <option class={optionClass} value={c.key}>
+                          <option
+                            class={optionClass}
+                            value={c.key}
+                            selected={c.key === b.to}
+                          >
                             {c.label}
                           </option>
                         )}
@@ -4134,6 +4439,14 @@ const RouterBranchesEditor: Component<{
                     </select>
                   )}
                 </Field>
+                <NeverTakenNote
+                  branch={b}
+                  branches={props.branches}
+                  decision={props.decision}
+                  labelOf={(key) =>
+                    props.stepChoices.find((c) => c.key === key)?.label ?? key
+                  }
+                />
               </div>
             )
           }}
@@ -4182,7 +4495,7 @@ const EDGE_KIND_OPTS: { value: EdgeKind; label: string; hint: string }[] = [
   {
     value: "parallel",
     label: "Parallel",
-    hint: "Runs alongside the node's other parallel targets, then joins.",
+    hint: "Starts alongside the other steps that come next. If something else also leads to it, it waits for that too.",
   },
 ]
 
@@ -4195,6 +4508,11 @@ const EdgeInspector: Component<{
   fromLabel: string
   toLabel: string
   contextKeys: string[]
+  parallel: { enabled: boolean; note: string }
+  // For the note on a branch that is never taken (see NeverTakenNote).
+  branches: EdgeForm[]
+  decision?: DecisionAnswer
+  labelOf: (key: string) => string
   onChange: (patch: Partial<EdgeForm>) => void
   onRemove: () => void
   onClose: () => void
@@ -4252,7 +4570,15 @@ const EdgeInspector: Component<{
             >
               <For each={EDGE_KIND_OPTS}>
                 {(o) => (
-                  <option class={optionClass} value={o.value}>
+                  <option
+                    class={optionClass}
+                    value={o.value}
+                    disabled={
+                      o.value === "parallel" &&
+                      e().kind !== "parallel" &&
+                      !props.parallel.enabled
+                    }
+                  >
                     {o.label}
                   </option>
                 )}
@@ -4263,6 +4589,12 @@ const EdgeInspector: Component<{
         <p class="text-xs text-muted-foreground">
           {EDGE_KIND_OPTS.find((o) => o.value === e().kind)?.hint}
         </p>
+        {/* Parallel cuts what makes the step wait, so say so beforehand. */}
+        <Show when={e().kind !== "parallel" && props.parallel.note}>
+          <p class="text-xs text-muted-foreground">
+            {t(msg("Parallel"))}: {props.parallel.note}
+          </p>
+        </Show>
 
         <Show when={needsGuard()}>
           <div class="flex flex-col gap-2 rounded-md border border-border/60 bg-muted/20 px-3 py-2">
@@ -4319,6 +4651,12 @@ const EdgeInspector: Component<{
               </Field>
             </Show>
             <UnknownKeyNote value={e().guard.key} keys={props.contextKeys} />
+            <NeverTakenNote
+              branch={e()}
+              branches={props.branches}
+              decision={props.decision}
+              labelOf={props.labelOf}
+            />
           </div>
         </Show>
 

@@ -252,7 +252,16 @@ const mockIsAnyThreadWaiting = vi.fn(() =>
   Object.values(mockThreadWaiting[0]()).some((waiting) => waiting === true)
 )
 const mockCancelMessageEdit = vi.fn(() => mockEditingMessage[1](null))
-const mockFinishMessageEdit = vi.fn(() => mockEditingMessage[1](null))
+const mockRestoreDraftBehindEdit = vi.fn()
+const mockFinishMessageEdit = vi.fn(
+  (..._args: unknown[]): (() => void) | null => {
+    mockEditingMessage[1](null)
+    return mockRestoreDraftBehindEdit
+  }
+)
+const mockKeepsMessageEdit = vi.fn(
+  (_edit: unknown, _text: string): boolean => false
+)
 const mockClearMessageReply = vi.fn(() => mockReplyingTo[1](null))
 
 const mockSetRollbackData = vi.fn()
@@ -707,6 +716,7 @@ vi.mock("@/contexts/ComposeContext", () => ({
     beginMessageEdit: vi.fn(),
     cancelMessageEdit: mockCancelMessageEdit,
     finishMessageEdit: mockFinishMessageEdit,
+    keepsMessageEdit: mockKeepsMessageEdit,
     replyingTo: mockReplyingTo[0],
     setReplyingTo: mockReplyingTo[1],
     clearMessageReply: mockClearMessageReply,
@@ -9521,6 +9531,57 @@ describe("SendMessage", () => {
       expect(mockDispatchMemoryUpdated).toHaveBeenCalledWith({
         action: "created",
       })
+    })
+
+    it("puts the draft behind an edit back once the edit is sent", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      let boxAtRestore: string | undefined
+      mockRestoreDraftBehindEdit.mockImplementationOnce(() => {
+        flush()
+        boxAtRestore = mockMessage[0]()
+        mockMessage[1]("half a thought")
+      })
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() => expect(mockPrompt).toHaveBeenCalledTimes(1))
+      expect(boxAtRestore).toBe("")
+      expect(mockFinishMessageEdit).toHaveBeenCalledWith(
+        expect.objectContaining({ pairID: "pair-edit" }),
+        { message: "revised text", images: [], documents: [], audios: [] }
+      )
+      expect(mockMessage[0]()).toBe("half a thought")
+    })
+
+    it("keeps a failed edit for recovery beside the draft that came back", async () => {
+      mockMessage[1]("revised text")
+      mockEditingMessage[1]({
+        pairID: "pair-edit",
+        originalText: "original text",
+        agentID: "main",
+      })
+      mockRestoreDraftBehindEdit.mockImplementationOnce(() =>
+        mockMessage[1]("half a thought")
+      )
+      mockPrompt.mockRejectedValue(new Error("network unavailable"))
+      renderSendMessage()
+
+      fireEvent.click(screen.getByLabelText("Save message edit"))
+
+      await waitFor(() =>
+        expect(toast.error).toHaveBeenCalledWith(
+          "The original message was removed, but the edit was not sent. Your revised text is kept in its chat, ready to restore."
+        )
+      )
+      expect(mockMessage[0]()).toBe("half a thought")
+      expect(screen.getByText("Message kept for recovery")).toBeTruthy()
+      expect(screen.getByText("revised text")).toBeTruthy()
     })
 
     it("preserves the explicit personal-main sentinel when deleting an edit", async () => {

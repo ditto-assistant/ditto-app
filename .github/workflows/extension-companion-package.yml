@@ -4,9 +4,16 @@ on:
   pull_request:
     paths:
       - "extensions/ditto-companion/**"
+      - "src/lib/firebase.ts"
       - "src/lib/chromeEmailLink.ts"
+      - "src/lib/chromeExtension*.ts"
       - "src/lib/emailLinkSignIn.ts"
+      - "src/lib/authCredentials.ts"
+      - "src/lib/popupOriginValidation.ts"
+      - "src/lib/googleAuthRedirect.ts"
+      - "src/lib/webPush.ts"
       - "src/components/Login.tsx"
+      - "src/components/workbook/workbookEngine.ts"
       - "src/FullApp.tsx"
       - "src/index.jsx"
       - "src/lib/appVersion.ts"
@@ -15,7 +22,9 @@ on:
       - ".github/workflows/chrome-web-store-release.yml"
       - "vite.config.ts"
       - "apps/auth/src/chrome-email-sign-in.html"
+      - "scripts/build/chrome-extension-*.ts"
       - "scripts/build-ditto-companion-extension.mjs"
+      - "scripts/release/check-chrome-extension-remote-code*.mjs"
       - "scripts/release/publish-chrome-extension*.mjs"
       - "desktop/runtime/src/browser-companion-*.cjs"
       - "desktop/runtime/src/local-browser-driver.cjs"
@@ -27,9 +36,16 @@ on:
       - main
     paths:
       - "extensions/ditto-companion/**"
+      - "src/lib/firebase.ts"
       - "src/lib/chromeEmailLink.ts"
+      - "src/lib/chromeExtension*.ts"
       - "src/lib/emailLinkSignIn.ts"
+      - "src/lib/authCredentials.ts"
+      - "src/lib/popupOriginValidation.ts"
+      - "src/lib/googleAuthRedirect.ts"
+      - "src/lib/webPush.ts"
       - "src/components/Login.tsx"
+      - "src/components/workbook/workbookEngine.ts"
       - "src/FullApp.tsx"
       - "src/index.jsx"
       - "src/lib/appVersion.ts"
@@ -38,7 +54,9 @@ on:
       - ".github/workflows/chrome-web-store-release.yml"
       - "vite.config.ts"
       - "apps/auth/src/chrome-email-sign-in.html"
+      - "scripts/build/chrome-extension-*.ts"
       - "scripts/build-ditto-companion-extension.mjs"
+      - "scripts/release/check-chrome-extension-remote-code*.mjs"
       - "scripts/release/publish-chrome-extension*.mjs"
       - "desktop/runtime/src/browser-companion-*.cjs"
       - "desktop/runtime/src/local-browser-driver.cjs"
@@ -113,7 +131,10 @@ jobs:
       - name: Build and verify the reproducible Chrome Web Store ZIP
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: node scripts/build-ditto-companion-extension.mjs --verify --version "$VERSION" --out-dir dist/extension
+        run: |
+          set -euo pipefail
+          node scripts/build-ditto-companion-extension.mjs --verify --version "$VERSION" --out-dir dist/extension
+          node scripts/release/check-chrome-extension-remote-code.mjs "dist/extension/ditto-companion-$VERSION.zip"
 
       - name: Run companion extension & native-messaging contract tests
         run: node --test desktop/runtime/tests/browser-companion.node-test.cjs scripts/release/publish-chrome-extension.test.mjs

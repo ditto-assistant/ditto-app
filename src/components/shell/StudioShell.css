@@ -1259,30 +1259,6 @@ html .product-shell.studio-shell .settings-header-trigger {
   gap: 16px;
   grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr));
 }
-.studio-shell .header-memory-drawer .workspace-menu-item {
-  min-height: 66px;
-  border-radius: 9px;
-  padding-block: 10px;
-  gap: 10px;
-}
-.studio-shell .header-memory-drawer .workspace-menu-item > .brand-icon {
-  width: 22px;
-  height: 22px;
-}
-.studio-shell .header-memory-drawer .workspace-menu-item[aria-checked="true"] {
-  background: var(--app-studio-accent-soft, var(--app-raised));
-}
-.studio-shell .workspace-menu-name {
-  font-size: 13px;
-}
-.studio-shell .workspace-menu-text small {
-  font-size: 11px;
-}
-.studio-shell .workspace-menu-label {
-  font-size: 11px;
-  font-weight: 600;
-  color: var(--app-muted);
-}
 .studio-shell .header-notifications-drawer {
   display: flex;
   flex-direction: column;
@@ -2013,6 +1989,31 @@ html[data-interface-input="keyboard"]
   .shell-header
   #v2-context-right-pane.header-context-drawer[data-fullscreen="true"]::before {
   display: none;
+}
+/* Phones open Chat details as a screen of its own. */
+.studio-shell.product-shell
+  .shell-header
+  #v2-context-right-pane.header-context-drawer[data-fill-screen="true"] {
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: max(
+    env(safe-area-inset-bottom, 0px),
+    var(--app-details-keyboard-inset, 0px)
+  );
+}
+.header-context-drawer[data-fill-screen="true"] .context-overview {
+  overscroll-behavior: contain;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-interface-motion="reduced"])
+    .header-context-drawer[data-fill-screen="true"][data-active="true"] {
+    animation: details-screen-in 200ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes details-screen-in {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
 }
 .studio-shell .header-context-drawer:focus {
   outline: none;

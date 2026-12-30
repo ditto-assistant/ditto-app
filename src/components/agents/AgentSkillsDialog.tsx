@@ -57,6 +57,7 @@ export function AgentSkillsDialog(props: {
     view: null,
   })
   const [selected, setSelected] = createSignal(-1)
+  let dialog: HTMLElement | undefined
   let skillList: HTMLDivElement | undefined
   const [dirty, setDirty] = createSignal(false)
   const [status, setStatus] = createSignal({ text: "", download: false })
@@ -106,8 +107,14 @@ export function AgentSkillsDialog(props: {
     refetchOnWindowFocus: false,
     staleTime: 0,
   })
+  // The list saved in the browser can be older than the server's, for example
+  // after a merge. Only the answer to this opening's own request may start the
+  // draft, because the draft then stays put to protect edits.
   createEffect(
-    () => (sameScope() && query.isSuccess ? query.data : undefined),
+    () =>
+      sameScope() && query.isSuccess && query.isFetchedAfterMount
+        ? query.data
+        : undefined,
     (view) => {
       if (!view || draft.view !== null) return
       setDraft((draft) => {
@@ -116,6 +123,8 @@ export function AgentSkillsDialog(props: {
       setSelected(view.skills.length ? 0 : -1)
     }
   )
+  // Offline, the request waits instead of failing.
+  const loadFailed = () => query.isError || query.isPaused
   const requirePrincipal = () => {
     if (!sameScope() || !principal)
       throw new Error("Account or workspace changed. Reopen Skills.")
@@ -382,8 +391,19 @@ export function AgentSkillsDialog(props: {
     >
       <DialogContent
         hideCloseButton={save.isPending}
-        class="max-h-[90dvh] overflow-y-auto sm:max-w-3xl"
+        class="max-h-[90dvh] overflow-y-auto focus-visible:outline-none sm:max-w-3xl"
         data-testid="agent-skills-dialog"
+        ref={(element: HTMLElement) => {
+          dialog = element
+        }}
+        onOpenAutoFocus={(event) => {
+          // Start on the window. While the skills load, its first control is
+          // at the bottom, and the skills then push that out of view.
+          event.preventDefault()
+          // This can run after someone has already picked a control.
+          if (!dialog?.contains(document.activeElement))
+            dialog?.focus({ preventScroll: true })
+        }}
       >
         <DialogHeader>
           <DialogTitle>
@@ -397,7 +417,7 @@ export function AgentSkillsDialog(props: {
             </T>
           </DialogDescription>
         </DialogHeader>
-        <Show when={query.isError && !draft.view}>
+        <Show when={loadFailed() && !draft.view}>
           <p role="alert">
             <T>Couldn't load skills.</T>
           </p>
@@ -405,7 +425,7 @@ export function AgentSkillsDialog(props: {
             <T>Retry</T>
           </Button>
         </Show>
-        <Show when={query.isPending && !draft.view}>
+        <Show when={!loadFailed() && !draft.view}>
           <p role="status">
             <T>Loading skills…</T>
           </p>

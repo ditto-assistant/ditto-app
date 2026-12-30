@@ -2,6 +2,7 @@ export {
   toUserFacingError,
   getErrorReference,
   formatErrorDetails,
+  isWorkflowAlreadyCreated,
   workflowInvalidReason,
   handleRefusalMessage,
   isConnectionError,

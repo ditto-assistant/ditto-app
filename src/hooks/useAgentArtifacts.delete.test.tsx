@@ -1,6 +1,7 @@
 import { cleanup, render, waitFor } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { readRecentFiles, recordRecentFile } from "@/lib/recentFiles"
 import { useDeleteAgentArtifact } from "./useAgentArtifacts"
 
 const mocks = vi.hoisted(() => ({
@@ -42,6 +43,7 @@ describe("useDeleteAgentArtifact messages", () => {
     cleanup()
     queryClient.clear()
     vi.restoreAllMocks()
+    localStorage.clear()
   })
 
   const renderMutation = (
@@ -66,6 +68,24 @@ describe("useDeleteAgentArtifact messages", () => {
     await waitFor(() =>
       expect(mocks.success).toHaveBeenCalledWith("File deleted")
     )
+  })
+
+  it("drops only a file that was really deleted from the opened files", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const opened = () =>
+      readRecentFiles("user-a", "").map((entry) => entry.artifactId)
+    recordRecentFile("user-a", "", { agentId: "main", id: "file-1" })
+    recordRecentFile("user-a", "", { agentId: "main", id: "file-2" })
+
+    mocks.remove.mockRejectedValueOnce(new Error("offline"))
+    await expect(
+      renderMutation().mutate({ agentId: "main", artifactId: "file-1" })
+    ).rejects.toThrow("offline")
+    expect(opened()).toEqual(["file-2", "file-1"])
+
+    mocks.remove.mockResolvedValue(undefined)
+    await renderMutation().mutate({ agentId: "main", artifactId: "file-1" })
+    await waitFor(() => expect(opened()).toEqual(["file-2"]))
   })
 
   it("calls a file that could not be deleted a file", async () => {

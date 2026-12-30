@@ -542,6 +542,7 @@ function RailAgents(props: {
             }}
           >
             <AgentAvatar
+              listed
               agent={main()}
               size={32}
               working={working().has(main().id)}
@@ -661,6 +662,7 @@ function RailAgents(props: {
             }
           >
             <AgentAvatar
+              listed
               agent={agent()}
               size={32}
               working={working().has(agent().id)}

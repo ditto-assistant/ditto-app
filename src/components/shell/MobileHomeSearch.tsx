@@ -416,7 +416,7 @@ export default function MobileHomeSearch(props: {
                     }
                   >
                     {(agentRow) => (
-                      <AgentAvatar agent={agentRow().agent} size={40} />
+                      <AgentAvatar listed agent={agentRow().agent} size={40} />
                     )}
                   </Show>
                   <span class="mobile-home-search__copy">

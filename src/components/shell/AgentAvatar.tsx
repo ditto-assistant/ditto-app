@@ -56,6 +56,8 @@ export default function AgentAvatar(props: {
   active?: boolean
   /** Optional live emotive mood (e.g. from the active Jev emote stream). */
   mood?: ChatEmoteMood
+  /** On the home screen or in the left pane, among other agents. */
+  listed?: boolean
 }) {
   const logoKey = () => {
     const value = props.agent.metadata.logoKey
@@ -112,6 +114,7 @@ export default function AgentAvatar(props: {
             working={props.working}
             active={props.active}
             mood={props.mood}
+            listed={props.listed}
           />
         }
       >

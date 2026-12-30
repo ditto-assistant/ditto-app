@@ -41,6 +41,14 @@ function createFixtureApp(root) {
     "#!/bin/sh\n"
   )
   chmodSync(path.join(helper, "Contents/MacOS/DittoComputerUse"), 0o755)
+  mkdirSync(path.join(helper, "Contents/Helpers"), { recursive: true })
+  mkdirSync(path.join(helper, "Contents/Resources"), { recursive: true })
+  writeFileSync(path.join(helper, "Contents/Helpers/cua-driver"), "#!/bin/sh\n")
+  chmodSync(path.join(helper, "Contents/Helpers/cua-driver"), 0o755)
+  writeFileSync(
+    path.join(helper, "Contents/Resources/engine-policy.yaml"),
+    "allow:\n"
+  )
   writeFileSync(
     path.join(browserLauncher, "Contents/MacOS/DittoBrowser"),
     "#!/bin/sh\n"
@@ -76,7 +84,8 @@ function runVerifier(root, app, overrides = {}) {
 set -euo pipefail
 target="\${@: -1}"
 base="$(basename "$target")"
-case "$*" in
+# Match the options only: the path to cua-driver itself contains "-dr".
+case "\${*:1:$#-1}" in
   *"--verify"*)
     if [ "\${FAIL_VERIFY:-}" = "$base" ]; then
       echo "$target: code object is not signed at all" >&2
@@ -88,6 +97,7 @@ case "$*" in
     id="$base"
     if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
+    if [ "$base" = "cua-driver" ]; then id="ai.heyditto.computer-use.engine"; fi
     if [ "$base" = "Ditto Browser.app" ]; then id="ai.heyditto.browser"; fi
     team="\${OVERRIDE_TEAM:-${TEAM}}"
     flags="\${OVERRIDE_FLAGS:-0x10000(runtime)}"
@@ -106,8 +116,10 @@ EOF
     id="$base"
     if [ "$base" = "Ditto.app" ]; then id="\${OVERRIDE_APP_ID:-ai.omniaura.ditto.desktop}"; fi
     if [ "$base" = "Ditto Computer Use.app" ]; then id="ai.heyditto.computer-use"; fi
+    if [ "$base" = "cua-driver" ]; then id="ai.heyditto.computer-use.engine"; fi
     if [ "$base" = "Ditto Browser.app" ]; then id="ai.heyditto.browser"; fi
     team="\${OVERRIDE_DR_TEAM:-${TEAM}}"
+    if [ "\${WRONG_DR:-}" = "$base" ]; then team="AAAAAAAAAA"; fi
     if [ "\${QUOTED_DR_TEAM:-}" = "1" ]; then
       echo "designated => identifier \\"$id\\" and anchor apple generic and certificate leaf[subject.OU] = \\"$team\\""
     else
@@ -249,6 +261,22 @@ test("verify-signatures.sh fails on leaked sidecar entitlement, missing helper s
     assert.match(
       leakedHelper.stderr,
       /Ditto Computer Use\.app must not carry hardened-runtime relaxation entitlements/
+    )
+
+    const leakedEngine = runVerifier(root, app, {
+      LEAK_ENTITLEMENT: "cua-driver",
+    })
+    assert.notEqual(leakedEngine.status, 0)
+    assert.match(
+      leakedEngine.stderr,
+      /engine must not carry hardened-runtime relaxation entitlements/
+    )
+
+    const unpinnedEngine = runVerifier(root, app, { WRONG_DR: "cua-driver" })
+    assert.notEqual(unpinnedEngine.status, 0)
+    assert.match(
+      unpinnedEngine.stderr,
+      /engine designated requirement does not pin team/
     )
 
     const leakedSidecar = runVerifier(root, app, {

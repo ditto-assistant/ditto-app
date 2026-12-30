@@ -18,6 +18,7 @@ import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { msg, useAppLocale } from "@/i18n"
 import {
   type AwayAction,
+  type AwayEmail,
   type AwaySnapshot,
   hasAwayRows,
 } from "@/lib/awaySnapshot"
@@ -26,6 +27,7 @@ import { fetchDittoAPI } from "@/lib/fetchDittoAPI"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { cn } from "@/lib/utils"
 import { AwayApprovalRow } from "./AwayApprovalRow"
+import { AwayMailRow } from "./AwayMailRow"
 import { AwayReplyRow } from "./AwayReplyRow"
 import { awayQuiet, AwayRow } from "./AwayRow"
 
@@ -35,7 +37,22 @@ type Choice = "skip" | "restore" | "open" | "dismiss" | "expand"
 const FIRST_ROWS = 5
 
 // People first, then what an agent is held on, then what went wrong.
-const ORDER = { reply: 0, approval: 1, job: 2 }
+const ORDER = { reply: 0, email: 1, approval: 2, job: 3 }
+
+/** Drafts shown before "Show more". Nobody is waiting on these. */
+const FIRST_DRAFTS = 3
+
+type Row = {
+  key: string
+  kind: keyof typeof ORDER
+  /** Its place in the saved list a choice counts into. */
+  index: number
+  label?: string
+  state?: AwayAction["state"]
+}
+
+const emailKey = (email: AwayEmail) =>
+  `email:${email.account}:${email.thread}:${email.draft ?? ""}`
 
 /** Finished work is news. Everything else waits for the person. */
 const needsPerson = (item: AwayAction) => item.kind !== "job" || !!item.failed
@@ -60,6 +77,7 @@ export default function AwayActions(props: {
   const [local, setLocal] = createSignal<AwaySnapshot>()
   const [openRow, setOpenRow] = createSignal<string>()
   const [showAll, setShowAll] = createSignal(false)
+  const [allDrafts, setAllDrafts] = createSignal(false)
   // What each row learned from its source: answered or decided already.
   const [handled, setHandled] = createSignal<Record<string, boolean>>(
     {},
@@ -72,11 +90,13 @@ export default function AwayActions(props: {
   const data = () => local() ?? props.snapshot
   let lock = false
 
-  async function choose(choice: Choice, i?: number) {
+  async function choose(choice: Choice, i?: number, target?: "email") {
     const owner = props.owner,
       pair = props.pair,
       snapshot = data(),
-      item = i === undefined ? undefined : snapshot.actions[i]
+      email = i === undefined || !target ? undefined : snapshot.emails?.[i],
+      item = i === undefined || target ? undefined : snapshot.actions[i],
+      key = email ? emailKey(email) : item?.id
     if (lock || !owner || owner !== auth.user()?.uid) return
     lock = true
     setBusy(true)
@@ -94,6 +114,7 @@ export default function AwayActions(props: {
             awaySince: snapshot.awaySince,
             choice,
             index: i,
+            target,
           },
         }
       )
@@ -105,6 +126,12 @@ export default function AwayActions(props: {
       const next: AwaySnapshot = { ...snapshot, actions: [...snapshot.actions] }
       if (i === undefined) {
         next.dismissed = choice === "dismiss"
+      } else if (email) {
+        next.emails = [...(snapshot.emails ?? [])]
+        next.emails[i] = {
+          ...email,
+          state: choice === "skip" ? "skipped" : undefined,
+        }
       } else if (item) {
         next.actions[i] = {
           ...item,
@@ -115,10 +142,10 @@ export default function AwayActions(props: {
                 ? "opened"
                 : undefined,
         }
-        if (choice === "skip") {
-          setSkippedHere((ids) => [...ids, item.id])
-          setOpenRow((id) => (id === item.id ? undefined : id))
-        }
+      }
+      if (choice === "skip" && key) {
+        setSkippedHere((keys) => [...keys, key])
+        setOpenRow((open) => (open === key ? undefined : open))
       }
       setLocal(next)
       updateCachedTurn(client, owner, pair, (turn) => ({
@@ -128,6 +155,7 @@ export default function AwayActions(props: {
           awayDigest: {
             ...(turn.metadata?.awayDigest as object | undefined),
             actions: next.actions,
+            ...(next.emails && { emails: next.emails }),
             dismissed: next.dismissed,
           },
         },
@@ -147,21 +175,50 @@ export default function AwayActions(props: {
   }
 
   const indexOf = (id: string) => data().actions.findIndex((a) => a.id === id)
+  const indexOfEmail = (key: string) =>
+    (data().emails ?? []).findIndex((email) => emailKey(email) === key)
+  const visible = (row: Row) =>
+    row.state !== "skipped" || skippedHere().includes(row.key)
+  const emailRows = (waiting: boolean) =>
+    (data().emails ?? []).flatMap((email, index): Row[] =>
+      !!email.waiting === waiting
+        ? [
+            {
+              key: emailKey(email),
+              kind: "email",
+              index,
+              label: email.label,
+              state: email.state,
+            },
+          ]
+        : []
+    )
   const rows = () =>
-    data()
-      .actions.filter(needsPerson)
-      .filter((a) => a.state !== "skipped" || skippedHere().includes(a.id))
+    [
+      ...data().actions.flatMap((item, index): Row[] =>
+        needsPerson(item) ? [{ ...item, key: item.id, index }] : []
+      ),
+      ...emailRows(true),
+    ]
+      .filter(visible)
       .toSorted((a, b) => ORDER[a.kind] - ORDER[b.kind])
   const shownRows = () => (showAll() ? rows() : rows().slice(0, FIRST_ROWS))
-  const waiting = (item: AwayAction) =>
-    item.state !== "skipped" &&
-    !handled()[item.id] &&
-    !(item.kind === "job" && item.state === "opened")
+  // Theirs to finish, but nobody is waiting, so these are not in the count.
+  const drafts = () => emailRows(false).filter(visible)
+  const shownDrafts = () =>
+    allDrafts() ? drafts() : drafts().slice(0, FIRST_DRAFTS)
+  const waiting = (row: Row) =>
+    row.state !== "skipped" &&
+    !handled()[row.key] &&
+    !(row.kind === "job" && row.state === "opened")
   const count = () => rows().filter(waiting).length
   const finished = () => data().actions.filter((a) => !needsPerson(a))
   const headline = () => {
     const n = count()
-    if (n === 0) return t(msg("You are caught up."))
+    if (n === 0)
+      return drafts().some(waiting)
+        ? t(msg("Nobody is waiting on you."))
+        : t(msg("You are caught up."))
     if (n === 1) return t(msg("One thing needs you."))
     if (n === 2) return t(msg("Two things need you."))
     if (n === 3) return t(msg("Three things need you."))
@@ -203,7 +260,40 @@ export default function AwayActions(props: {
     </div>
   )
 
+  const skippedLine = (label: string | undefined, undo: () => void) =>
+    result(
+      label ? t(msg("Skipped: {{name}}"), { name: label }) : t(msg("Skipped")),
+      false,
+      undo
+    )
+
+  const renderEmail = (key: string): JSX.Element => {
+    const email = () => data().emails![indexOfEmail(key)]
+    return (
+      <Show
+        when={email().state !== "skipped"}
+        fallback={skippedLine(
+          email().label,
+          () => void choose("restore", indexOfEmail(key), "email")
+        )}
+      >
+        <AwayMailRow
+          email={email()}
+          owner={props.owner}
+          open={openRow() === key}
+          busy={busy()}
+          onOpen={() => setOpenRow(key)}
+          onClose={() => setOpenRow(undefined)}
+          onClear={() => void choose("skip", indexOfEmail(key), "email")}
+          onHandled={(value) => mark(key, value)}
+          result={result}
+        />
+      </Show>
+    )
+  }
+
   const renderRow = (id: string): JSX.Element => {
+    if (indexOf(id) < 0) return renderEmail(id)
     const item = () => data().actions[indexOf(id)]
     const rowProps = {
       get item() {
@@ -223,11 +313,8 @@ export default function AwayActions(props: {
     return (
       <Show
         when={item().state !== "skipped"}
-        fallback={result(
-          item().label
-            ? t(msg("Skipped: {{name}}"), { name: item().label! })
-            : t(msg("Skipped")),
-          false,
+        fallback={skippedLine(
+          item().label,
           () => void choose("restore", indexOf(id))
         )}
       >
@@ -325,7 +412,7 @@ export default function AwayActions(props: {
         </h2>
         <Show when={shownRows().length > 0}>
           <ul class="m-0! list-none p-0!">
-            <For each={shownRows().map((a) => a.id)}>
+            <For each={shownRows().map((row) => row.key)}>
               {(id) => (
                 <li class="m-0! border-t border-border p-0! py-3!">
                   {renderRow(id)}
@@ -344,6 +431,31 @@ export default function AwayActions(props: {
               count: rows().length - shownRows().length,
             })}
           </button>
+        </Show>
+        <Show when={shownDrafts().length > 0}>
+          <h3 class="m-0! mt-4! mb-2! text-base font-bold">
+            {t(msg("Emails you haven’t sent"))}
+          </h3>
+          <ul class="m-0! list-none p-0!" data-away-drafts>
+            <For each={shownDrafts().map((row) => row.key)}>
+              {(key) => (
+                <li class="m-0! border-t border-border p-0! py-3!">
+                  {renderEmail(key)}
+                </li>
+              )}
+            </For>
+          </ul>
+          <Show when={drafts().length > shownDrafts().length}>
+            <button
+              type="button"
+              class={cn(awayQuiet, "-ml-3")}
+              onClick={() => setAllDrafts(true)}
+            >
+              {t(msg("Show {{count}} more"), {
+                count: drafts().length - shownDrafts().length,
+              })}
+            </button>
+          </Show>
         </Show>
         <Show
           when={

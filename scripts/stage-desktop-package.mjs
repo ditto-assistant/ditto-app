@@ -176,7 +176,7 @@ for (const service of ["discord", "telegram"]) {
       ),
   })
 }
-// Computer Use: the cmux-cua engine's MIT notice also ships inside its app.
+// Computer Use: the cua-driver engine's MIT notice also ships inside its app.
 copy(
   "desktop/runtime/native-src/computer-use/ENGINE-LICENSE",
   join(resources, "licenses", "computer-use", "ENGINE-LICENSE")

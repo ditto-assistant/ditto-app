@@ -203,7 +203,7 @@ afterEach(() => {
   flush()
 })
 
-function renderEditor(existing?: { recipeId: string }) {
+function renderEditor(existing?: { recipeId: string; draft?: boolean }) {
   const closed = vi.fn()
   render(() => {
     const [open, setOpen] = createSignal(true)
@@ -512,6 +512,213 @@ describe("workflow draft exits", () => {
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
     expect(state.promote).not.toHaveBeenCalled()
+  })
+
+  it("keeps saving a draft opened again, and leaves without asking", async () => {
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    // It is kept already, and opening it writes nothing.
+    await screen.findByText("Draft saved.")
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull()
+    await new Promise((done) => setTimeout(done, 1_000))
+    expect(state.update).not.toHaveBeenCalled()
+
+    editGoal("Second sitting")
+    await waitFor(() => expect(state.update).toHaveBeenCalledTimes(1), {
+      timeout: 3_000,
+    })
+    expect(state.update.mock.calls[0]).toEqual([
+      "workflow-user",
+      "draft-9",
+      expect.objectContaining({
+        status: "draft",
+        steps: [expect.objectContaining({ goal: "Second sitting" })],
+      }),
+    ])
+
+    // Taking the change back is a change to the draft too.
+    fireEvent.input(screen.getByDisplayValue("Second sitting"), {
+      target: { value: "Original goal" },
+    })
+    flush()
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Save draft and close" })[0]
+    )
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.update).toHaveBeenCalledTimes(2)
+    expect(state.update.mock.calls[1][2].steps[0].goal).toBe("Original goal")
+    expect(state.confirm).not.toHaveBeenCalled()
+    expect(state.create).not.toHaveBeenCalled()
+  })
+
+  it("says what a reopened draft can't keep before leaving it", async () => {
+    state.confirm.mockResolvedValue(false)
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    editGoal("Second sitting")
+    fireEvent.click(screen.getByRole("radio", { name: "On a schedule" }))
+    flush()
+    const leave = () =>
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Save draft and close" })[0]
+      )
+    leave()
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Some changes won't be kept",
+    })
+    await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
+    expect(closed).not.toHaveBeenCalled()
+
+    // Agreeing still saves the steps.
+    state.confirm.mockResolvedValue(true)
+    leave()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.update.mock.calls.at(-1)?.[2].steps[0].goal).toBe(
+      "Second sitting"
+    )
+  })
+
+  it("never turns a reopened draft back into a draft once it is created", async () => {
+    state.promote.mockResolvedValue({ id: "draft-9" })
+    state.createSchedule.mockRejectedValueOnce(new Error("down"))
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    editGoal("Ready to create")
+    fireEvent.click(screen.getByRole("radio", { name: "On a schedule" }))
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+    flush()
+    // The waiting autosave lands before the create, and none after it.
+    await screen.findByText(/its schedule wasn't saved/)
+    expect(state.promote).toHaveBeenCalledWith({
+      id: "draft-9",
+      spec: expect.objectContaining({ status: "active" }),
+    })
+    const saves = state.update.mock.calls.length
+    expect(state.update.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      state.promote.mock.invocationCallOrder[0]
+    )
+    fireEvent.input(screen.getByDisplayValue("Ready to create"), {
+      target: { value: "Edited after creating" },
+    })
+    flush()
+    await new Promise((done) => setTimeout(done, 1_000))
+    expect(state.update).toHaveBeenCalledTimes(saves)
+
+    // So leaving now would lose that edit and the schedule: it asks.
+    state.confirm.mockResolvedValue(false)
+    const elsewhere = vi.fn()
+    runAfterSurfaceLeave(elsewhere)
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Discard unsaved changes?",
+    })
+    await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
+    expect(elsewhere).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote.mock.calls.at(-1)?.[0]).toMatchObject({
+      id: "draft-9",
+      spec: { status: "active" },
+    })
+    expect(state.confirm).toHaveBeenCalledTimes(1)
+    // It became a workflow once, and is counted once.
+    expect(
+      state.track.mock.calls.filter(
+        ([, props]) => props.action === "workflow_created"
+      )
+    ).toHaveLength(1)
+  })
+
+  // The draft is open in another tab too, which created the workflow.
+  const alreadyCreated = () =>
+    new DittoHTTPError(409, "created", {
+      payload: { code: "workflow_already_created" },
+    })
+
+  it("stops saving a draft that another tab created, and keeps the text", async () => {
+    state.update.mockResolvedValue({ err: alreadyCreated() })
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    editGoal("Typed too late")
+    const alert = await screen.findByRole("alert", {}, { timeout: 3_000 })
+    expect(alert).toHaveTextContent("This workflow was already created")
+    expect(alert).not.toHaveTextContent("Couldn't save your draft")
+    expect(screen.queryByText("Draft saved.")).toBeNull()
+    expect(screen.getByDisplayValue("Typed too late")).toBeVisible()
+
+    // Nothing here is kept as a draft any more, so nothing says it is.
+    fireEvent.input(screen.getByDisplayValue("Typed too late"), {
+      target: { value: "Typed later still" },
+    })
+    flush()
+    await new Promise((done) => setTimeout(done, 1_000))
+    expect(state.update).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole("button", { name: "Save draft and close" })
+    ).toBeNull()
+    expect(screen.queryByRole("button", { name: "Create workflow" })).toBeNull()
+
+    // Opening the live workflow drops the text, so it asks.
+    state.confirm.mockResolvedValue(false)
+    fireEvent.click(screen.getByRole("button", { name: "Open workflow" }))
+    flush()
+    await waitFor(() => expect(state.confirm).toHaveBeenCalledTimes(1))
+    expect(state.confirm.mock.calls[0][0]).toMatchObject({
+      title: "Discard unsaved changes?",
+    })
+    await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
+    expect(closed).not.toHaveBeenCalled()
+    expect(screen.getByDisplayValue("Typed later still")).toBeVisible()
+
+    state.confirm.mockResolvedValue(true)
+    fireEvent.click(screen.getByRole("button", { name: "Open workflow" }))
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.promote).not.toHaveBeenCalled()
+  })
+
+  it("doesn't create over a workflow whose draft another tab created", async () => {
+    // The last edit is still waiting to be saved when Create is pressed.
+    state.update.mockResolvedValue({ err: alreadyCreated() })
+    renderEditor({ recipeId: "draft-9", draft: true })
+    editGoal("Typed too late")
+    fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+    flush()
+    await screen.findByTestId("workflow-created-elsewhere")
+    expect(state.promote).not.toHaveBeenCalled()
+    expect(state.createSchedule).not.toHaveBeenCalled()
+    cleanup()
+
+    // Nothing was changed here, so only Create itself can find out.
+    state.promote.mockRejectedValue(alreadyCreated())
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+    flush()
+    const notice = await screen.findByTestId("workflow-created-elsewhere")
+    await waitFor(() => expect(notice).toHaveFocus())
+    expect(state.promote).toHaveBeenCalledWith({
+      id: "draft-9",
+      spec: expect.objectContaining({ status: "active", onlyIfDraft: true }),
+    })
+    expect(screen.queryByTestId("workflow-save-failure")).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Open workflow" }))
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    expect(state.confirm).not.toHaveBeenCalled()
+  })
+
+  it("finishes a Create whose answer never came back", async () => {
+    state.promote.mockRejectedValueOnce(new TypeError("Failed to fetch"))
+    const closed = renderEditor({ recipeId: "draft-9", draft: true })
+    fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
+    flush()
+    fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
+    flush()
+    await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
+    // It may be live already, from the press that got no answer.
+    expect(state.promote.mock.calls[0][0].spec.onlyIfDraft).toBe(true)
+    expect(state.promote.mock.calls[1][0].spec.onlyIfDraft).toBeUndefined()
   })
 
   it("stays on an edited workflow until the person agrees to discard", async () => {

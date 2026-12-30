@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   graphs: [] as AccessibleKnowledgeGraph[],
 }))
 
+const [movePending, setMovePending] = createSignal(false)
 const [graphError, setGraphError] = createSignal<"initial" | "refetch" | null>(
   null
 )
@@ -41,7 +42,9 @@ vi.mock("@/hooks/useAccessibleKnowledgeGraphs", () => ({
 vi.mock("@/hooks/useChatAgents", () => ({
   useMoveChatAgent: () => ({
     mutate: mocks.mutate,
-    isPending: false,
+    get isPending() {
+      return movePending()
+    },
   }),
 }))
 
@@ -150,6 +153,7 @@ const nestedCompanySpace: AccessibleKnowledgeGraph = {
 describe("MoveAgentDialog & MoveAgentModalHost", () => {
   beforeEach(() => {
     setGraphError(null)
+    setMovePending(false)
     mocks.refetch.mockReset()
     mocks.graphs = [personalSpace, workSpace, readOnlySpace]
     mocks.mutate.mockReset()
@@ -292,6 +296,53 @@ describe("MoveAgentDialog & MoveAgentModalHost", () => {
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(onOpenChange).toHaveBeenCalledWith(false)
     expect(mocks.mutate).not.toHaveBeenCalled()
+  })
+
+  it("keeps the submitted Space selected while moving and unlocks after failure", async () => {
+    mocks.graphs = [personalSpace, workSpace, nestedCompanySpace]
+    const pending = Promise.withResolvers<void>()
+    mocks.mutate.mockImplementationOnce(() => {
+      setMovePending(true)
+      return pending.promise.finally(() => setMovePending(false))
+    })
+    render(() => (
+      <MoveAgentDialog
+        agent={customAgent}
+        currentKgID=""
+        open
+        onOpenChange={vi.fn()}
+      />
+    ))
+    const work = screen.getByTestId("move-agent-destination-work")
+    const company = screen.getByTestId(
+      "move-agent-destination-omniaura/ditto/subnet"
+    )
+    fireEvent.click(work)
+    flush()
+    fireEvent.click(screen.getByTestId("move-agent-confirm"))
+    flush()
+    expect(mocks.mutate).toHaveBeenCalledOnce()
+    expect(work).toHaveAttribute("aria-busy", "true")
+    expect(company).toHaveAttribute("aria-disabled", "true")
+    work.focus()
+    fireEvent.keyDown(work, { key: "ArrowDown" })
+    flush()
+    expect(work).toHaveFocus()
+    expect(work).toBeChecked()
+    fireEvent.click(company)
+    flush()
+    expect(work).toBeChecked()
+    expect(company).not.toBeChecked()
+
+    pending.reject(new Error("Move failed"))
+    await waitFor(() => {
+      flush()
+      expect(company).not.toHaveAttribute("aria-disabled")
+    })
+    fireEvent.click(company)
+    flush()
+    expect(company).toBeChecked()
+    expect(screen.getByTestId("move-agent-confirm")).toBeEnabled()
   })
 
   it("lists only writable non-current Spaces and moves the agent on confirm", async () => {

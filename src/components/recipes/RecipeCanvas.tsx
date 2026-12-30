@@ -19,6 +19,7 @@ import {
   Component,
   createMemo,
   createSignal,
+  createUniqueId,
   For,
   onCleanup,
   onSettled,
@@ -36,6 +37,7 @@ import {
   VALUELESS_CONDITION_OPS,
 } from "@/api/recipes"
 import { msg, T, useT, Var } from "@/i18n"
+import { toast } from "@/lib/toast"
 import {
   canReach,
   CANVAS_DIMS,
@@ -43,6 +45,8 @@ import {
   type CanvasNode,
   COMPACT_DIMS,
   layoutRecipe,
+  loopPath,
+  loopRoutes,
   type PlacedNode,
   skipLanes,
   skipPath,
@@ -55,6 +59,13 @@ import {
 } from "./conditionText"
 import { UnknownKeyNote } from "./UnknownKeyNote"
 import { routesExclusively } from "./recipeBranch"
+import { checkSidewaysDrop } from "./recipeParallel"
+import {
+  type ConditionRead,
+  parallelNote,
+  planParallel,
+  tiedNote,
+} from "./recipeParallelPlan"
 
 /**
  * RecipeCanvas is the single directed-graph surface behind the recipe editor
@@ -126,6 +137,10 @@ export interface CanvasContext {
 // Room right of a lane for its label (max-w-[9.5rem]) and remove button.
 const SKIP_LABEL_ROOM = 196
 const SKIP_BUTTON_ROOM = 20
+// Room left of a loop: the narrower label (max-w-[7rem]) and remove button of
+// one that passes a step, or just the button.
+const LOOP_LABEL_ROOM = 146
+const LOOP_BUTTON_ROOM = 44
 
 const CONTEXT_FOOTER_H = 30 // extra card height when the Context lens is on
 
@@ -194,6 +209,8 @@ export const RecipeCanvas: Component<{
   // Drop a node onto another node's row to run them in parallel: the dragged
   // node forks from the target's predecessor and rejoins at its successor.
   onMakeParallel?: (draggedKey: string, targetKey: string) => void
+  // Which steps' results the conditions check, so no move runs one too early.
+  conditionReads?: ConditionRead[]
   // Edge selection (click an edge to edit it in the parent's inspector).
   selectedEdge?: string | null // "from>to"
   onSelectEdge?: (from: string, to: string) => void
@@ -237,23 +254,6 @@ export const RecipeCanvas: Component<{
   }
   onCleanup(() => contentObserver?.disconnect())
 
-  // Loop-back edges bend to negative x (left of their node). Reserve a left
-  // gutter proportional to how many there are, and give each a distinct index
-  // so co-located loops arc at different depths instead of stacking. Implicit
-  // spine connectors are always seq, so loop edges only ever come from props.
-  const loopEdges = createMemo(() =>
-    props.edges.filter((e) => e.from && e.to && e.kind === "loop_back")
-  )
-  const loopIndexOf = createMemo(() => {
-    const m = new Map<string, number>()
-    loopEdges().forEach((e, i) => m.set(`${e.from}>${e.to}`, i))
-    return m
-  })
-  const loopGutter = createMemo(() => {
-    const n = loopEdges().length
-    return n > 0 ? 30 + 24 * n : 0
-  })
-
   const model = createMemo(() => {
     const nodes: CanvasNode[] = props.nodes.map((n) => ({
       key: n.key,
@@ -262,7 +262,17 @@ export const RecipeCanvas: Component<{
     const edges: CanvasEdge[] = props.edges
       .filter((e) => e.from && e.to)
       .map((e) => ({ from: e.from, to: e.to, kind: e.kind }))
-    const layout = layoutRecipe(nodes, edges, dims(), loopGutter())
+    // Loops run left of the cards, so the cards move right to make room.
+    let gutter = 0
+    for (const loop of loopRoutes(
+      layoutRecipe(nodes, edges, dims()),
+      edges
+    ).values())
+      gutter = Math.max(
+        gutter,
+        (loop.passes ? LOOP_LABEL_ROOM : LOOP_BUTTON_ROOM) - loop.x
+      )
+    const layout = layoutRecipe(nodes, edges, dims(), gutter)
     // Connections that pass a step run beside it; make room for them.
     const lanes = skipLanes(layout, edges)
     let width = layout.width
@@ -274,7 +284,7 @@ export const RecipeCanvas: Component<{
           lane.x + (hasEdgeLabel(e) ? SKIP_LABEL_ROOM : SKIP_BUTTON_ROOM)
         )
     }
-    return { ...layout, width, lanes }
+    return { ...layout, width, lanes, loops: loopRoutes(layout, edges) }
   })
 
   const vmByKey = createMemo(() => new Map(props.nodes.map((n) => [n.key, n])))
@@ -347,25 +357,24 @@ export const RecipeCanvas: Component<{
   // reorder). Null when neither drop zone is active.
   const [parallelTarget, setParallelTarget] = createSignal<string | null>(null)
 
-  // A node can host a parallel sibling only if it has a forward predecessor to
-  // fork from — otherwise the new sibling would be a second entry (rejected by
-  // ValidateGraph's single-entry rule). The entry/first node therefore offers no
-  // parallel drop zone.
-  const forwardEdgesNow = () =>
-    props.edges.length ? props.edges : renderEdges()
-  const canParallelWith = (key: string) =>
-    forwardEdgesNow().some((e) => e.to === key && e.kind !== "loop_back")
+  // Why the dragged step can't go beside the target, shown before and after the
+  // drop. Null when it can.
+  const [parallelRefusal, setParallelRefusal] = createSignal<string | null>(
+    null
+  )
+  const sidewaysDrop = (dragged: string, target: string) =>
+    checkSidewaysDrop(
+      renderEdges(),
+      dragged,
+      target,
+      (key) => vmByKey().get(key)?.kind,
+      props.conditionReads
+    )
   // Live ghost card following the pointer during a reorder or connect drag.
   const [ghost, setGhost] = createSignal<{ x: number; y: number } | null>(null)
   // A drag just fired, so the trailing click on the node must not select it.
   let clickSuppressed = false
 
-  // Absolute x where a loop-back arc/label bends, left of the node. Each loop is
-  // pushed further left by its index so co-located loops don't overlap.
-  const loopBendX = (a: PlacedNode, b: PlacedNode, e: CanvasEdgeVM) => {
-    const idx = loopIndexOf().get(`${e.from}>${e.to}`) ?? 0
-    return Math.min(a.x, b.x) - (30 + 24 * idx)
-  }
   const seqPath = (a: PlacedNode, b: PlacedNode) => {
     const x1 = a.x + a.w / 2
     const y1 = a.y + a.h
@@ -374,21 +383,16 @@ export const RecipeCanvas: Component<{
     const my = (y1 + y2) / 2
     return `M ${x1} ${y1} C ${x1} ${my}, ${x2} ${my}, ${x2} ${y2}`
   }
-  const loopPath = (a: PlacedNode, b: PlacedNode, e: CanvasEdgeVM) => {
-    const x1 = a.x + 6
-    const y1 = a.y + a.h / 2
-    const x2 = b.x + 6
-    const y2 = b.y + b.h / 2
-    const bend = loopBendX(a, b, e)
-    return `M ${x1} ${y1} C ${bend} ${y1}, ${bend} ${y2}, ${x2} ${y2}`
-  }
   const laneOf = (e: CanvasEdgeVM) =>
     e.kind === "loop_back" ? undefined : model().lanes.get(`${e.from}>${e.to}`)
+  const loopOf = (e: CanvasEdgeVM) =>
+    e.kind === "loop_back" ? model().loops.get(`${e.from}>${e.to}`) : undefined
   const edgePath = (e: CanvasEdgeVM): string => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
     if (!a || !b) return ""
-    if (e.kind === "loop_back") return loopPath(a, b, e)
+    const loop = loopOf(e)
+    if (loop) return loopPath(a, b, loop)
     const lane = laneOf(e)
     return lane ? skipPath(a, b, lane.x, dims().gapY) : seqPath(a, b)
   }
@@ -440,7 +444,7 @@ export const RecipeCanvas: Component<{
           : e.kind === "branch"
             ? msg("branches to {{name}}")
             : e.kind === "parallel"
-              ? msg("runs in parallel with {{name}}")
+              ? msg("starts {{name}} alongside its other next steps")
               : msg("continues to {{name}}")
       parts.push(
         `${t(verbTemplate, { name: nameOf(e.to) })}${
@@ -458,18 +462,19 @@ export const RecipeCanvas: Component<{
   }
 
   // Where an edge's delete button and label go. `side` marks one that runs
-  // beside the steps: a loop on the left, or one that passes a step on the right.
+  // beside the steps: a loop on the left ("outside" when it passes a step, so its
+  // label goes left of the line), or one that passes a step on the right.
   const edgeMid = (e: CanvasEdgeVM) => {
     const a = model().placed.get(e.from)
     const b = model().placed.get(e.to)
     if (!a || !b) return { x: 0, y: 0, side: undefined }
-    if (e.kind === "loop_back") {
+    const loop = loopOf(e)
+    if (loop)
       return {
-        x: loopBendX(a, b, e),
-        y: (a.y + b.y) / 2 + a.h / 2,
-        side: "left" as const,
+        x: loop.x,
+        y: loop.labelY,
+        side: loop.passes ? ("outside" as const) : ("left" as const),
       }
-    }
     const lane = laneOf(e)
     if (lane) return { x: lane.x, y: lane.labelY, side: "right" as const }
     return {
@@ -651,17 +656,24 @@ export const RecipeCanvas: Component<{
       if (canParallel) {
         let par: string | null = null
         let parX = -Infinity
+        let refusal: string | null = null
         for (const p of model().order) {
           if (p.key === key) continue
           const inRow = y >= p.y && y <= p.y + p.h
           const besideRight = x > p.x + p.w * 0.75
-          if (inRow && besideRight && canParallelWith(p.key) && p.x > parX) {
-            par = p.key
-            parX = p.x
-          }
+          if (!inRow || !besideRight || p.x <= parX) continue
+          const drop = sidewaysDrop(key, p.key)
+          // Nothing to do beside this one (the first step, for example).
+          if (!drop.ok && drop.reason === "never") continue
+          par = p.key
+          parX = p.x
+          refusal = drop.ok
+            ? null
+            : tiedNote(vmByKey().get(drop.key)?.name || drop.key, t)
         }
         if (par) {
           setParallelTarget(par)
+          setParallelRefusal(refusal)
           setDropIndex(null)
           return
         }
@@ -705,8 +717,10 @@ export const RecipeCanvas: Component<{
         }, 0)
         if (commit) {
           const par = parallelTarget()
+          const refusal = parallelRefusal()
           if (par && par !== key) {
-            props.onMakeParallel?.(key, par)
+            if (refusal) toast.info(refusal)
+            else props.onMakeParallel?.(key, par)
           } else {
             const di = dropIndex()
             const from = spine.indexOf(key)
@@ -720,6 +734,7 @@ export const RecipeCanvas: Component<{
       setReorderKey(null)
       setDropIndex(null)
       setParallelTarget(null)
+      setParallelRefusal(null)
       setGhost(null)
     }
     const up = (e: PointerEvent) => {
@@ -959,7 +974,8 @@ export const RecipeCanvas: Component<{
                       class={[
                         "pointer-events-none absolute z-[8] w-max",
                         {
-                          // Loop labels sit at the bend in the left gutter, and
+                          // Loop labels sit at the bend in the left gutter, or
+                          // left of the line when the loop passes a step, and
                           // the label of a connection that passes a step sits
                           // right of its line; both are left-aligned so they
                           // read outward into open space. In-gap labels are
@@ -968,6 +984,8 @@ export const RecipeCanvas: Component<{
                           // connection down the middle.
                           "max-w-[8.5rem] -translate-y-1/2 text-left":
                             m().side === "left",
+                          "-ml-1.5 max-w-[7rem] -translate-x-full -translate-y-1/2 text-left":
+                            m().side === "outside",
                           "ml-1.5 max-w-[9.5rem] -translate-y-1/2 text-left":
                             m().side === "right",
                           "max-w-[9.5rem] -translate-x-1/2 -translate-y-1/2 text-center":
@@ -976,7 +994,7 @@ export const RecipeCanvas: Component<{
                       ]}
                       style={{
                         left: `${m().x}px`,
-                        top: `${m().y + (m().side === "right" ? 0 : labelDY(e()))}px`,
+                        top: `${m().y + (m().side === "right" || m().side === "outside" ? 0 : labelDY(e()))}px`,
                       }}
                     >
                       <div
@@ -1099,7 +1117,12 @@ export const RecipeCanvas: Component<{
               <Show when={model().placed.get(tk())}>
                 {(t) => (
                   <div
-                    class="pointer-events-none absolute z-20 flex items-center justify-center rounded-xl border-2 border-dashed border-primary bg-primary/10"
+                    class={[
+                      "pointer-events-none absolute z-20 flex items-center justify-center rounded-xl border-2 border-dashed",
+                      parallelRefusal()
+                        ? "border-border-strong bg-background px-3"
+                        : "border-primary bg-primary/10",
+                    ]}
                     style={{
                       left: `${t().x + dims().nodeW + dims().gapX}px`,
                       top: `${t().y}px`,
@@ -1107,9 +1130,20 @@ export const RecipeCanvas: Component<{
                       height: `${t().h}px`,
                     }}
                   >
-                    <span class="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
-                      <T>Parallel step</T>
-                    </span>
+                    <Show
+                      when={parallelRefusal()}
+                      fallback={
+                        <span class="rounded bg-primary/15 px-2 py-0.5 text-xs font-medium text-primary">
+                          <T>Parallel step</T>
+                        </span>
+                      }
+                    >
+                      {(why) => (
+                        <span class="min-w-0 break-words text-center text-xs text-muted-foreground">
+                          {why()}
+                        </span>
+                      )}
+                    </Show>
                   </div>
                 )}
               </Show>
@@ -1478,6 +1512,30 @@ export const RecipeCanvas: Component<{
               // already reaches `from` would create a cycle, so offer only a
               // loop_back in that case.
               const wouldCycle = () => canReach(props.edges, p().to, p().from)
+              // What Parallel would do here, worked out from the drawn edges so
+              // a linear workflow's implicit chain counts too.
+              const parallel = createMemo(() => {
+                const { from, to } = p()
+                const plan = planParallel<CanvasEdgeVM>(
+                  renderEdges(),
+                  from,
+                  to,
+                  (key) => vmByKey().get(key)?.kind,
+                  (a, b, kind) => ({ from: a, to: b, kind }),
+                  props.conditionReads
+                )
+                return {
+                  offered: plan.ok || plan.reason !== "never",
+                  enabled: plan.ok,
+                  note: parallelNote(
+                    plan,
+                    from,
+                    to,
+                    (key) => vmByKey().get(key)?.name || key,
+                    t
+                  ),
+                }
+              })
               return (
                 <ConnectPopover
                   x={p().x}
@@ -1485,6 +1543,7 @@ export const RecipeCanvas: Component<{
                   contextKeys={props.contextKeys ?? []}
                   existing={existing()}
                   wouldCycle={wouldCycle()}
+                  parallel={parallel()}
                   addsRouter={
                     !routesExclusively(vmByKey().get(p().from)?.kind ?? "")
                   }
@@ -1644,6 +1703,8 @@ const ConnectPopover: Component<{
   contextKeys: string[]
   existing?: CanvasEdgeVM
   wouldCycle: boolean
+  // Whether the two steps can run that way, with what it does or why not.
+  parallel: { offered: boolean; enabled: boolean; note: string }
   // The step can't pick a path itself, so a branch puts a router after it.
   addsRouter: boolean
   onCancel: () => void
@@ -1672,7 +1733,9 @@ const ConnectPopover: Component<{
   const availableKinds = (): EdgeKind[] =>
     props.wouldCycle
       ? ["loop_back"]
-      : ["seq", "branch", "loop_back", "parallel"]
+      : props.parallel.offered
+        ? ["seq", "branch", "loop_back", "parallel"]
+        : ["seq", "branch", "loop_back"]
 
   const title = () =>
     props.existing ? t(msg("Change this connection")) : t(msg("Connect as…"))
@@ -1690,7 +1753,11 @@ const ConnectPopover: Component<{
         }
       : null
 
+  const parallelNoteId = createUniqueId()
+  const isOff = (k: EdgeKind) => k === "parallel" && !props.parallel.enabled
+
   const pick = (k: EdgeKind) => {
+    if (isOff(k)) return
     // seq/parallel need no guard — emit immediately.
     if (k === "seq" || k === "parallel") {
       props.onConfirm(k, null, 0)
@@ -1842,11 +1909,20 @@ const ConnectPopover: Component<{
           {(k) => (
             <button
               type="button"
-              class="flex items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-muted"
+              class={[
+                "flex items-start gap-2 rounded-md px-2 py-1.5 text-left text-sm",
+                isOff(k) ? "cursor-not-allowed" : "hover:bg-muted",
+              ]}
+              aria-label={t(EDGE_KIND_LABEL[k])}
+              aria-disabled={isOff(k) ? "true" : undefined}
+              aria-describedby={k === "parallel" ? parallelNoteId : undefined}
               onClick={() => pick(k)}
             >
               <span
-                class="flex h-5 w-5 items-center justify-center rounded font-mono text-xs font-bold"
+                class={[
+                  "flex h-5 w-5 shrink-0 items-center justify-center rounded font-mono text-xs font-bold",
+                  { "opacity-50": isOff(k) },
+                ]}
                 style={{
                   background:
                     k === "branch" || k === "loop_back"
@@ -1864,7 +1940,19 @@ const ConnectPopover: Component<{
                       ? "↺"
                       : "⇉"}
               </span>
-              {t(EDGE_KIND_LABEL[k])}
+              <span class="min-w-0 break-words">
+                <span class={{ "opacity-50": isOff(k) }}>
+                  {t(EDGE_KIND_LABEL[k])}
+                </span>
+                <Show when={k === "parallel"}>
+                  <span
+                    id={parallelNoteId}
+                    class="block text-xs text-muted-foreground"
+                  >
+                    {props.parallel.note}
+                  </span>
+                </Show>
+              </span>
             </button>
           )}
         </For>

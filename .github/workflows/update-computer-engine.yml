@@ -1,4 +1,4 @@
-name: Check cmux-cua release
+name: Check cua-driver release
 on:
   schedule:
     - cron: "17 14 * * 1"
@@ -24,7 +24,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -eo pipefail
-          gh api repos/manaflow-ai/cmux-cua/releases/latest |
+          gh api --paginate --slurp "repos/trycua/cua/releases?per_page=100" | jq 'add' |
             python3 scripts/desktop/update-computer-engine.py >> "$GITHUB_OUTPUT"
       - name: Mint repository-scoped release token
         if: steps.check.outputs.version != ''
@@ -44,7 +44,7 @@ jobs:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
           gh auth setup-git
-          branch="maintenance/cmux-cua-$VERSION"
+          branch="maintenance/cua-driver-$VERSION"
           if git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null; then
             echo "Branch already exists. Leaving review changes intact."
           else
@@ -52,7 +52,7 @@ jobs:
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add scripts/desktop/build-computer-sidecar.mjs
-            git commit -m "chore(desktop): pin cmux-cua $VERSION"
+            git commit -m "chore(desktop): pin cua-driver $VERSION"
             git push origin "$branch"
           fi
           # Only an open proposal suppresses a new PR. A closed proposal can
@@ -60,6 +60,6 @@ jobs:
           open_pr=$(gh pr list --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
           if [[ -z "$open_pr" ]]; then
             gh pr create --head "$branch" --base main \
-              --title "chore(desktop): pin cmux-cua $VERSION" \
-              --body "Review https://github.com/manaflow-ai/cmux-cua/releases/tag/cmux-cua-v$VERSION and verify the checksum-enforced macOS sidecar build, permissions, takeover and input before merging."
+              --title "chore(desktop): pin cua-driver $VERSION" \
+              --body "Review https://github.com/trycua/cua/releases/tag/cua-driver-rs-v$VERSION and verify the checksum-enforced macOS sidecar build, permissions, takeover, input and that the real mouse pointer never moves before merging."
           fi

@@ -612,12 +612,22 @@ export function handleMockRecipes(
     return { handled: true, status: 404, body: { error: "Recipe not found" } }
   if (method === "GET") return { handled: true, status: 200, body: recipe }
   if (method === "PATCH" || method === "PUT") {
-    const invalid = refuseInvalid(options.body as RecipeWriteSpec)
+    const { onlyIfDraft, ...spec } = options.body as RecipeWriteSpec
+    // Created in another tab: a draft's late write leaves it alone.
+    if ((spec.status === "draft" || onlyIfDraft) && recipe.status !== "draft") {
+      const message = "This workflow was already created."
+      return {
+        handled: true,
+        status: 409,
+        body: { code: "workflow_already_created", status: 409, message },
+      }
+    }
+    const invalid = refuseInvalid(spec)
     if (invalid) return invalid
     return {
       handled: true,
       status: 200,
-      body: writeRecipe(userId, recipe.id, options.body as RecipeWriteSpec),
+      body: writeRecipe(userId, recipe.id, spec),
     }
   }
   if (method === "DELETE") {

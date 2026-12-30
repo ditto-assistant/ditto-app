@@ -84,6 +84,8 @@ const identity: TranslateFn = (key, params) =>
 
 // A workflow the backend won't save as written (see workflowInvalidReason).
 const WORKFLOW_INVALID_CODE = "workflow_invalid"
+// A draft write for a workflow that another tab created in the meantime.
+const WORKFLOW_ALREADY_CREATED_CODE = "workflow_already_created"
 
 const ACTIONS: ReadonlySet<string> = new Set<UserErrorAction>([
   "retry",
@@ -1295,6 +1297,14 @@ function classify(
       reportable: false,
     }
   }
+  if (code === WORKFLOW_ALREADY_CREATED_CODE) {
+    return {
+      title: t(msg("This workflow was already created")),
+      message: t(msg("Your changes here weren't saved.")),
+      retryable: false,
+      reportable: false,
+    }
+  }
   if (code === "conversation_feed_invalid") {
     return {
       title: t(msg("Chat history is out of date")),
@@ -1860,6 +1870,10 @@ export function handleRefusalMessage(
   if (!code || !HANDLE_REFUSAL_CODES.has(code)) return undefined
   return toUserFacingError(error, t).message
 }
+
+/** The draft being saved is a live workflow by now: created in another tab. */
+export const isWorkflowAlreadyCreated = (error: unknown): boolean =>
+  getErrorCode(error) === WORKFLOW_ALREADY_CREATED_CODE
 
 /**
  * The backend's reason a workflow can't be saved, for the editor to show next

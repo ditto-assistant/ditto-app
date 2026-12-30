@@ -3138,6 +3138,32 @@ describe("AppCatalog", () => {
     expect(document.activeElement).toBe(search)
   })
 
+  it.each(["Close connection details", "Connected"])(
+    "keeps keyboard focus when search settles on %s",
+    async (name) => {
+      render(() => <AppCatalog connectionDirectory />)
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Connect Notion" })
+      )
+      flush()
+      const region = { name: "Review Notion connection" }
+      await screen.findByRole("region", region)
+      const search = screen.getByRole("searchbox", {
+        name: "Search connections",
+      })
+      search.focus()
+      fireEvent.input(search, { target: { value: "dropbox" } })
+      flush()
+      const button = screen.getByRole("button", { name })
+      button.focus()
+      expect(button).toHaveFocus()
+      await waitFor(() =>
+        expect(screen.queryByRole("region", region)).toBeNull()
+      )
+      expect(name === "Connected" ? button : search).toHaveFocus()
+    }
+  )
+
   it("opens a ?connect= app by slug before the search results show it", async () => {
     // Between the debounced search changing and its fetch starting, the
     // results still describe the previous search. The panel must not depend

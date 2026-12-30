@@ -39,6 +39,7 @@ import { useMoveChatAgent } from "@/hooks/useChatAgents"
 import { useSurfaceCoordinator } from "@/hooks/useSurfaceCoordinator"
 import { useThreads } from "@/hooks/useThreads"
 import { msg, T, useT, Var } from "@/i18n"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { latestQueryData } from "@/lib/queryData"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { moveInRadioList } from "@/lib/radioListKeys"
@@ -215,7 +216,9 @@ export const MoveAgentDialog: Component<{
               {/* The group headings are visual. All destinations share one radio group. */}
               <div
                 role="radiogroup"
-                onKeyDown={moveInRadioList}
+                onKeyDown={(event) => {
+                  if (!move.isPending) moveInRadioList(event)
+                }}
                 aria-labelledby={`move-agent-${props.agent.id}`}
                 class="max-h-64 space-y-2 overflow-y-auto rounded-md border border-border p-1.5"
               >
@@ -235,6 +238,7 @@ export const MoveAgentDialog: Component<{
                             <button
                               type="button"
                               role="radio"
+                              {...busyControlAttrs(move.isPending)}
                               tabindex={
                                 (target() ?? destinations()[0]) === graph
                                   ? 0
@@ -242,7 +246,11 @@ export const MoveAgentDialog: Component<{
                               }
                               aria-checked={selected() ? "true" : "false"}
                               data-testid={`move-agent-destination-${graph.alias}`}
-                              onClick={() => setTargetKg(moveTargetKg(graph))}
+                              onClick={() => {
+                                if (!move.isPending) {
+                                  setTargetKg(moveTargetKg(graph))
+                                }
+                              }}
                               class={cn(
                                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm transition-colors",
                                 "hover:bg-accent/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

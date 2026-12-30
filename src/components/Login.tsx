@@ -106,6 +106,7 @@ import { emailInboxLinks } from "@/lib/emailInboxProviders"
 import {
   beginChatGPTSignIn,
   type ChatGPTReturn,
+  chatGPTSignInSupported,
   forgetChatGPTLink,
   type PendingChatGPTLink,
   readChatGPTLink,
@@ -2212,12 +2213,21 @@ const LoginForm = (props: LoginFormProps) => {
     loadingKey: "microsoft",
     onClick: handleMicrosoftSignIn,
   }
-  const signInOptions = [
-    ...(isIOS || isMac
-      ? [appleOption, googleOption, twitterOption, githubOption]
-      : [googleOption, appleOption, twitterOption, githubOption]),
-    ...(microsoftSignInAvailable() ? [microsoftOption] : []),
-  ]
+  // Chrome extension MV3 builds omit Firebase's popup/redirect OAuth loaders
+  // (gapi / reCAPTCHA) to satisfy Chrome Web Store remote-code policy, so
+  // federated popup sign-in buttons are hidden in that build. Users sign in
+  // via passwordless email links (returned via auth.heyditto.ai) or Bittensor.
+  const isChromeExtension = import.meta.env.MODE === "chrome-extension"
+  const signInOptions = isChromeExtension
+    ? []
+    : [
+        ...(isIOS || isMac
+          ? [appleOption, googleOption, twitterOption, githubOption]
+          : [googleOption, appleOption, twitterOption, githubOption]),
+        ...(microsoftSignInAvailable() ? [microsoftOption] : []),
+      ]
+  const hasSocialProviders =
+    signInOptions.length > 0 || chatGPTSignInSupported()
   const linkProviderLabel = () => {
     switch (pendingLink()?.method) {
       case "google":
@@ -3281,13 +3291,13 @@ const LoginForm = (props: LoginFormProps) => {
                   Both collapsibles share one wrapper so the collapsed one
                   doesn't claim its own space-y gap. */}
                 <div>
-                  <Show when={!isCreatingAccount()}>
+                  <Show when={!isCreatingAccount() || !hasSocialProviders}>
                     <BittensorSignInButton
                       disabled={isAuthBusy()}
                       onSession={handleBittensorSession}
                     />
                   </Show>
-                  <Show when={isCreatingAccount()}>
+                  <Show when={isCreatingAccount() && hasSocialProviders}>
                     <Collapsible open={!emailSignupMode()}>
                       <div class="flex flex-col gap-2 sm:gap-3">
                         <BittensorSignInButton
@@ -3309,8 +3319,14 @@ const LoginForm = (props: LoginFormProps) => {
                     </Collapsible>
                   </Show>
 
-                  <Collapsible open={!isCreatingAccount() || emailSignupMode()}>
-                    <Show when={isCreatingAccount()}>
+                  <Collapsible
+                    open={
+                      !isCreatingAccount() ||
+                      !hasSocialProviders ||
+                      emailSignupMode()
+                    }
+                  >
+                    <Show when={isCreatingAccount() && hasSocialProviders}>
                       <Button
                         type="button"
                         variant="ghost"
@@ -3471,6 +3487,7 @@ const LoginForm = (props: LoginFormProps) => {
               above instead. */}
             <Show
               when={
+                hasSocialProviders &&
                 !createdAccountEmail() &&
                 !microsoftLinkUser() &&
                 !pendingLink() &&
