@@ -117,6 +117,8 @@ interface SimTurn {
   joinable?: boolean
   /** The messages waiting behind this turn that can join it now. */
   takeWaiting?: () => SimTurn[]
+  /** Ends the rows of the messages that joined this turn, when it is canceled. */
+  cancelJoined?: () => void
 }
 
 const isLiveTurn = (turn: SimTurn) =>
@@ -803,6 +805,10 @@ function reply(
         for (const row of turn?.takeWaiting?.() ?? []) {
           row.finished = true
           joined.push(row)
+          if (turn)
+            turn.cancelJoined = () => {
+              for (const each of joined) joinedRow(each, "canceled")
+            }
           toolOutput.splice(at++, 0, {
             type: "user_message",
             messageId: row.messageID,
@@ -1035,6 +1041,7 @@ function cancelTurn(
     return
   }
   turn.canceled = true
+  turn.cancelJoined?.()
   const running = turn.started
   const message = (status: string) => ({
     type: "message",

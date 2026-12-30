@@ -2195,6 +2195,11 @@ describe("applyQueueMessageEvent", () => {
     expect(state.items).toEqual([])
     expect(state.queuedCount).toBe(0)
     expect(applyQueueMessages(undefined, "main", [joined]).items).toEqual([])
+    // One that failed keeps its row, for Retry.
+    const failed = { ...joined, status: "failed" }
+    expect(applyQueueMessages(undefined, "main", [failed]).items).toHaveLength(
+      1
+    )
 
     // The reply ended without it: the backend clears the mark and runs it.
     state = applyQueueMessageEvent(

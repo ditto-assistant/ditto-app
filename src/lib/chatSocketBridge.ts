@@ -1431,6 +1431,8 @@ function mergeQueueIdentity(
  * mark when the row has to run by itself after all.
  */
 export function joinedTurnIDOf(row: ChatSocketEvent): string {
+  // A failed message is not part of any reply. It keeps its row, with Retry.
+  if (row.status === "failed") return ""
   const turnID = (row.metadata as { joinedTurnID?: unknown } | null | undefined)
     ?.joinedTurnID
   return typeof turnID === "string" ? turnID : ""
