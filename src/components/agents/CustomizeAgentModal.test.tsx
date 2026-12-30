@@ -204,6 +204,31 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each(["name-input", "save", "new-clothes"])(
+    "prevents held Enter from activating %s twice",
+    (id) => {
+      mountModal()
+      openCustomizeAgentModal(customAgent, { focusField: "avatar" })
+      flush()
+      fireEvent.input(screen.getByTestId("customize-agent-name-input"), {
+        target: { value: "Draft" },
+      })
+      flush()
+      const control = screen.getByTestId(`customize-agent-${id}`)
+      expect(control).toBeEnabled()
+      const enter = { key: "Enter" }
+      const held = { ...enter, repeat: true }
+      expect(fireEvent.keyDown(control, enter)).toBe(true)
+      expect(fireEvent.keyDown(control, held)).toBe(false)
+      expect(fireEvent.keyDown(control, { ...held, isComposing: true })).toBe(
+        true
+      )
+      expect(fireEvent.keyDown(control, { key: " ", repeat: true })).toBe(true)
+      fireEvent.keyUp(control, enter)
+      expect(fireEvent.keyDown(control, enter)).toBe(true)
+    }
+  )
+
   it.each(["pixel-shape-tall", "pixel-color-sky"])(
     "leaves modified and composing arrows alone on %s",
     (id) => {

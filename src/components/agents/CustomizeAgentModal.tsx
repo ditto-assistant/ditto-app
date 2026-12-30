@@ -43,6 +43,11 @@ import "./CustomizeAgentModal.css"
  */
 const RESERVED_MAIN_PLACEHOLDERS = new Set(["Main Agent", "New Chat"])
 
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 export function CustomizeAgentModal() {
   const t = useT()
   const updateAgent = useUpdateChatAgent()
@@ -276,6 +281,7 @@ export function CustomizeAgentModal() {
                     size="sm"
                     disabled={saving()}
                     data-testid="customize-agent-new-clothes"
+                    onKeyDown={preventRepeatedEnter}
                     onClick={changeClothes}
                   >
                     <Shirt class="size-4" aria-hidden="true" />
@@ -311,8 +317,9 @@ export function CustomizeAgentModal() {
             }}
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.isComposing) return
-              // Modified Enter can also trigger the form's implicit submit.
+              // Modified or repeated Enter can trigger the form's implicit submit.
               if (
+                event.repeat ||
                 isComposingKey(event) ||
                 event.shiftKey ||
                 event.altKey ||
@@ -357,6 +364,7 @@ export function CustomizeAgentModal() {
               size="sm"
               disabled={!canSave()}
               data-testid="customize-agent-save"
+              onKeyDown={preventRepeatedEnter}
             >
               <Show when={saving()} fallback={<T>Save</T>}>
                 <T>Saving…</T>
