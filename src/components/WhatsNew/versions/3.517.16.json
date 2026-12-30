@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open the Skills window at the start of the list",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Start at the top of your skills",
+          "description": "The Skills window now opens at the top of the list, even while your agent’s skills are loading."
+        }
+      ]
+    }
+  ]
+}

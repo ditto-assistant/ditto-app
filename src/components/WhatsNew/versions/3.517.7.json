@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Resolve file changes without losing your edits",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Restore edits after loading the latest version",
+          "description": "If a file changes while you’re editing it, loading the latest version keeps your replaced text available so you can restore it."
+        },
+        {
+          "type": "improved",
+          "title": "Save your work if someone removes a file",
+          "description": "If someone deletes the file you’re editing, Ditto lets you save your text as a new file instead of retrying the save."
+        }
+      ]
+    }
+  ]
+}
