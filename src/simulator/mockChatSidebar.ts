@@ -609,7 +609,10 @@ function toSidebarItem(userId: string, kgID: string, session: Session) {
     unreadMessages: state.unreadMessages,
     readToken: readTokenFor(userId, kgID, session, state),
     ...(session.type === "external" && session.metadata?.provider
-      ? { memorySaving: session.memorySaving ?? true }
+      ? {
+          memorySaving: session.memorySaving ?? true,
+          notificationChannel: session.notificationChannel ?? false,
+        }
       : {}),
   }
 }

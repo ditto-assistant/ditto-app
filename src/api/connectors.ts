@@ -881,6 +881,28 @@ export function setConnectorThreadMemorySaving(
   )
 }
 
+export const ConnectorThreadNotificationChannelSchema = z.object({
+  sessionId: z.string(),
+  notificationChannel: z.boolean(),
+})
+
+/**
+ * Marks a connected chat as a notification channel (bots and alerts), or not.
+ * It still saves to memories; the away summary lists it as updates instead of
+ * someone waiting for a reply.
+ */
+export function setConnectorThreadNotificationChannel(
+  sessionID: string,
+  enabled: boolean,
+  user?: User
+): Promise<Result<z.infer<typeof ConnectorThreadNotificationChannelSchema>>> {
+  return fetchDittoAPI(
+    (uid) => `${connectorThreadURL(uid, sessionID)}/notification-channel`,
+    ConnectorThreadNotificationChannelSchema,
+    { method: "PUT", body: { enabled }, user }
+  )
+}
+
 /**
  * Sets this account's reaction on a message; an empty emoji removes it.
  * One call either way — providers model a reaction as "the reaction I have on

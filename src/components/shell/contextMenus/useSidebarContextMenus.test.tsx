@@ -50,6 +50,14 @@ const setConnectorThreadMemorySaving = vi.fn(
   })
 )
 
+const setConnectorThreadNotificationChannel = vi.fn(
+  async (_sessionId: string, enabled: boolean, _principal: unknown) => ({
+    ok: { notificationChannel: enabled },
+    err: null,
+  })
+)
+const patchThread = vi.fn()
+
 vi.mock("@/hooks/useThreads", () => ({
   isSupersededPinError: () => false,
   useThreads: () => ({
@@ -70,7 +78,7 @@ vi.mock("@/hooks/useThreads", () => ({
             uid: "u1",
             kgID: "",
             inScope: () => true,
-            patch: vi.fn(),
+            patch: patchThread,
           },
   }),
 }))
@@ -128,6 +136,11 @@ vi.mock("@/api/connectors", () => ({
     enabled: boolean,
     principal: unknown
   ) => setConnectorThreadMemorySaving(sessionId, enabled, principal),
+  setConnectorThreadNotificationChannel: (
+    sessionId: string,
+    enabled: boolean,
+    principal: unknown
+  ) => setConnectorThreadNotificationChannel(sessionId, enabled, principal),
 }))
 
 vi.mock("@/lib/toast", () => ({
@@ -181,6 +194,13 @@ const sampleConnectorSession: Session = {
   unreadMessages: 4,
   readToken: "tok-1",
   memorySaving: true,
+}
+
+function openMemoryAndNotifications() {
+  fireEvent.click(
+    screen.getByRole("menuitem", { name: "Memory and notifications" })
+  )
+  flush()
 }
 
 describe("useSidebarContextMenus", () => {
@@ -435,6 +455,9 @@ describe("useSidebarContextMenus", () => {
       clientY: 200,
     })
     flush()
+    // The chat's switches share one entry, so the menu stays short.
+    expect(screen.queryByRole("menuitemcheckbox")).toBeNull()
+    openMemoryAndNotifications()
     const memToggle = screen.getByRole("menuitemcheckbox", {
       name: "Save to Ditto memories",
     })
@@ -446,6 +469,46 @@ describe("useSidebarContextMenus", () => {
       false,
       { uid: "u1" }
     )
+  })
+
+  it("marks a connected chat as a notification channel, and undoes it when that fails", async () => {
+    renderHarness()
+    const open = () => {
+      fireEvent.contextMenu(screen.getByTestId("thread-btn"), {
+        clientX: 120,
+        clientY: 200,
+      })
+      flush()
+      openMemoryAndNotifications()
+      return screen.getByRole("menuitemcheckbox", {
+        name: "Notification channel",
+      })
+    }
+    const toggle = open()
+    expect(toggle).toHaveAttribute("aria-checked", "false")
+    fireEvent.click(toggle)
+    flush()
+    expect(setConnectorThreadNotificationChannel).toHaveBeenCalledWith(
+      "slack-general",
+      true,
+      { uid: "u1" }
+    )
+    expect(patchThread).toHaveBeenCalledWith("slack-general", {
+      notificationChannel: true,
+    })
+
+    setConnectorThreadNotificationChannel.mockResolvedValueOnce({
+      err: new Error("offline"),
+    } as never)
+    const undone = Promise.withResolvers<void>()
+    patchThread.mockImplementation((_id: string, patch: Partial<Session>) => {
+      if (patch.notificationChannel === false) undone.resolve()
+    })
+    fireEvent.click(open())
+    await undone.promise
+    expect(patchThread).toHaveBeenLastCalledWith("slack-general", {
+      notificationChannel: false,
+    })
   })
 
   it("consolidates Main Ditto and agent menus: single Customize for pixel agents, Rename for logoKey agents, no dead Mark all read or redundant entries", () => {

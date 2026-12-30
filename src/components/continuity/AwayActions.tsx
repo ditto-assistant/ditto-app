@@ -11,6 +11,7 @@ import { createSignal, For, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { useQueryClient } from "@tanstack/solid-query"
 import { z } from "zod"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
 import { openWorkflowTarget } from "@/components/workflows/workflowNavigation"
 import { requestAgentTask } from "@/hooks/useAgentTaskNavigation"
 import { useAuth } from "@/hooks/useAuth"
@@ -28,6 +29,7 @@ import { cn } from "@/lib/utils"
 import { AwayApprovalRow } from "./AwayApprovalRow"
 import { AwayReplyRow } from "./AwayReplyRow"
 import { awayQuiet, AwayRow } from "./AwayRow"
+import { AwayUpdateText } from "./AwayUpdateText"
 
 type Choice = "skip" | "restore" | "open" | "dismiss" | "expand"
 
@@ -348,6 +350,7 @@ export default function AwayActions(props: {
         <Show
           when={
             (data().workflows?.length ?? 0) > 0 ||
+            (data().updates?.length ?? 0) > 0 ||
             finished().length > 0 ||
             agentSends() > 0
           }
@@ -396,6 +399,39 @@ export default function AwayActions(props: {
                       <Show when={workflow.headline}>
                         <span class="block">{workflow.headline}</span>
                       </Show>
+                    </span>
+                    {chevron()}
+                  </button>
+                </li>
+              )}
+            </For>
+            <For each={data().updates ?? []}>
+              {(update) => (
+                <li class="m-0! p-0!">
+                  <button
+                    type="button"
+                    class={cn(quietRow, "hover:bg-muted/50")}
+                    onClick={() => surfaces.openThread(update.sessionId)}
+                  >
+                    <span class={quietIcon}>
+                      <ConnectorLogo
+                        provider={update.provider}
+                        logoKey={update.provider}
+                        size={20}
+                      />
+                    </span>
+                    <span class="min-w-0 flex-1 break-words">
+                      <span class="font-semibold text-foreground">
+                        {update.name || t(msg("Notifications"))}
+                      </span>{" "}
+                      <span>
+                        {update.count === 1
+                          ? t(msg("1 update"))
+                          : t(msg("{{count}} updates"), {
+                              count: update.count,
+                            })}
+                      </span>
+                      <AwayUpdateText sessionId={update.sessionId} />
                     </span>
                     {chevron()}
                   </button>
