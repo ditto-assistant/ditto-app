@@ -9,6 +9,7 @@ import {
   type ChatComputer,
   holdClipboard,
   type OpenChatOptions,
+  readFaces,
   readOpenChats,
   sendToOpenChat,
 } from "./openChat"
@@ -613,12 +614,79 @@ describe("sending to a chat from the app's own list", () => {
     expect(await readOpenChats(claude, it.service)).toEqual({
       open: "Launch",
       chats: [chat("Launch"), chat("Hiring")],
+      pictured: false,
     })
     expect(new Set(called.mock.calls.map(([name]) => name))).toEqual(
       new Set(["list_apps", "list_windows", "get_window_state"])
     )
     const off = mac([box()], { permission: false })
     expect(await readOpenChats(claude, off.service)).toBeNull()
+  })
+})
+
+describe("the faces of listed chats", () => {
+  it("cuts them from a picture of the window, only if that is allowed", async () => {
+    const row = (index: number, name: string) => [
+      {
+        element_index: index,
+        role: "AXButton",
+        label: name,
+        element_token: `s1:${index}`,
+        frame: { x: 110, y: 100 + index * 80, w: 300, h: 80 },
+      },
+      {
+        element_index: index + 1,
+        parent_index: index,
+        role: "AXStaticText",
+        value: name,
+        frame: { x: 190, y: 110 + index * 80, w: 90, h: 20 },
+      },
+    ]
+    const call = vi.fn(async (name: string, _args: object) => ({
+      content: [{ type: "image", data: "AAAA" }],
+      structuredContent: {
+        computer_list_apps: { apps: [{ pid: 42, launch_path: claude.id }] },
+        computer_list_windows: {
+          windows: [
+            {
+              pid: 42,
+              window_id: 7,
+              bounds: { x: 100, y: 50, width: 1000, height: 800 },
+            },
+          ],
+        },
+      }[name] ?? {
+        elements: [
+          ...row(1, "Scout"),
+          ...row(3, "Twin"),
+          ...row(5, "Twin"),
+          ...row(7, "Plain"),
+        ],
+      },
+    }))
+    let screenRecording = true
+    const computer = {
+      status: async () => ({
+        running: true,
+        accessibility: true,
+        screenRecording,
+      }),
+      prepareLiveCall: async () => ({
+        createSession: async () => ({ call, close: () => {} }),
+      }),
+    } as unknown as ChatComputer
+    const cut = vi.fn((_picture: Buffer, _window: object, areas: object[]) =>
+      areas.map((_, index) => (index ? null : "data:face"))
+    )
+    expect(await readFaces(claude, computer, cut)).toEqual({
+      Scout: "data:face",
+    })
+    // Two of one name can't be told apart later, so neither is asked for.
+    expect(cut.mock.calls[0][2]).toHaveLength(2)
+    call.mockClear()
+    screenRecording = false
+    expect(await readFaces(claude, computer, cut)).toEqual({})
+    expect(call).not.toHaveBeenCalled()
   })
 })
 

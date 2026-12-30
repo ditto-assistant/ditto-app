@@ -1,0 +1,120 @@
+/**
+ * Cutting the round picture of each bot or person out of a picture of the
+ * app's window. Pure. The cut-outs live in memory and go only to the bar.
+ */
+import type { Frame } from "./messageField"
+
+/** Four bytes a pixel, in any order. */
+export interface Bitmap {
+  data: Uint8Array
+  width: number
+  height: number
+}
+
+/** How far a channel may be from the background and still be part of it. */
+const SAME = 10
+/** In points. Smaller is a dot or an icon, not a face. */
+const SMALLEST = 20
+
+/**
+ * The biggest thing in `area` that stands out from what is behind it, on a
+ * square with nothing behind it. Null when nothing there looks like a face.
+ */
+export function cutOut(
+  { data, width, height }: Bitmap,
+  area: Frame,
+  scale: number
+): Bitmap | null {
+  const left = Math.max(0, Math.round(area.x * scale))
+  const top = Math.max(0, Math.round(area.y * scale))
+  const w = Math.min(width, Math.round((area.x + area.w) * scale)) - left
+  const h = Math.min(height, Math.round((area.y + area.h) * scale)) - top
+  if (w < SMALLEST * scale || h < SMALLEST * scale) return null
+  const at = (x: number, y: number) => ((top + y) * width + left + x) * 4
+
+  // What is behind it is the color most of the edge has.
+  const edge = new Map<number, number>()
+  const count = (x: number, y: number) => {
+    const from = at(x, y)
+    const color = (data[from] << 16) | (data[from + 1] << 8) | data[from + 2]
+    edge.set(color, (edge.get(color) ?? 0) + 1)
+  }
+  for (let x = 0; x < w; x++) [0, h - 1].forEach((y) => count(x, y))
+  for (let y = 0; y < h; y++) [0, w - 1].forEach((x) => count(x, y))
+  const [[behind]] = [...edge].sort((a, b) => b[1] - a[1])
+  const isBehind = (x: number, y: number) => {
+    const from = at(x, y)
+    return (
+      Math.abs(data[from] - (behind >> 16)) <= SAME &&
+      Math.abs(data[from + 1] - ((behind >> 8) & 255)) <= SAME &&
+      Math.abs(data[from + 2] - (behind & 255)) <= SAME
+    )
+  }
+
+  // Background is only what connects to the edge, so a hole stays filled.
+  const OUTSIDE = 1
+  const parts = new Int32Array(w * h)
+  const spread = (
+    start: number,
+    mark: number,
+    takes: (i: number) => boolean
+  ) => {
+    const queue = [start]
+    parts[start] = mark
+    const box = { x0: w, y0: h, x1: -1, y1: -1, size: 0 }
+    for (let i = queue.pop(); i !== undefined; i = queue.pop()) {
+      const x = i % w
+      const y = (i - x) / w
+      box.x0 = Math.min(box.x0, x)
+      box.y0 = Math.min(box.y0, y)
+      box.x1 = Math.max(box.x1, x)
+      box.y1 = Math.max(box.y1, y)
+      box.size++
+      for (const next of [
+        x > 0 ? i - 1 : -1,
+        x < w - 1 ? i + 1 : -1,
+        y > 0 ? i - w : -1,
+        y < h - 1 ? i + w : -1,
+      ])
+        if (next >= 0 && !parts[next] && takes(next)) {
+          parts[next] = mark
+          queue.push(next)
+        }
+    }
+    return box
+  }
+  const plain = (i: number) => isBehind(i % w, Math.floor(i / w))
+  for (let i = 0; i < w * h; i++) {
+    const x = i % w
+    const onEdge = x === 0 || x === w - 1 || i < w || i >= w * (h - 1)
+    if (onEdge && !parts[i] && plain(i)) spread(i, OUTSIDE, plain)
+  }
+  let mark = OUTSIDE
+  let face: (ReturnType<typeof spread> & { mark: number }) | null = null
+  for (let i = 0; i < w * h; i++) {
+    if (parts[i]) continue
+    const box = spread(i, ++mark, () => true)
+    if (!face || box.size > face.size) face = { ...box, mark }
+  }
+  if (!face) return null
+  const wide = face.x1 - face.x0 + 1
+  const tall = face.y1 - face.y0 + 1
+  const side = Math.max(wide, tall)
+  if (
+    Math.min(wide, tall) < SMALLEST * scale ||
+    side > Math.min(wide, tall) * 1.5
+  )
+    return null
+  const out = new Uint8Array(side * side * 4)
+  const shiftX = Math.floor((side - wide) / 2)
+  const shiftY = Math.floor((side - tall) / 2)
+  for (let y = 0; y < tall; y++)
+    for (let x = 0; x < wide; x++) {
+      if (parts[(face.y0 + y) * w + face.x0 + x] !== face.mark) continue
+      const from = at(face.x0 + x, face.y0 + y)
+      const to = ((y + shiftY) * side + x + shiftX) * 4
+      out.set(data.subarray(from, from + 3), to)
+      out[to + 3] = 255
+    }
+  return { data: out, width: side, height: side }
+}

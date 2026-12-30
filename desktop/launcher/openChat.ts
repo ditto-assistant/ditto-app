@@ -45,6 +45,7 @@ const LOOK = {
 interface ToolResult {
   isError?: boolean
   structuredContent?: Record<string, unknown> | null
+  content?: { type: string; data?: string }[]
 }
 
 interface ComputerSession {
@@ -459,13 +460,72 @@ export async function sendToOpenChat(
 }
 
 /**
+ * Pictures of the chats the app lists, by name. It takes a picture of the
+ * window, so it does nothing unless Screen Recording is already on, and it
+ * never asks for that. A name that two chats share gets none.
+ */
+export async function readFaces(
+  app: LauncherApp,
+  computer: ChatComputer,
+  cut: (picture: Buffer, window: Frame, areas: Frame[]) => (string | null)[]
+): Promise<Record<string, string>> {
+  let session: ComputerSession | undefined
+  try {
+    if (computer.localPolicy?.status().localStopped) return {}
+    if (!(await computer.status()).screenRecording) return {}
+    const live = await computer.prepareLiveCall(() => true)
+    const active = await live.createSession()
+    session = active
+    const call: Call = (tool, args) => active.call(`computer_${tool}`, args)
+    const pid = await findProcess(call, app)
+    const window = pid ? await findWindow(call, pid) : null
+    if (!pid || !window) return {}
+    const { content, structuredContent: state } = await call(
+      "get_window_state",
+      {
+        ...LOOK,
+        include_screenshot: true,
+        max_image_dimension: 0,
+        // A message sent meanwhile waits for this.
+        capture_timeout_ms: 3000,
+        pid,
+        window_id: window.id,
+      }
+    )
+    const picture = content?.find((part) => part.type === "image")?.data
+    if (!picture) return {}
+    const { rows } = readChats(state?.elements, window.frame)
+    const pictured = rows.flatMap(({ name, face }) =>
+      face && rows.filter((row) => row.name === name).length === 1
+        ? [{ name, face }]
+        : []
+    )
+    const faces = cut(
+      Buffer.from(picture, "base64"),
+      window.frame,
+      pictured.map(({ face }) => face)
+    )
+    return Object.fromEntries(
+      pictured.flatMap(({ name }, index) => {
+        const face = faces[index]
+        return face ? [[name, face]] : []
+      })
+    )
+  } catch {
+    return {}
+  } finally {
+    session?.close()
+  }
+}
+
+/**
  * What the app's window lists right now, without bringing it forward or asking
  * for anything. Null when it can't be read.
  */
 export async function readOpenChats(
   app: LauncherApp,
   computer: ChatComputer
-): Promise<{ open: string; chats: ListedChat[] } | null> {
+): Promise<{ open: string; chats: ListedChat[]; pictured: boolean } | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
   let page: ReturnType<typeof pageOnDemand> | undefined
@@ -489,7 +549,11 @@ export async function readOpenChats(
       })
       const { open, rows } = readChats(state?.elements, window.frame)
       if (open || rows.length)
-        return { open, chats: rows.map(({ token: _token, ...row }) => row) }
+        return {
+          open,
+          chats: rows.map(({ token: _token, face: _face, ...row }) => row),
+          pictured: rows.some(({ face }) => face),
+        }
       await page.need(state?.elements)
       await new Promise((resolve) => setTimeout(resolve, 300))
     }
