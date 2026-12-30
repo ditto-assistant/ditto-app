@@ -91957,6 +91957,18 @@
     "Review file suggestions without interruption": {
       "hash": "77018ffc2069b107",
       "source": "Review file suggestions without interruption"
+    },
+    "Clear skill download feedback when switching skills": {
+      "hash": "7cdcb025e4057f67",
+      "source": "Clear skill download feedback when switching skills"
+    },
+    "Keep download feedback with the skill you downloaded": {
+      "hash": "dc9217d22b276a42",
+      "source": "Keep download feedback with the skill you downloaded"
+    },
+    "When you switch to another skill, Ditto now clears the previous skill’s download message so it won’t appear to describe the newly selected skill.": {
+      "hash": "9b37c45509f8a90b",
+      "source": "When you switch to another skill, Ditto now clears the previous skill’s download message so it won’t appear to describe the newly selected skill."
     }
   }
 }
