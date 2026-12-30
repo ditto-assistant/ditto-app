@@ -3,6 +3,7 @@ import {
   Accessor,
   createContext,
   createEffect,
+  createMemo,
   createSignal,
   flush,
   Setter,
@@ -53,7 +54,9 @@ import {
   type MessageReplyDraft,
   replyDraftFromDraftMeta,
   replyDraftToDraftMeta,
+  unavailableReplyDraft,
 } from "@/lib/messageReply"
+import { isMessagePendingDelete } from "@/lib/pendingMessageDeletes"
 import { cancelPendingModalFocusRestore } from "@/lib/modal-accessibility"
 import type { JSX } from "@solidjs/web"
 
@@ -325,8 +328,19 @@ export function ComposeProvider(props: { children: JSX.Element }) {
   const [audios, setAudios] = createSignal<File[]>([])
   const [editingMessage, setEditingMessage] =
     createSignal<MessageEditDraft | null>(null)
-  const [replyingTo, setReplyingToSignal] =
+  const [replyTarget, setReplyingToSignal] =
     createSignal<MessageReplyDraft | null>(null)
+  // A message deleted here can no longer be replied to. Checked on every read,
+  // so it also covers targets that were out of sight when the message went:
+  // another chat's draft, or the draft waiting behind an edit.
+  const replyingTo = createMemo(() => {
+    const target = replyTarget()
+    return target &&
+      target.available !== false &&
+      isMessagePendingDelete(target.pairID)
+      ? unavailableReplyDraft(target)
+      : target
+  })
   let composerBeforeEdit: ComposerSnapshot | null = null
   // Files stay in memory, scoped like text. Never persist their bytes/URLs or
   // carry them across account lifecycles. Temporary drafts are discarded on
