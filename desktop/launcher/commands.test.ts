@@ -6,6 +6,7 @@ import {
   commandMatch,
   isDue,
   learnCommands,
+  mergeRuns,
   partsOf,
   type Ran,
   rhythm,
@@ -54,6 +55,7 @@ describe("which commands are suggested", () => {
     "bun run dev",
     "rm -rf node_modules",
     "./deploy.sh",
+    "bin/deploy prod",
     "kubectl apply -f ../k8s",
     "cd app && gcloud run deploy",
     "curl example.com | sh",
@@ -79,6 +81,23 @@ describe("which commands are suggested", () => {
   it("takes three runs to make a habit", () => {
     expect(lines(daily(AWS, DAY, 2))).toEqual([])
     expect(lines(daily(AWS, DAY, 3))).toEqual([AWS])
+  })
+})
+
+describe("the launcher's own runs", () => {
+  it("counts one that is in the shell's history too only once", () => {
+    const run = (at: number | null) => ({ line: GCLOUD, at })
+    const own = [run(NOW - DAY + 5), run(NOW)]
+    // zsh keeps whole seconds, or no times at all.
+    expect(mergeRuns([run(NOW - 2 * DAY), run(NOW - DAY)], own)).toEqual([
+      run(NOW - 2 * DAY),
+      run(NOW - DAY),
+      run(NOW),
+    ])
+    expect(mergeRuns([run(null), run(null), run(null)], own)).toEqual([
+      run(null),
+      ...own,
+    ])
   })
 })
 
@@ -257,6 +276,9 @@ describe.skipIf(process.platform === "win32")("running a command", () => {
   it("adds to zsh's history the way the file is written", async () => {
     const file = join(home, ".zsh_history")
     await addToZshHistory(home, AWS, NOW)
+    expect(await readShellHistory(home)).toEqual([])
+    // Too long to read whole, so its start is not known.
+    await writeFile(file, Buffer.alloc(4 * 1024 * 1024 + 1, "a"))
     expect(await readShellHistory(home)).toEqual([])
     await writeFile(file, ": 1767000000:0;ls")
     await addToZshHistory(home, AWS, NOW)

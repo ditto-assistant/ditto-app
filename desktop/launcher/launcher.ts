@@ -14,7 +14,7 @@ import { randomUUID } from "node:crypto"
 import { join } from "node:path"
 import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
-import { learnCommands } from "./commands"
+import { learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
 import {
   EMAIL_APP,
@@ -186,14 +186,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       sendState()
       return
     }
-    // The launcher adds what it runs to zsh's history too: the same run once.
-    const known = new Set(
-      history.map(({ line, at }) => `${Math.floor((at ?? 0) / 1000)} ${line}`)
-    )
-    const own = store.ran.filter(
-      ({ line, at }) => !known.has(`${Math.floor((at ?? 0) / 1000)} ${line}`)
-    )
-    commands = learnCommands([...history, ...own], Date.now())
+    commands = learnCommands(mergeRuns(history, store.ran), Date.now())
     sendState()
   }
   const commandsFailed = (error: unknown) =>
@@ -214,7 +207,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     await store.update({ ran: [...store.ran, { line, at }].slice(-1000) })
     await addToZshHistory(home, line, at).catch(commandsFailed)
     commandsStale = true
-    if (!panel?.isVisible()) await refreshCommands()
+    if (!panel?.isVisible()) await refreshCommands().catch(commandsFailed)
   }
 
   const terminals = () =>
@@ -259,8 +252,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (options.isQuitting() || !Notification.isSupported()) return
     const notification = new Notification({
       title: ok ? "Command finished" : "Command didn’t finish",
-      // What a finished command said can be private, and isn't needed.
-      body: [line, ok ? "" : said].filter(Boolean).join("\n"),
+      // What it said can be private: a click shows that in the launcher.
+      body: line,
       silent: ok,
     })
     if (!ok)

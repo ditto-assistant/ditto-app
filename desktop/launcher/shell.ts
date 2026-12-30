@@ -78,7 +78,9 @@ async function readEnd(path: string): Promise<Buffer | null> {
     const bytes = Buffer.alloc(size - start)
     const { bytesRead } = await file.read(bytes, 0, bytes.length, start)
     const read = bytes.subarray(0, bytesRead)
-    return start === 0 ? read : read.subarray(read.indexOf(10) + 1)
+    if (start === 0) return read
+    const lineEnd = read.indexOf(10)
+    return read.subarray(lineEnd < 0 ? read.length : lineEnd + 1)
   } finally {
     await file.close()
   }

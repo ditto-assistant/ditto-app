@@ -65,3 +65,19 @@ it("can try again when the settings don't load", async () => {
   fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
   expect(await screen.findByRole("switch")).toBeInTheDocument()
 })
+
+it("keeps a choice made while the settings were being read again", async () => {
+  const { preferences, show } = mount()
+  show()
+  const commands = await screen.findByRole("switch")
+  const before = await preferences()
+  const reading = Promise.withResolvers<typeof before>()
+  preferences.mockReturnValueOnce(reading.promise)
+  fireEvent.focus(window)
+  fireEvent.click(commands)
+  await screen.findByRole("button", { name: "Terminal Terminal" })
+  reading.resolve(before)
+  await expect(
+    screen.findByRole("switch", { checked: false }, { timeout: 100 })
+  ).rejects.toThrow()
+})

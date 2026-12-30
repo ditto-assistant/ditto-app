@@ -25,15 +25,21 @@ export default function LauncherTabContent() {
   const [failed, setFailed] = createSignal(false)
   const [saving, setSaving] = createSignal(false)
 
+  // A read that a save overtook would put the old choice back.
+  let saves = 0
   const load = async () => {
+    const before = saves
     const next = await api?.preferences?.().catch(() => false as const)
+    if (before !== saves) return
     setFailed(!next)
     if (next) setSaved(next)
   }
   const save = async (patch: Partial<LauncherSettings>) => {
     if (saving()) return
     setSaving(true)
+    saves++
     const next = await api?.configure?.(patch).catch(() => false as const)
+    saves++
     setSaving(false)
     if (next) setSaved(next)
     else toast.error(t(msg("Couldn’t save that. Try again.")))

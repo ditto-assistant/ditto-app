@@ -53,8 +53,11 @@ const SECRETS = [
   /(?=[A-Za-z0-9+_=]*\d)(?=[A-Za-z0-9+_=]*[A-Za-z])[A-Za-z0-9+_=]{28,}/,
 ]
 
+const executableOf = (part: string): string =>
+  part.split(/\s+/).find((text) => !/^\w+=/.test(text)) ?? ""
+
 const programOf = (part: string): string => {
-  const word = part.split(/\s+/).find((text) => !/^\w+=/.test(text)) ?? ""
+  const word = executableOf(part)
   return word.slice(word.lastIndexOf("/") + 1)
 }
 
@@ -83,6 +86,8 @@ export function partsOf(line: string): string[] {
       /^[\w][\w.+-]*$/.test(program) &&
       !SKIPPED.has(program) &&
       !isGitAlias(program) &&
+      // bin/deploy is another file in another folder.
+      !/^[^/~]+\//.test(executableOf(part)) &&
       !/(^|\s|=)\.{1,2}(\/|\s|$)/.test(part)
     )
   })
@@ -95,6 +100,24 @@ export const needsTerminal = (part: string) =>
 const median = (values: readonly number[]): number => {
   const sorted = [...values].sort((a, b) => a - b)
   return sorted[Math.floor(sorted.length / 2)]
+}
+
+/**
+ * The shell's history with the launcher's own runs. The launcher writes those
+ * to zsh's history too, so the same run counts once, with the time it has.
+ */
+export function mergeRuns(history: readonly Ran[], own: readonly Ran[]): Ran[] {
+  const second = ({ line, at }: Ran) => `${Math.floor(at! / 1000)} ${line}`
+  const timed = new Set(history.filter(({ at }) => at !== null).map(second))
+  const added = own.filter((run) => !timed.has(second(run)))
+  const written = new Map<string, number>()
+  for (const { line } of added) written.set(line, (written.get(line) ?? 0) + 1)
+  const rest = history.filter(({ line, at }) => {
+    const left = at === null ? (written.get(line) ?? 0) : 0
+    if (left > 0) written.set(line, left - 1)
+    return left === 0
+  })
+  return [...rest, ...added]
 }
 
 /** How long usually passes between runs, or null when there is no rhythm. */
