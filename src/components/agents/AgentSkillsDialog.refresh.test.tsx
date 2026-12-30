@@ -116,3 +116,14 @@ it("keeps started edits when a newer list arrives", async () => {
   expect(screen.getByLabelText("Markdown instructions")).toHaveValue("My edit")
   expect(screen.queryByRole("button", { name: "skill-e" })).toBeNull()
 })
+
+it("starts focus on the window and keeps it there when the skills load", async () => {
+  const answer = Promise.withResolvers<AgentSkillsView>()
+  mocks.fetch.mockReturnValue(answer.promise)
+  show()
+  const dialog = await screen.findByTestId("agent-skills-dialog")
+  await waitFor(() => expect(dialog).toHaveFocus())
+  answer.resolve(merged)
+  await screen.findByRole("button", { name: "skill-e" })
+  expect(dialog).toHaveFocus()
+})
