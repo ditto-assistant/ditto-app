@@ -130,7 +130,7 @@ export function SpaceSkills(props: {
         </T>
       </p>
       <Show when={creating()}>
-        <FolderFiles files={files()} update={updateFiles} />
+        <FolderFiles pending={pending()} files={files()} update={updateFiles} />
         <Button
           type="button"
           disabled={pending() || !files()["SKILL.md"]?.trim()}
@@ -226,6 +226,7 @@ export function SpaceSkills(props: {
                   }
                 >
                   <FolderFiles
+                    pending={pending()}
                     files={draft()?.files ?? {}}
                     update={(files) => setDraft((d) => d && { ...d, files })}
                   />
@@ -268,6 +269,7 @@ export function SpaceSkills(props: {
                       </Button>
                       <Button
                         variant="outline"
+                        disabled={pending()}
                         onClick={() => setDraft(undefined)}
                       >
                         <T>Cancel</T>
@@ -377,6 +379,7 @@ export function SpaceSkills(props: {
 }
 
 function FolderFiles(props: {
+  pending: boolean
   files: Record<string, string>
   update: (files: Record<string, string>) => void
 }) {
@@ -411,6 +414,7 @@ function FolderFiles(props: {
               <span class="font-mono break-all">{name}</span>
               <textarea
                 aria-label={name}
+                readonly={props.pending}
                 rows={5}
                 class="mt-1 w-full rounded-md border bg-background p-2 font-mono text-sm"
                 value={props.files[name] ?? ""}
@@ -434,6 +438,7 @@ function FolderFiles(props: {
               <Button
                 type="button"
                 variant="outline"
+                disabled={props.pending}
                 aria-label={`${t(msg("Remove file"))} ${name}`}
                 onClick={() => {
                   const next = { ...props.files }
@@ -459,6 +464,7 @@ function FolderFiles(props: {
         </p>
         <div class="flex flex-wrap gap-2">
           <input
+            readonly={props.pending}
             aria-label="Reference path"
             aria-invalid={invalid() ? "true" : undefined}
             aria-describedby={invalid() ? errorId : undefined}
@@ -475,7 +481,7 @@ function FolderFiles(props: {
           <Button
             type="button"
             variant="outline"
-            disabled={!valid()}
+            disabled={props.pending || !valid()}
             onClick={(event) => {
               if (!valid()) return
               const name = path()
