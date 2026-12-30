@@ -888,7 +888,12 @@ describe("Space to-dos", () => {
     fireEvent.input(title, { target: { value: "Ship" } })
     fireEvent.change(parent, { target: { value: "epic" } })
     flush()
-    fireEvent.input(key, { target: { value: " life " } })
+    for (const value of ["l", "li", "lif", " life "]) {
+      fireEvent.input(key, { target: { value } })
+      flush()
+      expect(parent).toHaveValue("epic")
+    }
+    fireEvent.blur(key)
     flush()
     expect(parent).toHaveValue("epic")
     fireEvent.input(key, { target: { value: "WORK" } })
@@ -903,6 +908,34 @@ describe("Space to-dos", () => {
       projectKey: "LIFE",
       expectedUserID: "alice",
     })
+  })
+  it("does not submit a partial match and clears it on project key blur", () => {
+    mocks.create.mockClear()
+    mocks.query.data = {
+      items: [todo({ id: "epic", projectKey: "LIFE" })],
+      extractionEnabled: false,
+    }
+    render(() => <Todos />)
+    fireEvent.change(screen.getByLabelText("Project"), {
+      target: { value: "+" },
+    })
+    flush()
+    const key = screen.getByLabelText("Project key")
+    const parent = screen.getByLabelText("Parent epic")
+    const title = screen.getByLabelText("New to-do")
+    fireEvent.input(title, { target: { value: "Ship" } })
+    fireEvent.change(parent, { target: { value: "epic" } })
+    flush()
+    fireEvent.input(key, { target: { value: "LI" } })
+    flush()
+    expect(parent).toHaveValue("epic")
+    expect(screen.getByRole("button", { name: "Add" })).toBeDisabled()
+    fireEvent.submit(title.closest("form")!)
+    expect(mocks.create).not.toHaveBeenCalled()
+    fireEvent.blur(key)
+    flush()
+    expect(parent).toHaveValue("")
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled()
   })
   it("filters legacy empty project keys as LIFE and offers them as parents", () => {
     mocks.query.data = {
