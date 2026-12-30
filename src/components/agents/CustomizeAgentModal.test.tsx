@@ -10,7 +10,11 @@ import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ChatAgent } from "@/api/chatAgents"
 import { AppTranslationProvider } from "@/i18n"
-import { PIXEL_COLORS, PIXEL_SHAPES } from "@/components/shell/PixelAvatar"
+import {
+  PIXEL_COLORS,
+  PIXEL_PROPS,
+  PIXEL_SHAPES,
+} from "@/components/shell/PixelAvatar"
 import {
   clearAgentsHomeSnapshot,
   clearAllAgentsHomeSnapshots,
@@ -439,6 +443,60 @@ describe("CustomizeAgentModal", () => {
     fireEvent.click(screen.getByTestId("pixel-color-signal"))
     flush()
     expect(prop()).toBe("scholar")
+  })
+
+  it("puts on new clothes and saves only those", async () => {
+    mocks.updateChatAgent.mockResolvedValue({ ok: customAgent, err: null })
+    mountModal()
+    openCustomizeAgentModal({ ...customAgent, name: "Chef" })
+    flush()
+    const prop = () =>
+      screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")!
+        .getAttribute("data-pixel-prop")
+    expect(prop()).toBe("toque")
+    const seen = new Set([prop()])
+    for (let i = 1; i < PIXEL_PROPS.length; i++) {
+      fireEvent.click(screen.getByTestId("customize-agent-new-clothes"))
+      flush()
+      seen.add(prop())
+    }
+    expect(seen.size).toBe(PIXEL_PROPS.length)
+    const outfit = prop()
+    fireEvent.click(screen.getByTestId("customize-agent-save"))
+    flush()
+    await waitFor(() =>
+      expect(mocks.updateChatAgent).toHaveBeenCalledWith(
+        customAgent.id,
+        { avatar: { outfit } },
+        undefined
+      )
+    )
+  })
+
+  it("keeps saved clothes when the color changes", () => {
+    mountModal()
+    openCustomizeAgentModal({
+      ...customAgent,
+      metadata: { avatar: { outfit: "beret", headwear: 6 } },
+    })
+    flush()
+    fireEvent.click(screen.getByTestId("pixel-color-rose"))
+    flush()
+    expect(
+      screen
+        .getByTestId("customize-agent-preview")
+        .querySelector(".pixel-avatar")
+        ?.getAttribute("data-pixel-prop")
+    ).toBe("beret")
+  })
+
+  it("has no clothes for Main Ditto", () => {
+    mountModal()
+    openCustomizeAgentModal(mainAgent)
+    flush()
+    expect(screen.queryByTestId("customize-agent-new-clothes")).toBeNull()
   })
 
   it("keeps Save disabled until the name, shape or color changes", () => {
