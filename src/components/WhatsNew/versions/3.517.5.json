@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Preserve your document formatting",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep untouched content as written",
+          "description": "Text such as file_name stays plain text, and editing a document no longer rewrites tables or lists you haven’t changed. Hidden comments also stay beside their edited blocks."
+        }
+      ]
+    }
+  ]
+}

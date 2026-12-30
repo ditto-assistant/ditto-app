@@ -93633,6 +93633,122 @@
     "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge.": {
       "hash": "ba5101487a1db3be",
       "source": "The merge dialog starts without a preselected agent and lets you search the available agents before choosing a target. It also warns that you can't undo a merge."
+    },
+    "Branch from any workflow step": {
+      "source": "Branch from any workflow step",
+      "hash": "14b439dae9dc6e61"
+    },
+    "Build and branch workflows more clearly": {
+      "source": "Build and branch workflows more clearly",
+      "hash": "0dc7f6a38debd9d2"
+    },
+    "Continue editing after choosing a suggestion": {
+      "source": "Continue editing after choosing a suggestion",
+      "hash": "da73fabfc4790290"
+    },
+    "If a file changes while you’re editing it, loading the latest version keeps your replaced text available so you can restore it.": {
+      "source": "If a file changes while you’re editing it, loading the latest version keeps your replaced text available so you can restore it.",
+      "hash": "a705f291f0f676d0"
+    },
+    "If someone deletes the file you’re editing, Ditto lets you save your text as a new file instead of retrying the save.": {
+      "source": "If someone deletes the file you’re editing, Ditto lets you save your text as a new file instead of retrying the save.",
+      "hash": "0ff32d2f3075eb9e"
+    },
+    "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back.": {
+      "source": "If you remove a step while editing a workflow in the graph editor, you can undo the removal and bring the step back.",
+      "hash": "f04311d36abc9dfb"
+    },
+    "Keep avatar details visible while customizing": {
+      "source": "Keep avatar details visible while customizing",
+      "hash": "5085dfe6848173d0"
+    },
+    "Keep untouched content as written": {
+      "source": "Keep untouched content as written",
+      "hash": "a473c108030fa155"
+    },
+    "Keep workflow connections open while choosing suggestions": {
+      "source": "Keep workflow connections open while choosing suggestions",
+      "hash": "05b8230511c13690"
+    },
+    "Keep your merge destination in view": {
+      "source": "Keep your merge destination in view",
+      "hash": "ca10f7c97911593f"
+    },
+    "Preserve your document formatting": {
+      "source": "Preserve your document formatting",
+      "hash": "f6f3bddaa9400cbd"
+    },
+    "Resolve file changes without losing your edits": {
+      "source": "Resolve file changes without losing your edits",
+      "hash": "9430057aa345f553"
+    },
+    "Restore a removed workflow step": {
+      "source": "Restore a removed workflow step",
+      "hash": "857e69e249466366"
+    },
+    "Restore edits after loading the latest version": {
+      "source": "Restore edits after loading the latest version",
+      "hash": "211bc38497ed7d8a"
+    },
+    "Save your work if someone removes a file": {
+      "source": "Save your work if someone removes a file",
+      "hash": "89526b49033968a6"
+    },
+    "See existing accessories in the preview": {
+      "source": "See existing accessories in the preview",
+      "hash": "57c27301b77dff92"
+    },
+    "See why Ditto can't merge an agent": {
+      "source": "See why Ditto can't merge an agent",
+      "hash": "233325279462b396"
+    },
+    "Selecting a suggested value in a workflow connection form no longer closes the form, so you can keep configuring the connection.": {
+      "source": "Selecting a suggested value in a workflow connection form no longer closes the form, so you can keep configuring the connection.",
+      "hash": "2f8cbfe0c5317f76"
+    },
+    "Text such as file_name stays plain text, and editing a document no longer rewrites tables or lists you haven’t changed. Hidden comments also stay beside their edited blocks.": {
+      "source": "Text such as file_name stays plain text, and editing a document no longer rewrites tables or lists you haven’t changed. Hidden comments also stay beside their edited blocks.",
+      "hash": "c5dd28354f089714"
+    },
+    "The agent you submitted as the merge destination stays visible while the merge is in progress.": {
+      "source": "The agent you submitted as the merge destination stays visible while the merge is in progress.",
+      "hash": "f9c8898da3ddecfe"
+    },
+    "Understand agent merge limits": {
+      "source": "Understand agent merge limits",
+      "hash": "ee3991a49d76eece"
+    },
+    "Understand why a step stays put": {
+      "source": "Understand why a step stays put",
+      "hash": "07284831a77bf7d8"
+    },
+    "When an agent has too many skills, Ditto now tells you why it can’t merge the agent.": {
+      "source": "When an agent has too many skills, Ditto now tells you why it can’t merge the agent.",
+      "hash": "c480a909b64f373f"
+    },
+    "When the workflow editor blocks you from moving a step, it explains why the step must stay in place.": {
+      "source": "When the workflow editor blocks you from moving a step, it explains why the step must stay in place.",
+      "hash": "7ac33a15658a0786"
+    },
+    "When you customize an agent, its existing avatar accessories stay visible while you edit its name. They’re replaced when you change the avatar’s color or shape.": {
+      "source": "When you customize an agent, its existing avatar accessories stay visible while you edit its name. They’re replaced when you change the avatar’s color or shape.",
+      "hash": "7e69e0170d7c675a"
+    },
+    "You can add a “Branch if…” condition from any step. Ditto adds the needed router, asks for a value to compare, and places skipped steps beside the branch that passes them.": {
+      "source": "You can add a “Branch if…” condition from any step. Ditto adds the needed router, asks for a value to compare, and places skipped steps beside the branch that passes them.",
+      "hash": "21837c0a95f86164"
+    },
+    "Load current skills in the Skills window": {
+      "hash": "c1e02f2bdb6983ac",
+      "source": "Load current skills in the Skills window"
+    },
+    "See the latest skills when editing an agent": {
+      "hash": "0e68222911a0ec84",
+      "source": "See the latest skills when editing an agent"
+    },
+    "The Skills window now loads your agent’s current skills, so skills added by a merge stay visible.": {
+      "hash": "c6577d189e9b9640",
+      "source": "The Skills window now loads your agent’s current skills, so skills added by a merge stay visible."
     }
   }
 }

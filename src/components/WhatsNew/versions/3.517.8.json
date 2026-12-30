@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep workflow connections open while choosing suggestions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Continue editing after choosing a suggestion",
+          "description": "Selecting a suggested value in a workflow connection form no longer closes the form, so you can keep configuring the connection."
+        }
+      ]
+    }
+  ]
+}
