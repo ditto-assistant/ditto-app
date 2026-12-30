@@ -1,0 +1,307 @@
+import { createEffect, createMemo, createSignal, Show } from "solid-js"
+import type { JSX } from "@solidjs/web"
+import { useQueryClient } from "@tanstack/solid-query"
+import {
+  type ConnectorMessage,
+  ConnectorMessagesPageSchema,
+  connectorReplyDraftPath,
+  ConnectorReplyDraftSchema,
+  sendConnectorMessage,
+} from "@/api/connectors"
+import ConnectorLogo from "@/components/connectors/ConnectorLogo"
+import { useAuth } from "@/hooks/useAuth"
+import { useConnectorAvatar } from "@/hooks/useConnectorAvatar"
+import { msg, useAppLocale } from "@/i18n"
+import type { AwayAction } from "@/lib/awaySnapshot"
+import { awayMoment } from "@/lib/awayDigestTime"
+import { toUserFacingError } from "@/lib/errors/userFacingError"
+import {
+  clearGenUIDraft,
+  genUIDraftFor,
+  saveGenUIDraft,
+} from "@/lib/genUIDrafts"
+import { latestQueryData } from "@/lib/queryData"
+import { useDittoQuery } from "@/lib/useDittoQuery"
+import { busyControlAttrs } from "@/lib/busyControlAttrs"
+import { cn } from "@/lib/utils"
+import { awayPrimary, awayQuiet, AwayRow } from "./AwayRow"
+
+/** The newest message, read from the conversation itself each time. */
+const latestKey = (sessionID: string) => ["away-latest-message", sessionID]
+
+export function AwayReplyRow(props: {
+  item: AwayAction
+  owner: string
+  open: boolean
+  busy: boolean
+  onOpen: () => void
+  onClose: () => void
+  onClear: () => void
+  onOpenChat: () => void
+  onHandled: (handled: boolean) => void
+  /** The line the row becomes once it is answered. */
+  result: (text: string) => JSX.Element
+}) {
+  const { t, locale } = useAppLocale()
+  const auth = useAuth()
+  const client = useQueryClient()
+  const page = useDittoQuery({
+    queryKey: () => latestKey(props.item.id),
+    url: (uid) =>
+      `/api/v5/users/${encodeURIComponent(uid)}/connector-threads/${encodeURIComponent(props.item.id)}/messages?limit=1`,
+    schema: ConnectorMessagesPageSchema,
+    staleTime: 15_000,
+    retry: false,
+  })
+  const [sent, setSent] = createSignal<ConnectorMessage>()
+  const latest = createMemo(() => sent() ?? latestQueryData(page)?.messages[0])
+  const answered = createMemo(() => latest()?.isFromSelf === true)
+  createEffect(answered, (value) => {
+    props.onHandled(value)
+  })
+
+  // The chat could not be read, so nothing here says whether it is answered.
+  const unread = () => page.isError && !latest()
+  const name = () =>
+    props.item.label || latest()?.senderName || t(msg("Message"))
+  const text = () => {
+    const message = latest()
+    if (message?.text.trim()) return message.text.trim()
+    if (message?.attachments.length) return t(msg("Sent an attachment"))
+    if (unread()) return t(msg("Couldn't load messages"))
+    return t(msg("Waiting for your reply"))
+  }
+  const photo = useConnectorAvatar(() => {
+    const message = latest()
+    return message && !message.isFromSelf
+      ? message.senderAvatarUrl || undefined
+      : undefined
+  })
+
+  // A draft is asked for only once the person taps Reply, and once per message.
+  const draft = useDittoQuery({
+    queryKey: () => [
+      "away-reply-draft",
+      props.item.id,
+      latest()?.messageId ?? "",
+    ],
+    url: (uid) => connectorReplyDraftPath(uid, props.item.id),
+    method: "POST",
+    schema: ConnectorReplyDraftSchema,
+    enabled: () => props.open && !answered(),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+    retry: false,
+  })
+  const suggestion = () => latestQueryData(draft)
+  // What the person typed outlives a remount; an emptied box stays empty.
+  const draftKey = () => `away-reply:${props.owner}:${props.item.id}`
+  const typed = () => genUIDraftFor(draftKey())?.reply
+  const value = () => typed() ?? suggestion()?.draft ?? ""
+  const hint = () => {
+    if (typed() !== undefined) return ""
+    if (draft.isFetching) return t(msg("Ditto is drafting a reply…"))
+    if (!suggestion()?.draft) return ""
+    return suggestion()?.needsDecision
+      ? t(msg("Ditto drafted a reply. Check it before you send it."))
+      : t(msg("Ditto drafted a reply. Edit it or send it."))
+  }
+
+  const [sending, setSending] = createSignal(false)
+  const [failure, setFailure] = createSignal("")
+  // One id per message to send, kept across retries so the server can tell a
+  // retry from a second message. Different words are a different message.
+  let attempt: { text: string; id: string } | undefined
+  let inFlight = false
+  async function send() {
+    // What is in the box, even if it was typed in this same moment.
+    const body = (box?.value ?? value()).trim()
+    const user = auth.user()
+    const session = props.item.id
+    const key = draftKey()
+    if (!body || inFlight || !user || user.uid !== props.owner) return
+    const refreshChat = () =>
+      void client.invalidateQueries({
+        queryKey: ["connector-messages", user.uid, session],
+      })
+    if (attempt?.text !== body)
+      attempt = { text: body, id: crypto.randomUUID() }
+    inFlight = true
+    setSending(true)
+    setFailure("")
+    const result = await sendConnectorMessage(
+      session,
+      body,
+      attempt.id,
+      {},
+      user
+    )
+    // A send that failed on the way back may still have arrived. Read the chat
+    // before offering another try, so edited words are not a second message.
+    const newest = result.err
+      ? (await page.refetch()).data?.messages[0]
+      : undefined
+    inFlight = false
+    setSending(false)
+    if (newest?.isFromSelf) {
+      // Answered, so the row closes. The words go only if they are what was
+      // sent: a reply from another device is not this one.
+      if (newest.text.trim() === body) {
+        attempt = undefined
+        clearGenUIDraft(key)
+      }
+      refreshChat()
+      return
+    }
+    if (result.err) {
+      setFailure(toUserFacingError(result.err, t).message)
+      return
+    }
+    attempt = undefined
+    clearGenUIDraft(key)
+    // The send is the newest message, whatever the app echoes back.
+    setSent({ ...result.ok, isFromSelf: true })
+    void client.invalidateQueries({ queryKey: latestKey(session) })
+    refreshChat()
+  }
+
+  let box: HTMLTextAreaElement | undefined
+  const fit = () => {
+    if (!box) return
+    box.style.height = "auto"
+    box.style.height = `${Math.min(box.scrollHeight, 200)}px`
+  }
+  createEffect(
+    () => [value(), props.open] as const,
+    () => {
+      fit()
+    }
+  )
+  const fieldId = () => `away-reply-${props.item.id}`
+
+  return (
+    <Show
+      when={!answered()}
+      fallback={props.result(t(msg("Replied to {{name}}"), { name: name() }))}
+    >
+      <AwayRow
+        avatar={
+          <span class="relative size-10 shrink-0">
+            <Show
+              when={photo()}
+              fallback={
+                <span
+                  class="flex size-10 items-center justify-center rounded-full bg-muted text-[17px] font-bold"
+                  aria-hidden="true"
+                >
+                  {[...name()][0]?.toUpperCase()}
+                </span>
+              }
+            >
+              {(src) => (
+                <img
+                  src={src()}
+                  alt=""
+                  class="not-prose size-10 rounded-full object-cover"
+                />
+              )}
+            </Show>
+            <span class="absolute -right-1.5 -bottom-1.5 rounded-full bg-background p-[3px]">
+              <ConnectorLogo
+                provider={props.item.provider}
+                logoKey={props.item.provider}
+                size={14}
+              />
+            </span>
+          </span>
+        }
+        name={name()}
+        time={awayMoment(latest()?.sentAt, locale())}
+        text={text()}
+        action={unread() ? t(msg("Open chat")) : t(msg("Reply"))}
+        open={props.open && !unread()}
+        busy={props.busy}
+        onAction={() => (unread() ? props.onOpenChat() : props.onOpen())}
+        onClose={() => props.onClose()}
+        onClear={() => props.onClear()}
+      >
+        <div class="flex flex-col gap-2">
+          <label
+            for={fieldId()}
+            class="min-h-5 text-[13px] text-muted-foreground"
+          >
+            <span class={cn(hint() && "sr-only")}>{t(msg("Your reply"))}</span>
+            <Show when={hint()}>
+              <span role="status">{hint()}</span>
+            </Show>
+          </label>
+          <div class="flex items-end gap-1.5 rounded-[26px] border border-border bg-card py-1 pr-1 pl-4 focus-within:border-ring">
+            <textarea
+              id={fieldId()}
+              ref={(element) => {
+                box = element
+                queueMicrotask(() => {
+                  fit()
+                  // A tap on a phone opens the row, not the keyboard.
+                  if (window.matchMedia?.("(pointer: fine)").matches)
+                    element.focus({ preventScroll: true })
+                })
+              }}
+              rows={1}
+              value={value()}
+              readonly={sending()}
+              class="min-h-11 min-w-0 flex-1 resize-none bg-transparent p-0! py-2.5! text-base leading-6 [box-shadow:none]! outline-none!"
+              onInput={(event) =>
+                saveGenUIDraft(draftKey(), {
+                  reply: event.currentTarget.value,
+                })
+              }
+              onKeyDown={(event) => {
+                if (
+                  event.key === "Enter" &&
+                  (event.metaKey || event.ctrlKey) &&
+                  !event.isComposing
+                ) {
+                  event.preventDefault()
+                  void send()
+                }
+              }}
+            />
+            <button
+              type="button"
+              class={awayPrimary}
+              aria-disabled={sending() || !value().trim() ? "true" : undefined}
+              aria-busy={sending() ? "true" : undefined}
+              onClick={() => void send()}
+            >
+              {sending() ? t(msg("Sending…")) : t(msg("Send"))}
+            </button>
+          </div>
+          <Show when={failure()}>
+            <p role="alert" class="text-sm text-destructive">
+              {failure()}
+            </p>
+          </Show>
+          <div class="-ml-3 flex flex-wrap">
+            <button
+              type="button"
+              class={awayQuiet}
+              {...busyControlAttrs(props.busy)}
+              onClick={() => props.onOpenChat()}
+            >
+              {t(msg("Open chat"))}
+            </button>
+            <button
+              type="button"
+              class={cn(awayQuiet, "md:hidden")}
+              {...busyControlAttrs(props.busy)}
+              onClick={() => props.onClear()}
+            >
+              {t(msg("Skip"))}
+            </button>
+          </div>
+        </div>
+      </AwayRow>
+    </Show>
+  )
+}

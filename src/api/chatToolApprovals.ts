@@ -51,6 +51,7 @@ export const ToolApprovalSchema = z.object({
   error: z.string().nullish(),
   /** Reference of the decision that recorded a failure (backend request id). */
   errorRef: z.string().nullish(),
+  createdAt: z.string().nullish().catch(undefined),
   expiresAt: z.string().nullish(),
   /**
    * Set on a pending card that opened again because its tool changed: what

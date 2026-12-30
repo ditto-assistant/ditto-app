@@ -91630,6 +91630,122 @@
       "hash": "02140bf981824b20",
       "source": "When focus returns to the note field after adding or removing a note, a held Enter key no longer inserts an unintended line break. You can still use Enter to add line breaks intentionally."
     },
+    "{{count}} things need you.": {
+      "hash": "bba1ce5e11218731",
+      "source": "{{count}} things need you."
+    },
+    "{{time}}, after {{count}} days away": {
+      "hash": "447df47ced9b8d03",
+      "source": "{{time}}, after {{count}} days away"
+    },
+    "{{time}}, after {{count}} hours away": {
+      "hash": "f90e0e46db250188",
+      "source": "{{time}}, after {{count}} hours away"
+    },
+    "{{time}}, after {{count}} min away": {
+      "hash": "ad888305e77f2c7f",
+      "source": "{{time}}, after {{count}} min away"
+    },
+    "{{time}}, after an hour away": {
+      "hash": "deb5d7ce49149d9e",
+      "source": "{{time}}, after an hour away"
+    },
+    "A request that is no longer open": {
+      "hash": "7ab313f19a70506e",
+      "source": "A request that is no longer open"
+    },
+    "Agent task": {
+      "hash": "99f5b115c4ab6d5a",
+      "source": "Agent task"
+    },
+    "Approved, but it failed: {{title}}": {
+      "hash": "6cc1d028ad0b7e55",
+      "source": "Approved, but it failed: {{title}}"
+    },
+    "Approved: {{title}}": {
+      "hash": "391f451e14232a77",
+      "source": "Approved: {{title}}"
+    },
+    "Ditto drafted a reply. Check it before you send it.": {
+      "hash": "74161cc5f4c6adc4",
+      "source": "Ditto drafted a reply. Check it before you send it."
+    },
+    "Ditto drafted a reply. Edit it or send it.": {
+      "hash": "b8c9355848fc24ef",
+      "source": "Ditto drafted a reply. Edit it or send it."
+    },
+    "Ditto is drafting a reply…": {
+      "hash": "344bcc3140524bf3",
+      "source": "Ditto is drafting a reply…"
+    },
+    "Expired: {{title}}": {
+      "hash": "3134b2c19190dd37",
+      "source": "Expired: {{title}}"
+    },
+    "Five things need you.": {
+      "hash": "f6545603bd55238b",
+      "source": "Five things need you."
+    },
+    "Four things need you.": {
+      "hash": "811fb9cb0bd71e9d",
+      "source": "Four things need you."
+    },
+    "Needs your OK": {
+      "hash": "4e9f2de31a0fba95",
+      "source": "Needs your OK"
+    },
+    "One thing needs you.": {
+      "hash": "c4b0ddb00d046f6e",
+      "source": "One thing needs you."
+    },
+    "Rejected: {{title}}": {
+      "hash": "5c1633ffdee7180c",
+      "source": "Rejected: {{title}}"
+    },
+    "Replied to {{name}}": {
+      "hash": "1b79bbfccd81b428",
+      "source": "Replied to {{name}}"
+    },
+    "Sent an attachment": {
+      "hash": "dad518bff3c212cc",
+      "source": "Sent an attachment"
+    },
+    "Skipped: {{name}}": {
+      "hash": "82bb1a255d4f8560",
+      "source": "Skipped: {{name}}"
+    },
+    "This job failed": {
+      "hash": "4246314917df6ddb",
+      "source": "This job failed"
+    },
+    "Three things need you.": {
+      "hash": "7ec851b08ec62f6a",
+      "source": "Three things need you."
+    },
+    "Two things need you.": {
+      "hash": "646494c5b869d4fd",
+      "source": "Two things need you."
+    },
+    "Waiting for your reply": {
+      "hash": "e39c1d519ce55314",
+      "source": "Waiting for your reply"
+    },
+    "You are caught up.": {
+      "hash": "acfbfd296bee0777",
+      "source": "You are caught up."
+    },
+    "Your agents sent {{count}} messages for you.": {
+      "hash": "73a219f48daf01ca",
+      "source": "Your agents sent {{count}} messages for you."
+    },
+    "Your agents sent one message for you.": {
+      "hash": "1b5fdd53b6d692a6",
+      "source": "Your agents sent one message for you."
+    },
+    "Your reply": {
+      "hash": "74a41190a3b48231",
+      "source": "Your reply"
+    },
     "After canceling a sign-in and closing its connection details with Escape, keyboard focus returns to the connection you opened. If that control is no longer available, focus returns to search.": {
       "hash": "b3853013d35c84ca",
       "source": "After canceling a sign-in and closing its connection details with Escape, keyboard focus returns to the connection you opened. If that control is no longer available, focus returns to search."
