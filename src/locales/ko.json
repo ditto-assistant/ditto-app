@@ -455,6 +455,7 @@
   "{{online}} of {{count}} online": "{{count}}대 중 {{online}}대 온라인",
   "{{online}} of {{total}} machines online": "{{total}}대 중 {{online}}대 온라인",
   "{{pct}}% from cache": "캐시에서 {{pct}}%",
+  "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate.": "긴 채팅은 비용이 더 듭니다. 한 번의 모델 호출에서 입력이 {{tokens}}토큰 이상이면 이 모델은 평소 입력 요금의 {{times}}배를 청구합니다.",
   "{{percent}} percent": "{{percent}}퍼센트",
   "{{percent}}%": "{{percent}}%",
   "{{person}} with {{agent}}": "{{person}}({{agent}} 사용)",

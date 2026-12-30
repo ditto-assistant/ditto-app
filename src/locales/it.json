@@ -455,6 +455,7 @@
   "{{online}} of {{count}} online": "{{online}} di {{count}} online",
   "{{online}} of {{total}} machines online": "{{online}} di {{total}} macchine online",
   "{{pct}}% from cache": "{{pct}}% dalla cache",
+  "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate.": "Le chat lunghe costano di più: da {{tokens}} token di input in una chiamata al modello, questo modello addebita {{times}}× la sua normale tariffa di input.",
   "{{percent}} percent": "{{percent}} percento",
   "{{percent}}%": "{{percent}}%",
   "{{person}} with {{agent}}": "{{person}} con {{agent}}",

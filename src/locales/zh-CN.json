@@ -455,6 +455,7 @@
   "{{online}} of {{count}} online": "{{count}} 台中有 {{online}} 台在线",
   "{{online}} of {{total}} machines online": "{{total}} 台机器中有 {{online}} 台在线",
   "{{pct}}% from cache": "{{pct}}% 来自缓存",
+  "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate.": "长对话费用更高：单次模型调用的输入达到 {{tokens}} 个 token 后，此模型按平时输入价格的 {{times}} 倍收费。",
   "{{percent}} percent": "{{percent}}%",
   "{{percent}}%": "{{percent}}%",
   "{{person}} with {{agent}}": "{{person}}（使用 {{agent}}）",

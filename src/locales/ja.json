@@ -455,6 +455,7 @@
   "{{online}} of {{count}} online": "{{count}}台中{{online}}台がオンライン",
   "{{online}} of {{total}} machines online": "{{total}} 台中 {{online}} 台がオンライン",
   "{{pct}}% from cache": "キャッシュから {{pct}}%",
+  "Long chats cost more: from {{tokens}} input tokens in one model call, this model charges {{times}}× its usual input rate.": "長いチャットは費用が高くなります。1回のモデル呼び出しの入力が{{tokens}}トークン以上になると、このモデルの入力料金は通常の{{times}}倍になります。",
   "{{percent}} percent": "{{percent}} パーセント",
   "{{percent}}%": "{{percent}}%",
   "{{person}} with {{agent}}": "{{person}}（{{agent}}を使用）",
