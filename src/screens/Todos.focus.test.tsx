@@ -233,6 +233,19 @@ it("follows a card to its new column", async () => {
   await waitFor(() => expect(focusedName()).toBe("Mark Alpha as not done"))
 })
 
+it("does not undo completion when Enter follows the moved card", async () => {
+  press("checkbox", "Mark Alpha as done")
+  const moved = await screen.findByRole("checkbox", {
+    name: "Mark Alpha as not done",
+  })
+  await waitFor(() => expect(document.activeElement === moved).toBe(true))
+  const held = { key: "Enter", repeat: true }
+  expect(fireEvent.keyDown(moved, held)).toBe(false)
+  expect(fireEvent.keyDown(moved, { ...held, isComposing: true })).toBe(true)
+  expect(fireEvent.keyDown(moved, { key: "Enter" })).toBe(true)
+  expect(fireEvent.keyDown(moved, { key: " ", repeat: true })).toBe(true)
+})
+
 it("moves to the next card, then the previous one, then any, then the heading", async () => {
   for (const [title, next] of [
     ["Alpha", "Mark Bravo as done"],
@@ -269,6 +282,20 @@ it("ignores held Enter on Details but allows fresh Enter and Space", () => {
   expect(fireEvent.keyDown(details, { key: "Enter" })).toBe(true)
   expect(fireEvent.keyDown(details, { key: " ", repeat: true })).toBe(true)
   expect(fireEvent.keyDown(details, { key: "Enter", repeat: true })).toBe(false)
+})
+
+it("blocks Enter carried over from Edit but allows typing line breaks", async () => {
+  press("button", "Details for Alpha")
+  press("button", "Edit Alpha")
+  const title = screen.getByLabelText("To-do title")
+  await waitFor(() => expect(document.activeElement === title).toBe(true))
+  const held = { key: "Enter", repeat: true }
+  expect(fireEvent.keyDown(title, held)).toBe(false)
+  expect(fireEvent.keyDown(title, held)).toBe(false)
+  expect(fireEvent.keyDown(title, { ...held, isComposing: true })).toBe(true)
+  expect(fireEvent.keyDown(title, { ...held, keyCode: 229 })).toBe(true)
+  expect(fireEvent.keyDown(title, { key: "Enter" })).toBe(true)
+  expect(fireEvent.keyDown(title, held)).toBe(true)
 })
 
 it("focuses the title to edit, and the edit button after saving or cancelling", async () => {
