@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => ({
   enabled: true,
   failed: false,
   more: false,
+  mergePending: vi.fn(() => false),
   merge: vi.fn().mockResolvedValue(undefined),
   onOpenChange: vi.fn(),
   onMerged: vi.fn(),
@@ -48,7 +49,12 @@ vi.mock("@/components/ui/dialog", () => {
 })
 
 vi.mock("@/hooks/useChatAgents", () => ({
-  useMergeChatAgents: () => ({ mutate: mocks.merge, isPending: false }),
+  useMergeChatAgents: () => ({
+    mutate: mocks.merge,
+    get isPending() {
+      return mocks.mergePending()
+    },
+  }),
 }))
 
 vi.mock("@/hooks/useThreads", () => ({
@@ -144,6 +150,7 @@ describe("MergeAgentsDialog", () => {
     mocks.pending = false
     mocks.failed = false
     mocks.more = false
+    mocks.mergePending.mockReset()
     mocks.merge.mockReset().mockResolvedValue(undefined)
     mocks.onOpenChange.mockReset()
     mocks.onMerged.mockReset()
@@ -429,6 +436,34 @@ describe("MergeAgentsDialog", () => {
     })
     await fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
     expect(mocks.onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it("keeps the submitted destination until a failed merge settles", async () => {
+    const [pending, setPending] = createSignal(false)
+    mocks.mergePending.mockImplementation(pending)
+    const request = Promise.withResolvers<void>()
+    mocks.merge.mockImplementationOnce(() => {
+      setPending(true)
+      return request.promise.finally(() => setPending(false))
+    })
+    renderDialog()
+    await pick("Work")
+    await fireEvent.click(screen.getByRole("button", { name: "Merge agents" }))
+    expect(mocks.merge.mock.calls[0][0].targetAgentId).toBe("work")
+    const search = screen.getByLabelText("Search agents")
+    expect(search).toBeDisabled()
+    for (const radio of screen.getAllByRole("radio"))
+      expect(radio).toHaveAttribute("aria-disabled", "true")
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeEnabled()
+    await pick("Codex")
+    expect(screen.getByRole("radio", { name: "Work" })).toBeChecked()
+    expect(screen.getByText(/join Work/)).toBeVisible()
+
+    request.reject(new Error("merge failed"))
+    await vi.waitFor(() => expect(search).toBeEnabled())
+    await pick("Codex")
+    expect(screen.getByRole("radio", { name: "Codex" })).toBeChecked()
+    expect(mocks.merge).toHaveBeenCalledTimes(1)
   })
 
   it("blocks held Enter from retrying a failed merge", async () => {
