@@ -332,7 +332,7 @@ describe("GenUICard structured inputs", () => {
     fireEvent.click(getByRole("button", { name: /Approve/ }))
     flush()
 
-    expect(await findByText("Project name is required.")).toBeInTheDocument()
+    expect(await findByText("This field is required.")).toBeInTheDocument()
     // The turn must not be spent on an invalid form.
     expect(seen).toHaveLength(0)
   })
@@ -356,7 +356,7 @@ describe("GenUICard structured inputs", () => {
     fireEvent.click(getByRole("button", { name: /Approve/ }))
     flush()
 
-    expect(await findByText("Headcount must be a number.")).toBeInTheDocument()
+    expect(await findByText("Enter a number.")).toBeInTheDocument()
   })
 
   it("pages through chat questions without losing answers or submitting early", async () => {
@@ -369,9 +369,7 @@ describe("GenUICard structured inputs", () => {
     }
     expect(view.queryByLabelText(/Headcount/)).toBeNull()
     click(/Next/)
-    expect(
-      await view.findByText("Project name is required.")
-    ).toBeInTheDocument()
+    expect(await view.findByText("This field is required.")).toBeInTheDocument()
     fireEvent.input(view.getByLabelText(/Project name/), {
       target: { value: "Q3" },
     })
@@ -502,13 +500,133 @@ describe("GenUICard structured inputs", () => {
 
     fireEvent.click(getByRole("button", { name: /Approve/ }))
     flush()
-    expect(await findByText("Project name is required.")).toBeInTheDocument()
+    expect(await findByText("This field is required.")).toBeInTheDocument()
 
     fireEvent.input(getByLabelText(/Project name/), { target: { value: "Q" } })
     flush()
     await waitFor(() =>
-      expect(queryByText("Project name is required.")).toBeNull()
+      expect(queryByText("This field is required.")).toBeNull()
     )
+  })
+
+  // DITTO-5000: the line under Submit outlived the problem it named.
+  it("drops the highlighted-fields message once nothing is highlighted", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [
+            formCard.inputs[0],
+            { ...formCard.inputs[0], id: "owner", label: "Owner" },
+          ],
+        }}
+      />
+    ))
+    const hint = "Fill in the highlighted fields first."
+    const type = (label: RegExp, value: string) => {
+      fireEvent.input(view.getByLabelText(label), { target: { value } })
+      flush()
+    }
+
+    fireEvent.click(view.getByRole("button", { name: /Approve/ }))
+    flush()
+    expect(await view.findByText(hint)).toBeInTheDocument()
+
+    type(/Project name/, "Q3")
+    expect(view.getByText(hint)).toBeInTheDocument()
+    type(/Owner/, "Maya")
+    expect(view.queryByText(hint)).toBeNull()
+  })
+
+  it("drops the empty-form message once something is filled in", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          actions: [],
+          inputs: [{ ...formCard.inputs[0], required: false }],
+        }}
+      />
+    ))
+    fireEvent.click(view.getByRole("button", { name: /Submit/ }))
+    flush()
+    expect(await view.findByText("Fill in the form first.")).toBeInTheDocument()
+
+    fireEvent.input(view.getByLabelText(/Project name/), {
+      target: { value: "Q3" },
+    })
+    flush()
+    expect(view.queryByText("Fill in the form first.")).toBeNull()
+  })
+
+  it("drops the empty-form message once a choice is picked", async () => {
+    listen(() => {})
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [],
+          sections: [
+            {
+              type: "options",
+              title: "Split",
+              body: "",
+              items: [
+                {
+                  id: "push",
+                  label: "Push day",
+                  description: "",
+                  value: "",
+                  status: "ready",
+                },
+              ],
+            },
+          ],
+          actions: ["Log it", "Plan it"].map((label) => ({
+            id: label,
+            label,
+            kind: "respond" as const,
+            response: "",
+            style: "secondary" as const,
+          })),
+        }}
+      />
+    ))
+    const click = (name: RegExp) => {
+      fireEvent.click(view.getByRole("button", { name }))
+      flush()
+    }
+    click(/Log it/)
+    click(/Submit/)
+    expect(await view.findByText("Fill in the form first.")).toBeInTheDocument()
+    click(/Push day/)
+    expect(view.queryByText("Fill in the form first.")).toBeNull()
+  })
+
+  it("puts an answer straight after a label that is a question", async () => {
+    const seen: string[] = []
+    listen((request) => seen.push(request.response))
+    const view = render(() => (
+      <GenUICard
+        value={{
+          ...formCard,
+          inputs: [
+            { ...formCard.inputs[0], label: "What should it do first?" },
+          ],
+        }}
+      />
+    ))
+    fireEvent.input(view.getByLabelText(/What should it do first/), {
+      target: { value: "Say hello" },
+    })
+    flush()
+    fireEvent.click(view.getByRole("button", { name: /Approve/ }))
+    flush()
+
+    await waitFor(() => expect(seen).toHaveLength(1))
+    expect(seen[0]).toContain("What should it do first? Say hello")
   })
 
   // Cards with no inputs must behave exactly as before this existed.

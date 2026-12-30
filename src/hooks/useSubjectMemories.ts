@@ -1,11 +1,16 @@
-import { type InfiniteData, useInfiniteQuery } from "@tanstack/solid-query"
-import { createMemo } from "solid-js"
+import {
+  type InfiniteData,
+  useInfiniteQuery,
+  useQueryClient,
+} from "@tanstack/solid-query"
+import { createEffect, createMemo } from "solid-js"
 import {
   fetchSubjectWithMemories,
   type SubjectFilePreview,
 } from "@/api/getSubjectWithMemories"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 import { subjectsUnlocked } from "@/lib/subjectUnlock"
 import { withCachedQueryData } from "@/lib/untrackedQueryData"
 import { getErrorStatus } from "@/types/errors"
@@ -57,6 +62,31 @@ function headlineFor(memory: {
 }
 
 /**
+ * The loaded pages without one memory. Later rows move up by one on the
+ * server, so the offset of the next page does too.
+ */
+export function withoutMemory(
+  data: InfiniteData<SubjectMemoriesPage> | undefined,
+  memoryId: string
+): InfiniteData<SubjectMemoriesPage> | undefined {
+  if (
+    !data?.pages.some((page) =>
+      page.memories.some((memory) => memory.pairId === memoryId)
+    )
+  )
+    return data
+  return {
+    ...data,
+    pages: data.pages.map((page) => ({
+      ...page,
+      memories: page.memories.filter((memory) => memory.pairId !== memoryId),
+      total: page.total && page.total - 1,
+      nextOffset: page.nextOffset && page.nextOffset - 1,
+    })),
+  }
+}
+
+/**
  * A subject's memories, a page at a time, with the files it came from.
  *
  * One v5 read carries both halves of a subject's provenance, so they can't
@@ -66,6 +96,7 @@ function headlineFor(memory: {
  */
 export function useSubjectMemories(subjectId: () => string | undefined) {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const activeKgID = useActiveGraphKgID()
 
   const queryKey = () => [
@@ -112,6 +143,23 @@ export function useSubjectMemories(subjectId: () => string | undefined) {
     enabled: activeKgID() !== undefined && !!user()?.uid && !!subjectId(),
     staleTime: FIVE_MINUTES_MS,
   }))
+
+  // Deleting finishes on the server later, so a refetch now could bring the
+  // memory back: take its row out of every loaded subject instead.
+  createEffect(
+    () => user()?.uid,
+    (uid) => {
+      if (!uid) return
+      return onMemoryUpdated(({ detail }) => {
+        const { action, memoryId } = detail
+        if (action !== "deleted" || !memoryId) return
+        queryClient.setQueriesData<InfiniteData<SubjectMemoriesPage>>(
+          { queryKey: ["subject-memories", uid] },
+          (data) => withoutMemory(data, memoryId)
+        )
+      })
+    }
+  )
 
   // Reads the cache, so the loaded rows stay up, and the button can say it is
   // loading, while the next page is in flight or after it failed. A `.data`

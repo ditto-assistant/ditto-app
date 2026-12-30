@@ -23,7 +23,7 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     messages: () => mocks.messages,
     hasNextPage: () => mocks.hasNextPage(),
     hasUnrevealedPages: () => false,
-    isFetchingNextPage: () => false,
+    isFetchingNextPage: () => mocks.historyState() === "paging",
     isLoading: () => mocks.historyState() === "loading",
     isFetching: () => mocks.historyState() === "refresh",
     isError: () =>
@@ -292,6 +292,35 @@ describe("ChatSearchMedia", () => {
       screen.getByRole("button", { name: "Search older messages" })
     )
     expect(mocks.fetchNextPage).toHaveBeenCalled()
+  })
+
+  it("keeps focus and blocks repeat searches while loading older messages", () => {
+    const [state, setState] = createSignal("")
+    mocks.historyState = state
+    mocks.hasNextPage = () => true
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    fireEvent.input(screen.getByRole("searchbox"), {
+      target: { value: "tides" },
+    })
+    flush()
+    const button = screen.getByRole("button", { name: "Search older messages" })
+    button.focus()
+    fireEvent.click(button)
+    setState("paging")
+    flush()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAccessibleName("Loading older messages…")
+    expect(button).toHaveAttribute("aria-busy", "true")
+    expect(button).toHaveAttribute("aria-disabled", "true")
+    fireEvent.click(button)
+    expect(mocks.fetchNextPage).toHaveBeenCalledOnce()
+    setState("")
+    flush()
+    expect(button).toHaveAccessibleName("Search older messages")
+    expect(button).not.toHaveAttribute("aria-disabled")
+    expect(button).not.toHaveAttribute("aria-busy")
+    fireEvent.click(button)
+    expect(mocks.fetchNextPage).toHaveBeenCalledTimes(2)
   })
 
   it.each(["last", "more", "pointer", "moved", "changed"])(

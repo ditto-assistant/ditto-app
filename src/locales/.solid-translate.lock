@@ -3174,6 +3174,30 @@
       "hash": "da3473b94bfa5b29",
       "source": "Delete MCP Server"
     },
+    "Delete message?": {
+      "hash": "0464d777d1568a1c",
+      "source": "Delete message?"
+    },
+    "Deleting message...": {
+      "hash": "50d6466d60689acc",
+      "source": "Deleting message..."
+    },
+    "Failed to delete message": {
+      "hash": "5ce4aeba4357203a",
+      "source": "Failed to delete message"
+    },
+    "Message deleted": {
+      "hash": "7e94d4b9a46bed9b",
+      "source": "Message deleted"
+    },
+    "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone.": {
+      "hash": "3f13a765133a6113",
+      "source": "The message and its reply will be permanently deleted from this chat and from your memories. This can't be undone."
+    },
+    "This memory will be permanently deleted. This can't be undone.": {
+      "hash": "4ca4aa1c95d7a90f",
+      "source": "This memory will be permanently deleted. This can't be undone."
+    },
     "Delete memory?": {
       "hash": "e48dcc05460ff569",
       "source": "Delete memory?"
@@ -94321,6 +94345,46 @@
     "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.": {
       "source": "You can now mark a connected chat as a notification channel from its menu, alongside the options for memory saving and muting.",
       "hash": "7b7fa5c743c6f71b"
+    },
+    "Keep lists in sync": {
+      "hash": "0b1f43268555d4a8",
+      "source": "Keep lists in sync"
+    },
+    "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries.": {
+      "hash": "ab6257b98a29cf47",
+      "source": "Lists of artifacts, subjects, agent jobs, and insight history now stay in sync as their data changes, so updates appear without stale entries."
+    },
+    "See current items in your lists": {
+      "hash": "0ca255191a185d26",
+      "source": "See current items in your lists"
+    },
+    "This field is required.": {
+      "hash": "68cadcee19d24b1a",
+      "source": "This field is required."
+    },
+    "Type your other answer.": {
+      "hash": "b17a5de21f7569bd",
+      "source": "Type your other answer."
+    },
+    "Enter a number.": {
+      "hash": "7b2968fb595b02f1",
+      "source": "Enter a number."
+    },
+    "Enter {{min}} or more.": {
+      "hash": "d817d86da9327b4d",
+      "source": "Enter {{min}} or more."
+    },
+    "Enter {{max}} or less.": {
+      "hash": "dec33f7d909ad26f",
+      "source": "Enter {{max}} or less."
+    },
+    "Fill in the highlighted fields first.": {
+      "hash": "c68508568e43eb74",
+      "source": "Fill in the highlighted fields first."
+    },
+    "Fill in the form first.": {
+      "hash": "704ddd08ef2b9517",
+      "source": "Fill in the form first."
     }
   }
 }

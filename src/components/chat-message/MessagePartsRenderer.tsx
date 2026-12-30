@@ -2111,6 +2111,15 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     const key = answerBubbleKey()
     const at = key ? items.findIndex((item) => item.key === key) : -1
     if (at < 0 || at === items.length - 1) return items
+    // A message the person sent after that text stays after it.
+    if (
+      items
+        .slice(at)
+        .some(
+          (item) => item.type === "part" && item.part.type === "user_message"
+        )
+    )
+      return items
     return [...items.slice(0, at), ...items.slice(at + 1), items[at]]
   })
   const hasVisibleAnswerItem = createMemo(() =>
@@ -2121,6 +2130,13 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
         (!item.part.deferred && !!item.part.content?.trim())
     )
   )
+  // The person has just added to the turn: what Ditto does about it goes under
+  // their message.
+  const awaitsReplyToJoined = createMemo(() => {
+    if (!props.hideToolDetails || !props.isMessageStreaming) return false
+    const last = answerItems().at(-1)
+    return last?.type === "part" && last.part.type === "user_message"
+  })
   const compactUsageItems = createMemo(() =>
     props.compactAssistant
       ? displayItems().filter(
@@ -2554,6 +2570,18 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
     switch (part.type) {
       case "compaction":
         return null
+      // A message the person sent while this reply was being written.
+      case "user_message":
+        return (
+          <div
+            class="chat-joined-message"
+            role="group"
+            aria-label={t(msg("User message"))}
+            data-testid="joined-user-message"
+          >
+            <MarkdownRenderer linkPreviews>{part.content}</MarkdownRenderer>
+          </div>
+        )
       // A system notification's card (DITTO-2784). Only the chat apps card
       // of inbox-first setup (DITTO-2777) is drawn; any other kind is
       // skipped, and the text part before it carries the message.
@@ -5553,7 +5581,8 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
               hasVisibleAnswerItem() &&
               imageParts().length === 0 &&
               (props.liveProgress?.resumedAfterContent ||
-                hasStreamingIntermediateText())
+                hasStreamingIntermediateText() ||
+                awaitsReplyToJoined())
                 ? props.liveProgress
                 : undefined
             }
@@ -5564,6 +5593,16 @@ const MessagePartsRenderer: Component<MessagePartsRendererProps> = (props) => {
                 ariaLabel={t(msg("Ditto is replying"))}
               />
             )}
+          </Show>
+          <Show when={awaitsReplyToJoined() && !props.liveProgress}>
+            <div
+              class="chat-typing-label not-prose"
+              data-testid="chat-typing-label"
+              role="status"
+              aria-label={t(msg("Ditto is replying"))}
+            >
+              {t(msg("Thinking..."))}
+            </div>
           </Show>
           <Show when={viewFallback()}>
             {(fallback) => (

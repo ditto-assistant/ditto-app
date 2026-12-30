@@ -914,6 +914,7 @@ describe("ChatMessage", () => {
     screen.getByTestId("delete-button").click()
     expect(confirmMemoryDeletionMock).toHaveBeenCalledWith("message-shared", {
       kgID: "app_company_owner",
+      kind: "message",
     })
 
     screen.getByTestId("edit-button").click()

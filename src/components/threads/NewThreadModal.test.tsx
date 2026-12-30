@@ -2187,6 +2187,25 @@ describe("NewThreadModal", () => {
     expect(screen.queryByTestId("edit-agent-skills-button")).toBeNull()
   })
 
+  it("keeps Tool permissions open through repeated Enter", () => {
+    mockOpeningContext = "agent"
+    render(() => <NewThreadModal />)
+    flush()
+    const summary = screen.getByText("Tool permissions").closest("summary")
+    if (!summary) throw new Error("Missing Tool permissions summary")
+    const enter = (repeat: boolean) => {
+      if (fireEvent.keyDown(summary, { key: "Enter", repeat }))
+        fireEvent.click(summary)
+      flush()
+    }
+    enter(false)
+    expect(summary.closest("details")).toHaveAttribute("open")
+    enter(true)
+    expect(summary.closest("details")).toHaveAttribute("open")
+    enter(false)
+    expect(summary.closest("details")).not.toHaveAttribute("open")
+  })
+
   it("defers tool discovery until Tool permissions is opened when creating a new agent", () => {
     mockOpeningContext = "agent"
     render(() => <NewThreadModal />)
