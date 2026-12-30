@@ -185,7 +185,7 @@ const comesFirst = (a: Learned, b: Learned): boolean => {
   for (const at of a.times)
     for (const other of b.times)
       if (Math.abs(other - at) <= TOGETHER_MS) before += other >= at ? 1 : -1
-  return before >= 0
+  return before === 0 ? a.line < b.line : before > 0
 }
 
 /** Commands usually run one after the other, as a single one. */
