@@ -12,7 +12,7 @@ const main = {
   virtual: false,
 }
 
-const labels = { mainLabel: "Main Agent", untitledLabel: "Untitled agent" }
+const labels = { mainLabel: "Ditto", untitledLabel: "Untitled agent" }
 
 describe("forwardTargets", () => {
   const agents = [
@@ -43,7 +43,7 @@ describe("forwardTargets", () => {
       ...labels,
     })
     expect(targets.map((target) => [target.agentId, target.name])).toEqual([
-      ["main", "Main Ditto"],
+      ["main", "Ditto"],
       ["writer", "Untitled agent"],
     ])
     expect(targets[0]).toMatchObject({ draftThreadId: "main", main: true })

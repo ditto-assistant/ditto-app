@@ -869,7 +869,11 @@ try {
       meaningfulOAuthHTML(await page.content())
       check(
         await page.locator('input[name="agent_ids"][value="main"]').isChecked(),
-        "Main Agent is the fresh default"
+        "the main agent is the fresh default"
+      )
+      check(
+        !(await page.content()).includes("Main Agent"),
+        "the main agent shows as Ditto, as in the app"
       )
       check(
         (await page

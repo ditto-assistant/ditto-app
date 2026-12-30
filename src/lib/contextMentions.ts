@@ -1,4 +1,5 @@
 import type { MessageMention, PromptContextMention } from "@/api/LLM"
+import { isMainAgentID } from "@/lib/mainAgentIdentity"
 
 export const mentionTokenSlug = (value: string) =>
   value
@@ -45,6 +46,24 @@ export const extractStructuredMentions = (
   }
   return out
 }
+
+/**
+ * Older drafts can hold the main agent under a default name the app no longer
+ * shows. Add these last, so an agent that really has that name still wins.
+ */
+export const legacyMainAgentMentions = (
+  candidates: ReadonlyArray<{ mention: PromptContextMention }>
+) =>
+  candidates
+    .filter(
+      ({ mention }) => mention.type === "agent" && isMainAgentID(mention.id)
+    )
+    .flatMap(({ mention }) =>
+      ["@Main Agent", "@Main Ditto"].map((displayToken) => ({
+        displayToken,
+        mention,
+      }))
+    )
 
 /**
  * Resolves visible `@AgentName` / `@handle` display tokens in a message back
