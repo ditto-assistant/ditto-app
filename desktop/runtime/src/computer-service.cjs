@@ -907,7 +907,10 @@ class ComputerService {
               };
             }
           }
-          if ((action || marker) && (epoch !== inputEpoch || (!human && interrupted) || !canAct(human)))
+          // Moving the drawn pointer sends no input, but it must stop too: after a
+          // takeover it would look as if the agent were still working.
+          const visible = action || marker || name === "computer_move_cursor";
+          if (visible && (epoch !== inputEpoch || (!human && interrupted) || !canAct(human)))
             return refused("Local control changed. Wait for handback and inspect the screen again.");
           if (action && pointing) return refused("Pointing sessions cannot send input.");
           if (marker) {

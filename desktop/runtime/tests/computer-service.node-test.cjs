@@ -678,6 +678,43 @@ test("physical input cancels queued work and a fresh observation allows handback
   assert.equal(f.requests.filter((r) => r.name === "press_key").length, 1);
 });
 
+test("the drawn pointer stops as soon as the person takes over", async (t) => {
+  const f = await fixture(t);
+  let pulse;
+  f.service.monitor = (_, cb) => { pulse = cb; return () => {}; };
+  await f.service.enable();
+  const move = { name: "computer_move_cursor", annotations: { readOnlyHint: true } };
+  f.service.catalog = [...f.service.catalog, move];
+  const session = await f.service.createSession();
+  const target = { pid: 42, window_id: 791 };
+  const draw = (x) => session.call("computer_move_cursor", { x, y: 20 });
+  const drawn = () => f.requests.filter((r) => r.name === "hover").map((r) => r.args.x);
+  const refused = (result) => {
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Local control changed/);
+  };
+
+  assert.equal((await draw(1)).isError, false);
+  assert.deepEqual(drawn(), [1]);
+
+  // A move that was already waiting, and every later one.
+  const waiting = draw(2);
+  pulse();
+  refused(await waiting);
+  refused(await draw(3));
+  assert.deepEqual(drawn(), [1]);
+
+  // A fresh look hands control back.
+  await session.call("computer_get_window_state", target);
+  assert.equal((await draw(4)).isError, false);
+  assert.deepEqual(drawn(), [1, 4]);
+
+  // Input that arrives while the move is being checked.
+  f.service.resolveTarget = () => { pulse(); return null; };
+  refused(await draw(5));
+  assert.deepEqual(drawn(), [1, 4]);
+});
+
 test("pointing permits only validated markers and never dispatches input", async (t) => {
   const f = await fixture(t);
   await f.service.enable();
