@@ -1260,6 +1260,7 @@ export const WorkflowEditor: Component<{
   // that had to be "topic_2" can be "topic" once the other Topic is Subject.
   const settleInputNames = () => {
     const renamed: [from: string, to: string][] = []
+    const removed = removedSteps()
     set((s) => {
       for (const input of s.inputs) {
         if (input.nameFixed || !input.name || !input.label.trim()) continue
@@ -1271,7 +1272,9 @@ export const WorkflowEditor: Component<{
         )
         if (to === from) continue
         const patches = s.steps.map((step) => renameInputRefs(step, from, to))
-        if (patches.includes(null)) continue
+        // One that Undo can bring back has to be able to follow too.
+        const undoable = removed.every((r) => renameInputRefs(r.step, from, to))
+        if (!undoable || patches.includes(null)) continue
         s.steps.forEach((step, k) => {
           if (stepUsesInput(step, from)) Object.assign(step, patches[k])
         })

@@ -230,6 +230,7 @@ describe("renameInputRefs", () => {
         step({
           goal: 'On inputs.topic, not inputs.topics or myinputs.topic: inputs["topic"].',
           inputMapping: { a: "inputs.topic", b: "inputs.topic.x", c: "topic" },
+          condition: { key: "inputs.topic", op: "exists" },
         }),
         "topic",
         "subject"
@@ -242,6 +243,7 @@ describe("renameInputRefs", () => {
         b: "inputs.subject.x",
         c: "topic",
       },
+      condition: { key: "inputs.subject", op: "exists" },
     })
     expect(
       renameInputRefs(

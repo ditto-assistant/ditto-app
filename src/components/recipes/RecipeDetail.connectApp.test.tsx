@@ -239,4 +239,23 @@ describe("RecipeDetail inputs a step lost", () => {
     })
     expect(screen.queryByText(/missing|no longer exists/)).toBeNull()
   })
+
+  it("counts an input only the step's condition reads", () => {
+    show({
+      steps: [
+        {
+          ...step([]),
+          condition: {
+            key: "inputs.topic",
+            op: "exists",
+            value: "",
+            otherwise: "skip",
+          },
+        },
+      ],
+    })
+    expect(
+      screen.getByText("Mentions an input that no longer exists: Topic")
+    ).toBeVisible()
+  })
 })

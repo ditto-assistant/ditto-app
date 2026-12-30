@@ -557,6 +557,8 @@ export interface StepRefs {
   goal: string
   script: string
   inputMapping?: unknown
+  // Only runs when this holds; its key may be `inputs.<name>`.
+  condition?: { key: string } | null
 }
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
@@ -581,12 +583,18 @@ const mappingValues = (m: unknown): string[] =>
       )
     : []
 
+/** The state paths a step reads, outside its goal or code. */
+const statePaths = (s: StepRefs): string[] => [
+  ...mappingValues(s.inputMapping),
+  ...(s.condition ? [s.condition.key] : []),
+]
+
 /** Whether this step reads the input called `name`. */
 export function stepUsesInput(step: StepRefs, name: string): boolean {
   if (!name) return false
   const text = stepText(step)
   if (dotRef(name).test(text) || bracketRef(name).test(text)) return true
-  return mappingValues(step.inputMapping).some(
+  return statePaths(step).some(
     (v) => v === `inputs.${name}` || v.startsWith(`inputs.${name}.`)
   )
 }
@@ -597,11 +605,11 @@ export function stepUsesInput(step: StepRefs, name: string): boolean {
  * name on its own may read it some other way (`const { topic } =
  * context.inputs`), so the input has to keep its name.
  */
-export function renameInputRefs(
-  step: StepRefs,
+export function renameInputRefs<S extends StepRefs>(
+  step: S,
   from: string,
   to: string
-): Pick<StepRefs, "goal" | "script" | "inputMapping"> | null {
+): Pick<S, "goal" | "script" | "inputMapping" | "condition"> | null {
   const rename = (text: string) =>
     text
       .replace(dotRef(from), `$1inputs.${to}`)
@@ -616,18 +624,24 @@ export function renameInputRefs(
     return null
   const m = step.inputMapping
   const old = `inputs.${from}`
+  const renamePath = (path: string) =>
+    path === old || path.startsWith(`${old}.`)
+      ? `inputs.${to}${path.slice(old.length)}`
+      : path
   const inputMapping =
     m && typeof m === "object" && !Array.isArray(m)
       ? Object.fromEntries(
           Object.entries(m).map(([key, v]) => [
             key,
-            typeof v === "string" && (v === old || v.startsWith(`${old}.`))
-              ? `inputs.${to}${v.slice(old.length)}`
-              : v,
+            typeof v === "string" ? renamePath(v) : v,
           ])
         )
       : m
-  return { goal, script, inputMapping }
+  const condition = step.condition && {
+    ...step.condition,
+    key: renamePath(step.condition.key),
+  }
+  return { goal, script, inputMapping, condition } as S
 }
 
 /**
@@ -644,7 +658,7 @@ export function unknownInputRefs(
     if (!known.has(m[1])) out.add(m[1])
   for (const m of stepText(step).matchAll(anyBracketRef))
     if (!known.has(m[2])) out.add(m[2])
-  for (const v of mappingValues(step.inputMapping)) {
+  for (const v of statePaths(step)) {
     const m = /^inputs\.([A-Za-z_$][\w$]*)/.exec(v)
     if (m && !known.has(m[1])) out.add(m[1])
   }

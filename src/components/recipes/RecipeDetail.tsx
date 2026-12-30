@@ -249,17 +249,21 @@ export const RecipeDetail: Component<{
   // Inputs a step still reads that the workflow no longer has: it runs, but
   // gets nothing in their place.
   const missingInputsFor = (s: Recipe["steps"][number]) =>
-    s.kind === "agentic" || s.kind === "decision" || s.kind === "script"
-      ? unknownInputRefs(
-          {
-            type: s.kind === "script" ? "script" : "agentic",
-            goal: s.goal,
-            script: s.script,
-            inputMapping: s.inputMapping,
-          },
-          inputParams().map((p) => p.name)
-        ).map(humanizeInputName)
-      : []
+    unknownInputRefs(
+      {
+        type:
+          s.kind === "script"
+            ? "script"
+            : s.kind === "agentic" || s.kind === "decision"
+              ? "agentic"
+              : "ask",
+        goal: s.goal,
+        script: s.script,
+        inputMapping: s.inputMapping,
+        condition: s.condition,
+      },
+      inputParams().map((p) => p.name)
+    ).map(humanizeInputName)
   const canvasNodes = createMemo(() => recipeToCanvasNodes(recipe(), t))
   const canvasEdges = createMemo(() => recipeToCanvasEdges(recipe()))
   // The flow diagram earns its space only when the workflow branches, loops

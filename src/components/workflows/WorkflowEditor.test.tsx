@@ -1810,6 +1810,31 @@ describe("things that change each time", () => {
     )
   })
 
+  it("keeps a name that a removed step's code can't follow", () => {
+    renderInputs({ goals: ["First inputs.topic", "Second"] })
+    fireEvent.click(screen.getByRole("button", { name: "Add one" }))
+    flush()
+    typeName(0, "Topic")
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show technical details" })
+    )
+    flush()
+    fireEvent.click(screen.getAllByRole("button", { name: "Code" }).at(-1)!)
+    flush()
+    fireEvent.input(screen.getByLabelText("Code for step 2"), {
+      target: { value: "const { topic } = context.inputs" },
+    })
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Remove step 2" }))
+    flush()
+    typeName(0, "Subject")
+    openStep(1)
+    expect(screen.getByLabelText("Goal for step 1")).toHaveValue(
+      "First inputs.topic"
+    )
+    expect(screen.getByText("Uses: Subject (inputs.topic)")).toBeVisible()
+  })
+
   it("asks for a new input's name and choices only once they are left empty", async () => {
     renderInputs()
     fireEvent.click(screen.getByRole("button", { name: "Add one" }))
