@@ -6,13 +6,31 @@ import {
   type PixelShape,
   storedPixelLook,
 } from "@/components/shell/pixelAvatarCustomization"
+import {
+  type PaperLook,
+  storedPaperLook,
+} from "@/components/shell/storedPaperLook"
 import type { SimulatorChatAgentRow } from "./mockChatState"
 
 const STORAGE_KEY = "ditto-simulator-agent-customizations"
 
+// Match MergeChatAgentAvatar: an outfit-only edit must keep the original
+// Paper body and tint. Only carry recognized fields from existing metadata.
+export function mergeSimulatorAvatar(
+  existing: unknown,
+  patch: PixelAvatarCustomization
+): PixelAvatarCustomization & Partial<PaperLook> {
+  const paper = Object.fromEntries(
+    Object.entries(storedPaperLook(existing)).filter(
+      ([, value]) => value !== undefined
+    )
+  )
+  return { ...paper, ...storedPixelLook(existing), ...patch }
+}
+
 type SavedAgentCustomization = {
   name?: string
-  avatar?: PixelAvatarCustomization
+  avatar?: PixelAvatarCustomization & Partial<PaperLook>
   pinned?: boolean
 }
 
@@ -67,7 +85,9 @@ function readCustomizations(): Record<string, SavedAgentCustomization> {
       if (name || avatar || pinned !== undefined) {
         out[id] = {
           ...(name ? { name } : {}),
-          ...(avatar ? { avatar } : {}),
+          ...(avatar
+            ? { avatar: mergeSimulatorAvatar(record.avatar, avatar) }
+            : {}),
           ...(pinned !== undefined ? { pinned } : {}),
         }
       }
@@ -101,7 +121,10 @@ export function restoreSimulatorAgentCustomizations(
     if (entry.name) row.name = entry.name
     if (entry.pinned !== undefined) row.pinned = entry.pinned
     if (entry.avatar) {
-      row.metadata = { ...(row.metadata ?? {}), avatar: entry.avatar }
+      row.metadata = {
+        ...(row.metadata ?? {}),
+        avatar: mergeSimulatorAvatar(row.metadata?.avatar, entry.avatar),
+      }
     }
   }
 }

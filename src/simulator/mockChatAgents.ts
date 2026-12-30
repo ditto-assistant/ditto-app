@@ -10,6 +10,7 @@ import {
 } from "./simulatorSessionMetadata"
 import { restoreSimulatorSessionMemorySaving } from "./simulatorSessionMemorySaving"
 import {
+  mergeSimulatorAvatar,
   persistSimulatorAgentCustomization,
   restoreSimulatorAgentCustomizations,
 } from "./simulatorAgentCustomizations"
@@ -616,13 +617,7 @@ export function handleMockChatAgents(
       row.status = body.status
     let mergedAvatar: PixelAvatarCustomization | undefined
     if (validAvatar) {
-      const existing = storedPixelLook(row.metadata?.avatar)
-      mergedAvatar = {
-        ...(existing?.color ? { color: existing.color } : {}),
-        ...(existing?.shape ? { shape: existing.shape } : {}),
-        ...(existing?.outfit ? { outfit: existing.outfit } : {}),
-        ...validAvatar,
-      }
+      mergedAvatar = mergeSimulatorAvatar(row.metadata?.avatar, validAvatar)
       row.metadata = { ...(row.metadata ?? {}), avatar: mergedAvatar }
       if (mainSession) {
         mainSession.metadata = {

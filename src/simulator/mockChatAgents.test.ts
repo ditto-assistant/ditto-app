@@ -19,6 +19,7 @@ import {
   simulatorConversationsBySession,
   simulatorSessions,
 } from "./mockChatState"
+import { restoreSimulatorAgentCustomizations } from "./simulatorAgentCustomizations"
 import { handleMockChatAgents } from "./mockChatAgents"
 import { handleMockChatSidebar } from "./mockChatSidebar"
 import {
@@ -60,6 +61,36 @@ describe("shared agent scenario", () => {
 })
 
 describe("simulator agent and chat mutations", () => {
+  it("keeps legacy avatar fields through an outfit change and reload", () => {
+    const store = new Map<string, string>()
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => store.set(key, value),
+      removeItem: (key: string) => store.delete(key),
+    })
+    const id = "sim-created-agent-paper"
+    const legacy = { body: 2, tint: 1, headwear: 6, eyewear: 0, extra: 0 }
+    const row = {
+      id,
+      kind: "chat" as const,
+      name: "Ops",
+      mainThreadId: id,
+      pinned: false,
+      metadata: { avatar: { ...legacy, unrelated: "ignore" } },
+    }
+    simulatorChatAgentRows.push(row)
+    const result = handleMockChatAgents(`/api/v5/chat-agents/${id}`, {
+      method: "PATCH",
+      body: { avatar: { outfit: "tie" } },
+    })
+    const expected = { ...legacy, outfit: "tie" }
+    expect(result?.status).toBe(200)
+    expect(row.metadata.avatar).toEqual(expected)
+    const restored = { ...row, metadata: { avatar: {} } }
+    restoreSimulatorAgentCustomizations([restored])
+    expect(restored.metadata.avatar).toEqual(expected)
+  })
+
   it("returns the new status when an agent is archived and restored", () => {
     const path = "/api/v5/chat-agents/sim-chat-agent"
     for (const status of ["archived", "active"]) {
