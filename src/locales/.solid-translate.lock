@@ -93345,6 +93345,10 @@
     "{{name}}: a loop needs a limit of at least 1 repeat.": {
       "hash": "ab19103f7ab08025",
       "source": "{{name}}: a loop needs a limit of at least 1 repeat."
+    },
+    "Connections set the order of these steps. To run this step earlier or later, change its connections.": {
+      "hash": "c254010edaa4b15b",
+      "source": "Connections set the order of these steps. To run this step earlier or later, change its connections."
     }
   }
 }

@@ -29,6 +29,7 @@ import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { queryData } from "@/lib/queryData"
 import {
+  ignoreHeldEnter,
   moveFocusFromPressed,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
@@ -1112,17 +1113,6 @@ export const WorkflowEditor: Component<{
     moveFocusFromPressed(event, {
       control: document.getElementById(`wf-step-remove-${removed.step.id}`),
     })
-  }
-  // Remove hands focus to Undo and Undo hands it back, so an Enter held down
-  // would press them in turn.
-  const ignoreHeldEnter = (event: KeyboardEvent) => {
-    if (
-      event.repeat &&
-      event.key === "Enter" &&
-      event.target instanceof Element &&
-      event.target.closest("button")
-    )
-      event.preventDefault()
   }
   const removedStepNotice = () => (
     <div
@@ -4223,6 +4213,7 @@ export const WorkflowEditor: Component<{
               ref={(el: HTMLDivElement) => {
                 stepsBodyEl = el
               }}
+              // Remove hands focus to Undo and Undo hands it back.
               onKeyDown={ignoreHeldEnter}
               class={[sectionStack, { hidden: stepsFolded() }]}
             >

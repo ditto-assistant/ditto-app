@@ -23334,5 +23334,6 @@
   "Zoom In": "Acercar",
   "Zoom level": "Nivel de zoom",
   "Zoom out": "Alejar",
-  "Zoom Out": "Alejar"
+  "Zoom Out": "Alejar",
+  "Connections set the order of these steps. To run this step earlier or later, change its connections.": "Las conexiones definen el orden de estos pasos. Para ejecutar este paso antes o después, cambia sus conexiones."
 }
