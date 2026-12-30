@@ -132,7 +132,8 @@ export function useConnectorAttention() {
               })),
             }
           : undefined,
-        t,
+        // Tracked, so a row raised before the language loaded is reworded.
+        t(msg("{{name}} needs attention")),
       ] as const,
     ([, data]) => {
       const uid = authUser()?.uid ?? ""
@@ -232,8 +233,10 @@ export function useConnectorAttention() {
         github.isSuccess,
         github.isPlaceholderData,
         github.isSuccess ? { ...github.data } : undefined,
+        t(msg("{{name}} needs attention"), { name: "GitHub" }),
+        t(msg("Reconnect to keep Ditto Code working.")),
       ] as const,
-    ([, , , data]) => {
+    ([, , , data, title, body]) => {
       const uid = authUser()?.uid ?? ""
       if (githubScope !== uid) {
         removeNotification(GITHUB_ID)
@@ -249,8 +252,8 @@ export function useConnectorAttention() {
         upsertNotification({
           id: GITHUB_ID,
           kind: "mcp",
-          title: "GitHub needs attention",
-          body: "Reconnect to keep Ditto Code working.",
+          title,
+          body,
           href: "/settings/apps",
           severity: "warning",
           presentation: "inbox",

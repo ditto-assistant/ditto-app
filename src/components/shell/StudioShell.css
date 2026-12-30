@@ -3265,9 +3265,12 @@ html:not(.dark) .studio-shell.product-shell {
 .header-notifications-drawer[data-docked="true"] .notifications-header-actions {
   container: notifications-actions / inline-size;
   grid-area: 1 / 1;
-  flex-wrap: nowrap;
+  /* Longer languages take a second line instead of running under the bell. */
+  flex-wrap: wrap;
   justify-content: flex-start;
   gap: 6px;
+  /* One line is as tall as the close button, so both center on the bar. */
+  padding-block: 5px;
   margin-left: -8px;
   /* From the close button's track to 6px short of the notch. */
   margin-right: calc(var(--bar-actions-width, 66px) + 12px);
@@ -3313,6 +3316,10 @@ html:not(.dark) .studio-shell.product-shell {
     .header-notifications-drawer[data-docked="true"]
     .notifications-view-all {
     min-height: 44px;
+  }
+  .header-notifications-drawer[data-docked="true"]
+    .notifications-header-actions {
+    padding-block: 0;
   }
 }
 #v2-top-drawer-root
@@ -3384,6 +3391,7 @@ html:not(.dark) .studio-shell.product-shell {
 }
 .header-notifications-drawer[data-docked="true"] .top-drawer-icon-button {
   grid-area: 1 / 2;
+  align-self: start;
   justify-self: end;
   margin-right: -10px;
 }
