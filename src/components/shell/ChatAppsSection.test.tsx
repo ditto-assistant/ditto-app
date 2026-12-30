@@ -246,7 +246,7 @@ describe("ChatAppsSection", () => {
       await press(screen.getByRole("button", { name: "Hide Telegram" }))
       await press(toggle())
       expect.soft(toggle()).toHaveFocus()
-      await press(screen.getByTestId("apps-hidden-count"))
+      await press(toggle())
       expect.soft(toggle()).toHaveFocus()
       await press(toggle(), 1)
       expect(toggle()).not.toHaveFocus()
@@ -282,7 +282,7 @@ describe("ChatAppsSection", () => {
     }
   )
 
-  it("lets users hide apps in edit mode, shows hidden count, and restores them individually or all at once", () => {
+  it("lets users hide apps in edit mode, keeps the header free of a hidden count, and restores them individually or all at once", () => {
     render(() => (
       <ContextMenuProvider>
         <ChatAppsSection apps={sampleMessagingApps} aiApps={sampleAIApps} />
@@ -314,15 +314,14 @@ describe("ChatAppsSection", () => {
     ).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Hide Discord" })).toBeNull()
 
-    // Exit edit mode: compact "2 hidden" pill stays visible in header.
+    // Exit edit mode: Edit apps is the only way back in, with no count beside it.
     fireEvent.click(screen.getByTestId("apps-edit-toggle"))
     flush()
     expect(screen.queryByTestId("apps-hidden-area")).toBeNull()
-    const hiddenPill = screen.getByTestId("apps-hidden-count")
-    expect(hiddenPill).toHaveTextContent("2 hidden")
+    expect(screen.queryByText(/\d+ hidden/)).toBeNull()
 
-    // Clicking the hidden pill re-enters edit mode so the user can restore.
-    fireEvent.click(hiddenPill)
+    // Edit apps re-enters edit mode so the user can restore.
+    fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
     flush()
     fireEvent.click(screen.getByRole("button", { name: "Show Discord" }))
     flush()
@@ -373,9 +372,9 @@ describe("ChatAppsSection", () => {
     flush()
 
     expect(screen.queryByRole("button", { name: "Discord" })).toBeNull()
-    expect(screen.getByTestId("apps-hidden-count")).toHaveTextContent(
-      "1 hidden"
-    )
+    fireEvent.click(screen.getByRole("button", { name: "Edit apps" }))
+    flush()
+    expect(screen.getByRole("button", { name: "Show Discord" })).toBeVisible()
   })
 
   it("marks active app on desktop and drills in on click, but marks none active on mobile", () => {
