@@ -3996,32 +3996,39 @@ describe("BotSidebar", () => {
     }
   )
 
-  it("releases a mobile pin drag after a modifier key is pressed", () => {
+  it("opens the menu when a held mobile pin moves, without dragging it", () => {
     vi.useFakeTimers()
     try {
-      mocks.agents = () => [agent("ops", { name: "Ops", pinned: true })]
+      mocks.agents = () => [
+        agent("ops", { name: "Ops", pinned: true }),
+        agent("dev", { name: "Dev", pinned: true }),
+      ]
       render(() => (
-        <div class="studio-sidebar-scroll">
-          <BotSidebar mobile />
-        </div>
+        <QueryClientProvider client={new QueryClient()}>
+          <ContextMenuProvider>
+            <div class="studio-sidebar-scroll">
+              <BotSidebar mobile />
+            </div>
+          </ContextMenuProvider>
+        </QueryClientProvider>
       ))
+      const names = () =>
+        [...document.querySelectorAll(".home-pin__name")].map(
+          (el) => el.textContent
+        )
+      const before = names()
       const pin = screen.getByRole("button", { name: /^Ops/ })
-      pin.focus()
       pin.dispatchEvent(makeTouchPointer("pointerdown"))
       vi.advanceTimersByTime(MOBILE_LONG_PRESS_MS)
-      window.dispatchEvent(makeTouchPointer("pointermove", { clientX: 160 }))
       flush()
-      expect(pin).toHaveAttribute("data-lifted")
-      const scroll = () =>
-        pin.dispatchEvent(
-          new Event("touchmove", { bubbles: true, cancelable: true })
-        )
-      expect(scroll()).toBe(false)
-      fireEvent.keyDown(pin, { key: "Shift" })
-      window.dispatchEvent(makeTouchPointer("pointerup", { clientX: 160 }))
+      // The menu is up while the finger is still down.
+      expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy()
+      window.dispatchEvent(makeTouchPointer("pointermove", { clientX: 260 }))
+      window.dispatchEvent(makeTouchPointer("pointerup", { clientX: 260 }))
       flush()
-      expect(pin).not.toHaveAttribute("data-lifted")
-      expect(scroll()).toBe(true)
+      expect(screen.getByRole("menuitem", { name: "Unpin" })).toBeTruthy()
+      expect(names()).toEqual(before)
+      expect(mocks.updateAgent).not.toHaveBeenCalled()
     } finally {
       vi.useRealTimers()
     }
