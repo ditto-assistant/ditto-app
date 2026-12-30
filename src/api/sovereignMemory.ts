@@ -61,6 +61,37 @@ export const EpochKeybagRowSchema = EpochKeybagWireSchema.extend({
 })
 export type EpochKeybagRow = z.infer<typeof EpochKeybagRowSchema>
 
+/** `AgentGrantJSON`: one approval of an agent, for one space and epoch. */
+export const AgentGrantWireSchema = z.object({
+  agentId: deviceIdSchema,
+  grantorDeviceId: deviceIdSchema,
+  namespaceId: b64,
+  signPub: b64,
+  kemPub: b64,
+  /** The sealed epoch key, which only the agent itself gets back. */
+  hpkeEnc: b64.optional(),
+  hpkeCt: b64.optional(),
+  keyHash: b64.optional(),
+  signature: b64,
+  epoch: z.number().int().positive(),
+})
+export type AgentGrantWire = z.infer<typeof AgentGrantWireSchema>
+
+/** `POST /namespaces` (`sovereignsync.AddNamespaceRequest`). */
+export interface AddNamespaceRequest {
+  deviceId: string
+  /** An active device signs `addNamespaceMessage`. */
+  signature: string
+  namespaceId: string
+  keybags: EpochKeybagWire[]
+}
+
+export const NamespaceStatusSchema = z.object({
+  namespaceId: hex64,
+  epoch: z.number().int().positive(),
+})
+export type NamespaceStatus = z.infer<typeof NamespaceStatusSchema>
+
 /** `mpcbroker.BrokerInfo`. */
 export const BrokerSchema = z.object({
   id: z.string().min(1),
@@ -73,15 +104,16 @@ export type Broker = z.infer<typeof BrokerSchema>
 export const SovereignStatusSchema = z.object({
   serverRecoveryDestroyedAt: z.string().optional(),
   rosterHead: hex64.optional(),
-  namespaces: z.array(
-    z.object({ namespaceId: hex64, epoch: z.number().int().positive() })
-  ),
+  namespaces: z.array(NamespaceStatusSchema),
   mpcBrokers: z.array(BrokerSchema),
   envelopes: count,
   mpcQuorums: count,
   activeDevices: count,
   rootVersion: z.number().int().positive().optional(),
+  /** About the whole account; see `spacesOnly`. */
   enrolled: z.boolean(),
+  /** The account has keys for its sovereign spaces, and nothing else changed. */
+  spacesOnly: z.boolean().optional(),
   privateRecall: z.boolean().optional(),
   /** False for every enrolled user; the relay re-reads it on every call. */
   legacyServerWrapPresent: z.boolean(),
@@ -100,24 +132,29 @@ export interface EnrollRequest {
   wrappedPassphrase?: string
   passphraseSalt?: string
   wrappedRecovery: string
-  namespaceId: string
-  epochKeybags: EpochKeybagWire[]
+  /** Left out with `spacesOnly`: each space is added on its own. */
+  namespaceId?: string
+  epochKeybags?: EpochKeybagWire[]
   rootVersion: number
-  /** Always true: Ditto will hold no key that can recover this account. */
+  /** Always true: Ditto will hold no key that can recover what these protect. */
   acknowledgeServerRecoveryDestroyed: true
+  /** Keys for sovereign spaces alone. The rest of the account stays as it is. */
+  spacesOnly?: true
 }
 
 /** `sovereignsync.Receipt`: everything in it is recomputable by the client. */
 export const EnrollReceiptSchema = z.object({
-  serverRecoveryDestroyedAt: z.string(),
+  /** Missing, like the namespace and epoch, when the keys are for spaces only. */
+  serverRecoveryDestroyedAt: z.string().optional(),
+  spacesOnly: z.boolean().optional(),
   issuedAt: z.string(),
   version: z.literal("dsr1"),
   userId: z.string().min(1),
   keybagCommitment: hex64,
   rosterHead: hex64,
-  namespaceId: hex64,
+  namespaceId: hex64.or(z.literal("")),
   rootVersion: z.number().int().positive(),
-  epoch: z.number().int().positive(),
+  epoch: count,
   legacyServerWrapRemoved: z.boolean(),
   serverWrapPresent: z.boolean(),
 })
@@ -137,6 +174,8 @@ export const KeybagSchema = z.object({
   walletPubKey: b64.optional(),
   roster: z.array(RosterEntryWireSchema),
   epochKeybags: z.array(EpochKeybagRowSchema),
+  /** Agents of every space. Missing from a relay that has none yet. */
+  agents: z.array(AgentGrantWireSchema).optional(),
   rootVersion: z.number().int().positive(),
 })
 export type Keybag = z.infer<typeof KeybagSchema>
@@ -194,6 +233,8 @@ export interface RotateRequest {
   signature?: string
   namespaceId: string
   keybags: EpochKeybagWire[]
+  /** Agents that keep their access. Every other one of the space loses it. */
+  agents?: AgentGrantWire[]
   newEpoch: number
   purgeOldEnvelopes: false
 }
@@ -277,6 +318,8 @@ export const SOVEREIGN_ERROR_CODES = [
   "sovereign_account_leaving",
   "sovereign_recent_sign_in_required",
   "sovereign_device_proof_required",
+  "sovereign_namespace_exists",
+  "sovereign_agent_exists",
   "sovereign_failed",
 ] as const
 export type SovereignErrorCode = (typeof SOVEREIGN_ERROR_CODES)[number]
@@ -301,6 +344,8 @@ export interface SovereignTransport {
   rotate(body: RotateRequest): Promise<RotateResult>
   shred(namespaceId: string): Promise<ShredResult>
   mpcEnroll(body: MpcEnrollRequest): Promise<MpcEnrollResult>
+  addNamespace(body: AddNamespaceRequest): Promise<NamespaceStatus>
+  addAgent(grant: AgentGrantWire): Promise<void>
 }
 
 const assertHexNamespace = (namespaceId: string) => {
@@ -373,6 +418,20 @@ export const enrollSovereignMpc = (body: MpcEnrollRequest) =>
     body,
   })
 
+export const addSovereignNamespace = (body: AddNamespaceRequest) =>
+  fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/namespaces`, NamespaceStatusSchema, {
+    method: "POST",
+    body,
+  })
+
+export const addSovereignAgent = async (grant: AgentGrantWire) => {
+  // 204: there is nothing to read.
+  await fetchDittoAPIOrThrow(`${SOVEREIGN_BASE}/agents`, z.unknown(), {
+    method: "POST",
+    body: grant,
+  })
+}
+
 export const getSovereignHybridPolicy = (model: string) =>
   fetchDittoAPIOrThrow(
     `${SOVEREIGN_BASE}/hybrid/policy?${new URLSearchParams({ model })}`,
@@ -389,6 +448,8 @@ export const sovereignHttpTransport: SovereignTransport = {
   rotate: rotateSovereignEpoch,
   shred: shredSovereignNamespace,
   mpcEnroll: enrollSovereignMpc,
+  addNamespace: addSovereignNamespace,
+  addAgent: addSovereignAgent,
 }
 
 export function requestLegacyImport(
