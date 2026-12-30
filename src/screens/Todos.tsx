@@ -284,7 +284,12 @@ function Board(props: {
       (i) =>
         !i.parentId &&
         i.status !== "dropped" &&
-        (!key() || (i.projectKey || "LIFE") === key())
+        (!key() ||
+          (i.projectKey || "LIFE") === key() ||
+          // Keep the selected option visible while its key is being typed.
+          (project() === "+" &&
+            i.id === parent() &&
+            (i.projectKey || "LIFE").startsWith(key())))
     )
   )
   const visible = createMemo(() =>
@@ -313,7 +318,12 @@ function Board(props: {
         ? hasErrorStatus(todos.error, 404) || hasErrorStatus(todos.error, 403)
         : todos.isSuccess && total() === 0))
   const editable = () => props.writable && todos.isSuccess && !todos.isError
-  const parentItem = () => parents().find((i) => i.id === parent())
+  const selectedEpic = () => parents().find((i) => i.id === parent())
+  // A prefix can be a valid key itself, but cannot accept this parent.
+  const parentItem = () => {
+    const epic = selectedEpic()
+    return !key() || (epic?.projectKey || "LIFE") === key() ? epic : undefined
+  }
   // Stays true while another page loads, so the add form isn't redrawn under
   // someone typing in it.
   const opened = createMemo<boolean>((was) => !!was || todos.isSuccess)
@@ -620,7 +630,17 @@ function Board(props: {
                   aria-label={t(msg("Project key"))}
                   placeholder={t(msg("e.g. ENG"))}
                   value={newKey()}
-                  onInput={(e) => setNewKey(e.currentTarget.value)}
+                  onInput={(e) => {
+                    const value = e.currentTarget.value
+                    const next = value.trim().toUpperCase()
+                    const epic = selectedEpic()
+                    if (epic && !(epic.projectKey || "LIFE").startsWith(next))
+                      setParent("")
+                    setNewKey(value)
+                  }}
+                  onBlur={() => {
+                    if (selectedEpic() && !parentItem()) setParent("")
+                  }}
                   maxlength={10}
                   disabled={adds.saving()}
                 />
