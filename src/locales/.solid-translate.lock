@@ -94153,6 +94153,42 @@
     "See chat details on your phone": {
       "hash": "b947c6e8fee695e5",
       "source": "See chat details on your phone"
+    },
+    "Keep agent moves clear": {
+      "source": "Keep agent moves clear",
+      "hash": "93ec9f2732952617"
+    },
+    "Keep the chosen Space selected during a move": {
+      "source": "Keep the chosen Space selected during a move",
+      "hash": "7b17f08e8bb3838f"
+    },
+    "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.": {
+      "source": "When you move an agent, the destination you submitted stays selected while the move is in progress, so you can see which Space you chose.",
+      "hash": "c25a348c4900a949"
+    },
+    "A more polished look for agent Pixels": {
+      "hash": "833416bb603ed606",
+      "source": "A more polished look for agent Pixels"
+    },
+    "Agent Pixels now have a subtle outline that matches their surrounding color and consistently sized faces across Home, search, and navigation. Their outfits also appear at desktop sizes.": {
+      "hash": "35a4b2a52cf648ec",
+      "source": "Agent Pixels now have a subtle outline that matches their surrounding color and consistently sized faces across Home, search, and navigation. Their outfits also appear at desktop sizes."
+    },
+    "Holding Enter on a notification group now toggles it only once, so the group won’t switch back and forth for as long as you hold the key.": {
+      "hash": "002c6a1c74d979e8",
+      "source": "Holding Enter on a notification group now toggles it only once, so the group won’t switch back and forth for as long as you hold the key."
+    },
+    "See consistent Pixel outlines and faces": {
+      "hash": "62150d44887bb500",
+      "source": "See consistent Pixel outlines and faces"
+    },
+    "Toggle a group once when holding Enter": {
+      "hash": "77077aaf9bba4ff7",
+      "source": "Toggle a group once when holding Enter"
+    },
+    "Use notification groups with the keyboard": {
+      "hash": "95ff87757f36b0f3",
+      "source": "Use notification groups with the keyboard"
     }
   }
 }
