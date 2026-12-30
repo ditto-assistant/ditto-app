@@ -94385,6 +94385,86 @@
     "Fill in the form first.": {
       "hash": "704ddd08ef2b9517",
       "source": "Fill in the form first."
+    },
+    "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.": {
+      "source": "Changing a file's view mode no longer triggers repeated switches or saves the source unnecessarily.",
+      "hash": "b8ae4ab05c50bf7a"
+    },
+    "Close a memory when it’s deleted": {
+      "source": "Close a memory when it’s deleted",
+      "hash": "db1bab64b9c16f2e"
+    },
+    "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.": {
+      "source": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly.",
+      "hash": "67e690bd6ac17684"
+    },
+    "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.": {
+      "source": "Holding Enter while customizing an agent no longer triggers repeated saves or cycles through outfit options.",
+      "hash": "36fc5727c7574e5c"
+    },
+    "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.": {
+      "source": "If you delete a memory while it’s open, Ditto now closes its viewer and updates the conversation with a clear notice that you deleted the memory.",
+      "hash": "5254dfdb7080ea8c"
+    },
+    "Keep deleted memories out of view": {
+      "source": "Keep deleted memories out of view",
+      "hash": "57b0b305a1864f94"
+    },
+    "Keep the conversation flowing": {
+      "source": "Keep the conversation flowing",
+      "hash": "102ab4eee427bff7"
+    },
+    "Keep tool permissions open while holding Enter": {
+      "source": "Keep tool permissions open while holding Enter",
+      "hash": "fcd187ce32f17351"
+    },
+    "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.": {
+      "source": "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation.",
+      "hash": "b993d9fcd775d025"
+    },
+    "Prevent repeated changes when holding Enter": {
+      "source": "Prevent repeated changes when holding Enter",
+      "hash": "47de9ca62da3b1a3"
+    },
+    "Search chat history": {
+      "source": "Search chat history",
+      "hash": "e82222090987ca85"
+    },
+    "See when older messages are loading": {
+      "source": "See when older messages are loading",
+      "hash": "85fe205a0b299562"
+    },
+    "Send a message while Ditto is replying": {
+      "source": "Send a message while Ditto is replying",
+      "hash": "fc2d300a94a3b21e"
+    },
+    "Smoother file editing": {
+      "source": "Smoother file editing",
+      "hash": "41eb6bc7b12dc030"
+    },
+    "Smoother tool selection": {
+      "source": "Smoother tool selection",
+      "hash": "1ddd400103be228e"
+    },
+    "Switch between preview and source without disrupting edits": {
+      "source": "Switch between preview and source without disrupting edits",
+      "hash": "d1f1e1241a0ddba9"
+    },
+    "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.": {
+      "source": "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress.",
+      "hash": "1ca523f1157e7101"
+    },
+    "Clear form errors as you answer": {
+      "hash": "71005717be4c561a",
+      "source": "Clear form errors as you answer"
+    },
+    "Clearer question cards": {
+      "hash": "81a684b8b920636c",
+      "source": "Clearer question cards"
+    },
+    "Question cards now clear an outdated error when you choose an answer, and their error messages read clearly with different question labels.": {
+      "hash": "ee6210e4bcb33895",
+      "source": "Question cards now clear an outdated error when you choose an answer, and their error messages read clearly with different question labels."
     }
   }
 }

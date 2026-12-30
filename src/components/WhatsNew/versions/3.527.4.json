@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Clearer question cards",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Clear form errors as you answer",
+          "description": "Question cards now clear an outdated error when you choose an answer, and their error messages read clearly with different question labels."
+        }
+      ]
+    }
+  ]
+}

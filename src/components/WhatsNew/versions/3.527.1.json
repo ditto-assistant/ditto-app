@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Search chat history",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when older messages are loading",
+          "description": "When you search older messages in a chat, the search control now shows that your history is loading so you know the search is still in progress."
+        }
+      ]
+    }
+  ]
+}
