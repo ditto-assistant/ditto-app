@@ -2,9 +2,17 @@
   "version": 1,
   "sourceLocale": "en",
   "keys": {
+    "A file with this name already exists. Choose another name and try again.": {
+      "hash": "21876888a2c880b4",
+      "source": "A file with this name already exists. Choose another name and try again."
+    },
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
+    },
+    "That name is taken": {
+      "hash": "3c1863d35eba3107",
+      "source": "That name is taken"
     },
     "This file already exists. Choose a different path.": {
       "hash": "788b5def249a6558",
@@ -42089,6 +42097,10 @@
     "Couldn't stop Ditto Code.": {
       "hash": "fd1bad4cce73de90",
       "source": "Couldn't stop Ditto Code."
+    },
+    "Couldn't upload {{name}}": {
+      "hash": "e7f7c1955c9a9824",
+      "source": "Couldn't upload {{name}}"
     },
     "Couldn't use that project folder.": {
       "hash": "c6c472289b674fd1",

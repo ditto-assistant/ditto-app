@@ -522,6 +522,22 @@ function classify(
     }
   }
 
+  // A file's name is its path, so creating or renaming one onto another is
+  // refused. Not the 409 below: nothing changed and a refresh won't help.
+  if (code === "artifact_path_taken") {
+    return {
+      title: t(msg("That name is taken")),
+      message: t(
+        msg(
+          "A file with this name already exists. Choose another name and try again."
+        )
+      ),
+      action: "fix_input",
+      retryable: false,
+      reportable: false,
+    }
+  }
+
   // Space and account merges: before the status fallbacks, which would call
   // a refused merge "not found" or "conflict" without saying what to do.
   const merge = mergeRefusal(code, t)
