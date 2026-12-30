@@ -41994,6 +41994,42 @@
       "hash": "5bbfc5a69b25b49c",
       "source": "Add folder"
     },
+    "Choose folders Ditto may read in your chats.": {
+      "hash": "edc6febe27471346",
+      "source": "Choose folders Ditto may read in your chats."
+    },
+    "Couldn't read your folder list.": {
+      "hash": "e2c30b7794fe7469",
+      "source": "Couldn't read your folder list."
+    },
+    "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything.": {
+      "hash": "7626d99cc36eacb5",
+      "source": "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything."
+    },
+    "Folders Ditto can read": {
+      "hash": "c78346c0412be20b",
+      "source": "Folders Ditto can read"
+    },
+    "Moved or removed. Add it again.": {
+      "hash": "5effaf349b5312b0",
+      "source": "Moved or removed. Add it again."
+    },
+    "Remove a folder before you add another.": {
+      "hash": "99f5d933757a851f",
+      "source": "Remove a folder before you add another."
+    },
+    "Remove {{folder}}": {
+      "hash": "4d889a7cb451a0be",
+      "source": "Remove {{folder}}"
+    },
+    "That folder covers too much or holds private app data. Choose a folder inside your home folder, such as Documents.": {
+      "hash": "971b31b7b4492015",
+      "source": "That folder covers too much or holds private app data. Choose a folder inside your home folder, such as Documents."
+    },
+    "What Ditto reads is sent to the AI model that answers you, like a file you attach. Only text files can be read. Hidden files and keys are left out.": {
+      "hash": "97950d7bd32b120f",
+      "source": "What Ditto reads is sent to the AI model that answers you, like a file you attach. Only text files can be read. Hidden files and keys are left out."
+    },
     "After allowing Screen Recording, restart the helper below. Ditto stays open.": {
       "hash": "171e44e21cd794f7",
       "source": "After allowing Screen Recording, restart the helper below. Ditto stays open."
@@ -76514,6 +76550,10 @@
       "source": "The macOS desktop download now comes in a branded disk image, making Ditto easier to recognize during installation.",
       "hash": "d5bb92194a6a8c2e"
     },
+    "Every CLI sign-in can also:": {
+      "source": "Every CLI sign-in can also:",
+      "hash": "9c45da6fb3a2a898"
+    },
     "This sign-in also asks to:": {
       "source": "This sign-in also asks to:",
       "hash": "4082cfd8da276958"
@@ -93346,41 +93386,141 @@
       "hash": "ab19103f7ab08025",
       "source": "{{name}}: a loop needs a limit of at least 1 repeat."
     },
-    "Choose folders Ditto may read in your chats.": {
-      "hash": "edc6febe27471346",
-      "source": "Choose folders Ditto may read in your chats."
+    "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.": {
+      "source": "After an agent merge fails, keeping Enter pressed no longer starts repeated attempts.",
+      "hash": "8dc73881db446bb0"
     },
-    "Couldn't read your folder list.": {
-      "hash": "e2c30b7794fe7469",
-      "source": "Couldn't read your folder list."
+    "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly.": {
+      "source": "After you open or submit the Add friend dialog, holding Enter no longer reopens it repeatedly.",
+      "hash": "75daeb69c09026fb"
     },
-    "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything.": {
-      "hash": "7626d99cc36eacb5",
-      "source": "Ditto can look through these folders when you chat from this computer. It can't change, move or delete anything."
+    "Avoid repeated friend requests": {
+      "source": "Avoid repeated friend requests",
+      "hash": "8bc311e82dea363b"
     },
-    "Folders Ditto can read": {
-      "hash": "c78346c0412be20b",
-      "source": "Folders Ditto can read"
+    "Avoid repeated merge attempts after a failure": {
+      "source": "Avoid repeated merge attempts after a failure",
+      "hash": "1b6bcbc288f6b5fd"
     },
-    "Moved or removed. Add it again.": {
-      "hash": "5effaf349b5312b0",
-      "source": "Moved or removed. Add it again."
+    "Check the current price before sending": {
+      "source": "Check the current price before sending",
+      "hash": "fa4c72b213620d6d"
     },
-    "Remove a folder before you add another.": {
-      "hash": "99f5d933757a851f",
-      "source": "Remove a folder before you add another."
+    "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.": {
+      "source": "Choosing “Claim a handle” or “Set handle” from Edit agent now takes you to the handle field. If you have unsaved changes, Ditto asks before closing the editor.",
+      "hash": "2919798fd9796adf"
     },
-    "Remove {{folder}}": {
-      "hash": "4d889a7cb451a0be",
-      "source": "Remove {{folder}}"
+    "Edit workflow inputs with confidence": {
+      "source": "Edit workflow inputs with confidence",
+      "hash": "978ccdaa9076687f"
     },
-    "That folder covers too much or holds private app data. Choose a folder inside your home folder, such as Documents.": {
-      "hash": "971b31b7b4492015",
-      "source": "That folder covers too much or holds private app data. Choose a folder inside your home folder, such as Documents."
+    "Get a warning before leaving unsaved changes": {
+      "source": "Get a warning before leaving unsaved changes",
+      "hash": "4d8567b819b073d3"
     },
-    "What Ditto reads is sent to the AI model that answers you, like a file you attach. Only text files can be read. Hidden files and keys are left out.": {
-      "hash": "97950d7bd32b120f",
-      "source": "What Ditto reads is sent to the AI model that answers you, like a file you attach. Only text files can be read. Hidden files and keys are left out."
+    "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it.": {
+      "source": "If you try to give Ditto a reserved name, the name field now explains that you need to choose a different one and returns focus there so you can correct it.",
+      "hash": "7e5dcdc2864b0c25"
+    },
+    "Jump straight to your Ditto handle": {
+      "source": "Jump straight to your Ditto handle",
+      "hash": "a6f8f14248fc332a"
+    },
+    "Keep input names in sync across workflow steps": {
+      "source": "Keep input names in sync across workflow steps",
+      "hash": "42e743ebed1d809a"
+    },
+    "Keep paid-agent messages up to date": {
+      "source": "Keep paid-agent messages up to date",
+      "hash": "855f708e83ca6b63"
+    },
+    "Keep the Add friend dialog from reopening": {
+      "source": "Keep the Add friend dialog from reopening",
+      "hash": "0fb3e6e79b288dd1"
+    },
+    "Keep the workflow outline in view": {
+      "source": "Keep the workflow outline in view",
+      "hash": "1f42f6dd3c6e7ba3"
+    },
+    "Keep workflow details when changing editors": {
+      "source": "Keep workflow details when changing editors",
+      "hash": "275909b127eaaec6"
+    },
+    "Make agent settings easier to update": {
+      "source": "Make agent settings easier to update",
+      "hash": "eeef8f1197f8c8d6"
+    },
+    "Make Ditto name errors easier to fix": {
+      "source": "Make Ditto name errors easier to fix",
+      "hash": "288dcd3de7b597dc"
+    },
+    "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.": {
+      "source": "Messages to paid agents now include the price shown on screen. If the price has changed, Ditto updates it and keeps your draft so you can review it before sending.",
+      "hash": "5f4814628df4a10b"
+    },
+    "Prevent repeated agent merge attempts": {
+      "source": "Prevent repeated agent merge attempts",
+      "hash": "646cddef44276aea"
+    },
+    "Protect workflow edits": {
+      "source": "Protect workflow edits",
+      "hash": "8eea2a72cbfc556e"
+    },
+    "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.": {
+      "source": "Renaming a new input now updates the workflow steps that use it, including step conditions. Ditto flags steps that refer to a removed input as missing, and prompts for a new input's name and choices only after you leave them empty.",
+      "hash": "c36e5d45677ccb8c"
+    },
+    "See reserved-name errors beside the name field": {
+      "source": "See reserved-name errors beside the name field",
+      "hash": "46b28a19a799bd69"
+    },
+    "See the full workflow in the graph editor": {
+      "source": "See the full workflow in the graph editor",
+      "hash": "b8cd5c7ca51750b8"
+    },
+    "See the full workflow when an input is missing": {
+      "source": "See the full workflow when an input is missing",
+      "hash": "47f310c09602041a"
+    },
+    "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent.": {
+      "source": "Step cards in the graph editor show their full content, and loop steps explain what they need. Moving between the graph editor and the simple step list keeps compatible edits in sync and warns before removing steps that the list cannot represent.",
+      "hash": "688ba273ab6fd00e"
+    },
+    "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost.": {
+      "source": "Switching between the graph editor and simple step list preserves input choices and question forms, so details that are not available in the simple list are not silently lost.",
+      "hash": "e0fb707ae240cf33"
+    },
+    "Understand model choices for your plan": {
+      "source": "Understand model choices for your plan",
+      "hash": "c9ada700fe2e11e1"
+    },
+    "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.": {
+      "source": "When a workflow step refers to an input that no longer exists, the workflow page keeps the full outline visible around the missing input so you can see where it belongs.",
+      "hash": "feb8a4b1c822cb17"
+    },
+    "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.": {
+      "source": "When you edit an existing workflow, Ditto asks you to confirm before you leave or cancel if you have unsaved changes. Closing the browser tab also prompts you to confirm before discarding your edits.",
+      "hash": "a3e863f4c5d67f51"
+    },
+    "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.": {
+      "source": "When your plan only supports automatic model selection, the model picker explains why manual choices aren’t available. The Auto switch also reflects the model your agent is currently using.",
+      "hash": "a754669d4e33323a"
+    },
+    "Workflows are easier to review and edit": {
+      "source": "Workflows are easier to review and edit",
+      "hash": "2ff0e96033eb3309"
+    },
+    "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating.": {
+      "hash": "c42edf90420ef4e9",
+      "source": "Confirming an action no longer leaves the page stuck or prevents you from clicking other controls while it finishes updating."
+    },
+    "Continue using the page after a confirmation": {
+      "hash": "56bdd9470d329dc6",
+      "source": "Continue using the page after a confirmation"
+    },
+    "Keep the page responsive after confirming": {
+      "hash": "ca6ececffe90037a",
+      "source": "Keep the page responsive after confirming"
     }
   }
 }
