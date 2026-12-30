@@ -92609,6 +92609,110 @@
     "Open the chat to check its outcome.": {
       "hash": "dfc676876b72c566",
       "source": "Open the chat to check its outcome."
+    },
+    "Deletes this memory and its attachments for good. This can't be undone.": {
+      "hash": "134b527bb91befa3",
+      "source": "Deletes this memory and its attachments for good. This can't be undone."
+    },
+    "Changes this memory as shown. The old version is not kept.": {
+      "hash": "5476594c9a1631b6",
+      "source": "Changes this memory as shown. The old version is not kept."
+    },
+    "Makes this memory public: anybody with the link can read it.": {
+      "hash": "97e995c4a84793f1",
+      "source": "Makes this memory public: anybody with the link can read it."
+    },
+    "Shares this memory with all your friends on Ditto.": {
+      "hash": "8d3529848da4ab39",
+      "source": "Shares this memory with all your friends on Ditto."
+    },
+    "Shares this memory with the people named here.": {
+      "hash": "a7c8d80744ed04bd",
+      "source": "Shares this memory with the people named here."
+    },
+    "This memory is public: anybody with the link can read it.": {
+      "hash": "9a86be0e3992dbc9",
+      "source": "This memory is public: anybody with the link can read it."
+    },
+    "This memory is shared with other people.": {
+      "hash": "d62f58464173dae1",
+      "source": "This memory is shared with other people."
+    },
+    "The privacy check found something:": {
+      "hash": "0e5513a0bf690874",
+      "source": "The privacy check found something:"
+    },
+    "Text of the memory": {
+      "hash": "3239c367eafcbd71",
+      "source": "Text of the memory"
+    },
+    "After the change": {
+      "hash": "d385b9e55f831aa4",
+      "source": "After the change"
+    },
+    "Ditto's answer in this memory": {
+      "hash": "6a1a4e88a376d547",
+      "source": "Ditto's answer in this memory"
+    },
+    "What the job asked for": {
+      "hash": "46edda4d9b7d953d",
+      "source": "What the job asked for"
+    },
+    "Open this request and read it before you approve it.": {
+      "hash": "c048497e1b18e8fd",
+      "source": "Open this request and read it before you approve it."
+    },
+    "Review request": {
+      "hash": "dcea8abbdff03524",
+      "source": "Review request"
+    },
+    "Hide request": {
+      "hash": "6e5b27a887ec58c0",
+      "source": "Hide request"
+    },
+    "A Ditto Code job is asking for this. Read it before you decide.": {
+      "hash": "f098638e0e6ff027",
+      "source": "A Ditto Code job is asking for this. Read it before you decide."
+    },
+    "What it overwrites": {
+      "hash": "89c9d0577b87c749",
+      "source": "What it overwrites"
+    },
+    "Changes only the labels of this memory.": {
+      "hash": "331c97569649828f",
+      "source": "Changes only the labels of this memory."
+    },
+    "Contains invisible characters. They are written out here, like [U+200B].": {
+      "hash": "459978534c2cb84c",
+      "source": "Contains invisible characters. They are written out here, like [U+200B]."
+    },
+    "More about it": {
+      "hash": "02c46a8e04659eec",
+      "source": "More about it"
+    },
+    "Review request: {{tool}}": {
+      "hash": "8febef616051e7f2",
+      "source": "Review request: {{tool}}"
+    },
+    "Hide request: {{tool}}": {
+      "hash": "3626c7e69741831d",
+      "source": "Hide request: {{tool}}"
+    },
+    "This memory has changed since, so nothing was done. A new request with the current text is in your notifications.": {
+      "hash": "41e9a4a639641331",
+      "source": "This memory has changed since, so nothing was done. A new request with the current text is in your notifications."
+    },
+    "Nothing was changed. The job, its chat or the memory may be gone, or you no longer have access to it.": {
+      "hash": "49c4f3fb3aefb870",
+      "source": "Nothing was changed. The job, its chat or the memory may be gone, or you no longer have access to it."
+    },
+    "Only blank space": {
+      "hash": "181c30b9b9c6d1b6",
+      "source": "Only blank space"
+    },
+    "Couldn't load the text of this request, so it can't be approved. You can still decline it.": {
+      "hash": "7d364619887af34d",
+      "source": "Couldn't load the text of this request, so it can't be approved. You can still decline it."
     }
   }
 }

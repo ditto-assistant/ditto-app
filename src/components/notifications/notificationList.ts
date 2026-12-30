@@ -212,6 +212,8 @@ export type Notification = {
   approvalMark?: string
   /** Set while the call can only be approved on its card in the chat. */
   approvedOnCardOnly?: boolean
+  /** Approving needs its text on the screen: the row opens the card. */
+  approvedAfterReading?: boolean
   /** Whether the call was held in a chat, so that a card there asks for it. */
   approvalInChat?: boolean
   /** Nobody knows whether the approved call ran, so the person has to check. */
