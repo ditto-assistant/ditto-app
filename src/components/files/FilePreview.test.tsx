@@ -1491,6 +1491,35 @@ describe("FilePreview", () => {
     focused.mockRestore()
   })
 
+  const checkEnterRepeat = (control: HTMLElement) => {
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(control, held)).toBe(false)
+    expect(fireEvent.keyDown(control, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(control, { key: "Enter" })
+    expect(fireEvent.keyDown(control, { key: "Enter" })).toBe(true)
+  }
+
+  it.each(["Show file source", "Exit full screen"])(
+    "prevents held Enter from reversing %s",
+    async (name) => {
+      renderPreview()
+      const toggle = screen.getByRole("button", { name })
+      await fireEvent.click(toggle)
+      checkEnterRepeat(toggle)
+    }
+  )
+
+  it("ignores Enter repeats as focus moves into and out of file actions", async () => {
+    renderPreview()
+    const more = screen.getByRole("button", { name: /^More file actions/ })
+    await fireEvent.click(more)
+    const items = await screen.findAllByRole("menuitem")
+    checkEnterRepeat(items[0])
+    await fireEvent.keyDown(items[0], { key: "Escape" })
+    expect(more).toHaveFocus()
+    checkEnterRepeat(more)
+  })
+
   it("opens documents focused by default with a labelled fullscreen toggle", async () => {
     renderPreview()
     const toggle = screen.getByRole("button", { name: "Exit full screen" })

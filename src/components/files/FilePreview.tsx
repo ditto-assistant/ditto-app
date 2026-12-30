@@ -207,6 +207,12 @@ import {
 import type { ComponentProps, JSX } from "@solidjs/web"
 import { isComposingKey } from "@/lib/isComposingKey"
 
+// A held Enter can reverse a toggle or activate a newly focused menu item.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 const FileDiscussion = lazy(() => import("./FileDiscussion"))
 const PdfPreview = lazy(() => import("@/components/PdfPreview"))
 const DocxArtifactViewer = lazy(() => import("@/components/DocxArtifactViewer"))
@@ -1441,6 +1447,7 @@ export default function FilePreview(props: {
   })
   /** Menu keyboard model: arrows move, Home/End jump, Escape closes. */
   const onActionsKeyDown = (event: KeyboardEvent): void => {
+    preventRepeatedEnter(event)
     if (event.key === "Escape") {
       event.preventDefault()
       event.stopPropagation()
@@ -2497,6 +2504,7 @@ export default function FilePreview(props: {
       onMouseDown={(event) => event.preventDefault()}
       onKeyDown={(event) => {
         actionsPointerWasOpen = undefined
+        preventRepeatedEnter(event)
         if (actionsOpen() && event.key === "Escape") {
           event.preventDefault()
           event.stopPropagation()
@@ -2884,6 +2892,7 @@ export default function FilePreview(props: {
                     : t(msg("Show file preview"))
                   : t(msg("Show file source"))
               }
+              onKeyDown={preventRepeatedEnter}
               onClick={toggleViewModePreservingScroll}
             >
               <BrandIcon name="code-mode" />
@@ -3045,6 +3054,7 @@ export default function FilePreview(props: {
                   ? t(msg("Exit full screen"))
                   : t(msg("View full screen"))
               }
+              onKeyDown={preventRepeatedEnter}
               onClick={toggleFullscreen}
             >
               <BrandIcon name={fullscreen() ? "collapse" : "expand"} />
