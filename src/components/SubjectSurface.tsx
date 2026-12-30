@@ -1,4 +1,5 @@
 import {
+  holdFocusWhileDropped,
   isFocusDropped,
   scheduleRestoreFocusIfDropped,
 } from "@/lib/restoreFocusIfDropped"
@@ -10,6 +11,7 @@ import {
   For,
   Match,
   onCleanup,
+  onSettled,
   Show,
   Switch,
   untrack,
@@ -32,6 +34,7 @@ import { useMediaQuery } from "@/hooks/useMediaQuery"
 import { useSubjectMemories } from "@/hooks/useSubjectMemories"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { notifyError } from "@/lib/errors"
+import { onMemoryUpdated } from "@/lib/memoryEvents"
 import {
   type ActiveSubjectData,
   activeSubjectData,
@@ -717,6 +720,32 @@ const SubjectDetailContent: Component<{
     unloadedTotal,
   } = subjectMemories
   const [memoryList, setMemoryList] = createSignal<HTMLUListElement>()
+
+  // Deleting an opened memory closes its window and removes its row, so focus
+  // has no opener to return to: hold it on the next row, else the heading.
+  let subjectHeading: HTMLHeadingElement | undefined
+  let releaseFocus: (() => void) | undefined
+  onCleanup(() => releaseFocus?.())
+  const memoryRows = () => [
+    ...(memoryList()?.querySelectorAll<HTMLElement>("[data-memory-id]") ?? []),
+  ]
+  onSettled(() =>
+    onMemoryUpdated(({ detail }) => {
+      if (detail.action !== "deleted") return
+      const rows = memoryRows()
+      const index = rows.findIndex(
+        (row) => row.dataset.memoryId === detail.memoryId
+      )
+      if (index < 0) return
+      const nextId = (rows[index + 1] ?? rows[index - 1])?.dataset.memoryId
+      releaseFocus?.()
+      releaseFocus = holdFocusWhileDropped(
+        () =>
+          memoryRows().find((row) => row.dataset.memoryId === nextId) ??
+          subjectHeading
+      )
+    })
+  )
   const fileKey = (file: SubjectFilePreview) =>
     `${file.agentId || "main"}:${file.artifactId}`
 
@@ -732,6 +761,9 @@ const SubjectDetailContent: Component<{
               <h2
                 class="text-xl font-semibold leading-tight text-foreground focus:outline-none"
                 tabindex="-1"
+                ref={(heading) => {
+                  subjectHeading = heading
+                }}
                 data-subject-heading={props.subject.id}
               >
                 {props.subject.name}
@@ -1031,6 +1063,7 @@ const SubjectDetailContent: Component<{
                   <li>
                     <button
                       type="button"
+                      data-memory-id={memory().pairId}
                       // aria-disabled, not disabled: a disabled button drops
                       // keyboard focus to <body> while the memory loads, so
                       // the viewer has no opener to return focus to.

@@ -181,19 +181,49 @@ describe("memory deletion feedback", () => {
     )
     expect(ownerless).toEqual([])
     expect(mocks.confirm).toHaveBeenCalledOnce()
+  })
 
-    // The provider renders the content under its own owner.
-    const { content } = mocks.confirm.mock.calls[0][0] as {
-      content: () => unknown
-    }
-    const host = document.createElement("div")
-    createRoot((cleanup) => {
-      for (const node of [content()].flat(Infinity)) {
-        if (node instanceof Node) host.append(node)
-      }
-      flush()
-      cleanup()
+  it("names what was deleted, without ids or cleanup details", async () => {
+    mocks.deleteConversation.mockResolvedValue({
+      success: true,
+      cleanupStats: {
+        firestoreDeleted: true,
+        kgPairDeleted: true,
+        subjectsOrphaned: 2,
+        orphanPairsCleaned: 1,
+      },
     })
-    expect(host.textContent).toContain("saved-memory")
+    const memory = deletion()
+    for (const [kind, title, done] of [
+      ["message", "Delete message?", "Message deleted"],
+      ["memory", "Delete memory?", "Memory deleted"],
+    ] as const) {
+      memory.confirmMemoryDeletion("saved-memory", { kind })
+      const dialog = mocks.confirm.mock.lastCall![0]
+      expect(dialog.title).toBe(title)
+      expect(dialog.content).toContain(kind)
+      expect(dialog.content).not.toMatch(/saved-memory|orphaned|index/)
+      await dialog.onConfirm()
+      flush()
+      expect(notificationPeek()?.title).toBe(done)
+      resetNotificationsForTest()
+      setNotificationScope("deletion-test")
+    }
+  })
+
+  it("says the message could not be deleted when that fails", async () => {
+    mocks.deleteConversation.mockRejectedValueOnce(new Error("offline"))
+    await deletion().deleteMemory("saved-memory", { kind: "message" })
+    flush()
+    expect(notificationPeek()?.title).toBe("Failed to delete message")
+
+    // A refusal keeps the server's own words out of the notice.
+    mocks.deleteConversation.mockResolvedValueOnce(new Error("pgx: no rows"))
+    await deletion().deleteMemory("saved-memory", { kind: "message" })
+    flush()
+    const notice = notificationPeek()
+    expect(notice?.title).toBe("Failed to delete message")
+    expect(notice?.feedback?.status).not.toBe("loading")
+    expect(JSON.stringify(notice)).not.toContain("pgx")
   })
 })
