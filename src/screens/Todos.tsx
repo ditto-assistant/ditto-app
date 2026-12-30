@@ -983,6 +983,11 @@ function LinkChip(props: {
   )
 }
 
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
 function TodoCard(props: {
   hidden: boolean
   onDraftChange: (id: string, active: boolean) => void
@@ -1088,6 +1093,7 @@ function TodoCard(props: {
               : t(msg("Mark {{title}} as done"), { title: props.item.title })
           }
           class="mt-0.5 flex h-11 w-11 shrink-0 items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-ring sm:h-6 sm:w-6"
+          onKeyDown={preventRepeatedEnter}
           onClick={() => props.onStatus(done() ? "open" : "done")}
         >
           <TodoGlyph
@@ -1567,7 +1573,10 @@ function IssueEditor(props: {
   const holdFocus = useFocusHold()
   let editAction: HTMLElement | undefined
   let titleField: HTMLTextAreaElement | undefined
+  // Edit can move focus here before its Enter key is released.
+  let openingTitle = false
   const begin = () => {
+    openingTitle = true
     const { id, title, notes } = props.item
     setBase({ id, title, notes })
     setTitle(title)
@@ -1640,6 +1649,13 @@ function IssueEditor(props: {
             value={title()}
             readonly={update.isPending}
             onInput={(e) => setTitle(e.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (!event.repeat) openingTitle = false
+              else if (openingTitle) preventRepeatedEnter(event)
+            }}
+            onBlur={() => {
+              openingTitle = false
+            }}
           />
         </label>
         <label class="block">
