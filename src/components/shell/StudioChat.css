@@ -223,6 +223,10 @@ html .product-shell.studio-shell .audio-controls-overlay {
   align-items: center;
   gap: 8px;
   padding: 2px 6px 4px;
+  /* Many files scroll here instead of pushing the message off a phone. */
+  max-height: min(208px, 30dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .product-shell .composer-attachment-thumb {
@@ -251,8 +255,52 @@ html .product-shell.studio-shell .audio-controls-overlay {
 }
 
 .product-shell .composer-attachment-thumb--file {
-  width: 56px;
+  justify-content: flex-start;
+  gap: 12px;
+  min-width: 0;
+  max-width: min(240px, 100%);
   height: 56px;
+  /* Room for the remove button on the right. */
+  padding: 0 34px 0 16px;
+}
+
+.product-shell .composer-attachment-label {
+  display: grid;
+  min-width: 0;
+  color: var(--app-ink);
+  font-size: 13px;
+  line-height: 18px;
+}
+
+/* The name shortens; its extension stays readable. */
+.product-shell .composer-attachment-name {
+  display: flex;
+  min-width: 0;
+  white-space: pre;
+}
+
+.product-shell .composer-attachment-name > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.product-shell .composer-attachment-name > :last-child {
+  flex: none;
+}
+
+.product-shell .composer-attachment-size {
+  color: var(--app-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+
+/* Retry sits over the icon, so the name of the failed file stays visible. */
+.product-shell
+  .composer-attachment-thumb--file
+  > [data-upload-status="failed"] {
+  justify-content: flex-start;
+  padding-left: 14px;
 }
 
 html:is(.dark, :not(.dark))
