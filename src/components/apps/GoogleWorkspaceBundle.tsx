@@ -41,6 +41,7 @@ import { msg, Plural, T, useT, Var } from "@/i18n"
 import { cn } from "@/lib/utils"
 import { track } from "@/lib/analytics"
 import AppIcon from "./AppIcon"
+import { OlderGoogleUses } from "./OlderGoogleUses"
 import { connectionAccountName } from "./ConnectionAccountIdentity"
 import { AccountReach } from "./ConnectionReach"
 import { appConnectionIssue, connectionIssue } from "./connectionIssue"
@@ -547,6 +548,10 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 </Show>
               </div>
             </Show>
+            <OlderGoogleUses
+              open={props.open}
+              apps={props.bundle.summary().apps}
+            />
             <Show when={apps().length > 0}>
               <h3 class="font-medium">
                 <T>Individual services</T>

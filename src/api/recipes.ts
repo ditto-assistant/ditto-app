@@ -845,6 +845,9 @@ export interface RecipeWriteSpec {
   // Update only: finishes a draft. Refused with `workflow_already_created` when
   // the workflow is live already (a draft write always is).
   onlyIfDraft?: boolean
+  // Update only: the `updatedAt` this edit was made from. Refused when the
+  // workflow changed after it.
+  ifUnchangedSince?: string
 }
 
 const userBase = (userId: string) =>

@@ -96405,6 +96405,62 @@
     "Run workflows with the information they need": {
       "hash": "404d2f56e16a7690",
       "source": "Run workflows with the information they need"
+    },
+    "Couldn't move this workflow": {
+      "hash": "ef2c9fb64092db11",
+      "source": "Couldn't move this workflow"
+    },
+    "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}.": {
+      "hash": "04b596622850d724",
+      "source": "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}."
+    },
+    "Edit by hand": {
+      "hash": "a6407722127240c5",
+      "source": "Edit by hand"
+    },
+    "Move": {
+      "hash": "6ecc3df6bffdd06c",
+      "source": "Move"
+    },
+    "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes.": {
+      "hash": "7104f94b270117bf",
+      "source": "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes."
+    },
+    "Move {{name}}": {
+      "hash": "4de5e781aec032c9",
+      "source": "Move {{name}}"
+    },
+    "Moved to your one Google sign-in": {
+      "hash": "941715c81564b2a5",
+      "source": "Moved to your one Google sign-in"
+    },
+    "Nothing was changed.": {
+      "hash": "54ca5460e9428a6b",
+      "source": "Nothing was changed."
+    },
+    "Rewriting its steps…": {
+      "hash": "d116294d47208c40",
+      "source": "Rewriting its steps…"
+    },
+    "The try didn't pass.": {
+      "hash": "1ad949a538188630",
+      "source": "The try didn't pass."
+    },
+    "Trying it. This can take a minute or two…": {
+      "hash": "6c2f995519d0494d",
+      "source": "Trying it. This can take a minute or two…"
+    },
+    "Workflows on older connections": {
+      "hash": "3a21e00fa163328f",
+      "source": "Workflows on older connections"
+    },
+    "You've used today's 5 workflow tries. Try again tomorrow.": {
+      "hash": "30fa060bb06d3ce3",
+      "source": "You've used today's 5 workflow tries. Try again tomorrow."
+    },
+    "your connected Google account": {
+      "hash": "91cb671fcc238c55",
+      "source": "your connected Google account"
     }
   }
 }

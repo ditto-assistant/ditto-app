@@ -24099,5 +24099,19 @@
   "Zoom In": "ズームイン",
   "Zoom level": "ズームレベル",
   "Zoom out": "ズームアウト",
-  "Zoom Out": "ズームアウト"
+  "Zoom Out": "ズームアウト",
+  "Couldn't move this workflow": "このワークフローを移行できませんでした",
+  "Ditto can't confirm that “{{workflow}}” uses this Google account today. After the move, it reads and writes in {{account}}.": "「{{workflow}}」が現在このGoogleアカウントを使用していることを確認できません。移行後は{{account}}で読み取りと書き込みを行います。",
+  "Edit by hand": "手動で編集",
+  "Move": "移行",
+  "Move a workflow to your one Google sign-in. Ditto rewrites its steps, tries it without sending or changing anything, and saves it only if the try passes.": "ワークフローを1つのGoogleログインに移行します。Dittoが手順を書き換え、何も送信・変更せずに試し、成功した場合にのみ保存します。",
+  "Move {{name}}": "{{name}}を移行",
+  "Moved to your one Google sign-in": "1つのGoogleログインに移行しました",
+  "Nothing was changed.": "何も変更されていません。",
+  "Rewriting its steps…": "手順を書き換えています…",
+  "The try didn't pass.": "試行は成功しませんでした。",
+  "Trying it. This can take a minute or two…": "試しています。1～2分かかることがあります…",
+  "Workflows on older connections": "以前の接続を使用しているワークフロー",
+  "You've used today's 5 workflow tries. Try again tomorrow.": "本日のワークフロー試行5回をすべて使用しました。明日もう一度お試しください。",
+  "your connected Google account": "接続済みのGoogleアカウント"
 }
