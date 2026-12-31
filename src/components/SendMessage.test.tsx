@@ -8339,6 +8339,45 @@ describe("SendMessage", () => {
         return { textarea, deck, trigger }
       }
 
+      it("toggles the model drawer only once per Enter press", () => {
+        const { trigger } = renderModelDrawer()
+        trigger.focus()
+        const enter = (repeat: boolean) => {
+          if (fireEvent.keyDown(trigger, { key: "Enter", repeat }))
+            fireEvent.click(trigger, { detail: 0 })
+          flush()
+        }
+        enter(false)
+        expect(trigger).toHaveAttribute("aria-expanded", "true")
+        enter(true)
+        expect(trigger).toHaveAttribute("aria-expanded", "true")
+        const held = { key: "Enter", repeat: true }
+        expect(fireEvent.keyDown(trigger, { ...held, isComposing: true })).toBe(
+          true
+        )
+        expect(fireEvent.keyDown(trigger, { ...held, keyCode: 229 })).toBe(true)
+        fireEvent.keyUp(trigger, { key: "Enter" })
+        enter(false)
+        expect(trigger).toHaveAttribute("aria-expanded", "false")
+      })
+
+      it("leaves composing Escape to the input method", () => {
+        const { trigger } = renderModelDrawer()
+        trigger.focus()
+        fireEvent.click(trigger, { detail: 0 })
+        flush()
+        for (const signal of [{ isComposing: true }, { keyCode: 229 }]) {
+          expect(fireEvent.keyDown(trigger, { key: "Escape", ...signal })).toBe(
+            true
+          )
+          flush()
+          expect(trigger).toHaveAttribute("aria-expanded", "true")
+        }
+        fireEvent.keyDown(trigger, { key: "Escape" })
+        flush()
+        expect(trigger).toHaveAttribute("aria-expanded", "false")
+      })
+
       it("closes on Escape while the caret is still in the draft", () => {
         // DITTO-3999: the rich editor consumes Escape (ProseMirror prevents
         // default) before it bubbles, so the drawer only closed when focus was
@@ -8454,7 +8493,7 @@ describe("SendMessage", () => {
             context: "model",
             entry: "v2-context",
           })
-          const picker = screen.getByTestId("model-switch-modal")
+          const picker = await screen.findByTestId("model-switch-modal")
           expect(picker).toHaveAttribute("data-open", "true")
           textarea.blur()
           fireEvent.click(picker)
