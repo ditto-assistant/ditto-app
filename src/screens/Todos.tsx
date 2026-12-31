@@ -1053,6 +1053,7 @@ function Board(props: {
                   type="button"
                   aria-expanded={wontDoOpen() ? "true" : "false"}
                   class="flex min-h-11 w-full cursor-pointer items-center gap-2 rounded-lg px-1 text-left focus-visible:outline-2 focus-visible:outline-ring sm:min-h-9"
+                  onKeyDown={preventRepeatedEnter}
                   onClick={() => setWontDoToggled(!wontDoOpen())}
                 >
                   <TodoGlyph
