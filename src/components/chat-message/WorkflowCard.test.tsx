@@ -199,6 +199,25 @@ describe("WorkflowCard", () => {
     expect(mocks.setEnabled).toHaveBeenCalledWith({ id: "a1", enabled: true })
   })
 
+  it.each([
+    [
+      "Finished",
+      {
+        triggerType: "once",
+        runAt: "2026-12-31T13:44:00Z",
+        lastRunAt: "2026-12-31T13:44:02Z",
+      },
+    ],
+    ["Completed", { status: "completed_by_limit" }],
+  ])("says %s, not paused, for a schedule that is done", (label, over) => {
+    mocks.automations = [Object.assign(schedule(false), over)]
+    renderCard({ state: "active" })
+    expect(screen.getByText(new RegExp(`^${label} · `))).toBeTruthy()
+    expect(screen.queryByText(/until you resume it|:44:00/)).toBeNull()
+    expect(screen.queryByRole("button", { name: /Pause|Resume/ })).toBeNull()
+    expect(screen.getByRole("button", { name: /Run now/ })).toBeTruthy()
+  })
+
   it("only explains and opens while its creator isn't active", () => {
     mocks.automations = [
       Object.assign(schedule(false), { attention: "paused_creator_inactive" }),

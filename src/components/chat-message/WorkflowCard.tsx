@@ -20,7 +20,12 @@ import type { JSX } from "@solidjs/web"
 import { deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
 import { ACTIVE_RUN_STATUSES } from "@/components/recipes/runPresentation"
+import { fmtShortDateTime } from "@/components/automations/automationsShared"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import {
+  isCompletedByLimit,
+  isOneTimeDone,
+} from "@/components/workflows/runBudget"
 import {
   ActionRow,
   cardBox,
@@ -313,7 +318,12 @@ export const WorkflowCard: Component<{
   const scheduleRemoved = () => removedSchedules().length > 0 && !schedule()
   const state = createMemo(() => {
     const live = schedule()
-    if (live) return live.enabled ? "active" : "paused"
+    if (live) {
+      if (live.enabled) return "active"
+      // Turned off by the server because it was done, not by a person.
+      if (isCompletedByLimit(live)) return "completed"
+      return isOneTimeDone(live) ? "finished" : "paused"
+    }
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
@@ -330,9 +340,7 @@ export const WorkflowCard: Component<{
     if (!live) return props.card.schedule
     if (live.triggerType === "event") return t(msg("When an event arrives"))
     if (live.triggerType === "once")
-      return live.runAt
-        ? new Date(live.runAt).toLocaleString()
-        : props.card.schedule
+      return live.runAt ? fmtShortDateTime(live.runAt) : props.card.schedule
     return formatCron(live.cronExpr, live.timezone)
   })
 
@@ -473,6 +481,8 @@ export const WorkflowCard: Component<{
     }
   }
 
+  // A schedule that is done has nothing left to pause or resume.
+  const canToggle = () => state() === "active" || state() === "paused"
   const onToggle = () => {
     const id = automationId()
     if (!id) return
@@ -575,6 +585,12 @@ export const WorkflowCard: Component<{
                 >
                   <T>Paused</T> · <T>won't run until you resume it</T>
                 </Show>
+              </Show>
+              <Show when={state() === "finished"}>
+                <T>Finished</T> · {when()}
+              </Show>
+              <Show when={state() === "completed"}>
+                <T>Completed</T> · {when()}
               </Show>
               <Show when={state() === "manual"}>
                 <Show
@@ -710,7 +726,7 @@ export const WorkflowCard: Component<{
                       <T>Starting…</T>
                     </Show>
                   </SecondaryAction>
-                  <Show when={state() !== "manual" && automationId()}>
+                  <Show when={canToggle() && automationId()}>
                     <SecondaryAction
                       disabled={setEnabled.isPending}
                       onClick={onToggle}

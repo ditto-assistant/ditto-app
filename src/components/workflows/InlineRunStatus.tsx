@@ -1,4 +1,4 @@
-import { Component, createMemo, For, Show, untrack } from "solid-js"
+import { Component, createMemo, For, onSettled, Show, untrack } from "solid-js"
 import { CirclePause } from "lucide-solid"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
 import { NextStepsList } from "@/components/recipes/NextSteps"
@@ -25,6 +25,7 @@ import {
   Loader2,
 } from "@/components/shell/AppIcons"
 import { literalTags } from "@/lib/literalTags"
+import { watchBottomEdge } from "@/lib/scrollEdges"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   foundNothing,
@@ -468,9 +469,7 @@ export const InlineRunStatus: Component<{
             result()
           }
         >
-          <div class="mt-2 max-h-72 overflow-y-auto text-sm">
-            <MarkdownRenderer>{result()}</MarkdownRenderer>
-          </div>
+          <ResultPreview>{result()}</ResultPreview>
         </Show>
         <Show when={!earlierQuestion()}>
           <Show when={saved().length > 0}>
@@ -479,6 +478,27 @@ export const InlineRunStatus: Component<{
           <NextStepsList steps={nextSteps()} inChat />
         </Show>
       </Show>
+    </div>
+  )
+}
+
+// A long result scrolls inside the card. Its cut edge fades while there is
+// more below: the scrollbar hides until used.
+const ResultPreview: Component<{ children: string }> = (props) => {
+  let scroller: HTMLDivElement | undefined
+  let content: HTMLDivElement | undefined
+  onSettled(() => {
+    if (scroller && content) return watchBottomEdge(scroller, content)
+  })
+  return (
+    <div
+      ref={(el) => (scroller = el)}
+      class="mt-2 max-h-72 overflow-y-auto text-sm data-scroll-end:mask-b-from-[calc(100%-2.5rem)]"
+      data-testid="run-result-preview"
+    >
+      <div ref={(el) => (content = el)}>
+        <MarkdownRenderer>{props.children}</MarkdownRenderer>
+      </div>
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { watchTableEdges } from "./scrollEdges"
+import { watchBottomEdge, watchTableEdges } from "./scrollEdges"
 
 let observed: Element[] = []
 let resize: (targets: Element[]) => void = () => {}
@@ -76,5 +76,34 @@ describe("watchTableEdges", () => {
     table.dispatchEvent(new Event("scroll"))
     expect(disconnect).toHaveBeenCalled()
     expect(marks(table)).toEqual([false, false])
+  })
+})
+
+describe("watchBottomEdge", () => {
+  it("marks a box while its content goes on below, until stopped", () => {
+    const box = document.createElement("div")
+    const content = box.appendChild(document.createElement("div"))
+    // jsdom has no layout.
+    Object.assign(box, { scrollTop: 0 })
+    Object.defineProperty(box, "clientHeight", { value: 288 })
+    Object.defineProperty(box, "scrollHeight", { value: 288, writable: true })
+    const stop = watchBottomEdge(box, content)
+    const marked = () => box.hasAttribute("data-scroll-end")
+    expect(marked()).toBe(false)
+    expect(observed).toEqual([box, content])
+
+    Object.assign(box, { scrollHeight: 500 })
+    resize([content])
+    expect(marked()).toBe(true)
+
+    box.scrollTop = 212
+    box.dispatchEvent(new Event("scroll"))
+    expect(marked()).toBe(false)
+
+    stop()
+    box.scrollTop = 0
+    box.dispatchEvent(new Event("scroll"))
+    expect(marked()).toBe(false)
+    expect(disconnect).toHaveBeenCalled()
   })
 })
