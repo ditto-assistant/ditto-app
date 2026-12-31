@@ -326,6 +326,18 @@ export const WorkflowCard: Component<{
   // The schedule went but the workflow didn't: say so, and don't delete the
   // schedule a second time on the retry.
   const scheduleRemoved = () => removedSchedules().length > 0 && !schedule()
+  // Judged again on every read: a run that is never recorded runs out of time
+  // without the schedule changing.
+  const oneTimeRunning = createMemo(() => {
+    const live = schedule()
+    return (
+      !!live &&
+      isOneTimeRunning(
+        live,
+        Math.max(automations.dataUpdatedAt ?? 0, Date.now())
+      )
+    )
+  })
   const state = createMemo(() => {
     const live = schedule()
     if (live) {
@@ -333,7 +345,7 @@ export const WorkflowCard: Component<{
       // Turned off by the server because it was done, not by a person.
       if (isCompletedByLimit(live)) return "completed"
       if (isOneTimeDone(live)) return "finished"
-      return isOneTimeRunning(live) ? "active" : "paused"
+      return oneTimeRunning() ? "active" : "paused"
     }
     if (scheduleRemoved()) return "manual"
     return props.card.state
@@ -492,8 +504,9 @@ export const WorkflowCard: Component<{
     }
   }
 
-  // A schedule that is done has nothing left to pause or resume.
-  const canToggle = () => state() === "active" || state() === "paused"
+  // A schedule that is done, or on its only run, has nothing left to pause.
+  const canToggle = () =>
+    !oneTimeRunning() && (state() === "active" || state() === "paused")
   const onToggle = () => {
     const id = automationId()
     if (!id) return

@@ -139,7 +139,8 @@ it("changes to Finished after its one-time run, without a reload", async () => {
   await pass(11_000)
   expect(server.reads).toBe(2)
   expect(text()).toContain("Active")
-  expect(text()).not.toContain("Paused")
+  // On its only run: not paused, and nothing left to pause.
+  expect(text()).not.toContain("Pause")
 
   server.automations = [recorded]
   await pass(31_000)
@@ -149,6 +150,19 @@ it("changes to Finished after its one-time run, without a reload", async () => {
 
   await pass(60 * 60_000)
   expect(server.reads).toBe(3)
+})
+
+it("doesn't stay on Active when the run is never recorded", async () => {
+  server.automations = [claimed]
+  vi.setSystemTime(Date.parse("2026-12-31T12:29:10Z"))
+  const text = await show()
+  expect(text()).toContain("Active")
+  await pass(46 * 60_000)
+  expect(text()).toContain("Paused")
+  const { reads } = server
+  expect(reads).toBeLessThan(25)
+  await pass(24 * 60 * 60_000)
+  expect(server.reads).toBe(reads)
 })
 
 it("reads once for many cards of the same workflow", async () => {

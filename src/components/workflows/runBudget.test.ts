@@ -139,6 +139,7 @@ describe("a run the server has started but not recorded", () => {
   const underway = {
     triggerType: "once" as const,
     enabled: false,
+    runAt: "2026-12-31T13:44:00Z",
     nextRunAt: null as string | null,
     updatedAt: "2026-12-31T13:44:02Z",
     runCount: 0,
@@ -147,10 +148,22 @@ describe("a run the server has started but not recorded", () => {
   const at = (time: string) => Date.parse(`2026-12-31T${time}Z`)
 
   it("tells a one-time run that is going from a paused schedule", () => {
-    expect(isOneTimeRunning(underway)).toBe(true)
-    expect(isOneTimeRunning({ ...underway, runsReserved: 0 })).toBe(false)
-    expect(isOneTimeRunning({ ...underway, runCount: 1 })).toBe(false)
-    expect(isOneTimeRunning({ ...underway, triggerType: "cron" })).toBe(false)
+    const now = at("13:44:10")
+    const running = (over: object) =>
+      isOneTimeRunning({ ...underway, ...over }, now)
+    expect(running({})).toBe(true)
+    expect(running({ runsReserved: 0 })).toBe(false)
+    expect(running({ runCount: 1 })).toBe(false)
+    expect(running({ triggerType: "cron" })).toBe(false)
+    // A lost run left the count ahead, then a new time was set and paused.
+    expect(running({ runAt: "2027-01-02T09:00:00Z" })).toBe(false)
+  })
+
+  it("stops counting as going when it is never recorded", () => {
+    expect(isOneTimeRunning(underway, at("14:29:00"))).toBe(true)
+    expect(isOneTimeRunning(underway, at("14:29:03"))).toBe(false)
+    expect(scheduleRecheckDelay(underway, at("14:29:00"))).toBe(7_000)
+    expect(scheduleRecheckDelay(underway, at("14:29:03"))).toBe(false)
   })
 
   it("is looked at every 30 seconds, then less often", () => {
