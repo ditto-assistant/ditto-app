@@ -94909,6 +94909,42 @@
     "Use clear bookmark labels": {
       "hash": "da76eb2761405cca",
       "source": "Use clear bookmark labels"
+    },
+    "Keep the Main agent easy to identify": {
+      "source": "Keep the Main agent easy to identify",
+      "hash": "3a857e8fd3be553d"
+    },
+    "See the Main identifier with long names": {
+      "source": "See the Main identifier with long names",
+      "hash": "264737907769e6f9"
+    },
+    "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar.": {
+      "source": "The Main agent identifier stays visible when an agent has a long name, making it easier to distinguish Main from other agents in the sidebar.",
+      "hash": "c240b9684416b0c7"
+    },
+    "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded.": {
+      "hash": "6f69e724f51400d1",
+      "source": "After you remove a bookmark, Ditto now says “Bookmark removed” so you know the action succeeded."
+    },
+    "Confirm bookmark removal": {
+      "hash": "5f5be191c49f11b4",
+      "source": "Confirm bookmark removal"
+    },
+    "Get clear bookmark updates": {
+      "hash": "e1df21678d70f22b",
+      "source": "Get clear bookmark updates"
+    },
+    "Keep save errors in the open dialog": {
+      "hash": "c7a1af32c91989bb",
+      "source": "Keep save errors in the open dialog"
+    },
+    "See save problems while you work": {
+      "hash": "93f498c31e1d8c0c",
+      "source": "See save problems while you work"
+    },
+    "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording.": {
+      "hash": "fa47f90942a57d39",
+      "source": "When a save fails in agent customization, Projects, message sharing, project editing, group chat creation, or computer settings, the open dialog now explains the problem so you can respond without waiting for a notification after it closes. Agent and Space skill errors also use clearer wording."
     }
   }
 }
