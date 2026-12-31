@@ -225,7 +225,7 @@ body.platform-native.native-keyboard-animating
   color: var(--app-surface);
   font-size: 13px;
   font-weight: 750;
-  transform: translateY(-72px);
+  transform: translateY(calc(-100% - 8px));
 }
 
 .skip-link:focus,

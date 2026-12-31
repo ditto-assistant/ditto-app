@@ -54,3 +54,11 @@ describe("V2 mobile surface header rhythm", () => {
     )
   })
 })
+
+it("keeps multiline skip links clear of header controls until focused", () => {
+  const link = styles.match(/\.skip-link\s*\{([^}]*)\}/)?.[1]
+  expect(link).toContain("transform: translateY(calc(-100% - 8px))")
+  expect(styles).toMatch(
+    /\.skip-link:focus-visible\s*\{\s*transform: translateY\(0\)/
+  )
+})
