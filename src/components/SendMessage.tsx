@@ -528,6 +528,10 @@ import { useComposioApps } from "@/hooks/useComposioApps"
 import { useRecipesList } from "@/hooks/useRecipes"
 import { useGitHubRepos, useGitHubStatus } from "@/hooks/useGitHub"
 import { useGoogleStatus } from "@/hooks/useGoogleApps"
+import {
+  googleProductMentionOptions,
+  isGoogleMentionSlug,
+} from "@/lib/googleProductMentions"
 import { useMCPServersList } from "@/hooks/useMCPServers"
 import { useNativeApps } from "@/hooks/useNativeApps"
 import type { MCPServer } from "@/api/mcpServers"
@@ -3309,32 +3313,34 @@ export default function SendMessage(props: SendMessageProps) {
     // four via `scope` above); `githubRepos`'s key embeds `uid` only. Both
     // are tracked in this scope, so a term or an account/thread switch
     // re-runs the memo and re-reads the (possibly new) entry.
-    const connectedApps =
+    const connectedCatalogApps =
       composioApps.status !== "success"
         ? []
         : (untrackedQueryData(composioApps)?.pages ?? [])
             .flatMap((page) => page.apps)
             .filter((app) => app.connectionStatus === "connected")
-            .filter(
-              (app) =>
-                app.slug.toLowerCase() !== "github" || !nativeGitHubConnected
-            )
-            .map((app) => {
-              const token = appMentionToken(app.slug)
-              return {
-                key: `app:${app.slug}`,
-                kind: "app" as const,
-                label: app.name,
-                detail: app.description.trim() || "Connected app",
-                token,
-                iconUrl: app.iconUrl,
-                contextMention: {
-                  type: "app" as const,
-                  id: app.slug,
-                  token,
-                },
-              }
-            })
+    const connectedApps = connectedCatalogApps
+      .filter(
+        (app) =>
+          !isGoogleMentionSlug(app.slug) &&
+          (app.slug.toLowerCase() !== "github" || !nativeGitHubConnected)
+      )
+      .map((app) => {
+        const token = appMentionToken(app.slug)
+        return {
+          key: `app:${app.slug}`,
+          kind: "app" as const,
+          label: app.name,
+          detail: app.description.trim() || "Connected app",
+          token,
+          iconUrl: app.iconUrl,
+          contextMention: {
+            type: "app" as const,
+            id: app.slug,
+            token,
+          },
+        }
+      })
     const githubApp: MentionOption[] = nativeGitHubConnected
       ? [
           {
@@ -3352,27 +3358,14 @@ export default function SendMessage(props: SendMessageProps) {
           },
         ]
       : []
-    const googleWorkspaceConnected =
-      googleStatus.status === "success" &&
-      !!untrackedQueryData(googleStatus)?.isConnected
-    const googleWorkspaceApp: MentionOption[] = googleWorkspaceConnected
-      ? [
-          {
-            key: "app:google-workspace",
-            kind: "app",
-            label: "Google Workspace",
-            detail:
-              "Legacy Gmail, Drive, Calendar, Docs, and Sheets connection",
-            token: appMentionToken("google-workspace"),
-            iconKind: "google",
-            contextMention: {
-              type: "app",
-              id: "google-workspace",
-              token: appMentionToken("google-workspace"),
-            },
-          },
-        ]
-      : []
+    // One row per Google product, whichever Google connection has it.
+    const googleApps: MentionOption[] = googleProductMentionOptions(
+      connectedCatalogApps,
+      googleStatus.status === "success"
+        ? (untrackedQueryData(googleStatus) ?? undefined)
+        : undefined,
+      t
+    )
     void ownedApps.dataUpdatedAt
     const nativeOwnedApps: MentionOption[] = (
       untrackedQueryData(ownedApps)?.apps ?? []
@@ -3404,7 +3397,7 @@ export default function SendMessage(props: SendMessageProps) {
     )
     const apps = mergeAppMentionOptions(
       nativeOwnedApps,
-      [...githubApp, ...googleWorkspaceApp, ...localXApp],
+      [...githubApp, ...googleApps, ...localXApp],
       connectedApps
     )
     // React to successful cache revisions without reading Solid Query's data
