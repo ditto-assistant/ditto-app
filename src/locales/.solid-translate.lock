@@ -97293,6 +97293,286 @@
     "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security.": {
       "hash": "0aa4111ba99d1ecd",
       "source": "Chat can't use a sovereign space. Its memories are in Settings, under Privacy & security."
+    },
+    "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again.": {
+      "source": "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again.",
+      "hash": "0edf6fcdecfd2a70"
+    },
+    "After signing in to Ditto Desktop, you can find chats created while signed out from the account menu and open them read-only. The account you signed into stays active, and the sign-in step now appears in the main area.": {
+      "source": "After signing in to Ditto Desktop, you can find chats created while signed out from the account menu and open them read-only. The account you signed into stays active, and the sign-in step now appears in the main area.",
+      "hash": "0a3d1c99e6f21866"
+    },
+    "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage.": {
+      "source": "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage.",
+      "hash": "c456ecaf196e6f20"
+    },
+    "Build and run workflows more easily": {
+      "source": "Build and run workflows more easily",
+      "hash": "5538e2e690a5546e"
+    },
+    "Choose a Space, organization, or account": {
+      "source": "Choose a Space, organization, or account",
+      "hash": "de2ff691541169c6"
+    },
+    "Choose how many runs to start": {
+      "source": "Choose how many runs to start",
+      "hash": "70445e34e477d8f7"
+    },
+    "Create private Sovereign Spaces": {
+      "source": "Create private Sovereign Spaces",
+      "hash": "052c415e364ddca5"
+    },
+    "Desktop Live can read text from the front window or a window you name, and can use its Computer Use helper when macOS blocks direct screen capture. Your Computer Use setting stays on across launches until you turn it off, press STOP, or sign out.": {
+      "source": "Desktop Live can read text from the front window or a window you name, and can use its Computer Use helper when macOS blocks direct screen capture. Your Computer Use setting stays on across launches until you turn it off, press STOP, or sign out.",
+      "hash": "4c47240889a0f7ef"
+    },
+    "Ditto Browser now waits for same-site frames that load after the main page, so their text is less likely to be missing when Desktop Live reads a page. When macOS can't identify the active window, Live lists the open windows instead of guessing.": {
+      "source": "Ditto Browser now waits for same-site frames that load after the main page, so their text is less likely to be missing when Desktop Live reads a page. When macOS can't identify the active window, Live lists the open windows instead of guessing.",
+      "hash": "2e40ef5ded73f7d6"
+    },
+    "Do more from the Desktop launcher": {
+      "source": "Do more from the Desktop launcher",
+      "hash": "2cd363e7fa750ba9"
+    },
+    "Done and Won't do items no longer show Ship as their main action. Reopen a to-do to make Ship available again.": {
+      "source": "Done and Won't do items no longer show Ship as their main action. Reopen a to-do to make Ship available again.",
+      "hash": "5179b6ff8c00cad6"
+    },
+    "Download 2B and 9B models for local use": {
+      "source": "Download 2B and 9B models for local use",
+      "hash": "e11e8397494c1cf9"
+    },
+    "Editing an account label in the app catalog now keeps keyboard focus in place. If loading the catalog fails, you can retry without losing your place.": {
+      "source": "Editing an account label in the app catalog now keeps keyboard focus in place. If loading the catalog fails, you can retry without losing your place.",
+      "hash": "5dc1c1da07594b27"
+    },
+    "Find a chat or project by name in the launcher and open it directly, so you can get to the conversation or work you need without searching elsewhere.": {
+      "source": "Find a chat or project by name in the launcher and open it directly, so you can get to the conversation or work you need without searching elsewhere.",
+      "hash": "03d7771f38f1e7fb"
+    },
+    "Find groups in Chat details": {
+      "source": "Find groups in Chat details",
+      "hash": "e13473a7652c566f"
+    },
+    "Focus the Desktop launcher where you need it": {
+      "source": "Focus the Desktop launcher where you need it",
+      "hash": "4412c29c12661884"
+    },
+    "Follow Space merges to completion": {
+      "source": "Follow Space merges to completion",
+      "hash": "2522819183355b64"
+    },
+    "Get clearer launcher account-switch feedback": {
+      "source": "Get clearer launcher account-switch feedback",
+      "hash": "6ae6083b6a7fc7dc"
+    },
+    "Get suggestions to save usage": {
+      "source": "Get suggestions to save usage",
+      "hash": "bae1a7b68a023740"
+    },
+    "Go straight to a result by name": {
+      "source": "Go straight to a result by name",
+      "hash": "33558c3cc00175cb"
+    },
+    "Hear when Skip is available": {
+      "source": "Hear when Skip is available",
+      "hash": "970d20ce7fa05533"
+    },
+    "Hide Ship for finished to-dos": {
+      "source": "Hide Ship for finished to-dos",
+      "hash": "1d7b6330421d59f9"
+    },
+    "Holding Enter after opening the app menu or a shared agent no longer reopens it when the key repeats.": {
+      "source": "Holding Enter after opening the app menu or a shared agent no longer reopens it when the key repeats.",
+      "hash": "0012c35feff595e3"
+    },
+    "Holding Enter while renaming a workflow or expanding a Won't do item no longer repeats the action.": {
+      "source": "Holding Enter while renaming a workflow or expanding a Won't do item no longer repeats the action.",
+      "hash": "c6b988e54641e9d8"
+    },
+    "In Chat details, the group row resets when you switch tabs and fades at the edge when more groups are available to scroll through.": {
+      "source": "In Chat details, the group row resets when you switch tabs and fades at the edge when more groups are available to scroll through.",
+      "hash": "5232057d362ad747"
+    },
+    "Include frames that finish loading later": {
+      "source": "Include frames that finish loading later",
+      "hash": "340d9cb580e98eeb"
+    },
+    "Keep Chat details in view": {
+      "source": "Keep Chat details in view",
+      "hash": "3efd7ab8f70a2682"
+    },
+    "Keep completed to-dos focused on their status": {
+      "source": "Keep completed to-dos focused on their status",
+      "hash": "7ba65036b0a9c51d"
+    },
+    "Keep keyboard focus through edits and retries": {
+      "source": "Keep keyboard focus through edits and retries",
+      "hash": "2ca1bba7f478ca15"
+    },
+    "Keep signed-out chats available after signing in": {
+      "source": "Keep signed-out chats available after signing in",
+      "hash": "793a1ffa2c702234"
+    },
+    "Keep the app menu and shared agents from reopening": {
+      "source": "Keep the app menu and shared agents from reopening",
+      "hash": "7d2ffe9b92cea8d3"
+    },
+    "Keep your place while managing connectors": {
+      "source": "Keep your place while managing connectors",
+      "hash": "2bc57154354ed1da"
+    },
+    "Make launcher music controls clearer": {
+      "source": "Make launcher music controls clearer",
+      "hash": "da0b68ebf4d92c66"
+    },
+    "Manage Spaces and choose their agents": {
+      "source": "Manage Spaces and choose their agents",
+      "hash": "2ac05ed1c48dedf9"
+    },
+    "Open chats and projects from the Desktop launcher": {
+      "source": "Open chats and projects from the Desktop launcher",
+      "hash": "a397b8ab2b17a7aa"
+    },
+    "Prevent held Enter from repeating workflow actions": {
+      "source": "Prevent held Enter from repeating workflow actions",
+      "hash": "3a7865ac9fe34440"
+    },
+    "Read more of your browser pages in Desktop Live": {
+      "source": "Read more of your browser pages in Desktop Live",
+      "hash": "f3b36b7017929967"
+    },
+    "Read windows and keep Computer Use ready": {
+      "source": "Read windows and keep Computer Use ready",
+      "hash": "ac9c5b9711f9e40b"
+    },
+    "Reopen chats you started while signed out": {
+      "source": "Reopen chats you started while signed out",
+      "hash": "6303d780546d118e"
+    },
+    "Run a terminal command": {
+      "source": "Run a terminal command",
+      "hash": "a01d36711585f142"
+    },
+    "Run local models with Sovereign Memory": {
+      "source": "Run local models with Sovereign Memory",
+      "hash": "f64f74f496f36de2"
+    },
+    "Save agent edits with confidence": {
+      "source": "Save agent edits with confidence",
+      "hash": "a1bd176ef8921fbe"
+    },
+    "Save model changes with the rest of your edits": {
+      "source": "Save model changes with the rest of your edits",
+      "hash": "c18a6757bb34e748"
+    },
+    "Screen readers can now announce the Desktop launcher's music controls. The Skip hint appears only when Ditto can skip the current track.": {
+      "source": "Screen readers can now announce the Desktop launcher's music controls. The Skip hint appears only when Ditto can skip the current track.",
+      "hash": "cf000c5b43fa47f3"
+    },
+    "Scroll long file and link lists on their own": {
+      "source": "Scroll long file and link lists on their own",
+      "hash": "0461bbbc480a5c1c"
+    },
+    "See account-switch failures right away": {
+      "source": "See account-switch failures right away",
+      "hash": "ea6478b4911be6f7"
+    },
+    "See Ditto in the floating Live window": {
+      "source": "See Ditto in the floating Live window",
+      "hash": "476c67229a961940"
+    },
+    "See weekly plans as usage": {
+      "source": "See weekly plans as usage",
+      "hash": "fc8e2d645bc38905"
+    },
+    "See when more groups are available": {
+      "source": "See when more groups are available",
+      "hash": "4ef32714b98bcd88"
+    },
+    "Set up agent skills more easily": {
+      "source": "Set up agent skills more easily",
+      "hash": "0da34c2b8420f92d"
+    },
+    "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now.": {
+      "source": "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now.",
+      "hash": "2380c20535e28595"
+    },
+    "Sovereign Memory now supports Spaces for organizing private work and selecting the agents you want to use with each one.": {
+      "source": "Sovereign Memory now supports Spaces for organizing private work and selecting the agents you want to use with each one.",
+      "hash": "7f243520f367336f"
+    },
+    "Start a launcher entry with ! to run a terminal command from the launcher.": {
+      "source": "Start a launcher entry with ! to run a terminal command from the launcher.",
+      "hash": "e40a7307cbd208ab"
+    },
+    "Stay with large Space merges": {
+      "source": "Stay with large Space merges",
+      "hash": "d1250b19861cd5f1"
+    },
+    "The Desktop launcher now reports a failed account switch immediately. Until Ditto confirms the account, agents stay hidden from launcher scopes, and screen readers can announce the empty status line.": {
+      "source": "The Desktop launcher now reports a failed account switch immediately. Until Ditto confirms the account, agents stay hidden from launcher scopes, and screen readers can announce the empty status line.",
+      "hash": "3e65007e698cc351"
+    },
+    "The floating Live window now shows Ditto's 3D character, with a matching flat version when 3D graphics aren't available.": {
+      "source": "The floating Live window now shows Ditto's 3D character, with a matching flat version when 3D graphics aren't available.",
+      "hash": "5a33456a226fab06"
+    },
+    "The graph editor and its cards now fit phone screens without widening the page, and its controls are easier to use on touch devices.": {
+      "source": "The graph editor and its cards now fit phone screens without widening the page, and its controls are easier to use on touch devices.",
+      "hash": "865ddcff933e9290"
+    },
+    "The workflow editor now asks beside the run field for one or more runs, making the expected number clear as you set up a workflow.": {
+      "source": "The workflow editor now asks beside the run field for one or more runs, making the expected number clear as you set up a workflow.",
+      "hash": "6ff9687c614e4e41"
+    },
+    "Understand your weekly usage": {
+      "source": "Understand your weekly usage",
+      "hash": "66e5a19c538fb78f"
+    },
+    "Use app names for required apps": {
+      "source": "Use app names for required apps",
+      "hash": "388facb9ff114710"
+    },
+    "Use Desktop Live with more confidence": {
+      "source": "Use Desktop Live with more confidence",
+      "hash": "f82f49fe3e9c7e82"
+    },
+    "Use the workflow editor on a phone": {
+      "source": "Use the workflow editor on a phone",
+      "hash": "0be2d98d0bf751b9"
+    },
+    "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.": {
+      "source": "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.",
+      "hash": "ab9380b2da39af5c"
+    },
+    "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving.": {
+      "source": "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving.",
+      "hash": "aa1d33c935e8e532"
+    },
+    "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen.": {
+      "source": "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen.",
+      "hash": "aa777096d8f9956d"
+    },
+    "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace.": {
+      "source": "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace.",
+      "hash": "c3afaa5072db5b58"
+    },
+    "You can scope launcher results to a Space, an organization, or your account, making it easier to find and act on the right chats and agents.": {
+      "source": "You can scope launcher results to a Space, an organization, or your account, making it easier to find and act on the right chats and agents.",
+      "hash": "8e4e0f784a0ba864"
+    },
+    "Move through spreadsheets more easily": {
+      "hash": "5da67e7cbd60a1de",
+      "source": "Move through spreadsheets more easily"
+    },
+    "Navigate cells with Tab": {
+      "hash": "42a22a8bc7025b31",
+      "source": "Navigate cells with Tab"
+    },
+    "While editing a spreadsheet, press Tab to move to the next cell. Spreadsheets also have a sheet icon in the Library, and the Rows & columns menu stays visible instead of being cut off.": {
+      "hash": "e42c465cae9e3a0b",
+      "source": "While editing a spreadsheet, press Tab to move to the next cell. Spreadsheets also have a sheet icon in the Library, and the Rows & columns menu stays visible instead of being cut off."
     }
   }
 }

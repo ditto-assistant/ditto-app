@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Open chats and projects from the Desktop launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Go straight to a result by name",
+          "description": "Find a chat or project by name in the launcher and open it directly, so you can get to the conversation or work you need without searching elsewhere."
+        }
+      ]
+    }
+  ]
+}

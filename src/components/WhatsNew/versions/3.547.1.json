@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clearer launcher account-switch feedback",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See account-switch failures right away",
+          "description": "The Desktop launcher now reports a failed account switch immediately. Until Ditto confirms the account, agents stay hidden from launcher scopes, and screen readers can announce the empty status line."
+        }
+      ]
+    }
+  ]
+}

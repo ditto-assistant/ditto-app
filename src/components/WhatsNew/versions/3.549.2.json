@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Move through spreadsheets more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Navigate cells with Tab",
+          "description": "While editing a spreadsheet, press Tab to move to the next cell. Spreadsheets also have a sheet icon in the Library, and the Rows & columns menu stays visible instead of being cut off."
+        }
+      ]
+    }
+  ]
+}

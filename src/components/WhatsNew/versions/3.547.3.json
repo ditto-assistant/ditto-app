@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep completed to-dos focused on their status",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Hide Ship for finished to-dos",
+          "description": "Done and Won't do items no longer show Ship as their main action. Reopen a to-do to make Ship available again."
+        }
+      ]
+    }
+  ]
+}
