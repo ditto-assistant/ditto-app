@@ -34,6 +34,10 @@ const mockTopSubjects = [
   { id: "top-1", subjectText: "Finance", description: "" },
 ]
 
+const [topError, setTopError] = createSignal<string | null>(null)
+const [topRows, setTopRows] = createSignal(mockTopSubjects)
+const refetchSubjects = vi.fn()
+
 const [mockQuery, setMockQuery] = createSignal<string | null>(null)
 const mockSearchState = {
   subjects: [{ id: "subj-1", subjectText: "React", description: "" }],
@@ -166,7 +170,9 @@ vi.mock("@/hooks/useThreads", () => ({
 vi.mock("@/hooks/useTopSubjects", () => ({
   useTopSubjects: () => ({
     isLoading: () => false,
-    topSubjects: () => mockTopSubjects,
+    topSubjects: topRows,
+    error: topError,
+    refetch: refetchSubjects,
   }),
 }))
 
@@ -468,6 +474,9 @@ describe("NewThreadModal", () => {
     mockActiveThreadId = "main"
     mockKgID = ""
     mockOpeningContext = undefined
+    setTopRows(mockTopSubjects)
+    setTopError(null)
+    refetchSubjects.mockReset()
     mockFetch.mockReset()
     mockToolsEnabled.mockReset()
     mockRequestConfirmation.mockReset().mockResolvedValue(true)
@@ -884,6 +893,54 @@ describe("NewThreadModal", () => {
     } finally {
       subject.subjectText = original
     }
+  })
+
+  it("distinguishes a failed subject load from an empty list and preserves cached suggestions", () => {
+    setTopRows([])
+    render(() => <NewThreadModal />)
+    expect(screen.getByText(/Just name it/)).toBeVisible()
+    setTopError("unavailable")
+    flush()
+    expect(screen.queryByText(/Just name it/)).toBeNull()
+    expect(screen.getByText("Couldn't load subjects")).toBeVisible()
+    setTopRows(mockTopSubjects)
+    flush()
+    expect(screen.queryByText("Couldn't load subjects")).toBeNull()
+    expect(screen.getByRole("button", { name: "Finance" })).toBeVisible()
+  })
+
+  it("retries top subjects once and returns keyboard focus to search on recovery", async () => {
+    setTopRows([])
+    setTopError("unavailable")
+    let finish!: () => void
+    refetchSubjects.mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finish = resolve
+      })
+    )
+    render(() => <NewThreadModal />)
+    const retry = screen.getByRole("button", { name: "Try again" })
+    retry.focus()
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(retry, held)).toBe(false)
+    expect(fireEvent.keyDown(retry, { ...held, isComposing: true })).toBe(true)
+    expect(fireEvent.keyDown(retry, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.click(retry)
+    flush()
+    fireEvent.click(retry)
+    expect(refetchSubjects).toHaveBeenCalledTimes(1)
+    finish()
+    await vi.waitFor(() => expect(retry).not.toBeDisabled())
+    expect(retry).toHaveFocus()
+    refetchSubjects.mockImplementationOnce(async () => {
+      setTopError(null)
+      setTopRows(mockTopSubjects)
+    })
+    fireEvent.click(retry)
+    await vi.waitFor(() =>
+      expect(screen.getByLabelText("Search subjects or memories")).toHaveFocus()
+    )
+    expect(screen.getByRole("button", { name: "Finance" })).toBeVisible()
   })
 
   it("shows every top subject instead of cutting the list off", () => {
