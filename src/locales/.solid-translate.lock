@@ -86,6 +86,18 @@
       "source": "Can't be shared.",
       "hash": "0a754b29f589428a"
     },
+    "Couldn't create the group chat": {
+      "hash": "f26a984c8d6364ac",
+      "source": "Couldn't create the group chat"
+    },
+    "Couldn't import this skill.": {
+      "hash": "bdf59cc694fdc9ad",
+      "source": "Couldn't import this skill."
+    },
+    "Couldn't save skills.": {
+      "hash": "88203df133f62f9b",
+      "source": "Couldn't save skills."
+    },
     "Couldn't share the memories": {
       "source": "Couldn't share the memories",
       "hash": "3657c6897e07004d"
@@ -549,6 +561,10 @@
     "Couldn't turn on Sovereign Memory": {
       "hash": "8a6ce2de5b63c349",
       "source": "Couldn't turn on Sovereign Memory"
+    },
+    "Couldn't update the skill folder.": {
+      "hash": "8666698ef2c3e21a",
+      "source": "Couldn't update the skill folder."
     },
     "Couldn't update your vault. Try again.": {
       "hash": "e94680491ce9efd6",
