@@ -94773,6 +94773,18 @@
     "Keep new agent drafts safe": {
       "hash": "f3d1ae65140c0889",
       "source": "Keep new agent drafts safe"
+    },
+    "Holding Enter no longer skips release notes": {
+      "hash": "b01adc1025995513",
+      "source": "Holding Enter no longer skips release notes"
+    },
+    "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly.": {
+      "hash": "edc50c3c0f878481",
+      "source": "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly."
+    },
+    "Read release notes at your own pace": {
+      "hash": "33f176dbf55849e9",
+      "source": "Read release notes at your own pace"
     }
   }
 }
