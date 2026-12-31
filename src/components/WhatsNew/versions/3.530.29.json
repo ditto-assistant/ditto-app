@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Keep file names and counts accurate",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep slashes in file names",
+          "description": "Renaming a file no longer replaces slashes in its name with hyphens. The file stays in its current folder; use Move to folder to change its location."
+        },
+        {
+          "type": "fixed",
+          "title": "Count file lines correctly",
+          "description": "Text files now show the right line count, including when the file ends with a line break."
+        }
+      ]
+    }
+  ]
+}
