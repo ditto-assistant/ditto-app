@@ -69,6 +69,14 @@ export interface VaultState {
   recallCopyVersion?: number
   /** The owner lets Ditto's server order excerpts this device found. */
   recallRerank?: boolean
+  /**
+   * Where Sovereign private chat runs on this device:
+   * - `"local"`: Zero cloud LLM — strictly loopback 2B/9B model via Desktop IPC (fail-closed)
+   * - `"cloud_zdr"`: Zero data retention cloud model (default)
+   */
+  inferenceMode?: "local" | "cloud_zdr"
+  /** Preferred local model_id when `inferenceMode === "local"`. */
+  localModelId?: string
   recallGrant?: { head: string; peers: string[] }
   recallSeen?: Record<string, number>
   /** Unconfirmed setup or ADD, cleared on a verified acknowledgement or pull. */

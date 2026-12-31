@@ -369,11 +369,13 @@ export function useLauncherSpaces() {
     })
   })
 
+  const readAt = new Map<string, number>()
   const keep = (owner: string, more: (before: AccountRead) => AccountRead) =>
     setRead((before) => {
       // Those that signed out since are forgotten.
       const signedIn = new Set(untrack(accounts).map((account) => account.uid))
       const next = new Map([...before].filter(([id]) => signedIn.has(id)))
+      for (const id of readAt.keys()) if (!signedIn.has(id)) readAt.delete(id)
       if (signedIn.has(owner)) next.set(owner, more(before.get(owner) ?? EMPTY))
       return next
     })
@@ -430,7 +432,6 @@ export function useLauncherSpaces() {
     )
   }
 
-  const readAt = new Map<string, number>()
   /** The accounts that are signed in here but not open, each as itself. */
   const readOthers = async (owner: string): Promise<void> => {
     if (untrack(accounts).length < 2) return

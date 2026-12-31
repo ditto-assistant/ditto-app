@@ -130,6 +130,7 @@ test("buildAdjustedSignOptions restricts sidecar entitlements and skips stapled 
 
   // Standalone sidecars receive minimal sidecar entitlements + hardened runtime.
   for (const name of [
+    "ditto-codemode-sidecar",
     "ditto-computer-launcher",
     "ditto-computer-use",
     "ditto-device-key",

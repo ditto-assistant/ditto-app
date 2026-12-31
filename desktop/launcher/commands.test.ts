@@ -1,16 +1,20 @@
+import { execFile } from "node:child_process"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { promisify } from "node:util"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   commandMatch,
   isDue,
+  isRunnable,
   learnCommands,
   mergeRuns,
   partsOf,
   type Ran,
   rhythm,
   rhythmText,
+  typedCommand,
 } from "./commands"
 import {
   addToZshHistory,
@@ -169,39 +173,39 @@ describe("when a command is due", () => {
   })
 })
 
-describe("commands in the list", () => {
-  const view = (input: Partial<ViewInput>) =>
-    buildView({
-      text: "",
-      asking: false,
-      settingsOpen: false,
-      scope: null,
-      scoping: false,
-      scopes: [],
-      connected: true,
-      files: [],
-      to: null,
-      chats: { apps: [], chats: [], loading: false },
-      openChats: null,
-      apps: [{ id: "/Applications/Google Chrome.app", name: "Google Chrome" }],
-      agents: [],
-      results: [],
-      usage: { items: {}, learned: {} },
-      settings: { shortcut: "Alt+Space", commands: true, terminal: "Ghostty" },
-      shortcutActive: true,
-      spotlight: "none",
-      commands: learnCommands(daily(BOTH), NOW),
-      runs: {},
-      music: null,
-      profiles: [],
-      profileStep: null,
-      now: NOW,
-      ...input,
-    }).groups
+const view = (input: Partial<ViewInput>) =>
+  buildView({
+    text: "",
+    asking: false,
+    settingsOpen: false,
+    scope: null,
+    scoping: false,
+    scopes: [],
+    connected: true,
+    files: [],
+    to: null,
+    chats: { apps: [], chats: [], loading: false },
+    openChats: null,
+    apps: [{ id: "/Applications/Google Chrome.app", name: "Google Chrome" }],
+    agents: [],
+    results: [],
+    usage: { items: {}, learned: {} },
+    settings: { shortcut: "Alt+Space", commands: true, terminal: "Ghostty" },
+    shortcutActive: true,
+    spotlight: "none",
+    commands: learnCommands(daily(BOTH), NOW),
+    runs: {},
+    music: null,
+    profiles: [],
+    profileStep: null,
+    now: NOW,
+    ...input,
+  })
 
+describe("commands in the list", () => {
   it("puts the command first while its name is still being typed", () => {
     for (const text of ["gc", "gcloud", "gcloud login"]) {
-      const [group] = view({ text })
+      const [group] = view({ text }).groups
       expect(group.rows.slice(0, 2).map((row) => row.title)).toEqual([
         BOTH,
         GCLOUD,
@@ -215,19 +219,19 @@ describe("commands in the list", () => {
   })
 
   it("opens on what is due, the whole errand once", () => {
-    const [group] = view({})
+    const [group] = view({}).groups
     expect(group.label).toBe("Time to run")
     expect(group.rows.map((row) => row.title)).toEqual([BOTH])
     expect(group.rows[0].detail).toBe("Usually every day")
     expect(
-      view({ commands: learnCommands(daily(BOTH, HOUR), NOW) })[0].label
+      view({ commands: learnCommands(daily(BOTH, HOUR), NOW) }).groups[0].label
     ).not.toBe("Time to run")
   })
 
   it("shows that one is running, or why it failed", () => {
     const detail = (phase: "running" | "failed", said: string) =>
       view({ runs: { [BOTH]: { phase, said } } })
-        .flatMap(({ rows }) => rows)
+        .groups.flatMap(({ rows }) => rows)
         .filter(({ kind }) => kind === "Command")
         .map((row) => row.detail)
     expect(detail("running", "")).toEqual(["Waiting for you to sign in…"])
@@ -238,7 +242,7 @@ describe("commands in the list", () => {
     const [group] = view({
       commands: learnCommands(daily("brew upgrade", HOUR), NOW),
       runs: { "brew upgrade": { phase: "running", said: "" } },
-    })
+    }).groups
     expect(group.label).toBe("Running")
     expect(group.rows[0].detail).toBe("Running…")
   })
@@ -247,6 +251,67 @@ describe("commands in the list", () => {
     const [command] = learnCommands(daily(GCLOUD), NOW)
     expect(commandMatch("how do i log in to gcloud", command)).toBe(0)
     expect(commandMatch("g", command)).toBe(0)
+  })
+})
+
+describe("a command typed after !", () => {
+  it("reads what follows, and nothing else", () => {
+    expect(typedCommand("! git status ")).toBe("git status")
+    expect(typedCommand(" !ls")).toBe("ls")
+    expect(typedCommand("!")).toBe("")
+    expect(typedCommand("hello!")).toBeNull()
+  })
+
+  it("comes first, then what it could become, all in the terminal", () => {
+    const { mode, groups } = view({ text: "!gcloud" })
+    expect(mode).toBe("terminal")
+    expect(groups.map(({ label }) => label)).toEqual([
+      "Run in Ghostty",
+      "Run before",
+    ])
+    expect(groups[0].rows[0].action).toEqual({
+      type: "run-typed",
+      line: "gcloud",
+    })
+    expect(groups[0].rows[0].tab?.action).toEqual({
+      type: "edit-command",
+      line: BOTH,
+    })
+    expect(groups[1].rows.map(({ action }) => action)).toEqual([
+      { type: "run-typed", line: BOTH },
+      { type: "run-typed", line: GCLOUD },
+    ])
+  })
+
+  it("lists what was run before as soon as ! is typed", () => {
+    const { groups } = view({ text: "!" })
+    expect(groups.map(({ label }) => label)).toEqual(["Run before"])
+    expect(view({ text: "!", commands: [] }).groups).toEqual([])
+  })
+
+  it("does not list the same command twice", () => {
+    const rows = view({ text: `!${GCLOUD}` }).groups.flatMap((g) => g.rows)
+    expect(rows.filter(({ title }) => title === GCLOUD)).toHaveLength(1)
+  })
+
+  it("leaves a message to an agent or with a picture alone", () => {
+    expect(view({ text: "!wow", asking: true }).mode).toBe("prompt")
+    const files = [{ name: "a.png", size: 1, type: "image/png" }]
+    expect(view({ text: "!wow", files }).mode).toBe("prompt")
+  })
+
+  it("takes only a line a terminal can be given", () => {
+    expect(isRunnable("ls -la | wc -l")).toBe(true)
+    expect(isRunnable("for f in *\ndo echo $f\ndone")).toBe(true)
+    for (const line of [
+      "",
+      "  ",
+      "ls\u001b[A",
+      "ls\u0000",
+      null,
+      "x".repeat(5000),
+    ])
+      expect(isRunnable(line)).toBe(false)
   })
 })
 
@@ -395,7 +460,26 @@ describe.skipIf(process.platform === "win32")("running a command", () => {
 
   it("quotes a command for the terminal's script", () => {
     expect(terminalScript("say 'hi'", "/bin/zsh")).toContain(
-      `-c 'say '\\''hi'\\''; exec /bin/zsh -i -l'`
+      `-c 'say '\\''hi'\\''\n\n'"rm -f`
     )
   })
+
+  it.each(["echo ran # why", "echo ran &", "echo ran \\", 'echo ran; echo "'])(
+    "leaves a shell behind after %s",
+    async (line) => {
+      const shell = join(home, "shell")
+      // Stands in for a shell: the one left open says so instead of waiting.
+      await writeFile(
+        shell,
+        '#!/bin/sh\n[ "$3" = -c ] || { echo open; exit; }\nexec /bin/sh -c "$4"\n',
+        { mode: 0o700 }
+      )
+      const script = terminalScript(line, shell).replace("cd ~", "")
+      const file = join(home, "typed.command")
+      // Nothing in it is special to zsh, which isn't on every test machine.
+      await writeFile(file, script)
+      const { stdout } = await promisify(execFile)("/bin/bash", [file])
+      expect(stdout.match(/open/g)).toHaveLength(1)
+    }
+  )
 })

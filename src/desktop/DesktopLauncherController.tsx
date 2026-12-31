@@ -323,8 +323,11 @@ export default function DesktopLauncherController() {
     // An unsaved edit asks first, and may hold the switch back. An answer that
     // comes after this gave up must not switch accounts any more.
     let waiting = true
+    let entering = false
     const held = deferSurfaceLeave(() => {
-      if (waiting) void enter().catch(() => {})
+      if (!waiting) return
+      entering = true
+      void enter().catch(() => {})
     })
     const refused = new Promise<false>((resolve) => {
       if (!held) return
@@ -338,8 +341,10 @@ export default function DesktopLauncherController() {
         return false
       }
     }
-    const opened = await Promise.race([until(entered, OPEN_MS), refused])
+    let opened = await Promise.race([until(entered, OPEN_MS), refused])
     waiting = false
+    // Allowed just before the end, it still gets its time to switch.
+    if (!opened && entering) opened = await until(entered, OPEN_MS)
     if (!opened) return false
     // The Space of the account that was left has to be gone first.
     await new Promise((resolve) => setTimeout(resolve, 40))

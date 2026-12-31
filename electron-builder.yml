@@ -30,6 +30,9 @@ extraResources:
       - ditto-discord-sidecar.exe
       - ditto-telegram-sidecar
       - ditto-telegram-sidecar.exe
+      # Pure-Go Code Mode + No-Sandbox VFS sidecar for Sovereign local execution.
+      - ditto-codemode-sidecar
+      - ditto-codemode-sidecar.exe
       # Present only when their explicit build steps ran; see DEPENDENCIES.md.
       - ditto-harness.node
       - grok

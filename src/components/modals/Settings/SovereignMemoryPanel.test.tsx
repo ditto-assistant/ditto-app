@@ -36,6 +36,8 @@ import {
 import SovereignMemoryPanel, {
   SovereignMemorySection,
 } from "./SovereignMemoryPanel"
+import { useLocalSovereignDevice } from "@/hooks/useSovereignMemory"
+import { queryData } from "@/lib/queryData"
 
 const uid = "panel-user"
 const [activeUid, setActiveUid] = createSignal(uid)
@@ -476,5 +478,657 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
     mount(() => <SovereignMemoryPanel />)
     await screen.findByTestId("sovereign-roster")
     expect(screen.queryByTestId("sovereign-enclave")).toBeNull()
+  })
+
+  it("renders Sovereign Inference Mode selector and local 2B/9B model manager on Desktop", async () => {
+    await enrollThisBrowser()
+    const downloadMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+        revision: "b".repeat(40),
+        dir: "/tmp/models/9b",
+        bytes: 1000,
+      },
+    }))
+    const checkUpdatesMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        checkedAt: Date.now(),
+        notModified: false,
+        catalogVersion: "2026-12-31",
+        updates: [
+          {
+            modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+            currentRevision: "a".repeat(40),
+            latestRevision: "b".repeat(40),
+            version: "v7.0",
+          },
+        ],
+      },
+    }))
+
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: async () => ({
+          ok: true as const,
+          value: {
+            catalogUrl:
+              "https://releases.heyditto.ai/local-models/catalog-v1.json",
+            catalogVersion: "2026-12-30",
+            lastCheckedAt: Date.now(),
+            activeModelId: "ditto/qwen35-2b-codemode-executor:v5.1-mlx-8bit",
+            hardware: {
+              platform: "darwin",
+              arch: "arm64",
+              totalMemBytes: 32 * 1024 ** 3,
+              totalRamGb: 32,
+              isAppleSilicon: true,
+              tier: "apple_silicon_high",
+              preferredFormat: "mlx",
+              recommendedExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              recommendedQuantization: "mlx-8bit",
+              companionMode: "local_mlx_8bit",
+              rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+            },
+            recommendation: {
+              primaryExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              alternateExecutorIds: [
+                "ditto/qwen35-2b-codemode-executor:v5.1-mlx-8bit",
+              ],
+              companionModelIds: [],
+              hardware: {
+                platform: "darwin",
+                arch: "arm64",
+                totalMemBytes: 32 * 1024 ** 3,
+                totalRamGb: 32,
+                isAppleSilicon: true,
+                tier: "apple_silicon_high",
+                preferredFormat: "mlx",
+                recommendedExecutorId:
+                  "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+                recommendedQuantization: "mlx-8bit",
+                companionMode: "local_mlx_8bit",
+                rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+              },
+            },
+            updates: [],
+            models: [
+              {
+                manifest: {
+                  schema_version: "ditto-local-model-manifest-v1",
+                  model_id:
+                    "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+                  display_name: "Ditto 9B Executor (MLX 8-bit)",
+                  hf_repo: "heyditto/qwen35-9b-mlx-8bit",
+                  revision: "b".repeat(40),
+                  role: "executor",
+                  format: "mlx",
+                  sha256: "c".repeat(64),
+                  quantization: "mlx-8bit",
+                  context_window: 131072,
+                  memory_mb_estimate: 10800,
+                  license: "Apache-2.0",
+                  runtime: { supports_vision: true },
+                },
+                recommended: true,
+                recommendedPrimary: true,
+                installed: true,
+                active: false,
+                activeRevision: "a".repeat(40),
+                installedDir: "/tmp/models/9b",
+                installedBytes: 10_800_000_000,
+                canRollback: true,
+                priorRevisions: ["0".repeat(40)],
+                updateAvailable: true,
+                updateInfo: null,
+                downloading: null,
+              },
+            ],
+          },
+        }),
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "running" as const,
+            managed: true,
+            engine: "vllm-mlx",
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+            servedModel: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+            pid: 1234,
+            healthy: true,
+            reachable: true,
+            models: [],
+            maxModelLen: 131072,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+        localModelsCheckUpdates: checkUpdatesMock,
+        localModelsDownload: downloadMock,
+      },
+    }
+
+    try {
+      mount(() => <SovereignMemoryPanel />)
+      expect(
+        await screen.findByTestId("sovereign-local-models-card")
+      ).toBeInTheDocument()
+      expect(
+        await screen.findByTestId("sovereign-runtime-badge")
+      ).toHaveTextContent("Healthy")
+      expect(screen.getByTestId("model-recommended-badge")).toHaveTextContent(
+        "Recommended"
+      )
+      expect(screen.getByTestId("model-update-badge")).toHaveTextContent(
+        "Update available"
+      )
+      expect(screen.getByTestId("model-rollback-button")).toBeInTheDocument()
+
+      // Switch to Local model mode and verify DataFlowContract updates accordingly.
+      await fireEvent.click(screen.getByTestId("sovereign-mode-local"))
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).toHaveTextContent("Local model mode is on")
+      )
+
+      // Trigger OTA update check and download.
+      await fireEvent.click(screen.getByTestId("sovereign-check-model-updates"))
+      await waitFor(() => expect(checkUpdatesMock).toHaveBeenCalledOnce())
+      await fireEvent.click(screen.getByTestId("model-download-button"))
+      await waitFor(() => expect(downloadMock).toHaveBeenCalledOnce())
+
+      // Downloading with activate: true must sync localModelId in vault state.
+      const deviceStore = createBrowserDeviceStore()
+      await waitFor(async () => {
+        const savedState = await deviceStore.loadState(uid)
+        expect(savedState.localModelId).toBe(
+          "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit"
+        )
+      })
+
+      // Remount with saved local mode: DataFlowContract must never flash Cloud ZDR text.
+      cleanup()
+      mount(() => <SovereignMemoryPanel />)
+      const flowBeforeLoad = await screen.findByTestId(
+        "sovereign-flow-inference"
+      )
+      expect(flowBeforeLoad.textContent).not.toContain(
+        "zero data retention model"
+      )
+      await waitFor(() =>
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).toHaveTextContent("Local model mode is on")
+      )
+
+      // A transient loadState failure during refresh must NOT overwrite saved local mode with cloud_zdr.
+      const origGet = IDBObjectStore.prototype.get
+      const failStateSpy = vi
+        .spyOn(IDBObjectStore.prototype, "get")
+        .mockImplementation(function (this: IDBObjectStore, ...args) {
+          if (this.name === "state") {
+            throw new Error("transient storage read error")
+          }
+          return origGet.apply(this, args)
+        })
+      try {
+        await fireEvent.click(
+          screen.getByTestId("sovereign-check-model-updates")
+        )
+        await waitFor(() => expect(checkUpdatesMock).toHaveBeenCalledTimes(2))
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).toHaveTextContent("Local model mode is on")
+        expect(
+          screen.getByTestId("sovereign-flow-inference").textContent
+        ).not.toContain("zero data retention model")
+      } finally {
+        failStateSpy.mockRestore()
+      }
+
+      // Must still pass strict customer copy hygiene check.
+      expect(document.body.textContent).not.toMatch(FORBIDDEN_COPY)
+    } finally {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
+
+  it("preserves useLocalSovereignDevice error state when loadState rejects", async () => {
+    await enrollThisBrowser()
+    const origGet = IDBObjectStore.prototype.get
+    const failStateSpy = vi
+      .spyOn(IDBObjectStore.prototype, "get")
+      .mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (this.name === "state") {
+          throw new Error("storage read failed")
+        }
+        return origGet.apply(this, args)
+      })
+    try {
+      const queryRef: {
+        current: ReturnType<typeof useLocalSovereignDevice> | null
+      } = { current: null }
+      function Probe() {
+        const local = useLocalSovereignDevice(() => true)
+        queryRef.current = local
+        return (
+          <div data-testid="local-device-probe">
+            {local.isError ? "error" : local.isSuccess ? "ok" : "pending"}
+          </div>
+        )
+      }
+      mount(() => <Probe />)
+      await waitFor(() =>
+        expect(screen.getByTestId("local-device-probe")).toHaveTextContent(
+          "error"
+        )
+      )
+      expect(queryRef.current?.isSuccess).toBe(false)
+      expect(queryRef.current?.isError).toBe(true)
+      expect(queryData(queryRef.current!)).toBeUndefined()
+    } finally {
+      failStateSpy.mockRestore()
+    }
+  })
+
+  it("handles saveState rejections cleanly in downloadModel and activateModel while still refreshing", async () => {
+    await enrollThisBrowser()
+    const statusMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        catalogUrl: "https://releases.heyditto.ai/local-models/catalog-v1.json",
+        catalogVersion: "2026-12-30",
+        lastCheckedAt: Date.now(),
+        activeModelId: null,
+        hardware: {
+          platform: "darwin",
+          arch: "arm64",
+          totalMemBytes: 32 * 1024 ** 3,
+          totalRamGb: 32,
+          isAppleSilicon: true,
+          tier: "apple_silicon_high",
+          preferredFormat: "mlx",
+          recommendedExecutorId:
+            "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+          recommendedQuantization: "mlx-8bit",
+          companionMode: "local_mlx_8bit",
+          rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+        },
+        recommendation: {
+          primaryExecutorId:
+            "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+          companionModelIds: [],
+        },
+        updates: [],
+        models: [
+          {
+            manifest: {
+              schema_version: "ditto-local-model-manifest-v1" as const,
+              model_id: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              display_name: "Ditto 9B Executor (MLX 8-bit)",
+              hf_repo: "heyditto/qwen35-9b-mlx-8bit",
+              revision: "b".repeat(40),
+              role: "executor" as const,
+              format: "mlx" as const,
+              sha256: "c".repeat(64),
+              quantization: "mlx-8bit",
+              context_window: 131072,
+              memory_mb_estimate: 10800,
+              license: "Apache-2.0",
+              runtime: { supports_vision: true },
+            },
+            recommended: true,
+            recommendedPrimary: true,
+            installed: true,
+            active: false,
+            activeRevision: "a".repeat(40),
+            installedDir: "/tmp/models/9b",
+            installedBytes: 10_800_000_000,
+            canRollback: false,
+            priorRevisions: [],
+            updateAvailable: true,
+            updateInfo: null,
+            downloading: null,
+          },
+        ],
+      },
+    }))
+    const downloadMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+        revision: "b".repeat(40),
+        dir: "/tmp/models/9b",
+        bytes: 1000,
+      },
+    }))
+    const activateMock = vi.fn(async () => ({
+      ok: true as const,
+      value: {
+        modelId: "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+        revision: "a".repeat(40),
+        dir: "/tmp/models/9b",
+      },
+    }))
+
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: statusMock,
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "stopped" as const,
+            managed: false,
+            engine: null,
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: null,
+            servedModel: null,
+            pid: null,
+            healthy: false,
+            reachable: false,
+            models: [],
+            maxModelLen: null,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+        localModelsDownload: downloadMock,
+        localModelsActivate: activateMock,
+      },
+    }
+
+    const origPut = IDBObjectStore.prototype.put
+    const failPutSpy = vi
+      .spyOn(IDBObjectStore.prototype, "put")
+      .mockImplementation(function (this: IDBObjectStore, ...args) {
+        if (this.name === "state") {
+          throw new Error("storage quota exceeded")
+        }
+        return origPut.apply(this, args)
+      })
+
+    try {
+      mount(() => <SovereignMemoryPanel />)
+      await screen.findByTestId("model-download-button")
+      const initialCalls = statusMock.mock.calls.length
+
+      await fireEvent.click(screen.getByTestId("model-download-button"))
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(
+          "Model verified and installed, but couldn't save it as your selected local model."
+        )
+      )
+      await waitFor(() =>
+        expect(statusMock.mock.calls.length).toBeGreaterThan(initialCalls)
+      )
+
+      const callsBeforeActivate = statusMock.mock.calls.length
+      await fireEvent.click(screen.getByTestId("model-activate-button"))
+      await waitFor(() =>
+        expect(toastMock.error).toHaveBeenCalledWith(
+          "Switched active local model, but couldn't save your selection."
+        )
+      )
+      await waitFor(() =>
+        expect(statusMock.mock.calls.length).toBeGreaterThan(
+          callsBeforeActivate
+        )
+      )
+    } finally {
+      failPutSpy.mockRestore()
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
+
+  it("supports WAI-ARIA radio-group roving tabindex and arrow-key navigation for inference mode", async () => {
+    await enrollThisBrowser()
+
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: async () => ({
+          ok: true as const,
+          value: {
+            catalogVersion: "2026-12-31",
+            activeModelId: null,
+            hardware: {
+              platform: "darwin",
+              arch: "arm64",
+              totalMemBytes: 32 * 1024 ** 3,
+              totalRamGb: 32,
+              isAppleSilicon: true,
+              tier: "apple_silicon_high",
+              preferredFormat: "mlx",
+              recommendedExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              recommendedQuantization: "mlx-8bit",
+              companionMode: "local_mlx_8bit",
+              rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+            },
+            recommendation: {
+              primaryExecutorId:
+                "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit",
+              companionModelIds: [],
+            },
+            updates: [],
+            models: [],
+          },
+        }),
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "stopped" as const,
+            managed: false,
+            engine: null,
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: null,
+            servedModel: null,
+            pid: null,
+            healthy: false,
+            reachable: false,
+            models: [],
+            maxModelLen: null,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+      },
+    }
+
+    try {
+      mount(() => <SovereignMemoryPanel />)
+      const localRadio = await screen.findByTestId("sovereign-mode-local")
+      const cloudRadio = screen.getByTestId("sovereign-mode-cloud")
+
+      // Default is cloud_zdr once vault state loads: cloud has tabIndex 0, local has tabIndex -1.
+      await waitFor(() => {
+        expect(cloudRadio).toHaveAttribute("aria-checked", "true")
+        expect(cloudRadio).toHaveAttribute("tabindex", "0")
+        expect(localRadio).toHaveAttribute("aria-checked", "false")
+        expect(localRadio).toHaveAttribute("tabindex", "-1")
+      })
+
+      // ArrowLeft moves focus and selection to Local.
+      cloudRadio.focus()
+      await fireEvent.keyDown(cloudRadio, { key: "ArrowLeft" })
+      await waitFor(() => {
+        expect(localRadio).toHaveAttribute("aria-checked", "true")
+        expect(localRadio).toHaveAttribute("tabindex", "0")
+        expect(cloudRadio).toHaveAttribute("aria-checked", "false")
+        expect(cloudRadio).toHaveAttribute("tabindex", "-1")
+      })
+      expect(document.activeElement).toBe(localRadio)
+
+      // ArrowRight moves focus and selection back to Cloud ZDR.
+      await fireEvent.keyDown(localRadio, { key: "ArrowRight" })
+      await waitFor(() => {
+        expect(cloudRadio).toHaveAttribute("aria-checked", "true")
+        expect(cloudRadio).toHaveAttribute("tabindex", "0")
+        expect(localRadio).toHaveAttribute("aria-checked", "false")
+        expect(localRadio).toHaveAttribute("tabindex", "-1")
+      })
+      expect(document.activeElement).toBe(cloudRadio)
+
+      // Home selects Local; End selects Cloud ZDR.
+      await fireEvent.keyDown(cloudRadio, { key: "Home" })
+      await waitFor(() =>
+        expect(localRadio).toHaveAttribute("aria-checked", "true")
+      )
+      expect(document.activeElement).toBe(localRadio)
+
+      await fireEvent.keyDown(localRadio, { key: "End" })
+      await waitFor(() =>
+        expect(cloudRadio).toHaveAttribute("aria-checked", "true")
+      )
+      expect(document.activeElement).toBe(cloudRadio)
+    } finally {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
+
+  it("clears saved localModelId when deleting the selected model and falls back DataFlowContract to cloud_zdr when local state fails to load", async () => {
+    await enrollThisBrowser()
+    const modelId = "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit"
+    const browserStore = createBrowserDeviceStore()
+    const seeded = await browserStore.loadState(uid)
+    seeded.localModelId = modelId
+    await browserStore.saveState(uid, seeded)
+
+    const deleteMock = vi.fn(async () => ({
+      ok: true as const,
+      value: { deleted: true },
+    }))
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: async () => ({
+          ok: true as const,
+          value: {
+            catalogVersion: "2026-12-31",
+            activeModelId: modelId,
+            hardware: {
+              platform: "darwin",
+              arch: "arm64",
+              totalMemBytes: 32 * 1024 ** 3,
+              totalRamGb: 32,
+              isAppleSilicon: true,
+              tier: "apple_silicon_high",
+              preferredFormat: "mlx",
+              recommendedExecutorId: modelId,
+              recommendedQuantization: "mlx-8bit",
+              companionMode: "local_mlx_8bit",
+              rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+            },
+            recommendation: {
+              primaryExecutorId: modelId,
+              companionModelIds: [],
+            },
+            updates: [],
+            models: [
+              {
+                manifest: {
+                  schema_version: "ditto-local-model-manifest-v1" as const,
+                  model_id: modelId,
+                  display_name: "Ditto 9B Executor (MLX 8-bit)",
+                  hf_repo: "heyditto/qwen35-9b-mlx-8bit",
+                  revision: "a".repeat(40),
+                  role: "executor" as const,
+                  format: "mlx" as const,
+                  sha256: "c".repeat(64),
+                  quantization: "mlx-8bit",
+                  context_window: 131072,
+                  memory_mb_estimate: 10800,
+                  license: "Apache-2.0",
+                  runtime: { supports_vision: true },
+                },
+                recommended: true,
+                recommendedPrimary: true,
+                installed: true,
+                active: true,
+                activeRevision: "a".repeat(40),
+                installedDir: "/tmp/models/9b",
+                installedBytes: 10_800_000_000,
+                canRollback: false,
+                priorRevisions: [],
+                updateAvailable: false,
+                updateInfo: null,
+                downloading: null,
+              },
+            ],
+          },
+        }),
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "stopped" as const,
+            managed: false,
+            engine: null,
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: null,
+            servedModel: null,
+            pid: null,
+            healthy: false,
+            reachable: false,
+            models: [],
+            maxModelLen: null,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+        localModelsDelete: deleteMock,
+      },
+    }
+
+    try {
+      // 1. Deleting the selected model clears state.localModelId cleanly.
+      mount(() => <SovereignMemoryPanel />)
+      await fireEvent.click(await screen.findByTestId("model-delete-button"))
+      await waitFor(() =>
+        expect(toastMock.success).toHaveBeenCalledWith(
+          "Local model removed from this device."
+        )
+      )
+      const afterDelete = await browserStore.loadState(uid)
+      expect(afterDelete.localModelId).toBeUndefined()
+
+      // 2. When local device state query settles with an error on Desktop,
+      //    DataFlowContract settles to the default cloud_zdr copy instead of staying on "Checking inference mode…".
+      cleanup()
+      const origGet = IDBObjectStore.prototype.get
+      const failGetSpy = vi
+        .spyOn(IDBObjectStore.prototype, "get")
+        .mockImplementation(function (this: IDBObjectStore, ...args) {
+          if (this.name === "state") {
+            throw new Error("indexeddb unavailable")
+          }
+          return origGet.apply(this, args)
+        })
+      try {
+        mount(() => <SovereignMemoryPanel />)
+        await waitFor(() => {
+          expect(
+            screen.getByTestId("sovereign-flow-inference")
+          ).toHaveTextContent("zero data retention model")
+        })
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).not.toHaveTextContent("Checking inference mode")
+      } finally {
+        failGetSpy.mockRestore()
+      }
+    } finally {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
   })
 })

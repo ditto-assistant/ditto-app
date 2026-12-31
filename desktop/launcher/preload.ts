@@ -35,6 +35,7 @@ import {
   type OpenChatTarget,
   parseChatTarget,
 } from "./openChatView"
+import { isRunnable, typedCommand } from "./commands"
 import { commandGlyph, commandTitle, musicKeys, offered } from "./music"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
@@ -317,9 +318,12 @@ function run(ui: Elements) {
     // Writing to an agent shows whose face will answer.
     const asking = selected?.action.type === "ask" && view.mode === "prompt"
     const face = asking || view.mode === "chat"
-    ui.mark.replaceChildren(face ? rowIcon(selected) : glyph("search"))
+    const terminal = view.mode === "terminal"
+    ui.mark.replaceChildren(
+      face ? rowIcon(selected) : glyph(terminal ? "terminal" : "search")
+    )
     // The scope stands where the search sign is otherwise.
-    ui.mark.hidden = !ui.scope.hidden && !face
+    ui.mark.hidden = !ui.scope.hidden && !face && !terminal
     const agentId =
       selected?.action.type === "ask"
         ? selected.action.agentId
@@ -348,7 +352,8 @@ function run(ui: Elements) {
               ? "Open"
               : selected.action.type === "copy"
                 ? "Copy"
-                : selected.action.type === "run"
+                : selected.action.type === "run" ||
+                    selected.action.type === "run-typed"
                   ? "Run"
                   : selected.action.type === "music" && state.music
                     ? commandTitle(selected.action.command, state.music)
@@ -369,6 +374,8 @@ function run(ui: Elements) {
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
     if (selected?.action.type === "open-profile")
       hints.push(hint("⌘E", "Nickname"))
+    if (view.mode === "search" && !input.value && !state.selected)
+      hints.push(hint("!", "Terminal"))
     if (["pick", "profiles", "scopes"].includes(view.mode))
       hints.push(hint("esc", "Back"))
     else if (tab) {
@@ -433,6 +440,7 @@ function run(ui: Elements) {
       now: Date.now(),
     })
     rows = view.groups.flatMap((group) => group.rows)
+    ui.bar.classList.toggle("is-terminal", view.mode === "terminal")
     const picking = state.to?.step === "pick"
     if (!picking && !lookingForChats()) doneListing()
     ui.quote.textContent = picking ? state.message : ""
@@ -494,11 +502,20 @@ function run(ui: Elements) {
         )
       )
     }
+    if (view.mode === "terminal" && rows.length === 0)
+      ui.list.append(
+        element(
+          "div",
+          "empty",
+          `Type a command to run in ${state.settings.terminal}`
+        )
+      )
     if (view.mode === "profiles" && rows.length === 0 && input.value)
       ui.list.append(element("div", "empty", "No profile by that name"))
     if (view.mode === "scopes" && rows.length === 0)
       ui.list.append(element("div", "empty", "No space by that name"))
-    if (view.mode !== "scopes" && !picking && state.scope && rows.length === 0)
+    const looking = view.mode === "search" || view.mode === "prompt"
+    if (looking && state.scope && rows.length === 0)
       ui.list.append(
         element("div", "empty", `No agents found in ${state.scope.name}`)
       )
@@ -606,6 +623,8 @@ function run(ui: Elements) {
         searchTimer = setTimeout(() => void findChats(), 120)
       return
     }
+    // A command can hold a password. It stays on this Mac.
+    if (view.mode === "terminal") return
     // Names answer at once; Ditto's own search follows when typing pauses.
     if (query.length >= 2 && query.length <= 64)
       searchTimer = setTimeout(() => void invoke("search", query), 120)
@@ -622,6 +641,7 @@ function run(ui: Elements) {
     !state.asking &&
     !state.settingsOpen &&
     !state.profileSteps.length &&
+    typedCommand(input.value) === null &&
     (couldBeName(input.value) || normalizeQuery(input.value).length === 1)
 
   /** Ditto keeps its chat list fresh only while the bar is looking for one. */
@@ -1049,6 +1069,23 @@ function run(ui: Elements) {
         clear()
         await invoke("run", action.line, query, inTerminal || action.terminal)
         return
+      case "run-typed":
+        if (!isRunnable(action.line)) {
+          say("That command can’t be run from here")
+          return
+        }
+        clear()
+        if (await invoke("run-typed", action.line)) return
+        // It didn't open, so what was typed comes back with the reason.
+        if (!input.value) {
+          const notice = ui.notice.textContent ?? ""
+          show(null, `!${action.line}`)
+          say(notice)
+        }
+        return
+      case "edit-command":
+        show(null, `!${action.line}`)
+        return
       case "open-profile":
         clear()
         await invoke("open-profile", action.id, query, action.url)
@@ -1083,7 +1120,7 @@ function run(ui: Elements) {
         return
       case "shortcut": {
         const ok = await invoke("shortcut", action.accelerator)
-        say(ok ? "" : "Another app is using that shortcut")
+        say(ok ? "" : "That shortcut is already in use")
         return
       }
       case "keyboard-settings":
@@ -1256,6 +1293,8 @@ function run(ui: Elements) {
         move(1)
       } else if (state.scope) {
         // Chats in other apps are not in a scope.
+      } else if (view.mode === "terminal") {
+        // Nothing to complete, and a command is no message for a chat.
       } else if (state.to?.step !== "pick") pick(null)
       else if (row) void act(row.action)
     } else handled = false

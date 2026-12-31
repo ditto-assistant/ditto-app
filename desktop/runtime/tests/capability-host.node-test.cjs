@@ -568,3 +568,35 @@ test("OmniSynth tools are bounded, token-isolated and gated per account", async 
   const argv = fs.readFileSync(log, "utf8").trim().split("\n").map(JSON.parse).at(-1)
   assert.ok(argv.some((arg) => arg.endsWith("pi-omnisynth-extension.mjs")))
 })
+
+test("switching accounts cancels active sovereignExecutor runs on the deactivated account without touching the new account", async (t) => {
+  const { host } = runtime(t)
+  await host.call("memory.status", "account-a")
+  const ctxA = host.account("account-a")
+  let cancelledA = 0
+  let cancelledB = 0
+  ctxA.sovereignExecutor = {
+    cancel() {
+      cancelledA += 1
+      return true
+    },
+    close() {},
+  }
+
+  // Switching to account-b deactivates account-a and cancels its sovereign executor runs.
+  await host.call("memory.status", "account-b")
+  assert.equal(cancelledA, 1)
+
+  const ctxB = host.account("account-b")
+  ctxB.sovereignExecutor = {
+    cancel() {
+      cancelledB += 1
+      return true
+    },
+    close() {},
+  }
+  // Subsequent calls for account-b do not cancel account-b's executor.
+  await host.call("memory.status", "account-b")
+  assert.equal(cancelledB, 0)
+  assert.equal(cancelledA, 1)
+})

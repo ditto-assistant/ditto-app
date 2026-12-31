@@ -404,6 +404,32 @@ describe("DesktopLauncherController", () => {
     }
   )
 
+  it("waits for a switch that was allowed at the last moment", async () => {
+    twoAccounts()
+    mocks.switchAccount.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      setUser({ uid: "u2" })
+    })
+    let dirty = true
+    let answer = (_leave: boolean) => {}
+    const unregister = registerSurfaceLeaveGuard({
+      shouldBlock: () => dirty,
+      beforeLeave: () => new Promise((resolve) => (answer = resolve)),
+    })
+    try {
+      const { api, prompt } = mount()
+      prompt(inStudio)
+      await vi.advanceTimersByTimeAsync(4_800)
+      dirty = false
+      answer(true)
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(mocks.submit).toHaveBeenCalledTimes(1)
+      expect(api.promptDone).toHaveBeenCalledWith("p", true, undefined)
+    } finally {
+      unregister()
+    }
+  })
+
   it("names the account of each agent once there are two", async () => {
     twoAccounts()
     const { api } = mount()

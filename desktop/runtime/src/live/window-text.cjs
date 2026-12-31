@@ -48,7 +48,7 @@ function appWindows(result, ownPid) {
         win.is_on_screen !== false &&
         win.on_current_space !== false,
     )
-    .sort((a, b) => (b.z_index ?? 0) - (a.z_index ?? 0));
+    .sort((a, b) => (b.z_index ?? -Infinity) - (a.z_index ?? -Infinity) || 0);
 }
 
 /**
@@ -66,11 +66,18 @@ async function readWindow({ call, ownPid, wanted, describePage, wait }) {
     ? windows.find((win) =>
         [win.app_name, win.title].some((text) => str(text).toLowerCase().includes(name)),
       )
-    : windows[0];
+    : // Without a stacking order the list says nothing about which one is in front.
+      windows.length === 1 || Number.isInteger(windows[0]?.z_index)
+      ? windows[0]
+      : undefined;
   if (!target)
     return {
       windows: listed,
-      textError: name ? "No open window matches that name." : "No app window is open.",
+      textError: name
+        ? "No open window matches that name."
+        : windows.length
+          ? "macOS did not say which window is in front. Name one of these windows."
+          : "No app window is open.",
     };
   const found = {
     windows: listed,
