@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Read release notes at your own pace",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Holding Enter no longer skips release notes",
+          "description": "If you hold Enter while viewing release notes, Ditto no longer advances through them or closes the screen unexpectedly."
+        }
+      ]
+    }
+  ]
+}
