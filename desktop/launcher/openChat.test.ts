@@ -50,6 +50,7 @@ const view = (input: Partial<ViewInput>) =>
     to: null,
     chats: { apps: [], chats: [], loading: false },
     openChats: null,
+    openLists: [],
     apps: [claude, slack, clock],
     profiles: [],
     profileStep: null,
@@ -692,6 +693,24 @@ describe("sending to a chat from the app's own list", () => {
       sent: false,
       problem: "Couldn’t open “Launch”.",
     })
+  })
+
+  it("writes in the chat's own box, not in a thread open beside it", async () => {
+    const boxes = [
+      box({ label: "Write your prompt to Claude", y: 700 }),
+      box({ label: "Write your reply to Claude", y: 700, x: 720, w: 260 }),
+    ]
+    for (const name of ["Launch", "Hiring"]) {
+      const it = listing({ boxes: boxes.map((row) => ({ ...row })) })
+      const sent: string[] = []
+      it.app.onReturn = (to: Box) => {
+        sent.push(to.label!)
+        to.value = ""
+      }
+      expect(await sendTo(it, name)).toEqual({ sent: true })
+      expect(sent).toEqual(["Write your prompt to Claude"])
+      expect(it.options.pickBox).not.toHaveBeenCalled()
+    }
   })
 
   it("leaves the open one as it is", async () => {

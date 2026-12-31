@@ -275,13 +275,26 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
    * the bar opens. It asks for no permission.
    */
   const warmUp = async () => {
+    tellLists()
     for (const row of apps) {
       const id = chatAppId(row)
       const source = chatsOf(row)
-      if (id && (Object.hasOwn(store.fields, id) || lists.peek(source)))
-        await lists.refresh({ ...source, freshMs: CHATS_MS })
+      if (!id || !(Object.hasOwn(store.fields, id) || lists.peek(source)))
+        continue
+      const before = lists.peek(source)
+      await lists.refresh({ ...source, freshMs: CHATS_MS })
+      if (lists.peek(source) !== before) tellLists()
     }
   }
+  /** So a chat or project can be found by name before its app is picked. */
+  const tellLists = () =>
+    send({
+      type: "open-lists",
+      lists: apps.flatMap((row) => {
+        const list = chatAppId(row) ? lists.peek(chatsOf(row)) : undefined
+        return list ? [{ ...list, open: "", faces: facesOf(row.id) }] : []
+      }),
+    })
   /** Stops waiting for a permission. Set while one is asked for. */
   let permissionAsked: (() => void) | undefined
 
