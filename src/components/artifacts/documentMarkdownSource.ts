@@ -14,7 +14,7 @@ interface SourceBlock {
   indented: boolean
   /** A later line of the paragraph the block before it belongs to. */
   row: boolean
-  /** A paragraph's later line that would be something else on its own. */
+  /** A paragraph's later line that needs a line above it to stay the same. */
   continues: boolean
 }
 
@@ -26,13 +26,14 @@ export interface DocumentMarkdownSource {
   byText: Map<string, SourceBlock[]>
 }
 
-/** How a list at one depth marks its items. */
+/** How one list marks its items. */
 export interface ListMarkers {
+  depth: number
   bullet?: string
   ordered?: string
 }
 
-/** The markers of the list in `text`, by depth, so an edit can keep them. */
+/** The markers of every list in `text`, in order, so an edit can keep them. */
 export function listMarkers(text = ""): ListMarkers[] {
   const markers: ListMarkers[] = []
   const read = (tokens: Token[], depth: number) => {
@@ -40,9 +41,7 @@ export function listMarkers(text = ""): ListMarkers[] {
       if (token.type !== "list") continue
       const list = token as Tokens.List
       const marker = /^\s*(?:\d+([.)])|([-+*]))/.exec(list.raw)
-      const known = (markers[depth] ??= {})
-      known.ordered ??= marker?.[1]
-      known.bullet ??= marker?.[2]
+      markers.push({ depth, ordered: marker?.[1], bullet: marker?.[2] })
       for (const item of list.items) read(item.tokens, depth + 1)
     }
   }
@@ -102,7 +101,7 @@ export function readDocumentMarkdownSource(
         openEnded: parts.length === 1 && isOpenEnded(text),
         indented: /^[ \t]/.test(text),
         row: row > 0,
-        continues: row > 0 && !isParagraph(text),
+        continues: row > 0 && (/^[ \t]/.test(text) || !isParagraph(text)),
       }
       for (const node of nodes) {
         const current = child < doc.childCount ? doc.child(child) : undefined

@@ -1744,6 +1744,19 @@ const a_b = 1
     )
   })
 
+  it("keeps the marker of each nested list", () => {
+    const file = "* one\n  - sub\n* two\n  + sub\n* three\n  1) sub"
+    const editor = mount(file)
+    typeAfter(editor, "one", " <")
+    expect(reopens(editor)).toBe(file.replace("one", "one <"))
+  })
+
+  it("keeps an indented line below an edited one as it was", () => {
+    const editor = mount("one\n  \\*two\\*\nthree")
+    typeAfter(editor, "one", "!")
+    expect(reopens(editor)).toBe("one!\n  \\*two\\*\nthree")
+  })
+
   const textFile =
     "line one\nline two\n    indented four\n<your name>\n1) first\n2 * 3 * 4 = 24\n\nName\tQty  \nTom &amp; Jerry\nuse \\*x\\*\n"
   it("shows every line of a text file on its own row", () => {

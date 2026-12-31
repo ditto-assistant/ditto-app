@@ -1152,28 +1152,26 @@ const containsSerializedHTML = (value: string): boolean =>
 
 /** How the file wrote a list, so an edit to one item leaves the others. */
 interface ListStyle {
-  markers: ListMarkers[]
+  lists: ListMarkers[]
   /** Later lines of an item start at the margin, as people often type them. */
   atMargin: boolean
 }
 
 /** What a list or quote is made of when it can be written without HTML. */
-interface PlainParts extends ListStyle {
+interface PlainParts {
   texts: Map<Element, string>
+  markers: Map<Element, ListMarkers | undefined>
+  atMargin: boolean
 }
 
 const listLineAtMargin = /\n(?![-+*]\s|\d+[.)]\s)\S/
 
 const listStyle = (replaced = ""): ListStyle => ({
-  markers: listMarkers(replaced),
+  lists: listMarkers(replaced),
   atMargin: listLineAtMargin.test(replaced),
 })
 
-function serializeBlock(
-  element: Element,
-  plain?: PlainParts,
-  depth = 0
-): string {
+function serializeBlock(element: Element, plain?: PlainParts): string {
   const known = plain?.texts.get(element)
   if (known !== undefined) return known
   const tag = element.tagName.toLowerCase()
@@ -1187,20 +1185,21 @@ function serializeBlock(
       Number(element.getAttribute("start") ?? 1),
       element.children.length
     )
+    const marker = plain?.markers.get(element)
     const items = Array.from(element.children).map((item, index) => {
       const task = item.getAttribute("data-type") === "taskItem"
       const prefix = task
-        ? `${plain?.markers[depth]?.bullet ?? "-"} [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
+        ? `${marker?.bullet ?? "-"} [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
         : tag === "ol"
-          ? `${start + index}${plain?.markers[depth]?.ordered ?? "."} `
-          : `${plain?.markers[depth]?.bullet ?? "-"} `
+          ? `${start + index}${marker?.ordered ?? "."} `
+          : `${marker?.bullet ?? "-"} `
       const content = Array.from(item.children)
         .filter((child) => child.tagName !== "LABEL")
         .flatMap((child) =>
           child.tagName === "DIV" ? Array.from(child.children) : [child]
         )
       const body = content
-        .map((child) => serializeBlock(child, plain, depth + 1))
+        .map((child) => serializeBlock(child, plain))
         .join("\n")
         .trim()
       return (
@@ -1219,7 +1218,7 @@ function serializeBlock(
   }
   if (tag === "blockquote") {
     const children = Array.from(element.children).map((child) =>
-      serializeBlock(child, plain, depth)
+      serializeBlock(child, plain)
     )
     return !plain && children.some(containsSerializedHTML)
       ? sanitizeDocumentHtml(element.outerHTML)
@@ -1508,10 +1507,31 @@ const plainBlock = (node: ProseMirrorNode, style: ListStyle): string | null => {
   const parts = new Map(
     Array.from(blocks, (block, index) => [block, texts[index]!])
   )
+  const lists = Array.from(
+    element.parentElement!.querySelectorAll<HTMLElement>("ul,ol")
+  )
+  const markers = new Map(
+    lists.map((list, index) => {
+      let depth = -1
+      for (
+        let outer: Element | null | undefined = list;
+        outer;
+        outer = outer.parentElement?.closest("ul,ol")
+      )
+        depth += 1
+      return [
+        list,
+        // With lists added or removed, go by how deep the list is.
+        lists.length === style.lists.length
+          ? style.lists[index]
+          : style.lists.find((known) => known.depth === depth),
+      ]
+    })
+  )
   for (const atMargin of style.atMargin ? [true, false] : [false]) {
     const markdown = serializeBlock(element, {
-      ...style,
       texts: parts,
+      markers,
       atMargin,
     })
     if (opensAs(markdown, [node])) return markdown
