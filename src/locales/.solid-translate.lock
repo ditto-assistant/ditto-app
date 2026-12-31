@@ -18,6 +18,10 @@
       "hash": "23a269817b0b2ad7",
       "source": "{{count}}w"
     },
+    "{{name}} already uses that.": {
+      "hash": "857431b63c87e52c",
+      "source": "{{name}} already uses that."
+    },
     "{{online}} of {{total}} computers online": {
       "hash": "83e694ead44bf332",
       "source": "{{online}} of {{total}} computers online"
@@ -26,6 +30,18 @@
       "hash": "21876888a2c880b4",
       "source": "A file with this name already exists. Choose another name and try again."
     },
+    "Add ⌥ or ⌃ to those keys.": {
+      "hash": "77ab887341a54181",
+      "source": "Add ⌥ or ⌃ to those keys."
+    },
+    "Add a space": {
+      "hash": "db491cb3088f65c8",
+      "source": "Add a space"
+    },
+    "Add shortcut": {
+      "hash": "239314aefce69686",
+      "source": "Add shortcut"
+    },
     "All of Google in one sign-in": {
       "hash": "991109a369940a97",
       "source": "All of Google in one sign-in"
@@ -33,6 +49,10 @@
     "Anywhere": {
       "hash": "911b14a9b9aeba4a",
       "source": "Anywhere"
+    },
+    "Color for {{name}}": {
+      "hash": "e1eb1595c66457e7",
+      "source": "Color for {{name}}"
     },
     "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording.": {
       "hash": "837daef2a3d8c2a3",
@@ -61,6 +81,14 @@
     "Couldn't refresh remote sessions. Showing their last known status.": {
       "hash": "b06493f6c2a0920f",
       "source": "Couldn't refresh remote sessions. Showing their last known status."
+    },
+    "Every space in this account": {
+      "hash": "c212c84d0de45e76",
+      "source": "Every space in this account"
+    },
+    "Every space in this organization": {
+      "hash": "b19c5826dd68d465",
+      "source": "Every space in this organization"
     },
     "Ditto can't see your screen": {
       "hash": "e39502d5029a265c",
@@ -118,13 +146,33 @@
       "hash": "ac6fc1c2f4c3b1d9",
       "source": "One agent can't hold them all. Remove some skills from either agent, then merge again. Nothing was changed."
     },
+    "Only this space": {
+      "hash": "0bb480d49081f76d",
+      "source": "Only this space"
+    },
+    "Open in one place": {
+      "hash": "6c122d1410a8a523",
+      "source": "Open in one place"
+    },
     "Open the full pull request inbox": {
       "hash": "793d6ba42e82a19a",
       "source": "Open the full pull request inbox"
     },
+    "Orange": {
+      "hash": "78e7771b8b46e11d",
+      "source": "Orange"
+    },
     "Pin to top": {
       "hash": "e961fa7ba88517f8",
       "source": "Pin to top"
+    },
+    "Pink": {
+      "hash": "bd38ed7732402b1a",
+      "source": "Pink"
+    },
+    "Press keys…": {
+      "hash": "7f3420211df62686",
+      "source": "Press keys…"
     },
     "Pull request inbox": {
       "hash": "5d4c13c0b6b9a0ac",
@@ -138,6 +186,10 @@
       "hash": "95a333d85a715c9c",
       "source": "Remove filter: {{name}}"
     },
+    "Remove the shortcut for {{name}}": {
+      "hash": "0829f424c7b10acc",
+      "source": "Remove the shortcut for {{name}}"
+    },
     "Router chats": {
       "hash": "55698c9610dc4054",
       "source": "Router chats"
@@ -149,6 +201,10 @@
     "Search history": {
       "hash": "df165949f5ddf03d",
       "source": "Search history"
+    },
+    "Shortcut for {{name}}": {
+      "hash": "3b99d95ad4e573d2",
+      "source": "Shortcut for {{name}}"
     },
     "Show one sign-in for all of Google": {
       "hash": "1c44761c3bb83ab6",

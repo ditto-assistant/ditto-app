@@ -1,9 +1,10 @@
 import { createSignal, onSettled, Show } from "solid-js"
 import {
   LAUNCHER_SHORTCUTS,
+  type LauncherPatch,
   type LauncherPreferences,
-  type LauncherSettings,
 } from "../../../../desktop/launcher/model"
+import { LauncherScopes } from "./LauncherScopes"
 import {
   SettingsGroup,
   SettingsPage,
@@ -34,7 +35,7 @@ export default function LauncherTabContent() {
     setFailed(!next)
     if (next) setSaved(next)
   }
-  const save = async (patch: Partial<LauncherSettings>) => {
+  const save = async (patch: LauncherPatch) => {
     if (saving()) return
     setSaving(true)
     saves++
@@ -121,6 +122,11 @@ export default function LauncherTabContent() {
                 />
               </Show>
             </SettingsGroup>
+            <LauncherScopes
+              now={now()}
+              saving={saving()}
+              onChange={(scope) => void save({ scope })}
+            />
             <SettingsGroup title={t(msg("Terminal commands"))}>
               <SettingsRow
                 title={t(msg("Suggest commands you run often"))}

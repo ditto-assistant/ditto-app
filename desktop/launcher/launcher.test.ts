@@ -71,6 +71,8 @@ const agent = (id: string, more: Partial<LauncherAgent> = {}) => ({
   face: "",
   space: "",
   elsewhere: false,
+  account: "",
+  scopes: ["everywhere"],
   ...more,
 })
 const agents = [
@@ -83,6 +85,9 @@ const view = (input: Partial<ViewInput>) =>
     text: "",
     asking: false,
     settingsOpen: false,
+    scope: null,
+    scoping: false,
+    scopes: [],
     connected: true,
     files: [],
     to: null,
@@ -360,6 +365,7 @@ describe("launcher input from other windows", () => {
       ran: [],
       nicknames: {},
       fields: {},
+      scopes: {},
     }
     expect(parseStore("nope")).toEqual(empty)
     const field = { role: "AXTextArea", label: "message", id: "", bottom: 0.9 }

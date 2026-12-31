@@ -8,6 +8,7 @@ import {
   type LauncherUsage,
   type UsageEntry,
 } from "./model"
+import { parseSavedScopes, type SavedScope } from "./scopes"
 
 interface LauncherStoreData {
   settings: LauncherSettings
@@ -18,6 +19,8 @@ interface LauncherStoreData {
   nicknames: Record<string, string>
   /** Where messages are written in each chat app. */
   fields: Record<string, KnownField>
+  /** The color and shortcut of each scope. */
+  scopes: Record<string, SavedScope>
 }
 
 const MAX_RAN = 1000
@@ -29,6 +32,7 @@ export function parseStore(value: unknown): LauncherStoreData {
     usage?: { items?: unknown; learned?: unknown }
     nicknames?: unknown
     fields?: unknown
+    scopes?: unknown
   }
   const items: Record<string, UsageEntry> = {}
   for (const [id, entry] of entries(data.usage?.items)) {
@@ -70,6 +74,7 @@ export function parseStore(value: unknown): LauncherStoreData {
     ran: ran.slice(-MAX_RAN),
     nicknames,
     fields,
+    scopes: parseSavedScopes(entries(data.scopes)),
   }
 }
 
@@ -119,6 +124,10 @@ export class LauncherStore {
 
   get fields(): Record<string, KnownField> {
     return this.data.fields
+  }
+
+  get scopes(): Record<string, SavedScope> {
+    return this.data.scopes
   }
 
   update(patch: Partial<LauncherStoreData>): Promise<void> {
