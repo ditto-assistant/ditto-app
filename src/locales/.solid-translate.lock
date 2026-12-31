@@ -64270,6 +64270,14 @@
       "source": "Blocked: this DM proposal lists multiple recipient identifiers and cannot be sent safely.",
       "hash": "e3dc6656daac10bf"
     },
+    "Bookmark removed": {
+      "hash": "9c9fc0c810455ec4",
+      "source": "Bookmark removed"
+    },
+    "Couldn't remove the bookmark": {
+      "hash": "40a9b1785ef3a56b",
+      "source": "Couldn't remove the bookmark"
+    },
     "Bookmark saved": {
       "hash": "8295d8d1d05c41cb",
       "source": "Bookmark saved"

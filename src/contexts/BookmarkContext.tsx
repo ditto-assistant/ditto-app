@@ -106,7 +106,11 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
     if (isBookmarked(pairId)) {
       const id = getBookmarkId(pairId)
       if (id) {
-        deleteArtifact.mutate({ agentId: agentId(), artifactId: id })
+        deleteArtifact.mutate({
+          agentId: agentId(),
+          artifactId: id,
+          bookmark: true,
+        })
       }
     } else {
       try {
