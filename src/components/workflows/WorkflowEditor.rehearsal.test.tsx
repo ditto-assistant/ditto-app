@@ -454,6 +454,30 @@ describe("a needed input with no usual value", () => {
     ).spec
     expect(spec.inputSchema[0].default).toBeUndefined()
   })
+
+  // DITTO-5150: the button at the bottom was off, with the reason far above.
+  it("says so beside Try it, which goes to the field", () => {
+    renderDraft(false, null)
+    const button = screen.getByRole("button", { name: "Try it" })
+    expect(button).toBeEnabled()
+    expect(button).toHaveAccessibleDescription(
+      /It needs a value for Providers first\./
+    )
+    fireEvent.click(button)
+    flush()
+    expect(rh.start).not.toHaveBeenCalled()
+    const field = screen.getByLabelText("Providers", {
+      selector: "[data-rehearsal-need] input",
+    })
+    expect(field).toHaveFocus()
+
+    fireEvent.input(field, { target: { value: "Pinecone" } })
+    flush()
+    expect(button).not.toHaveAccessibleDescription(/It needs a value/)
+    fireEvent.click(button)
+    flush()
+    expect(rh.start).toHaveBeenCalledOnce()
+  })
 })
 
 describe("what a try reports", () => {

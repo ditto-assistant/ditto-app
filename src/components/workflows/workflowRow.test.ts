@@ -130,6 +130,24 @@ describe("dispatchRecipeRun", () => {
     )
     expect(calls).toEqual(["inputs:nda"])
   })
+
+  it("starts a guide's chat even when it declares inputs", () => {
+    const calls: string[] = []
+    dispatchRecipeRun(
+      {
+        id: "guide",
+        runsInChat: true,
+        inputSchema: [
+          { name: "topic", type: "string", required: true, description: "" },
+        ],
+      },
+      {
+        run: (id) => calls.push(`run:${id}`),
+        collectInputs: (id) => calls.push(`inputs:${id}`),
+      }
+    )
+    expect(calls).toEqual(["run:guide"])
+  })
 })
 
 describe("buildWorkflowRows — backing recipe", () => {
