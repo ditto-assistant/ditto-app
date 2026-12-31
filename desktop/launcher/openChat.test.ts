@@ -676,10 +676,12 @@ describe("the faces of listed chats", () => {
       }),
     } as unknown as ChatComputer
     const cut = vi.fn((_picture: Buffer, _window: object, areas: object[]) =>
-      areas.map((_, index) => (index ? null : "data:face"))
+      areas.map((_, index) =>
+        index ? null : { src: "data:face", whole: true }
+      )
     )
     expect(await readFaces(claude, computer, cut)).toEqual({
-      Scout: "data:face",
+      Scout: { src: "data:face", whole: true },
     })
     // Two of one name can't be told apart later, so neither is asked for.
     expect(cut.mock.calls[0][2]).toHaveLength(2)

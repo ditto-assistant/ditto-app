@@ -46,6 +46,7 @@ import { colorDisc, cutOut } from "./faces"
 import {
   accessibilityTurnedOn,
   type ChatComputer,
+  type Face,
   holdClipboard,
   newClaudeChat,
   readFaces,
@@ -138,14 +139,14 @@ function cutFaces(picture: Buffer, window: Frame, areas: Frame[]) {
   return areas.map((area) => {
     const at = { ...area, x: area.x - window.x, y: area.y - window.y }
     const scale = width / window.w
-    const face = cutOut(bitmap, at, scale) ?? colorDisc(bitmap, at, scale)
-    return (
-      face &&
-      nativeImage
-        .createFromBitmap(Buffer.from(face.data), face)
-        .resize({ width: FACE_PX, height: FACE_PX, quality: "best" })
-        .toDataURL()
-    )
+    const whole = cutOut(bitmap, at, scale)
+    const face = whole ?? colorDisc(bitmap, at, scale)
+    if (!face) return null
+    const src = nativeImage
+      .createFromBitmap(Buffer.from(face.data), face)
+      .resize({ width: FACE_PX, height: FACE_PX, quality: "best" })
+      .toDataURL()
+    return { src, whole: whole !== null }
   })
 }
 
@@ -195,7 +196,14 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   /** The conversations the bar was last told an app has. */
   let listed: OpenChats | null = null
   /** By app, then by name. Kept until Ditto quits, and never written down. */
-  const faces = new Map<string, Record<string, string>>()
+  const faces = new Map<string, Record<string, Face>>()
+  const facesOf = (appId: string) =>
+    Object.fromEntries(
+      Object.entries(faces.get(appId) ?? {}).map(([name, { src }]) => [
+        name,
+        src,
+      ])
+    )
   /** Stops waiting for a permission. Set while one is asked for. */
   let permissionAsked: (() => void) | undefined
 
@@ -668,7 +676,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const shown = {
           appId: chatApp.id,
           ...chats,
-          faces: faces.get(chatApp.id),
+          faces: facesOf(chatApp.id),
         }
         listed = shown
         send({ type: "open-chats", listed })
@@ -676,9 +684,16 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         // The names come first: a picture of the window can take a while.
         void readFaces(chatApp, options.computer(), cutFaces).then((seen) => {
           if (!Object.keys(seen).length) return
-          faces.set(chatApp.id, { ...faces.get(chatApp.id), ...seen })
+          const known = Object.entries(faces.get(chatApp.id) ?? {})
+          faces.set(chatApp.id, {
+            ...seen,
+            // One that scrolls half out of view doesn't replace a whole one.
+            ...Object.fromEntries(
+              known.filter(([name, { whole }]) => whole || !seen[name])
+            ),
+          })
           if (listed !== shown) return
-          listed = { ...shown, faces: faces.get(chatApp.id) }
+          listed = { ...shown, faces: facesOf(chatApp.id) }
           send({ type: "open-chats", listed })
         })
         return true

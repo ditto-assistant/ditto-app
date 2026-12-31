@@ -157,6 +157,25 @@ export function readChats(elements: unknown, window: Frame): ChatList {
       frame,
     })
   }
+  // Grok Bot says where the name is only on a tile that has a badge.
+  for (const row of found) {
+    const { frame } = row
+    if (row.face || frame.h < 100 || Math.abs(frame.w / frame.h - 1) > 0.3)
+      continue
+    const like = found.find(
+      (other) =>
+        other.face &&
+        Math.abs(other.frame.w - frame.w) < 4 &&
+        Math.abs(other.frame.h - frame.h) < 4
+    )
+    row.face = like
+      ? {
+          ...like.face!,
+          x: like.face!.x + frame.x - like.frame.x,
+          y: like.face!.y + frame.y - like.frame.y,
+        }
+      : { x: frame.x + 8, y: frame.y + 8, w: frame.w - 16, h: frame.h * 0.7 }
+  }
   // Claude makes a chat a link and a project a button.
   const mixed = [...all.values()].some(
     ({ role, frame }) => role === "AXLink" && frame && inSidebar(frame)

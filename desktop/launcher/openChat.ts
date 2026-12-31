@@ -459,6 +459,12 @@ export async function sendToOpenChat(
   }
 }
 
+export interface Face {
+  src: string
+  /** Not just its color. */
+  whole: boolean
+}
+
 /**
  * Pictures of the chats the app lists, by name. It takes a picture of the
  * window, so it does nothing unless Screen Recording is already on, and it
@@ -467,8 +473,8 @@ export async function sendToOpenChat(
 export async function readFaces(
   app: LauncherApp,
   computer: ChatComputer,
-  cut: (picture: Buffer, window: Frame, areas: Frame[]) => (string | null)[]
-): Promise<Record<string, string>> {
+  cut: (picture: Buffer, window: Frame, areas: Frame[]) => (Face | null)[]
+): Promise<Record<string, Face>> {
   let session: ComputerSession | undefined
   try {
     if (computer.localPolicy?.status().localStopped) return {}

@@ -116,7 +116,36 @@ export function cutOut(
       out.set(data.subarray(from, from + 3), to)
       out[to + 3] = 255
     }
+  mend(out, side)
   return { data: out, width: side, height: side }
+}
+
+/**
+ * A badge drawn over a round picture leaves a bite in its edge. What is on the
+ * other side of the picture fills it.
+ */
+function mend(face: Uint8Array, side: number) {
+  const middle = (side - 1) / 2
+  const holes: number[] = []
+  let inside = 0
+  let outside = 0
+  for (let i = 0; i < side * side; i++) {
+    const x = (i % side) - middle
+    const y = Math.floor(i / side) - middle
+    const far = Math.hypot(x, y)
+    const there = face[i * 4 + 3] > 0
+    if (far > middle + 1) outside += there ? 1 : 0
+    else if (far < middle - 1) {
+      inside++
+      if (!there) holes.push(i)
+    }
+  }
+  // Only a circle with one small piece missing is sure to have been round.
+  if (holes.length > inside * 0.2 || outside > inside * 0.01) return
+  for (const i of holes) {
+    const across = (i - (i % side) + (side - 1 - (i % side))) * 4
+    if (face[across + 3]) face.copyWithin(i * 4, across, across + 4)
+  }
 }
 
 const DISC = 64

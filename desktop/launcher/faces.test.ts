@@ -43,6 +43,17 @@ describe("cutting out a face", () => {
     expect(pixel(face, 0, 0)).toEqual([0, 0, 0, 0])
   })
 
+  it("fills the bite a badge takes out of a round one", () => {
+    const image = shot(100, 100, [
+      [50, 50, 30, 200],
+      [70, 70, 10, 21],
+    ])
+    const face = cutOut(image, area, 1)
+    expect(face?.width).toBe(61)
+    expect(pixel(face, 48, 48)).toEqual([200, 200, 200, 255])
+    expect(pixel(face, 0, 0)).toEqual([0, 0, 0, 0])
+  })
+
   it("finds nothing where there is no face", () => {
     expect(cutOut(shot(100, 100, []), area, 1)).toBeNull()
     expect(cutOut(shot(100, 100, [[50, 50, 6, 200]]), area, 1)).toBeNull()
@@ -72,6 +83,10 @@ it("looks for faces above a tile's name and beside a row's", () => {
   const face = (name: string) => rows.find((row) => row.name === name)?.face
   // On the tile, above the name at 559.
   expect(face("Bot four")).toEqual({ x: 308, y: 458, w: 127, h: 99 })
+  // A tile that doesn't say where its name is, and with none to go by.
+  expect(face("Bot one")).toEqual({ x: 457, y: 146, w: 127, h: 99 })
+  const bare = grokElements().filter(({ role }) => role === "AXButton")
+  expect(readChats(bare, GROK_WINDOW).rows[0].face).toMatchObject({ w: 127 })
   // On the row, left of the name at 350.
   expect(face("Bot 7")).toEqual({ x: 273, y: 775, w: 73, h: 73 })
 })
