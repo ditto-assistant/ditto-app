@@ -206,7 +206,11 @@ describe("saved chats", () => {
   it("say which chats there were, not which one is open", () => {
     const chat = { name: "Plans", section: "Pinned", nth: 0, project: false }
     expect(
-      parseOpenChats({ appId: "a", open: "Plans", chats: [chat, { nth: 1 }] })
+      parseOpenChats({
+        appId: "a",
+        open: "Plans",
+        chats: [chat, { nth: 1 }, { ...chat, nth: -1 }],
+      })
     ).toEqual({ appId: "a", open: "", chats: [chat] })
     expect(parseOpenChats({ chats: [] })).toBeNull()
     expect(parseOpenChats(null)).toBeNull()

@@ -17,6 +17,9 @@ const mocks = vi.hoisted(() => {
 })
 const [sessions, setSessions] = createSignal<Session[]>([])
 const [searching, setSearching] = createSignal(false)
+/** The pause before what was typed is searched for. */
+const [typing, setTyping] = createSignal(false)
+const [failed, setFailed] = createSignal(false)
 const [user, setUser] = createSignal<{ uid: string } | null>(null)
 
 vi.mock("@tanstack/solid-query", async (original) => ({
@@ -32,12 +35,21 @@ vi.mock("@/hooks/useActiveGraph", () => ({
   useActiveGraphKgID: () => () => mocks.kgID,
 }))
 vi.mock("@/hooks/useAppScopedThreads", () => ({
-  useAppScopedThreads: () => ({ sessions: () => [], isFetching: () => false }),
+  useAppScopedThreads: () => ({
+    sessions: () => [],
+    isPending: () => true,
+    isFetching: () => false,
+    isError: () => false,
+    isSearchPending: () => false,
+  }),
 }))
 vi.mock("@/hooks/useThreads", () => ({
-  useThreadSearch: () => ({
+  useThreadSearch: (query: () => string) => ({
     sessions,
+    settledQuery: () => (typing() ? "" : query()),
+    isPending: () => false,
     isFetching: searching,
+    isError: failed,
   }),
 }))
 vi.mock("@/hooks/useChatAgentDirectory", () => ({
@@ -306,11 +318,20 @@ describe("useLauncherChats", () => {
     await settle()
     now.mockReturnValue(Date.now() + 11 * 60_000)
     setSessions([])
-    setSearching(true)
-    result.find("", null)
+    setTyping(true)
+    result.find("des", null)
     await settle()
     expect(titles()).toEqual(["s1"])
+    setSearching(true)
+    setTyping(false)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    // No answer is not the answer that the chat is gone.
+    setFailed(true)
     setSearching(false)
+    await settle()
+    expect(titles()).toEqual(["s1"])
+    setFailed(false)
     await settle()
     expect(titles()).toEqual([])
     now.mockRestore()

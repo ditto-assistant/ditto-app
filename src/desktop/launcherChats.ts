@@ -292,7 +292,7 @@ export function useLauncherChats() {
     old: Set<string>
   }
   let seen = { uid: "", spaces: new Map<string, Seen>() }
-  const remember = (found: readonly Session[], searching: boolean) => {
+  const remember = (found: readonly Session[], answered: boolean) => {
     if (seen.uid !== uid()) seen = { uid: uid(), spaces: new Map() }
     const space = activeKgID() ?? ""
     const here = seen.spaces.get(space) ?? {
@@ -305,11 +305,30 @@ export function useLauncherChats() {
       here.sessions.set(session.id, session)
       here.old.delete(session.id)
     }
-    if (!searching) {
+    if (answered) {
       for (const id of here.old) here.sessions.delete(id)
       here.old.clear()
     }
     return [...here.sessions.values()]
+  }
+
+  /**
+   * The server has said what matches what is typed now. A search starts a
+   * moment after the typing, so one that isn't running may be yet to run.
+   */
+  const answered = (typed: string, appId: string | null) => {
+    const settled = [
+      everywhere,
+      ...(appId && appId !== EMAIL_APP ? [inApp] : []),
+    ]
+    return (
+      everywhere.settledQuery() === typed.trim().slice(0, 128) &&
+      !inApp.isSearchPending() &&
+      settled.every(
+        (search) =>
+          !search.isPending() && !search.isFetching() && !search.isError()
+      )
+    )
   }
 
   const linked = createMemo((): readonly Connection[] => {
@@ -324,7 +343,7 @@ export function useLauncherChats() {
       [...inApp.sessions(), ...everywhere.sessions()].filter(
         (session) => session.type === "external"
       ),
-      everywhere.isFetching() || inApp.isFetching()
+      answered(current.query, current.appId)
     )
     const qualifiers = connectorThreadQualifiers(external)
     const chats: LauncherChat[] = []

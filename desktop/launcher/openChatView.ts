@@ -31,7 +31,10 @@ export function parseOpenChats(saved: unknown): OpenChats | null {
   const chats = row.chats.flatMap((raw: unknown): ListedChat[] => {
     const chat = (raw ?? {}) as Partial<Record<keyof ListedChat, unknown>>
     const { name, section, nth, project } = chat
-    return typeof name === "string" && name && Number.isInteger(nth)
+    return typeof name === "string" &&
+      name &&
+      Number(nth) >= 0 &&
+      Number.isInteger(nth)
       ? [
           {
             name,
