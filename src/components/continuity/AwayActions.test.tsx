@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@solidjs/testing-library"
+import { fireEvent, render, screen, within } from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { flush } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -155,7 +155,7 @@ describe("AwayActions", () => {
     expect(await screen.findByText("Omar created a Bug")).toBeTruthy()
     expect(screen.getByText("12 updates")).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Reply" })).toBeNull()
-    fireEvent.click(screen.getByRole("button", { name: /#jira/ }))
+    fireEvent.click(screen.getByRole("button", { name: /#jira 12/ }))
     expect(openThread).toHaveBeenCalledWith("jira")
     expect(choices()).toEqual([])
   })
@@ -439,7 +439,9 @@ describe("AwayActions", () => {
   it("skips one row by its place in the saved list, and undoes it", async () => {
     server.messages.t2 = [incoming("Which venue?")]
     mount({ actions: [{ kind: "approval", id: "a1" }, reply("t2", "Theo")] })
-    fireEvent.click(await screen.findByRole("button", { name: "Skip: Theo" }))
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Dismiss: Theo" })
+    )
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
     expect(
       await screen.findByRole("button", { name: "Reply: Theo" })
@@ -448,6 +450,169 @@ describe("AwayActions", () => {
       ["skip", 1],
       ["restore", 1],
     ])
+  })
+
+  describe("putting a row away", () => {
+    const row = (name: string) =>
+      screen
+        .getByRole("button", { name })
+        .closest<HTMLElement>("[data-away-swipe]")!
+    /** One finger from the middle of the row, by so many pixels. */
+    const swipe = (el: HTMLElement, dx: number, dy = 0, last = "pointerUp") => {
+      vi.spyOn(el, "clientWidth", "get").mockReturnValue(360)
+      const at = (x: number, y: number) => ({
+        pointerId: 1,
+        pointerType: "touch",
+        isPrimary: true,
+        clientX: 200 + x,
+        clientY: 200 + y,
+      })
+      fireEvent.pointerDown(el, at(0, 0))
+      fireEvent.pointerMove(el, at(dx / 2, dy / 2))
+      fireEvent.pointerMove(el, at(dx, dy))
+      if (last === "pointerUp") fireEvent.pointerUp(el, at(dx, dy))
+      else fireEvent.pointerCancel(el, at(dx, dy))
+      flush()
+    }
+    const two = {
+      actions: [reply("t1"), reply("t2", "Theo")],
+    }
+    beforeEach(() => {
+      server.messages.t2 = [incoming("Which venue?")]
+    })
+
+    it("dismisses with a swipe to the left, one after another", async () => {
+      mount(two)
+      await screen.findByText("Which venue?")
+      swipe(row("Reply: Dana"), -150)
+      swipe(row("Reply: Theo"), -150)
+      expect(await screen.findByText("Dismissed: Dana")).toBeTruthy()
+      expect(await screen.findByText("Dismissed: Theo")).toBeTruthy()
+      expect(choices()).toEqual([
+        ["skip", 0],
+        ["skip", 1],
+      ])
+      expect(screen.getByRole("heading").textContent).toBe("You are caught up.")
+    })
+
+    it("does nothing for a short pull, a scroll or a lost touch", async () => {
+      mount(two)
+      await screen.findByText("Which venue?")
+      swipe(row("Reply: Dana"), -60)
+      swipe(row("Reply: Dana"), -150, 200)
+      swipe(row("Reply: Dana"), -150, 0, "pointerCancel")
+      swipe(row("Reply: Dana"), 150, 0, "pointerCancel")
+      expect(choices()).toEqual([])
+      expect(screen.queryByText("Snooze until")).toBeNull()
+    })
+
+    it("asks for a time after a swipe to the right, and undoes it", async () => {
+      mount(two)
+      await screen.findByText("Which venue?")
+      const before = Date.now()
+      swipe(row("Reply: Theo"), 150)
+      const picker = await screen.findByRole("group", {
+        name: "Snooze until: Theo",
+      })
+      expect(choices()).toEqual([])
+      const later = within(picker).getByText("In 3 hours")
+      fireEvent.pointerDown(later)
+      fireEvent.click(later)
+      expect(await screen.findByText(/^Snoozed until .+: Theo$/)).toBeTruthy()
+      expect(screen.getByRole("heading").textContent).toBe(
+        "One thing needs you."
+      )
+      const { body } = fetchDittoAPI.mock.calls.findLast(
+        ([url]) => url === "/api/v5/home/away-digest"
+      )![2]
+      expect([body.choice, body.index]).toEqual(["snooze", 1])
+      expect(Date.parse(body.until) - before).toBeGreaterThanOrEqual(
+        3 * 3_600_000
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+      expect(
+        await screen.findByRole("button", { name: "Reply: Theo" })
+      ).toBeTruthy()
+    })
+
+    it("brings a row back when its time is over, without a reload", async () => {
+      vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+      try {
+        const snoozedUntil = new Date(Date.now() + 60_000).toISOString()
+        mount({ actions: [{ ...reply("t1"), snoozedUntil }] })
+        expect(screen.queryByText("Dana")).toBeNull()
+        expect(screen.getByRole("heading").textContent).toBe(
+          "You are caught up."
+        )
+        vi.advanceTimersByTime(75_000)
+        flush()
+        expect(screen.getByRole("heading").textContent).toBe(
+          "One thing needs you."
+        )
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it("puts away quiet lines by their own lists", async () => {
+      mount({
+        actions: [{ kind: "job", id: "j1", label: "Q4 plan" }],
+        workflows: [
+          { recipeId: "r0", name: "Gone", runs: 1, state: "skipped" },
+          { recipeId: "r1", name: "Inbox triage", runs: 1 },
+        ],
+        updates: [
+          { sessionId: "s1", provider: "slack", name: "alerts", count: 2 },
+        ],
+      })
+      expect(screen.queryByText("Gone")).toBeNull()
+      for (const name of ["Inbox triage", "alerts", "Q4 plan"]) {
+        fireEvent.click(
+          screen.getByRole("button", { name: `Dismiss: ${name}` })
+        )
+        expect(await screen.findByText(`Dismissed: ${name}`)).toBeTruthy()
+      }
+      const posted = fetchDittoAPI.mock.calls
+        .filter(([url]) => url === "/api/v5/home/away-digest")
+        .map(([, , { body }]) => [body.target, body.index])
+      expect(posted).toEqual([
+        ["workflow", 1],
+        ["update", 0],
+        [undefined, 0],
+      ])
+    })
+
+    it("leaves the other rows as they are", async () => {
+      mount({
+        ...two,
+        workflows: [{ recipeId: "r1", name: "Triage", runs: 1 }],
+      })
+      await screen.findByText("Which venue?")
+      const other = screen.getByText("Which venue?")
+      const same = (step: string) =>
+        expect([step, other.isConnected]).toEqual([step, true])
+      fireEvent.click(screen.getByRole("button", { name: "Snooze: Triage" }))
+      await screen.findByText("In 3 hours")
+      same("asked")
+      fireEvent.click(screen.getByText("In 3 hours"))
+      await screen.findByText(/^Snoozed until/)
+      same("snoozed")
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }))
+      await screen.findByRole("button", { name: "Snooze: Triage" })
+      same("undone")
+      fireEvent.click(screen.getByRole("button", { name: "Dismiss: Dana" }))
+      await screen.findByText("Dismissed: Dana")
+      same("dismissed")
+    })
+
+    it("keeps the row when the choice was not saved", async () => {
+      mount(two)
+      await screen.findByText("Which venue?")
+      fetchDittoAPI.mockResolvedValueOnce({ err: new Error("offline") })
+      swipe(row("Reply: Dana"), -150)
+      expect(await screen.findByRole("alert")).toBeTruthy()
+      expect(screen.getByRole("button", { name: "Reply: Dana" })).toBeTruthy()
+    })
   })
 
   it("lists what else happened below, and opens it", async () => {
@@ -474,12 +639,12 @@ describe("AwayActions", () => {
     expect(
       screen.getByText("Your agents sent 2 messages for you.")
     ).toBeTruthy()
-    fireEvent.click(screen.getByRole("button", { name: /Inbox triage/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Inbox triage/ }))
     expect(openWorkflowTarget).toHaveBeenCalledWith({
       recipeId: "r1",
       runId: "run-1",
     })
-    fireEvent.click(screen.getByRole("button", { name: /Q4 plan/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Q4 plan/ }))
     expect(await opened.promise).toEqual({
       userId: "u1",
       kgID: "",
@@ -535,7 +700,7 @@ describe("AwayActions", () => {
         ?.pages[0].items[0].metadata
 
     mount(awayDigest, client)
-    fireEvent.click(screen.getByRole("button", { name: "Skip: Dana" }))
+    fireEvent.click(screen.getByRole("button", { name: "Dismiss: Dana" }))
     // Fields this build does not know about stay.
     await vi.waitFor(() =>
       expect(digest()).toEqual({
@@ -723,9 +888,9 @@ describe("AwayActions", () => {
     it("skips an email by its place among the emails", async () => {
       mount({ actions: [reply("t1")], emails: [unsent, priya] })
       fireEvent.click(
-        await screen.findByRole("button", { name: "Skip: Priya Raman" })
+        await screen.findByRole("button", { name: "Dismiss: Priya Raman" })
       )
-      expect(await screen.findByText("Skipped: Priya")).toBeTruthy()
+      expect(await screen.findByText("Dismissed: Priya")).toBeTruthy()
       fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
       await screen.findByRole("button", { name: /^Reply: Priya/ })
       const posted = fetchDittoAPI.mock.calls

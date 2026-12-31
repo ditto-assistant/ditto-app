@@ -1,17 +1,10 @@
-import { ChevronUp, X } from "lucide-solid"
+import { ChevronUp } from "lucide-solid"
 import { createEffect, Show } from "solid-js"
 import type { JSX } from "@solidjs/web"
 import { msg, useT } from "@/i18n"
-import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import { revealElement } from "@/lib/chat/scrollController"
 import { cn } from "@/lib/utils"
-
-const awayButton =
-  "inline-flex min-h-11 shrink-0 items-center justify-center rounded-full px-4 text-[15px] font-semibold aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-export const awaySecondary = `${awayButton} bg-muted text-foreground hover:bg-muted/70`
-export const awayQuiet = `${awayButton} px-3 text-muted-foreground! hover:text-foreground!`
-const icon =
-  "inline-flex size-11 shrink-0 items-center justify-center rounded-full text-muted-foreground! hover:bg-muted hover:text-foreground! aria-disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-ring"
+import { awayIcon, AwayLaterIcons, awaySecondary } from "./AwayLater"
 
 /**
  * One thing that needs the person: who, when, what they said, one button. The
@@ -29,6 +22,7 @@ export function AwayRow(props: {
   busy: boolean
   onAction: () => void
   onClose: () => void
+  onSnooze: () => void
   onClear: () => void
   children?: JSX.Element
 }) {
@@ -86,7 +80,7 @@ export function AwayRow(props: {
           fallback={
             <button
               type="button"
-              class={icon}
+              class={awayIcon}
               aria-label={t(msg("Close"))}
               aria-expanded="true"
               onClick={() => props.onClose()}
@@ -105,15 +99,13 @@ export function AwayRow(props: {
           >
             {props.action}
           </button>
-          <button
-            type="button"
-            class={cn(icon, "-ml-2 max-md:hidden")}
-            aria-label={`${t(msg("Skip"))}: ${props.name}`}
-            {...busyControlAttrs(props.busy)}
-            onClick={() => props.onClear()}
-          >
-            <X class="size-[18px]" aria-hidden="true" />
-          </button>
+          <AwayLaterIcons
+            class="-ml-2 max-md:contents"
+            name={props.name}
+            busy={props.busy}
+            onSnooze={() => props.onSnooze()}
+            onClear={() => props.onClear()}
+          />
         </Show>
       </div>
       <Show when={props.open}>

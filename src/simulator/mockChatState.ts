@@ -1,4 +1,4 @@
-import { simulatorAwayEmails } from "./awayMail"
+import { simulatorAwayChoice, simulatorAwayEmails } from "./awayMail"
 import {
   DISCORD_EVENTS_THREAD_ID,
   simulatorDiscordEvents,
@@ -2010,12 +2010,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                       ]
                   ).map((item, i) => ({
                     ...item,
-                    state:
-                      sessionStorage.getItem("sim-away-" + i) === "skip"
-                        ? "skipped"
-                        : sessionStorage.getItem("sim-away-" + i) === "open"
-                          ? "opened"
-                          : undefined,
+                    ...simulatorAwayChoice(String(i)),
                   })),
                   ...(new URLSearchParams(window.location.search).get(
                     "awayDigest"
@@ -2025,11 +2020,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                         counts: { agentSends: 2, waitingChats: 2 },
                         emails: simulatorAwayEmails().map((email, i) => ({
                           ...email,
-                          state:
-                            sessionStorage.getItem("sim-away-email-" + i) ===
-                            "skip"
-                              ? "skipped"
-                              : undefined,
+                          ...simulatorAwayChoice("email-" + i),
                         })),
                         workflows: [
                           {
@@ -2039,6 +2030,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                             headline:
                               "One pull request was approved, and nine others had activity.",
                             runs: 1,
+                            ...simulatorAwayChoice("workflow-0"),
                           },
                         ],
                         updates: [
@@ -2047,6 +2039,7 @@ export const simulatorConversationsBySession = new Map<string, Memory[]>([
                             provider: "slack",
                             name: "#jira",
                             count: 12,
+                            ...simulatorAwayChoice("update-0"),
                           },
                         ],
                       }),

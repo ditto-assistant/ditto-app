@@ -23,8 +23,9 @@ import { latestQueryData } from "@/lib/queryData"
 import { useDittoQuery } from "@/lib/useDittoQuery"
 import { cn } from "@/lib/utils"
 import { getErrorCode } from "@/types/errors"
+import { AwayLaterButtons, awayQuiet, awaySecondary } from "./AwayLater"
 import { AwayReplyBox } from "./AwayReplyBox"
-import { awayQuiet, AwayRow, awaySecondary } from "./AwayRow"
+import { AwayRow } from "./AwayRow"
 
 /**
  * One email that waits for an answer, or one draft they never sent. The email
@@ -38,6 +39,7 @@ export function AwayMailRow(props: {
   busy: boolean
   onOpen: () => void
   onClose: () => void
+  onSnooze: () => void
   onClear: () => void
   onHandled: (handled: boolean) => void
   /** The line the row becomes once there is nothing left to do. */
@@ -166,15 +168,12 @@ export function AwayMailRow(props: {
       )}
     </Show>
   )
-  const skip = () => (
-    <button
-      type="button"
-      class={cn(awayQuiet, "md:hidden")}
-      {...busyControlAttrs(props.busy)}
-      onClick={() => props.onClear()}
-    >
-      {t(msg("Skip"))}
-    </button>
+  const later = () => (
+    <AwayLaterButtons
+      busy={props.busy}
+      onSnooze={() => props.onSnooze()}
+      onClear={() => props.onClear()}
+    />
   )
 
   return (
@@ -215,6 +214,7 @@ export function AwayMailRow(props: {
         busy={props.busy || !(row() || unread())}
         onAction={() => (unread() ? void query.refetch() : props.onOpen())}
         onClose={() => props.onClose()}
+        onSnooze={() => props.onSnooze()}
         onClear={() => props.onClear()}
       >
         <p class="m-0! mb-2! flex flex-wrap items-center gap-x-3 text-[13px] break-all text-muted-foreground">
@@ -242,7 +242,7 @@ export function AwayMailRow(props: {
               onSend={(text) => void send(text)}
             >
               {gmailLink(awayQuiet)}
-              {skip()}
+              {later()}
             </AwayReplyBox>
           }
         >
@@ -269,7 +269,7 @@ export function AwayMailRow(props: {
               {sending() ? t(msg("Sending…")) : t(msg("Send"))}
             </button>
             {gmailLink(awayQuiet)}
-            {skip()}
+            {later()}
           </div>
         </Show>
       </AwayRow>
