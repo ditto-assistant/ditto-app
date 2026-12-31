@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Preview tabular files",
+      "features": [
+        {
+          "type": "new",
+          "title": "Open TSV files as tables",
+          "description": "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns."
+        }
+      ]
+    }
+  ]
+}

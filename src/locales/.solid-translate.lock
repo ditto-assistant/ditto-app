@@ -95629,6 +95629,42 @@
     "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created.": {
       "hash": "f66c7379410fc096",
       "source": "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created."
+    },
+    "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.": {
+      "source": "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.",
+      "hash": "84fb22d000684f3e"
+    },
+    "Keep keyboard shortcuts from closing the picker": {
+      "source": "Keep keyboard shortcuts from closing the picker",
+      "hash": "f931df6826154112"
+    },
+    "Keep the model picker steady": {
+      "source": "Keep the model picker steady",
+      "hash": "cd7c0e34089d5b0f"
+    },
+    "Open TSV files as tables": {
+      "source": "Open TSV files as tables",
+      "hash": "01823fe5f71ef047"
+    },
+    "Preview tabular files": {
+      "source": "Preview tabular files",
+      "hash": "2d8f1349d3bd85d4"
+    },
+    "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.": {
+      "source": "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.",
+      "hash": "7f04aefed6d40490"
+    },
+    "Keep messages easier to read": {
+      "hash": "84d93f8ad9076c4c",
+      "source": "Keep messages easier to read"
+    },
+    "Preserve spacing and distinguish links": {
+      "hash": "92ba2eb14b8fe379",
+      "source": "Preserve spacing and distinguish links"
+    },
+    "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
+      "hash": "e05f8705059d6e65",
+      "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
     }
   }
 }
