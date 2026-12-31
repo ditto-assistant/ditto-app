@@ -19,6 +19,7 @@ import {
   stakePositionsFromJSON,
   trustedRpcUrl,
 } from "./chainCodec"
+import type { AlphaLockChain } from "@/lib/alphaLock"
 import type { ChainEndpoint, ChainGammaChain } from "./payment"
 import { sendUntilFinalized } from "./txWait"
 import type { WalletTransactionSigner } from "@/lib/bittensorWallet"
@@ -38,7 +39,12 @@ function runtimeCall(
 
 function subtensorTx(
   api: ApiPromise,
-  name: "mintGamma" | "mintGammaWithStake" | "spendGamma"
+  name:
+    | "mintGamma"
+    | "mintGammaWithStake"
+    | "spendGamma"
+    | "lockStake"
+    | "setPerpetualLock"
 ): (...args: unknown[]) => SubmittableExtrinsic<"promise"> {
   const fn = api.tx["subtensorModule"]?.[name]
   if (typeof fn !== "function") {
@@ -129,9 +135,8 @@ function sendSignedByWallet(
   )
 }
 
-export async function connectChainGamma(
-  endpoint: ChainEndpoint
-): Promise<ChainGammaChain> {
+/** Connects to a trusted node on the expected chain, or throws. */
+async function openApi(endpoint: ChainEndpoint): Promise<ApiPromise> {
   const url = trustedRpcUrl(endpoint.rpcUrl)
   // Any failure to reach the node (refused socket, DNS, a handshake that
   // never completes) is "unavailable" to callers, and leaves no open
@@ -156,42 +161,164 @@ export async function connectChainGamma(
     await api.disconnect().catch(() => undefined)
     throw error
   }
+  return api
+}
+
+async function readStakePositions(
+  api: ApiPromise,
+  coldkey: string,
+  netuid: number,
+  excludeHotkeys: readonly string[]
+) {
+  const section = (api.call as unknown as Record<string, unknown>)[
+    "stakeInfoRuntimeApi"
+  ] as Record<string, RuntimeCall | undefined> | undefined
+  const call = section?.["getStakeInfoForColdkey"]
+  if (!call) return []
+  return stakePositionsFromJSON(
+    (await call(coldkey)).toJSON(),
+    netuid,
+    excludeHotkeys
+  )
+}
+
+/** The TAO each address can spend: free, less what is frozen or must stay. */
+async function freeBalances(api: ApiPromise, addresses: string[]) {
+  const accounts = await api.query.system.account.multi(addresses)
+  const minimum = BigInt(api.consts.balances.existentialDeposit.toString())
+  const result = new Map<string, bigint>()
+  accounts.forEach((account, index) => {
+    const { free, frozen } = (
+      account as unknown as { data: { free: bigint; frozen: bigint } }
+    ).data
+    const locked = BigInt(frozen)
+    const available = BigInt(free) - (locked > minimum ? locked : minimum)
+    result.set(addresses[index], available > 0n ? available : 0n)
+  })
+  return result
+}
+
+/** Throws unless the coldkey can pay `amountRao` and the network fee. */
+async function requireFunds(
+  api: ApiPromise,
+  tx: SubmittableExtrinsic<"promise">,
+  coldkey: string,
+  amountRao: bigint
+) {
+  // Recheck at signing time. The list can be stale and excludes network fees.
+  const [wallets, fee] = await Promise.all([
+    freeBalances(api, [coldkey]),
+    tx.paymentInfo(coldkey),
+  ]).catch(() => {
+    throw new ChainGammaError("chain_gamma_unavailable")
+  })
+  const available = wallets.get(coldkey)
+  if (available === undefined)
+    throw new ChainGammaError("chain_gamma_unavailable")
+  if (available < amountRao + fee.partialFee.toBigInt()) {
+    throw new ChainGammaError("chain_gamma_insufficient_balance")
+  }
+}
+
+const storageUnits = (value: unknown): bigint => {
+  // JSON holds small integers as numbers and larger ones as hex strings.
+  if (typeof value === "number" || typeof value === "string")
+    return BigInt(value)
+  throw new ChainGammaError("chain_gamma_unavailable", "unknown lock layout")
+}
+
+/**
+ * What the coldkey still has locked to the hotkey, at one block. Mirrors the
+ * backend's subtensor.AlphaLockAt. A layout it does not know is an error:
+ * guessing "nothing locked" would lock too much.
+ */
+async function readLockedUnits(
+  api: ApiPromise,
+  coldkey: string,
+  netuid: number,
+  hotkey: string
+): Promise<bigint> {
+  const header = await api.rpc.chain.getHeader()
+  const query = (await api.at(header.hash)).query["subtensorModule"]
+  if (!query?.["lock"] || !query["decayingLock"] || !query["unlockRate"])
+    throw new ChainGammaError("chain_gamma_unavailable", "no lock storage")
+  const [state, decaying, rate] = await Promise.all([
+    query["lock"](coldkey, netuid, hotkey),
+    query["decayingLock"](coldkey, netuid),
+    query["unlockRate"](),
+  ])
+  const lock = state.toJSON() as Record<string, unknown> | null
+  if (lock === null) return 0n
+  const mass = storageUnits(lock["lockedMass"])
+  if (mass === 0n || decaying.toJSON() === false) return mass
+  const blocks =
+    header.number.toNumber() - Number(storageUnits(lock["lastUpdate"]))
+  const left = BigInt(
+    Math.floor(
+      Number(mass) * Math.exp(-blocks / Number(storageUnits(rate.toJSON())))
+    )
+  )
+  return left < mass ? left : mass
+}
+
+/**
+ * The chain adapter for Lock to subscribe (DITTO-5006). The person's coldkey
+ * signs; the alpha never leaves their wallet.
+ */
+export async function connectAlphaLock(
+  endpoint: ChainEndpoint
+): Promise<AlphaLockChain> {
+  const api = await openApi(endpoint)
+  const netuid = endpoint.netuid
+  return {
+    async stakedUnits(coldkey) {
+      const positions = await readStakePositions(api, coldkey, netuid, [])
+      return positions.reduce((sum, p) => sum + p.alphaUnits, 0n)
+    },
+    lockedUnits: (coldkey, hotkey) =>
+      readLockedUnits(api, coldkey, netuid, hotkey),
+    async lock(input, onSubmitted) {
+      // A new lock unlocks over time unless the coldkey says otherwise, so
+      // both calls go in one signature: either both happen or neither does.
+      const calls = [
+        ...(input.addUnits > 0n
+          ? [
+              subtensorTx(api, "lockStake")(
+                input.hotkey,
+                netuid,
+                input.addUnits
+              ),
+            ]
+          : []),
+        subtensorTx(api, "setPerpetualLock")(netuid, true),
+      ]
+      const batchAll = api.tx["utility"]?.["batchAll"]
+      if (typeof batchAll !== "function") {
+        throw new ChainGammaError("chain_gamma_unavailable", "no batchAll call")
+      }
+      const tx = batchAll(calls) as SubmittableExtrinsic<"promise">
+      await requireFunds(api, tx, input.coldkey, 0n)
+      return sendSignedByWallet(api, tx, input, onSubmitted, "stake")
+    },
+    async disconnect() {
+      await api.disconnect().catch(() => undefined)
+    },
+  }
+}
+
+export async function connectChainGamma(
+  endpoint: ChainEndpoint
+): Promise<ChainGammaChain> {
+  const api = await openApi(endpoint)
   const netuid = endpoint.netuid
 
-  async function balances(addresses: string[]) {
-    const accounts = await api.query.system.account.multi(addresses)
-    const minimum = BigInt(api.consts.balances.existentialDeposit.toString())
-    const result = new Map<string, bigint>()
-    accounts.forEach((account, index) => {
-      const { free, frozen } = (
-        account as unknown as { data: { free: bigint; frozen: bigint } }
-      ).data
-      const locked = BigInt(frozen)
-      const available = BigInt(free) - (locked > minimum ? locked : minimum)
-      result.set(addresses[index], available > 0n ? available : 0n)
-    })
-    return result
-  }
-
-  async function checkFunds(
+  const balances = (addresses: string[]) => freeBalances(api, addresses)
+  const checkFunds = (
     tx: SubmittableExtrinsic<"promise">,
     coldkey: string,
     amountRao: bigint
-  ) {
-    // Recheck at signing time. The list can be stale and excludes network fees.
-    const [wallets, fee] = await Promise.all([
-      balances([coldkey]),
-      tx.paymentInfo(coldkey),
-    ]).catch(() => {
-      throw new ChainGammaError("chain_gamma_unavailable")
-    })
-    const available = wallets.get(coldkey)
-    if (available === undefined)
-      throw new ChainGammaError("chain_gamma_unavailable")
-    if (available < amountRao + fee.partialFee.toBigInt()) {
-      throw new ChainGammaError("chain_gamma_insufficient_balance")
-    }
-  }
+  ) => requireFunds(api, tx, coldkey, amountRao)
+
   return {
     // Fixed-width call fields. Use the selected signer for nonce sizing and
     // placeholders for the fee query only, before a payment key exists.
@@ -267,16 +394,7 @@ export async function connectChainGamma(
     },
 
     async stakePositions(coldkey, excludeHotkeys) {
-      const section = (api.call as unknown as Record<string, unknown>)[
-        "stakeInfoRuntimeApi"
-      ] as Record<string, RuntimeCall | undefined> | undefined
-      const call = section?.["getStakeInfoForColdkey"]
-      if (!call) return []
-      return stakePositionsFromJSON(
-        (await call(coldkey)).toJSON(),
-        netuid,
-        excludeHotkeys
-      )
+      return readStakePositions(api, coldkey, netuid, excludeHotkeys)
     },
 
     async mintWithStake(input, onSubmitted) {

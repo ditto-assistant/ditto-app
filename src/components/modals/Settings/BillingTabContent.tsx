@@ -68,6 +68,7 @@ import {
 import { cn } from "@/lib/utils"
 import { showDemoHandoff } from "@/simulator/demoHandoff"
 import CreditTopUpCard from "./CreditTopUpCard"
+import LockToSubscribeSection from "./LockToSubscribeCard"
 import ResourcePlanCard from "./ResourcePlanCard"
 import NewsletterOfferCard from "./NewsletterOfferCard"
 import OrgSpendLimitsLinks from "./OrgSpendLimitsLinks"
@@ -596,6 +597,9 @@ const WebBillingTabContent: Component<{
       <ResourcePlanCard
         onCatalogReady={(enabled) => setHasResourceCatalog(enabled)}
       />
+
+      {/* Lock SN118 alpha instead of paying (hidden while its flag is off). */}
+      <LockToSubscribeSection />
 
       {/* Band 3: Unified Add credits & auto-refill. */}
       <SettingsGroup

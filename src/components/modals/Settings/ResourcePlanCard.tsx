@@ -360,8 +360,11 @@ const WebResourcePlanCard: Component<{
   const retainedCanceledPeriod = () =>
     subscription()?.status === "canceled" &&
     Date.parse(subscription()!.periodEnd) > Date.now()
+  // A plan paid for by locked alpha has no billing contract to change: buying
+  // one starts a normal checkout, which then replaces it.
   const paid = () =>
     !!subscription() &&
+    !subscription()!.alphaLock &&
     (retainedCanceledPeriod() ||
       ![
         "free",
@@ -376,6 +379,7 @@ const WebResourcePlanCard: Component<{
       !!current &&
       !current.legacy &&
       (current.status === "none" ||
+        current.alphaLock ||
         current.status === "incomplete_expired" ||
         (current.status === "canceled" &&
           new Date(current.periodEnd).getTime() <= Date.now()))
@@ -991,11 +995,21 @@ const WebResourcePlanCard: Component<{
                     }
                     fallback={
                       <Show
-                        when={current().price.available !== false}
+                        when={
+                          current().price.available !== false &&
+                          !current().alphaLock
+                        }
                         fallback={
                           <Show
                             when={current().status === "native"}
-                            fallback={<T>Price unavailable</T>}
+                            fallback={
+                              <Show
+                                when={current().alphaLock}
+                                fallback={<T>Price unavailable</T>}
+                              >
+                                <T>Paid for by your locked alpha</T>
+                              </Show>
+                            }
                           >
                             {current().nativeStore === "google_play" ? (
                               <T>Managed through Google Play</T>

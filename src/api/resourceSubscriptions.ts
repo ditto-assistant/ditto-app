@@ -20,6 +20,8 @@ export const ResourceSubscriptionSchema = z.object({
   // subscription; callers fall back to the generic-store path.
   nativeStore: z.enum(["apple", "google_play"]).optional().catch(undefined),
   planKey: z.string(),
+  // Locked SN118 alpha pays for this plan: nothing is charged.
+  alphaLock: z.boolean().optional(),
   legacy: z.boolean(),
   status: z.string(),
   paidSeats: z.number().int().nonnegative(),

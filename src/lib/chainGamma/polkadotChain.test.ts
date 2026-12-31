@@ -18,7 +18,7 @@ vi.mock("@polkadot/api", () => ({
 }))
 vi.mock("@polkadot/keyring", () => ({ Keyring: class {} }))
 
-const { connectChainGamma } = await import("./polkadotChain")
+const { connectAlphaLock, connectChainGamma } = await import("./polkadotChain")
 
 // Public dev addresses: //Alice as the payment key, //Dave as a validator.
 const PAYMENT_KEY = "5GrwvaEF5zXb26Fz9rcQpDWS57CtERHpNehXCPcNoHGKutQY"
@@ -314,5 +314,131 @@ describe("connectChainGamma", () => {
       connectChainGamma({ ...endpoint, rpcUrl: "wss://evil.example:443" })
     ).rejects.toMatchObject({ code: "chain_gamma_rpc_untrusted" })
     expect(fake.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe("alpha lock", () => {
+  const FEE = 1_000n
+
+  function fakeLockApi(
+    options: { free?: bigint; lock?: unknown; decaying?: boolean | null } = {}
+  ) {
+    const batched = Promise.withResolvers<unknown[]>()
+    const signAndSend = vi.fn()
+    const json = (value: unknown) => async () => ({ toJSON: () => value })
+    fake.create.mockResolvedValue({
+      genesisHash: { toHex: () => FINNEY_GENESIS },
+      disconnect: fake.apiDisconnect,
+      consts: { balances: { existentialDeposit: 500n } },
+      query: {
+        system: {
+          account: {
+            multi: async () => [
+              { data: { free: options.free ?? 1_000_000n, frozen: 0n } },
+            ],
+          },
+        },
+      },
+      rpc: {
+        chain: {
+          getHeader: async () => ({
+            hash: "head",
+            number: { toNumber: () => 1_100 },
+          }),
+        },
+      },
+      at: async () => ({
+        query: {
+          subtensorModule: {
+            lock: json(options.lock ?? null),
+            decayingLock: json(options.decaying ?? null),
+            unlockRate: json(100),
+          },
+        },
+      }),
+      tx: {
+        utility: {
+          batchAll: (calls: unknown[]) => {
+            batched.resolve(calls)
+            return {
+              signAndSend,
+              paymentInfo: async () => ({
+                partialFee: { toBigInt: () => FEE },
+              }),
+            }
+          },
+        },
+        subtensorModule: {
+          lockStake: (...args: unknown[]) => ["lockStake", ...args],
+          setPerpetualLock: (...args: unknown[]) => [
+            "setPerpetualLock",
+            ...args,
+          ],
+        },
+      },
+    })
+    return { batched: batched.promise, signAndSend }
+  }
+
+  const input = (addUnits: bigint) => ({
+    coldkey: PAYMENT_KEY,
+    signer: { signPayload: vi.fn() } as never,
+    hotkey: VALIDATOR,
+    addUnits,
+  })
+
+  it.each([
+    {
+      addUnits: 5n,
+      calls: [
+        ["lockStake", VALIDATOR, 118, 5n],
+        ["setPerpetualLock", 118, true],
+      ],
+    },
+    // Nothing to add: only stop the existing lock from unlocking.
+    { addUnits: 0n, calls: [["setPerpetualLock", 118, true]] },
+  ])("asks for one signature ($addUnits)", async ({ addUnits, calls }) => {
+    const { batched } = fakeLockApi()
+    const chain = await connectAlphaLock(endpoint)
+    void chain.lock(input(addUnits)).catch(() => undefined)
+    expect(await batched).toEqual(calls)
+  })
+
+  it("never asks the wallet when it can't pay the network fee", async () => {
+    const { signAndSend } = fakeLockApi({ free: 500n + FEE - 1n })
+    const chain = await connectAlphaLock(endpoint)
+    await expect(chain.lock(input(5n))).rejects.toMatchObject({
+      code: "chain_gamma_insufficient_balance",
+    })
+    expect(signAndSend).not.toHaveBeenCalled()
+  })
+
+  // Same rule as the backend: mass * exp(-blocks / rate) unless permanent.
+  it.each([
+    { name: "no lock", lock: null, decaying: null, want: 0n },
+    {
+      name: "a permanent lock",
+      lock: { lockedMass: "0x2ba7def3000", lastUpdate: 1_000 },
+      decaying: false,
+      want: 3_000_000_000_000n,
+    },
+    {
+      name: "a lock that is unlocking",
+      lock: { lockedMass: 1_000_000, lastUpdate: 1_000 },
+      decaying: null,
+      want: 367_879n,
+    },
+  ])("reads $name", async ({ lock, decaying, want }) => {
+    fakeLockApi({ lock, decaying })
+    const chain = await connectAlphaLock(endpoint)
+    expect(await chain.lockedUnits(PAYMENT_KEY, VALIDATOR)).toBe(want)
+  })
+
+  it("refuses to guess at a lock it can't read", async () => {
+    fakeLockApi({ lock: { amount: 5 } })
+    const chain = await connectAlphaLock(endpoint)
+    await expect(
+      chain.lockedUnits(PAYMENT_KEY, VALIDATOR)
+    ).rejects.toMatchObject({ code: "chain_gamma_unavailable" })
   })
 })
