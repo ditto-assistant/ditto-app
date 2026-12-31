@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep signed-out chats available after signing in",
+      "features": [
+        {
+          "type": "new",
+          "title": "Reopen chats you started while signed out",
+          "description": "After signing in to Ditto Desktop, you can find chats created while signed out from the account menu and open them read-only. The account you signed into stays active, and the sign-in step now appears in the main area."
+        }
+      ]
+    }
+  ]
+}

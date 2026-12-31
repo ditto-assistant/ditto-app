@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Focus the Desktop launcher where you need it",
+      "features": [
+        {
+          "type": "new",
+          "title": "Choose a Space, organization, or account",
+          "description": "You can scope launcher results to a Space, an organization, or your account, making it easier to find and act on the right chats and agents."
+        }
+      ]
+    },
+    {
+      "title": "Find groups in Chat details",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See when more groups are available",
+          "description": "In Chat details, the group row resets when you switch tabs and fades at the edge when more groups are available to scroll through."
+        }
+      ]
+    }
+  ]
+}
