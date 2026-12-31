@@ -483,7 +483,13 @@ describe("MergeAgentsDialog", () => {
 
     request.reject(new Error("merge failed"))
     await vi.waitFor(() => expect(search).toBeEnabled())
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to merge agents"
+      )
+    )
     await pick("Codex")
+    expect(screen.queryByRole("alert")).toBeNull()
     expect(screen.getByRole("radio", { name: "Codex" })).toBeChecked()
     expect(mocks.merge).toHaveBeenCalledTimes(1)
   })

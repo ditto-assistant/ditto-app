@@ -810,6 +810,7 @@ export function moveSummaryText(
   return parts.join(", ")
 }
 
+/** The caller reports a failure: notifications wait behind an open dialog. */
 export function useMoveChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -850,12 +851,10 @@ export function useMoveChatAgent() {
           : undefined
       )
     },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to move agent")) })
-    },
   }))
 }
 
+/** The caller reports a failure: notifications wait behind an open dialog. */
 export function useMergeChatAgents() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -879,14 +878,11 @@ export function useMergeChatAgents() {
           : t(msg("Agents merged"))
       )
     },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to merge agents")) })
-    },
   }))
 }
 
+/** The caller reports the result: notifications wait behind an open dialog. */
 export function useCreateAgentTransfer() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (vars: {
@@ -898,22 +894,14 @@ export function useCreateAgentTransfer() {
         await createAgentTransfer(vars.agentId, vars.input, vars.kg),
         "Failed to send transfer"
       ),
-    onSuccess: (transfer) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
-      toast.success(
-        t(msg("Transfer sent to @{{username}}"), {
-          username: transfer.targetUsername || t(msg("the account")),
-        })
-      )
-    },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to send transfer")) })
     },
   }))
 }
 
+/** The caller reports the result: notifications wait behind an open dialog. */
 export function useCancelAgentTransfer() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (vars: { agentId: string; kg?: string }) =>
@@ -923,10 +911,6 @@ export function useCancelAgentTransfer() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
-      toast.success(t(msg("Transfer cancelled")))
-    },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to cancel transfer")) })
     },
   }))
 }

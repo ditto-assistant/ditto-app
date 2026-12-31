@@ -46,6 +46,7 @@ import {
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
+import { TypedTextTokenizer } from "@/lib/typedMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
 import { useWorkflowMentionName } from "@/hooks/useWorkflowMentionName"
@@ -1021,7 +1022,8 @@ export const renderMarkdownBlocks = (
   math = false,
   streaming = false,
   disableDittoLinks = false,
-  linkPreviews = false
+  linkPreviews = false,
+  typed = false
 ) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
@@ -1029,7 +1031,9 @@ export const renderMarkdownBlocks = (
     )
     const { blocks: tokens, lexInline } = lexBlocks(
       preprocessed,
-      marked.defaults
+      typed
+        ? { ...marked.defaults, tokenizer: new TypedTextTokenizer() }
+        : marked.defaults
     )
     const links = Object.keys(tokens.links ?? {}).length
       ? JSON.stringify(tokens.links)
@@ -1050,7 +1054,7 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}`
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}${typed ? "\u0000typed" : ""}`
     // The growing table with the rows it gained since it was last rendered.
     const renderTable = (table: Tokens.Table, index: number) => {
       const at = streamingTables.findIndex(
@@ -1220,6 +1224,11 @@ interface MarkdownRendererProps {
    * its paragraph renders as the full preview card.
    */
   linkPreviews?: boolean
+  /**
+   * A person typed this in the message box: show the characters the box
+   * showed ("2*3*4", "__init__.py") instead of reading them as styling.
+   */
+  typed?: boolean
 }
 
 interface LinkPreviewSlot {
@@ -1292,7 +1301,8 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
       !!props.math,
       !!props.streaming,
       !!props.disableDittoLinks,
-      !!props.linkPreviews
+      !!props.linkPreviews,
+      !!props.typed
     )
   })
   let contentElement: HTMLDivElement | undefined

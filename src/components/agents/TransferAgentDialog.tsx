@@ -15,6 +15,7 @@ import {
   chatAgentDisplayName,
 } from "@/api/chatAgents"
 import { type FriendUser, searchUsers } from "@/api/friends"
+import { accountDetail, accountLabel } from "@/components/AccountIdentity"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -24,6 +25,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { useAuth } from "@/hooks/useAuth"
@@ -75,10 +80,12 @@ export const TransferAgentDialog: Component<{
   const create = useCreateAgentTransfer()
   const cancel = useCancelAgentTransfer()
   const auth = useAuth()
+  const failure = createDialogFailure(() => props.open && props.agent.id)
   const [query, setQuery] = createSignal("")
   const [results, setResults] = createSignal<FriendUser[]>([])
   const [searching, setSearching] = createSignal(false)
-  const [limitLine, setLimitLine] = createSignal<string>()
+  /** Why the search shows nobody. */
+  const [searchNotice, setSearchNotice] = createSignal<string>()
   const [recipient, setRecipient] = createSignal<Recipient | null>(null)
 
   // Handle search, debounced; an "@" prefix is stripped so users can paste a
@@ -87,7 +94,7 @@ export const TransferAgentDialog: Component<{
     () => ({ text: query().trim(), chosen: recipient() }),
     ({ text, chosen }) => {
       const term = text.replace(/^@/, "")
-      setLimitLine(undefined)
+      setSearchNotice(undefined)
       if (chosen && (chosen.label === text || `@${chosen.label}` === text)) {
         setSearching(false)
         return
@@ -103,11 +110,29 @@ export const TransferAgentDialog: Component<{
       const timer = setTimeout(async () => {
         try {
           const users = await searchUsers(term)
-          if (!cancelled) setResults(users.filter((u) => u.username))
+          if (cancelled) return
+          const found = users.filter((u) => u.username)
+          setResults(found)
+          if (found.length === 0) {
+            setSearchNotice(
+              t(
+                msg(
+                  "No one found. Check the handle, or send to it if you know it's right."
+                )
+              )
+            )
+          }
         } catch (error) {
           if (!cancelled) {
             setResults([])
-            setLimitLine(peopleSearchLimitLine(error, t))
+            setSearchNotice(
+              peopleSearchLimitLine(error, t) ??
+                t(
+                  msg(
+                    "Couldn't search for people. You can still enter a full handle and send."
+                  )
+                )
+            )
           }
         } finally {
           if (!cancelled) setSearching(false)
@@ -122,6 +147,7 @@ export const TransferAgentDialog: Component<{
 
   const pickHandle = (user: FriendUser) => {
     if (create.isPending) return
+    failure.clear()
     const handle = user.username ?? ""
     setRecipient({ target: `@${handle}`, label: handle })
     setQuery(`@${handle}`)
@@ -133,6 +159,7 @@ export const TransferAgentDialog: Component<{
   )
   const pickAccount = (uid: string, label: string) => {
     if (create.isPending) return
+    failure.clear()
     setRecipient({ target: `uid:${uid}`, label })
     setQuery(label)
     setResults([])
@@ -162,17 +189,31 @@ export const TransferAgentDialog: Component<{
   const send = () => {
     const value = effectiveTarget()
     if (!ready() || pending() || !value || create.isPending) return
+    const failed = failure.begin()
     create
       .mutate({ agentId: props.agent.id, input: { target: value }, kg: kg() })
-      .then(() => {
+      .then((transfer) => {
         setQuery("")
         setRecipient(null)
+        failed.done(
+          t(msg("Transfer sent to @{{username}}"), {
+            username: transfer.targetUsername || t(msg("the account")),
+          })
+        )
       })
-      .catch(() => {})
+      .catch((error) => {
+        failed(error, { operation: t(msg("Failed to send transfer")) })
+      })
   }
   const cancelPending = () => {
     if (!ready() || !pending() || cancel.isPending) return
-    cancel.mutate({ agentId: props.agent.id, kg: kg() })
+    const failed = failure.begin()
+    cancel
+      .mutate({ agentId: props.agent.id, kg: kg() })
+      .then(() => failed.done(t(msg("Transfer cancelled"))))
+      .catch((error) => {
+        failed(error, { operation: t(msg("Failed to cancel transfer")) })
+      })
   }
 
   return (
@@ -212,6 +253,7 @@ export const TransferAgentDialog: Component<{
                     readonly={create.isPending}
                     onInput={(e) => {
                       if (create.isPending) return
+                      failure.clear()
                       setQuery(e.currentTarget.value)
                       setRecipient(null)
                     }}
@@ -233,13 +275,13 @@ export const TransferAgentDialog: Component<{
                     <Loader2 class="absolute top-1/2 right-2.5 h-4 w-4 -translate-y-1/2 animate-spin text-muted-foreground" />
                   </Show>
                 </div>
-                <Show when={limitLine()}>
-                  {(line) => (
-                    <p role="status" class="text-sm text-muted-foreground">
-                      {line()}
-                    </p>
-                  )}
-                </Show>
+                {/* Stays mounted so that each new message is announced. */}
+                <p
+                  role="status"
+                  class="text-sm text-muted-foreground empty:hidden"
+                >
+                  {searchNotice()}
+                </p>
                 <Show when={results().length > 0}>
                   <ul
                     id={`transfer-agent-results-${props.agent.id}`}
@@ -284,28 +326,30 @@ export const TransferAgentDialog: Component<{
                   <div class="flex flex-wrap gap-1.5">
                     <For each={otherAccounts()}>
                       {(account) => {
-                        const label =
-                          account.displayName?.trim() ||
-                          account.email ||
-                          account.uid
+                        // Accounts often share a name, and the wrong one
+                        // would get the agent and its memories.
+                        const name = t(accountLabel(account))
+                        const detail = accountDetail(account)
+                        const label = detail ? `${name} (${detail})` : name
                         const active = () =>
                           recipient()?.target === `uid:${account.uid}`
                         return (
                           <button
                             type="button"
                             class={cn(
-                              "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs transition-colors hover:bg-accent",
+                              "inline-flex max-w-full items-center gap-1.5 rounded-2xl border px-2.5 py-1 text-left text-xs transition-colors hover:bg-accent",
                               active()
                                 ? "border-primary bg-primary/10 text-foreground"
                                 : "border-border text-muted-foreground"
                             )}
                             aria-pressed={active() ? "true" : "false"}
-                            title={account.email ?? account.uid}
                             {...busyControlAttrs(create.isPending)}
                             onClick={() => pickAccount(account.uid, label)}
                           >
-                            <UserRound class="h-3.5 w-3.5" />
-                            <span class="max-w-[14rem] truncate">{label}</span>
+                            <UserRound class="h-3.5 w-3.5 shrink-0" />
+                            <span class="min-w-0 [overflow-wrap:anywhere]">
+                              {label}
+                            </span>
                           </button>
                         )
                       }}
@@ -358,6 +402,7 @@ export const TransferAgentDialog: Component<{
           </Match>
         </Switch>
 
+        <DialogFailure failure={failure.current()} />
         <DialogFooter class="gap-2">
           <Button variant="outline" onClick={() => props.onOpenChange(false)}>
             <T>Close</T>
