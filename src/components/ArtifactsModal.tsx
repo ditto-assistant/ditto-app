@@ -332,6 +332,7 @@ import {
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
+  detectCsvDelimiter,
   extractCsvBody,
   parseCsv,
   stringifyCsv,
@@ -11806,7 +11807,10 @@ const CsvTablePreview: Component<{
   class?: string
 }> = (props) => {
   const t = useT()
-  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  const savedBody = createMemo(() => extractCsvBody(props.content))
+  // Saving writes back the separator the file came with.
+  const delimiter = createMemo(() => detectCsvDelimiter(savedBody()))
+  const savedRows = createMemo(() => parseCsv(savedBody(), delimiter()))
   // null = no local edits; the table tracks its own draft so Save/Revert are
   // explicit and a background refetch can't silently clobber typed cells.
   const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
@@ -11857,7 +11861,7 @@ const CsvTablePreview: Component<{
     if (!next || saving()) return
     setSaving(true)
     try {
-      props.setContent(stringifyCsv(next))
+      props.setContent(stringifyCsv(next, delimiter()))
       flush()
       await props.onSave()
       setDraftRows(null)

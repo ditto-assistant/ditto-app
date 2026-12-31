@@ -3,10 +3,67 @@
  *
  * Parsing is lenient where real-world files disagree with the RFC: records may
  * be separated by CRLF, LF, or a lone CR; a quote appearing mid-field is kept
- * literally instead of erroring.
+ * literally instead of erroring. The separator is read from the file, because
+ * Excel saves semicolons wherever the comma is the decimal mark.
  */
 
-export function parseCsv(text: string): string[][] {
+export type CsvDelimiter = "," | ";" | "\t"
+
+const DETECTION_ROWS = 100
+
+/**
+ * Find the separator a file uses. Comma is the default: another one is chosen
+ * only when it splits the first row and more of the rows evenly than a comma
+ * does, or as many when every comma could be a decimal mark (`Anna;1,5`).
+ */
+export function detectCsvDelimiter(text: string): CsvDelimiter {
+  let best: CsvDelimiter = ","
+  let bestShare = evenRowShare(text, ",")
+  for (const delimiter of [";", "\t"] as const) {
+    if (!text.includes(delimiter)) continue
+    const share = evenRowShare(text, delimiter)
+    if (
+      share > bestShare ||
+      (share > 0 &&
+        share === bestShare &&
+        best === "," &&
+        onlyDecimalCommas(text))
+    ) {
+      best = delimiter
+      bestShare = share
+    }
+  }
+  return best
+}
+
+/**
+ * Share of the first rows that have the most common column count, or 0 when
+ * the separator doesn't split most rows. Separators other than a comma must
+ * also split the first row, so prose with semicolons stays in one cell.
+ */
+function evenRowShare(text: string, delimiter: CsvDelimiter): number {
+  const widths = parseCsv(text, delimiter, DETECTION_ROWS)
+    .filter((row) => row.some((field) => field.trim() !== ""))
+    .map((row) => row.length)
+  if (widths.length === 0 || (delimiter !== "," && widths[0] === 1)) return 0
+  const counts = new Map<number, number>()
+  for (const width of widths) counts.set(width, (counts.get(width) ?? 0) + 1)
+  const [width, count] = [...counts].reduce((a, b) => (b[1] > a[1] ? b : a))
+  return width > 1 ? count / widths.length : 0
+}
+
+function onlyDecimalCommas(text: string): boolean {
+  return !text
+    .replace(/"[^"]*"/g, "")
+    .replace(/\d,(?=\d)/g, "")
+    .includes(",")
+}
+
+export function parseCsv(
+  text: string,
+  delimiter: CsvDelimiter = detectCsvDelimiter(text),
+  maxRows = Infinity
+): string[][] {
   const rows: string[][] = []
   let row: string[] = []
   let field = ""
@@ -23,7 +80,7 @@ export function parseCsv(text: string): string[][] {
     row = []
   }
 
-  while (i < text.length) {
+  while (i < text.length && rows.length < maxRows) {
     const char = text[i]
     if (inQuotes) {
       if (char === '"') {
@@ -45,7 +102,7 @@ export function parseCsv(text: string): string[][] {
       i++
       continue
     }
-    if (char === ",") {
+    if (char === delimiter) {
       pushField()
       i++
       continue
@@ -70,12 +127,19 @@ export function parseCsv(text: string): string[][] {
   return rows
 }
 
-export function stringifyCsv(rows: string[][]): string {
-  return rows.map((row) => row.map(encodeCsvField).join(",")).join("\n")
+export function stringifyCsv(
+  rows: string[][],
+  delimiter: CsvDelimiter = ","
+): string {
+  return rows
+    .map((row) =>
+      row.map((field) => encodeCsvField(field, delimiter)).join(delimiter)
+    )
+    .join("\n")
 }
 
-function encodeCsvField(value: string): string {
-  if (/[",\n\r]/.test(value)) {
+function encodeCsvField(value: string, delimiter: CsvDelimiter): string {
+  if (/["\n\r]/.test(value) || value.includes(delimiter)) {
     return `"${value.replaceAll('"', '""')}"`
   }
   return value
