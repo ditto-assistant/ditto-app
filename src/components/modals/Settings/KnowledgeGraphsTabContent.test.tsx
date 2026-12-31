@@ -72,6 +72,8 @@ const {
     successQuery,
     errorQuery,
     state: {
+      incoming: pendingQuery<unknown[]>(),
+      retryIncoming: vi.fn(),
       settings: pendingQuery<SharingSettings>(),
       friendShares: pendingQuery<FriendShare[]>(),
       // Overrides on the one accessible Space, the caller's Personal Space.
@@ -137,7 +139,10 @@ vi.mock("@/hooks/useKnowledgeGraphs", () => ({
     isPending: false,
   }),
   useDismissKnowledgeGraphShare: mutationStub,
-  useKnowledgeGraphSharesToMe: () => pendingQuery(),
+  useKnowledgeGraphSharesToMe: () => ({
+    ...state.incoming,
+    refetch: state.retryIncoming,
+  }),
   useKnowledgeGraphSubscribers: () => pendingQuery(),
   useKnowledgeGraphSubscriptions: () => pendingQuery(),
   useSubscribableGraphSearch: () => pendingQuery(),
@@ -290,6 +295,38 @@ it("mounts Space adoption on the personal Space when opening sharing settings", 
     subscribe.compareDocumentPosition(screen.getByText("Templates")) &
       Node.DOCUMENT_POSITION_FOLLOWING
   ).toBeTruthy()
+})
+
+describe("Shared with you", () => {
+  const mount = () =>
+    render(() => (
+      <QueryClientProvider client={new QueryClient()}>
+        <KnowledgeGraphsTabContent />
+      </QueryClientProvider>
+    ))
+  afterEach(() => {
+    state.incoming = pendingQuery()
+    state.retryIncoming.mockReset()
+  })
+
+  it("reports a failed invitation lookup and offers a deliberate retry", async () => {
+    state.incoming = errorQuery()
+    mount()
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Could not load shares."
+    )
+    const retry = screen.getByRole("button", { name: "Retry" })
+    expect(fireEvent.keyDown(retry, { key: "Enter", repeat: true })).toBe(false)
+    fireEvent.click(retry)
+    expect(state.retryIncoming).toHaveBeenCalledOnce()
+  })
+
+  it("hides an empty invitation inbox", async () => {
+    state.incoming = successQuery([])
+    mount()
+    await screen.findByText("Subscribe to a Space")
+    expect(screen.queryByText("Shared with you")).toBeNull()
+  })
 })
 
 describe("Search history", () => {

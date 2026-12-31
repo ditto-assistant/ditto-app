@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
-import { render } from "@solidjs/testing-library"
+import { render, screen } from "@solidjs/testing-library"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const { subscribeKnowledgeGraph, toastError, notifyError } = vi.hoisted(() => ({
@@ -17,7 +17,15 @@ vi.mock("@/lib/toast", () => ({
 }))
 vi.mock("@/lib/errors/notifyError", () => ({ notifyError }))
 
-import { useSubscribeKnowledgeGraph } from "@/hooks/useKnowledgeGraphs"
+const fetchShares = vi.hoisted(() => vi.fn())
+vi.mock("@/hooks/useAuth", () => ({
+  useAuth: () => ({ user: () => ({ uid: "test-user" }) }),
+}))
+vi.mock("@/lib/fetchDittoAPI", () => ({ fetchDittoAPIOrThrow: fetchShares }))
+import {
+  useKnowledgeGraphSharesToMe,
+  useSubscribeKnowledgeGraph,
+} from "@/hooks/useKnowledgeGraphs"
 
 const failWith = (status: number) =>
   Object.assign(new Error("subscribable workspace not found"), {
@@ -71,3 +79,33 @@ describe("useSubscribeKnowledgeGraph errors", () => {
     expect(toastError).not.toHaveBeenCalled()
   })
 })
+
+it.each([204, 500])(
+  "handles a %i invitation lookup without masking failures",
+  async (status) => {
+    fetchShares.mockReset()
+    if (status === 204) fetchShares.mockResolvedValue(undefined)
+    else fetchShares.mockRejectedValue(failWith(500))
+    const client = new QueryClient()
+    const Probe = () => {
+      const query = useKnowledgeGraphSharesToMe()
+      return (
+        <p>
+          {query.isError
+            ? "Failed"
+            : query.isSuccess && query.data.length === 0
+              ? "Empty"
+              : "Loading"}
+        </p>
+      )
+    }
+    render(() => (
+      <QueryClientProvider client={client}>
+        <Probe />
+      </QueryClientProvider>
+    ))
+    await screen.findByText(status === 500 ? "Failed" : "Empty")
+    expect(fetchShares).toHaveBeenCalledOnce()
+    client.clear()
+  }
+)
