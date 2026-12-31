@@ -95865,6 +95865,54 @@
     "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created.": {
       "hash": "f66c7379410fc096",
       "source": "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created."
+    },
+    "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place.": {
+      "hash": "84fb22d000684f3e",
+      "source": "Holding Enter or pressing Escape while composing text no longer unexpectedly closes the model picker, so you can continue choosing a model without losing your place."
+    },
+    "Keep keyboard shortcuts from closing the picker": {
+      "hash": "f931df6826154112",
+      "source": "Keep keyboard shortcuts from closing the picker"
+    },
+    "Keep long recipient handles visible": {
+      "hash": "5cdfe116ea5e2d0a",
+      "source": "Keep long recipient handles visible"
+    },
+    "Keep messages easier to read": {
+      "hash": "84d93f8ad9076c4c",
+      "source": "Keep messages easier to read"
+    },
+    "Keep the model picker steady": {
+      "hash": "cd7c0e34089d5b0f",
+      "source": "Keep the model picker steady"
+    },
+    "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.": {
+      "hash": "14f11c2c77491203",
+      "source": "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer."
+    },
+    "Open TSV files as tables": {
+      "hash": "01823fe5f71ef047",
+      "source": "Open TSV files as tables"
+    },
+    "Preserve spacing and distinguish links": {
+      "hash": "92ba2eb14b8fe379",
+      "source": "Preserve spacing and distinguish links"
+    },
+    "Preview tabular files": {
+      "hash": "2d8f1349d3bd85d4",
+      "source": "Preview tabular files"
+    },
+    "Review transfer recipients more easily": {
+      "hash": "0769506a1ef6655c",
+      "source": "Review transfer recipients more easily"
+    },
+    "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
+      "hash": "e05f8705059d6e65",
+      "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
+    },
+    "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns.": {
+      "hash": "7f04aefed6d40490",
+      "source": "Tab-separated files now open in a readable table preview, making it easier to inspect their rows and columns."
     }
   }
 }
