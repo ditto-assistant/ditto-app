@@ -1,0 +1,29 @@
+{
+  "sections": [
+    {
+      "title": "Give Desktop Live a clearer view",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Read and see desktop windows",
+          "description": "Desktop Live can read text from the frontmost or a named window and can use Computer Use to see the screen when macOS does not grant Ditto direct screen access. Computer Use stays enabled across launches until you turn it off, press Stop, or sign out."
+        },
+        {
+          "type": "improved",
+          "title": "See Ditto in the floating Live window",
+          "description": "The floating Live window now shows Ditto's 3D figure when available, and falls back to the figure shown in the composer."
+        }
+      ]
+    },
+    {
+      "title": "Focus the composer in shared agents",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Focus the composer when you click a shared agent",
+          "description": "Clicking a shared agent with a mouse now takes you straight to its message composer."
+        }
+      ]
+    }
+  ]
+}
