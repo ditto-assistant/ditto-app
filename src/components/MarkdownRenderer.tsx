@@ -48,6 +48,7 @@ import { artifactMentionId } from "@/lib/contextMentions"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
+import { useWorkflowMentionName } from "@/hooks/useWorkflowMentionName"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
@@ -628,6 +629,39 @@ function MarkdownMemoryMention(props: {
   return null
 }
 
+/** Names rendered workflow mentions in place; renders nothing itself. */
+function MarkdownWorkflowMention(props: {
+  mentionId: string
+  container: () => HTMLDivElement | undefined
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
+}) {
+  const name = useWorkflowMentionName(() => props.mentionId)
+  createEffect(
+    () => ({
+      blocks: props.blocks,
+      display: resolveContextMentionDisplay(
+        "workflow",
+        props.mentionId,
+        name()
+      ),
+      container: props.container(),
+    }),
+    ({ display, container }) => {
+      container
+        ?.querySelectorAll<HTMLElement>("[data-workflow-mention]")
+        .forEach((chip) => {
+          if (chip.dataset.workflowMention !== display.id) return
+          const text = chip.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = display.label
+          chip.setAttribute("aria-label", display.accessibleLabel)
+          chip.title = display.accessibleLabel
+        })
+    }
+  )
+  return null
+}
+
 // marked v18 removed its cleanUrl step, so hrefs reach the renderer verbatim —
 // without a scheme check, `[open](javascript:...)` becomes a live link (and the
 // same for data:, vbscript:, and any other script-capable scheme). Allowlist
@@ -815,6 +849,10 @@ marked.use({
         if (display.href) {
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
+        // MarkdownWorkflowMention gives it the workflow's real name: the token
+        // only holds a simplified one.
+        if (kind === "workflow")
+          return `<span class="context-mention integration-mention integration-mention-workflow" data-workflow-mention="${escapeHtmlAttribute(id)}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></span>`
         const classKind = kind === "mcp_server" ? "mcp" : kind
         return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
       }
@@ -1378,6 +1416,10 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
     "data-memory-share-id",
     (node) => node.dataset.memoryShareId!
   )
+  const workflowMentionIds = mentionIds(
+    "data-workflow-mention",
+    (node) => node.dataset.workflowMention!
+  )
   const fileMentionIds = mentionIds(
     "data-context-file-id",
     (node) => node.dataset.contextFileId!
@@ -1569,6 +1611,15 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
           {(shareId) => (
             <MarkdownMemoryMention
               shareId={shareId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <For each={workflowMentionIds()}>
+          {(mentionId) => (
+            <MarkdownWorkflowMention
+              mentionId={mentionId}
               container={() => contentElement}
               blocks={blocks()}
             />

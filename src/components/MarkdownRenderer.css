@@ -399,25 +399,12 @@
   white-space: nowrap;
 }
 
+/* A workflow is named by a person, so its name can be long: it wraps. */
 :is(.markdown-content, .artifact-markdown-preview)
-  .integration-mention::before {
-  content: "";
-  width: 0.45em;
-  height: 0.45em;
-  flex-shrink: 0;
-  border: 1.5px solid currentColor;
-  opacity: 0.6;
-}
-
-:is(.markdown-content, .artifact-markdown-preview)
-  .integration-mention-app::before {
-  transform: rotate(45deg);
-  border-radius: 1px;
-}
-
-:is(.markdown-content, .artifact-markdown-preview)
-  .integration-mention-mcp::before {
-  border-radius: 999px;
+  .integration-mention-workflow {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Basic text styles with improved readability */

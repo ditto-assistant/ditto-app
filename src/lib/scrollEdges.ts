@@ -1,4 +1,7 @@
-/** On a watched table that has more columns past its left or right edge. */
+/**
+ * On a watched table with more columns past its left or right edge, or a
+ * watched box with more lines below its bottom one (end only).
+ */
 export const SCROLL_START_ATTRIBUTE = "data-scroll-start"
 export const SCROLL_END_ATTRIBUTE = "data-scroll-end"
 
@@ -61,5 +64,28 @@ export function watchTableEdges(container: HTMLElement) {
       sizes?.disconnect()
       container.removeEventListener("scroll", onScroll, { capture: true })
     },
+  }
+}
+
+/**
+ * Marks `scroller` while `content` goes on below its bottom edge, so CSS can
+ * fade that edge. Returns the way to stop.
+ */
+export function watchBottomEdge(scroller: HTMLElement, content: HTMLElement) {
+  const mark = () =>
+    scroller.toggleAttribute(
+      SCROLL_END_ATTRIBUTE,
+      scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop > 1
+    )
+  mark()
+  scroller.addEventListener("scroll", mark, { passive: true })
+  // The box stops growing at its height limit; its content does not.
+  const sizes =
+    typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(mark)
+  sizes?.observe(scroller)
+  sizes?.observe(content)
+  return () => {
+    sizes?.disconnect()
+    scroller.removeEventListener("scroll", mark)
   }
 }
