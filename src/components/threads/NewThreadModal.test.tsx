@@ -1748,9 +1748,12 @@ describe("NewThreadModal", () => {
     retry.focus()
     fireEvent.click(retry)
     flush()
+    const loading = screen.getByText("Loading Ditto context...")
+    expect(loading).toHaveAttribute("role", "status")
     await vi.waitFor(() =>
       expect(screen.getByLabelText("Search subjects or memories")).toHaveFocus()
     )
+    expect(loading).not.toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     fireEvent.input(screen.getByRole("textbox", { name: "Description" }), {
       target: { value: "Edited after retry" },
