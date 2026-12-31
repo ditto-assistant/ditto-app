@@ -64254,6 +64254,14 @@
       "source": "Blocked: this DM proposal lists multiple recipient identifiers and cannot be sent safely.",
       "hash": "e3dc6656daac10bf"
     },
+    "Bookmark saved": {
+      "hash": "8295d8d1d05c41cb",
+      "source": "Bookmark saved"
+    },
+    "View bookmarks": {
+      "hash": "1a67e22b3a0ad8fc",
+      "source": "View bookmarks"
+    },
     "Bookmarks": {
       "source": "Bookmarks",
       "hash": "96316f0f6404dbe1"

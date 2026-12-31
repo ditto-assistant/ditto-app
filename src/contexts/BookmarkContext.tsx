@@ -48,7 +48,7 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
    * filters them out — so the saved-conversation library is still the legacy
    * artifact browser. What this must NOT do is what it used to: above 1280px
    * it flipped `rightSidebarOpen`, a signal nothing has rendered since
-   * `DesktopLayout` was removed, so "View Library" silently did nothing on a
+   * `DesktopLayout` was removed, so the notice's link silently did nothing on a
    * desktop window.
    */
   const openBookmarksLibrary = () => {
@@ -132,9 +132,9 @@ export function BookmarkProvider(props: { children: JSX.Element }) {
           title: userMessage || assistantMessage || "Saved conversation",
           metadata: { source: "ditto-app" },
         })
-        toast.success(t(msg("Saved to artifacts")), {
+        toast.success(t(msg("Bookmark saved")), {
           action: {
-            label: t(msg("View Library")),
+            label: t(msg("View bookmarks")),
             onClick: openBookmarksLibrary,
           },
         })
