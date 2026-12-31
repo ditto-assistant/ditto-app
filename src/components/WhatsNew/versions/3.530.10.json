@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make agent customization easier to hear",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Hear the selected outfit",
+          "description": "Customize agent now announces the selected outfit, so screen reader users can tell which appearance is active."
+        }
+      ]
+    }
+  ]
+}
