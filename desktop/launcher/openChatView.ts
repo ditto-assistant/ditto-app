@@ -20,6 +20,8 @@ export interface OpenChats {
   chats: ListedChat[]
   /** Pictures of the chats that have one, by name. */
   faces?: Record<string, string>
+  /** It lists its chats only once its window was in view. */
+  hidden?: true
 }
 
 /**
@@ -119,7 +121,7 @@ export function openChatGroup(
     kind,
     action: { type: "send-open-chat", app, target },
   })
-  const { open, chats, faces }: Omit<OpenChats, "appId"> =
+  const { open, chats, faces, hidden }: Omit<OpenChats, "appId"> =
     listed?.appId === app.id ? listed : { open: "", chats: [] }
   const faceOf = (name: string) =>
     faces && Object.hasOwn(faces, name) ? faces[name] : undefined
@@ -147,7 +149,9 @@ export function openChatGroup(
         : row(
             "current",
             "Current conversation",
-            `Whatever is open in ${app.name}`
+            hidden
+              ? `Bring ${app.name} into view once to list its chats`
+              : `Whatever is open in ${app.name}`
           ),
       ...(hasNewChat(app)
         ? [

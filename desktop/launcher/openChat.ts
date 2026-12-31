@@ -114,21 +114,62 @@ export type OpenChatOutcome =
     }
   | { sent: false; placed?: undefined; problem: string; needsPermission?: true }
 
-/** Asks for the page once, for an app that shows only its window's frame. */
+/** ChatGPT describes its page this long after it is asked, at the latest. */
+const PAGE_MS = 6_000
+/** It then stays described this long after its last use. */
+export const PAGE_HOLD_MS = 60_000
+/** Which apps describe their page for Ditto now, and when each is let go. */
+const described = new WeakMap<
+  ChatComputer,
+  Map<number, { asked: number; timer: ReturnType<typeof setTimeout> }>
+>()
+
+/**
+ * Some apps show only their window frame until they are asked for the page.
+ * Chromium does that two seconds after the last time it was asked, only while
+ * the window can be seen, and drops it as soon as it is told to stop. So
+ * nobody turns it off right after a look. It is still turned off in the end:
+ * it can change how the app's windows move.
+ */
 function pageOnDemand(computer: ChatComputer, pid: number) {
-  let asked = false
+  const held = described.get(computer) ?? new Map()
+  described.set(computer, held)
+  const hold = (asked: number) => {
+    clearTimeout(held.get(pid)?.timer)
+    const timer = setTimeout(() => {
+      held.delete(pid)
+      void computer.describePage(pid, false)
+    }, PAGE_HOLD_MS)
+    timer.unref?.()
+    held.set(pid, { asked, timer })
+  }
+  let waited = false
   return {
+    /** True the first time that the page is not there, and worth a wait. */
     async need(elements: unknown) {
-      const shown =
-        Array.isArray(elements) &&
-        (elements.length > 40 ||
-          elements.some((row) => row?.role === "AXWebArea"))
-      if (asked || shown) return
-      asked = true
-      await computer.describePage(pid, true)
+      // A look that failed says nothing about the page.
+      if (waited || !Array.isArray(elements)) return false
+      if (
+        elements.length > 40 ||
+        elements.some((row) => row?.role === "AXWebArea")
+      )
+        return false
+      waited = true
+      const asked = held.get(pid)?.asked
+      // Asked long enough ago to be there by now, if the window was in view
+      // then. It may be now, so ask afresh.
+      const late = asked !== undefined && Date.now() - asked >= PAGE_MS
+      if (late) await computer.describePage(pid, false)
+      if (late || asked === undefined) {
+        hold(Date.now())
+        await computer.describePage(pid, true)
+      }
+      return true
     },
-    async done() {
-      if (asked) await computer.describePage(pid, false)
+    waited: () => waited,
+    done() {
+      const last = held.get(pid)
+      if (last) hold(last.asked)
     },
   }
 }
@@ -319,10 +360,11 @@ export async function sendToOpenChat(
       ms: number,
       check: (fields: Field[], complete: boolean, look: Look) => T | null
     ): Promise<T | null> => {
-      const end = now() + ms
+      let end = now() + ms
       for (;;) {
         const seen = await look()
-        if (seen && !seen.fields.length) await page?.need(seen.elements)
+        if (seen && !seen.fields.length && (await page?.need(seen.elements)))
+          end = Math.max(end, now() + PAGE_MS)
         const found = seen && check(seen.fields, seen.complete, seen)
         if (found) return found
         if (now() >= end) return null
@@ -515,7 +557,7 @@ export async function sendToOpenChat(
       problem: { before: lost, written: unsent, sent: unsure }[stage],
     }
   } finally {
-    await page?.done()
+    page?.done()
     session?.close()
   }
 }
@@ -592,7 +634,13 @@ export async function readFaces(
 export async function readOpenChats(
   app: LauncherApp,
   computer: ChatComputer
-): Promise<{ open: string; chats: ListedChat[]; pictured: boolean } | null> {
+): Promise<{
+  open: string
+  chats: ListedChat[]
+  pictured: boolean
+  /** It lists its chats only once its window was in view. */
+  hidden?: true
+} | null> {
   if (computer.localPolicy?.status().localStopped) return null
   let session: ComputerSession | undefined
   let page: ReturnType<typeof pageOnDemand> | undefined
@@ -609,12 +657,16 @@ export async function readOpenChats(
     page = pageOnDemand(computer, pid)
     // The first looks can come back empty while the app starts describing
     // itself. On another Space that took more than three.
-    for (let look = 0; look < 6; look++) {
-      const { structuredContent: state } = await call("get_window_state", {
+    for (let looks = 6; looks > 0; looks--) {
+      // One look can fail and the next one work.
+      const state = await call("get_window_state", {
         ...LOOK,
         pid,
         window_id: window.id,
-      })
+      }).then(
+        ({ structuredContent }) => structuredContent,
+        () => undefined
+      )
       const { open, rows } = readChats(state?.elements, window.frame)
       if (open || rows.length)
         return {
@@ -622,14 +674,16 @@ export async function readOpenChats(
           chats: rows.map(({ token: _token, face: _face, ...row }) => row),
           pictured: rows.some(({ face }) => face),
         }
-      await page.need(state?.elements)
+      if (await page.need(state?.elements)) looks = PAGE_MS / 300
       await new Promise((resolve) => setTimeout(resolve, 300))
     }
-    return null
+    return page.waited()
+      ? { open: "", chats: [], pictured: false, hidden: true }
+      : null
   } catch {
     return null
   } finally {
-    await page?.done()
+    page?.done()
     session?.close()
   }
 }

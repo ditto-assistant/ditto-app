@@ -8,6 +8,7 @@ import {
   Notification,
   screen,
   shell,
+  systemPreferences,
 } from "electron"
 import type { IpcMainInvokeEvent, WebContents } from "electron"
 import { randomUUID } from "node:crypto"
@@ -61,6 +62,7 @@ import {
   type OpenChats,
   parseChatTarget,
 } from "./openChatView"
+import { watchKeyboard } from "./keyboard"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
@@ -71,13 +73,26 @@ import {
   TERMINALS,
   watchShellHistory,
 } from "./shell"
+import {
+  type Anchor,
+  type Bounds,
+  boundsAt,
+  boundsBetween,
+  defaultAnchor,
+  GROW_MS,
+  LAUNCHER_SIZE,
+  parseSize,
+  sameBounds,
+  type Size,
+} from "./size"
 import { KEYBOARD_SETTINGS_URL, readSpotlightConflict } from "./spotlight"
 import { isLauncherShortcut, LauncherStore } from "./store"
 import { markLauncherWindow } from "./windows"
 
-const SIZE = { width: 720, height: 460 } as const
 /** Reopening sooner than this continues where the person left off. */
 const KEEP_DRAFT_MS = 90_000
+/** Longer after a click away, which may be to fetch something for the prompt. */
+const KEEP_LEFT_MS = 10 * 60_000
 /** A prompt waiting for Ditto to open is dropped after this, never sent late. */
 const PENDING_MS = 120_000
 const ICON_SIZE = 64
@@ -180,7 +195,6 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let shortcutActive = false
   let registered: string | null = null
   let spotlight: SpotlightConflict = "none"
-  /** macOS takes focus to ask for the microphone; that must not hide us. */
   let dictating = false
   let shownAt = 0
   const home = options.home ?? app.getPath("home")
@@ -191,7 +205,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   let finished = ""
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
-  /** A message waits in the bar while the person is in System Settings. */
+  let unwatchKeyboard: (() => void) | undefined
+  /** A message waits in the bar until the person opens it again. */
   let keepDraft = false
   /** The conversations the bar was last told an app has. */
   let listed: OpenChats | null = null
@@ -212,7 +227,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (!read) return null
     const { pictured, ...rest } = read
     const list: OpenChats = { appId: chatApp.id, ...rest }
-    lists.set(chatApp.id, list)
+    if (!read.hidden) lists.set(chatApp.id, list)
     return { list, pictured }
   }
   const readList = (chatApp: LauncherApp) => {
@@ -421,8 +436,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     return scanning
   }
 
-  const hide = () => {
+  const hide = (keepMs = KEEP_DRAFT_MS) => {
     if (!panel || panel.isDestroyed() || !panel.isVisible()) return
+    unwatchKeyboard?.()
     panel.hide()
     send({ type: "hidden" })
     // They have been told now.
@@ -437,20 +453,78 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     if (dictating) stopDictation("cancel")
     clearTimeout(resetTimer)
     if (!keepDraft)
-      resetTimer = setTimeout(() => send({ type: "reset" }), KEEP_DRAFT_MS)
+      resetTimer = setTimeout(() => send({ type: "reset" }), keepMs)
+  }
+
+  const watchBar = (window: BrowserWindow) => {
+    unwatchKeyboard?.()
+    unwatchKeyboard = watchKeyboard({
+      visible: () => !window.isDestroyed() && window.isVisible(),
+      focused: () => window.isFocused(),
+      // macOS takes focus to ask for the microphone.
+      held: () => dictating,
+      takeEscape: (pressed) => {
+        if (!globalShortcut.register("Escape", pressed)) return () => {}
+        return () => globalShortcut.unregister("Escape")
+      },
+      close: () => hide(KEEP_LEFT_MS),
+    })
+  }
+
+  /** What the panel asked for, where it hangs from, and where it was last put. */
+  let wanted: Size = LAUNCHER_SIZE
+  let anchor: Anchor = { x: 0, y: 0 }
+  let placed: Bounds | null = null
+  let growTimer: ReturnType<typeof setTimeout> | undefined
+  let room: Size | null = null
+
+  const tellRoom = ({ width, height }: Size) => {
+    if (room?.width === width && room.height === height) return
+    room = { width, height }
+    send({ type: "room", room })
+  }
+
+  const put = (window: BrowserWindow, bounds: Bounds) => {
+    placed = bounds
+    window.setBounds(bounds)
   }
 
   const place = (window: BrowserWindow) => {
     const { workArea } = screen.getDisplayNearestPoint(
       screen.getCursorScreenPoint()
     )
-    window.setBounds({
-      ...SIZE,
-      x: Math.round(workArea.x + (workArea.width - SIZE.width) / 2),
-      y: Math.round(
-        workArea.y + Math.max(0, (workArea.height - SIZE.height) * 0.3)
-      ),
-    })
+    clearTimeout(growTimer)
+    anchor = defaultAnchor(workArea)
+    put(window, boundsAt(anchor, wanted, workArea))
+    tellRoom(workArea)
+  }
+
+  /** Follows the prompt to its new size. */
+  const grow = (window: BrowserWindow) => {
+    clearTimeout(growTimer)
+    // The next open places it.
+    if (!window.isVisible()) return
+    const from = window.getBounds()
+    // The person dragged it, so it grows from there. A pixel is only rounding.
+    const moved = placed && { x: from.x - placed.x, y: from.y - placed.y }
+    if (moved && Math.max(Math.abs(moved.x), Math.abs(moved.y)) > 1)
+      anchor = { x: anchor.x + moved.x, y: anchor.y + moved.y }
+    const { workArea, displayFrequency } = screen.getDisplayMatching(from)
+    tellRoom(workArea)
+    const to = boundsAt(anchor, wanted, workArea)
+    if (sameBounds(from, to)) return
+    const still = systemPreferences.getAnimationSettings().prefersReducedMotion
+    const started = performance.now()
+    const step = () => {
+      if (window.isDestroyed() || !window.isVisible()) return
+      const ms = still ? GROW_MS : performance.now() - started
+      put(window, boundsBetween(from, to, ms))
+      if (ms < GROW_MS)
+        growTimer = setTimeout(step, 1000 / (displayFrequency || 60))
+      // macOS keeps the shadow of the shape it had.
+      else if (process.platform === "darwin") window.invalidateShadow()
+    }
+    step()
   }
 
   const show = () => {
@@ -468,6 +542,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     // the app underneath stays in front and gets focus back on hide.
     window.show()
     if (process.platform !== "darwin") window.focus()
+    watchBar(window)
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
     void warmUp()
     // macOS may not be allowed to show the notification that said so.
@@ -516,8 +591,10 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   function ensurePanel(): BrowserWindow {
     if (panel && !panel.isDestroyed()) return panel
     panelReady = false
+    wanted = LAUNCHER_SIZE
+    room = null
     const window = new BrowserWindow({
-      ...SIZE,
+      ...LAUNCHER_SIZE,
       show: false,
       frame: false,
       transparent: true,
@@ -567,18 +644,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
       options.logError(`Launcher window stopped (${details.reason})`)
       window.destroy()
     })
-    // Hiding reports its blur late, and by then the bar may be open again.
-    let hadFocus = false
-    window.on("focus", () => (hadFocus = true))
-    window.on("hide", () => (hadFocus = false))
-    window.on("blur", () => {
-      if (!hadFocus || dictating) return
-      setTimeout(() => {
-        if (!window.isDestroyed() && !window.isFocused()) hide()
-      }, 30)
-    })
     window.once("closed", () => {
       if (panel !== window) return
+      unwatchKeyboard?.()
       clearTimeout(resetTimer)
       panel = null
       panelReady = false
@@ -610,6 +678,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     place(window)
     // Without the keyboard: the person may be typing somewhere else by now.
     window.showInactive()
+    // Esc may be meant for the app in front, so closing must not lose it.
+    keepDraft = true
+    watchBar(window)
   }
 
   const deliver = (event: LauncherAppEvent, reveal: boolean): void => {
@@ -673,6 +744,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           `launcher painted ${(performance.now() - shownAt).toFixed(1)}ms after it was asked for`
         )
         return true
+      case "size": {
+        const size = parseSize(args[0], args[1])
+        if (!size || !panel || panel.isDestroyed()) return false
+        wanted = size
+        grow(panel)
+        return true
+      }
       case "hide":
         hide()
         return true
@@ -710,7 +788,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         }
         const read = await readList(chatApp)
         // The bar may have moved on to another app meanwhile. It checks.
-        if (!read) return false
+        if (!read || (read.list.hidden && before)) return false
         const shown = { ...read.list, faces: facesOf(chatApp.id) }
         listed = shown
         send({ type: "open-chats", listed })

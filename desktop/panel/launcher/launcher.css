@@ -40,7 +40,9 @@ body {
 body.is-dropping {
   border-color: var(--ink);
 }
+/* The bar takes what the list leaves, so it opens with the window. */
 .bar {
+  flex: 1 0 auto;
   display: flex;
   align-items: flex-start;
   gap: 12px;
@@ -61,11 +63,21 @@ body.is-dropping {
   width: 28px;
   height: 28px;
 }
-textarea {
+/* The text is already laid out at its full size, and shows as this grows. */
+.bar__field {
   flex: 1;
+  align-self: stretch;
+  position: relative;
   min-width: 0;
+  min-height: 36px;
+  overflow: clip;
+}
+textarea {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
   height: 36px;
-  max-height: 156px;
   padding: 5px 0;
   color: inherit;
   background: none;
@@ -76,6 +88,8 @@ textarea {
   font-size: 20px;
   line-height: 26px;
   user-select: text;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule) transparent;
   app-region: no-drag;
 }
 textarea::placeholder {
@@ -126,6 +140,7 @@ button:focus-visible {
   text-align: center;
 }
 .files {
+  flex: none;
   display: flex;
   gap: 8px;
   padding: 10px 18px 0;
@@ -164,7 +179,7 @@ button:focus-visible {
   border-radius: 6px;
 }
 .list {
-  flex: 1;
+  flex: 0 1 auto;
   min-height: 0;
   padding: 6px 8px 8px;
   overflow-y: auto;
@@ -236,6 +251,7 @@ button:focus-visible {
   font-size: 12px;
 }
 .foot {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 16px;
