@@ -95073,6 +95073,70 @@
     "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them.": {
       "hash": "778722e5b4f01439",
       "source": "Single-line text fields now have a visible border, making them easier to distinguish from the dialogs and cards around them."
+    },
+    "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways.": {
+      "hash": "0b0583614dc87af1",
+      "source": "A subtle fade now marks the edge of tables that extend beyond the message, making it clear that more columns are available by scrolling sideways."
+    },
+    "Choose an existing folder when moving a file": {
+      "hash": "84bdb8e1bc9e7a39",
+      "source": "Choose an existing folder when moving a file"
+    },
+    "Clearing a search while switching Library tabs now refreshes the results for the selected tab.": {
+      "hash": "9a5e1936c4b7389b",
+      "source": "Clearing a search while switching Library tabs now refreshes the results for the selected tab."
+    },
+    "Click anywhere in the message box to start typing": {
+      "hash": "058e0553b527f36f",
+      "source": "Click anywhere in the message box to start typing"
+    },
+    "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line.": {
+      "hash": "2ccdba6996ac5064",
+      "source": "Clicking a blank area of the message box now focuses your draft, so you can start typing without first targeting the text line."
+    },
+    "Holding Enter no longer reverses a pause or resume": {
+      "hash": "27f720fdc017b3c3",
+      "source": "Holding Enter no longer reverses a pause or resume"
+    },
+    "Keep the Edit agent label clear of its menu arrow": {
+      "hash": "ff9bd97fcb9cf389",
+      "source": "Keep the Edit agent label clear of its menu arrow"
+    },
+    "Manage and find Library files": {
+      "hash": "d534c3cd1bfc59a8",
+      "source": "Manage and find Library files"
+    },
+    "Pause and resume workflows reliably": {
+      "hash": "4faa95fbadd00cf7",
+      "source": "Pause and resume workflows reliably"
+    },
+    "Read tables and write messages more easily": {
+      "hash": "154e89b41056dc4e",
+      "source": "Read tables and write messages more easily"
+    },
+    "See the right files after changing tabs": {
+      "hash": "e8931cb35ef09d66",
+      "source": "See the right files after changing tabs"
+    },
+    "See when a table continues off screen": {
+      "hash": "85638f32ee30209a",
+      "source": "See when a table continues off screen"
+    },
+    "The Edit agent option now leaves more room between its label and the menu arrow, keeping them clear and readable at larger text sizes.": {
+      "hash": "26d5785241ca1ebd",
+      "source": "The Edit agent option now leaves more room between its label and the menu arrow, keeping them clear and readable at larger text sizes."
+    },
+    "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder.": {
+      "hash": "570db18f434493df",
+      "source": "The move-to-folder menu now lists folders already in your Library. You can still type a name to create a new folder."
+    },
+    "Use larger text with clear agent controls": {
+      "hash": "8417d5da7782ed29",
+      "source": "Use larger text with clear agent controls"
+    },
+    "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice.": {
+      "hash": "5b98d5863796f66b",
+      "source": "When you pause or resume a workflow, holding Enter no longer triggers the action again and undo your choice."
     }
   }
 }
