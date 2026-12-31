@@ -238,4 +238,69 @@ describe("RunInputsForm", () => {
     flush()
     expect(onRun).toHaveBeenCalledWith({ tone: "brief", depth: "deep" })
   })
+
+  // DITTO-5129: the form ignored the keyboard.
+  describe("from the keyboard", () => {
+    const field = () => screen.getByLabelText<HTMLInputElement>(/Repository/)
+    const open = (over: { pending?: boolean; params?: InputParam[] } = {}) => {
+      const onRun = vi.fn()
+      const { container } = render(() => (
+        <RunInputsForm
+          params={over.params ?? params}
+          pending={over.pending ?? false}
+          onRun={onRun}
+          onCancel={() => {}}
+        />
+      ))
+      flush()
+      return { onRun, form: container.querySelector("form")! }
+    }
+
+    it("starts in the first field, with its usual value selected", () => {
+      open({ params: [{ ...params[0], default: "ditto/backend" }] })
+      expect(document.activeElement).toBe(field())
+      expect(field().selectionStart).toBe(0)
+      expect(field().selectionEnd).toBe("ditto/backend".length)
+    })
+
+    it("runs on Return, and not while something is missing or a run starts", () => {
+      const { onRun, form } = open()
+      // Return in a field submits its form through this button.
+      expect(screen.getByRole("button", { name: /Run/ })).toHaveAttribute(
+        "type",
+        "submit"
+      )
+      expect(screen.getByRole("button", { name: "Cancel" })).toHaveAttribute(
+        "type",
+        "button"
+      )
+      fireEvent.submit(form)
+      expect(onRun).not.toHaveBeenCalled()
+
+      fireEvent.input(field(), { target: { value: "ditto/backend" } })
+      flush()
+      fireEvent.submit(form)
+      expect(onRun).toHaveBeenCalledExactlyOnceWith({
+        repo_name: "ditto/backend",
+      })
+    })
+
+    it("does not start another run while one is starting", () => {
+      const { onRun, form } = open({
+        pending: true,
+        params: [{ ...params[0], default: "ditto/backend" }],
+      })
+      fireEvent.submit(form)
+      expect(onRun).not.toHaveBeenCalled()
+    })
+
+    it("ignores a Return that is held down", () => {
+      open()
+      // fireEvent answers false when the key's own action was stopped.
+      expect(fireEvent.keyDown(field(), { key: "Enter" })).toBe(true)
+      expect(fireEvent.keyDown(field(), { key: "Enter", repeat: true })).toBe(
+        false
+      )
+    })
+  })
 })

@@ -349,12 +349,37 @@ vi.mock("@/components/automations/cronFormat", () => ({
   formatCron: () => "Every day at 9:00 AM",
 }))
 vi.mock("@/components/recipes/RecipeDetail", () => ({
-  RecipeDetail: (props: { recipe: { name: string }; onBack?: () => void }) => (
+  RecipeDetail: (props: {
+    recipe: { name: string }
+    onBack?: () => void
+    initialRunOrder?: string
+    onRunOrderChange?: (order: string) => void
+    onSelectRun?: (id: string) => void
+    onSelectScheduleRun?: (automationId: string, runId: string) => void
+  }) => (
     <>
       <button type="button" onClick={() => props.onBack?.()}>
         Back to workflows
       </button>
       <p data-testid="recipe-page">{props.recipe.name}</p>
+      <p>Order: {props.initialRunOrder ?? "default"}</p>
+      <button type="button" onClick={() => props.onRunOrderChange?.("oldest")}>
+        Sort oldest first
+      </button>
+      <button
+        type="button"
+        data-run-id="run-9"
+        onClick={() => props.onSelectRun?.("run-9")}
+      >
+        Open run
+      </button>
+      <button
+        type="button"
+        data-run-id="run-8"
+        onClick={() => props.onSelectScheduleRun?.("automation-1", "run-8")}
+      >
+        Open scheduled run
+      </button>
     </>
   ),
 }))
@@ -2000,6 +2025,49 @@ describe("focus after the pressed button goes away", () => {
     await press("Back to workflow")
     await focusLandsOn("Back to workflows")
   })
+
+  // DITTO-5130: the page opened at its top, sorted newest first again.
+  it.each(["Open run", "Open scheduled run"])(
+    "Back from a run returns to where the page was left (%s)",
+    async (opener) => {
+      state.showRecipes = true
+      state.automationsOverride = {
+        automations: [
+          {
+            ...automation,
+            executionMode: "recipe" as const,
+            recipeId: "recipe-edit",
+          },
+        ],
+      }
+      params.reset({ r: "recipe-edit" })
+      const { container } = renderSurface(new QueryClient())
+      flush()
+      await press("Sort oldest first")
+      const scrollers = () =>
+        [...container.querySelectorAll<HTMLElement>("*")].filter(
+          (el) => el.scrollTop > 0
+        )
+      const page = (await screen.findByTestId("recipe-page")).closest(
+        "[class*=overflow-y-auto]"
+      )
+      expect(page).not.toBeNull()
+      page!.scrollTop = 640
+
+      await press(opener)
+      expect(await screen.findByText("Back to workflow")).toBeVisible()
+      await waitFor(() => expect(scrollers()).toEqual([]))
+
+      await press("Back to workflow")
+      await focusLandsOn(opener)
+      expect(screen.getByText("Order: oldest")).toBeVisible()
+      await waitFor(() => expect(page!.scrollTop).toBe(640))
+
+      // Leaving for the list ends it: opened again, the page starts at its top.
+      await press("Back to workflows")
+      await waitFor(() => expect(scrollers()).toEqual([]))
+    }
+  )
 
   // DITTO-4308: the same, for every other move between these views.
   it("opening a workflow moves it to the page, and Back to New workflow", async () => {

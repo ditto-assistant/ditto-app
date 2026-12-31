@@ -65,6 +65,7 @@ import { cronError, formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
+import type { RunSortOrder } from "@/components/recipes/runPresentation"
 import {
   lastRunDecision,
   lastRunFoundNothing,
@@ -127,6 +128,11 @@ import { retainedQueryData } from "./retainedQueryData"
 import { RunUnavailable } from "./RunUnavailable"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
+import {
+  readScrollPlace,
+  returnToScrollPlace,
+  type ScrollPlace,
+} from "@/lib/scroll-place"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
@@ -379,10 +385,59 @@ const WorkflowsSurface: Component = () => {
   // otherwise put the old offset back once the taller list mounts again;
   // scrollPageToTop tells it this one is intended.
   const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
-  const startAtTop = () => scrollPageToTop(scrollRoot())
+  let stopReturning: (() => void) | undefined
+  onCleanup(() => stopReturning?.())
+  const startAtTop = () => {
+    stopReturning?.()
+    scrollPageToTop(scrollRoot())
+  }
+
+  // The exception: coming back from a run. The workflow's page is then the one
+  // the run was opened from, so it is put back as it was left: the same place,
+  // and focus on the control that opened the run.
+  let runOpenedFrom:
+    | {
+        recipeId: string | null
+        automationId: string | null
+        // The schedule whose run it is, when the run's address names that
+        // instead of the workflow. Going back passes through its link.
+        viaAutomationId?: string
+        scroll: ScrollPlace
+        // Which of the controls that open this run was pressed.
+        opener?: { runId: string; index: number }
+      }
+    | undefined
+  const runOpeners = (runId: string) =>
+    Array.from(
+      scrollRoot()?.querySelectorAll<HTMLElement>("[data-run-id]") ?? []
+    ).filter((el) => el.dataset.runId === runId)
+  const rememberPage = (runId: string, viaAutomationId?: string) => {
+    const index = runOpeners(runId).findIndex((el) =>
+      el.contains(document.activeElement)
+    )
+    runOpenedFrom = {
+      recipeId: selectedRecipeId(),
+      automationId: selectedAutomationId(),
+      viaAutomationId,
+      scroll: readScrollPlace(scrollRoot()),
+      opener: index === -1 ? undefined : { runId, index },
+    }
+  }
+  // The run history's order on the page it was last changed on.
+  let runOrderPick: { page: string; order: RunSortOrder } | undefined
+  const runOrderPage = () => selectedRecipeId() ?? selectedAutomationId() ?? ""
+  const pickedRunOrder = () =>
+    runOrderPick?.page === runOrderPage() ? runOrderPick.order : undefined
+  const pickRunOrder = (order: RunSortOrder) => {
+    runOrderPick = { page: runOrderPage(), order }
+  }
 
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
+  const openRunFromPage = (id: string) => {
+    rememberPage(id)
+    openRun(id)
+  }
   // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
   // inbox). Both params are required: ?run= alone is read as an automation run,
   // so the recipe id is what makes an inbox row addressable at all.
@@ -521,17 +576,41 @@ const WorkflowsSurface: Component = () => {
   } | null>(null)
   let seedNonce = 0
   createEffect(
-    () => [
-      selectedAutomationId(),
-      selectedRecipeId(),
-      selectedRunId(),
-      creatingNew(),
-      editorSeed()?.n,
-    ],
-    (_, previous) => {
+    () =>
+      [
+        selectedAutomationId(),
+        selectedRecipeId(),
+        selectedRunId(),
+        creatingNew(),
+        editorSeed()?.n,
+      ] as const,
+    ([automationId, recipeId, runId, creating], previous) => {
       if (previous === undefined) return
+      const from = runOpenedFrom
+      const backOnPage =
+        !!from &&
+        !creating &&
+        !runId &&
+        recipeId === from.recipeId &&
+        automationId === from.automationId
+      // Still on the run, or on its schedule's link on the way back.
+      const away =
+        !!from &&
+        !creating &&
+        (runId
+          ? recipeId === from.recipeId || automationId === from.viaAutomationId
+          : !!from.viaAutomationId && automationId === from.viaAutomationId)
+      if (!away) runOpenedFrom = undefined
       startAtTop()
-      holdFocus(viewFocusTarget)
+      if (!from || !backOnPage) {
+        holdFocus(viewFocusTarget)
+        return
+      }
+      stopReturning = returnToScrollPlace(from.scroll)
+      const { opener } = from
+      holdFocus(
+        opener ? () => runOpeners(opener.runId)[opener.index] : viewFocusTarget
+      )
     }
   )
 
@@ -1365,7 +1444,9 @@ const WorkflowsSurface: Component = () => {
                                 automation={selectedAutomation() as Automation}
                                 onBack={() => openAutomation(null)}
                                 onPageChange={startAtTop}
-                                onSelectRun={openRun}
+                                initialRunOrder={pickedRunOrder()}
+                                onRunOrderChange={pickRunOrder}
+                                onSelectRun={openRunFromPage}
                                 onDelete={() =>
                                   askToDelete(
                                     selectedAutomation() as Automation,
@@ -1415,8 +1496,13 @@ const WorkflowsSurface: Component = () => {
                               }}
                               onBack={() => openRecipe(null)}
                               onPageChange={startAtTop}
-                              onSelectRun={openRun}
-                              onSelectScheduleRun={openAutomationRun}
+                              initialRunOrder={pickedRunOrder()}
+                              onRunOrderChange={pickRunOrder}
+                              onSelectRun={openRunFromPage}
+                              onSelectScheduleRun={(automationId, runId) => {
+                                rememberPage(runId, automationId)
+                                openAutomationRun(automationId, runId)
+                              }}
                               onRemoveSchedule={(schedule) =>
                                 void askToDelete(schedule, async (remove) => {
                                   await remove()

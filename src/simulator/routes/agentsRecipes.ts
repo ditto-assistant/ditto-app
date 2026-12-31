@@ -1488,12 +1488,15 @@ export const agentRecipeRoutes: SimulatorRoute[] = [
     })
   }),
 
-  route("POST", `${USER}/recipes/:id/run-now`, ({ params, query }) => {
+  route("POST", `${USER}/recipes/:id/run-now`, ({ params, query, body }) => {
     const recipe = findSimulatorRecipe(params.id)
     if (!recipe) return failure(404, "This workflow no longer exists.")
     if (recipe.steps.length === 0)
       return failure(400, "Add a step before running this workflow.")
-    return runRecipe(recipe, query.get("kg") ?? "")
+    const run = runRecipe(recipe, query.get("kg") ?? "")
+    if (body.inputs && typeof body.inputs === "object")
+      run.context = { inputs: body.inputs }
+    return run
   }),
 
   route("GET", `${USER}/recipes/:id/runs`, ({ params }) => {

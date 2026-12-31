@@ -1,10 +1,16 @@
 /// <reference lib="dom" />
-import { fireEvent, render, screen, within } from "@solidjs/testing-library"
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@solidjs/testing-library"
 import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 
-import { flush } from "solid-js"
+import { createSignal, flush } from "solid-js"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import type { Recipe } from "@/api/recipes"
+import type { InputParam, Recipe } from "@/api/recipes"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
 
 // A workflow's run history is one list, newest first unless the person picks
@@ -15,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   detailFailed: false,
   runs: [] as unknown[],
   runsState: "success" as "success" | "pending" | "error",
+  runNow: vi.fn(),
 }))
 
 vi.mock("@/hooks/useAuth", () => ({
@@ -56,7 +63,7 @@ vi.mock("@/hooks/useRecipes", () => ({
       return { runs: mocks.runs }
     },
   }),
-  useRunRecipeNow: () => ({ isPending: false, mutate: vi.fn() }),
+  useRunRecipeNow: () => ({ isPending: false, mutate: mocks.runNow }),
   useWorkflowStatus: () => ({ isSuccess: false, data: undefined }),
   useDeleteRecipe: () => ({ isPending: false, mutate: vi.fn() }),
   useSetRecipeArchived: () => ({ isPending: false, mutate: vi.fn() }),
@@ -78,6 +85,7 @@ vi.mock("./RecipeCanvas", () => ({
 
 import { RecipeDetail } from "./RecipeDetail"
 import type { JSX } from "@solidjs/web"
+import type { ComponentProps } from "solid-js"
 
 const at = { createdAt: "2026-10-06", updatedAt: "2026-10-06" }
 const recipe = {
@@ -101,7 +109,10 @@ const run = (id: string, status: string, startedAt: string) => ({
   costMillicents: 0,
 })
 
-const show = (onSelectRun = vi.fn()) => {
+const show = (
+  onSelectRun = vi.fn(),
+  over: Partial<ComponentProps<typeof RecipeDetail>> = {}
+) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
@@ -113,6 +124,7 @@ const show = (onSelectRun = vi.fn()) => {
           onBack={() => {}}
           onSelectRun={onSelectRun}
           onDeleted={() => {}}
+          {...over}
         />
       </ConfirmationDialogProvider>
     </QueryClientProvider>
@@ -238,5 +250,125 @@ describe("a run history row for a decision", () => {
     expect(
       row("empty").querySelector('[data-run-outcome="empty"]')
     ).not.toBeNull()
+  })
+})
+
+const city: InputParam = {
+  name: "city",
+  label: "City",
+  type: "string",
+  required: true,
+  description: "",
+}
+const asksForCity = {
+  ...recipe,
+  kgId: "",
+  steps: [],
+  edges: [],
+  inputSchema: [city],
+} as unknown as Recipe
+
+// DITTO-5128, DITTO-5130
+describe("telling runs apart, and coming back to them", () => {
+  beforeEach(() => {
+    mocks.detail = undefined
+    mocks.detailFailed = false
+    mocks.runsState = "success"
+    mocks.runs = [
+      {
+        ...run("boston", "failed", "2026-10-02T10:00:00Z"),
+        context: { city: "Boston" },
+      },
+      {
+        ...run("miami", "completed", "2026-10-01T10:00:00Z"),
+        context: { inputs: { city: "Miami" }, merged: [] },
+      },
+      run("none", "completed", "2026-09-01T10:00:00Z"),
+    ]
+  })
+
+  it("says in each row what the run was given", () => {
+    show(undefined, { recipe: asksForCity })
+    expect(
+      screen.getAllByTestId("run-history-inputs").map((el) => el.textContent)
+    ).toEqual(["City: Boston", "City: Miami"])
+  })
+
+  it("opens in the order it was left in, and reports a new one", () => {
+    const onRunOrderChange = vi.fn()
+    show(undefined, { initialRunOrder: "oldest", onRunOrderChange })
+    expect(rowIds()).toEqual(["none", "miami", "boston"])
+    sortBy("newest")
+    expect(onRunOrderChange).toHaveBeenCalledExactlyOnceWith("newest")
+  })
+})
+
+// The page can stay on screen while the workflow it shows changes.
+it("does not carry one workflow's order over to the next", () => {
+  mocks.detail = undefined
+  mocks.runsState = "success"
+  mocks.runs = [
+    run("old", "completed", "2026-10-01T10:00:00Z"),
+    run("new", "completed", "2026-10-02T10:00:00Z"),
+  ]
+  const [shown, setShown] = createSignal(recipe)
+  show(undefined, {
+    get recipe() {
+      return shown()
+    },
+  })
+  sortBy("oldest")
+  expect(rowIds()).toEqual(["old", "new"])
+  setShown({ ...recipe, id: "r2" })
+  flush()
+  expect(rowIds()).toEqual(["new", "old"])
+})
+
+// DITTO-5129: a run can cost credits.
+describe("the Run now form", () => {
+  beforeEach(() => {
+    mocks.detail = undefined
+    mocks.detailFailed = false
+    mocks.runsState = "success"
+    mocks.runs = []
+    mocks.runNow.mockReset()
+  })
+  const openForm = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Run now" }))
+    flush()
+    const field = screen.getByLabelText<HTMLInputElement>(/City/)
+    fireEvent.input(field, { target: { value: "Boston" } })
+    flush()
+    return field
+  }
+
+  it("starts one run when Return is pressed twice, and opens it", async () => {
+    let started = (_: { id: string }) => {}
+    mocks.runNow.mockReturnValue(new Promise((done) => (started = done)))
+    const onSelectRun = show(undefined, { recipe: asksForCity })
+    const form = openForm().form!
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    expect(mocks.runNow).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ inputs: { city: "Boston" } })
+    )
+    started({ id: "run-9" })
+    await waitFor(() =>
+      expect(onSelectRun).toHaveBeenCalledExactlyOnceWith("run-9")
+    )
+  })
+
+  it("keeps what was typed when the run can't start, to try again", async () => {
+    mocks.runNow.mockRejectedValue(new Error("no"))
+    show(undefined, { recipe: asksForCity })
+    const field = openForm()
+    fireEvent.submit(field.form!)
+    await Promise.resolve()
+    await waitFor(() => {
+      fireEvent.submit(field.form!)
+      expect(mocks.runNow).toHaveBeenCalledTimes(2)
+    })
+    expect(field).toBeVisible()
+    expect(field.value).toBe("Boston")
   })
 })

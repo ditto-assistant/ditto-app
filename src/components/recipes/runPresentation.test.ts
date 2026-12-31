@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type {
+  InputParam,
   Recipe,
   RecipeProposedAction,
   RecipeRun,
@@ -23,10 +24,13 @@ import {
   runAgainFixes,
   runDecision,
   runFailure,
+  runInputLines,
   runInputs,
+  runInputSummary,
   runProgress,
   selectFinalOutput,
   selectResultStep,
+  shortenText,
   sortRuns,
   stepToolNames,
   stoppedAtLine,
@@ -808,9 +812,68 @@ describe("a failed run", () => {
       runInputs({ context: { inputs: { repo: "a/b", days: 7 }, merged: [] } })
     ).toEqual({ repo: "a/b", days: 7 })
     expect(runInputs({ context: { inputs: {} } })).toBeUndefined()
-    expect(runInputs({ context: { merged: [] } })).toBeUndefined()
+    expect(
+      runInputs({ context: { merged: [] }, currentStep: 1 })
+    ).toBeUndefined()
     expect(runInputs({ context: undefined })).toBeUndefined()
     expect(runInputs({ context: "inputs" })).toBeUndefined()
+  })
+
+  // DITTO-5128: such a run keeps the values as they were sent, for good.
+  it("reads the inputs of a run that failed at its first step", () => {
+    const failed = { currentStep: 0, frontier: null }
+    expect(
+      runInputs({ ...failed, context: { city: "Boston", event: { id: 1 } } })
+    ).toEqual({ city: "Boston" })
+    expect(runInputs({ ...failed, context: { event: {} } })).toBeUndefined()
+    expect(
+      runInputs({ context: { city: "Boston" }, frontier: ["s2"] })
+    ).toBeUndefined()
+  })
+
+  it("lists a run's inputs by label, in the workflow's order", () => {
+    const param = (name: string, over: Partial<InputParam> = {}) =>
+      ({
+        name,
+        type: "string",
+        required: false,
+        description: "",
+        ...over,
+      }) as InputParam
+    const params = [
+      param("city", { label: "City" }),
+      param("urgent", { type: "boolean" }),
+      param("notes"),
+    ]
+    const inputs = {
+      old_name: ["a", "b"],
+      notes: " ",
+      urgent: false,
+      city: "Boston",
+    }
+    const lines = runInputLines({ context: { inputs } }, params, t)
+    expect(lines.map((l) => [l.label, l.value])).toEqual([
+      ["City", "Boston"],
+      ["Urgent", "No"],
+      ["Old name", "a, b"],
+    ])
+    expect(runInputSummary(lines)).toBe(
+      "City: Boston · Urgent: No · Old name: a, b"
+    )
+    // Values not yet sorted into "inputs" may hold things nobody typed.
+    expect(
+      runInputLines({ context: inputs }, params, t).map((l) => l.name)
+    ).toEqual(["city", "urgent"])
+  })
+
+  it("keeps a long input to a short line", () => {
+    const line = (value: string) => [{ name: "n", label: "Notes", value }]
+    expect(runInputSummary(line("one\n\ntwo"))).toBe("Notes: one two")
+    expect(runInputSummary(line("x".repeat(500)))).toBe(
+      `Notes: ${"x".repeat(120)}…`
+    )
+    // Not through the middle of an emoji.
+    expect(shortenText("ab😀cd", 3)).toBe("ab…")
   })
 
   describe("reconnectTarget", () => {

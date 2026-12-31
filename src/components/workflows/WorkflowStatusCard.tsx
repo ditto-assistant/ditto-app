@@ -48,6 +48,9 @@ function sessionIdFromChatHref(href: string | undefined): string | null {
 export const WorkflowStatusCard: Component<{
   recipeId: string
   onSelectRun?: (runId: string) => void
+  // What a run was given, on one line, to tell failures apart. Empty when it
+  // had no inputs or isn't known.
+  inputsFor?: (runId: string) => string
   // Stands for the runs and schedules the page shows, undefined until they have
   // loaded. When it changes, this card is out of date and reads again.
   basis?: string
@@ -331,12 +334,16 @@ export const WorkflowStatusCard: Component<{
                       <li class="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span class="min-w-0 truncate text-muted-foreground">
                           {fmtShortDateTime(fail.finishedAt || fail.createdAt)}
+                          <Show when={props.inputsFor?.(fail.runId)}>
+                            {(inputs) => <> · {inputs()}</>}
+                          </Show>
                           {fail.errorMessage
                             ? ` · ${readableRunError(fail.errorMessage)}`
                             : ""}
                         </span>
                         <Show when={props.onSelectRun}>
                           <TextAction
+                            data-run-id={fail.runId}
                             onClick={() => props.onSelectRun?.(fail.runId)}
                           >
                             <T>Inspect</T>

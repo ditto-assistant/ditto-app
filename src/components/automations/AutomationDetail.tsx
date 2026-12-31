@@ -59,6 +59,9 @@ export const AutomationDetail: Component<{
   automation: Automation
   onBack: () => void
   onSelectRun: (runId: string) => void
+  // As RecipeDetail's: the run history's order, kept while a run is open.
+  initialRunOrder?: RunSortOrder
+  onRunOrderChange?: (order: RunSortOrder) => void
   // Asks first, then deletes.
   onDelete: () => void
   writable: boolean
@@ -74,7 +77,21 @@ export const AutomationDetail: Component<{
   const runs = useAutomationRuns(() => props.automation.id)
   // Newest first unless the person picks another order. The list shows when
   // each run was queued, so that is what it sorts by.
-  const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  // The pick belongs to one workflow: this page can stay for the next one.
+  const [pickedOrder, setPickedOrder] = createSignal<{
+    id: string
+    order: RunSortOrder
+  }>()
+  const runOrder = (): RunSortOrder => {
+    const picked = pickedOrder()
+    return picked?.id === props.automation.id
+      ? picked.order
+      : (props.initialRunOrder ?? "newest")
+  }
+  const pickRunOrder = (order: RunSortOrder) => {
+    setPickedOrder({ id: props.automation.id, order })
+    props.onRunOrderChange?.(order)
+  }
   // Check isPending before reading data: a cold or re-keyed query read here
   // would suspend the whole page, not just the run history below.
   const sortedRuns = createMemo(() =>
@@ -274,7 +291,7 @@ export const AutomationDetail: Component<{
               <T>Run history</T>
             </h4>
             <Show when={!runs.isPending && sortedRuns().length > 1}>
-              <RunHistorySort value={runOrder()} onChange={setRunOrder} />
+              <RunHistorySort value={runOrder()} onChange={pickRunOrder} />
             </Show>
           </div>
           {/* Guard cold/re-keyed query reads so loading stays local to run history. */}

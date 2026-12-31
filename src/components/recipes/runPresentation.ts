@@ -7,12 +7,14 @@ import {
   FAILURE_OUTPUT_FORMAT,
   FAILURE_WALLET_RESERVED,
   foundNothing,
+  type InputParam,
   type Recipe,
   type RecipeProposedAction,
   type RecipeRun,
   type RecipeRunEvent,
   type RecipeStepRun,
 } from "@/api/recipes"
+import { inputLabel } from "@/components/workflows/workflowInputs"
 import { msg, type TranslateFn } from "@/i18n"
 import { isOutOfCreditsErrorCode } from "@/lib/errors/userFacingError"
 import { plainText } from "@/lib/plainText"
@@ -987,14 +989,95 @@ export function stoppedAtLine(
 }
 
 /**
- * The inputs a run was started with, to start it again the same way. The
- * runner keeps them in the run's context under "inputs".
+ * The inputs a run was started with, to show them and to start it again the
+ * same way. The runner keeps them in the run's context under "inputs", from the
+ * first step it finishes. Until then, and for good when the first step fails,
+ * the context is the values as they were sent (backend runner.go seedState).
  */
 export function runInputs(
-  run: Pick<RecipeRun, "context">
+  run: Pick<RecipeRun, "context"> &
+    Partial<Pick<RecipeRun, "currentStep" | "frontier">>
 ): Record<string, unknown> | undefined {
-  const inputs = asRecord(asRecord(run.context)?.inputs)
+  const context = asRecord(run.context)
+  if (!context) return undefined
+  let inputs = asRecord(context.inputs)
+  if (!inputs && !run.currentStep && run.frontier == null) {
+    // An event's own content travels beside the values.
+    const { event: _event, ...sent } = context
+    inputs = sent
+  }
   return inputs && Object.keys(inputs).length > 0 ? inputs : undefined
+}
+
+/** One input of a run, in words. */
+export interface RunInputLine {
+  name: string
+  label: string
+  value: string
+}
+
+function inputValueText(
+  value: unknown,
+  param: InputParam | undefined,
+  t: TranslateFn
+): string {
+  if (value === null || value === undefined) return ""
+  if (typeof value === "boolean") return value ? t(msg("Yes")) : t(msg("No"))
+  if (Array.isArray(value) && value.every((v) => typeof v !== "object"))
+    return value
+      .map((v) => inputValueText(v, param, t))
+      .filter(Boolean)
+      .join(", ")
+  if (typeof value === "object") return JSON.stringify(value)
+  const text = String(value).trim()
+  return param?.options?.find((o) => o.value === text)?.label?.trim() || text
+}
+
+/**
+ * What a run was given for each of the workflow's inputs, in the order the
+ * workflow asks for them. Blank ones are left out. An input the workflow no
+ * longer has is still listed when the run is known to have had it.
+ */
+export function runInputLines(
+  run: Parameters<typeof runInputs>[0],
+  params: InputParam[],
+  t: TranslateFn
+): RunInputLine[] {
+  const inputs = runInputs(run)
+  if (!inputs) return []
+  const seeded = !!asRecord(asRecord(run.context)?.inputs)
+  const known = params.map((p) => p.name)
+  const names = [
+    ...known,
+    ...(seeded ? Object.keys(inputs).filter((n) => !known.includes(n)) : []),
+  ]
+  return names.flatMap((name) => {
+    const param = params.find((p) => p.name === name)
+    const value = Object.hasOwn(inputs, name)
+      ? inputValueText(inputs[name], param, t)
+      : ""
+    return value ? [{ name, label: inputLabel(param ?? { name }), value }] : []
+  })
+}
+
+/** Cuts text to at most `max`, never through the middle of an emoji. */
+export function shortenText(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max).replace(/[\uD800-\uDBFF]$/, "")
+  return `${cut.trimEnd()}…`
+}
+
+// A row shows one line of this; the rest would only weigh the page down.
+const SUMMARY_VALUE_MAX = 120
+
+/** A run's inputs on one line: "City: Boston · Days: 7". */
+export function runInputSummary(lines: RunInputLine[]): string {
+  return lines
+    .map(
+      ({ label, value }) =>
+        `${label}: ${shortenText(value.replace(/\s+/g, " "), SUMMARY_VALUE_MAX)}`
+    )
+    .join(" · ")
 }
 
 /** How the run history is ordered. Newest first is the default. */

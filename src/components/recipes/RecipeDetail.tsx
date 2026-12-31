@@ -17,6 +17,7 @@ import {
   createSignal,
   For,
   onCleanup,
+  onSettled,
   Show,
   snapshot,
   untrack,
@@ -24,6 +25,8 @@ import {
 import {
   emptyRunTone,
   isFirstCompletedRun,
+  runInputLines,
+  runInputSummary,
   type RunSortOrder,
   runTime,
   sortRuns,
@@ -33,6 +36,7 @@ import {
   foundNothing,
   type InputParam,
   type Recipe,
+  type RecipeRun,
   type StepCondition,
 } from "@/api/recipes"
 import { Input } from "@/components/ui/input"
@@ -163,6 +167,10 @@ export const RecipeDetail: Component<{
   onRefreshSchedules?: () => Promise<Automation[] | undefined>
   onBack: () => void
   onSelectRun: (runId: string) => void
+  // The run history's order when the page opens, and each change to it, so
+  // coming back from a run finds the list as it was.
+  initialRunOrder?: RunSortOrder
+  onRunOrderChange?: (order: RunSortOrder) => void
   // A schedule's own run, for one that never started a run of the workflow.
   onSelectScheduleRun?: (automationId: string, runId: string) => void
   // Asks first, then removes one of several schedules.
@@ -272,10 +280,26 @@ export const RecipeDetail: Component<{
   // Known, not assumed: the list is also empty while it loads or has failed.
   const guideHasNoRuns = () => runs.isSuccess && runsList().length === 0
   // One list, newest first unless the person picks another order.
-  const [runOrder, setRunOrder] = createSignal<RunSortOrder>("newest")
+  // The pick belongs to one workflow: this page can stay for the next one.
+  const [pickedOrder, setPickedOrder] = createSignal<{
+    id: string
+    order: RunSortOrder
+  }>()
+  const runOrder = (): RunSortOrder => {
+    const picked = pickedOrder()
+    return picked?.id === props.recipe.id
+      ? picked.order
+      : (props.initialRunOrder ?? "newest")
+  }
+  const pickRunOrder = (order: RunSortOrder) => {
+    setPickedOrder({ id: props.recipe.id, order })
+    props.onRunOrderChange?.(order)
+  }
   const sortedRuns = createMemo(() => sortRuns(runsList(), runOrder()))
 
   const inputParams = () => recipe().inputSchema ?? []
+  const inputSummary = (run: RecipeRun | undefined) =>
+    run ? runInputSummary(runInputLines(run, inputParams(), t)) : ""
   // Inputs a step still reads that the workflow no longer has: it runs, but
   // gets nothing in their place.
   const missingInputsFor = (s: Recipe["steps"][number]) =>
@@ -363,13 +387,28 @@ export const RecipeDetail: Component<{
     })
   }
 
+  // Closing the form removes the control that had focus. It goes back to Run
+  // now, which the form was opened from.
+  let runButton: HTMLButtonElement | undefined
+  const closeInputs = () => {
+    setShowInputs(false)
+    releaseFocus?.()
+    releaseFocus = holdFocusWhileDropped(() => runButton, {
+      preventScroll: true,
+    })
+  }
+  // A run can cost credits, and `isPending` turns true a moment after the
+  // press: a second press in between must not start another.
+  let runStarting = false
   const startRun = (inputs?: Record<string, unknown>) => {
+    if (runStarting) return
     const graph = activeGraph()
     const kgId = recipe().kgId ?? props.recipe.kgId
     if (kgId === undefined && !graph.ready) {
       toast.info(t(msg("This space is still loading. Try again.")))
       return
     }
+    runStarting = true
     runNow
       .mutate({
         id: props.recipe.id,
@@ -377,12 +416,25 @@ export const RecipeDetail: Component<{
         inputs,
       })
       .then((run) => {
+        setShowInputs(false)
         // Land on the live run: watching it work is why Run now was pressed.
         props.onSelectRun(run.id)
       })
+      // The form stays, with what was typed, so it can be tried again.
       .catch(() => undefined)
-    setShowInputs(false)
+      .finally(() => {
+        runStarting = false
+      })
   }
+
+  // Escape closes the form as Cancel does, before it leaves this page.
+  createEffect(
+    () => showInputs() && !editing(),
+    (open) => {
+      if (!open) return
+      return registerSettingsEscapeStep(closeInputs)
+    }
+  )
 
   // Escape closes the editor as Cancel does, back to this page (DITTO-4480).
   createEffect(editing, (open) => {
@@ -490,6 +542,9 @@ export const RecipeDetail: Component<{
                     when={recipe()?.runsInChat}
                     fallback={
                       <PrimaryAction
+                        ref={(el: HTMLButtonElement) => {
+                          runButton = el
+                        }}
                         onClick={() =>
                           inputParams().length > 0
                             ? setShowInputs(true)
@@ -514,7 +569,7 @@ export const RecipeDetail: Component<{
                 <Show when={!waiting()}>
                   <SecondaryAction
                     aria-expanded="true"
-                    onClick={() => setShowInputs(false)}
+                    onClick={closeInputs}
                     disabled={runNow.isPending}
                   >
                     <T>Run now</T>
@@ -637,6 +692,17 @@ export const RecipeDetail: Component<{
           </ActionRow>
         </div>
 
+        {/* What Run now asks for, when the workflow has inputs. Right under the
+            button that opens it, whatever the page has to report below. */}
+        <Show when={showInputs() && !isArchived()}>
+          <RunInputsForm
+            params={inputParams()}
+            pending={runNow.isPending}
+            onRun={startRun}
+            onCancel={closeInputs}
+          />
+        </Show>
+
         <Show when={isArchived()}>
           <div
             role="status"
@@ -682,6 +748,9 @@ export const RecipeDetail: Component<{
             recipeId={props.recipe.id}
             onSelectRun={props.onSelectRun}
             basis={statusBasis()}
+            inputsFor={(runId) =>
+              inputSummary(runsList().find((run) => run.id === runId))
+            }
             scheduleDone={scheduleDone()}
           />
         </Show>
@@ -699,16 +768,6 @@ export const RecipeDetail: Component<{
           }
           onRemove={props.onRemoveSchedule}
         />
-
-        {/* Run-now inputs form (only when the recipe declares a signature) */}
-        <Show when={showInputs() && !isArchived()}>
-          <RunInputsForm
-            params={inputParams()}
-            pending={runNow.isPending}
-            onRun={startRun}
-            onCancel={() => setShowInputs(false)}
-          />
-        </Show>
 
         {/* Flow — the same canvas as the editor, read-only (linear draws as a
             simple vertical spine). One step has no flow to draw; the Steps list
@@ -879,7 +938,7 @@ export const RecipeDetail: Component<{
               <T>Run history</T>
             </h4>
             <Show when={runsList().length > 1}>
-              <RunHistorySort value={runOrder()} onChange={setRunOrder} />
+              <RunHistorySort value={runOrder()} onChange={pickRunOrder} />
             </Show>
           </div>
           {/* isPending must be checked BEFORE reading runs.data: a cold or
@@ -997,6 +1056,16 @@ export const RecipeDetail: Component<{
                             </time>
                           </span>
                         </div>
+                        <Show when={inputSummary(r())}>
+                          {(summary) => (
+                            <p
+                              class="mt-1 truncate text-sm"
+                              data-testid="run-history-inputs"
+                            >
+                              {summary()}
+                            </p>
+                          )}
+                        </Show>
                         <p class={cn("mt-1", helperText)}>
                           {fmtCost(r().costMillicents, t)} ·{" "}
                           <T>
@@ -1158,60 +1227,90 @@ export const RunInputsForm: Component<{
       .map((p) => inputLabel(p))
   )
 
-  const submit = () => {
-    if (missingRequired().length > 0 || hasFieldErrors()) return
+  const submit = (event: SubmitEvent) => {
+    event.preventDefault()
+    if (props.pending || missingRequired().length > 0 || hasFieldErrors())
+      return
     props.onRun(resolved())
   }
 
+  // The form opens to be filled in, so typing starts in its first field. A
+  // usual value is selected: typing replaces it.
+  let fields: HTMLDivElement | undefined
+  onSettled(() => {
+    const first = fields?.querySelector<HTMLElement>(
+      "input, select, textarea, button"
+    )
+    first?.focus()
+    if (first instanceof HTMLInputElement) first.select()
+  })
+
   return (
-    <section class={cardBox}>
+    // `novalidate`: the form says itself what is missing or out of range.
+    <form
+      class={cardBox}
+      novalidate
+      onSubmit={submit}
+      onKeyDown={(event) => {
+        // The Return that pressed Run now, still held down when the first
+        // field takes focus, must not start a run.
+        if (
+          event.repeat &&
+          event.key === "Enter" &&
+          !(event.target instanceof HTMLTextAreaElement)
+        )
+          event.preventDefault()
+      }}
+    >
       <h4 class={cn(sectionHeading, "mb-3")}>
         <T>Inputs</T>
       </h4>
-      <div class="flex flex-col gap-3">
-        <For each={props.params}>
+      <div ref={(el) => (fields = el)} class="flex flex-col gap-3">
+        {/* By name: the fetched workflow replaces the list row this can open
+            from, and the field being typed in must stay. */}
+        <For each={props.params} keyed={(p) => p.name}>
           {(p) => (
             <Show
-              when={!isTypedInput(p)}
+              when={!isTypedInput(p())}
               fallback={
                 <GenUIField
-                  input={toGenUIInput(p, { required: needed(p) })}
-                  values={draftFor(p).values}
-                  otherText={draftFor(p).otherText}
-                  error={typedError(p)}
+                  input={toGenUIInput(p(), { required: needed(p()) })}
+                  values={draftFor(p()).values}
+                  otherText={draftFor(p()).otherText}
+                  error={typedError(p())}
                   disabled={props.pending}
-                  onChange={(values) => setDraft(p, { values })}
-                  onOtherChange={(otherText) => setDraft(p, { otherText })}
+                  onChange={(values) => setDraft(p(), { values })}
+                  onOtherChange={(otherText) => setDraft(p(), { otherText })}
                 />
               }
             >
               <label class={fieldStack}>
                 <span class={fieldLabel}>
-                  {inputLabel(p)}
+                  {inputLabel(p())}
                   {/* Only an input with nothing to start from asks for one. */}
-                  <Show when={p.required && !hasUsualValue(p)}>
+                  <Show when={p().required && !hasUsualValue(p())}>
                     <span class="ml-1 font-normal text-muted-foreground">
                       <T>(needed)</T>
                     </span>
                   </Show>
                 </span>
                 <Show
-                  when={p.type === "boolean"}
+                  when={p().type === "boolean"}
                   fallback={
                     <Input
                       class="min-h-11 md:min-h-9"
                       placeholder={
-                        p.type === "object"
+                        p().type === "object"
                           ? "JSON"
-                          : p.type === "array"
+                          : p().type === "array"
                             ? t(msg("Separate with commas"))
                             : ""
                       }
-                      value={values()[p.name] ?? ""}
+                      value={values()[p().name] ?? ""}
                       onInput={(e) =>
                         setValues((v) => ({
                           ...v,
-                          [p.name]: e.currentTarget.value,
+                          [p().name]: e.currentTarget.value,
                         }))
                       }
                     />
@@ -1220,11 +1319,11 @@ export const RunInputsForm: Component<{
                   <select
                     data-slot="input"
                     class={fieldControl}
-                    value={values()[p.name] ?? "false"}
+                    value={values()[p().name] ?? "false"}
                     onChange={(e) =>
                       setValues((v) => ({
                         ...v,
-                        [p.name]: e.currentTarget.value,
+                        [p().name]: e.currentTarget.value,
                       }))
                     }
                   >
@@ -1238,8 +1337,8 @@ export const RunInputsForm: Component<{
                 </Show>
                 {/* Label, control, then the helper: the same order as every
                   other workflow form. */}
-                <Show when={p.description}>
-                  <span class={helperText}>{p.description}</span>
+                <Show when={p().description}>
+                  <span class={helperText}>{p().description}</span>
                 </Show>
               </label>
             </Show>
@@ -1255,17 +1354,17 @@ export const RunInputsForm: Component<{
       </Show>
       <ActionRow class="mt-3">
         <PrimaryAction
-          onClick={submit}
+          type="submit"
           disabled={
             props.pending || missingRequired().length > 0 || hasFieldErrors()
           }
         >
           <T>Run</T>
         </PrimaryAction>
-        <SecondaryAction onClick={props.onCancel}>
+        <SecondaryAction type="button" onClick={props.onCancel}>
           <T>Cancel</T>
         </SecondaryAction>
       </ActionRow>
-    </section>
+    </form>
   )
 }
