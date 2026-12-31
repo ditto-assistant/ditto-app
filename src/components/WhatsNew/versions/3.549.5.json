@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit spreadsheet cells more smoothly",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Replace the next cell's value after pressing Enter",
+          "description": "After you press Enter to move to the next spreadsheet cell, its existing value is selected. Start typing to replace it instead of accidentally adding text to the end."
+        }
+      ]
+    }
+  ]
+}

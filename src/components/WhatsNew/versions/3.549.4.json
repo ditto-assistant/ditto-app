@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Customize agents more easily",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep Customize actions visible",
+          "description": "The Customize actions remain visible when translated text takes up more space, so you can still finish updating your agent."
+        }
+      ]
+    }
+  ]
+}
