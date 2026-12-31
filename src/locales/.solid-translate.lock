@@ -94801,6 +94801,38 @@
     "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once.": {
       "hash": "a2bc5e3bb3b52a33",
       "source": "When the agent list fails to load, holding Enter while retrying no longer starts the retry more than once."
+    },
+    "Keep Insights filters easy to use": {
+      "source": "Keep Insights filters easy to use",
+      "hash": "c943d0cb1e866ef9"
+    },
+    "Keep keyboard focus while adjusting topics": {
+      "source": "Keep keyboard focus while adjusting topics",
+      "hash": "bbb1eb063745d1f7"
+    },
+    "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves.": {
+      "source": "When you clear or reset selected topics in Insights, keyboard focus now stays with a useful filter control. Holding Enter won’t unexpectedly repeat an action after focus moves.",
+      "hash": "fba1e796f51ea84d"
+    },
+    "If a reply finishes just as you stop it, Ditto no longer shows an error for the completed response.": {
+      "hash": "36d25ce37cbcf2f7",
+      "source": "If a reply finishes just as you stop it, Ditto no longer shows an error for the completed response."
+    },
+    "If you stop a reply before it shows any text, the conversation now displays the stopped message instead of leaving the previous message in the agent list.": {
+      "hash": "e609eaa1f4dd944c",
+      "source": "If you stop a reply before it shows any text, the conversation now displays the stopped message instead of leaving the previous message in the agent list."
+    },
+    "See a reply that stopped before it began": {
+      "hash": "40652ac662fa551f",
+      "source": "See a reply that stopped before it began"
+    },
+    "Stop a finished reply without an error": {
+      "hash": "c06f9004ee0d0e1d",
+      "source": "Stop a finished reply without an error"
+    },
+    "Stop replies smoothly": {
+      "hash": "df6cfd2f5771b369",
+      "source": "Stop replies smoothly"
     }
   }
 }
