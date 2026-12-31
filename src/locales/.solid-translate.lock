@@ -96965,6 +96965,154 @@
     "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": {
       "hash": "ca5842d6ff5e2616",
       "source": "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again.": {
+      "source": "A model change in Edit agent now waits for Save changes, just like other fields. If saving fails, the editor stays open so you can review and try again.",
+      "hash": "0edf6fcdecfd2a70"
+    },
+    "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage.": {
+      "source": "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage.",
+      "hash": "c456ecaf196e6f20"
+    },
+    "Clarify music controls for screen readers": {
+      "source": "Clarify music controls for screen readers",
+      "hash": "3024897ab75317c3"
+    },
+    "Clicking a shared agent with a mouse now takes you straight to its message composer.": {
+      "source": "Clicking a shared agent with a mouse now takes you straight to its message composer.",
+      "hash": "76f619f253613022"
+    },
+    "Desktop Live can read text from the frontmost or a named window and can use Computer Use to see the screen when macOS does not grant Ditto direct screen access. Computer Use stays enabled across launches until you turn it off, press Stop, or sign out.": {
+      "source": "Desktop Live can read text from the frontmost or a named window and can use Computer Use to see the screen when macOS does not grant Ditto direct screen access. Computer Use stays enabled across launches until you turn it off, press Stop, or sign out.",
+      "hash": "83a12584c3684f24"
+    },
+    "Do more from the Desktop launcher": {
+      "source": "Do more from the Desktop launcher",
+      "hash": "2cd363e7fa750ba9"
+    },
+    "Focus the composer in shared agents": {
+      "source": "Focus the composer in shared agents",
+      "hash": "c6698629cbd606eb"
+    },
+    "Focus the composer when you click a shared agent": {
+      "source": "Focus the composer when you click a shared agent",
+      "hash": "816768dbde9ca8e1"
+    },
+    "Follow Space merges to completion": {
+      "source": "Follow Space merges to completion",
+      "hash": "2522819183355b64"
+    },
+    "Get suggestions to save usage": {
+      "source": "Get suggestions to save usage",
+      "hash": "bae1a7b68a023740"
+    },
+    "Give Desktop Live a clearer view": {
+      "source": "Give Desktop Live a clearer view",
+      "hash": "1e26eb3929677293"
+    },
+    "Keep Chat details in view": {
+      "source": "Keep Chat details in view",
+      "hash": "3efd7ab8f70a2682"
+    },
+    "Make launcher music controls easier to follow": {
+      "source": "Make launcher music controls easier to follow",
+      "hash": "d4241c639c6e4141"
+    },
+    "Read and see desktop windows": {
+      "source": "Read and see desktop windows",
+      "hash": "efe891228a7fa3ef"
+    },
+    "Run a terminal command": {
+      "source": "Run a terminal command",
+      "hash": "a01d36711585f142"
+    },
+    "Save agent edits with confidence": {
+      "source": "Save agent edits with confidence",
+      "hash": "a1bd176ef8921fbe"
+    },
+    "Save model changes with the rest of your edits": {
+      "source": "Save model changes with the rest of your edits",
+      "hash": "c18a6757bb34e748"
+    },
+    "Screen readers now announce the launcher's music controls more clearly, and the Skip hint appears only when the app can skip to another track.": {
+      "source": "Screen readers now announce the launcher's music controls more clearly, and the Skip hint appears only when the app can skip to another track.",
+      "hash": "e0d13efc2f018309"
+    },
+    "Scroll long file and link lists on their own": {
+      "source": "Scroll long file and link lists on their own",
+      "hash": "0461bbbc480a5c1c"
+    },
+    "See Ditto in the floating Live window": {
+      "source": "See Ditto in the floating Live window",
+      "hash": "476c67229a961940"
+    },
+    "See weekly plans as usage": {
+      "source": "See weekly plans as usage",
+      "hash": "fc8e2d645bc38905"
+    },
+    "Set up agent skills more easily": {
+      "source": "Set up agent skills more easily",
+      "hash": "0da34c2b8420f92d"
+    },
+    "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now.": {
+      "source": "Settings > Receipts can suggest pausing workflows with unread results or repeated failures, quieting chatty agents, or switching an expensive model to Auto. Review the estimated savings, approve a change, undo it, or choose Not now.",
+      "hash": "2380c20535e28595"
+    },
+    "Start a launcher entry with ! to run a terminal command from the launcher.": {
+      "source": "Start a launcher entry with ! to run a terminal command from the launcher.",
+      "hash": "e40a7307cbd208ab"
+    },
+    "Stay with large Space merges": {
+      "source": "Stay with large Space merges",
+      "hash": "d1250b19861cd5f1"
+    },
+    "The floating Live window now shows Ditto's 3D figure when available, and falls back to the figure shown in the composer.": {
+      "source": "The floating Live window now shows Ditto's 3D figure when available, and falls back to the figure shown in the composer.",
+      "hash": "9004040661c248d9"
+    },
+    "Understand your weekly usage": {
+      "source": "Understand your weekly usage",
+      "hash": "66e5a19c538fb78f"
+    },
+    "Use app names for required apps": {
+      "source": "Use app names for required apps",
+      "hash": "388facb9ff114710"
+    },
+    "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.": {
+      "source": "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.",
+      "hash": "ab9380b2da39af5c"
+    },
+    "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving.": {
+      "source": "When adding required apps to a skill, you can enter connector names as well as app IDs. If a name doesn't match a connector, Ditto points it out so you can correct it before saving.",
+      "hash": "aa1d33c935e8e532"
+    },
+    "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen.": {
+      "source": "When Chat details has many file or link groups, the list now scrolls within its pane instead of pushing the search box and other rows offscreen.",
+      "hash": "aa777096d8f9956d"
+    },
+    "Desktop Live now waits for same-site frames that finish loading after the main page, so Ditto can include their text when reading a window. When macOS doesn't provide window stacking order, Live lists the open windows instead of guessing which one is in front.": {
+      "hash": "d7752a9c8526da16",
+      "source": "Desktop Live now waits for same-site frames that finish loading after the main page, so Ditto can include their text when reading a window. When macOS doesn't provide window stacking order, Live lists the open windows instead of guessing which one is in front."
+    },
+    "Download 2B and 9B models for local use": {
+      "hash": "e11e8397494c1cf9",
+      "source": "Download 2B and 9B models for local use"
+    },
+    "Include content from embedded pages": {
+      "hash": "15b433733b668cc3",
+      "source": "Include content from embedded pages"
+    },
+    "Read desktop windows more reliably": {
+      "hash": "b399834f64c6fd1e",
+      "source": "Read desktop windows more reliably"
+    },
+    "Run local models with Sovereign Memory": {
+      "hash": "f64f74f496f36de2",
+      "source": "Run local models with Sovereign Memory"
+    },
+    "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace.": {
+      "hash": "c3afaa5072db5b58",
+      "source": "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace."
     }
   }
 }
