@@ -20,7 +20,7 @@ app.whenReady().then(async () => {
   await launcher.start()
   await host.loadURL("data:text/html,x")
   await host.webContents.executeJavaScript(`require("electron").ipcRenderer.invoke("desktop:launcher","ready")`)
-  await wait(1500)
+  launcher.open(); await wait(3000)
   const bar = BrowserWindow.getAllWindows().find((w) => w !== host)
   const events = []
   for (const e of ["focus", "blur", "show", "hide"]) bar.on(e, () => events.push(e))
