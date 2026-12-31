@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make alpha subscriptions clearer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Wait for a pending alpha lock to confirm",
+          "description": "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan."
+        }
+      ]
+    }
+  ]
+}
