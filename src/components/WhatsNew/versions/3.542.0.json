@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Understand your weekly usage",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See weekly plans as usage",
+          "description": "Billing and usage views describe weekly plans in terms of the resources you can use, making it clearer how your plan relates to your usage."
+        }
+      ]
+    }
+  ]
+}
