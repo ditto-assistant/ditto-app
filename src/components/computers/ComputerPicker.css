@@ -6,6 +6,8 @@
   display: grid;
   gap: 4px;
   margin-top: 16px;
+  /* The same edges as the search field and tabs above it. */
+  padding-inline: 8px;
 }
 
 .computer-picker__header {
@@ -14,7 +16,6 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 26px;
-  padding: 0 8px;
 }
 
 .computer-picker__title {
@@ -421,6 +422,10 @@
   padding: 6px 4px;
   color: var(--app-muted);
   font-size: 12px;
+}
+
+.computer-picker > .computer-picker__error {
+  padding-inline: 0;
 }
 
 @media (pointer: coarse) {
