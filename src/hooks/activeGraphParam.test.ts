@@ -86,4 +86,15 @@ describe("graph alias matching", () => {
       })
     ).toBe("/todos?graph=other")
   })
+
+  it("closes the open memory topic, which belongs to the Space being left", () => {
+    expect(
+      buildGraphSwitchLocation({
+        pathname: "/files/graph",
+        search: "?topic=2&graph=team",
+        hash: "",
+        alias: "other",
+      })
+    ).toBe("/files/graph?graph=other")
+  })
 })

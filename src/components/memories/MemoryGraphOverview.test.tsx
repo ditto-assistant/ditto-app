@@ -10,6 +10,7 @@ import { createSignal } from "solid-js"
 import { TranslationProvider } from "solid-translate"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { KGGraphOverview } from "@/api/kg"
+import { createRouter } from "@solidjs/router"
 import MemoryGraphOverview from "./MemoryGraphOverview"
 
 const mocks = vi.hoisted(() => ({
@@ -52,10 +53,13 @@ const graph = (
 })
 // The app renders inside a translation provider; <Plural> needs one to pick
 // and interpolate its form.
+const Router = createRouter({
+  routes: [{ path: "*", component: MemoryGraphOverview }],
+})
 const renderOverview = () =>
   render(() => (
     <TranslationProvider translations={{}}>
-      <MemoryGraphOverview />
+      <Router />
     </TranslationProvider>
   ))
 const open = async (clusters: Cluster[]) => {
@@ -81,6 +85,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.restoreAllMocks()
+  window.history.replaceState(null, "", "/")
 })
 
 describe("MemoryGraphOverview search and map", () => {
@@ -310,5 +315,48 @@ describe("MemoryGraphOverview unclustered subjects", () => {
     expect(
       screen.queryByRole("button", { name: /Explore Other subjects/ })
     ).toBeNull()
+  })
+})
+
+describe("MemoryGraphOverview address (DITTO-3164)", () => {
+  const topics = [cluster(1, "Travel"), cluster(2, "Cooking")]
+  const explore = (name: string) =>
+    screen.findByRole("button", { name: new RegExp(`^Explore ${name}`) })
+
+  it("opens a topic as its own entry, and Back returns to all topics", async () => {
+    window.history.replaceState(null, "", "/files/graph?graph=work")
+    await open(topics)
+    const entries = window.history.length
+    await fireEvent.click(await explore("Cooking"))
+    await screen.findByText("Selected topic 2")
+    await waitFor(() =>
+      expect(window.location.search).toBe("?graph=work&topic=2")
+    )
+    expect(window.history.length).toBe(entries + 1)
+
+    window.history.back()
+    const topic = await explore("Cooking")
+    expect(window.location.search).toBe("?graph=work")
+    // The keyboard is back on the topic that was open.
+    await waitFor(() => expect(topic).toHaveFocus())
+
+    window.history.forward()
+    await screen.findByText("Selected topic 2")
+  })
+
+  it("opens the topic named in a reloaded or shared address", async () => {
+    window.history.replaceState(null, "", "/files/graph?topic=1")
+    mocks.overview.mockResolvedValue({ ok: graph(topics) })
+    renderOverview()
+    await screen.findByText("Selected topic 1")
+    await fireEvent.click(screen.getByRole("button", { name: "All topics" }))
+    await explore("Travel")
+    await waitFor(() => expect(window.location.search).toBe(""))
+  })
+
+  it("lists all topics when the one in the address no longer exists", async () => {
+    window.history.replaceState(null, "", "/files/graph?topic=99")
+    await open(topics)
+    expect(topicButtons()).toHaveLength(2)
   })
 })
