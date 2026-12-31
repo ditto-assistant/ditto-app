@@ -5175,9 +5175,25 @@ describe("BotSidebar", () => {
     { input: "mouse", target: "Agent A", detail: 1, touch: false, focus: true },
     { input: "keys", target: "Agent B", detail: 0, touch: false, focus: false },
     { input: "touch", target: "Agent B", detail: 1, touch: true, focus: false },
+    {
+      input: "mouse on touch-primary",
+      target: "Agent B",
+      detail: 1,
+      touch: true,
+      pointerType: "mouse",
+      focus: true,
+    },
+    {
+      input: "touch on mouse-primary",
+      target: "Agent B",
+      detail: 1,
+      touch: false,
+      pointerType: "touch",
+      focus: false,
+    },
   ])(
     "opening $target with $input moves focus to the composer: $focus",
-    async ({ target, detail, touch, focus }) => {
+    async ({ target, detail, touch, focus, pointerType }) => {
       vi.stubGlobal("matchMedia", (query: string) => ({
         matches: touch && query === "(pointer: coarse)",
         media: query,
@@ -5202,7 +5218,10 @@ describe("BotSidebar", () => {
       ))
       flush()
 
-      fireEvent.click(screen.getByRole("button", { name: target }), { detail })
+      const click = new MouseEvent("click", { bubbles: true, detail })
+      if (pointerType)
+        Object.defineProperty(click, "pointerType", { value: pointerType })
+      fireEvent(screen.getByRole("button", { name: target }), click)
       flush()
 
       await waitFor(() => expect(mocks.openThread).toHaveBeenCalledOnce())
