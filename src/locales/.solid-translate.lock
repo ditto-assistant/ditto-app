@@ -96189,6 +96189,42 @@
     "Show one way back": {
       "hash": "657159246192c760",
       "source": "Show one way back"
+    },
+    "Descriptions on choice cards now wrap onto multiple lines instead of being cut off. In Chat details, the Computers section now lines up with the search field above it.": {
+      "hash": "e09463f0b40cf1d0",
+      "source": "Descriptions on choice cards now wrap onto multiple lines instead of being cut off. In Chat details, the Computers section now lines up with the search field above it."
+    },
+    "Follow agent context loading": {
+      "hash": "bac1da34ec9f0425",
+      "source": "Follow agent context loading"
+    },
+    "Get status while context loads or retries": {
+      "hash": "10e34902bf7b7d74",
+      "source": "Get status while context loads or retries"
+    },
+    "Keep the whole menu on screen": {
+      "hash": "337e6365c7e4037a",
+      "source": "Keep the whole menu on screen"
+    },
+    "Loading agent context and retrying after a problem now expose their progress as a status, making these updates easier to follow with assistive technology.": {
+      "hash": "8ffe1680306e6cbd",
+      "source": "Loading agent context and retrying after a problem now expose their progress as a status, making these updates easier to follow with assistive technology."
+    },
+    "Menus opened by touch now make room for the full menu on your screen. Longer menus can scroll, so you can reach every option.": {
+      "hash": "606c08f8fff04192",
+      "source": "Menus opened by touch now make room for the full menu on your screen. Longer menus can scroll, so you can reach every option."
+    },
+    "Read choice cards and Chat details more easily": {
+      "hash": "86925edb2571ebc0",
+      "source": "Read choice cards and Chat details more easily"
+    },
+    "Show full choice descriptions": {
+      "hash": "3c9abdc37eb5b042",
+      "source": "Show full choice descriptions"
+    },
+    "Use menus more easily on phones": {
+      "hash": "a1f2fead4a3eea49",
+      "source": "Use menus more easily on phones"
     }
   }
 }

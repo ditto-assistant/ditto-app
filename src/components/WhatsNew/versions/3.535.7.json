@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use menus more easily on phones",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the whole menu on screen",
+          "description": "Menus opened by touch now make room for the full menu on your screen. Longer menus can scroll, so you can reach every option."
+        }
+      ]
+    }
+  ]
+}
