@@ -15,10 +15,9 @@ export interface KeyboardWatch {
  * Closes the bar when the person clicks away, and on Esc even when another app
  * has the keyboard. Returns what ends the watch.
  *
- * It looks instead of listening. On macOS, Electron reports focus and blur when
- * a window becomes or stops being the *main* one. The bar opens over another
- * app without activating Ditto, so it only ever becomes the *key* one, and a
- * click away from it reports nothing.
+ * It looks instead of listening for focus and blur. On macOS a window also
+ * reports "hide" when something covers it, or late, after it was opened again,
+ * so events can't tell whether the bar had the keyboard to lose.
  */
 export function watchKeyboard(watch: KeyboardWatch): () => void {
   let had = false
