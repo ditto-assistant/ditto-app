@@ -5,6 +5,8 @@ const POLICY_FILENAME = "computer-local-policy.json";
 const LOG_FILENAME = "computer-actions.jsonl";
 const MAX_USER_DENIED_APPS = 100;
 const MAX_USER_DENIED_ORIGINS = 100;
+const MAX_COMPUTER_USE_ACCOUNTS = 50;
+const MAX_ACCOUNT_LEN = 128;
 const MAX_APP_ENTRY_LEN = 160;
 const MAX_LOG_STRING_LEN = 512;
 const MAX_LOG_BYTES = 512 * 1024;
@@ -145,6 +147,14 @@ function normalizeAppEntry(raw) {
   if (!trimmed || trimmed.length > MAX_APP_ENTRY_LEN) return "";
   if (/[\r\n\0]/.test(trimmed)) return "";
   return trimmed;
+}
+
+function normalizeAccounts(raw) {
+  if (!Array.isArray(raw)) return [];
+  const valid = raw.filter(
+    (uid) => typeof uid === "string" && uid && uid.length <= MAX_ACCOUNT_LEN,
+  );
+  return [...new Set(valid)].slice(-MAX_COMPUTER_USE_ACCOUNTS);
 }
 
 function normalizeOriginEntry(raw) {
@@ -314,6 +324,7 @@ class ComputerLocalPolicy {
       localStoppedReason: null,
       deniedApps: [],
       deniedOrigins: [],
+      computerUseAccounts: [],
     };
     const failClosed = {
       ...defaults,
@@ -356,6 +367,7 @@ class ComputerLocalPolicy {
         browserControlEnabled: parsed.browserControlEnabled === true,
         deniedApps,
         deniedOrigins,
+        computerUseAccounts: normalizeAccounts(parsed.computerUseAccounts),
       };
     } catch {
       return failClosed;
@@ -402,9 +414,34 @@ class ComputerLocalPolicy {
     return this.status();
   }
 
+  /** True when this account turned Computer Use on here and has not turned it off. */
+  isComputerUseOn(uid) {
+    return !this.state.localStopped && this.state.computerUseAccounts.includes(uid);
+  }
+
+  /**
+   * Remembers, for one Ditto account on this Mac, that the person turned
+   * Computer Use on, so that Ditto turns it on again at the next launch.
+   */
+  setComputerUseOn(uid, on) {
+    const others = this.state.computerUseAccounts.filter((entry) => entry !== uid);
+    if (on !== true && others.length === this.state.computerUseAccounts.length) return;
+    this.state = {
+      ...this.state,
+      computerUseAccounts: normalizeAccounts(on === true ? [...others, uid] : others),
+    };
+    this.persist();
+    this.appendLog({
+      toolName: on === true ? "computer_use_on" : "computer_use_off",
+      decision: "lifecycle",
+      outcome: "succeeded",
+    });
+  }
+
   /**
    * Kill Switch Layer 5: persists local STOP on disk. No server frame or RPC
    * can clear this flag; only an explicit local resume() on this Mac can.
+   * It also forgets who turned Computer Use on, so resuming never turns it on.
    */
   stop(reason = "manual") {
     this.state = {
@@ -413,6 +450,7 @@ class ComputerLocalPolicy {
       localStoppedAt: this.now().toISOString(),
       localStoppedReason:
         typeof reason === "string" && reason.trim() ? reason.trim() : "manual",
+      computerUseAccounts: [],
     };
     this.persist();
     this.appendLog({

@@ -1548,6 +1548,21 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
           onActingChange: (acting) => {
             if (ws === socket) setDesktopActing(acting)
           },
+          onScreenUnavailable: () => {
+            if (ws !== socket) return
+            toast.error(t(msg("Ditto can't see your screen")), {
+              id: "live-screen-unavailable",
+              description: t(
+                msg(
+                  "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording."
+                )
+              ),
+              action: {
+                label: t(msg("Open setup")),
+                onClick: () => void desktopBridge.openSetup(),
+              },
+            })
+          },
         })
         desktopExt.setMuted(audio.isMuted())
         setDesktopComputerActive(true)
