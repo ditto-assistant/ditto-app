@@ -95301,6 +95301,86 @@
     "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results.": {
       "hash": "c70f65dfd70eb8e4",
       "source": "Workflow results now show text such as <plan> instead of hiding it as if it were an HTML tag. Pure code steps are also described as preparing the results."
+    },
+    "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.": {
+      "source": "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page.",
+      "hash": "608b85bfe992044e"
+    },
+    "Count file lines correctly": {
+      "source": "Count file lines correctly",
+      "hash": "0796dd3693e84810"
+    },
+    "Keep file names and counts accurate": {
+      "source": "Keep file names and counts accurate",
+      "hash": "d5450b5196007fc8"
+    },
+    "Keep mobile text entry uninterrupted": {
+      "source": "Keep mobile text entry uninterrupted",
+      "hash": "7672ff45c3b1f09a"
+    },
+    "Keep search and the sidebar steady": {
+      "source": "Keep search and the sidebar steady",
+      "hash": "346bc5354399a52c"
+    },
+    "Keep slashes in file names": {
+      "source": "Keep slashes in file names",
+      "hash": "9b6ab1ea99405fba"
+    },
+    "Make workflow cards clearer": {
+      "source": "Make workflow cards clearer",
+      "hash": "641fe33413e48739"
+    },
+    "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.": {
+      "source": "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item.",
+      "hash": "8a79cfd301b5a8c7"
+    },
+    "On mobile, confirming text with Enter in Search or Notifications no longer triggers a page shortcut while you’re composing.": {
+      "source": "On mobile, confirming text with Enter in Search or Notifications no longer triggers a page shortcut while you’re composing.",
+      "hash": "96f0ef84f1af6bfd"
+    },
+    "Prevent held Enter from changing your sidebar": {
+      "source": "Prevent held Enter from changing your sidebar",
+      "hash": "f01b40caf2341f30"
+    },
+    "Renaming a file no longer replaces slashes in its name with hyphens. The file stays in its current folder; use Move to folder to change its location.": {
+      "source": "Renaming a file no longer replaces slashes in its name with hyphens. The file stays in its current folder; use Move to folder to change its location.",
+      "hash": "3038e7d5517da3e1"
+    },
+    "See scheduled workflow runs sooner": {
+      "source": "See scheduled workflow runs sooner",
+      "hash": "ebd80a7117ff3052"
+    },
+    "See the workflow’s name and full result": {
+      "source": "See the workflow’s name and full result",
+      "hash": "084b9b0290c523fe"
+    },
+    "Show new scheduled runs without reloading": {
+      "source": "Show new scheduled runs without reloading",
+      "hash": "31af95d5a40318b5"
+    },
+    "Text files now show the right line count, including when the file ends with a line break.": {
+      "source": "Text files now show the right line count, including when the file ends with a line break.",
+      "hash": "da6ea217d5184582"
+    },
+    "Use Enter while composing in Search and Notifications": {
+      "source": "Use Enter while composing in Search and Notifications",
+      "hash": "9e6d7f24998b8e96"
+    },
+    "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”": {
+      "source": "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”",
+      "hash": "c59d19fa544a2bcf"
+    },
+    "Keep typed messages true to what you wrote": {
+      "hash": "379759dad6632da7",
+      "source": "Keep typed messages true to what you wrote"
+    },
+    "Preserve punctuation in sent messages and quotes": {
+      "hash": "f69e5ca6369e4296",
+      "source": "Preserve punctuation in sent messages and quotes"
+    },
+    "Sent messages, replies, and edits now use the same formatting as the message composer. Markdown no longer changes characters in text such as “2*3*4”, “__init__.py”, and “src/**”, and spaced expressions like “2 * 3 * 4” no longer turn italic while you type.": {
+      "hash": "296211c2f0583d52",
+      "source": "Sent messages, replies, and edits now use the same formatting as the message composer. Markdown no longer changes characters in text such as “2*3*4”, “__init__.py”, and “src/**”, and spaced expressions like “2 * 3 * 4” no longer turn italic while you type."
     }
   }
 }
