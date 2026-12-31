@@ -30,6 +30,8 @@ export type MentionToolPolicy =
       kind: "restricted"
       connections: ReadonlySet<string>
       allowsSpaces?: boolean
+      /** Allowed tools of the one Google sign-in, products unknown. */
+      allowsEveryGoogleProduct?: boolean
     }
 
 export type MentionTargetKind =
@@ -102,10 +104,17 @@ export function mentionToolPolicy(
   if (!catalog) return { kind: "pending" }
   const connections = new Set<string>()
   let allowsSpaces = false
+  let allowsEveryGoogleProduct = false
   for (const tool of catalog) {
     if (!allowed.has(tool.name)) continue
     if (SPACE_READ_TOOL_NAMES.has(tool.name)) allowsSpaces = true
     if (tool.connectionId) connections.add(tool.connectionId)
+    // An agent allowed only Gmail's tools of the one Google sign-in is not
+    // offered Calendar. An API that doesn't name the product allows them all.
+    if (toolkitConnectionID(tool.connectionId) === GOOGLE_SUPER_SLUG) {
+      if (tool.product === undefined) allowsEveryGoogleProduct = true
+      else if (tool.product) connections.add(toolkitConnectionID(tool.product))
+    }
     // The older Google connection's tools are named for their product, so an
     // agent allowed only calendar_* is not offered Gmail.
     if (tool.connectionId === GOOGLE_WORKSPACE_CONNECTION) {
@@ -114,7 +123,12 @@ export function mentionToolPolicy(
     }
     if (tool.group === "github") connections.add("github-app")
   }
-  return { kind: "restricted", connections, allowsSpaces }
+  return {
+    kind: "restricted",
+    connections,
+    allowsSpaces,
+    allowsEveryGoogleProduct,
+  }
 }
 
 export function mentionAllowedByPolicy(
@@ -146,10 +160,10 @@ export function mentionAllowedByPolicy(
       if (target.id === GOOGLE_WORKSPACE_CONNECTION) {
         return has(GOOGLE_WORKSPACE_CONNECTION)
       }
-      // One Google sign-in serves every Google product.
       return (
         has(toolkitConnectionID(target.id)) ||
-        (isGoogleMentionSlug(target.id) && has(GOOGLE_SUPER_SLUG))
+        (isGoogleMentionSlug(target.id) &&
+          Boolean(policy.allowsEveryGoogleProduct))
       )
     }
   }

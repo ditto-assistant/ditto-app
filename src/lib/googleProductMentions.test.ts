@@ -71,8 +71,8 @@ describe("googleProductMentionOptions", () => {
 })
 
 describe("a restricted agent's Google mentions", () => {
-  const policyFor = (name: string, connectionId: string) =>
-    mentionToolPolicy([name], [{ name, connectionId } as never])
+  const policyFor = (name: string, connectionId: string, product?: string) =>
+    mentionToolPolicy([name], [{ name, connectionId, product } as never])
   const allows = (id: string, policy: ReturnType<typeof mentionToolPolicy>) =>
     mentionAllowedByPolicy({ kind: "app", id }, policy)
 
@@ -83,6 +83,24 @@ describe("a restricted agent's Google mentions", () => {
     )
     expect(allows("gmail", policy)).toBe(true)
     expect(allows("notion", policy)).toBe(false)
+  })
+
+  it("allows only the one sign-in's products it has tools for", () => {
+    const gmail = policyFor(
+      "composio__googlesuper__fetch_emails",
+      "googlesuper",
+      "gmail"
+    )
+    expect(allows("gmail", gmail)).toBe(true)
+    expect(allows("googlecalendar", gmail)).toBe(false)
+    expect(allows("googledrive", gmail)).toBe(false)
+    // An action of no product, such as one for contacts.
+    const contacts = policyFor(
+      "composio__googlesuper__get_contacts",
+      "googlesuper",
+      ""
+    )
+    expect(allows("gmail", contacts)).toBe(false)
   })
 
   it("allows only the older connection's products it may use", () => {
