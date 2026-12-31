@@ -322,7 +322,7 @@ function run(ui: Elements) {
     })
     rows = view.groups.flatMap((group) => group.rows)
     const picking = state.to?.step === "pick"
-    if (!picking && !naming()) doneListing()
+    if (!picking && !lookingForChats()) doneListing()
     ui.quote.textContent = picking ? state.message : ""
     let index = 0
     ui.list.replaceChildren(
@@ -425,16 +425,18 @@ function run(ui: Elements) {
     // Names answer at once; Ditto's own search follows when typing pauses.
     if (query.length >= 2 && query.length <= 64)
       searchTimer = setTimeout(() => void invoke("search", query), 120)
-    if (naming()) nameTimer = setTimeout(() => void findChats(), 120)
+    // The first letter asks at once, so people are there before their name is.
+    if (lookingForChats())
+      nameTimer = setTimeout(() => void findChats(), listing ? 120 : 0)
   }
 
-  /** What is typed in the main search may be someone to write to. */
-  const naming = () =>
+  /** What is typed in the main search may be, or become, someone's name. */
+  const lookingForChats = () =>
     !state.to &&
     !state.asking &&
     !state.settingsOpen &&
     !state.profileSteps.length &&
-    couldBeName(input.value)
+    (couldBeName(input.value) || normalizeQuery(input.value).length === 1)
 
   /** Ditto keeps its chat list fresh only while the bar is looking for one. */
   let listing = false
@@ -447,7 +449,7 @@ function run(ui: Elements) {
   }
 
   const findChats = async () => {
-    if (state.to?.step !== "pick" && !naming()) return
+    if (state.to?.step !== "pick" && !lookingForChats()) return
     const appId = state.to?.step === "pick" ? (state.to.app?.id ?? null) : null
     listing = true
     const asked = await invoke("chats", input.value.trim(), appId)
