@@ -5501,14 +5501,13 @@ button.search-result {
   line-height: 1.2;
 }
 
+/* Descriptions wrap: the row has no other place to read the rest. */
 .gen-ui-item-copy small {
-  overflow: hidden;
   margin-top: 2px;
   color: var(--app-chat-card-muted);
   font-size: 11px;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .gen-ui-item-value {
