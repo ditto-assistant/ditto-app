@@ -376,12 +376,6 @@ export const FLAG_ARTIFACT_LINK_REFRESH = "artifact_link_refresh"
 // retention). Ships OFF globally; the device-local copy does not need it.
 export const FLAG_DICTATION_AUDIO_UPLOAD = "dictation_audio_upload"
 
-// Focus the chat composer input after switching to a different agent in the
-// sidebar, once the new agent thread view mounts. Ships OFF globally; fails
-// closed while unresolved.
-export const FLAG_COMPOSER_FOCUS_ON_AGENT_SWITCH =
-  "composer_focus_on_agent_switch"
-
 // Defer hidden ChatFeed work (message list projection, attention-card scanning,
 // and chat queue REST polling) while a non-chat top-level surface (such as Code,
 // Files, Memories, or Settings) is active. Ships OFF globally; fails closed
