@@ -94673,6 +94673,30 @@
     "Preserve asterisks in notification text": {
       "hash": "153d343352172d64",
       "source": "Preserve asterisks in notification text"
+    },
+    "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.": {
+      "source": "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.",
+      "hash": "45bf924ac2cf6e9c"
+    },
+    "Make agent transfer cancellation more reliable": {
+      "source": "Make agent transfer cancellation more reliable",
+      "hash": "58cdf996039cd6b0"
+    },
+    "Prevent repeated cancellation attempts": {
+      "source": "Prevent repeated cancellation attempts",
+      "hash": "db533c32aacb7e3c"
+    },
+    "Holding Enter while opening All chats no longer closes the chat list unexpectedly.": {
+      "hash": "983be5b306e025f4",
+      "source": "Holding Enter while opening All chats no longer closes the chat list unexpectedly."
+    },
+    "Keep All chats open while navigating": {
+      "hash": "52918d9ee2bd03f2",
+      "source": "Keep All chats open while navigating"
+    },
+    "Prevent repeated keyboard navigation": {
+      "hash": "e414c8eafb328f0c",
+      "source": "Prevent repeated keyboard navigation"
     }
   }
 }
