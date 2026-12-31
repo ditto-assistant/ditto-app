@@ -615,7 +615,7 @@ describe("workflow draft exits", () => {
     await waitFor(() => expect(hasPendingSurfaceLeaveTransaction()).toBe(false))
     expect(elsewhere).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     expect(state.promote.mock.calls.at(-1)?.[0]).toMatchObject({
@@ -713,7 +713,8 @@ describe("workflow draft exits", () => {
     const closed = renderEditor({ recipeId: "draft-9", draft: true })
     fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
     flush()
-    fireEvent.click(await screen.findByRole("button", { name: "Try again" }))
+    await screen.findByTestId("workflow-save-failure")
+    fireEvent.click(screen.getByRole("button", { name: "Create workflow" }))
     flush()
     await waitFor(() => expect(closed).toHaveBeenCalledTimes(1))
     // It may be live already, from the press that got no answer.
@@ -3401,7 +3402,7 @@ describe("creating a workflow once", () => {
     // The failure is said here, so it isn't also a toast.
     expect(state.scheduleHookOptions[0]).toMatchObject({ quietError: true })
 
-    press("Try again")
+    press("Save schedule")
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
     // One workflow write in all; two schedule writes under the same key.
     expect(state.promote).toHaveBeenCalledOnce()
@@ -3442,7 +3443,7 @@ describe("creating a workflow once", () => {
     await new Promise((done) => setTimeout(done, 1_000))
     expect(state.create).not.toHaveBeenCalled()
     expect(state.update).not.toHaveBeenCalled()
-    press("Try again")
+    press("Save schedule")
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
     expect(state.promote).toHaveBeenCalledTimes(2)
     expect(state.promote.mock.calls[1][0]).toMatchObject({
@@ -3519,7 +3520,7 @@ describe("creating a workflow once", () => {
     }
   })
 
-  it("says why Create failed, with its reference, and Try again creates it once", async () => {
+  it("says why Create failed, with its reference, and pressing it again creates it once", async () => {
     state.promote
       .mockReset()
       .mockRejectedValueOnce(
@@ -3539,7 +3540,9 @@ describe("creating a workflow once", () => {
     expect(onSaved).not.toHaveBeenCalled()
     // Said here, so the mutation raises no toast as well.
     expect(state.saveHookOptions[0]).toMatchObject({ quietError: true })
-    const retry = screen.getByRole("button", { name: "Try again" })
+    // Never "Try again", which would sit right beside "Try it".
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull()
+    const retry = screen.getByRole("button", { name: "Create workflow" })
     expect(retry.getAttribute("aria-describedby")).toContain("wf-save-failure")
 
     fireEvent.click(within(alert).getByRole("button", { name: "Copy details" }))
@@ -3547,7 +3550,7 @@ describe("creating a workflow once", () => {
     await waitFor(() => expect(state.copied).toHaveLength(1))
     expect(state.copied[0]).toContain("Reference: ref-500")
 
-    press("Try again")
+    press("Create workflow")
     await waitFor(() => expect(onSaved).toHaveBeenCalledOnce())
     expect(screen.queryByRole("alert")).toBeNull()
     // The same key both times: the retry cannot make a second workflow.
@@ -3965,7 +3968,7 @@ describe("bounded schedule run limits", () => {
     ).idempotencyKey
 
     // Retry unchanged: preserves the exact same idempotency key.
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
     await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(2))
     const keyUnchanged = (
       state.createSchedule.mock.calls[1][0] as { idempotencyKey?: string }
@@ -3976,7 +3979,7 @@ describe("bounded schedule run limits", () => {
     const input = screen.getByLabelText(/Stop after N runs/) as HTMLInputElement
     fireEvent.input(input, { target: { value: "8" } })
     flush()
-    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save schedule" }))
     await waitFor(() => expect(state.createSchedule).toHaveBeenCalledTimes(3))
     const keyEdited = (
       state.createSchedule.mock.calls[2][0] as { idempotencyKey?: string }
@@ -4119,7 +4122,8 @@ describe("bounded schedule run limits", () => {
     expect(state.deleteSchedule).toHaveBeenCalledTimes(1)
     expect(onDone).not.toHaveBeenCalled()
 
-    const retryBtn = await screen.findByRole("button", { name: "Try again" })
+    await screen.findByTestId("workflow-save-failure")
+    const retryBtn = screen.getByRole("button", { name: "Save workflow" })
     fireEvent.click(retryBtn)
     await waitFor(() => expect(onDone).toHaveBeenCalledTimes(1))
     expect(state.promote).toHaveBeenCalledTimes(2)

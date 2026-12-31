@@ -2665,10 +2665,9 @@ export const WorkflowEditor: Component<{
       // toast by the mutation. Either way keep the editor open and re-enable
       // autosave so the draft is kept. Once the workflow exists it is no
       // longer a draft, so autosave stays off: it would turn it back into one.
-      // Anything else is said here too, with its reference, and the button
-      // becomes Try again. (Retrying is safe: the create carries this
-      // review's idempotency key.) Once the editor is gone, a toast is the
-      // only place left to say it.
+      // Anything else is said here too, with its reference. (Retrying is
+      // safe: the create carries this review's idempotency key.) Once the
+      // editor is gone, a toast is the only place left to say it.
       if (!workflowInvalidReason(err)) {
         const operation = scheduleDeletedBeforeUpdate
           ? t(
@@ -4620,7 +4619,8 @@ export const WorkflowEditor: Component<{
         </Show>
 
         {/* Why the last save failed, with its reference (FB-77). The
-          button below reads Try again. */}
+          button below keeps its name: "Try again" beside "Try it" didn't
+          say which of the two it would do. */}
         <Show when={saveFailure()}>
           {(failure) => (
             <div
@@ -4709,14 +4709,12 @@ export const WorkflowEditor: Component<{
               <T>Saving…</T>
             ) : createdElsewhere() ? (
               <T>Open workflow</T>
-            ) : saveFailure() && !createdId() ? (
-              <T>Try again</T>
             ) : savedWorkflow() ? (
               <T>Save workflow</T>
             ) : createdId() ? (
               // Created already: what is left is its schedule.
               scheduled() ? (
-                <T>Try again</T>
+                <T>Save schedule</T>
               ) : (
                 <T>Open workflow</T>
               )
