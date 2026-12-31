@@ -561,6 +561,26 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Quarterly plan")).toBeInTheDocument()
   })
 
+  it("shows text in angle brackets only where asked to (DITTO-5067)", async () => {
+    const parts = [
+      { type: "text", content: "**Title:** R&D <plan>" },
+    ] as ContentV2[]
+    const draw = (keepsLiteralTags?: boolean) =>
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="report"
+          keepsLiteralTags={keepsLiteralTags}
+        />
+      )).container
+    const report = draw(true)
+    await waitFor(() => expect(report).toHaveTextContent("Title: R&D <plan>"))
+    expect(report.querySelector("strong")).toHaveTextContent("Title:")
+    const ordinary = draw()
+    await waitFor(() => expect(ordinary).toHaveTextContent("Title: R&D"))
+    expect(ordinary).not.toHaveTextContent("<plan>")
+  })
+
   it("renders tool search results as a dedicated tool list", () => {
     const parts: ContentV2[] = [
       {
