@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See each chat's picture in the launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Recognize chats by their own pictures",
+          "description": "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart."
+        }
+      ]
+    }
+  ]
+}

@@ -95517,6 +95517,118 @@
     "Prevent held Enter from closing nearby sections": {
       "hash": "978edb494f80a693",
       "source": "Prevent held Enter from closing nearby sections"
+    },
+    "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board.": {
+      "source": "A to-do’s page now shows its parent epic and the to-dos under it, so you can see related work without returning to the board.",
+      "hash": "505786b5f6f0d570"
+    },
+    "Catch schedule end times that have passed": {
+      "source": "Catch schedule end times that have passed",
+      "hash": "4dd9e7555fad47d2"
+    },
+    "Clearer avatar customization": {
+      "source": "Clearer avatar customization",
+      "hash": "8bb9bd2d19c18ecd"
+    },
+    "CSV files that use semicolons or tabs as separators now open with their values in the correct columns. Separator detection also ignores commas in the header when choosing how to split the file.": {
+      "source": "CSV files that use semicolons or tabs as separators now open with their values in the correct columns. Separator detection also ignores commas in the header when choosing how to split the file.",
+      "hash": "e902af94a5262f7a"
+    },
+    "Keep columns aligned in CSV files": {
+      "source": "Keep columns aligned in CSV files",
+      "hash": "252924ddc26970cc"
+    },
+    "Open saved pages at the top": {
+      "source": "Open saved pages at the top",
+      "hash": "202b172ffcee6778"
+    },
+    "Read more CSV files correctly": {
+      "source": "Read more CSV files correctly",
+      "hash": "069cd4e68012b5af"
+    },
+    "Recognize chats by their own pictures": {
+      "source": "Recognize chats by their own pictures",
+      "hash": "2c10ddfb9252a702"
+    },
+    "Retry Space invitation lookups": {
+      "source": "Retry Space invitation lookups",
+      "hash": "a4a4cd63388a81ed"
+    },
+    "Save avatar changes reliably": {
+      "source": "Save avatar changes reliably",
+      "hash": "fa07e4f3b1e143a0"
+    },
+    "Saving an agent’s avatar now avoids duplicate saves, and avatar shape and color choices use localized labels.": {
+      "source": "Saving an agent’s avatar now avoids duplicate saves, and avatar shape and color choices use localized labels.",
+      "hash": "7ecf784e325bd27f"
+    },
+    "See each chat's picture in the launcher": {
+      "source": "See each chat's picture in the launcher",
+      "hash": "0a08cb08b5e77450"
+    },
+    "See how a to-do fits into its epic": {
+      "source": "See how a to-do fits into its epic",
+      "hash": "79655d9e4368a0e9"
+    },
+    "See when an invitation lookup fails": {
+      "source": "See when an invitation lookup fails",
+      "hash": "32bfdb1e845fdbb0"
+    },
+    "Settings now shows when a Space invitation lookup fails and lets you retry it.": {
+      "source": "Settings now shows when a Space invitation lookup fails and lets you retry it.",
+      "hash": "52fa9be5c1143ecf"
+    },
+    "Smoother workflow scheduling": {
+      "source": "Smoother workflow scheduling",
+      "hash": "6a4c3497ef52613b"
+    },
+    "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart.": {
+      "source": "The Ditto Desktop launcher now shows each chat's own picture, or its color when no picture is available, making chats easier to tell apart.",
+      "hash": "36f9d4994e13dbf4"
+    },
+    "The schedule editor now flags an end time that has already passed, so you can correct it before saving.": {
+      "source": "The schedule editor now flags an end time that has already passed, so you can correct it before saving.",
+      "hash": "277aea5a5d22c787"
+    },
+    "View an epic and its to-dos together": {
+      "source": "View an epic and its to-dos together",
+      "hash": "6082cfc681fee382"
+    },
+    "When you open a page saved from a workflow or recipe, it now starts at the top of the page.": {
+      "source": "When you open a page saved from a workflow or recipe, it now starts at the top of the page.",
+      "hash": "6557605bca1d29d1"
+    },
+    "Document front matter now stays as plain text at the top of the document when you edit and save, rather than turning into a divider and heading.": {
+      "hash": "a10f34f4e825aeaa",
+      "source": "Document front matter now stays as plain text at the top of the document when you edit and save, rather than turning into a divider and heading."
+    },
+    "Keep front matter intact when editing": {
+      "hash": "d30bd6b83179f527",
+      "source": "Keep front matter intact when editing"
+    },
+    "Load chat lists faster": {
+      "hash": "f539c82df288f578",
+      "source": "Load chat lists faster"
+    },
+    "More flexible desktop launcher": {
+      "hash": "f49f69b8dffd1a05",
+      "source": "More flexible desktop launcher"
+    },
+    "Preserve document front matter": {
+      "hash": "63d682a4635a59b4",
+      "source": "Preserve document front matter"
+    },
+    "Set up a chat in any order": {
+      "hash": "789feb6b4caf244f",
+      "source": "Set up a chat in any order"
+    },
+    "The launcher now shows an app’s chats sooner, so you can get to the conversation you want more quickly.": {
+      "hash": "ba94583de7bc35b2",
+      "source": "The launcher now shows an app’s chats sooner, so you can get to the conversation you want more quickly."
+    },
+    "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created.": {
+      "hash": "f66c7379410fc096",
+      "source": "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created."
     }
   }
 }
