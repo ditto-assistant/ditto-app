@@ -127,6 +127,53 @@ export function clearDocumentEditorSearch(editor: Editor): void {
   )
 }
 
+/** Keep room for the Find panel above the page while it is open, so that text
+ * at the very top of a document can be scrolled out from under it. Opening,
+ * resizing and closing the panel leave the text where it is on screen, unless
+ * the panel would then cover the current match. */
+export function reserveDocumentSearchSpace(
+  panel: HTMLElement,
+  editor: () => Editor | undefined
+): () => void {
+  const scrollOwner = panel
+    .closest(".document-editor")
+    ?.querySelector<HTMLElement>(".document-content-scroll")
+  if (!scrollOwner) return () => {}
+  let reserved = 0
+  const reserve = (space: number) => {
+    if (space === reserved) return
+    const scrollTop = scrollOwner.scrollTop + space - reserved
+    reserved = space
+    if (space) scrollOwner.style.setProperty("--doc-search-space", `${space}px`)
+    else scrollOwner.style.removeProperty("--doc-search-space")
+    scrollOwner.scrollTop = Math.max(0, scrollTop)
+  }
+  const update = () => {
+    const bottom = panel.getBoundingClientRect().bottom
+    const top = scrollOwner.getBoundingClientRect().top
+    reserve(Math.max(0, Math.ceil(bottom - top + 12)))
+    const instance = editor()
+    if (instance && !instance.isDestroyed)
+      uncoverDocumentMatch(instance, bottom)
+  }
+  update()
+  const observer =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(update)
+      : undefined
+  observer?.observe(panel)
+  return () => {
+    observer?.disconnect()
+    reserve(0)
+  }
+}
+
+function uncoverDocumentMatch(editor: Editor, panelBottom: number): void {
+  const match = documentSearchKey.getState(editor.state)?.find()[0]
+  if (match && editor.view.coordsAtPos(match.from).top < panelBottom)
+    scrollDocumentMatchIntoView(editor, match)
+}
+
 function scrollDocumentMatchIntoView(
   editor: Editor,
   match: DocumentEditorMatch

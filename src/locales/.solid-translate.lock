@@ -75826,6 +75826,10 @@
       "hash": "ff1928ec09216b93",
       "source": "Faster access to Discord and Google Messages"
     },
+    "Find and replace": {
+      "hash": "9898ad032d7a7492",
+      "source": "Find and replace"
+    },
     "Find and protect supported agent traces": {
       "hash": "b82447ca3d5887cb",
       "source": "Find and protect supported agent traces"

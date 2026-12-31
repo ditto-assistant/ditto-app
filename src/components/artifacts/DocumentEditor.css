@@ -256,6 +256,12 @@ html .doc-status button {
   background: var(--app-raised);
   scrollbar-gutter: stable both-edges;
 }
+/* Room for the open Find panel, set by reserveDocumentSearchSpace. */
+.doc-canvas::before {
+  display: block;
+  height: var(--doc-search-space, 0);
+  content: "";
+}
 .document-workspace.is-outline-collapsed .doc-canvas {
   grid-column: 1 / -1;
 }
