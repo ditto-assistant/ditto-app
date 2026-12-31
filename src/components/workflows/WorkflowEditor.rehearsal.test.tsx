@@ -1128,7 +1128,12 @@ describe("trying comes first on a new workflow", () => {
     Object.defineProperties(page, {
       scrollHeight: { value: 3000 },
       clientHeight: { value: 600 },
-      scrollTop: { get: () => top, set: (value: number) => void (top = value) },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = value
+        },
+      },
     })
     const guard = installScrollResetGuard(page)
     onTestFinished(guard.dispose)
