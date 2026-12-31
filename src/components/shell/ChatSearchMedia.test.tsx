@@ -546,4 +546,24 @@ describe("ChatSearchMedia", () => {
     expect(screen.getByRole("button", { name: /^invoice.pdf/ })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Open seal.png" })).toBeNull()
   })
+
+  it.each([
+    ["opens on Media", "", "Media"],
+    ["prefers links", " https://example.com/a", "Links"],
+  ])("%s when a picture is the only file", (_name, extra, tab) => {
+    mocks.messages = [
+      {
+        ...pair("m1", "Look" + extra, "Ok."),
+        input: [
+          { type: "text", content: "Look" + extra },
+          { type: "image", content: "https://cdn/1", artifactId: "img-1" },
+        ],
+      },
+    ]
+    render(() => <ChatSearchMedia threadId="thread-1" />)
+    expect(screen.getByRole("button", { name: tab })).toHaveAttribute(
+      "aria-pressed",
+      "true"
+    )
+  })
 })
