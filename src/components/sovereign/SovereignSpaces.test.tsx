@@ -285,6 +285,10 @@ it("adds a second passkey, and removes the first", async () => {
   // Nothing changes until a passkey that already works confirms it.
   await section.findByText(/The new passkey is ready/)
   expect(server.relay!.state.passkeys).toBeNull()
+  // A wrong code must not spoil the new passkey for the next try.
+  await type("Vault passphrase or recovery code", `ditto_rec_${"0".repeat(64)}`)
+  await press("Add passkey")
+  await section.findByText(/doesn't open your vault/)
   await press("Continue with a passkey")
   await section.findByText("Blue key")
   expect(passkeys.excluded.at(-1)).toHaveLength(1)

@@ -190,6 +190,10 @@ export class PasskeyPrfError extends Error {
   }
 }
 
+/**
+ * With `evalByCredential` too, the result is in `results`: WebAuthn returns the
+ * one for the passkey that was used, and has no output keyed by credential.
+ */
 function prfOutput(cred: PublicKeyCredential): Uint8Array<ArrayBuffer> | null {
   const results = cred.getClientExtensionResults() as PrfClientOutputs
   const first = results.prf?.results?.first

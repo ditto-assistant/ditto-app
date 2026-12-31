@@ -25,8 +25,11 @@ export function VaultUnlockForm(props: {
   const [secret, setSecret] = createSignal("")
   const [error, setError] = createSignal("")
   onCleanup(() => setSecret(""))
+  // `pending` is the caller's, and may come after its own first steps.
+  let submitting = false
   const submit = async (unlock: UnlockRequest) => {
-    if (props.pending || props.disabled) return
+    if (submitting || props.pending || props.disabled) return
+    submitting = true
     setError("")
     try {
       await props.onSubmit(unlock)
@@ -41,6 +44,8 @@ export function VaultUnlockForm(props: {
             )
           : sovereignErrorMessage(err, t, props.operation)
       )
+    } finally {
+      submitting = false
     }
   }
   return (

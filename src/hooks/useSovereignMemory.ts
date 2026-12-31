@@ -190,6 +190,9 @@ export function useChangeVaultPasskeys() {
           ? addVaultPasskey(ctx, keybag, factor, vars.add)
           : removeVaultPasskey(ctx, keybag, factor, vars.remove)
       )
+      // Only once it is stored. After a wrong code the form retries
+      // with this same output, and zeros would then lock the vault with a key
+      // anyone knows. The form clears it when it closes.
       if ("add" in vars) zeroize(vars.add.prfOutput)
     },
     onSettled: () => invalidate(),
