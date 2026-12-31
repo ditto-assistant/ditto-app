@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use MCP settings more easily on mobile",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Find MCP server actions in a cleaner layout",
+          "description": "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile."
+        }
+      ]
+    }
+  ]
+}

@@ -94585,6 +94585,30 @@
     "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking.": {
       "hash": "ff204b3783656bd4",
       "source": "Workflow status card buttons now stay within the card, and the app numbers workflow steps starting at 1 for easier progress tracking."
+    },
+    "Find MCP server actions in a cleaner layout": {
+      "hash": "5302742fccc68239",
+      "source": "Find MCP server actions in a cleaner layout"
+    },
+    "Get clearer workflow troubleshooting tips": {
+      "hash": "6e3bf0325e6e4c03",
+      "source": "Get clearer workflow troubleshooting tips"
+    },
+    "Know what to check after a Code step fails": {
+      "hash": "2b0a275bf7d3fbf1",
+      "source": "Know what to check after a Code step fails"
+    },
+    "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile.": {
+      "hash": "401c3dabfe68e043",
+      "source": "MCP server card actions now stack neatly on smaller screens, making them easier to find and use on mobile."
+    },
+    "Use MCP settings more easily on mobile": {
+      "hash": "29e35ae80e7b2e8f",
+      "source": "Use MCP settings more easily on mobile"
+    },
+    "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start.": {
+      "hash": "94a64112a9a3ce27",
+      "source": "When a workflow's Code step fails, its troubleshooting guidance now points you to check the step's code, so you know where to start."
     }
   }
 }
