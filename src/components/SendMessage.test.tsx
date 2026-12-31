@@ -292,6 +292,8 @@ const mockAddSeedMemories = vi.fn()
 const mockStartRemoteStream = vi.fn()
 const mockClearRemoteStream = vi.fn()
 const mockFinishRemoteStream = vi.fn()
+const mockConfirmRemoteStreamCompletion = vi.fn()
+const mockInvalidateConversation = vi.fn()
 const mockRefetchConversationHistory = vi.fn()
 const mockDeleteConversation = vi.fn()
 
@@ -763,6 +765,8 @@ vi.mock("@/hooks/useConversationHistory", () => ({
     startRemoteStream: mockStartRemoteStream,
     clearRemoteStream: mockClearRemoteStream,
     finishRemoteStream: mockFinishRemoteStream,
+    confirmRemoteStreamCompletion: mockConfirmRemoteStreamCompletion,
+    invalidateConversation: mockInvalidateConversation,
     refetch: mockRefetchConversationHistory,
   }),
 }))
@@ -1930,6 +1934,7 @@ import {
   resetNotificationsForTest,
 } from "@/components/notifications/notificationList"
 import { resetErrorInboxForTest } from "@/lib/errors/errorInbox"
+import { wasTurnStopRequested } from "@/lib/stopRequestedTurns"
 import {
   cancelQueuedConversationMove,
   queueConversationMove,
@@ -15289,6 +15294,103 @@ describe("SendMessage", () => {
       )
       expect(mockSetMessage).not.toHaveBeenCalled()
       expect(toast.info).not.toHaveBeenCalled()
+    })
+
+    describe("when the server refuses a stop", () => {
+      const renderRunningReply = () => {
+        mockConfirmRemoteStreamCompletion.mockReset()
+        mockInvalidateConversation.mockReset()
+        mockCommandProtocolEnabled[1](true)
+        mockStreamingSessionId[1]("main")
+        mockIsWaitingForResponse[1](true)
+        mockChatQueueState = {
+          agentID: "main",
+          items: [
+            queueRow({
+              id: "remote-turn",
+              messageID: "remote-turn",
+              status: "running",
+            }),
+          ],
+        }
+        renderSendMessage()
+      }
+      const refuseStop = (error: Error) =>
+        mockSocketExecuteCommand.mockRejectedValueOnce(error)
+      const nack = (code: string, error: string) =>
+        new ChatCommandError({
+          type: "command.nack",
+          code,
+          error,
+          retryable: false,
+        } as ChatSocketEvent)
+
+      it("says nothing when the reply had already ended (DITTO-5037)", async () => {
+        refuseStop(
+          nack("turn_not_editable", "turn is missing or no longer cancelable")
+        )
+        // The saved reply is loaded, so the turn no longer streams here.
+        renderRunningReply()
+        mockConfirmRemoteStreamCompletion.mockImplementation(() =>
+          mockStreamingSessionId[1](null)
+        )
+
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() =>
+          expect(mockConfirmRemoteStreamCompletion).toHaveBeenCalledWith(
+            "main",
+            "",
+            { turnID: "remote-turn" }
+          )
+        )
+        await waitFor(() =>
+          expect(
+            screen.queryByLabelText("Stop generation")
+          ).not.toBeInTheDocument()
+        )
+        expect(mockIsWaitingForResponse[0]()).toBe(false)
+        expect(wasTurnStopRequested("remote-turn")).toBe(false)
+        // The reply is complete: it must not be marked as stopped.
+        expect(mockInvalidateConversation).toHaveBeenCalledWith("main", "")
+        expect(mockFinishRemoteStream).not.toHaveBeenCalled()
+        expect(toast.error).not.toHaveBeenCalled()
+        expect(toast.info).not.toHaveBeenCalled()
+        expect(filedErrors()).toEqual([])
+      })
+
+      it("explains any other refusal in plain words", async () => {
+        refuseStop(
+          nack("turn_not_owned", "you can't change a message someone else sent")
+        )
+        renderRunningReply()
+
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() => expect(filedErrors()).toHaveLength(1))
+        expect(JSON.stringify(filedErrors())).toContain(
+          "Couldn't stop the response"
+        )
+        expect(JSON.stringify(filedErrors())).not.toContain("someone else sent")
+        expect(toast.error).not.toHaveBeenCalled()
+        expect(mockConfirmRemoteStreamCompletion).not.toHaveBeenCalled()
+        expect(screen.getByLabelText("Stop generation")).toBeEnabled()
+      })
+
+      it("does not show the raw error when the server never answers", async () => {
+        refuseStop(new Error("Chat command acknowledgement timed out"))
+        renderRunningReply()
+
+        fireEvent.click(screen.getByLabelText("Stop generation"))
+
+        await waitFor(() =>
+          expect(toast.error).toHaveBeenCalledWith(
+            "Couldn't confirm cancellation. The response may still be running."
+          )
+        )
+        expect(filedErrors()).toEqual([])
+        expect(screen.getByLabelText("Stop generation")).toBeEnabled()
+      })
     })
 
     it("does not touch the composer when stopping a replayed turn", async () => {

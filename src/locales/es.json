@@ -5829,6 +5829,7 @@
   "Couldn't stop mobile relay. Try again.": "No se pudo detener el relay móvil. Inténtalo de nuevo.",
   "Couldn't stop offering the template": "No se pudo dejar de ofrecer la plantilla",
   "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message.": "No se pudo detener esa respuesta porque hay un mensaje más reciente en curso. Detener se aplica ahora al mensaje más reciente.",
+  "Couldn't stop the response": "No se pudo detener la respuesta",
   "Couldn't stop the response yet. Press Stop once it starts.": "Todavía no se pudo detener la respuesta. Pulsa Detener cuando comience.",
   "Couldn't stop the subagent": "No se pudo detener el subagente",
   "Couldn't stop the task": "No se pudo detener la tarea",

@@ -49874,6 +49874,10 @@
       "hash": "3a321d2425fe2d60",
       "source": "Couldn't stop that response because a newer message is in progress. Stop now applies to the newer message."
     },
+    "Couldn't stop the response": {
+      "hash": "6a3b86aec1a06c00",
+      "source": "Couldn't stop the response"
+    },
     "Couldn't stop the response yet. Press Stop once it starts.": {
       "hash": "178f1111455578cc",
       "source": "Couldn't stop the response yet. Press Stop once it starts."
