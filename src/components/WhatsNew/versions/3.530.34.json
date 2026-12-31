@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Navigate the library and agent transfers more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use filters with a keyboard or screen reader",
+          "description": "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open."
+        },
+        {
+          "type": "fixed",
+          "title": "Avoid offering to send an agent that is already transferring",
+          "description": "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error."
+        }
+      ]
+    }
+  ]
+}

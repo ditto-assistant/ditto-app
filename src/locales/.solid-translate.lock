@@ -95405,6 +95405,38 @@
     "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended.": {
       "hash": "351f655743801bd8",
       "source": "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended."
+    },
+    "Avoid offering to send an agent that is already transferring": {
+      "source": "Avoid offering to send an agent that is already transferring",
+      "hash": "6db072cf73b655c6"
+    },
+    "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error.": {
+      "source": "Ditto now checks for a pending transfer before offering to send an agent, and resumes checking after a temporary loading error.",
+      "hash": "323ab3d742030c24"
+    },
+    "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open.": {
+      "source": "Library filter Clear buttons now have specific labels, and Tab stays within the filter panel while it is open.",
+      "hash": "b5d9822dde9569ad"
+    },
+    "Navigate the library and agent transfers more easily": {
+      "source": "Navigate the library and agent transfers more easily",
+      "hash": "260697781cd12811"
+    },
+    "Use filters with a keyboard or screen reader": {
+      "source": "Use filters with a keyboard or screen reader",
+      "hash": "bfa501801a7d81bf"
+    },
+    "In agent merge, move, and transfer dialogs, error details and action buttons stay in view on short screens while the rest of the dialog scrolls.": {
+      "hash": "4d93908ea171567c",
+      "source": "In agent merge, move, and transfer dialogs, error details and action buttons stay in view on short screens while the rest of the dialog scrolls."
+    },
+    "Keep agent dialog actions in reach": {
+      "hash": "df898a7c13106e09",
+      "source": "Keep agent dialog actions in reach"
+    },
+    "Keep buttons visible when an error appears": {
+      "hash": "2fdcaf15428bb26c",
+      "source": "Keep buttons visible when an error appears"
     }
   }
 }
