@@ -1554,7 +1554,7 @@ export function LiveModeProvider(props: LiveModeProviderProps) {
               id: "live-screen-unavailable",
               description: t(
                 msg(
-                  "Turn on Ditto Computer Use in System Settings, under Screen & System Audio Recording."
+                  "Check that Ditto Computer Use is on in System Settings, under Screen & System Audio Recording."
                 )
               ),
               action: {

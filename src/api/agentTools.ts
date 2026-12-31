@@ -9,6 +9,8 @@ export const AgentToolSchema = z.object({
   // Keep this open-ended and let the picker render unfamiliar groups by name.
   group: z.string(),
   connectionId: z.string().optional().default(""),
+  // The Google product this tool works on, when its connection covers several.
+  product: z.string().optional(),
   connectionName: z.string().optional().default(""),
   // The branded connector an MCP tool's connection belongs to: draw the
   // partner's app (lib/brandedConnectors.ts).

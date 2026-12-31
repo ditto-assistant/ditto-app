@@ -17,6 +17,7 @@ import { AppIcons, macAppRoots, scanApps, watchApps } from "./apps"
 import { openProfile, readProfiles } from "./chrome"
 import { learnCommands, mergeRuns } from "./commands"
 import { readAppHistory } from "./history"
+import { ListCache, type ListSource } from "./listCache"
 import type { FieldDescription, Frame } from "./messageField"
 import {
   EMAIL_APP,
@@ -61,8 +62,10 @@ import {
   openChatProblem,
   type OpenChats,
   parseChatTarget,
+  parseOpenChats,
 } from "./openChatView"
 import { watchKeyboard } from "./keyboard"
+import type { SecretCipher } from "../localWallet"
 import { linkKey, MAX_NICKNAME, parseLink, profileKey } from "./profiles"
 import { appKey, chatKey, recordUsage, runKey } from "./rank"
 import {
@@ -100,6 +103,8 @@ const ICON_SIZE = 64
 const PICK_FIELD_MS = 6_000
 /** How old the record of opened apps may get before it is read again. */
 const HISTORY_MS = 10 * 60_000
+/** How old the chats of an app may get before they are read ahead of time. */
+const CHATS_MS = 10 * 60_000
 
 export interface LauncherOptions {
   /** The bundled panel page. */
@@ -107,6 +112,8 @@ export interface LauncherOptions {
   preload: string
   /** The Mac helper that lends the clipboard to a paste. */
   computerHelper: string
+  /** Seals the lists that are kept for the next time Ditto starts. */
+  cipher: SecretCipher
   /** The page that lights up the boxes a message could go in. */
   boxPicker: string
   /** Ditto's computer use driver, which types into other apps. */
@@ -133,6 +140,10 @@ export interface LauncherOptions {
 export interface LauncherHandle {
   open: () => void
   start: () => Promise<void>
+  /** Which Ditto account is signed in now, or null for none. */
+  setAccount: (uid: string | null) => void
+  /** This account was signed out on this computer. */
+  forgetAccount: (uid: string) => Promise<void>
 }
 
 async function renderMacIcon(path: string): Promise<Buffer | null> {
@@ -203,6 +214,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   const quietRuns = new QuietRuns(home)
   /** A command that finished while the launcher was closed. */
   let finished = ""
+  let account: string | null = null
   let unwatchHistory: (() => void) | undefined
   let resetTimer: ReturnType<typeof setTimeout> | undefined
   let unwatchKeyboard: (() => void) | undefined
@@ -219,36 +231,38 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         src,
       ])
     )
-  /** What each app listed last. Only in memory, like the faces. */
-  const lists = new Map<string, OpenChats>()
-  const reading = new Map<string, ReturnType<typeof readNow>>()
-  const readNow = async (chatApp: LauncherApp) => {
-    const read = await readOpenChats(chatApp, options.computer())
-    if (!read) return null
-    const { pictured, ...rest } = read
-    const list: OpenChats = { appId: chatApp.id, ...rest }
-    if (!read.hidden) lists.set(chatApp.id, list)
-    return { list, pictured }
-  }
-  const readList = (chatApp: LauncherApp) => {
-    const read =
-      reading.get(chatApp.id) ??
-      readNow(chatApp).finally(() => reading.delete(chatApp.id))
-    reading.set(chatApp.id, read)
-    return read
-  }
-  let warmed = false
+  /** The lists taken from other apps. */
+  const lists = new ListCache({
+    dir: () => join(app.getPath("userData"), "launcher-lists"),
+    cipher: options.cipher,
+    logError: options.logError,
+  })
+  /** The apps whose last look showed chats with pictures. */
+  const pictured = new Set<string>()
+  const chatsOf = (chatApp: LauncherApp): ListSource<OpenChats> => ({
+    key: `chats:${chatApp.id}`,
+    read: async () => {
+      const read = await readOpenChats(chatApp, options.computer())
+      if (!read) return null
+      const { pictured: has, ...list } = read
+      if (has) pictured.add(chatApp.id)
+      else pictured.delete(chatApp.id)
+      return { appId: chatApp.id, ...list }
+    },
+    keep: (list) => !list.hidden,
+    parse: parseOpenChats,
+  })
   /**
    * An app that is on another Space takes seconds to describe its window the
-   * first time. For the apps that were written in before, that happens as the
-   * bar opens. It asks for no permission.
+   * first time. For the apps that were used from here before, that happens as
+   * the bar opens. It asks for no permission.
    */
   const warmUp = async () => {
-    if (warmed || !apps.length) return
-    warmed = true
     for (const row of apps) {
       const id = chatAppId(row)
-      if (id && Object.hasOwn(store.fields, id)) await readList(row)
+      const source = chatsOf(row)
+      if (id && (Object.hasOwn(store.fields, id) || lists.peek(source)))
+        await lists.refresh({ ...source, freshMs: CHATS_MS })
     }
   }
   /** Stops waiting for a permission. Set while one is asked for. */
@@ -410,7 +424,9 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
   }
 
   const refreshProfiles = async () => {
-    profiles = await readProfiles(apps)
+    const found = await readProfiles(apps, lists)
+    if (JSON.stringify(found) === JSON.stringify(profiles)) return
+    profiles = found
     sendState()
   }
 
@@ -538,6 +554,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     shownAt = performance.now()
     if (!window.isVisible()) place(window)
     send({ type: "shown" })
+    tellShown()
     // A macOS panel takes the keyboard when shown without activating Ditto, so
     // the app underneath stays in front and gets focus back on hide.
     window.show()
@@ -545,6 +562,8 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     watchBar(window)
     if (store.settings.shortcut === "Command+Space") void refreshSpotlight()
     void warmUp()
+    // One may have been added in Chrome since the bar was last open.
+    if (!scanning) void refreshProfiles()
     // macOS may not be allowed to show the notification that said so.
     if (finished) send({ type: "notice", text: `Finished: ${finished}` })
     finished = ""
@@ -683,6 +702,13 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     watchBar(window)
   }
 
+  const tellShown = () => {
+    if (appContents && !appContents.isDestroyed())
+      appContents.send(LAUNCHER_APP_EVENT, {
+        type: "shown",
+      } satisfies LauncherAppEvent)
+  }
+
   const deliver = (event: LauncherAppEvent, reveal: boolean): void => {
     const live = appContents && !appContents.isDestroyed() ? appContents : null
     if (reveal || !live) {
@@ -781,18 +807,19 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         const chatApp = apps.find((row) => row.id === args[0])
         if (!chatApp || !chatAppId(chatApp)) return false
         // Seen before: shown at once, without saying which one is open now.
-        const before = lists.get(chatApp.id)
+        const source = chatsOf(chatApp)
+        const before = lists.peek(source)
         if (before) {
           listed = { ...before, open: "", faces: facesOf(chatApp.id) }
           send({ type: "open-chats", listed })
         }
-        const read = await readList(chatApp)
+        const read = await lists.refresh(source)
         // The bar may have moved on to another app meanwhile. It checks.
-        if (!read || (read.list.hidden && before)) return false
-        const shown = { ...read.list, faces: facesOf(chatApp.id) }
+        if (!read || read === before || (read.hidden && before)) return false
+        const shown = { ...read, faces: facesOf(chatApp.id) }
         listed = shown
         send({ type: "open-chats", listed })
-        if (!read.pictured) return true
+        if (!pictured.has(chatApp.id)) return true
         // The names come first: a picture of the window can take a while.
         void readFaces(chatApp, options.computer(), cutFaces).then((seen) => {
           if (!Object.keys(seen).length) return
@@ -1167,6 +1194,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
           pending = null
           clearTimeout(pendingTimer)
           if (waiting) event.sender.send(LAUNCHER_APP_EVENT, waiting.event)
+          if (panel?.isVisible()) tellShown()
           return true
         }
         case "preferences":
@@ -1238,8 +1266,22 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
     }
   )
 
+  const forgetLists = () => {
+    faces.clear()
+    listed = null
+  }
+
   return {
     open: show,
+    setAccount(uid) {
+      if (uid !== account) forgetLists()
+      account = uid
+      void lists.setOwner(uid)
+    },
+    forgetAccount(uid) {
+      if (uid === account) forgetLists()
+      return lists.forget(uid)
+    },
     async start() {
       await store.load()
       applyShortcut()

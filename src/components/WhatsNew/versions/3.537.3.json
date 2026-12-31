@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make to-do links easier to read",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See links clearly in your to-dos",
+          "description": "Links in to-do items are now easier to distinguish and read, so you can tell where they lead."
+        }
+      ]
+    }
+  ]
+}

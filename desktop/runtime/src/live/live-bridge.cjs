@@ -46,8 +46,7 @@ const TITLE_TTL = 1000;
 // macOS may take a moment to put a launched app in front.
 const FRONT_CHECKS = 15;
 const FRONT_CHECK_MS = 100;
-const CANNOT_SEE =
-  "Ditto cannot see this screen. Ask the user to turn on Ditto Computer Use in System Settings > Privacy & Security > Screen & System Audio Recording.";
+const CANNOT_SEE = "Ditto Computer Use could not capture this screen.";
 // The backend reads client frames with a 1 MiB limit and drops the whole
 // session on a larger one, so a frame's base64 stays well under it.
 const MAX_FRAME_BASE64 = 900_000;
@@ -388,8 +387,10 @@ function registerLiveBridge({
       });
       checkOwner(owner);
       if (!frame) {
-        screenError = CANNOT_SEE;
-        throw new Error(CANNOT_SEE);
+        const permission = await helperScreen.checkPermission().catch(() => null);
+        checkOwner(owner);
+        screenError = permission?.granted === false ? permission.message : CANNOT_SEE;
+        throw new Error(screenError);
       }
       if (frame.data.length > maxEncoded) continue;
       display = screen.getPrimaryDisplay();
@@ -614,9 +615,17 @@ function registerLiveBridge({
 
   // Off again when Live ends, because it can change how that app's windows move.
   async function describePage(target) {
-    if (describedPages.has(target) || !(await computer.describePage?.(target, true))) return false;
+    if (!computer.describePage || describedPages.has(target)) return false;
+    const owner = generation;
     describedPages.add(target);
-    return true;
+    const described = await computer.describePage(target, true);
+    if (active && owner === generation) {
+      if (!described) describedPages.delete(target);
+      return described;
+    }
+    // Live ended first, so its own switching off may have come too early.
+    if (described && !describedPages.has(target)) void computer.describePage(target, false);
+    return false;
   }
 
   async function frontPid() {

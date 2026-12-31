@@ -486,14 +486,14 @@ export const GoogleWorkspaceBundleDialog: Component<{
                     variant="ghost"
                     onClick={() => setKeepIndividual(false)}
                   >
-                    <T>Show Google Super</T>
+                    <T>Show one sign-in for all of Google</T>
                   </Button>
                 </Show>
               }
             >
               <div class="space-y-3 rounded-xl border p-4">
                 <h3 class="font-medium">
-                  <T>Google Super</T>
+                  <T>All of Google in one sign-in</T>
                 </h3>
                 <p class="text-sm text-muted-foreground">
                   <T>
@@ -514,7 +514,7 @@ export const GoogleWorkspaceBundleDialog: Component<{
                 </Show>
                 <Show
                   when={superApp()?.connectionStatus !== "connected"}
-                  fallback={<T>Google Super connected</T>}
+                  fallback={<T>Google connected</T>}
                 >
                   <Button
                     type="button"
@@ -524,16 +524,9 @@ export const GoogleWorkspaceBundleDialog: Component<{
                   >
                     <Show
                       when={superApp()?.connectionStatus === "needs_attention"}
-                      fallback={
-                        <Show
-                          when={hasIndividual()}
-                          fallback={<T>Connect Google Super</T>}
-                        >
-                          <T>Add Google Super</T>
-                        </Show>
-                      }
+                      fallback={<T>Connect all of Google</T>}
                     >
-                      <T>Reconnect Google Super</T>
+                      <T>Reconnect Google</T>
                     </Show>
                   </Button>
                   <Show

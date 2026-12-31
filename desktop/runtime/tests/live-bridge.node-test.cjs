@@ -829,8 +829,10 @@ test("frames come from the Computer Use helper when macOS refuses Ditto the scre
   assert.equal(live.capturer.requests.length, 1);
 
   live.state.helperBlind = true;
-  await assert.rejects(live.invoke("capture", {}), /cannot see this screen/);
-  assert.match((await live.tool("computer_get_state", {})).result.screenError, /cannot see/);
+  await assert.rejects(live.invoke("capture", {}), /could not capture this screen/);
+  assert.match((await live.tool("computer_get_state", {})).result.screenError, /could not capture/);
+  live.computer.status = async () => ({ permissionsChecked: true, screenRecording: false });
+  await assert.rejects(live.invoke("capture", {}), /Turn on Ditto Computer Use in System Settings/);
   live.state.helperBlind = false;
   await live.invoke("capture", {});
   assert.equal((await live.tool("computer_get_state", {})).result.screenError, undefined);
@@ -885,6 +887,28 @@ test("computer_get_state reads the text of the front window, or of a named one",
 
   live.bridge.stopSession("user");
   assert.deepEqual(described.at(-1), [11, false]);
+});
+
+test("a page described after Live ended is switched off again", async () => {
+  const at = { layer: 0, bounds: { x: 0, y: 0, width: 800, height: 600 } };
+  const live = fixture({ windows: [{ ...at, pid: 11, window_id: 3, app_name: "Chrome" }] });
+  const asked = Promise.withResolvers();
+  const answer = Promise.withResolvers();
+  const calls = [];
+  live.computer.describePage = (pid, on) => {
+    calls.push([pid, on]);
+    if (!on) return Promise.resolve(true);
+    asked.resolve();
+    return answer.promise;
+  };
+  live.bridge.startSession();
+  const read = live.tool("computer_get_state", {});
+  await asked.promise;
+  live.bridge.stopSession("user");
+  answer.resolve(true);
+  assert.equal((await read).ok, false);
+  assert.deepEqual(calls.at(-1), [11, false]);
+  assert.equal(calls.filter(([, on]) => !on).length, 2);
 });
 
 test("ditto_app drives the main window", async () => {

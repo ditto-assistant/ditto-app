@@ -50,6 +50,10 @@ export interface LauncherAgent {
   lastActivityAt: number
   /** A picture of the agent as a PNG data URL, or empty for none. */
   face: string
+  /** The Space it is in, or empty when the person has only one. */
+  space: string
+  /** That Space is not the one open in Ditto. */
+  elsewhere: boolean
 }
 
 export interface LauncherResult {
@@ -127,6 +131,8 @@ export type LauncherAppEvent =
   | { type: "open-agent"; agentId: string }
   | { type: "open-result"; kind: LauncherResult["kind"]; id: string }
   | { type: "command"; command: LauncherCommand; agentId: string | null }
+  /** The bar was opened. */
+  | { type: "shown" }
   | { type: "search"; query: string }
   /** The chat picker is open. `appId` is null for every app. */
   | { type: "chats"; query: string; appId: string | null }
@@ -274,6 +280,8 @@ export function parseSnapshot(value: unknown): LauncherSnapshot | null {
       unread: count(row.unread),
       lastActivityAt: count(row.lastActivityAt),
       face: parseFace(row.face),
+      space: str(row.space, 200).trim(),
+      elsewhere: row.elsewhere === true,
     })
   }
   return { agents }

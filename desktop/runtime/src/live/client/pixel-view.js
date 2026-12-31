@@ -77,6 +77,25 @@ export function formatElapsed(ms) {
     : `${minutes}:${seconds}`;
 }
 
+/**
+ * Whether the controls stay visible without the pointer over Pixel. During a
+ * call this window holds the only Computer Use button: the app hides its own
+ * controls, and Ditto tells people to use the button. So it must show before
+ * Computer Use is on, not only after (FB-167).
+ */
+export function controlsPinned(snapshot) {
+  const state = snapshot.state;
+  return Boolean(
+    snapshot.muted ||
+      snapshot.computerUseActive ||
+      (snapshot.computerUseAvailable && state !== "idle") ||
+      state === "acting" ||
+      state === "error" ||
+      state === "resume_unavailable" ||
+      snapshot.pendingApproval,
+  );
+}
+
 function bookImageHref() {
   try {
     return new URL("./openbook.png", import.meta.url).href;
@@ -311,7 +330,8 @@ export function createPixelView({
   let seat;
   /** Off until the 3D one turns out slow or unavailable, so they never swap in view. */
   let flat = false;
-  let flatTimer = null;
+  let patience = null;
+  let lost = null;
   let destroyed = false;
 
   const headLook = () => {
@@ -328,28 +348,28 @@ export function createPixelView({
     return { path: COMPANION_HEAD_SHAPES[shape].outer, color: headColor, mood, width: size, yaw, pitch };
   };
   function setFlat(next) {
-    clearTimeout(flatTimer);
-    flatTimer = null;
     if (destroyed || next === flat) return;
     flat = next;
     canvasEl.hidden = flat;
     renderPixel(true);
   }
   async function open3d() {
-    flatTimer = setTimeout(() => setFlat(true), PATIENCE_MS);
+    patience = setTimeout(() => setFlat(true), PATIENCE_MS);
     try {
       const { openLivePixel } = await loadPixel3d();
       if (destroyed) return;
       const opened = await openLivePixel(canvasEl, figureLook(), (usable) => {
-        if (usable) setFlat(false);
-        else flatTimer = setTimeout(() => setFlat(true), LOST_MS);
+        clearTimeout(lost);
+        if (usable) setFlat(!seat);
+        else lost = setTimeout(() => setFlat(true), LOST_MS);
       });
       if (destroyed) opened?.leave();
       else seat = opened;
     } catch {
       // The flat one is shown instead.
     }
-    if (seat) seat.set(figureLook());
+    clearTimeout(patience);
+    seat?.set(figureLook());
     setFlat(!seat);
   }
 
@@ -543,17 +563,7 @@ export function createPixelView({
     el.dataset.computerActive = current.computerUseActive ? "true" : "false";
     el.classList.toggle("is-muted", current.muted);
     el.classList.toggle("is-computer-active", Boolean(current.computerUseEnabled || current.computerUseActive));
-    el.classList.toggle(
-      "is-pinned-controls",
-      Boolean(
-        current.muted ||
-          current.computerUseActive ||
-          st === "acting" ||
-          st === "error" ||
-          lost ||
-          current.pendingApproval,
-      ),
-    );
+    el.classList.toggle("is-pinned-controls", controlsPinned(current));
 
     const approval = current.pendingApproval;
     if (approval && approval.id) {
@@ -738,7 +748,8 @@ export function createPixelView({
       gazeRaf = null;
       pendingGaze = null;
       destroyed = true;
-      clearTimeout(flatTimer);
+      clearTimeout(patience);
+      clearTimeout(lost);
       seat?.leave();
       seat = undefined;
       lieAnim?.cancel();

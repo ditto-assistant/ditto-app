@@ -1083,3 +1083,21 @@ test("shared pixel-engine computes every emotion and head shape and builds float
   assert.ok(!effects.includes(COMPANION_HEAD_SHAPES.ears.outer));
   assert.ok(!effects.includes("openbook.png"));
 });
+
+test("a call keeps its controls visible while Computer Use can be turned on", async () => {
+  const { controlsPinned } = await client("pixelView");
+  const call = { state: "listening", computerUseAvailable: true };
+
+  assert.equal(controlsPinned(call), true);
+  assert.equal(controlsPinned({ ...call, state: "connecting" }), true);
+  assert.equal(controlsPinned({ ...call, computerUseActive: true }), true);
+
+  // Accounts without Computer Use still see the controls on hover only.
+  const without = { state: "listening", computerUseAvailable: false };
+  assert.equal(controlsPinned(without), false);
+  assert.equal(controlsPinned({ ...without, muted: true }), true);
+  assert.equal(controlsPinned({ ...without, state: "resume_unavailable" }), true);
+  assert.equal(controlsPinned({ ...without, pendingApproval: { id: "a" } }), true);
+
+  assert.equal(controlsPinned({ ...call, state: "idle" }), false);
+});
