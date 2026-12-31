@@ -51,6 +51,7 @@ import {
 } from "@/components/workflows/outlineResults"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { literalTags } from "@/lib/literalTags"
 import { NextStepsList } from "./NextSteps"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -819,7 +820,9 @@ export const RecipeRunDetail: Component<{
                         class="mt-2 text-sm [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0"
                         data-run-decision-answer
                       >
-                        <MarkdownRenderer>{answer()}</MarkdownRenderer>
+                        <MarkdownRenderer>
+                          {literalTags(answer())}
+                        </MarkdownRenderer>
                       </div>
                     )}
                   </Show>
@@ -959,7 +962,7 @@ export const RecipeRunDetail: Component<{
                       {(fs) => (
                         <div class="text-base leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
                           <MarkdownRenderer>
-                            {outputToMarkdown(fs().output)}
+                            {literalTags(outputToMarkdown(fs().output))}
                           </MarkdownRenderer>
                         </div>
                       )}
@@ -1724,7 +1727,7 @@ const StepRow: Component<{
         <div id={bodyId} class="px-4 pb-4 sm:pl-[3.25rem]">
           <Show when={markdown()}>
             <div class="max-h-96 overflow-auto rounded-lg border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
-              <MarkdownRenderer>{markdown()}</MarkdownRenderer>
+              <MarkdownRenderer>{literalTags(markdown())}</MarkdownRenderer>
             </div>
           </Show>
         </div>

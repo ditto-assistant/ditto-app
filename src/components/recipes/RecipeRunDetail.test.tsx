@@ -179,6 +179,19 @@ describe("RecipeRunDetail", () => {
     }
   )
 
+  it("keeps text in angle brackets in the result and under Show data", () => {
+    mocks.run = run({
+      stepRuns: [step({ kind: "script", output: '{"title":"R&D <plan>"}' })],
+    })
+    render(() => <RecipeRunDetail runId="run-1" onBack={vi.fn()} />)
+    fireEvent.click(screen.getByText("Show data"))
+    flush()
+    // Escaped for Markdown, which would drop an unknown tag.
+    expect(
+      screen.getAllByTestId("markdown").map((el) => el.textContent)
+    ).toEqual(["**Title:** R&D &lt;plan>", "**Title:** R&D &lt;plan>"])
+  })
+
   it("says a run that found nothing finished but found nothing, with Fix it", () => {
     const onFix = vi.fn()
     mocks.run = run({

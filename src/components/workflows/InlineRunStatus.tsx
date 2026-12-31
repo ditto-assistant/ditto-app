@@ -24,6 +24,7 @@ import {
   FileText,
   Loader2,
 } from "@/components/shell/AppIcons"
+import { literalTags } from "@/lib/literalTags"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
 import {
   foundNothing,
@@ -110,7 +111,11 @@ export const InlineRunStatus: Component<{
   const result = createMemo(() => {
     const step = selectResultStep(steps(), saved().length > 0)
     // An ask step is already shown as a receipt, never as markdown.
-    const md = step && step.kind !== "ask" ? outputToMarkdown(step.output) : ""
+    // Tags are read before the cut, which may drop the end of one.
+    const md =
+      step && step.kind !== "ask"
+        ? literalTags(outputToMarkdown(step.output))
+        : ""
     return md.length > PREVIEW_CHARS ? md.slice(0, PREVIEW_CHARS) + "…" : md
   })
   const open = () =>
