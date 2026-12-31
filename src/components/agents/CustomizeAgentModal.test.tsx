@@ -269,6 +269,48 @@ describe("CustomizeAgentModal", () => {
     }
   )
 
+  it.each(["name-input", "save"])(
+    "locks the draft while a save from %s is pending and permits retry",
+    async (origin) => {
+      let fail!: () => void
+      mocks.updateChatAgent.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            fail = () => resolve({ err: new TypeError("Failed to fetch") })
+          })
+      )
+      mountModal()
+      openCustomizeAgentModal(customAgent)
+      flush()
+      const input = screen.getByTestId("customize-agent-name-input")
+      const save = screen.getByTestId("customize-agent-save")
+      const target = screen.getByTestId(`customize-agent-${origin}`)
+      await fireEvent.input(input, { target: { value: "Writer" } })
+      target.focus()
+      const submit = () => fireEvent.submit(save.closest("form")!)
+      submit()
+      await waitFor(() => expect(mocks.updateChatAgent).toHaveBeenCalledOnce())
+      submit()
+      await Promise.resolve()
+      expect(mocks.updateChatAgent).toHaveBeenCalledOnce()
+      expect(save).toHaveAttribute("aria-disabled", "true")
+      expect(input).toHaveAttribute("readonly")
+      expect(target).toHaveFocus()
+      fail()
+      await screen.findByRole("alert")
+      expect(input).toHaveValue("Writer")
+      expect(input).not.toHaveAttribute("readonly")
+      expect(target).toHaveFocus()
+      mocks.updateChatAgent.mockResolvedValueOnce({
+        ok: { ...customAgent, name: "Writer" },
+        err: null,
+      })
+      submit()
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+      expect(mocks.updateChatAgent).toHaveBeenCalledTimes(2)
+    }
+  )
+
   it("shows a failed save in the window and clears it on the next try", async () => {
     mocks.updateChatAgent.mockResolvedValueOnce({
       err: new TypeError("Failed to fetch"),
