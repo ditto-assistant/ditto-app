@@ -23495,6 +23495,7 @@
   "You no longer have permission to move this agent.": "Ya no tienes permiso para mover este agente.",
   "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.": "Solo necesitas configurar Secretos si quieres que Ditto use un inicio de sesión o una clave. La configuración de tus recuerdos no cambiará.",
   "You paid": "Pagaste",
+  "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": "Pagas por una organización, y eso requiere Pro. Bloquea lo suficiente para Pro y vuelve a comprobarlo.",
   "You pay for the model that answered. Each reply shows which model Auto picked; open its cost line for the reason, the cost and the time.": "Pagas por el modelo que respondió. Cada respuesta muestra qué modelo eligió Auto; abre su línea de costo para ver el motivo, el costo y el tiempo.",
   "You receive": "Recibes",
   "You said this on {{date}}": "Dijiste esto el {{date}}",

@@ -23495,6 +23495,7 @@
   "You no longer have permission to move this agent.": "你已无权移动此智能体。",
   "You only need to set up Secrets if you want Ditto to use a login or key. Your memory settings won’t change.": "只有当你希望 Ditto 使用登录凭据或密钥时，才需要设置 Secrets。你的记忆设置不会改变。",
   "You paid": "您已支付",
+  "You pay for an organization, which needs Pro. Lock enough for Pro, then check again.": "你正在为一个组织付费，这需要 Pro。请锁定足够 Pro 的数量，然后再检查一次。",
   "You pay for the model that answered. Each reply shows which model Auto picked; open its cost line for the reason, the cost and the time.": "您只需为实际作答的模型付费。每条回复都会显示 Auto 选择的模型；打开其费用明细，即可查看选择原因、费用和耗时。",
   "You receive": "您将收到",
   "You said this on {{date}}": "你于 {{date}} 说过这句话",

@@ -210,6 +210,12 @@ export const LockToSubscribeCard: Component<CardProps> = (props) => {
             "That wallet pays for another account, or did in the last month. Use a different wallet."
           )
         )
+      case "needs_pro":
+        return t(
+          msg(
+            "You pay for an organization, which needs Pro. Lock enough for Pro, then check again."
+          )
+        )
       case "has_plan":
       case "other_wallet":
         return t(msg("You already have a plan, so your lock didn't start one."))

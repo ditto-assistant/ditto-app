@@ -164,6 +164,7 @@ async function openApi(endpoint: ChainEndpoint): Promise<ApiPromise> {
   return api
 }
 
+/** Null when the node cannot say, which is not the same as no stake. */
 async function readStakePositions(
   api: ApiPromise,
   coldkey: string,
@@ -174,7 +175,7 @@ async function readStakePositions(
     "stakeInfoRuntimeApi"
   ] as Record<string, RuntimeCall | undefined> | undefined
   const call = section?.["getStakeInfoForColdkey"]
-  if (!call) return []
+  if (!call) return null
   return stakePositionsFromJSON(
     (await call(coldkey)).toJSON(),
     netuid,
@@ -273,6 +274,8 @@ export async function connectAlphaLock(
   return {
     async stakedUnits(coldkey) {
       const positions = await readStakePositions(api, coldkey, netuid, [])
+      if (!positions)
+        throw new ChainGammaError("chain_gamma_unavailable", "no stake info")
       return positions.reduce((sum, p) => sum + p.alphaUnits, 0n)
     },
     lockedUnits: (coldkey, hotkey) =>
@@ -394,7 +397,9 @@ export async function connectChainGamma(
     },
 
     async stakePositions(coldkey, excludeHotkeys) {
-      return readStakePositions(api, coldkey, netuid, excludeHotkeys)
+      return (
+        (await readStakePositions(api, coldkey, netuid, excludeHotkeys)) ?? []
+      )
     },
 
     async mintWithStake(input, onSubmitted) {
