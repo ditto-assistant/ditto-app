@@ -205,14 +205,39 @@ export function safeLinkHref(url: string): string | undefined {
   }
 }
 
-/** A link's short label: the issue key or ref when the classifier found one. */
-export function linkLabel(link: TodoLink): string {
-  if (link.ref) return link.ref
+const MAX_LINK_LABEL = 60
+
+/** Cut in the middle: addresses on one site often differ only at the end. */
+function shortenMiddle(text: string): string {
+  if (text.length <= MAX_LINK_LABEL) return text
+  const half = (MAX_LINK_LABEL - 1) >> 1
+  return `${text.slice(0, half)}…${text.slice(-half)}`
+}
+
+/** A link's names from shortest to its full address. */
+function linkNames(link: TodoLink): string[] {
   try {
-    return new URL(link.url).hostname.replace(/^www\./, "")
+    const { hostname, host, pathname, search, hash } = new URL(link.url)
+    const site = hostname.replace(/^www\./, "")
+    const address = `${host.replace(/^www\./, "")}${pathname}${search}${hash}`
+    return [link.ref || site, shortenMiddle(address), link.url]
   } catch {
-    return link.url
+    return [link.ref || link.url, link.url]
   }
+}
+
+/**
+ * Short labels for one to-do's links, by link ID: the issue key or ref when
+ * the classifier found one, else the site. Links that would share a label get
+ * their address instead, so each can be told from the others.
+ */
+export function linkLabels(links: readonly TodoLink[]): Map<string, string> {
+  const names = links.map(linkNames)
+  const labels = names.map((options, index) => {
+    const taken = new Set(names.filter((_, other) => other !== index).flat())
+    return options.find((name) => !taken.has(name)) ?? options.at(-1)!
+  })
+  return new Map(links.map((link, index) => [link.id, labels[index]]))
 }
 
 const TodoEventSchema = z.object({
