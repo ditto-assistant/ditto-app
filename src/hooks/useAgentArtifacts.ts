@@ -1443,6 +1443,8 @@ export function useDeleteAgentArtifact(
     artifactId: string
     kg?: string
     retention?: { uid: string; revision: number }
+    /** The artifact is a saved bookmark, so the messages don't call it a file. */
+    bookmark?: boolean
     /** Whose list of opened files drops the file; set when the delete starts. */
     openedBy?: string
   }
@@ -1483,16 +1485,20 @@ export function useDeleteAgentArtifact(
       toast.success(
         input.retention
           ? t(msg("Moved to Space Trash"))
-          : t(msg("File deleted"))
+          : input.bookmark
+            ? t(msg("Bookmark removed"))
+            : t(msg("File deleted"))
       )
     },
     onError: (error, input) => {
       console.error("Failed to delete artifact:", error)
-      const message = hasErrorStatus(error, 409)
-        ? input.retention
-          ? t(msg("The file changed. Reopen it before moving it to Trash."))
-          : t(msg("The file changed. Reopen it before deleting it."))
-        : t(msg("Failed to delete file"))
+      const message = input.bookmark
+        ? t(msg("Couldn't remove the bookmark"))
+        : hasErrorStatus(error, 409)
+          ? input.retention
+            ? t(msg("The file changed. Reopen it before moving it to Trash."))
+            : t(msg("The file changed. Reopen it before deleting it."))
+          : t(msg("Failed to delete file"))
       if (options.onFailure) options.onFailure(message)
       else toast.error(message)
     },
