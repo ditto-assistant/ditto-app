@@ -1,0 +1,26 @@
+name: Temporary launcher probe
+on:
+  push:
+    branches: [claude/project-thread-rwhyl7]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          set -eu
+          P=$RUNNER_TEMP/p; mkdir -p $P; cd $P
+          echo '{"private":true}' > package.json
+          npm i --silent electron@43 esbuild @types/node
+          cd $GITHUB_WORKSPACE
+          swiftc .github/probe/click.swift -o $P/click
+          git fetch -q --depth=1 origin main
+          mkdir $P/old && git archive FETCH_HEAD desktop src/desktop src/lib package.json tsconfig.json | tar x -C $P/old
+          for v in old new; do
+            S=$GITHUB_WORKSPACE; [ $v = old ] && S=$P/old
+            for f in launcher preload; do (cd $S && NODE_PATH=$P/node_modules $P/node_modules/.bin/esbuild desktop/launcher/$f.ts --bundle --platform=node --format=cjs --external:electron --outfile=$P/$v-$f.cjs --log-level=error); done
+            NAME=$v LAUNCHER=$P/$v-launcher.cjs PRELOAD=$P/$v-preload.cjs PAGE=$S/desktop/panel/launcher/index.html CLICK=$P/click $P/node_modules/.bin/electron .github/probe/main.cjs 2>&1 | grep -E 'PROBE|ERR|Error' || true
+          done
