@@ -6346,6 +6346,10 @@
       "hash": "3f2430cb5e88878c",
       "source": "Pick a file to preview"
     },
+    "Pick a time in the future.": {
+      "hash": "ebfef07e2d2b1c17",
+      "source": "Pick a time in the future."
+    },
     "Pick a time to run.": {
       "hash": "fcc17f75f465c93e",
       "source": "Pick a time to run."
@@ -94977,6 +94981,10 @@
     "This schedule was already removed.": {
       "hash": "4fcd8065264d27c0",
       "source": "This schedule was already removed."
+    },
+    "This time has passed. Pick a later one to run it again.": {
+      "hash": "bb2f188c7c6f59ec",
+      "source": "This time has passed. Pick a later one to run it again."
     },
     "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention.": {
       "source": "After you copy a link, its button confirms the action, and open dialogs show the results of saves and other actions right away. You no longer have to close a window to see whether the action succeeded or what needs attention.",
