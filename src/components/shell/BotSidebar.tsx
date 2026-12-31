@@ -1542,6 +1542,8 @@ export default function BotSidebar(props: {
                         )
                   const moving = () =>
                     reorder.active() && agent().kind !== "main"
+                  const suffix = () =>
+                    agentName(agent()).slice(baseName(agent()).length)
                   return (
                     <button
                       type="button"
@@ -1612,7 +1614,16 @@ export default function BotSidebar(props: {
                         />
                       </span>
                       <span class="home-pin__caption">
-                        <span class="home-pin__name">{agentName(agent())}</span>
+                        <span class="home-pin__name">
+                          <Show when={suffix()} fallback={baseName(agent())}>
+                            <span class="home-pin__name-base">
+                              {baseName(agent())}
+                            </span>{" "}
+                            <span class="home-pin__name-suffix">
+                              {suffix().trimStart()}
+                            </span>
+                          </Show>
+                        </span>
                         <Show when={isWorking(agent())}>
                           <span class="sr-only">
                             {" · " + t(msg("Working"))}

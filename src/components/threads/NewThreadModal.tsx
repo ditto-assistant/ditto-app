@@ -20,6 +20,7 @@ import {
   untrack,
 } from "solid-js"
 import { useMediaQuery } from "@/hooks/useMediaQuery"
+import { isConnectionError, toUserFacingError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import { cn } from "@/lib/utils"
 import { msg, T, useT, Var } from "@/i18n"
@@ -132,6 +133,10 @@ type ThoughtTrainFromAPI = {
   items: ThoughtTrainItemFromAPI[]
 }
 
+/** Room for the focused name's ring above the buttons. */
+const NAME_CLEARANCE_PX = 12
+const NAME_REVEAL_ENDS = ["pointerdown", "keydown", "wheel"] as const
+
 export function NewThreadModal() {
   const t = useT()
   const modal = useModal()
@@ -184,7 +189,22 @@ export function NewThreadModal() {
   const requestMCPAccess = useRequestCompanyMCPConnectionAccess()
   const [requestingConnectionId, setRequestingConnectionId] = createSignal("")
 
+  // Notifications wait until this window closes, so what fails while it is open
+  // is said here, above the buttons (DITTO-5040).
+  let disposed = false
+  const [failure, setFailure] = createSignal<{
+    title: string
+    message?: string
+  } | null>(null)
+  const showFailure = (title: string, message?: string) => {
+    if (disposed) toast.error(title, { description: message })
+    else setFailure({ title, message })
+  }
+  const connectionMessage = (error: unknown) =>
+    isConnectionError(error) ? toUserFacingError(error, t).message : undefined
+
   const requestConnectionAccess = async (connectionId: string) => {
+    setFailure(null)
     setRequestingConnectionId(connectionId)
     try {
       await requestMCPAccess.mutate(connectionId)
@@ -192,7 +212,7 @@ export function NewThreadModal() {
         t(msg("Access request sent to your company owners and admins"))
       )
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : t(msg("Request failed")))
+      showFailure(t(msg("Request failed")), connectionMessage(err))
     } finally {
       setRequestingConnectionId("")
     }
@@ -529,7 +549,6 @@ export function NewThreadModal() {
     )
   }
 
-  let disposed = false
   let confirmingDiscard = false
   onCleanup(() => {
     disposed = true
@@ -538,6 +557,7 @@ export function NewThreadModal() {
   const handleClose = () => {
     setAvatarCustomized(false)
     setCreateWithoutName(false)
+    setFailure(null)
     setMatchedAgentId(null)
     setCapabilityDialog(null)
     setEditorKgID(undefined)
@@ -634,6 +654,16 @@ export function NewThreadModal() {
     }
     const editing = isEditing()
     const editingChat = isEditingChat()
+    // Saving disables the form, which drops focus from the control in use.
+    const controlInUse =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    const showSaveFailure = (title: string, message?: string) => {
+      showFailure(title, message)
+      if (!disposed) scheduleRestoreFocusIfDropped(() => controlInUse)
+    }
+    setFailure(null)
     setIsSaving(true)
     try {
       if (
@@ -778,7 +808,7 @@ export function NewThreadModal() {
           context: allItems().length > 0 ? "seeded" : "title_only",
         })
         if (avatarSaveFailed) {
-          toast.error(
+          showSaveFailure(
             t(msg("Saved agent details, but couldn’t update the avatar"))
           )
           // Keep the modal open with the user's unsaved avatar pick so they
@@ -1006,8 +1036,8 @@ export function NewThreadModal() {
       if (!editing) {
         focusMainInput()
       }
-    } catch {
-      toast.error(
+    } catch (error) {
+      showSaveFailure(
         editingChat
           ? t(msg("Failed to update chat"))
           : editing
@@ -1020,7 +1050,9 @@ export function NewThreadModal() {
                 isAgentEditor()
                   ? msg("Failed to create agent")
                   : msg("Failed to create Ditto")
-              )
+              ),
+        connectionMessage(error) ??
+          (editing ? t(msg("Your changes aren't saved yet.")) : undefined)
       )
     } finally {
       setIsSaving(false)
@@ -1042,6 +1074,42 @@ export function NewThreadModal() {
     returningToNote = event.detail === 0
     moveFocusFromPressed(event, { field: noteRef })
   }
+
+  // The name starts with focus, but the avatar above it can appear or grow
+  // afterwards and push it under the buttons. Keep it in view until the person
+  // scrolls, types or presses something (DITTO-5041).
+  let fieldsRef: HTMLDivElement | undefined
+  let nameRef: HTMLInputElement | undefined
+  let keepNameInView = true
+  const revealName = () => {
+    if (
+      !keepNameInView ||
+      !fieldsRef?.clientHeight ||
+      document.activeElement !== nameRef
+    )
+      return
+    const hidden =
+      nameRef!.getBoundingClientRect().bottom +
+      NAME_CLEARANCE_PX -
+      fieldsRef.getBoundingClientRect().bottom
+    if (hidden > 0) fieldsRef.scrollTop += hidden
+  }
+  const layoutObserver =
+    typeof ResizeObserver === "undefined"
+      ? undefined
+      : new ResizeObserver(revealName)
+  const stopRevealingName = () => {
+    keepNameInView = false
+    layoutObserver?.disconnect()
+    for (const type of NAME_REVEAL_ENDS)
+      window.removeEventListener(type, stopRevealingName, true)
+  }
+  for (const type of NAME_REVEAL_ENDS)
+    window.addEventListener(type, stopRevealingName, {
+      capture: true,
+      passive: true,
+    })
+  onCleanup(stopRevealingName)
 
   // Removing a chip or closing a dialog can return focus while Enter is held.
   const preventRepeatedToggle = (event: KeyboardEvent) => {
@@ -1189,11 +1257,20 @@ export function NewThreadModal() {
           disabled={isSaving()}
           class="agent-editor flex h-full min-h-0 min-w-0 flex-col border-0 p-0 max-sm:[&_button]:min-h-11 max-sm:[&_button]:min-w-11 [@media(pointer:coarse)]:[&_button]:min-h-11 [@media(pointer:coarse)]:[&_button]:min-w-11"
         >
-          <div class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6">
+          <div
+            ref={(element) => {
+              fieldsRef = element
+              layoutObserver?.observe(element)
+            }}
+            class="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto overscroll-contain p-5 sm:p-6"
+          >
             <Show
               when={!isEditingChat() && (!isEditing() || !!matchedAgentId())}
             >
-              <div class="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4">
+              <div
+                ref={(element) => layoutObserver?.observe(element)}
+                class="rounded-2xl border border-border/70 bg-muted/20 px-4 py-4"
+              >
                 <PixelAvatarPicker
                   color={avatarColor()}
                   shape={avatarShape()}
@@ -1225,8 +1302,10 @@ export function NewThreadModal() {
                 )}
               </label>
               <input
+                ref={(element) => (nameRef = element)}
                 id="thread-editor-name"
                 type="text"
+                onFocus={revealName}
                 placeholder={
                   isEditingChat()
                     ? t(msg("Chat name"))
@@ -2046,10 +2125,27 @@ export function NewThreadModal() {
             </Show>
           </div>
 
+          <Show when={failure()}>
+            {(shown) => (
+              <div
+                role="alert"
+                class="shrink-0 border-t border-border bg-background px-5 pt-3 text-sm sm:px-6"
+              >
+                <p class="font-medium text-destructive">{shown().title}</p>
+                <Show when={shown().message}>
+                  <p class="text-muted-foreground">{shown().message}</p>
+                </Show>
+              </div>
+            )}
+          </Show>
+
           {/* Footer */}
           <div
             data-slot="dialog-footer"
-            class="flex shrink-0 gap-3 border-t border-border bg-background px-5 py-4 sm:px-6"
+            class={cn(
+              "flex shrink-0 gap-3 bg-background px-5 py-4 sm:px-6",
+              !failure() && "border-t border-border"
+            )}
           >
             <Button
               type="button"
