@@ -498,6 +498,137 @@ describe("Workbook editor persistence and permissions", () => {
     expect(screen.getByRole("button", { name: "A2: $900" })).toBeVisible()
   })
 
+  describe("the value bar follows the selected cell", () => {
+    const formula = () =>
+      document.querySelector<HTMLInputElement>(
+        '[aria-label="Selected cell value or formula"]'
+      )!
+    // By selector: a role query over every cell of the grid takes too long.
+    const cell = (address: string) =>
+      document.querySelector<HTMLElement>(
+        `.workbook-grid button[aria-label^="${address}:"]`
+      )!
+    const click = async (element: HTMLElement, shiftKey = false) => {
+      await fireEvent.click(element, { shiftKey })
+      flush()
+    }
+    const type = async (value: string) => {
+      await fireEvent.input(formula(), { target: { value } })
+      flush()
+      await fireEvent.keyDown(formula(), { key: "Enter" })
+      flush()
+    }
+    const press = (name: string) =>
+      click(toolbar().getByRole("button", { name }))
+    const open = async () => {
+      await seedDraft(3, true)
+      const save = mount()
+      await waitFor(() => expect(save).toBeEnabled())
+      await click(cell("A3"))
+      await type("pink")
+      await type("grey")
+      await press("Data")
+      await click(cell("A3"))
+      expect(formula().value).toBe("pink")
+    }
+
+    it("after a sort, so an edit adds to what the cell holds now", async () => {
+      await open()
+      await click(cell("A4"), true)
+      await press("Sort A–Z")
+      expect(formula().value).toBe("grey")
+      await type(`${formula().value}?`)
+      expect(cell("A3")).toHaveAccessibleName("A3: grey?")
+      expect(cell("A4")).toHaveAccessibleName("A4: pink")
+    })
+
+    it("after rows and columns are inserted or deleted, and after a fill", async () => {
+      await open()
+      const change = async (value: string) => {
+        await fireEvent.change(
+          toolbar().getByRole("combobox", {
+            name: "Insert or delete rows and columns",
+          }),
+          { target: { value } }
+        )
+        flush()
+      }
+      await change("delete-row")
+      expect(formula().value).toBe("grey")
+      await change("insert-row")
+      expect(formula().value).toBe("")
+      await click(cell("A4"))
+      expect(formula().value).toBe("grey")
+      await change("insert-column")
+      expect(formula().value).toBe("")
+      await change("delete-column")
+      expect(formula().value).toBe("grey")
+      // Selected upwards, so that the fill changes the selected cell.
+      await click(cell("A1"), true)
+      await press("Fill down")
+      expect(formula().value).toBe("42")
+    })
+  })
+
+  it("keeps text being typed when the sheet changes around it", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = formulaBar().getByRole<HTMLInputElement>("textbox", {
+      name: "Selected cell value or formula",
+    })
+    await fireEvent.input(formula, { target: { value: "half typed" } })
+    flush()
+    await fireEvent.keyDown(
+      screen.getByRole("button", { name: "Resize column B" }),
+      { key: "ArrowRight" }
+    )
+    flush()
+    expect(formula.value).toBe("half typed")
+    await fireEvent.keyDown(formula, { key: "Enter" })
+    flush()
+    expect(screen.getByRole("button", { name: "A1: half typed" })).toBeVisible()
+  })
+
+  it("extends the selection one step per Shift+arrow, also past the visible rows", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const range = () =>
+      formulaBar()
+        .getByRole("textbox", { name: "Go to cell or range" })
+        .getAttribute("placeholder")
+    const press = async (key: string, shiftKey = true) => {
+      await fireEvent.keyDown(document.activeElement!, { key, shiftKey })
+      flush()
+      await Promise.resolve()
+    }
+    const a1 = screen.getByRole("button", { name: "A1: 42" })
+    await fireEvent.click(a1)
+    a1.focus()
+    for (let i = 0; i < 3; i++) await press("ArrowDown")
+    expect(range()).toBe("A1:A4")
+    expect(document.activeElement).toBe(a1)
+    await press("ArrowRight")
+    expect(range()).toBe("A1:B4")
+    await press("ArrowUp")
+    expect(range()).toBe("A1:B3")
+    // Without Shift it moves on from the first cell.
+    await press("ArrowDown", false)
+    expect(range()).toBe("A2")
+
+    const a100 = screen.getByRole("button", { name: "A100: empty" })
+    await fireEvent.click(a100)
+    a100.focus()
+    await press("ArrowDown")
+    await press("ArrowDown")
+    expect(range()).toBe("A100:A102")
+    await press("ArrowUp")
+    await press("ArrowUp")
+    expect(range()).toBe("A100")
+    expect(document.activeElement).toHaveAccessibleName("A100: empty")
+  })
+
   it("says where a reopened spreadsheet is saved", async () => {
     const status = () => document.querySelector(".preview-status")?.textContent
     let save = mount()
