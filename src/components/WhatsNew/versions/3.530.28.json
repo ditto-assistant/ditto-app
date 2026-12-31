@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make workflow cards clearer",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See the workflow’s name and full result",
+          "description": "Workflow messages now show the workflow’s real name. Long results fade at the edge as you scroll, and Ditto marks a completed one-time scheduled run “Finished.”"
+        }
+      ]
+    }
+  ]
+}

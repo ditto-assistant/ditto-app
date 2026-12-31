@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep search and the sidebar steady",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent held Enter from changing your sidebar",
+          "description": "On desktop, holding Enter while closing Search no longer reopens it or changes the selected sidebar item."
+        }
+      ]
+    }
+  ]
+}

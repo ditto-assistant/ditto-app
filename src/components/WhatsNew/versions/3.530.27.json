@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "See scheduled workflow runs sooner",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show new scheduled runs without reloading",
+          "description": "A workflow’s scheduled runs now appear on its page as soon as they start, without needing to reload. The workflow status also refreshes while you view the page."
+        }
+      ]
+    }
+  ]
+}

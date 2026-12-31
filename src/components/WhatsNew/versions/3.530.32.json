@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep scheduled workflow cards current",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Show the latest status after a scheduled run",
+          "description": "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended."
+        }
+      ]
+    }
+  ]
+}
