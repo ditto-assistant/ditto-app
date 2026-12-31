@@ -187,6 +187,31 @@ describe("TokenUsageDisplay", () => {
     expect(screen.queryByText("$0.00")).toBeNull()
   })
 
+  it.each([
+    [{ planShare: 0.0089 }, "0.89% of weekly usage"],
+    [
+      { planShare: 0.002, walletCredits: 5_000_000 },
+      "0.2% of weekly usage + 5M Ditto usage credits",
+    ],
+    [{ planShare: 0, walletCredits: 5_000_000 }, "5M Ditto usage credits"],
+  ])("shows what a weekly plan paid, not money: %o", (funding, label) => {
+    render(() => (
+      <TokenUsageDisplay
+        usage={{
+          ...baseUsage,
+          billed: true,
+          costAvailable: true,
+          costCredits: 102_000_000,
+          ...funding,
+        }}
+      />
+    ))
+    const line = screen.getByRole("button")
+    expect(line).toHaveTextContent(label)
+    expect(line).not.toHaveTextContent("$")
+    if (!funding.planShare) expect(line).not.toHaveTextContent("weekly")
+  })
+
   it("shows the waived cost when Ditto covers a feedback turn", () => {
     render(() => (
       <TokenUsageDisplay

@@ -153,6 +153,13 @@ export interface TokenUsage {
   reasoningTokens?: number
   embeddingCharacters?: number
   costCredits: number
+  /**
+   * Fraction of one week's plan usage this message took (0.01 is 1%). Set only
+   * on a weekly plan, where it is shown instead of `costCredits`.
+   */
+  planShare?: number
+  /** With `planShare`: the part a credit balance paid. */
+  walletCredits?: number
   coveredCostCredits?: number
   billed: boolean
   costAvailable: boolean
