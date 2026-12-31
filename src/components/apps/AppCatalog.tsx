@@ -1,4 +1,7 @@
-import { restoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  ignoreHeldEnter,
+  restoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
 import type { InfiniteData } from "@tanstack/solid-query"
 import { useSearchParams } from "@solidjs/router"
@@ -983,6 +986,11 @@ export const AppCatalog: Component<{
       void abandonedReconnectLookup.refetch()
     }
     if (showingConnectedIssues()) void connectedIssues.refetch()
+  }
+  const retryDirectory = (event: MouseEvent) => {
+    // Retry can remove its own banner. Move keyboard focus before refetching.
+    if (event.detail === 0) directorySearch()?.focus()
+    refreshCatalogs()
   }
   const catalogHasNextPage = () =>
     !unmatchableQuery() && !catalogPending() && catalog.hasNextPage
@@ -2818,7 +2826,7 @@ export const AppCatalog: Component<{
             type="button"
             variant="outline"
             class="min-h-11"
-            onClick={() => refreshCatalogs()}
+            onClick={retryDirectory}
           >
             <T>Retry catalog</T>
           </Button>
@@ -2837,7 +2845,7 @@ export const AppCatalog: Component<{
             type="button"
             variant="outline"
             class="min-h-11"
-            onClick={refreshCatalogs}
+            onClick={retryDirectory}
           >
             <T>Try again</T>
           </Button>
@@ -2872,7 +2880,7 @@ export const AppCatalog: Component<{
                 variant="outline"
                 size="sm"
                 class="mt-3 min-h-11"
-                onClick={() => refreshCatalogs()}
+                onClick={retryDirectory}
               >
                 <T>Try again</T>
               </Button>
@@ -3955,6 +3963,18 @@ const ConnectionAccountRow: Component<{
   const t = useT()
   const [alias, setAlias] = createSignal(props.connection.label ?? "")
   const [editing, setEditing] = createSignal(false)
+  let labelInput: HTMLInputElement | undefined
+  let editButton: HTMLButtonElement | undefined
+  const changeEditing = (next: boolean, event: MouseEvent) => {
+    setEditing(next)
+    // The previous control unmounts. Follow keyboard users into and out of
+    // the field without raising the software keyboard on a tap.
+    if (event.detail === 0)
+      queueMicrotask(() => {
+        const target = next ? labelInput : editButton
+        if (target?.isConnected) target.focus()
+      })
+  }
   createEffect(
     () => props.connection.label ?? "",
     (label) => {
@@ -3991,6 +4011,7 @@ const ConnectionAccountRow: Component<{
             </span>
             <Pencil class="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" />
             <input
+              ref={labelInput}
               value={alias()}
               onInput={(event) => setAlias(event.currentTarget.value)}
               maxlength={120}
@@ -4107,7 +4128,9 @@ const ConnectionAccountRow: Component<{
                 variant="ghost"
                 size="sm"
                 class="h-auto min-h-11 max-w-full whitespace-normal py-2 text-muted-foreground"
-                onClick={() => setEditing(true)}
+                ref={editButton}
+                onKeyDown={ignoreHeldEnter}
+                onClick={(event) => changeEditing(true, event)}
               >
                 <Pencil class="h-4 w-4" />
                 <Show fallback={<T>Add label</T>} when={props.connection.label}>
@@ -4121,9 +4144,9 @@ const ConnectionAccountRow: Component<{
               variant="ghost"
               size="sm"
               class="h-auto min-h-11 max-w-full whitespace-normal py-2"
-              onClick={() => {
+              onClick={(event) => {
                 setAlias(props.connection.label ?? "")
-                setEditing(false)
+                changeEditing(false, event)
               }}
             >
               <T>Cancel</T>
@@ -4133,9 +4156,9 @@ const ConnectionAccountRow: Component<{
               size="sm"
               class="h-auto min-h-11 max-w-full whitespace-normal py-2"
               disabled={!changed() || props.updating}
-              onClick={() => {
+              onClick={(event) => {
                 props.onSave(normalizedAlias())
-                setEditing(false)
+                changeEditing(false, event)
               }}
             >
               <Show
