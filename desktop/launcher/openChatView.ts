@@ -91,8 +91,6 @@ export function openChatProblem(
 ): string {
   if (files.some((file) => !PICTURES.has(file.type)))
     return "Only text and pictures can go here. Remove the other files."
-  if (files.length > 0 && target === "new")
-    return "A new chat takes text only here. Remove the pictures to send."
   if (files.length > 0 && !text.trim())
     return "Type a message to go with the picture"
   const over = text.trim().length - MAX_LINK_PROMPT
@@ -156,7 +154,7 @@ export function openChatGroup(
             row(
               "new",
               "New chat",
-              writing ? `Fills it in. Press Enter in ${app.name} to send` : ""
+              writing ? "Starts one with your message" : ""
             ),
           ]
         : []),

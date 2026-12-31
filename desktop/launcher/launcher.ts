@@ -775,14 +775,19 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
         hide()
         // These need no permission: macOS opens them.
         const opening =
-          target === "new"
+          target === "new" && !text
             ? shell.openExternal(newClaudeChat(text))
             : target === "current" && !text && !chat
               ? shell.openPath(chatApp.id).then((problem) => {
                   if (problem) throw new Error(problem)
                 })
               : null
-        const outcome =
+        let started = false
+        const start = async () => {
+          started = true
+          await shell.openExternal(newClaudeChat(text))
+        }
+        const result =
           opening !== null
             ? await opening.then(
                 () => ({ sent: true as const }),
@@ -795,6 +800,7 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
               )
             : await sendToOpenChat(chatApp, text, {
                 chat: chat ?? undefined,
+                start: target === "new" ? start : undefined,
                 pictures: pictures.map(({ bytes }) => bytes),
                 computer: options.computer,
                 pickField,
@@ -810,6 +816,19 @@ export function registerLauncher(options: LauncherOptions): LauncherHandle {
                 holdClipboard: (value) =>
                   holdClipboard(options.computerHelper, value),
               })
+        // Without the permission to press Enter there, the link still fills in
+        // a new chat for the person to send.
+        const outcome =
+          target === "new" &&
+          "needsPermission" in result &&
+          !started &&
+          pictures.length === 0 &&
+          (await start().then(
+            () => true,
+            () => false
+          ))
+            ? { sent: false as const, placed: true as const }
+            : result
         // A reason can name a chat, and a chat can name a person.
         const how = outcome.sent
           ? text
