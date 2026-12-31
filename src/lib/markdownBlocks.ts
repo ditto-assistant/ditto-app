@@ -14,6 +14,8 @@
 
 import { Lexer, type MarkedOptions, type Token } from "marked"
 
+import { SCROLL_END_ATTRIBUTE, SCROLL_START_ATTRIBUTE } from "./scrollEdges"
+
 /** The inline state marked carries from one inline run to the next. */
 export interface InlineLexState {
   inLink: boolean
@@ -182,6 +184,11 @@ const liveOnlyClass = (node: Element, value: string) =>
         .join(" ")
     : value
 
+// Set on the live <table> by watchTableEdges; the rendered HTML never has them,
+// and a table rebuilt for them would lose the reader's place in it.
+const isLiveOnlyAttribute = (name: string) =>
+  name === SCROLL_START_ATTRIBUTE || name === SCROLL_END_ATTRIBUTE
+
 /** True when `live` can stand for `next`: same kind and same attributes. */
 const sameShell = (live: ChildNode, next: ChildNode) => {
   if (live.nodeType !== next.nodeType || live.nodeName !== next.nodeName)
@@ -189,7 +196,9 @@ const sameShell = (live: ChildNode, next: ChildNode) => {
   if (live.nodeType !== ELEMENT_NODE) return true
   const liveElement = live as Element
   const nextElement = next as Element
-  const names = liveElement.getAttributeNames()
+  const names = liveElement
+    .getAttributeNames()
+    .filter((name) => !isLiveOnlyAttribute(name))
   if (names.length !== nextElement.attributes.length) return false
   return names.every((name) => {
     const value = nextElement.getAttribute(name)
