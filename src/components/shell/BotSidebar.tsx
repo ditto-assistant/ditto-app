@@ -1292,7 +1292,14 @@ export default function BotSidebar(props: {
                   onPointerUp={press.onPointerUp}
                   onPointerCancel={press.onPointerCancel}
                   onContextMenu={press.onContextMenu}
-                  onKeyDown={press.onKeyDown}
+                  onKeyDown={(event) => {
+                    // Archive can focus the next chat while Enter is still held.
+                    if (event.key === "Enter" && event.repeat) {
+                      event.preventDefault()
+                      return
+                    }
+                    press.onKeyDown(event)
+                  }}
                   onClick={(event) => {
                     if (longPress.consumeSuppressedClick(event)) return
                     openRecent(row.agent, session())
