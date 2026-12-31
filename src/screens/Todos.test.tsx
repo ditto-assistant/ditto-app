@@ -431,6 +431,37 @@ describe("Todos", () => {
       expect(mocks.setParams).not.toHaveBeenCalled()
     })
 
+    it("counts the to-dos under an epic on the board", () => {
+      const epic = todo({ id: "e", title: "Plan the trip" })
+      const child = (id: string, status = "open") =>
+        todo({ id, title: `Child ${id}`, parentId: "e", status })
+      const before = mocks.query.data.items
+      const ask = (items: Todo[], title: string) => {
+        cleanup()
+        mocks.confirm.mockClear()
+        mocks.query.data.items = items
+        render(() => <Todos />)
+        expand(title)
+        return askToDelete(title).content
+      }
+      // A won't-do child is deleted too, so it counts.
+      expect(
+        ask([epic, child("a"), child("b", "dropped")], "Plan the trip")
+      ).toContain("and the 2 to-dos under it")
+      expect(ask([epic, child("a")], "Plan the trip")).toContain(
+        "and the to-do under it"
+      )
+      expect(ask([epic, child("a")], "Child a")).not.toContain("under it")
+      // A full page of the board may have left some of them out.
+      const others = Array.from({ length: 199 }, (_, i) =>
+        todo({ id: `o${i}`, title: `Other ${i}` })
+      )
+      expect(ask([epic, ...others], "Plan the trip")).toContain(
+        "and any to-dos under it"
+      )
+      mocks.query.data.items = before
+    })
+
     it("doesn't say it was deleted when the request fails", async () => {
       mocks.remove.mockRejectedValueOnce(new Error("offline"))
       mocks.issue = "LIFE-1"
@@ -796,6 +827,69 @@ describe("Space to-dos", () => {
       mocks[kind] = ""
     }
   )
+
+  it("links an epic's page to the to-dos under it and counts them", () => {
+    mocks.issue = "LIFE-1"
+    const lookup = (extra: object) => {
+      mocks.single = {
+        isSuccess: true,
+        data: { ...todo({ id: "e", title: "Plan the trip" }), ...extra },
+      }
+    }
+    lookup({
+      children: [
+        { id: "a", key: "LIFE-2", title: "Book flights", status: "open" },
+        { id: "b", key: "LIFE-3", title: "Pack", status: "dropped" },
+      ],
+    })
+    render(() => <Todos />)
+    expect(screen.getByText("Epic · 2")).toBeTruthy()
+    expect(
+      screen
+        .getAllByTestId("todo-child")
+        .map((link) => [link.getAttribute("href"), link.textContent])
+    ).toEqual([
+      ["/todos?issue=LIFE-2", "Book flights LIFE-2 · To do"],
+      ["/todos?issue=LIFE-3", "Pack LIFE-3 · Won’t do"],
+    ])
+    const warning = () => {
+      mocks.confirm.mockClear()
+      fireEvent.click(
+        screen.getByRole("button", { name: "Delete Plan the trip" })
+      )
+      return mocks.confirm.mock.calls[0][0].content
+    }
+    expect(warning()).toContain("and the 2 to-dos under it")
+
+    // A backend that doesn't name them leaves the count unknown.
+    cleanup()
+    lookup({})
+    render(() => <Todos />)
+    expect(screen.queryByTestId("todo-child")).toBeNull()
+    expect(warning()).toContain("and any to-dos under it")
+  })
+
+  it("links a to-do to its epic, on its own page and on the board", () => {
+    const child = todo({ id: "a", key: "LIFE-2", parentId: "e" })
+    mocks.issue = "LIFE-2"
+    mocks.single = {
+      isSuccess: true,
+      data: {
+        ...child,
+        parent: { id: "e", key: "LIFE-1", title: "Plan", status: "open" },
+        children: [],
+      },
+    }
+    render(() => <Todos />)
+    const link = () => screen.getByRole("link", { name: "Part of LIFE-1" })
+    expect(link().getAttribute("href")).toBe("/todos?issue=LIFE-1")
+
+    cleanup()
+    mocks.issue = ""
+    mocks.query.data.items = [todo({ id: "e", title: "Plan" }), child]
+    render(() => <Todos />)
+    expect(link().getAttribute("href")).toBe("/todos?issue=LIFE-1")
+  })
 
   it("goes back to the board from an issue, in place or from the sidebar", () => {
     mocks.issue = "ENG-8"

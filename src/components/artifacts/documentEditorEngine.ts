@@ -9,7 +9,13 @@ import {
   Slice,
 } from "@tiptap/pm/model"
 import { closeHistory } from "@tiptap/pm/history"
-import { EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state"
+import {
+  EditorState,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+} from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { DocumentPagination } from "./documentEditorPagination"
 import StarterKit from "@tiptap/starter-kit"
@@ -36,6 +42,13 @@ import {
   markdownToEditableHtml,
   safeStyledHtmlMultilineEnds,
 } from "./MarkdownWysiwygEditor"
+import {
+  DocumentRoot,
+  documentTokens,
+  FrontMatter,
+  frontMatterMarkdown,
+  type FrontMatterToken,
+} from "./documentFrontMatter"
 import { needsRichFormatting } from "./markdownEditorFormatting"
 import {
   type DocumentMarkdownSource,
@@ -406,10 +419,16 @@ const rowHTML = (row: string, index: number): string => {
 // The existing codec owns Ditto links, fenced code and safe styled HTML.
 // Marked only supplies recursive list boundaries missing from that codec.
 const tokenHTML = (
-  token: Token,
+  token: Token | FrontMatterToken,
   recoverClipboard = false,
   insideMarkdownList = false
 ): string => {
+  if (token.type === "frontMatter") {
+    const block = inertDocument.createElement("pre")
+    block.dataset.frontMatter = ""
+    block.textContent = token.text
+    return block.outerHTML
+  }
   if (token.type === "space") return ""
   if (
     token.type === "html" &&
@@ -554,6 +573,7 @@ const sanitizeDocumentHtml = (html: string): string => {
     ALLOWED_URI_REGEXP: /./,
   })
   for (const element of root.content.querySelectorAll<HTMLElement>("*")) {
+    delete element.dataset.frontMatter
     if (element.hasAttribute("style")) {
       for (const property of Array.from(element.style)) {
         const value = element.style.getPropertyValue(property).trim()
@@ -587,6 +607,13 @@ const sanitizeDocumentHtml = (html: string): string => {
   return root.innerHTML
 }
 
+/** Front matter only fits at the top of a file; pasted elsewhere it is code. */
+const frontMatterAsCode = (root: HTMLElement): HTMLElement => {
+  for (const block of root.querySelectorAll("[data-front-matter]"))
+    block.removeAttribute("data-front-matter")
+  return root
+}
+
 /** Convert persisted Markdown to the engine schema without touching stored data. */
 export function documentEditorHTML(markdown: string): string {
   return documentEditorHTMLFromInput(markdown, false)
@@ -597,7 +624,7 @@ function documentEditorHTMLFromInput(
   recoverClipboard: boolean
 ): string {
   return editorHTML(
-    lexer(markdown)
+    documentTokens(markdown)
       .map((token) => tokenHTML(token, recoverClipboard))
       .join("")
   )
@@ -1331,7 +1358,7 @@ const documentSource = (editor: Editor): DocumentMarkdownSource | null => {
               nodes: parseHTML(editor.schema, rowHTML(text, index)),
             }))
           // Comments and the like leave nothing in the editor.
-          const shown = lexer(raw)
+          const shown = documentTokens(raw)
             .map((part) => tokenHTML(part))
             .join("")
           return [
@@ -1557,6 +1584,8 @@ export function serializeDocumentEditorNode(
 ): string {
   return writeDocumentMarkdown(doc, editor ? documentSource(editor) : null, {
     serialize: (node, replaced, afterList) => {
+      if (node.type.name === "frontMatter")
+        return frontMatterMarkdown(node.textContent)
       const style = listStyle(
         /list$/i.test(node.type.name) ? replaced : undefined
       )
@@ -1662,7 +1691,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
     content: html,
     parseOptions: { preserveWhitespace: true },
     extensions: [
+      DocumentRoot,
+      FrontMatter,
       StarterKit.configure({
+        document: false,
         trailingNode: false,
         link: {
           openOnClick: false,
@@ -1702,6 +1734,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
             FORBID_TAGS: ["style"],
           })
         )
+        frontMatterAsCode(root)
         keepPlainStyles(root)
         return root.innerHTML
       },
@@ -1725,7 +1758,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
             }
           )
           return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
-            container(markdownHTML),
+            frontMatterAsCode(container(markdownHTML)),
             { context }
           )
         } catch (error) {
@@ -1765,9 +1798,34 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
               USE_PROFILES: { html: true },
             }
           )
+          const pasted = container(markdownHTML)
+          const { doc } = view.state
+          if (
+            pasted.firstElementChild?.matches("[data-front-matter]") &&
+            doc.childCount === 1 &&
+            doc.firstChild!.isTextblock &&
+            !doc.firstChild!.childCount
+          ) {
+            // A whole file pasted into an empty document.
+            event.preventDefault()
+            const file = parseBlocks(view.state.schema, pasted.innerHTML)
+            const transaction = view.state.tr.replaceWith(
+              0,
+              doc.content.size,
+              file.content
+            )
+            view.dispatch(
+              transaction
+                .setSelection(Selection.atEnd(transaction.doc))
+                .scrollIntoView()
+                .setMeta("paste", true)
+                .setMeta("uiEvent", "paste")
+            )
+            return true
+          }
           const markdownSlice = ProseMirrorDOMParser.fromSchema(
             view.state.schema
-          ).parseSlice(container(markdownHTML), {
+          ).parseSlice(frontMatterAsCode(pasted), {
             context: view.state.selection.$from,
           })
           const pastedType = markdownSlice.content.firstChild?.type

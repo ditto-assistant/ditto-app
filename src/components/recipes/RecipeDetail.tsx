@@ -168,12 +168,18 @@ export const RecipeDetail: Component<{
   // Asks first, then removes one of several schedules.
   onRemoveSchedule?: (schedule: Automation) => void
   onDeleted: () => void
+  // The editor opened over this page, or closed back to it.
+  onPageChange?: () => void
   onArchived?: () => void
   writable?: boolean
 }> = (props) => {
   const t = useT()
   const { showConfirmationDialog } = useConfirmationDialog()
   const [editing, setEditing] = createSignal(false)
+  // The page and its editor swap in place, so each starts at its top.
+  createEffect(editing, (_, previous) => {
+    if (previous !== undefined) props.onPageChange?.()
+  })
   const [showInputs, setShowInputs] = createSignal(false)
   // The full recipe the form edits — snapshotted at Edit-click time so the form
   // is NEVER seeded from the partial list row (which omits steps/edges/inputs);

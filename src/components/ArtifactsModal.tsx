@@ -326,12 +326,14 @@ import {
   isImageArtifact,
   isMarkdownArtifact,
   isPdfArtifact,
+  isTsvArtifact,
   legacyHtmlFrameSandbox,
   safeBrowserURL,
   safeExternalURL,
 } from "@/lib/artifactTypes"
 import {
   csvColumnCount,
+  detectCsvDelimiter,
   extractCsvBody,
   parseCsv,
   stringifyCsv,
@@ -884,6 +886,19 @@ const canDownloadMarkdownArtifact = (
   artifact: AgentArtifact,
   content?: string
 ) => artifactActionCapabilities(artifact, { content }).canDownloadMarkdown
+
+const saveCsvFile = (artifact: AgentArtifact, content: string, name: string) =>
+  isTsvArtifact(artifact)
+    ? downloadBlob(
+        new Blob([content], {
+          type: "text/tab-separated-values;charset=utf-8",
+        }),
+        filenameWithExtension(name, "tsv")
+      )
+    : downloadBlob(
+        new Blob([content], { type: "text/csv;charset=utf-8" }),
+        filenameWithExtension(name, "csv")
+      )
 
 const canDownloadCsvArtifact = (artifact: AgentArtifact, content?: string) =>
   artifactActionCapabilities(artifact, { content }).canDownloadCsv
@@ -3065,11 +3080,10 @@ export const HippiusBucketArtifactViewer: Component<{
   }
 
   const downloadCsv = (artifact: AgentArtifact) => {
-    downloadBlob(
-      new Blob([extractCsvBody(draftContent())], {
-        type: "text/csv;charset=utf-8",
-      }),
-      filenameWithExtension(artifactDownloadName(artifact), "csv")
+    saveCsvFile(
+      artifact,
+      extractCsvBody(draftContent()),
+      artifactDownloadName(artifact)
     )
     track("artifacts", {
       action: "download_hippius_csv",
@@ -5861,11 +5875,10 @@ export const ArtifactsWorkspace: Component<{
 
   const handleDownloadCsv = async (artifact: AgentArtifact) => {
     try {
-      downloadBlob(
-        new Blob([extractCsvBody(await exportSourceContent(artifact))], {
-          type: "text/csv;charset=utf-8",
-        }),
-        filenameWithExtension(artifactDownloadName(artifact), "csv")
+      saveCsvFile(
+        artifact,
+        extractCsvBody(await exportSourceContent(artifact)),
+        artifactDownloadName(artifact)
       )
       track("artifacts", {
         action: "download_csv",
@@ -11800,13 +11813,19 @@ const CSV_PREVIEW_MAX_ROWS = 500
 
 const CsvTablePreview: Component<{
   content: string
+  tabSeparated: boolean
   canEdit: boolean
   setContent: (value: string) => void
   onSave: () => void | Promise<void>
   class?: string
 }> = (props) => {
   const t = useT()
-  const savedRows = createMemo(() => parseCsv(extractCsvBody(props.content)))
+  const savedBody = createMemo(() => extractCsvBody(props.content))
+  // Saving writes back the separator the file came with.
+  const delimiter = createMemo(() =>
+    props.tabSeparated ? "\t" : detectCsvDelimiter(savedBody())
+  )
+  const savedRows = createMemo(() => parseCsv(savedBody(), delimiter()))
   // null = no local edits; the table tracks its own draft so Save/Revert are
   // explicit and a background refetch can't silently clobber typed cells.
   const [draftRows, setDraftRows] = createSignal<string[][] | null>(null)
@@ -11857,7 +11876,7 @@ const CsvTablePreview: Component<{
     if (!next || saving()) return
     setSaving(true)
     try {
-      props.setContent(stringifyCsv(next))
+      props.setContent(stringifyCsv(next, delimiter()))
       flush()
       await props.onSave()
       setDraftRows(null)
@@ -12435,6 +12454,7 @@ export const ArtifactBody: Component<{
       <Match when={displayKind() === "csv"}>
         <CsvTablePreview
           content={props.content}
+          tabSeparated={isTsvArtifact(props.artifact)}
           canEdit={props.canEdit}
           setContent={props.setContent}
           onSave={props.onSave}

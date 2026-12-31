@@ -423,6 +423,14 @@ html
 .doc-page code {
   font-family: "Courier New", monospace;
 }
+/* The file's own marks around front matter: shown, but not part of the text. */
+.doc-page pre[data-front-matter]::before,
+.doc-page pre[data-front-matter]::after {
+  content: "---";
+  display: block;
+  font-family: "Courier New", monospace;
+  opacity: 0.6;
+}
 html .file-preview .doc-page table {
   table-layout: fixed;
   border-collapse: collapse;

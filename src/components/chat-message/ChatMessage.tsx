@@ -1459,7 +1459,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                             <Show when={isAssistantBubble()}>
                                               <Pixel />
                                             </Show>
-                                            <span>
+                                            <span class="min-w-0 truncate">
                                               {props.respondingAgent?.name ||
                                                 assistantDisplayName()}
                                             </span>
@@ -1475,7 +1475,7 @@ export default function ChatMessage(rawProps: ChatMessageProps) {
                                               }
                                             >
                                               {(by) => (
-                                                <span class="text-[11px] font-normal text-muted-foreground">
+                                                <span class="min-w-0 truncate text-[11px] font-normal text-muted-foreground">
                                                   ·{" "}
                                                   <T>
                                                     mentioned by{" "}

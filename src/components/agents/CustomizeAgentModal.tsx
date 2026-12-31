@@ -215,6 +215,8 @@ export function CustomizeAgentModal() {
 
     const failed = failure.begin()
     setSaving(true)
+    // Commit the pending state before the async mutation starts a transition.
+    flush()
     try {
       // @tanstack/solid-query v6: mutate() returns Promise<ChatAgent> directly.
       await updateAgent.mutate({
@@ -325,7 +327,7 @@ export function CustomizeAgentModal() {
                 : t(msg("Name your agent"))
             }
             value={name()}
-            disabled={saving()}
+            readonly={saving()}
             maxlength={120}
             aria-invalid={nameInvalid() ? "true" : undefined}
             aria-describedby={nameInvalid() ? nameErrorId : undefined}

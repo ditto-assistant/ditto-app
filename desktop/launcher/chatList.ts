@@ -19,6 +19,8 @@ export interface ListedChat {
 
 export interface ChatRow extends ListedChat {
   token: string
+  /** Where its picture would be, for a row that leaves room for one. */
+  face?: Frame
 }
 
 export interface ChatList {
@@ -96,6 +98,18 @@ function sidebarEdge(all: Element[], window: Frame) {
   return Math.min(window.x + window.w * 0.35, ...boxes)
 }
 
+/** The room beside or above a row's name, away from the row's own edge. */
+function faceArea(row: Frame, name: Frame | null | undefined) {
+  if (!name) return undefined
+  const beside = name.x - row.x
+  if (beside >= 36 && row.w > 2 * row.h)
+    return { x: row.x + 4, y: row.y + 4, w: beside - 8, h: row.h - 8 }
+  const above = name.y - row.y
+  return above >= 40
+    ? { x: row.x + 8, y: row.y + 8, w: row.w - 16, h: above - 10 }
+    : undefined
+}
+
 export function readChats(elements: unknown, window: Frame): ChatList {
   const all = parse(elements)
   const list = [...all.values()]
@@ -111,7 +125,6 @@ export function readChats(elements: unknown, window: Frame): ChatList {
 
   const firstText = (index: number) =>
     list.find(({ role, parent }) => role === "AXStaticText" && parent === index)
-      ?.value ?? ""
   // The menu beside a row carries its exact name.
   const menus = list.flatMap(({ label, frame }) => {
     const name = OPTIONS.exec(label)?.[1]
@@ -132,7 +145,7 @@ export function readChats(elements: unknown, window: Frame): ChatList {
         (menu) =>
           Math.abs(menu.y - middle) < frame.h / 2 && label.startsWith(menu.name)
       )?.name ??
-      (firstText(index) || withoutStatus(label))
+      (firstText(index)?.value || withoutStatus(label))
     const plain = name.toLowerCase()
     if (NOT_CHATS.has(plain) || MORE_BELOW.test(plain)) continue
     found.push({
@@ -140,8 +153,28 @@ export function readChats(elements: unknown, window: Frame): ChatList {
       section: above.at(-1)?.label ?? "",
       project: role === "AXButton",
       token,
+      face: faceArea(frame, firstText(index)?.frame),
       frame,
     })
+  }
+  // Grok Bot says where the name is only on a tile that has a badge.
+  for (const row of found) {
+    const { frame } = row
+    if (row.face || frame.h < 100 || Math.abs(frame.w / frame.h - 1) > 0.3)
+      continue
+    const like = found.find(
+      (other) =>
+        other.face &&
+        Math.abs(other.frame.w - frame.w) < 4 &&
+        Math.abs(other.frame.h - frame.h) < 4
+    )
+    row.face = like
+      ? {
+          ...like.face!,
+          x: like.face!.x + frame.x - like.frame.x,
+          y: like.face!.y + frame.y - like.frame.y,
+        }
+      : { x: frame.x + 8, y: frame.y + 8, w: frame.w - 16, h: frame.h * 0.7 }
   }
   // Claude makes a chat a link and a project a button.
   const mixed = [...all.values()].some(

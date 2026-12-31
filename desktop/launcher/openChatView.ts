@@ -18,6 +18,24 @@ export interface OpenChats {
   appId: string
   open: string
   chats: ListedChat[]
+  /** Pictures of the chats that have one, by name. */
+  faces?: Record<string, string>
+}
+
+/**
+ * A newer list that still has the chat that is chosen in the bar, so Enter
+ * can't go to another one because that one just left the list.
+ */
+export function keepChosen(
+  listed: OpenChats,
+  before: OpenChats | null,
+  chosen: OpenChatTarget | null
+): OpenChats {
+  if (!chosen || before?.appId !== listed.appId) return listed
+  const chat = findTarget(before, chosen)
+  return !chat || chat.name === listed.open || findTarget(listed, chosen)
+    ? listed
+    : { ...listed, chats: [...listed.chats, chat] }
 }
 
 export function parseChatTarget(value: unknown): OpenChatTarget | null {
@@ -73,8 +91,6 @@ export function openChatProblem(
 ): string {
   if (files.some((file) => !PICTURES.has(file.type)))
     return "Only text and pictures can go here. Remove the other files."
-  if (files.length > 0 && target === "new")
-    return "A new chat takes text only here. Remove the pictures to send."
   if (files.length > 0 && !text.trim())
     return "Type a message to go with the picture"
   const over = text.trim().length - MAX_LINK_PROMPT
@@ -93,17 +109,20 @@ export function openChatGroup(
     target: OpenChatTarget,
     title: string,
     detail: string,
-    kind = app.name
+    kind = app.name,
+    face?: string
   ): Row => ({
     key: `open-chat:${target}`,
     title,
     detail: openChatProblem(app, target, text, files) || detail,
-    icon: { type: "app", id: app.id },
+    icon: face ? { type: "face", src: face } : { type: "app", id: app.id },
     kind,
     action: { type: "send-open-chat", app, target },
   })
-  const { open, chats } =
+  const { open, chats, faces }: Omit<OpenChats, "appId"> =
     listed?.appId === app.id ? listed : { open: "", chats: [] }
+  const faceOf = (name: string) =>
+    faces && Object.hasOwn(faces, name) ? faces[name] : undefined
   const same = chats.filter((chat) => chat.name === open)
   const others = chats.flatMap((chat) =>
     // The open one is the first row already.
@@ -114,7 +133,8 @@ export function openChatGroup(
             chatTarget(chat),
             chat.name,
             chat.section,
-            chat.project ? "Project" : app.name
+            chat.project ? "Project" : app.name,
+            faceOf(chat.name)
           ),
         ]
   )
@@ -123,7 +143,7 @@ export function openChatGroup(
     label: writing ? "Send to" : "Open or send to",
     rows: [
       open
-        ? row("current", open, `Open in ${app.name}`)
+        ? row("current", open, `Open in ${app.name}`, app.name, faceOf(open))
         : row(
             "current",
             "Current conversation",
@@ -134,7 +154,7 @@ export function openChatGroup(
             row(
               "new",
               "New chat",
-              writing ? `Fills it in. Press Enter in ${app.name} to send` : ""
+              writing ? "Starts one with your message" : ""
             ),
           ]
         : []),

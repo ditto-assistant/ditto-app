@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest"
 import {
   buildCompactLinkFallback,
+  formatLinkTail,
   isPreviewableLinkUrl,
   isSafePreviewMediaUrl,
   parseIntentUrl,
@@ -215,5 +216,25 @@ describe("isSafePreviewMediaUrl", () => {
     expect(isSafePreviewMediaUrl("http://cdn.example.com/og.png")).toBe(false)
     expect(isSafePreviewMediaUrl("https://localhost/og.png")).toBe(false)
     expect(isSafePreviewMediaUrl("data:image/png;base64,AAAA")).toBe(false)
+  })
+})
+
+describe("formatLinkTail", () => {
+  it.each([
+    ["https://example.com/", ""],
+    ["https://example.com/plans/basic/", "/plans/basic"],
+    ["https://www.youtube.com/watch?v=abc", "/watch?v=abc"],
+    ["https://example.com/caf%C3%A9#menu", "/café#menu"],
+    ["https://example.com/a%20b", "/a%20b"],
+    ["https://example.com/%E2%80%AEmoc", "/%E2%80%AEmoc"],
+    ["https://example.com/%zz", "/%zz"],
+  ])("names %s", (href, tail) => expect(formatLinkTail(href)).toBe(tail))
+
+  it("leaves out the middle of a long one, so both ends show", () => {
+    const tail = formatLinkTail(
+      "https://example.com/some/very/long/folder/name/page.html?id=42"
+    )
+    expect(tail).toBe("/some/very/lo…me/page.html?id=42")
+    expect(tail).toHaveLength(32)
   })
 })

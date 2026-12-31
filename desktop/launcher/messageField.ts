@@ -71,11 +71,16 @@ const cleanLabel = (text: string) =>
 
 export function parseFrame(value: unknown): Frame | null {
   const raw = (value ?? {}) as Record<string, unknown>
+  // Number() alone reads null and "" as 0.
+  const number = (given: unknown) =>
+    typeof given === "number" || (typeof given === "string" && given.trim())
+      ? Number(given)
+      : NaN
   const frame = {
-    x: Number(raw.x),
-    y: Number(raw.y),
-    w: Number(raw.w ?? raw.width),
-    h: Number(raw.h ?? raw.height),
+    x: number(raw.x),
+    y: number(raw.y),
+    w: number(raw.w ?? raw.width),
+    h: number(raw.h ?? raw.height),
   }
   return Object.values(frame).every(Number.isFinite) &&
     frame.w > 0 &&
@@ -164,8 +169,10 @@ export function findKnown(
       (field.label !== "" ||
         Math.abs(field.at.y + field.at.h - known.bottom) < 0.2)
   )
-  if (same.length === 1) return same[0]
   const byId = known.id ? same.filter((field) => field.id === known.id) : []
+  // Without a label, another box could have taken its place.
+  const sure = known.label !== "" || !known.id
+  if (sure && same.length === 1) return same[0]
   return byId.length === 1 ? byId[0] : null
 }
 
@@ -199,6 +206,12 @@ export const holds = (field: Field, text: string) =>
   field.value !== "" &&
   letters(field.value).includes(letters(text.slice(0, 200)).slice(0, 40))
 
+/** Whether this message is all that is in the box. */
+export const holdsOnly = (field: Field, text: string) =>
+  letters(text)
+    ? letters(field.value) === letters(text)
+    : field.value.trim() === text.trim()
+
 export function parseKnownField(value: unknown): KnownField | null {
   const row = (value ?? {}) as Partial<Record<keyof KnownField, unknown>>
   return typeof row.role === "string" &&
@@ -217,16 +230,29 @@ export function parseKnownField(value: unknown): KnownField | null {
 
 const AROUND = { side: 40, above: 220, below: 90 }
 
-/**
- * How many pictures and buttons are around a message box, and whether anything
- * there is still loading. An attached picture adds to them in every app.
- */
-export function nearby(elements: unknown, window: Frame, field: Field) {
+/** What an app calls the button that takes an attached file away again. */
+const REMOVES = /^(clear|delete|discard|dismiss|remove)\b/i
+
+/** The pictures and buttons of a window, and which are around a message box. */
+export interface Surroundings {
+  /** How often each is in the whole window. */
+  all: Map<string, number>
+  near: string[]
+  /** Something close to the box is still loading. */
+  loading: boolean
+}
+
+export function surroundings(
+  elements: unknown,
+  window: Frame,
+  field: Field
+): Surroundings {
   const left = window.x + field.at.x * window.w - AROUND.side
   const right = left + field.at.w * window.w + 2 * AROUND.side
   const top = window.y + field.at.y * window.h - AROUND.above
   const bottom = window.y + (field.at.y + field.at.h) * window.h + AROUND.below
-  let count = 0
+  const all = new Map<string, number>()
+  const near: string[] = []
   let loading = false
   for (const row of (Array.isArray(elements) ? elements : []) as Record<
     string,
@@ -236,10 +262,31 @@ export function nearby(elements: unknown, window: Frame, field: Field) {
     if (!frame) continue
     const x = frame.x + frame.w / 2
     const y = frame.y + frame.h / 2
-    if (x < left || x > right || y < top || y > bottom) continue
-    if (row.role === "AXImage" || row.role === "AXButton") count++
-    if (row.role === "AXProgressIndicator" || row.role === "AXBusyIndicator")
+    const close = x >= left && x <= right && y >= top && y <= bottom
+    if (row.role === "AXImage" || row.role === "AXButton") {
+      const what = `${row.role} ${str(row.label)}`
+      all.set(what, (all.get(what) ?? 0) + 1)
+      if (close) near.push(what)
+    }
+    if (
+      close &&
+      (row.role === "AXProgressIndicator" || row.role === "AXBusyIndicator")
+    )
       loading = true
   }
-  return { count, loading }
+  return { all, near, loading }
 }
+
+/**
+ * Whether something came up around the box that the window didn't have before.
+ * The box grows as a picture lands, so buttons of the chat itself move in and
+ * out of its surroundings.
+ */
+export const attachedSince = (before: Surroundings, after: Surroundings) =>
+  after.near.some(
+    (what) => (after.all.get(what) ?? 0) > (before.all.get(what) ?? 0)
+  )
+
+/** How many files the box holds, as far as the app lets on. */
+export const attachments = ({ near }: Surroundings) =>
+  near.filter((what) => REMOVES.test(what.replace(/^\S+ /, ""))).length

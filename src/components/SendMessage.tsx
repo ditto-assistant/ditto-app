@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { armComposerTapGuard } from "@/lib/iosComposerTapGuard"
@@ -5870,7 +5871,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||
-          event.isComposing
+          isComposingKey(event)
         )
           return
         // A modal above the composer owns Escape (it closes first).
@@ -12767,6 +12768,14 @@ export default function SendMessage(props: SendMessageProps) {
                           ref={modelContextTriggerRef}
                           type="button"
                           class="composer-context-chip composer-model-chip"
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === "Enter" &&
+                              event.repeat &&
+                              !isComposingKey(event)
+                            )
+                              event.preventDefault()
+                          }}
                           aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
                           aria-expanded={
                             isContextMenuOpen() || isMobileModelPickerOpen()

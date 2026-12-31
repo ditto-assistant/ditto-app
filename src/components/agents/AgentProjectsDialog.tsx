@@ -35,6 +35,7 @@ import {
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useProjects } from "@/hooks/useProjects"
 import { msg, T, useT } from "@/i18n"
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { busyControlAttrs } from "@/lib/busyControlAttrs"
 import type { JSX } from "@solidjs/web"
 
@@ -166,7 +167,7 @@ export function AgentProjectsDialog(props: {
               msg(
                 "Choose the projects {{name}} works with. Their repositories, files and apps join its context in chat, within the tools it may use."
               ),
-              { name: props.agentName }
+              { name: agentNameInSentence(props.agentName) }
             )}
           </DialogDescription>
         </DialogHeader>

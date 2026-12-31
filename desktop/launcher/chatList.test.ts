@@ -7,7 +7,7 @@ import {
 } from "./chatList.fixtures"
 import { findChat, isOpen, readChats } from "./chatList"
 import { readFields } from "./messageField"
-import { openChatGroup, type OpenChats } from "./openChatView"
+import { keepChosen, openChatGroup, type OpenChats } from "./openChatView"
 
 const short = (list: ReturnType<typeof readChats>) =>
   list.rows.map(({ name, section, project }) =>
@@ -103,5 +103,25 @@ describe("the bar's list of conversations", () => {
       shown(null)
     )
     expect(shown(null)[0][0]).toContain("Current conversation")
+  })
+})
+
+describe("a list that changes while a chat is chosen", () => {
+  const chat = (name: string) => ({ name, section: "", project: false, nth: 0 })
+  const before = { appId: "a", open: "", chats: [chat("One"), chat("Two")] }
+  const after = { appId: "a", open: "One", chats: [chat("One")] }
+
+  it("keeps the chosen one, and nothing else that is gone", () => {
+    const names = (list: OpenChats) => list.chats.map(({ name }) => name)
+    expect(names(keepChosen(after, before, "chat:0:Two"))).toEqual([
+      "One",
+      "Two",
+    ])
+    expect(keepChosen(after, before, "current")).toBe(after)
+    expect(keepChosen(after, before, "chat:0:One")).toBe(after)
+    expect(keepChosen({ ...after, appId: "b" }, before, "chat:0:Two")).toEqual({
+      ...after,
+      appId: "b",
+    })
   })
 })

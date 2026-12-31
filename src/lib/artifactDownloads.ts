@@ -80,13 +80,13 @@ export const normalizeFilename = (value: string, fallback: string) => {
 
 export const filenameWithExtension = (
   value: string,
-  extension: "md" | "pdf" | "csv"
+  extension: "md" | "pdf" | "csv" | "tsv"
 ) => {
   const filename = normalizeFilename(value, `artifact.${extension}`)
   // Strip chained document extensions (e.g. "report.csv.md" -> "report") so
   // wrapped artifact names never download as "report.csv.csv".
   const withoutMarkdownExtension = filename.replace(
-    /(\.(md|markdown|mdown|pdf|csv))+$/i,
+    /(\.(md|markdown|mdown|pdf|csv|tsv))+$/i,
     ""
   )
   return `${withoutMarkdownExtension}.${extension}`

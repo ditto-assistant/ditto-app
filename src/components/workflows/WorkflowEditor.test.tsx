@@ -39,6 +39,7 @@ const state = vi.hoisted(() => ({
   createSchedule: vi.fn(),
   updateSchedule: vi.fn(),
   deleteSchedule: vi.fn(),
+  updateHookOptions: undefined as unknown,
   scheduleHookOptions: [] as unknown[],
   // The person's tool catalog (undefined: not loaded).
   toolCatalog: undefined as { name: string }[] | undefined,
@@ -112,10 +113,10 @@ vi.mock("@/hooks/useAutomations", () => ({
     state.scheduleHookOptions.push(opts)
     return { isPending: false, mutate: state.createSchedule }
   },
-  useUpdateAutomation: () => ({
-    isPending: false,
-    mutate: state.updateSchedule,
-  }),
+  useUpdateAutomation: (opts: unknown) => {
+    state.updateHookOptions = opts
+    return { isPending: false, mutate: state.updateSchedule }
+  },
   useDeleteAutomation: () => ({
     isPending: false,
     mutate: state.deleteSchedule,
@@ -3953,6 +3954,140 @@ describe("a one-time run's time", () => {
         `Runs once at the time you pick. Times are in ${here.replace(/_/g, " ")}.`
       )
     ).toBeInTheDocument()
+  })
+})
+
+describe("a repeating schedule's end time", () => {
+  const HOUR = 3_600_000
+  const local = (offsetMs: number) =>
+    toLocalInput(new Date(Date.now() + offsetMs).toISOString())
+  const endField = () => screen.getByLabelText("End time (optional)")
+  const pickEnd = (value: string) => {
+    fireEvent.input(endField(), { target: { value } })
+    flush()
+  }
+  const button = (name: string) => screen.getByRole("button", { name })
+  const problem = "Pick an end time in the future."
+
+  const renderNew = () => {
+    render(() => (
+      <WorkflowEditor
+        seedName="Weekly report"
+        seedSteps={[{ type: "agentic", goal: "Compile report" }]}
+        onDone={vi.fn()}
+      />
+    ))
+    fireEvent.click(screen.getByRole("radio", { name: "On a schedule" }))
+    flush()
+  }
+
+  const savedEnd = "2026-12-10T09:00:20.000Z"
+  const renderEnded = () =>
+    render(() => (
+      <WorkflowEditor
+        seedName="Weekly report"
+        seedSteps={[{ type: "agentic", goal: "Compile report" }]}
+        seedSchedule={{
+          runMode: "cron",
+          cronExpr: "0 9 * * 1",
+          timezone: "UTC",
+          expiresAt: toLocalInput(savedEnd),
+        }}
+        existing={{
+          recipeId: "recipe-1",
+          automationId: "auto-1",
+          kgId: "",
+          keepAutomation: {
+            name: "Weekly report",
+            triggerType: "cron",
+            cronExpr: "0 9 * * 1",
+            timezone: "UTC",
+            executionMode: "recipe",
+            recipeId: "recipe-1",
+            expiresAt: savedEnd,
+          },
+        }}
+        onDone={vi.fn()}
+      />
+    ))
+
+  beforeEach(() => {
+    state.updateSchedule.mockClear()
+    state.create.mockClear()
+    state.promote.mockClear()
+    state.createSchedule.mockClear()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it("asks for a later end at the field, and creates nothing until then", async () => {
+    renderNew()
+    pickEnd(local(-HOUR))
+    expect(endField()).toHaveAttribute("aria-invalid", "true")
+    expect(endField()).toHaveAccessibleDescription(problem)
+    expect(button("Create workflow")).toBeDisabled()
+    fireEvent.submit(endField().closest("form")!)
+    flush()
+    await Promise.resolve()
+    expect(state.create).not.toHaveBeenCalled()
+    expect(state.promote).not.toHaveBeenCalled()
+    expect(state.createSchedule).not.toHaveBeenCalled()
+
+    pickEnd(local(HOUR))
+    expect(endField()).not.toHaveAttribute("aria-invalid")
+    expect(button("Create workflow")).toBeEnabled()
+
+    pickEnd("")
+    expect(button("Create workflow")).toBeEnabled()
+  })
+
+  it("says so when the end passes while the form is open", () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
+    vi.setSystemTime(new Date("2026-12-10T09:00:00Z"))
+    renderNew()
+    pickEnd(local(2 * HOUR))
+    expect(button("Create workflow")).toBeEnabled()
+    vi.advanceTimersByTime(2 * HOUR + 1_000)
+    flush()
+    expect(endField()).toHaveAttribute("aria-invalid", "true")
+    expect(button("Create workflow")).toBeDisabled()
+  })
+
+  it("ignores the end of a schedule that is no longer chosen", () => {
+    renderNew()
+    pickEnd(local(-HOUR))
+    fireEvent.click(screen.getByRole("radio", { name: "Only when I start it" }))
+    flush()
+    expect(screen.queryByText(problem)).toBeNull()
+    expect(button("Create workflow")).toBeEnabled()
+  })
+
+  it("saves the rest of a workflow whose schedule has ended", async () => {
+    renderEnded()
+    expect(endField()).not.toHaveAttribute("aria-invalid")
+    expect(endField()).toHaveAccessibleDescription(
+      "This end time has passed. Pick a later one to start the schedule again."
+    )
+    fireEvent.click(button("Save workflow"))
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledOnce())
+    // Exactly as it was, seconds included: the backend takes no other past end.
+    expect(state.updateSchedule.mock.calls[0][0].spec.expiresAt).toBe(savedEnd)
+    // The workflow's own notice covers both saves.
+    expect(state.updateHookOptions).toMatchObject({ quietSuccess: true })
+  })
+
+  it("won't swap an ended schedule's end for another past one", async () => {
+    renderEnded()
+    pickEnd(local(-HOUR))
+    expect(button("Save workflow")).toBeDisabled()
+    const later = local(HOUR)
+    pickEnd(later)
+    fireEvent.click(button("Save workflow"))
+    await waitFor(() => expect(state.updateSchedule).toHaveBeenCalledOnce())
+    expect(state.updateSchedule.mock.calls[0][0].spec.expiresAt).toBe(
+      new Date(later).toISOString()
+    )
   })
 })
 

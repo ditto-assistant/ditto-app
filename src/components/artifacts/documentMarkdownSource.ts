@@ -1,5 +1,10 @@
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model"
 import { lexer, type Token, type Tokens } from "marked"
+import {
+  documentTokens,
+  type FrontMatterToken,
+  startsWithFrontMatter,
+} from "./documentFrontMatter"
 
 /** One block of the opened file: its text and the editor blocks it became. */
 interface SourceBlock {
@@ -50,7 +55,9 @@ export function listMarkers(text = ""): ListMarkers[] {
 }
 
 const isOpenEnded = (text: string): boolean => {
-  const tokens = lexer(`${text}\n\nx`).filter((token) => token.type !== "space")
+  const tokens = documentTokens(`${text}\n\nx`).filter(
+    (token) => token.type !== "space"
+  )
   return tokens.length !== 2 || tokens[1]!.raw !== "x"
 }
 
@@ -71,10 +78,12 @@ const isParagraph = (text: string): boolean => {
 export function readDocumentMarkdownSource(
   markdown: string,
   doc: ProseMirrorNode,
-  parse: (token: Token) => Array<{ text: string; nodes: ProseMirrorNode[] }>
+  parse: (
+    token: Token | FrontMatterToken
+  ) => Array<{ text: string; nodes: ProseMirrorNode[] }>
 ): DocumentMarkdownSource | null {
   const normalized = markdown.replace(/\r\n?/g, "\n")
-  const tokens = lexer(normalized)
+  const tokens = documentTokens(normalized)
   if (tokens.map((token) => token.raw).join("") !== normalized) return null
 
   const source: DocumentMarkdownSource = {
@@ -150,10 +159,14 @@ export function writeDocumentMarkdown(
   source: DocumentMarkdownSource | null,
   writer: DocumentMarkdownWriter
 ): string {
-  return (
+  const markdown =
     writeBlocks(doc, source, writer, true) ??
     writeBlocks(doc, source, writer, false)!
-  )
+  // A dividing line that is now at the top must not start front matter.
+  return doc.firstChild?.type.name !== "frontMatter" &&
+    startsWithFrontMatter(markdown)
+    ? `\n${markdown}`
+    : markdown
 }
 
 /**
