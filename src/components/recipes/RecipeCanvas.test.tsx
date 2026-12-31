@@ -292,3 +292,38 @@ describe("a connection that passes a step (DITTO-4946)", () => {
     expect(onSelectEdge).toHaveBeenCalledWith("a", "c")
   })
 })
+
+describe("adding a step in the list view (DITTO-5172)", () => {
+  const listGap = () => {
+    render(() => (
+      <RecipeCanvas
+        nodes={nodes}
+        edges={[]}
+        density="compact"
+        onAddAfter={vi.fn()}
+      />
+    ))
+    const px = (value: string) => parseFloat(value)
+    const above = px(card("a").style.top) + px(card("a").style.height)
+    const below = px(card("b").style.top)
+    const button = screen.getByRole("button", { name: "Add a step here" })
+    return { above, below, middle: px(button.style.top) }
+  }
+
+  it("puts the + between the two cards", () => {
+    const { above, below, middle } = listGap()
+    expect(middle).toBe((above + below) / 2)
+    expect(below - above).toBeGreaterThanOrEqual(22)
+  })
+
+  it("leaves room for a 44px button on a phone", () => {
+    const original = window.matchMedia
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      ...original(query),
+      matches: query.includes("max-width"),
+    }))
+    const { above, below, middle } = listGap()
+    expect(middle).toBe((above + below) / 2)
+    expect(below - above).toBeGreaterThanOrEqual(44)
+  })
+})

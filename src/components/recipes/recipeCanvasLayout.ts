@@ -70,7 +70,8 @@ export const COMPACT_DIMS: CanvasDims = {
   nodeW: 340,
   nodeH: 46,
   gapX: 40,
-  gapY: 16,
+  // Room for the 22px "+" between two cards.
+  gapY: 28,
   padX: 44,
   padY: 28,
 }
