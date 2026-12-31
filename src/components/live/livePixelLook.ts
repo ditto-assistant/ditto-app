@@ -16,6 +16,8 @@ export interface ResolvedPixelLook {
   tint: string
   rimColor: string
   coreColor: string
+  /** The matte colour of the 3D Pixel, as on the composer. */
+  headColor: string
 }
 
 /**
@@ -70,6 +72,7 @@ export function resolvePixelLookForThread(
       tint: mainPalette.accent,
       rimColor: mainLook.color === "tide" ? "#B9F6F8" : mainPalette.rim,
       coreColor: mainPalette.core,
+      headColor: mainPalette.compactTop,
     }
   }
 
@@ -91,5 +94,6 @@ export function resolvePixelLookForThread(
     tint: palette.accent,
     rimColor: palette.rim,
     coreColor: palette.core,
+    headColor: palette.compactTop,
   }
 }

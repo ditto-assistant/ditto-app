@@ -43,12 +43,14 @@ import { msg, T, useT, Var } from "@/i18n"
 import { useAuth } from "@/hooks/useAuth"
 import { requestSettings } from "@/hooks/useHomeScreen"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useWeeklyLimit } from "@/hooks/useWeeklyLimit"
 import { useUser } from "@/hooks/useUser"
 import {
   formatCreditAmount,
   formatCredits,
   formatDollarBalance,
   formatSubscriptionStatus,
+  formatWeeklyRemaining,
 } from "@/lib/billingFormat"
 import {
   getInitialBillingStoreEnvironment,
@@ -148,6 +150,7 @@ const WebBillingTabContent: Component<{
   // subscriptionStatus is a legacy field the new plans never write, so it reads
   // "free" for a paying Plus or Pro account; label it from the plan instead.
   const personalBilling = useResourceBilling()
+  const weeklyLimit = useWeeklyLimit(personalBilling.snapshot)
   const versionedPlan = () => {
     const snapshot = personalBilling.snapshot()
     return snapshot?.billingModel === "flexible_credits" &&
@@ -203,6 +206,15 @@ const WebBillingTabContent: Component<{
     if (topUp == null) return undefined
     const current = personalBilling.snapshot()
     const allowance = current?.flexibleAllowance
+    const weekly = weeklyLimit()
+    // Weekly plans are described as usage, never as a credit amount.
+    if (weekly)
+      return weekly.unlimitedActive
+        ? t(msg("Weekly limit temporarily lifted"))
+        : t(msg("{{percent}} of weekly usage left + {{topUp}} top-up"), {
+            percent: formatWeeklyRemaining(weekly),
+            topUp: formatCreditAmount(topUp),
+          })
     if (!allowance || !allowance.granted) return undefined
     return t(msg("{{plan}} plan + {{topUp}} top-up"), {
       plan: formatCreditAmount(allowance.remaining),
@@ -672,10 +684,17 @@ const WebBillingTabContent: Component<{
             label={t(msg("Usage & resource limits"))}
             title={<T>Usage &amp; resource limits</T>}
             description={
-              <T>
-                Monthly included credits, projected pace, and resource
-                capacities.
-              </T>
+              <Show
+                when={weeklyLimit()}
+                fallback={
+                  <T>
+                    Monthly included credits, projected pace, and resource
+                    capacities.
+                  </T>
+                }
+              >
+                <T>Weekly usage, projected pace, and resource capacities.</T>
+              </Show>
             }
           >
             <ResourceUsageCard embedded />

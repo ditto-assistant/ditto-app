@@ -49,6 +49,28 @@ export function commandTitle(command: MusicCommand, music: NowPlaying): string {
   }
 }
 
+/**
+ * What a screen reader says of the row, whose buttons are only for a pointer.
+ * In typed text the arrows move the cursor, so there a skip is typed.
+ */
+export function musicKeys(music: NowPlaying, hasText: boolean): string {
+  const typed = [
+    hasText && music.next && "next",
+    hasText && music.previous && "previous",
+    music.shuffle !== null && "shuffle",
+    music.repeat !== null && "loop",
+  ].filter(Boolean)
+  return [
+    `${music.playing ? "Playing" : "Paused"} in ${music.appName}.`,
+    `Enter ${music.playing ? "pauses" : "plays"}.`,
+    !hasText && music.next && "Right arrow plays the next song.",
+    !hasText && music.previous && "Left arrow plays the previous song.",
+    typed.length > 0 && `Or type ${typed.join(", ")}.`,
+  ]
+    .filter(Boolean)
+    .join(" ")
+}
+
 const songOf = ({ title, artist }: NowPlaying) =>
   [title, artist].filter(Boolean).join(" · ")
 

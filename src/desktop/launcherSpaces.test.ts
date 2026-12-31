@@ -4,6 +4,7 @@ import { ChatAgentSchema } from "@/api/chatAgents"
 import {
   agentsOfSpace,
   chatSpaces,
+  inTime,
   launcherAccounts,
   launcherScopes,
   launcherSpaces,
@@ -67,6 +68,13 @@ describe("the launcher's Spaces", () => {
       agentsOfSpace([], graph("acme", more)).map(({ kind }) => kind)
     expect(kinds({ mode: "company" })).toEqual(["main"])
     expect(kinds({ mode: "shared" })).toEqual([])
+  })
+})
+
+describe("reading other Spaces", () => {
+  it("gives up on a read that never answers", async () => {
+    await expect(inTime(new Promise(() => {}), 5)).rejects.toThrow()
+    await expect(inTime(Promise.resolve("read"), 5)).resolves.toBe("read")
   })
 })
 

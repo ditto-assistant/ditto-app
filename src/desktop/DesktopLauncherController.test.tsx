@@ -75,11 +75,17 @@ vi.mock("@/hooks/activeGraphParam", () => ({
   setActiveGraphAlias: mocks.enter,
 }))
 vi.mock("./launcherSpaces", async (original) => {
-  const space = (kgID: string, alias: string, label: string) => ({
+  const maya = { uid: "u", id: "slot-u", name: "Maya" }
+  const space = (
+    kgID: string,
+    alias: string,
+    label: string,
+    account = maya
+  ) => ({
     kgID,
     alias,
     label,
-    account: { uid: "u", id: "slot-u", name: "Maya" },
+    account,
     org: null,
     repeated: false,
   })
@@ -87,13 +93,18 @@ vi.mock("./launcherSpaces", async (original) => {
     space("", "main", "Personal Space"),
     space("kg-acme", "acme/main", "Acme"),
   ]
+  const studio = { uid: "u2", id: "slot-2", name: "Studio" }
+  const everyones = [...spaces, space("", "main", "Studio", studio)]
   return {
     ...(await original<typeof import("./launcherSpaces")>()),
     useLauncherSpaces: () => ({
       accounts,
       spaces: () => (elsewhere().length ? spaces : spaces.slice(0, 1)),
       scopes: () => [],
-      spaceOf: (kgID: string) => spaces.find((space) => space.kgID === kgID),
+      spaceOf: (kgID: string) =>
+        everyones.find(
+          (one) => one.kgID === kgID && one.account.uid === user()?.uid
+        ),
       elsewhere: () =>
         elsewhere().map((id) => ({
           agent: agent(id, "chat"),

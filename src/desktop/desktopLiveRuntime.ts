@@ -21,6 +21,10 @@ export const DESKTOP_TOOL_TIMEOUT_MS = 25_000
 export const DESKTOP_MAX_QUEUED_TOOLS = 16
 
 const MAX_FRONTMOST_TITLE = 120
+/** A single missed frame is normal; this many in a row means it can't see. */
+const FAILED_FRAMES_BEFORE_NOTICE = 3
+const CANNOT_SEE_NOTE =
+  "You cannot see the user's screen: macOS is not allowing it. Say so instead of guessing. computer_get_state can still read the text of a window."
 
 export interface DesktopLiveExtensionMessage {
   type: "image" | "context" | "client_tool_result"
@@ -42,6 +46,8 @@ export interface DesktopLiveSessionExtensionOptions {
   isOpen: () => boolean
   bufferedAmount: () => number
   onActingChange?: (acting: boolean) => void
+  /** Called once each time the screen can no longer be seen. */
+  onScreenUnavailable?: () => void
   frameIntervalMs?: number
   idlePauseMs?: number
   frontmostPollMs?: number
@@ -131,6 +137,7 @@ export function createDesktopLiveSessionExtension(
     isOpen,
     bufferedAmount,
     onActingChange = () => {},
+    onScreenUnavailable = () => {},
     frameIntervalMs = DESKTOP_FRAME_INTERVAL_MS,
     idlePauseMs = DESKTOP_FRAME_IDLE_PAUSE_MS,
     frontmostPollMs = DESKTOP_FRONTMOST_POLL_MS,
@@ -148,6 +155,25 @@ export function createDesktopLiveSessionExtension(
   let muted = false
   let lastActivity = now()
   let running = false
+
+  let failedFrames = 0
+
+  function noteFrame(seen: boolean): void {
+    if (!running) return
+    if (seen) {
+      if (failedFrames >= FAILED_FRAMES_BEFORE_NOTICE && isOpen()) {
+        send({ type: "context", text: "You can see the user's screen again." })
+      }
+      failedFrames = 0
+      return
+    }
+    // Before the session is open the model could not be told yet.
+    if (!isOpen()) return
+    failedFrames += 1
+    if (failedFrames !== FAILED_FRAMES_BEFORE_NOTICE) return
+    send({ type: "context", text: CANNOT_SEE_NOTE })
+    onScreenUnavailable()
+  }
 
   const isFramePaused = () => muted && now() - lastActivity >= idlePauseMs
 
@@ -176,9 +202,11 @@ export function createDesktopLiveSessionExtension(
           maxWidth: DESKTOP_FRAME_MAX_WIDTH,
         })
         const frame = computerLiveValue(res)
+        noteFrame(Boolean(frame?.data))
         if (running && frame?.data) sendFrame(frame)
       } catch {
         // Transient capture failures retry on the next tick.
+        noteFrame(false)
       }
     })().finally(() => {
       frameInFlight = null
@@ -356,6 +384,7 @@ export function createDesktopLiveSessionExtension(
       if (running) return
       running = true
       closed = false
+      failedFrames = 0
       answered.clear()
       lastActivity = now()
       frameTimer = setInterval(frameTick, frameIntervalMs)

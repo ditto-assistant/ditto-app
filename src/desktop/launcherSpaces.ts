@@ -35,8 +35,19 @@ import { EVERYWHERE, type LauncherScope } from "../../desktop/launcher/scopes"
 const AT_ONCE = 4
 /** Opening the bar again this soon shows what it already has. */
 const FRESH_MS = 60_000
+/** One that takes longer is given up, so it can't hold back the others. */
+const READ_MS = 20_000
 /** The first 50 agents, then up to 500 more. */
 const PAGES = 2
+
+/** Rejects when this takes too long. */
+export function inTime<T>(read: Promise<T>, ms = READ_MS): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("Took too long")), ms)
+  })
+  return Promise.race([read, late]).finally(() => clearTimeout(timer))
+}
 
 interface ChatSpace {
   kgID: string
@@ -377,7 +388,7 @@ export function useLauncherSpaces() {
     const next = async (): Promise<void> => {
       const start = reads.shift()
       if (!start) return
-      await start().catch(() => {})
+      await inTime(start()).catch(() => {})
       return next()
     }
     await Promise.all(Array.from({ length: AT_ONCE }, next))
@@ -423,17 +434,19 @@ export function useLauncherSpaces() {
   /** The accounts that are signed in here but not open, each as itself. */
   const readOthers = async (owner: string): Promise<void> => {
     if (untrack(accounts).length < 2) return
-    for (const { user } of await listSignedInUsers()) {
+    for (const { user } of await inTime(listSignedInUsers()).catch(() => [])) {
       const other = user.uid
       const signedIn = untrack(accounts).some(
         (account) => account.uid === other
       )
       if (other === owner || !signedIn) continue
       if (Date.now() - (readAt.get(other) ?? 0) < FRESH_MS) continue
-      const answer = await fetchDittoAPIOrThrow(
-        "/api/v5/knowledge-graphs",
-        AccessibleKnowledgeGraphsResponseSchema,
-        { user, expectedUserID: other }
+      const answer = await inTime(
+        fetchDittoAPIOrThrow(
+          "/api/v5/knowledge-graphs",
+          AccessibleKnowledgeGraphsResponseSchema,
+          { user, expectedUserID: other }
+        )
       ).catch(() => null)
       if (!answer) continue
       readAt.set(other, Date.now())

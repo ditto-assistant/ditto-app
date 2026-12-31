@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Control music from the Desktop launcher",
+      "features": [
+        {
+          "type": "new",
+          "title": "See what's playing and control playback",
+          "description": "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback."
+        }
+      ]
+    },
+    {
+      "title": "Find file details in chat",
+      "features": [
+        {
+          "type": "improved",
+          "title": "See where chat files came from",
+          "description": "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab."
+        }
+      ]
+    }
+  ]
+}

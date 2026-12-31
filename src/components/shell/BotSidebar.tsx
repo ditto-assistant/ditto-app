@@ -2273,7 +2273,7 @@ export default function BotSidebar(props: {
                         !props.mobile &&
                         onChat() &&
                         threads.activeThreadId() === shared().mainThreadId
-                      const openShared = (): void => {
+                      const openShared = (event: MouseEvent): void => {
                         const s = shared()
                         if (!s.mainThreadId.trim()) return
                         dropPendingOpen()
@@ -2301,6 +2301,8 @@ export default function BotSidebar(props: {
                         )
                         surfaces.openThread(s.mainThreadId)
                         props.onNavigate?.()
+                        if (clickMovesFocusToComposer(event))
+                          compose?.focusMainInput()
                       }
                       return (
                         <li class="bot-row" data-testid="shared-agent-row">

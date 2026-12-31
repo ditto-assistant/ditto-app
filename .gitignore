@@ -82,6 +82,7 @@ pglite-debug.log
 /dist-electron/
 /release/
 /desktop/runtime/native/
+/desktop/runtime/src/live/client/pixel-3d.js
 /desktop/runtime/tests/fixtures/acp-mock-agent.mjs
 
 /dist/share/

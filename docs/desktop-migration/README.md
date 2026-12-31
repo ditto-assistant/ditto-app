@@ -427,9 +427,11 @@ ported, and why, are in `computer-live-dispositions.json`.
   default; served since backend #3795/#3975, API e4da108 on October 29) makes
   the feature available; Computer Use is enabled only from the native setup
   window after macOS Accessibility and Screen Recording are granted to the
-  separate helper; Live requires both. Consent is in memory only. Revoke
-  (setup window Stop or the `revoke` operation), sign-out, the flag turning
-  off, suspend, screen lock and quit each end Live and stop the helper.
+  separate helper; Live requires both. Enable is remembered per Ditto account in
+  `computer-local-policy.json` and restored at the next launch. Revoke (setup
+  window Stop or the `revoke` operation), the emergency STOP and signing the
+  account out forget it. The flag turning off and quit stop the helper but keep
+  the choice; suspend and screen lock end Live only.
 - Renderer: ditto-app's own LiveModeButton and `startLiveMode` drive the desktop
   aura when the flag is on (`src/desktop/liveLauncherState.ts`); the global
   shortcut is Cmd/Ctrl+Shift+L while available. Web orchestrator actions run

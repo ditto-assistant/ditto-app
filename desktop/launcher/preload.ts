@@ -35,7 +35,7 @@ import {
   type OpenChatTarget,
   parseChatTarget,
 } from "./openChatView"
-import { commandGlyph, commandTitle, offered } from "./music"
+import { commandGlyph, commandTitle, musicKeys, offered } from "./music"
 import type { ProfileStep } from "./profiles"
 import { normalizeQuery } from "./rank"
 import { agentsIn, EVERYWHERE, type ShownScope } from "./scopes"
@@ -204,7 +204,7 @@ function rowIcon(row: Row): Node {
   return src ? picture(src) : document.createTextNode("")
 }
 
-/** The keys and the words that do the same are what a screen reader gets. */
+/** For a pointer. musicKeys tells a screen reader the keys that do the same. */
 function musicButtons(music: NowPlaying): HTMLElement {
   const box = element("span", "music")
   box.setAttribute("aria-hidden", "true")
@@ -363,7 +363,9 @@ function run(ui: Elements) {
     if (selected?.action.type === "open-agent") hints.push(hint("→", "Write"))
     if (selected?.action.type === "run" && !selected.action.terminal)
       hints.push(hint("⌥↵", `Run in ${state.settings.terminal}`))
-    if (selected?.music && !input.value) hints.push(hint("←→", "Skip"))
+    const music = selected?.music
+    if (music && !input.value && (music.next || music.previous))
+      hints.push(hint("←→", "Skip"))
     if (view.mode === "prompt") hints.push(hint("↑↓", "Pick agent"))
     if (selected?.action.type === "open-profile")
       hints.push(hint("⌘E", "Nickname"))
@@ -463,8 +465,14 @@ function run(ui: Elements) {
                 row.badge.text
               )
             )
-          if (row.music) node.append(musicButtons(row.music))
-          else if (row.kind) node.append(element("span", "row__kind", row.kind))
+          if (row.music) {
+            node.append(musicButtons(row.music))
+            node.setAttribute(
+              "aria-description",
+              musicKeys(row.music, !!input.value)
+            )
+          } else if (row.kind)
+            node.append(element("span", "row__kind", row.kind))
           box.append(node)
         }
         return box
@@ -1202,6 +1210,13 @@ function run(ui: Elements) {
     else if (
       (event.key === "Backspace" || event.key === "ArrowLeft") &&
       !input.value &&
+      state.scoping !== null
+    ) {
+      // Before what the picker lies over, such as a chat being written to.
+      if (!event.repeat) closeScopes()
+    } else if (
+      (event.key === "Backspace" || event.key === "ArrowLeft") &&
+      !input.value &&
       state.to
     )
       back()
@@ -1218,11 +1233,10 @@ function run(ui: Elements) {
       event.key === "Backspace" &&
       !input.value &&
       !event.repeat &&
-      (state.scoping !== null || state.scope)
-    ) {
-      if (state.scoping !== null) closeScopes()
-      else setScope(EVERYWHERE)
-    } else if (event.metaKey && event.key === ",")
+      state.scope
+    )
+      setScope(EVERYWHERE)
+    else if (event.metaKey && event.key === ",")
       void act({ type: "command", command: "launcher-settings" })
     else if (event.metaKey && /^[1-9]$/.test(event.key)) {
       const nth = rows.filter((one) => !one.music)[Number(event.key) - 1]
