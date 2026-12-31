@@ -1154,6 +1154,39 @@ it("runs strictly via Desktop local model IPC in local mode, fails closed, and r
       relay.transport.push = prevPush
     }
 
+    // 6b. Non-network relay errors during pull or push MUST propagate (never masked as offline).
+    const prevKeybagErr = relay.transport.keybag
+    relay.transport.keybag = async () => {
+      throw new Error("Invalid relay signature")
+    }
+    try {
+      await expect(
+        recall.ask("Should propagate pull error?", "err-pull-thread")
+      ).rejects.toThrow("Invalid relay signature")
+    } finally {
+      relay.transport.keybag = prevKeybagErr
+    }
+
+    const prevPushErr = relay.transport.push
+    relay.transport.push = async () => {
+      throw new Error("Relay rejected envelope")
+    }
+    try {
+      nextIpcResult = {
+        ok: true,
+        value: {
+          runId: "r-push-err",
+          answer: "Local answer before push rejection",
+          rounds: 1,
+        },
+      }
+      await expect(
+        recall.ask("Should propagate push error?", "err-push-thread")
+      ).rejects.toThrow("Relay rejected envelope")
+    } finally {
+      relay.transport.push = prevPushErr
+    }
+
     // 7. Local sync-state errors (Sync unavailable) must NOT be misclassified as offline.
     const stateBeforeRotation = await desktopCtx.store.loadState(uid)
     stateBeforeRotation.pendingRotation = {

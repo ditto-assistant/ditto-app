@@ -110,7 +110,8 @@ export default function SovereignMemoryPanel() {
     if (override) return override
     const saved = localData()?.inferenceMode
     if (saved) return saved
-    return desktopLocalAvailable() ? undefined : "cloud_zdr"
+    if (desktopLocalAvailable() && local.isPending) return undefined
+    return "cloud_zdr"
   })
 
   const localDeviceId = () => localData()?.deviceId ?? null

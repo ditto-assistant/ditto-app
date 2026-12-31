@@ -1,6 +1,7 @@
 import { ApprovalRequired, desktopRelay } from "./pairedRecall"
 import { z } from "zod"
 import { fetchDittoAPIOrThrow } from "@/lib/fetchDittoAPI"
+import { isConnectionError } from "@/lib/errors"
 import {
   getSovereignHybridPolicy,
   type SovereignTransport,
@@ -244,10 +245,27 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     )
   }
   /**
+   * Recognize genuine network/connectivity failures so offline local-mode
+   * fallback never silently masks relay HTTP, auth, validation, or vault
+   * security errors.
+   */
+  function isRelayConnectivityError(error: unknown): boolean {
+    if (error instanceof VaultError || error instanceof SyncError) return false
+    if (isConnectionError(error)) return true
+    if (
+      error instanceof Error &&
+      /\b(?:econnrefused|enotfound|eai_again|enetunreach|ehostunreach)\b/i.test(
+        error.message
+      )
+    ) {
+      return true
+    }
+    return false
+  }
+  /**
    * Local-mode sync: pull encrypted relay updates when reachable, fall back
-   * to the local OPFS vault copy when the relay is offline, and never
-   * misclassify local vault state/security errors (Locked, VaultError,
-   * SyncError, Sync unavailable) as offline.
+   * to the local OPFS vault copy only on connectivity errors, and propagate
+   * non-network relay, vault, or security errors.
    */
   async function syncOrReadLocal(): Promise<{
     rows: LocalMemory[]
@@ -258,7 +276,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
     try {
       await pullAndMerge(ctx)
     } catch (error) {
-      if (error instanceof VaultError || error instanceof SyncError) {
+      if (!isRelayConnectivityError(error)) {
         throw error
       }
       offline = true
@@ -879,11 +897,7 @@ export function privateSession(ctx: Ctx, kgId: string, ns: string) {
           })
           pushed = true
         } catch (error) {
-          if (
-            prepared.mode !== "local" ||
-            error instanceof VaultError ||
-            error instanceof SyncError
-          ) {
+          if (prepared.mode !== "local" || !isRelayConnectivityError(error)) {
             throw error
           }
           offline = true

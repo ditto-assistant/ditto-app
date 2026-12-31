@@ -995,4 +995,140 @@ describe("SovereignMemoryPanel on Sovereign Memory", () => {
       ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
     }
   })
+
+  it("clears saved localModelId when deleting the selected model and falls back DataFlowContract to cloud_zdr when local state fails to load", async () => {
+    await enrollThisBrowser()
+    const modelId = "ditto/qwen35-9b-codemode-executor:v6.5-fp8-mlx-8bit"
+    const browserStore = createBrowserDeviceStore()
+    const seeded = await browserStore.loadState(uid)
+    seeded.localModelId = modelId
+    await browserStore.saveState(uid, seeded)
+
+    const deleteMock = vi.fn(async () => ({
+      ok: true as const,
+      value: { deleted: true },
+    }))
+    const prevDesktop = (window as { dittoDesktop?: unknown }).dittoDesktop
+    ;(window as { dittoDesktop?: unknown }).dittoDesktop = {
+      capabilities: {
+        onEvent: () => () => {},
+        localModelsStatus: async () => ({
+          ok: true as const,
+          value: {
+            catalogVersion: "2026-12-31",
+            activeModelId: modelId,
+            hardware: {
+              platform: "darwin",
+              arch: "arm64",
+              totalMemBytes: 32 * 1024 ** 3,
+              totalRamGb: 32,
+              isAppleSilicon: true,
+              tier: "apple_silicon_high",
+              preferredFormat: "mlx",
+              recommendedExecutorId: modelId,
+              recommendedQuantization: "mlx-8bit",
+              companionMode: "local_mlx_8bit",
+              rationale: "32 GB+ Apple Silicon supports 9B 8-bit MLX.",
+            },
+            recommendation: {
+              primaryExecutorId: modelId,
+              companionModelIds: [],
+            },
+            updates: [],
+            models: [
+              {
+                manifest: {
+                  schema_version: "ditto-local-model-manifest-v1" as const,
+                  model_id: modelId,
+                  display_name: "Ditto 9B Executor (MLX 8-bit)",
+                  hf_repo: "heyditto/qwen35-9b-mlx-8bit",
+                  revision: "a".repeat(40),
+                  role: "executor" as const,
+                  format: "mlx" as const,
+                  sha256: "c".repeat(64),
+                  quantization: "mlx-8bit",
+                  context_window: 131072,
+                  memory_mb_estimate: 10800,
+                  license: "Apache-2.0",
+                  runtime: { supports_vision: true },
+                },
+                recommended: true,
+                recommendedPrimary: true,
+                installed: true,
+                active: true,
+                activeRevision: "a".repeat(40),
+                installedDir: "/tmp/models/9b",
+                installedBytes: 10_800_000_000,
+                canRollback: false,
+                priorRevisions: [],
+                updateAvailable: false,
+                updateInfo: null,
+                downloading: null,
+              },
+            ],
+          },
+        }),
+        localModelsRuntimeStatus: async () => ({
+          ok: true as const,
+          value: {
+            status: "stopped" as const,
+            managed: false,
+            engine: null,
+            baseUrl: "http://127.0.0.1:8781/v1",
+            modelId: null,
+            servedModel: null,
+            pid: null,
+            healthy: false,
+            reachable: false,
+            models: [],
+            maxModelLen: null,
+            lastError: null,
+            availableEngines: [],
+          },
+        }),
+        localModelsDelete: deleteMock,
+      },
+    }
+
+    try {
+      // 1. Deleting the selected model clears state.localModelId cleanly.
+      mount(() => <SovereignMemoryPanel />)
+      await fireEvent.click(await screen.findByTestId("model-delete-button"))
+      await waitFor(() =>
+        expect(toastMock.success).toHaveBeenCalledWith(
+          "Local model removed from this device."
+        )
+      )
+      const afterDelete = await browserStore.loadState(uid)
+      expect(afterDelete.localModelId).toBeUndefined()
+
+      // 2. When local device state query settles with an error on Desktop,
+      //    DataFlowContract settles to the default cloud_zdr copy instead of staying on "Checking inference mode…".
+      cleanup()
+      const origGet = IDBObjectStore.prototype.get
+      const failGetSpy = vi
+        .spyOn(IDBObjectStore.prototype, "get")
+        .mockImplementation(function (this: IDBObjectStore, ...args) {
+          if (this.name === "state") {
+            throw new Error("indexeddb unavailable")
+          }
+          return origGet.apply(this, args)
+        })
+      try {
+        mount(() => <SovereignMemoryPanel />)
+        await waitFor(() => {
+          expect(
+            screen.getByTestId("sovereign-flow-inference")
+          ).toHaveTextContent("zero data retention model")
+        })
+        expect(
+          screen.getByTestId("sovereign-flow-inference")
+        ).not.toHaveTextContent("Checking inference mode")
+      } finally {
+        failGetSpy.mockRestore()
+      }
+    } finally {
+      ;(window as { dittoDesktop?: unknown }).dittoDesktop = prevDesktop
+    }
+  })
 })

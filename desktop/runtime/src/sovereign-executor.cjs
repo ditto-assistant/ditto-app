@@ -703,7 +703,7 @@ class SovereignLocalExecutor {
             const q = String(args?.query || "").trim().toLowerCase()
             const limit = Math.max(1, Math.min(20, Number(args?.limit) || 6))
             const terms = q.split(/\s+/).filter((t) => t.length >= 2)
-            const scored = vaultPassages
+            const scored = effectivePassages
               .map((raw, idx) => {
                 const text = typeof raw === "string" ? raw : String(raw?.text || "")
                 const lower = text.toLowerCase()
@@ -726,7 +726,7 @@ class SovereignLocalExecutor {
             }
             const matchIdx = /^passage_(\d+)$/.exec(id)
             if (matchIdx) {
-              const p = vaultPassages[Number(matchIdx[1]) - 1]
+              const p = effectivePassages[Number(matchIdx[1]) - 1]
               if (p !== undefined) {
                 return { id, content: typeof p === "string" ? p : String(p?.text || "") }
               }

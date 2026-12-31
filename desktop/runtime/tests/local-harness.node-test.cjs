@@ -1395,3 +1395,135 @@ test("runSovereignLocalCompletion ignores max_model_len from other listed models
   assert.equal(observedSignalB.aborted, true)
   assert.equal(timeoutController.signal.aborted, false)
 })
+
+test("runSovereignLocalCompletion consumes non-2xx response bodies and validates non-streaming tool_calls bounds", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-lh-non2xx-tc-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  const baseUrl = "http://127.0.0.1:8781/v1"
+
+  // 1. Non-2xx response body is drained/cancelled before throwing HTTP error.
+  let errorBodyCancelled = false
+  let errorBodyReleased = false
+  const non2xxHarness = new LocalHarness({
+    dbPath: path.join(dir, "non2xx.sqlite"),
+    bindingPath: path.join(dir, "missing.node"),
+    openaiCompatBaseUrl: baseUrl,
+    fetchImpl: async (url) => {
+      if (String(url).endsWith("/models")) {
+        return new Response(
+          JSON.stringify({ data: [{ id: "ditto-2b", max_model_len: 8192 }] }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      }
+      let sent = false
+      return {
+        ok: false,
+        status: 503,
+        body: {
+          getReader() {
+            return {
+              async read() {
+                if (sent) return { done: true, value: undefined }
+                sent = true
+                return { done: false, value: Buffer.from("overloaded", "utf8") }
+              },
+              async cancel() {
+                errorBodyCancelled = true
+              },
+              releaseLock() {
+                errorBodyReleased = true
+              },
+            }
+          },
+        },
+      }
+    },
+  })
+
+  await assert.rejects(
+    () =>
+      non2xxHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        stream: false,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_model_failed" && /HTTP 503/.test(err.message)
+  )
+  assert.equal(errorBodyCancelled, true)
+  assert.equal(errorBodyReleased, true)
+
+  // 2. Non-streaming tool_calls rejects overly long tool name without truncating.
+  const makeToolCallHarness = (toolCalls) =>
+    new LocalHarness({
+      dbPath: path.join(dir, "tc.sqlite"),
+      bindingPath: path.join(dir, "missing.node"),
+      openaiCompatBaseUrl: baseUrl,
+      fetchImpl: async (url) => {
+        if (String(url).endsWith("/models")) {
+          return new Response(
+            JSON.stringify({ data: [{ id: "ditto-2b", max_model_len: 8192 }] }),
+            { status: 200, headers: { "content-type": "application/json" } }
+          )
+        }
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                finish_reason: "tool_calls",
+                message: {
+                  role: "assistant",
+                  content: "",
+                  tool_calls: toolCalls,
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        )
+      },
+    })
+
+  const longNameHarness = makeToolCallHarness([
+    {
+      id: "call_long_name",
+      type: "function",
+      function: { name: "x".repeat(129), arguments: "{}" },
+    },
+  ])
+  await assert.rejects(
+    () =>
+      longNameHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        stream: false,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) => err?.code === "sovereign_local_model_failed" && /name exceeded/i.test(err.message)
+  )
+
+  // 3. Non-streaming tool_calls rejects cumulative arguments > 262,144 chars without truncating.
+  const longArgsHarness = makeToolCallHarness([
+    {
+      id: "call_1",
+      type: "function",
+      function: { name: "run_code", arguments: "a".repeat(150_000) },
+    },
+    {
+      id: "call_2",
+      type: "function",
+      function: { name: "run_code", arguments: "b".repeat(150_000) },
+    },
+  ])
+  await assert.rejects(
+    () =>
+      longArgsHarness.runSovereignLocalCompletion({
+        baseUrl,
+        model: "ditto-2b",
+        stream: false,
+        messages: [{ role: "user", content: "hi" }],
+      }),
+    (err) =>
+      err?.code === "sovereign_local_model_failed" && /arguments exceeded/i.test(err.message)
+  )
+})

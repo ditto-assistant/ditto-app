@@ -297,7 +297,29 @@ export function SovereignLocalModelsCard(props: {
       if (!res.ok) {
         toast.error(t(msg("Couldn't delete local model.")))
       } else {
-        toast.success(t(msg("Local model removed from this device.")))
+        let saveFailed = false
+        try {
+          await withDeviceLock(uid, async () => {
+            const state = await store.loadState(uid)
+            if (state.localModelId === modelId) {
+              delete state.localModelId
+              await store.saveState(uid, state)
+            }
+          })
+        } catch {
+          saveFailed = true
+        }
+        if (saveFailed) {
+          toast.error(
+            t(
+              msg(
+                "Local model removed, but couldn't clear your saved selection."
+              )
+            )
+          )
+        } else {
+          toast.success(t(msg("Local model removed from this device.")))
+        }
       }
       await refreshAll()
     } finally {

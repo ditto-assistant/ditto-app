@@ -322,6 +322,7 @@ test("LocalModelRuntimeSupervisor probes /health + /v1/models max_model_len and 
   }
 
   const supervisor = new LocalModelRuntimeSupervisor({
+    platform: "darwin",
     port,
     spawnImpl: fakeSpawn,
     whichImpl: (cmd) => (cmd === "mlx_lm.server" ? "/usr/local/bin/mlx_lm.server" : null),

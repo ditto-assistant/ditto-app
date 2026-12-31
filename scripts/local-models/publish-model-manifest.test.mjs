@@ -9,6 +9,7 @@ import {
   buildCatalogFromSpec,
   buildManifestEntry,
   ensureTokenizerToolParser,
+  getFlag,
   hashFileStreaming,
   joinDownloadUrl,
 } from "./publish-model-manifest.mjs"
@@ -222,5 +223,20 @@ test("joinDownloadUrl percent-encodes special characters in each path segment wh
   assert.equal(
     entry.download_url,
     "https://cdn.example/models/model%23v1%3Fraw%3D1.gguf"
+  )
+})
+
+test("getFlag rejects missing values or immediately following -- flags", () => {
+  assert.equal(getFlag(["--input", "spec.json"], "--input"), "spec.json")
+  assert.equal(getFlag(["--validate"], "--input"), undefined)
+  assert.throws(() => getFlag(["--input"], "--input"), /requires a value/i)
+  assert.throws(
+    () => getFlag(["--input", "--validate"], "--input"),
+    /requires a value/i
+  )
+  assert.throws(
+    () =>
+      getFlag(["--output", "--base-url", "https://cdn.example"], "--output"),
+    /requires a value/i
   )
 })

@@ -889,3 +889,101 @@ test("CodemodeSidecarClient.runCode and SovereignLocalExecutor.cancel abort both
   assert.equal(sidecarAborted, true)
   assert.equal(chatCalls, 1)
 })
+
+test("search_vault_memories and read_vault_artifact operate on retrieval-packed effectivePassages", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ditto-sov-pack-"))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+
+  let round = 0
+  let capturedToolOutput = null
+  const fakeHarness = {
+    async runSovereignLocalCompletion({ messages }) {
+      round += 1
+      if (round === 1) {
+        return {
+          ok: true,
+          content: "",
+          toolCalls: [
+            {
+              id: "call_pack",
+              type: "function",
+              function: {
+                name: "run_code",
+                arguments: JSON.stringify({ code: "return true;" }),
+              },
+            },
+          ],
+          finishReason: "tool_calls",
+        }
+      }
+      const toolMsg = messages.find((m) => m.role === "tool")
+      capturedToolOutput = JSON.parse(toolMsg.content)
+      return {
+        ok: true,
+        content: "Packed answer",
+        toolCalls: [],
+        finishReason: "stop",
+      }
+    },
+  }
+
+  const executor = new SovereignLocalExecutor({
+    localHarness: fakeHarness,
+    sidecarBinaryPath: path.join(dir, "unused"),
+    retrievalProvider: {
+      async packContext() {
+        // Reorder and filter input passages: drop "Rome" and place "Kyoto" at passage_1.
+        return {
+          used: true,
+          passages: ["Kyoto trip in April", "Austin home base"],
+        }
+      },
+    },
+  })
+  t.after(() => executor.close())
+
+  executor.sidecar.isAvailable = () => true
+  executor.sidecar.runCode = async (_params, toolHandler) => {
+    const searchFiltered = await toolHandler("search_vault_memories", {
+      query: "Rome",
+    })
+    const searchKyoto = await toolHandler("search_vault_memories", {
+      query: "Kyoto",
+    })
+    const passage1 = await toolHandler("read_vault_artifact", {
+      id: "passage_1",
+    })
+    const passage3 = await toolHandler("read_vault_artifact", {
+      id: "passage_3",
+    })
+    return {
+      return: {
+        searchFiltered,
+        searchKyoto,
+        passage1,
+        passage3,
+      },
+    }
+  }
+
+  const res = await executor.execute({
+    baseUrl: "http://127.0.0.1:8781/v1",
+    model: "ditto-2b",
+    question: "Where is my April trip?",
+    passages: ["Rome layover", "Austin home base", "Kyoto trip in April"],
+    stream: false,
+  })
+
+  assert.equal(res.answer, "Packed answer")
+  assert.deepEqual(capturedToolOutput.return.searchFiltered.results, [])
+  assert.equal(capturedToolOutput.return.searchKyoto.results[0].id, "passage_1")
+  assert.equal(
+    capturedToolOutput.return.searchKyoto.results[0].text,
+    "Kyoto trip in April"
+  )
+  assert.equal(
+    capturedToolOutput.return.passage1.content,
+    "Kyoto trip in April"
+  )
+  assert.match(capturedToolOutput.return.passage3.error, /not found/i)
+})

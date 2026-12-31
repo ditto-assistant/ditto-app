@@ -206,15 +206,21 @@ export async function buildCatalogFromSpec(
   })
 }
 
+export function getFlag(args, name) {
+  const idx = args.indexOf(name)
+  if (idx < 0) return undefined
+  const value = args[idx + 1]
+  if (value === undefined || value === "" || value.startsWith("--")) {
+    throw new Error(`Flag ${name} requires a value.`)
+  }
+  return value
+}
+
 async function main() {
   const args = process.argv.slice(2)
-  const getFlag = (name) => {
-    const idx = args.indexOf(name)
-    return idx >= 0 ? args[idx + 1] : undefined
-  }
-  const inputPath = getFlag("--input")
-  const outputPath = getFlag("--output")
-  const baseUrl = getFlag("--base-url") || ""
+  const inputPath = getFlag(args, "--input")
+  const outputPath = getFlag(args, "--output")
+  const baseUrl = getFlag(args, "--base-url") || ""
   const validateOnly = args.includes("--validate")
 
   if (!inputPath) {

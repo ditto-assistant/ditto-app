@@ -24165,5 +24165,6 @@
   "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": "Il runtime del tuo modello locale non è in esecuzione. Avvia un modello locale scaricato in Impostazioni sotto Sovereign Memory, poi invia di nuovo. Ditto non ripiega mai sui modelli cloud in modalità locale.",
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "Le risposte con modelli locali richiedono un'app Ditto Desktop compatibile. Apri o aggiorna Ditto Desktop su questo dispositivo, quindi invia di nuovo. In modalità locale Ditto non passa mai ai modelli cloud.",
   "Model verified and installed, but couldn't save it as your selected local model.": "Modello verificato e installato, ma non è stato possibile salvarlo come modello locale selezionato.",
-  "Switched active local model, but couldn't save your selection.": "Modello locale attivo cambiato, ma non è stato possibile salvare la selezione."
+  "Switched active local model, but couldn't save your selection.": "Modello locale attivo cambiato, ma non è stato possibile salvare la selezione.",
+  "Local model removed, but couldn't clear your saved selection.": "Il modello locale è stato rimosso, ma non è stato possibile cancellare la selezione salvata."
 }

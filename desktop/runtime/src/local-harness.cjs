@@ -783,6 +783,61 @@ async function consumeOpenAiSseStream(
   return { content, toolCalls, finishReason, usage }
 }
 
+function normalizeSovereignToolCalls(
+  rawToolCalls,
+  {
+    maxToolNameChars = SOVEREIGN_MAX_TOOL_NAME_CHARS,
+    maxToolArgsChars = SOVEREIGN_MAX_TOOL_ARGS_CHARS,
+  } = {}
+) {
+  if (!Array.isArray(rawToolCalls) || rawToolCalls.length === 0) {
+    return []
+  }
+  const failTool = (message) => {
+    const err = new Error(message)
+    err.code = "sovereign_local_model_failed"
+    return err
+  }
+  let totalToolArgsChars = 0
+  const normalized = []
+  for (const tc of rawToolCalls) {
+    if (!tc || typeof tc !== "object") continue
+    const fnName =
+      typeof tc.function?.name === "string" ? tc.function.name : ""
+    if (fnName.length > maxToolNameChars) {
+      throw failTool(
+        `Local model tool call name exceeded ${maxToolNameChars} chars.`
+      )
+    }
+    const rawArgs = tc.function?.arguments
+    const fnArgs =
+      typeof rawArgs === "string"
+        ? rawArgs
+        : rawArgs === undefined || rawArgs === null
+          ? ""
+          : JSON.stringify(rawArgs)
+    if (totalToolArgsChars + fnArgs.length > maxToolArgsChars) {
+      throw failTool(
+        `Local model tool call arguments exceeded ${maxToolArgsChars} chars.`
+      )
+    }
+    totalToolArgsChars += fnArgs.length
+    if (!fnName) continue
+    normalized.push({
+      id: typeof tc.id === "string" ? tc.id.slice(0, 128) : "",
+      type:
+        typeof tc.type === "string" && tc.type
+          ? tc.type.slice(0, 32)
+          : "function",
+      function: {
+        name: fnName,
+        arguments: fnArgs,
+      },
+    })
+  }
+  return normalized
+}
+
 function combineAbortSignals(callerSignal, timeoutSignal) {
   if (!callerSignal) {
     return { signal: timeoutSignal, cleanup: () => {} }
@@ -1952,6 +2007,10 @@ class LocalHarness {
         signal: combinedSignal,
       })
       if (!res.ok) {
+        await readBoundedResponseText(res, 16 * 1024, {
+          code: "sovereign_local_model_failed",
+          label: "Local Sovereign model error response",
+        }).catch(() => {})
         const err = new Error(`Local Sovereign model endpoint returned HTTP ${res.status}.`)
         err.code = "sovereign_local_model_failed"
         throw err
@@ -2002,7 +2061,7 @@ class LocalHarness {
         rawContent.length > SOVEREIGN_MAX_RESPONSE_CHARS
           ? rawContent.slice(0, SOVEREIGN_MAX_RESPONSE_CHARS)
           : rawContent
-      const toolCalls = Array.isArray(message.tool_calls) ? message.tool_calls : []
+      const toolCalls = normalizeSovereignToolCalls(message.tool_calls)
       const usage = data?.usage || {}
 
       return {

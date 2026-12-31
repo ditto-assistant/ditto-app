@@ -96669,6 +96669,10 @@
     "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": {
       "hash": "ca5842d6ff5e2616",
       "source": "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode."
+    },
+    "Local model removed, but couldn't clear your saved selection.": {
+      "hash": "9de3354c6a92280d",
+      "source": "Local model removed, but couldn't clear your saved selection."
     }
   }
 }

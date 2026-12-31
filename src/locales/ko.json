@@ -24165,5 +24165,6 @@
   "Your local model runtime is not running. Start a downloaded local model in Settings under Sovereign Memory, then send again. Ditto never falls back to cloud models in local mode.": "로컬 모델 런타임이 실행되고 있지 않습니다. 설정의 Sovereign Memory에서 다운로드한 로컬 모델을 시작한 뒤 다시 보내세요. 로컬 모드에서는 Ditto가 클라우드 모델로 전환되지 않습니다.",
   "Local model answers require a compatible Ditto Desktop app. Open or update Ditto Desktop on this device, then send again. Ditto never falls back to cloud models in local mode.": "로컬 모델 답변에는 호환되는 Ditto Desktop 앱이 필요합니다. 이 기기에서 Ditto Desktop을 열거나 업데이트한 다음 다시 보내세요. 로컬 모드에서 Ditto는 절대 클라우드 모델로 전환하지 않습니다.",
   "Model verified and installed, but couldn't save it as your selected local model.": "모델이 검증되어 설치되었지만 선택한 로컬 모델로 저장하지 못했습니다.",
-  "Switched active local model, but couldn't save your selection.": "활성 로컬 모델을 전환했지만 선택 내용을 저장하지 못했습니다."
+  "Switched active local model, but couldn't save your selection.": "활성 로컬 모델을 전환했지만 선택 내용을 저장하지 못했습니다.",
+  "Local model removed, but couldn't clear your saved selection.": "로컬 모델은 제거되었지만 저장된 선택 항목을 지울 수 없습니다."
 }
