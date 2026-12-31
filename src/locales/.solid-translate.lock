@@ -94637,6 +94637,30 @@
     "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message.": {
       "hash": "f1b69815de563790",
       "source": "Use the launcher to send a message or picture to a conversation open in a supported chat app. Ditto can also take you to the chat when you press Enter without entering a message."
+    },
+    "Keep the parent epic menu compact": {
+      "source": "Keep the parent epic menu compact",
+      "hash": "b8b313ec6f62eb29"
+    },
+    "Long to-do titles no longer stretch the menu": {
+      "source": "Long to-do titles no longer stretch the menu",
+      "hash": "f676e43d6adb137d"
+    },
+    "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis.": {
+      "source": "The parent epic menu now stays a consistent width, and Ditto truncates long to-do titles with an ellipsis.",
+      "hash": "e5deed297728c95f"
+    },
+    "Retry attachment uploads with confidence": {
+      "hash": "8cecf2316252693f",
+      "source": "Retry attachment uploads with confidence"
+    },
+    "Tell apart attachments with matching names": {
+      "hash": "3cfa26fdbcd028c3",
+      "source": "Tell apart attachments with matching names"
+    },
+    "Upload status now identifies the specific attachment, even when multiple files share a name. If an upload fails, retry it without losing keyboard focus.": {
+      "hash": "0f2db1d3802247c7",
+      "source": "Upload status now identifies the specific attachment, even when multiple files share a name. If an upload fails, retry it without losing keyboard focus."
     }
   }
 }
