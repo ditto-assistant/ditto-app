@@ -94857,6 +94857,50 @@
     "Stop replies smoothly": {
       "hash": "df6cfd2f5771b369",
       "source": "Stop replies smoothly"
+    },
+    "Edit agents with clearer feedback": {
+      "source": "Edit agents with clearer feedback",
+      "hash": "2f93c2128400da89"
+    },
+    "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again.": {
+      "source": "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again.",
+      "hash": "f0adaeb87d8a59e5"
+    },
+    "Keep matching agent names distinguishable": {
+      "source": "Keep matching agent names distinguishable",
+      "hash": "64746c32d350f6a1"
+    },
+    "Keep the agent name clear of the buttons": {
+      "source": "Keep the agent name clear of the buttons",
+      "hash": "fcf0fac7315ceb9a"
+    },
+    "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar.": {
+      "source": "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar.",
+      "hash": "28c244e350b99cc0"
+    },
+    "See when an agent save fails": {
+      "source": "See when an agent save fails",
+      "hash": "f7aea493a21593d3"
+    },
+    "Tell pinned agents apart on mobile": {
+      "source": "Tell pinned agents apart on mobile",
+      "hash": "fd9271b55253af33"
+    },
+    "The agent name now stays visible when its avatar appears as you focus the name field.": {
+      "source": "The agent name now stays visible when its avatar appears as you focus the name field.",
+      "hash": "71efe78ebf2f75b0"
+    },
+    "Make saved bookmarks easier to recognize": {
+      "hash": "11f8d400921151fa",
+      "source": "Make saved bookmarks easier to recognize"
+    },
+    "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it.": {
+      "hash": "dbffbae7944df757",
+      "source": "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it."
+    },
+    "Use clear bookmark labels": {
+      "hash": "da76eb2761405cca",
+      "source": "Use clear bookmark labels"
     }
   }
 }
