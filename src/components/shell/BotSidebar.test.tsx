@@ -2460,6 +2460,33 @@ describe("BotSidebar", () => {
     ).toBeVisible()
   })
 
+  it.each(["agent", "app"])(
+    "clears mobile %s history search before letting Escape close the drawer",
+    (kind) => {
+      setSidebarDrill(
+        kind === "agent"
+          ? { kind: "agent", agent: agent("ops") }
+          : { kind: "app", provider: "slack" }
+      )
+      flush()
+      render(() => <BotSidebar mobile />)
+      const search = screen.getByRole("searchbox")
+      search.focus()
+      fireEvent.input(search, { target: { value: "incident" } })
+      flush()
+      const escape = (options: KeyboardEventInit = {}) =>
+        fireEvent.keyDown(search, { key: "Escape", ...options })
+      expect(escape({ isComposing: true })).toBe(true)
+      expect(search).toHaveValue("incident")
+      expect(escape()).toBe(false)
+      flush()
+      expect(search).toHaveValue("")
+      expect(search).toHaveFocus()
+      expect(escape({ repeat: true })).toBe(false)
+      expect(escape()).toBe(true)
+    }
+  )
+
   it("clears a history search on agent switches and keeps it on same-agent refresh", () => {
     // Exercise direct rail snapshots for an agent outside the loaded pages.
     mocks.agents = () => []
