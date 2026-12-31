@@ -710,6 +710,11 @@ describe("sending to a chat from the app's own list", () => {
     expect(other.described).toEqual([])
   })
 
+  it("keeps looking while an app is slow to describe its window", async () => {
+    const it = listing({ emptyLooks: 5 })
+    expect((await readOpenChats(claude, it.service))?.chats).toHaveLength(2)
+  })
+
   it("lists chats without bringing the app forward or asking for anything", async () => {
     const it = listing()
     const called = vi.spyOn(it.service, "callTool")

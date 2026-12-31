@@ -738,7 +738,9 @@ function run(ui: Elements) {
     const mixed = !!typed || files.length > 0
     closeProfiles()
     state.openChatSearch = kept.search
-    state.openChats ??= kept.openChats
+    // The picked chat has to be there to stay picked. Another one may be open.
+    if (!state.openChats && kept.openChats)
+      state.openChats = { ...kept.openChats, open: "" }
     show(mixed ? null : kept.to, typed ? `${text} ${typed}` : text)
     if (!mixed) state.selected = kept.selected
     await attach(

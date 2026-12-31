@@ -607,8 +607,9 @@ export async function readOpenChats(
     const window = pid ? await findWindow(call, pid) : null
     if (!pid || !window) return null
     page = pageOnDemand(computer, pid)
-    // The first look can come back empty while the app starts describing itself.
-    for (let look = 0; look < 3; look++) {
+    // The first looks can come back empty while the app starts describing
+    // itself. On another Space that took more than three.
+    for (let look = 0; look < 6; look++) {
       const { structuredContent: state } = await call("get_window_state", {
         ...LOOK,
         pid,
