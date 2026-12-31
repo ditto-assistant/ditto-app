@@ -299,19 +299,24 @@ export const TransferAgentDialog: Component<{
                             onClick={() => pickHandle(user)}
                           >
                             <UserRound class="h-4 w-4 shrink-0 text-muted-foreground" />
-                            <span class="font-medium">@{user.username}</span>
-                            <Show
-                              when={
-                                [user.firstName, user.lastName].filter(Boolean)
-                                  .length > 0
-                              }
-                            >
-                              <span class="truncate text-muted-foreground">
-                                {[user.firstName, user.lastName]
-                                  .filter(Boolean)
-                                  .join(" ")}
+                            <span class="flex min-w-0 flex-wrap items-center gap-x-2">
+                              <span class="min-w-0 font-medium [overflow-wrap:anywhere]">
+                                @{user.username}
                               </span>
-                            </Show>
+                              <Show
+                                when={
+                                  [user.firstName, user.lastName].filter(
+                                    Boolean
+                                  ).length > 0
+                                }
+                              >
+                                <span class="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">
+                                  {[user.firstName, user.lastName]
+                                    .filter(Boolean)
+                                    .join(" ")}
+                                </span>
+                              </Show>
+                            </span>
                           </button>
                         </li>
                       )}
@@ -381,7 +386,7 @@ export const TransferAgentDialog: Component<{
           <Match when={pending()}>
             {(transfer) => (
               <div role="status" class="feedback-callout space-y-1">
-                <p class="font-medium">
+                <p class="font-medium [overflow-wrap:anywhere]">
                   <T>
                     Waiting for @
                     <Var>
