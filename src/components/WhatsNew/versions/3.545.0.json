@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Run local models with Sovereign Memory",
+      "features": [
+        {
+          "type": "new",
+          "title": "Download 2B and 9B models for local use",
+          "description": "When Sovereign Memory is available, download 2B or 9B models to run locally, with over-the-air updates to keep them current. A local Code Mode runtime can also work with files in your workspace."
+        }
+      ]
+    }
+  ]
+}

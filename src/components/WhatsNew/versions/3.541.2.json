@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make launcher music controls easier to follow",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Clarify music controls for screen readers",
+          "description": "Screen readers now announce the launcher's music controls more clearly, and the Skip hint appears only when the app can skip to another track."
+        }
+      ]
+    }
+  ]
+}

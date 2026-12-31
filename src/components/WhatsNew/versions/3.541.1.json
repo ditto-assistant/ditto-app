@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Follow Space merges to completion",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Stay with large Space merges",
+          "description": "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs."
+        }
+      ]
+    }
+  ]
+}
