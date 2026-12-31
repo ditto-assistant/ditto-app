@@ -261,6 +261,47 @@ describe("NewAgentSheet", () => {
     })
   })
 
+  it("edits an added note, and creates the agent with the new text (DITTO-5123)", async () => {
+    render(() => <NewAgentSheet onClose={mocks.onClose} />)
+    typeInto(screen.getByLabelText("Add a note"), "Ship date is Sept 21")
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    flush()
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit note Ship date is Sept 21" })
+    )
+    flush()
+    let field = screen.getByLabelText("Edit note")
+    expect(field).toHaveFocus()
+    typeInto(field, "Ship date is Sept 12")
+    fireEvent.keyDown(field, { key: "Enter" })
+    flush()
+    const edit = screen.getByRole("button", {
+      name: "Edit note Ship date is Sept 12",
+    })
+    expect(edit).toHaveFocus()
+
+    fireEvent.click(edit)
+    flush()
+    field = screen.getByLabelText("Edit note")
+    typeInto(field, " ")
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
+    expect(field).toHaveFocus()
+    expect(field).toHaveAccessibleDescription("Write this note or remove it.")
+    expect(mocks.createThread).not.toHaveBeenCalled()
+
+    typeInto(field, "Ship date is Sept 14")
+    fireEvent.click(screen.getByTestId("v2-new-agent-submit"))
+    flush()
+    await waitFor(() => expect(mocks.createThread).toHaveBeenCalledOnce())
+    expect(mocks.createThread.mock.calls[0][0].thoughtTrainItems).toEqual([
+      expect.objectContaining({
+        label: "Ship date is Sept 14",
+        content: "Ship date is Sept 14",
+      }),
+    ])
+  })
+
   it("uses a clear default agent name when the name is left blank", async () => {
     render(() => <NewAgentSheet onClose={mocks.onClose} />)
 

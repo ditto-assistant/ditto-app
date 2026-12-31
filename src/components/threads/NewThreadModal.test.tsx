@@ -1163,6 +1163,37 @@ describe("NewThreadModal", () => {
     expect(document.activeElement).toBe(field)
   })
 
+  it("edits an added note by keyboard and keeps the others in place (DITTO-5123)", () => {
+    render(() => <NewThreadModal />)
+    const add = screen.getByLabelText("Add a note or instruction")
+    for (const text of ["Alpha", "Bravo"]) {
+      fireEvent.input(add, { target: { value: text } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: "Add note" }))
+      flush()
+    }
+    fireEvent.click(screen.getByRole("button", { name: "Edit note Alpha" }))
+    flush()
+    const field = screen.getByRole("textbox", { name: "Edit note" })
+    // The Enter that pressed Edit doesn't add line breaks while it is held.
+    expect(fireEvent.keyDown(field, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(field, { key: "Enter" })).toBe(true)
+    fireEvent.input(field, { target: { value: "Alpha two" } })
+    flush()
+    fireEvent.keyDown(field, { key: "Enter", ctrlKey: true })
+    flush()
+    expect(field).not.toBeInTheDocument()
+    const edit = screen.getByRole("button", { name: "Edit note Alpha two" })
+    expect(edit).toHaveFocus()
+    // Holding it on doesn't open the note again.
+    expect(fireEvent.keyDown(edit, { key: "Enter", repeat: true })).toBe(false)
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Edit note/ })
+        .map((button) => button.getAttribute("aria-label"))
+    ).toEqual(["Edit note Alpha two", "Edit note Bravo"])
+  })
+
   it.each(["Add", "Remove"])(
     "blocks Enter carried from %s note without blocking intentional line breaks",
     (action) => {
@@ -1459,6 +1490,130 @@ describe("NewThreadModal", () => {
       )
     )
     expect(mockFetch).toHaveBeenCalledTimes(1)
+  })
+
+  const savedNote = (item: object) =>
+    new Response(
+      JSON.stringify({
+        thought_trains: [
+          {
+            id: 42,
+            name: "Research",
+            items: [{ id: 2, item_type: "note", ...item }],
+          },
+        ],
+      })
+    )
+
+  it.each([
+    {
+      kind: "a note typed in the app",
+      item: {
+        reference_id: "note-1",
+        label: "Always cite sorces",
+        content: "Always cite sorces",
+      },
+      sent: { label: "Always cite sources", content: "Always cite sources" },
+    },
+    {
+      kind: "a note with its own label",
+      item: {
+        reference_id: "safety-rule:1",
+        label: "Safety rule",
+        content: "Always cite sorces",
+      },
+      sent: { label: "Safety rule", content: "Always cite sources" },
+    },
+    {
+      kind: "a note an agent saved in the label",
+      item: { reference_id: "standing-note:1", label: "Always cite sorces" },
+      sent: { label: "Always cite sources", content: "" },
+    },
+  ])("edits $kind in place and saves only that (DITTO-5123)", async (row) => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch
+      .mockResolvedValueOnce(savedNote(row.item))
+      .mockResolvedValueOnce(new Response("failed", { status: 503 }))
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    render(() => <NewThreadModal />)
+    const save = screen.getByRole("button", { name: "Save changes" })
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Edit note Always cite sorces",
+      })
+    )
+    flush()
+    const field = screen.getByRole("textbox", { name: "Edit note" })
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue("Always cite sorces")
+    expect(save).toBeDisabled()
+
+    // The same text with spaces around it is not a change.
+    fireEvent.input(field, { target: { value: "Always cite sorces\n" } })
+    flush()
+    expect(save).toBeDisabled()
+    fireEvent.input(field, { target: { value: "Always cite sources\n" } })
+    flush()
+    expect(save).toBeEnabled()
+
+    // Saving takes what is typed, without pressing Done first.
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Failed to update Ditto"
+      )
+    )
+    expect(mockUpdateThread).not.toHaveBeenCalled()
+    expect(screen.getByText("Always cite sources")).toBeInTheDocument()
+
+    fireEvent.click(save)
+    flush()
+    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledOnce())
+    const writes = mockFetch.mock.calls.slice(1)
+    expect(writes).toHaveLength(2)
+    for (const [url, options] of writes) {
+      expect(String(url)).toMatch(/\/thought-trains\/42\/items\/2\/content$/)
+      expect(options.method).toBe("PATCH")
+      expect(JSON.parse(options.body)).toEqual(row.sent)
+    }
+  })
+
+  it("refuses an emptied note until it is written or removed (DITTO-5123)", async () => {
+    mockEditingSession = editableAgent({ thought_train_id: 42 })
+    mockFetch
+      .mockResolvedValueOnce(
+        savedNote({ reference_id: "n", label: "Be brief", content: "Be brief" })
+      )
+      .mockResolvedValue(new Response(null, { status: 204 }))
+    render(() => <NewThreadModal />)
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Edit note Be brief" })
+    )
+    flush()
+    const field = screen.getByRole("textbox", { name: "Edit note" })
+    for (const button of ["Done", "Save changes"]) {
+      fireEvent.input(field, { target: { value: "Be" } })
+      flush()
+      expect(field).not.toHaveAttribute("aria-invalid")
+      fireEvent.input(field, { target: { value: "  " } })
+      flush()
+      fireEvent.click(screen.getByRole("button", { name: button }))
+      flush()
+      expect(field).toHaveFocus()
+      expect(field).toHaveAttribute("aria-invalid", "true")
+      expect(field).toHaveAccessibleDescription("Write this note or remove it.")
+    }
+    expect(mockFetch).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Remove note Be brief" })
+    )
+    flush()
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }))
+    flush()
+    await vi.waitFor(() => expect(mockUpdateThread).toHaveBeenCalledOnce())
+    expect(mockFetch.mock.calls[1]![1].method).toBe("DELETE")
   })
 
   it("keeps unavailable context visible as an error and disables saves until a successful retry", async () => {

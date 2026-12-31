@@ -3,6 +3,7 @@ import {
   createEffect,
   createMemo,
   createSignal,
+  flush,
   For,
   onCleanup,
   Show,
@@ -23,7 +24,12 @@ import { useCreateChatAgent } from "@/hooks/useChatAgents"
 import { useActiveGraphKgID } from "@/hooks/useActiveGraph"
 import { useAuth } from "@/hooks/useAuth"
 import { synthesizeAgentMainThread } from "@/components/threads/agentFolders"
-import { moveFocusFromPressed } from "@/lib/restoreFocusIfDropped"
+import { createNoteEdits, createNoteItem } from "@/components/threads/noteEdits"
+import {
+  ignoreHeldEnter,
+  moveFocusFromPressed,
+} from "@/lib/restoreFocusIfDropped"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { useUnifiedMemorySearch } from "@/hooks/useUnifiedMemorySearch"
 import { track } from "@/lib/analytics"
@@ -81,6 +87,7 @@ export default function NewAgentSheet(props: {
   const [memories, setMemories] = createSignal<ThoughtTrainSeedItem[]>([])
   const [notes, setNotes] = createSignal<ThoughtTrainSeedItem[]>([])
   const [noteText, setNoteText] = createSignal("")
+  const noteEdits = createNoteEdits()
   const [searchTerm, setSearchTerm] = createSignal("")
   const [isSaving, setIsSaving] = createSignal(false)
 
@@ -158,16 +165,40 @@ export default function NewAgentSheet(props: {
   const addNote = (): void => {
     const text = noteText().trim()
     if (!text) return
-    setNotes((prev) => [
-      ...prev,
-      {
-        type: "note",
-        referenceId: crypto.randomUUID(),
-        label: text.slice(0, 50),
-        content: text,
-      },
-    ])
+    setNotes((prev) => [...prev, createNoteItem(text)])
     setNoteText("")
+  }
+
+  const noteControl = <T extends HTMLElement>(id: string, selector: string) =>
+    panelRef
+      ?.querySelector(`[data-note-id="${CSS.escape(id)}"]`)
+      ?.querySelector<T>(selector)
+  const editNote = (item: ThoughtTrainSeedItem): void => {
+    noteEdits.start(item)
+    flush()
+    const field = noteControl<HTMLInputElement>(item.referenceId, "input")
+    field?.focus()
+    field?.setSelectionRange(field.value.length, field.value.length)
+  }
+  // False when one of them has nothing written; its field then has focus.
+  const finishNotes = (items: readonly ThoughtTrainSeedItem[]): boolean => {
+    const result = noteEdits.finish(items)
+    if ("blankId" in result) {
+      setContextOpen(true)
+      flush()
+      noteControl(result.blankId, "input")?.focus()
+      return false
+    }
+    if (result.notes.size > 0)
+      setNotes((prev) =>
+        prev.map((item) => result.notes.get(item.referenceId) ?? item)
+      )
+    flush()
+    return true
+  }
+  const finishNote = (item: ThoughtTrainSeedItem): void => {
+    if (finishNotes([item]))
+      noteControl(item.referenceId, "[data-note-edit]")?.focus()
   }
 
   const memoryLabel = (id: string): string => {
@@ -187,6 +218,7 @@ export default function NewAgentSheet(props: {
       toast.error("Wait for this memory to finish loading")
       return
     }
+    if (!finishNotes(notes())) return
     const stillCurrent = () => mounted && kgID() === kg && user()?.uid === uid
     setIsSaving(true)
     const name = title().trim() || t(msg("New Ditto"))
@@ -400,10 +432,9 @@ export default function NewAgentSheet(props: {
                     )}
                   </For>
                   <For each={notes()}>
-                    {(item, index) => (
-                      <li class="agent-chip">
-                        <BrandIcon name="doc" />
-                        <span>{item.label}</span>
+                    {(item, index) => {
+                      const id = item.referenceId
+                      const removeButton = () => (
                         <button
                           type="button"
                           onClick={(event) => {
@@ -412,12 +443,84 @@ export default function NewAgentSheet(props: {
                               prev.filter((_, i) => i !== index())
                             )
                           }}
-                          aria-label={`Remove note ${item.label}`}
+                          aria-label={t(msg("Remove note {{label}}"), {
+                            label: item.label,
+                          })}
                         >
                           <BrandIcon name="close" />
                         </button>
-                      </li>
-                    )}
+                      )
+                      return (
+                        <Show
+                          when={noteEdits.text(id) !== undefined}
+                          fallback={
+                            <li
+                              class="agent-chip"
+                              data-note-id={id}
+                              onKeyDown={ignoreHeldEnter}
+                            >
+                              <BrandIcon name="doc" />
+                              <span>{item.label}</span>
+                              <button
+                                type="button"
+                                data-note-edit
+                                onClick={() => editNote(item)}
+                                aria-label={t(msg("Edit note {{label}}"), {
+                                  label: item.label,
+                                })}
+                              >
+                                <BrandIcon name="edit" />
+                              </button>
+                              {removeButton()}
+                            </li>
+                          }
+                        >
+                          <li class="agent-note is-editing" data-note-id={id}>
+                            <input
+                              type="text"
+                              value={noteEdits.text(id) ?? ""}
+                              aria-label={t(msg("Edit note"))}
+                              aria-invalid={
+                                noteEdits.isRefused(id) ? "true" : undefined
+                              }
+                              aria-describedby={
+                                noteEdits.isRefused(id)
+                                  ? `agent-note-${id}-error`
+                                  : undefined
+                              }
+                              onInput={(event) =>
+                                noteEdits.set(id, event.currentTarget.value)
+                              }
+                              onKeyDown={(event) => {
+                                if (
+                                  event.key !== "Enter" ||
+                                  isComposingKey(event)
+                                )
+                                  return
+                                event.preventDefault()
+                                if (!event.repeat) finishNote(item)
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => finishNote(item)}
+                            >
+                              <T>Done</T>
+                            </button>
+                            {removeButton()}
+                            <Show when={noteEdits.isRefused(id)}>
+                              <p
+                                id={`agent-note-${id}-error`}
+                                role="alert"
+                                class="agent-note-error"
+                              >
+                                <T>Write this note or remove it.</T>
+                              </p>
+                            </Show>
+                          </li>
+                        </Show>
+                      )
+                    }}
                   </For>
                 </ul>
               </Show>

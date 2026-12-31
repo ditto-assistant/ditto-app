@@ -194,6 +194,24 @@ describe("canonical simulator agent configuration", () => {
     expect(
       persisted.find((train: { id: number }) => train.id === created.id).items
     ).toEqual([item])
+    const edited = {
+      label: "Review tests first",
+      content: "Review tests first",
+    }
+    expect(
+      (
+        await fetchWithDittoHeaders(
+          `${trainsURL}/${created.id}/items/${item.id}/content`,
+          { method: "PATCH", body: JSON.stringify(edited) }
+        )
+      ).status
+    ).toBe(204)
+    const afterEdit = await (await fetchWithDittoHeaders(trainsURL)).json()
+    expect(
+      afterEdit.thought_trains.find(
+        (train: { id: number }) => train.id === created.id
+      ).items
+    ).toEqual([{ ...item, ...edited }])
     expect(
       (
         await fetchWithDittoHeaders(
