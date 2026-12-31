@@ -353,7 +353,7 @@ export default function DesktopLauncherController() {
       : prompt.text
     const agent = await reach(prompt.agentId)
     if (!agent)
-      return t(msg("Ditto couldn’t open that agent, so this wasn’t sent."))
+      return t(msg("Ditto couldn’t open that chat, so this wasn’t sent."))
     const kgID = untrack(activeGraph).kgID
     openAgent(agent)
     // An unsaved edit can hold the switch back. Sending then would put the
