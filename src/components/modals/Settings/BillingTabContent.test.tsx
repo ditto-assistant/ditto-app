@@ -11,11 +11,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createSignal } from "solid-js"
 import BillingTabContent from "./BillingTabContent"
 
+vi.mock("@/hooks/useFeatures", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useFeatures")>()),
+  useCachedFeature: () => () => mocks.weeklyLimitsEnabled,
+}))
 vi.mock("./UsageForecast", () => ({ default: () => null }))
 vi.mock("./OrgSpendLimitsLinks", () => ({ default: () => null }))
 vi.mock("@solidjs/router", () => ({ useLocation: () => ({ search: "" }) }))
 
 const mocks = vi.hoisted(() => ({
+  weeklyLimitsEnabled: false,
   billingSnapshot: { status: "legacy" } as Record<string, unknown> | undefined,
   billingSnapshotError: false,
   monthlyAmount: 10,
@@ -247,6 +252,7 @@ vi.mock("@tanstack/solid-query", () => ({
 
 describe("BillingTabContent", () => {
   beforeEach(() => {
+    mocks.weeklyLimitsEnabled = false
     vi.unstubAllEnvs()
     sessionStorage.clear()
     mocks.isPWA = true
@@ -469,6 +475,7 @@ describe("BillingTabContent", () => {
   it.each([false, true])(
     "describes a weekly plan as usage, not a credit amount (lifted=%s)",
     (unlimitedActive) => {
+      mocks.weeklyLimitsEnabled = true
       mocks.billingSnapshot = {
         billingModel: "flexible_credits",
         planKey: "pro",
@@ -500,6 +507,29 @@ describe("BillingTabContent", () => {
       ).not.toBeInTheDocument()
     }
   )
+
+  it("keeps the monthly wording when weekly limits are off", () => {
+    mocks.billingSnapshot = {
+      billingModel: "flexible_credits",
+      planKey: "pro",
+      planName: "Pro",
+      status: "active",
+      flexibleAllowance: {
+        granted: 60_000_000_000,
+        used: 0,
+        reserved: 0,
+        remaining: 60_000_000_000,
+      },
+      weeklyLimit: { remaining: 1, totalLimit: 2, unlimitedActive: false },
+    }
+    render(() => <BillingTabContent />)
+    flush()
+    expect(
+      screen.getByRole("region", { name: "Billing summary" })
+    ).toHaveTextContent("60B plan + ")
+    expect(screen.getByText(/Monthly included credits/)).toBeInTheDocument()
+    expect(screen.queryByText(/[Ww]eekly/)).not.toBeInTheDocument()
+  })
 
   it("puts plan selection before credit funding and collapsed usage controls, hiding empty usage", () => {
     const view = render(() => <BillingTabContent />)

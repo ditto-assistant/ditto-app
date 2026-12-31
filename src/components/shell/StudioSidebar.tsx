@@ -2,6 +2,7 @@ import { Gauge, Megaphone, Palette, ScreenShare } from "lucide-solid"
 import { useQuery } from "@tanstack/solid-query"
 import { getUsageForecast } from "@/api/usageForecast"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
+import { useWeeklyLimit } from "@/hooks/useWeeklyLimit"
 import { queryData } from "@/lib/queryData"
 import { planForecast } from "./planForecast"
 import { isComposingKey } from "@/lib/isComposingKey"
@@ -739,9 +740,10 @@ function StudioAccount(props: {
     return current && resourcePlanDisplayName(current, t)
   }
   const allowance = () => plan()?.flexibleAllowance
+  const weeklyLimit = useWeeklyLimit(plan)
   // Weekly plans are described as usage, never as a credit amount.
   const planUsage = () => {
-    const weekly = plan()?.weeklyLimit
+    const weekly = weeklyLimit()
     if (weekly)
       return weekly.unlimitedActive
         ? t(msg("Weekly limit temporarily lifted"))
@@ -757,7 +759,7 @@ function StudioAccount(props: {
     )
   }
   // The forecast covers the monthly allowance, so it cannot speak for a week.
-  const canForecast = () => !!allowance()?.remaining && !plan()?.weeklyLimit
+  const canForecast = () => !!allowance()?.remaining && !weeklyLimit()
   const subtitle = () => {
     const amount = credits()
     if (!amount) return identity.detail()

@@ -1,9 +1,8 @@
 import { type Component, createEffect, createSignal, For, Show } from "solid-js"
 import { type BillingResources } from "@/api/billingResources"
-import { FLAG_WEEKLY_SUBSCRIPTION_LIMITS } from "@/api/features"
 import { Button } from "@/components/ui/button"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
-import { useCachedFeature } from "@/hooks/useFeatures"
+import { useWeeklyLimit } from "@/hooks/useWeeklyLimit"
 import { useResourceBilling } from "@/hooks/useResourceBilling"
 import { msg, T, useT, Var } from "@/i18n"
 import { formatCredits, formatTimeUntilReset } from "@/lib/billingFormat"
@@ -65,19 +64,14 @@ const ResourceUsageCard: Component<{
 }> = (props) => {
   const t = useT()
   const billing = useResourceBilling(() => props.companyId)
-  const weeklyLimitsEnabled = useCachedFeature(FLAG_WEEKLY_SUBSCRIPTION_LIMITS)
+  const weeklyLimit = useWeeklyLimit(billing.snapshot)
   const pct = (used: number, total: number) =>
     Math.max(0, Math.min(100, Math.round((100 * used) / Math.max(total, 1)))) +
     "%"
   const credits = (value: number) => formatCredits(value, t)
-  const activeWeeklyLimit = (current: BillingResources) =>
-    weeklyLimitsEnabled() ? current.weeklyLimit : undefined
   const [nowMs, setNowMs] = createSignal(Date.now())
   createEffect(
-    () => {
-      const current = billing.snapshot()
-      return current ? activeWeeklyLimit(current)?.weekEnd : undefined
-    },
+    () => weeklyLimit()?.weekEnd,
     (weekEnd) => {
       if (!weekEnd) {
         return
@@ -143,7 +137,7 @@ const ResourceUsageCard: Component<{
             </Show>
             <Show
               when={
-                !activeWeeklyLimit(current()) &&
+                !weeklyLimit() &&
                 current().periodEnd &&
                 current().purchaseType !== "free" &&
                 current().purchaseType !== "deposit"
@@ -156,7 +150,7 @@ const ResourceUsageCard: Component<{
                 </T>
               </p>
             </Show>
-            <Show when={activeWeeklyLimit(current())}>
+            <Show when={weeklyLimit()}>
               {(weekly) => (
                 <div class="space-y-2 text-sm">
                   <div class="flex flex-wrap items-baseline justify-between gap-2">
@@ -283,11 +277,7 @@ const ResourceUsageCard: Component<{
                 </div>
               )}
             </Show>
-            <Show
-              when={
-                !activeWeeklyLimit(current()) && includedAllowance(current())
-              }
-            >
+            <Show when={!weeklyLimit() && includedAllowance(current())}>
               {(allowance) => (
                 <div class="space-y-2 text-sm">
                   <h4 class="font-medium">
@@ -393,7 +383,7 @@ const ResourceUsageCard: Component<{
               </dl>
               <p class="text-xs text-muted-foreground">
                 <Show
-                  when={activeWeeklyLimit(current())}
+                  when={weeklyLimit()}
                   fallback={
                     <T>
                       Monthly usage is applied first, then your credit balance.

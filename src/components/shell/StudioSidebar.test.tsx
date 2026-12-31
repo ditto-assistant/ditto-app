@@ -239,6 +239,7 @@ vi.mock("@/hooks/useStartFeedbackReport", () => ({
   useStartFeedbackReport: () => mocks.startFeedbackReport,
 }))
 vi.mock("@/hooks/useFeatures", () => ({
+  useCachedFeature: (key: string) => () => mocks.featureFlags[key] === true,
   useFeature: (key: string) => () => mocks.featureFlags[key] === true,
   useFeatures: () => ({
     get dataUpdatedAt() {
@@ -667,6 +668,7 @@ describe("Studio sidebar: the agents pane", () => {
     },
   ])("shows a weekly plan as usage: $shown", async ({ weeklyLimit, shown }) => {
     mocks.weeklyLimit = weeklyLimit
+    mocks.featureFlags.weekly_subscription_limits = true
     try {
       render(() => <StudioSidebar />)
       await openMenu(
@@ -676,6 +678,25 @@ describe("Studio sidebar: the agents pane", () => {
       expect(plan).toHaveTextContent(shown)
       expect(plan).toHaveTextContent("2.5B top-up")
       expect(plan).not.toHaveTextContent(/[Pp]lan credits/)
+    } finally {
+      mocks.weeklyLimit = undefined
+      mocks.featureFlags.weekly_subscription_limits = false
+    }
+  })
+  it("keeps the monthly plan text when weekly limits are off", async () => {
+    mocks.weeklyLimit = {
+      remaining: 99,
+      totalLimit: 100,
+      unlimitedActive: false,
+    }
+    try {
+      render(() => <StudioSidebar />)
+      await openMenu(
+        screen.getByRole("button", { name: "Account menu for Rowan Ellis" })
+      )
+      const plan = await screen.findByRole("menuitem", { name: /^Pro/ })
+      expect(plan).toHaveTextContent(/plan credits/)
+      expect(plan).not.toHaveTextContent("weekly")
     } finally {
       mocks.weeklyLimit = undefined
     }
