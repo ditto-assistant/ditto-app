@@ -1624,7 +1624,8 @@ function TodoCard(props: {
         </Show>
       </Show>
       <Show when={expanded()}>
-        <Show when={props.writable && props.item.key}>
+        {/* Finished work has nothing left to ship. Reopening brings this back. */}
+        <Show when={props.writable && props.item.key && !done() && !dropped()}>
           <CodeHandoff
             graph={props.graph}
             alias={props.alias}
