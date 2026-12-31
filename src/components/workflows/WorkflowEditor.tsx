@@ -1,3 +1,4 @@
+import { scrollGuardedToCenter } from "@/lib/scroll-place"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import {
   Loader2,
@@ -179,7 +180,6 @@ import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { LOW_DRAFT_CREDITS, useDraftCredits } from "@/hooks/useDraftCredits"
 import { useFormDraft } from "@/hooks/useFormDraft"
 import { requestSettings } from "@/hooks/useHomeScreen"
-import { useReducedMotion } from "@/hooks/useMediaQuery"
 import { draftRefusal } from "./draftRefusal"
 import { canOpenPlansBeside, openPlansBeside } from "@/lib/openPlans"
 import {
@@ -2034,7 +2034,6 @@ export const WorkflowEditor: Component<{
   // button that was pressed, so focus goes to the report too: left alone it
   // would fall to the page and a keyboard user would lose their place.
   let tryStatusEl: HTMLDivElement | undefined
-  const reducedMotion = useReducedMotion()
   const tryFromActions = () => {
     // It can't start without a value: go to the field that takes it.
     const missing = tryMissing()[0]
@@ -2047,21 +2046,14 @@ export const WorkflowEditor: Component<{
         .find((el) => el.dataset.rehearsalNeed === missing.name)
         ?.querySelector<HTMLElement>("input, select")
       field?.focus({ preventScroll: true })
-      field?.scrollIntoView?.({
-        behavior: reducedMotion() ? "auto" : "smooth",
-        block: "center",
-      })
+      if (field) scrollGuardedToCenter(field)
       return
     }
     tryNow()
     // Nothing started (the button is still there): focus stays on it.
     if (tryOffered()) return
     tryStatusEl?.focus({ preventScroll: true })
-    // Someone who asked for less motion gets the report in view at once.
-    tryStatusEl?.scrollIntoView?.({
-      behavior: reducedMotion() ? "auto" : "smooth",
-      block: "center",
-    })
+    if (tryStatusEl) scrollGuardedToCenter(tryStatusEl)
   }
   // Enter in a one-line field submits a form through its submit button, which
   // is Create. While Try leads, that would create the workflow untried from a

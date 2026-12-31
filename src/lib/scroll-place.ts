@@ -1,4 +1,23 @@
+import { getScrollParent } from "@/lib/preserveScroll"
 import { scrollGuardedTo } from "@/lib/scroll-reset-guard"
+
+/**
+ * Brings `target` to the middle of the page it sits in, or as near as the page
+ * goes. Not scrollIntoView: when that lands at the very top, the page's reset
+ * guard takes it for an accident and puts the old position back.
+ */
+export function scrollGuardedToCenter(target: HTMLElement): void {
+  const scroller = getScrollParent(target)
+  if (!scroller) return
+  const box = target.getBoundingClientRect()
+  const page = scroller.getBoundingClientRect()
+  scrollGuardedTo(
+    scroller,
+    scroller.scrollTop +
+      (box.top + box.height / 2) -
+      (page.top + scroller.clientHeight / 2)
+  )
+}
 
 /** How far each scroller around an element was scrolled. */
 export type ScrollPlace = { element: HTMLElement; top: number }[]

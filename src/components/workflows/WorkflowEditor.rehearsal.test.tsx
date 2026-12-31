@@ -7,12 +7,21 @@ import {
   waitFor,
 } from "@solidjs/testing-library"
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from "vitest"
 import type { RecipeRehearsal, RehearsalStep } from "@/api/recipeRehearsals"
 import type { OutlineBlock } from "@/api/recipes"
 import type { RehearsalPhase } from "@/hooks/useWorkflowRehearsal"
 import { setTestFlags, WORKFLOW_FLAGS_ON } from "@/test/featureFlags"
 import { WorkflowEditor } from "./WorkflowEditor"
+import { installScrollResetGuard } from "@/lib/scroll-reset-guard"
 import { hasBlockingSurfaceLeaveGuard } from "@/lib/surfaceLeaveGuard"
 import type { JSX } from "@solidjs/web"
 
@@ -21,7 +30,6 @@ const rh = vi.hoisted(() => ({
   cancel: vi.fn(),
   track: vi.fn(),
   autosave: vi.fn(),
-  reducedMotion: false,
   outline: [] as OutlineBlock[],
   ctl: null as null | {
     settle: (phase: RehearsalPhase, result?: RecipeRehearsal) => void
@@ -72,7 +80,7 @@ vi.mock("@/hooks/useWorkflowRehearsal", async () => {
 })
 vi.mock("@/hooks/useMediaQuery", () => ({
   useMediaQuery: () => () => false,
-  useReducedMotion: () => () => rh.reducedMotion,
+  useReducedMotion: () => () => false,
 }))
 vi.mock("@/hooks/useConfirmationDialog", () => ({
   useConfirmationDialog: () => ({ requestConfirmation: vi.fn() }),
@@ -153,7 +161,6 @@ beforeEach(() => {
   rh.track.mockReset()
   rh.autosave.mockReset()
   rh.ctl = null
-  rh.reducedMotion = false
   rh.outline = []
   setTestFlags(WORKFLOW_FLAGS_ON)
   flush()
@@ -1108,31 +1115,40 @@ describe("trying comes first on a new workflow", () => {
     expect(report).toHaveAttribute("tabindex", "-1")
   })
 
-  it("scrolls to the report smoothly, or at once for reduced motion", () => {
-    const scrolled = vi.fn()
-    const original = Element.prototype.scrollIntoView
-    Element.prototype.scrollIntoView = scrolled
-    try {
-      renderDraft()
-      fireEvent.click(tryFirstButton()!)
-      flush()
-      expect(scrolled).toHaveBeenLastCalledWith({
-        behavior: "smooth",
-        block: "center",
-      })
-      cleanup()
+  // Both sit near the top, and the page's reset guard undoes a scroll that
+  // lands there unless it is told (DITTO-5150).
+  it.each([
+    { to: "the report", usual: undefined, target: "[role=group]" },
+    { to: "the field", usual: null, target: "[data-rehearsal-need] input" },
+  ])("brings $to into view and stays there", async ({ usual, target }) => {
+    renderDraft(false, usual)
+    const page = document.querySelector("form")!.parentElement!
+    let top = 1052
+    page.style.overflowY = "auto"
+    Object.defineProperties(page, {
+      scrollHeight: { value: 3000 },
+      clientHeight: { value: 600 },
+      scrollTop: {
+        get: () => top,
+        set: (value: number) => {
+          top = value
+        },
+      },
+    })
+    const guard = installScrollResetGuard(page)
+    onTestFinished(guard.dispose)
+    const el = [...document.querySelectorAll<HTMLElement>(target)].find(
+      (x) => usual === null || x.getAttribute("aria-label") === "Trying it once"
+    )!
+    el.getBoundingClientRect = () => new DOMRect(0, 200 - top, 200, 40)
 
-      rh.reducedMotion = true
-      renderDraft()
-      fireEvent.click(tryFirstButton()!)
-      flush()
-      expect(scrolled).toHaveBeenLastCalledWith({
-        behavior: "auto",
-        block: "center",
-      })
-    } finally {
-      Element.prototype.scrollIntoView = original
-    }
+    fireEvent.click(screen.getByRole("button", { name: "Try it" }))
+    flush()
+    fireEvent.scroll(page)
+    // Longer than the guard's frames after a change on the page.
+    await new Promise((done) => setTimeout(done, 200))
+    expect(el).toHaveFocus()
+    expect(top).toBe(0)
   })
 
   it("leaves the Enter that commits composed text (an IME) alone", () => {
