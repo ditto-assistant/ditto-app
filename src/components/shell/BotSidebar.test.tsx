@@ -5191,6 +5191,14 @@ describe("BotSidebar", () => {
       pointerType: "touch",
       focus: false,
     },
+    {
+      input: "pen on mouse-primary",
+      target: "Agent B",
+      detail: 1,
+      touch: false,
+      pointerType: "pen",
+      focus: false,
+    },
   ])(
     "opening $target with $input moves focus to the composer: $focus",
     async ({ target, detail, touch, focus, pointerType }) => {

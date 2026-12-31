@@ -9,7 +9,8 @@ export const clickMovesFocusToComposer = (event: MouseEvent): boolean => {
   // On hybrid devices the primary pointer can differ from this click.
   if ("pointerType" in event) {
     if (event.pointerType === "mouse") return true
-    if (event.pointerType === "touch") return false
+    if (event.pointerType === "touch" || event.pointerType === "pen")
+      return false
   }
   return !window.matchMedia("(pointer: coarse)").matches
 }
