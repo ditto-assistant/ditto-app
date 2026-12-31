@@ -9126,6 +9126,23 @@ button.search-result {
   cursor: default;
 }
 
+.agent-note.is-editing {
+  width: 100%;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
+.agent-note svg {
+  width: 13px;
+  height: 13px;
+}
+
+.agent-note-error {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--destructive);
+  font-size: var(--app-font-meta);
+}
+
 .agent-footer {
   display: flex;
   justify-content: flex-end;
