@@ -95350,7 +95350,6 @@
       "hash": "351f655743801bd8",
       "source": "Workflow cards now update after a scheduled run and no longer show a one-time run as active after it has ended."
     },
-<<<<<<< HEAD
     "Pick an end time in the future.": {
       "hash": "95d69bf6be72305f",
       "source": "Pick an end time in the future."
@@ -95458,7 +95457,7 @@
     "Ends on": {
       "hash": "bfd9598957799ce4",
       "source": "Ends on"
-=======
+    },
     "Avoid offering to send an agent that is already transferring": {
       "source": "Avoid offering to send an agent that is already transferring",
       "hash": "6db072cf73b655c6"
@@ -95490,7 +95489,6 @@
     "Keep buttons visible when an error appears": {
       "hash": "2fdcaf15428bb26c",
       "source": "Keep buttons visible when an error appears"
->>>>>>> origin/main
     }
   }
 }
