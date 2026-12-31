@@ -96633,6 +96633,86 @@
     "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent.": {
       "hash": "7bd2e2a6d9517292",
       "source": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
+    },
+    "Browse lists from one shared cache": {
+      "source": "Browse lists from one shared cache",
+      "hash": "3d96dbf79e6c1a64"
+    },
+    "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab.": {
+      "source": "Chat details now identify assistant files and images as attached or created here, with the time, instead of showing a storage path. Chat details call text attachments 'Text file' and show images in the Media tab.",
+      "hash": "564555790bc3a2d4"
+    },
+    "Control music from the Desktop launcher": {
+      "source": "Control music from the Desktop launcher",
+      "hash": "e9169c9a3fbd91ed"
+    },
+    "Find file details in chat": {
+      "source": "Find file details in chat",
+      "hash": "641ba742ff3c4975"
+    },
+    "Focus the composer only for pointer clicks": {
+      "source": "Focus the composer only for pointer clicks",
+      "hash": "b1bb55c3dfb17127"
+    },
+    "Holding Enter while changing an agent's model no longer triggers repeated actions.": {
+      "source": "Holding Enter while changing an agent's model no longer triggers repeated actions.",
+      "hash": "6182e3230e613c2d"
+    },
+    "Keep keyboard and pointer controls predictable": {
+      "source": "Keep keyboard and pointer controls predictable",
+      "hash": "4423a31fe5beff61"
+    },
+    "Leave the Drive folder filter behind": {
+      "source": "Leave the Drive folder filter behind",
+      "hash": "af23c27aaf454b6d"
+    },
+    "Make file actions clearer": {
+      "source": "Make file actions clearer",
+      "hash": "5fb1ea9d97ee8966"
+    },
+    "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard.": {
+      "source": "Opening a chat focuses the message box when you click with a mouse or trackpad, while touch, pen, keyboard, and assistive-technology navigation keep their place without unexpectedly opening the keyboard.",
+      "hash": "862aa2fa563e94fa"
+    },
+    "Prevent held Enter from repeating model actions": {
+      "source": "Prevent held Enter from repeating model actions",
+      "hash": "b9714b24d4dfd075"
+    },
+    "See what's playing and control playback": {
+      "source": "See what's playing and control playback",
+      "hash": "db8c03a550e3fbd1"
+    },
+    "See where chat files came from": {
+      "source": "See where chat files came from",
+      "hash": "608c6f09ea7f4200"
+    },
+    "See your launcher lists together": {
+      "source": "See your launcher lists together",
+      "hash": "0f897a6c2fb8628a"
+    },
+    "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.": {
+      "source": "The Desktop launcher can show its lists together, making it easier to browse your chats. Earlier chats stay visible until a search has returned results.",
+      "hash": "c741a7abb4474f2d"
+    },
+    "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation.": {
+      "source": "The Files view clears the Google Drive-only filter when you leave its folder, so it won't unexpectedly narrow a later view. File actions also explain invalid names and keep folder filtering from lingering after navigation.",
+      "hash": "ec197609d5945bfc"
+    },
+    "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback.": {
+      "source": "The launcher shows the current song and offers previous, pause, next, shuffle, and loop controls when the music app supports them. You can also use typed commands to control playback.",
+      "hash": "43b86de98b05c369"
+    },
+    "Follow Space merges to completion": {
+      "hash": "2522819183355b64",
+      "source": "Follow Space merges to completion"
+    },
+    "Stay with large Space merges": {
+      "hash": "d1250b19861cd5f1",
+      "source": "Stay with large Space merges"
+    },
+    "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs.": {
+      "hash": "ab9380b2da39af5c",
+      "source": "When a large Space merge takes longer, the merge view now follows the result instead of stopping early. You'll see translated progress messages while the merge runs."
     }
   }
 }
