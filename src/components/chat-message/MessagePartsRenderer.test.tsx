@@ -561,6 +561,26 @@ describe("MessagePartsRenderer activity grouping", () => {
     expect(screen.getByText("Quarterly plan")).toBeInTheDocument()
   })
 
+  it("shows text in angle brackets only where asked to (DITTO-5067)", async () => {
+    const parts = [
+      { type: "text", content: "**Title:** R&D <plan>" },
+    ] as ContentV2[]
+    const draw = (keepsLiteralTags?: boolean) =>
+      render(() => (
+        <MessagePartsRenderer
+          parts={parts}
+          keyPrefix="report"
+          keepsLiteralTags={keepsLiteralTags}
+        />
+      )).container
+    const report = draw(true)
+    await waitFor(() => expect(report).toHaveTextContent("Title: R&D <plan>"))
+    expect(report.querySelector("strong")).toHaveTextContent("Title:")
+    const ordinary = draw()
+    await waitFor(() => expect(ordinary).toHaveTextContent("Title: R&D"))
+    expect(ordinary).not.toHaveTextContent("<plan>")
+  })
+
   it("renders tool search results as a dedicated tool list", () => {
     const parts: ContentV2[] = [
       {
@@ -3119,6 +3139,45 @@ describe("MessagePartsRenderer tool call statuses", () => {
     openActivity()
     expect(screen.getByText("No result recorded")).toBeInTheDocument()
     expect(screen.getByLabelText("No result")).toBeInTheDocument()
+  })
+
+  it.each([
+    ["personal_github_submit_review", "GitHub review"],
+    ["personal_github_merge_pull_request", "Merge pull request"],
+  ])("tells a finished %s from a prepared one", (name, label) => {
+    const parts = (output: string): ContentV2[] => [
+      {
+        type: "tool_call",
+        content: "",
+        toolCall: { id: "call-pr", name, args: "{}" },
+      },
+      {
+        type: "tool_result",
+        content: "",
+        toolCallResponse: { id: "call-pr", output },
+      },
+    ]
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts(JSON.stringify({ receipt: { state: "OK" }, done: true }))}
+        keyPrefix="pr-done"
+      />
+    ))
+    openActivity()
+    expect(screen.getAllByText(label).length).toBeGreaterThan(0)
+    expect(screen.getByLabelText("Completed")).toBeInTheDocument()
+    expect(screen.queryByText("Draft prepared")).toBeNull()
+    cleanup()
+
+    render(() => (
+      <MessagePartsRenderer
+        parts={parts(JSON.stringify({ state: "waiting" }))}
+        keyPrefix="pr-draft"
+      />
+    ))
+    openActivity()
+    expect(screen.getByText("Draft prepared")).toBeInTheDocument()
+    expect(screen.queryByLabelText("Completed")).toBeNull()
   })
 
   it("registers completion for empty tool outputs", () => {

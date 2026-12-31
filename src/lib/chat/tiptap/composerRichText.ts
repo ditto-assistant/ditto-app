@@ -1,3 +1,5 @@
+import { opensTypedEmphasis } from "@/lib/typedMarkdown"
+
 export type RichTextMark = "bold" | "italic" | "strike" | "code"
 
 export interface RichTextSpan {
@@ -155,8 +157,12 @@ function parseInlineMarkdownPieces(
     )
     const canClose =
       before !== "" && !/\s/.test(before) && (char !== "_" || !wordAfter)
-    const canOpen =
-      after !== "" && !/\s/.test(after) && (char !== "_" || !wordBefore)
+    let canOpen =
+      after !== "" &&
+      !/\s/.test(after) &&
+      (char === "_"
+        ? !wordBefore
+        : opensTypedEmphasis(text.slice(Math.max(0, index - 2), index)))
     while (index < end) {
       const top = stack.at(-1)
       const opensNestedBold =
@@ -177,6 +183,8 @@ function parseInlineMarkdownPieces(
         for (const piece of top.pieces)
           push(piece.start, piece.end, [top.mark, ...piece.marks])
         index += top.delimiter.length
+        // What is left of the run follows styled text, not a word: `**a***b*`.
+        if (char !== "_") canOpen = after !== "" && !/\s/.test(after)
       } else if (canOpen && (char !== "~" || end - index >= 2)) {
         const length = char === "~" || end - index >= 2 ? 2 : 1
         const mark: RichTextMark =

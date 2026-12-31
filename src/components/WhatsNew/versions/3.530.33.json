@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Get clearer account transfer feedback",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See errors and account details in the dialog",
+          "description": "Transfer, merge, cancel, and move dialogs now show failures directly. Account transfers also identify each account and explain when a search finds no match or fails."
+        }
+      ]
+    }
+  ]
+}

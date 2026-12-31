@@ -1,5 +1,8 @@
 import { z } from "zod"
 
+/** When something put off comes back. It is hidden until then. */
+const snoozedUntil = z.string().optional()
+
 const actionSchema = z.object({
   kind: z.enum(["approval", "reply", "job"]),
   id: z.string().min(1),
@@ -7,6 +10,7 @@ const actionSchema = z.object({
   provider: z.string().optional(),
   failed: z.boolean().optional(),
   state: z.enum(["skipped", "opened"]).optional(),
+  snoozedUntil,
 })
 /**
  * One email thread waiting for an answer, or a draft they never sent. With
@@ -19,6 +23,7 @@ const emailSchema = z.object({
   label: z.string().optional(),
   waiting: z.boolean().optional(),
   state: z.enum(["skipped"]).optional(),
+  snoozedUntil,
 })
 const workflowSchema = z.object({
   recipeId: z.string().min(1),
@@ -28,6 +33,8 @@ const workflowSchema = z.object({
   runs: z.number().default(1),
   failures: z.number().optional(),
   failing: z.boolean().optional(),
+  state: z.enum(["skipped"]).optional(),
+  snoozedUntil,
 })
 /** A notification channel that got messages. Nobody in it waits for a reply. */
 const updateSchema = z.object({
@@ -35,6 +42,8 @@ const updateSchema = z.object({
   provider: z.string(),
   name: z.string().optional(),
   count: z.number().default(1),
+  state: z.enum(["skipped"]).optional(),
+  snoozedUntil,
 })
 
 /**
@@ -63,6 +72,7 @@ export const digestSchema = z.object({
 export type AwaySnapshot = z.infer<typeof digestSchema>
 export type AwayAction = z.infer<typeof actionSchema>
 export type AwayEmail = z.infer<typeof emailSchema>
+export type AwayUpdate = z.infer<typeof updateSchema>
 export type AwayWorkflow = z.infer<typeof workflowSchema>
 
 /** Whether the summary has rows of its own, and so replaces the written text. */

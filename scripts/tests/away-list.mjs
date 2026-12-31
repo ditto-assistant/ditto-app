@@ -15,6 +15,8 @@ let browser
 async function walk(width) {
   const page = await browser.newPage({
     viewport: { width, height: 844 },
+    hasTouch: width < 500,
+    deviceScaleFactor: process.env.SHOTS ? 2 : 1,
     serviceWorkers: "block",
   })
   await page.route("**/*", (route) =>
@@ -34,11 +36,9 @@ async function walk(width) {
   const list = page.locator("[data-away-list]")
   const headline = (count) =>
     list.getByRole("heading", { name: new RegExp(`^${count} `) }).waitFor()
-  // An opened row has to stay on screen: the feed is pinned to its bottom, so
-  // a growing row pushes what is above it up.
-  const onScreen = async (what, target) => {
-    // The feed follows the row while it grows; wait for it to come to rest.
-    const box = await target.evaluate(
+  // The feed follows a row while it grows; wait for it to come to rest.
+  const atRest = (target) =>
+    target.evaluate(
       (el) =>
         new Promise((resolve) => {
           let last = NaN
@@ -53,6 +53,10 @@ async function walk(width) {
           check()
         })
     )
+  // An opened row has to stay on screen: the feed is pinned to its bottom, so
+  // a growing row pushes what is above it up.
+  const onScreen = async (what, target) => {
+    const box = await atRest(target)
     if (box.top < 0 || box.bottom > 844)
       failures.push(`${width}: ${what} is at ${box.top} to ${box.bottom}`)
   }
@@ -128,6 +132,67 @@ async function walk(width) {
   await onScreen("the approval", approve)
   await approve.click()
   await headline("Two")
+  if (width < 500) {
+    // A real touch, so the browser decides what is a scroll.
+    const client = await page.context().newCDPSession(page)
+    const touch = (type, x, y) =>
+      client.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints: type === "touchEnd" ? [] : [{ x, y }],
+      })
+    const swipe = async (target, dx, dy = 0, shot) => {
+      await target.scrollIntoViewIfNeeded()
+      await atRest(target)
+      const box = await target.boundingBox()
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2
+      await touch("touchStart", x, y)
+      for (let i = 1; i <= 8; i++)
+        await touch("touchMove", x + (dx * i) / 8, y + (dy * i) / 8)
+      if (shot && process.env.SHOTS)
+        await page.screenshot({ path: `${process.env.SHOTS}/${shot}.png` })
+      await touch("touchEnd")
+    }
+    const row = (name) =>
+      list.locator("[data-away-swipe]").filter({ hasText: name })
+    const job = row("Agent task updates")
+    await swipe(job, -30)
+    await swipe(job, 20, 120)
+    await headline("Two")
+    await swipe(row("GitHub digest"), 170, 0, "snooze-swipe")
+    const picker = list.getByRole("group", { name: /^Snooze until:/ })
+    await picker.waitFor()
+    await page.waitForFunction(
+      () => !document.querySelector(".overflow-x-clip[data-away-swipe]")
+    )
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/snooze-picker.png` })
+    await picker.getByRole("button", { name: /^Tomorrow/ }).click()
+    await list.getByText(/^Snoozed until .+: GitHub digest$/).waitFor()
+    await swipe(job, -170, 0, "dismiss-swipe")
+    await list.getByText("Dismissed: Agent task updates").waitFor()
+    // Two at once: the second does not wait for the first to be saved.
+    await swipe(row("Theo Marsh"), -170, 0, "dismiss-reply")
+    await swipe(row("Prepare the weekly report"), -170)
+    await list.getByText("Dismissed: Theo Marsh").waitFor()
+    await list.getByText("Dismissed: Approval").waitFor()
+    // One draft is left, and nobody waits for that.
+    await headline("Nobody")
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/put-away.png` })
+  } else {
+    await list
+      .getByRole("button", { name: "Dismiss: Agent task updates" })
+      .click()
+    await list.getByText("Dismissed: Agent task updates").waitFor()
+    await list.getByText("GitHub digest").hover()
+    if (process.env.SHOTS)
+      await page.screenshot({ path: `${process.env.SHOTS}/desktop.png` })
+    await list.getByRole("button", { name: "Snooze: GitHub digest" }).click()
+    await list.getByRole("button", { name: "In 3 hours" }).click()
+    await list.getByText(/^Snoozed until .+: GitHub digest$/).waitFor()
+    await headline("Two")
+  }
   const wide = await list.evaluate((el) => el.scrollWidth - el.clientWidth)
   if (wide > 0) failures.push(`${width}: the list is ${wide}px too wide`)
   await page.close()

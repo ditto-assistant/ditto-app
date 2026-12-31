@@ -146,6 +146,24 @@ describe("Space Library actions", () => {
       }
     )
   })
+  it("clears a copy conflict but keeps the typed path when switching Spaces", async () => {
+    mocks.request
+      .mockReset()
+      .mockRejectedValueOnce(new Error("Conflict", { cause: { status: 409 } }))
+    mount("copy")
+    const field = await screen.findByRole("textbox")
+    await fireEvent.input(field, { target: { value: "Notes/Plan" } })
+    await click("Create copy")
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "that path is already taken"
+    )
+    await fireEvent.change(screen.getByRole("combobox"), {
+      target: { value: "" },
+    })
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(field).toHaveValue("Notes/Plan")
+    expect(mocks.request).toHaveBeenCalledTimes(1)
+  })
   it("names a copy in the same Space after the name in the dialog", async () => {
     mocks.request.mockReset().mockResolvedValueOnce({
       id: "new",
@@ -166,6 +184,60 @@ describe("Space Library actions", () => {
         }),
       })
     )
+  })
+  describe("moving to a folder (DITTO-5053)", () => {
+    const mountMove = (path = "Notes/report.md") => {
+      mocks.request.mockReset().mockResolvedValue({ ...file, revision: 8 })
+      render(() => (
+        <QueryClientProvider client={new QueryClient()}>
+          <SpaceFileDialog
+            action="move"
+            file={{ ...file, path }}
+            folders={["", "Notes", "Work/2026"]}
+            onClose={vi.fn()}
+          />
+        </QueryClientProvider>
+      ))
+    }
+    const optionNames = () =>
+      screen.getAllByRole("option").map((option) => option.textContent)
+
+    it("moves the file to a folder picked from the list", async () => {
+      mountMove()
+      const picker = await screen.findByRole("combobox", { name: "Folder" })
+      expect(optionNames()).toEqual(["Top level", "Notes", "Work/2026"])
+      expect(picker).toHaveValue("Notes")
+      await fireEvent.change(picker, { target: { value: "Work/2026" } })
+      expect(screen.getByRole("textbox")).toHaveValue("Work/2026/Report")
+      await click("Move file")
+      await waitFor(() =>
+        expect(mocks.request).toHaveBeenCalledWith(
+          expect.any(String),
+          expect.objectContaining({
+            body: expect.objectContaining({ path: "Work/2026/report.md" }),
+          })
+        )
+      )
+    })
+
+    it("moves a file back to the top level", async () => {
+      mountMove()
+      const picker = await screen.findByRole("combobox", { name: "Folder" })
+      await fireEvent.change(picker, { target: { value: "" } })
+      expect(screen.getByRole("textbox")).toHaveValue("Report")
+      expect(screen.getByRole("button", { name: "Move file" })).toBeEnabled()
+    })
+
+    it("follows a typed folder and keeps a typed name", async () => {
+      mountMove()
+      const picker = await screen.findByRole("combobox", { name: "Folder" })
+      const field = screen.getByRole("textbox")
+      await fireEvent.input(field, { target: { value: "Trips/Plan" } })
+      expect(picker).toHaveDisplayValue("New folder: Trips")
+      await fireEvent.change(picker, { target: { value: "Notes" } })
+      expect(field).toHaveValue("Notes/Plan")
+      expect(optionNames()).toEqual(["Top level", "Notes", "Work/2026"])
+    })
   })
   it("says why a copy can't take the original's own name", async () => {
     mount("copy")

@@ -1,0 +1,34 @@
+{
+  "sections": [
+    {
+      "title": "Work with long agent names more easily",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep agent names and chats in place",
+          "description": "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach."
+        }
+      ]
+    },
+    {
+      "title": "Choose how to subscribe",
+      "features": [
+        {
+          "type": "new",
+          "title": "Lock alpha to a subscription",
+          "description": "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving."
+        }
+      ]
+    },
+    {
+      "title": "Keep task chats visible",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "See the end of your chat above the message box",
+          "description": "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header."
+        }
+      ]
+    }
+  ]
+}

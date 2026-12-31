@@ -1455,6 +1455,15 @@ export default function Shell(props: ShellProps) {
               }
               aria-expanded={!desktopSidebarCollapsed() ? "true" : "false"}
               aria-controls="desktop-context-pane"
+              onKeyDown={(event) => {
+                // Dismissing Search can return focus here before Enter is released.
+                if (
+                  event.key === "Enter" &&
+                  event.repeat &&
+                  !isComposingKey(event)
+                )
+                  event.preventDefault()
+              }}
               onClick={toggleDesktopSidebar}
             >
               <BrandIcon name="sidebar" />
@@ -2512,10 +2521,12 @@ function ShellHeader(props: {
       <StudioHeaderCard />
       <div class="studio-header-leading">
         <SetupEscapeButton />
-        {/* The one exit from Settings, at every width: back to the chat (or
-          page) it was opened from. Escape does the same on
-          desktop (ditto-app#2962). */}
-        <Show when={configurationSpace()}>
+        {/* The one exit from Settings on desktop: back to the chat (or page)
+          it was opened from, as Escape does (ditto-app#2962). Phones leave
+          Settings as they leave every page, by the arrow back to the agents
+          below; two arrows side by side said nothing about which is which
+          (DITTO-5142). */}
+        <Show when={props.isDesktop && configurationSpace()}>
           <button
             type="button"
             class="studio-icon-button studio-back"

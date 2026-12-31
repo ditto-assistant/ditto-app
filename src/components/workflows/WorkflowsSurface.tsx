@@ -65,6 +65,7 @@ import { cronError, formatCron } from "@/components/automations/cronFormat"
 import { RecipeDetail } from "@/components/recipes/RecipeDetail"
 import { useSelectedKgWritable } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { RecipeRunDetail } from "@/components/recipes/RecipeRunDetail"
+import type { RunSortOrder } from "@/components/recipes/runPresentation"
 import {
   lastRunDecision,
   lastRunFoundNothing,
@@ -79,6 +80,7 @@ import { WorkflowAttentionChip } from "./WorkflowAttentionBadges"
 import {
   completionSummaryText,
   isCompletedByLimit,
+  isOneTimeDone,
   runsLeftLabel,
 } from "./runBudget"
 import {
@@ -126,6 +128,11 @@ import { retainedQueryData } from "./retainedQueryData"
 import { RunUnavailable } from "./RunUnavailable"
 import { runAfterSurfaceLeave } from "@/lib/surfaceLeaveGuard"
 import { registerSettingsEscapeStep } from "@/lib/settingsEscapeStep"
+import {
+  readScrollPlace,
+  returnToScrollPlace,
+  type ScrollPlace,
+} from "@/lib/scroll-place"
 import { scrollPageToTop } from "@/lib/scroll-reset-guard"
 import { toast } from "@/lib/toast"
 import { hasErrorStatus } from "@/types/errors"
@@ -367,6 +374,18 @@ const WorkflowsSurface: Component = () => {
       { r: id ?? undefined, a: undefined, run: undefined },
       { replace: true }
     )
+  // Run now on a row whose workflow has inputs: its page opens asking for them.
+  // Held until the form closes or the page is left, so a remount of the page
+  // while its queries settle keeps the form.
+  let askInputsFor: string | undefined
+  const collectInputs = (id: string) => {
+    askInputsFor = id
+    openRecipe(id)
+  }
+  // A row's workflow opens on its own page straight away; without one at hand,
+  // the schedule's link finds the right page (see linkedPage).
+  const openScheduled = (row: { automation: Automation; recipe?: Recipe }) =>
+    row.recipe ? openRecipe(row.recipe.id) : openAutomation(row.automation.id)
   // Moving between the list, a workflow's page and a run is a page change:
   // start each at the top. Otherwise opening a run from a long page, or the new
   // workflow after scrolling the editor, lands mid-page with its header hidden.
@@ -374,9 +393,59 @@ const WorkflowsSurface: Component = () => {
   // otherwise put the old offset back once the taller list mounts again;
   // scrollPageToTop tells it this one is intended.
   const [scrollRoot, setScrollRoot] = createSignal<HTMLDivElement>()
+  let stopReturning: (() => void) | undefined
+  onCleanup(() => stopReturning?.())
+  const startAtTop = () => {
+    stopReturning?.()
+    scrollPageToTop(scrollRoot())
+  }
+
+  // The exception: coming back from a run. The workflow's page is then the one
+  // the run was opened from, so it is put back as it was left: the same place,
+  // and focus on the control that opened the run.
+  let runOpenedFrom:
+    | {
+        recipeId: string | null
+        automationId: string | null
+        // The schedule whose run it is, when the run's address names that
+        // instead of the workflow. Going back passes through its link.
+        viaAutomationId?: string
+        scroll: ScrollPlace
+        // Which of the controls that open this run was pressed.
+        opener?: { runId: string; index: number }
+      }
+    | undefined
+  const runOpeners = (runId: string) =>
+    Array.from(
+      scrollRoot()?.querySelectorAll<HTMLElement>("[data-run-id]") ?? []
+    ).filter((el) => el.dataset.runId === runId)
+  const rememberPage = (runId: string, viaAutomationId?: string) => {
+    const index = runOpeners(runId).findIndex((el) =>
+      el.contains(document.activeElement)
+    )
+    runOpenedFrom = {
+      recipeId: selectedRecipeId(),
+      automationId: selectedAutomationId(),
+      viaAutomationId,
+      scroll: readScrollPlace(scrollRoot()),
+      opener: index === -1 ? undefined : { runId, index },
+    }
+  }
+  // The run history's order on the page it was last changed on.
+  let runOrderPick: { page: string; order: RunSortOrder } | undefined
+  const runOrderPage = () => selectedRecipeId() ?? selectedAutomationId() ?? ""
+  const pickedRunOrder = () =>
+    runOrderPick?.page === runOrderPage() ? runOrderPick.order : undefined
+  const pickRunOrder = (order: RunSortOrder) => {
+    runOrderPick = { page: runOrderPage(), order }
+  }
 
   const openRun = (id: string | null) =>
     setParams({ run: id ?? undefined }, { replace: true })
+  const openRunFromPage = (id: string) => {
+    rememberPage(id)
+    openRun(id)
+  }
   // Open a recipe run from OUTSIDE the recipe's own detail view (the approvals
   // inbox). Both params are required: ?run= alone is read as an automation run,
   // so the recipe id is what makes an inbox row addressable at all.
@@ -515,17 +584,43 @@ const WorkflowsSurface: Component = () => {
   } | null>(null)
   let seedNonce = 0
   createEffect(
-    () => [
-      selectedAutomationId(),
-      selectedRecipeId(),
-      selectedRunId(),
-      creatingNew(),
-      editorSeed()?.n,
-    ],
-    (_, previous) => {
+    () =>
+      [
+        selectedAutomationId(),
+        selectedRecipeId(),
+        selectedRunId(),
+        creatingNew(),
+        editorSeed()?.n,
+      ] as const,
+    ([automationId, recipeId, runId, creating], previous) => {
       if (previous === undefined) return
-      scrollPageToTop(scrollRoot())
-      holdFocus(viewFocusTarget)
+      if (creating || runId || recipeId !== askInputsFor)
+        askInputsFor = undefined
+      const from = runOpenedFrom
+      const backOnPage =
+        !!from &&
+        !creating &&
+        !runId &&
+        recipeId === from.recipeId &&
+        automationId === from.automationId
+      // Still on the run, or on its schedule's link on the way back.
+      const away =
+        !!from &&
+        !creating &&
+        (runId
+          ? recipeId === from.recipeId || automationId === from.viaAutomationId
+          : !!from.viaAutomationId && automationId === from.viaAutomationId)
+      if (!away) runOpenedFrom = undefined
+      startAtTop()
+      if (!from || !backOnPage) {
+        holdFocus(viewFocusTarget)
+        return
+      }
+      stopReturning = returnToScrollPlace(from.scroll)
+      const { opener } = from
+      holdFocus(
+        opener ? () => runOpeners(opener.runId)[opener.index] : viewFocusTarget
+      )
     }
   )
 
@@ -853,8 +948,8 @@ const WorkflowsSurface: Component = () => {
     recipeId?: string
   }) => {
     closeEditor()
-    if (existing?.automationId) openAutomation(existing.automationId)
-    else if (existing?.recipeId) openRecipe(existing.recipeId)
+    if (existing?.recipeId) openRecipe(existing.recipeId)
+    else if (existing?.automationId) openAutomation(existing.automationId)
   }
 
   // A workflow drafted outside this page (a chat turn's "Save as workflow"):
@@ -1104,17 +1199,21 @@ const WorkflowsSurface: Component = () => {
       automationsQ.refetch(),
       recipesQ.refetch(),
     ])
-    if (!created && !saved.open) return
+    if (!created && !saved.open) {
+      // Saved without its schedule: this page's address was the schedule's.
+      if (selectedAutomationId() && !saved.automationId)
+        openRecipe(saved.recipeId)
+      return
+    }
     setOpeningCreated(true)
-    if (saved.automationId) openAutomation(saved.automationId)
-    else openRecipe(saved.recipeId)
+    openRecipe(saved.recipeId)
     void refetched.then(() => {
       setOpeningCreated(false)
       // The selection effect resets scroll when ?r=/?a= changes, but the page
       // itself only renders once the list lands, after the router's transition
       // — by then the editor's scroll offset had come back. Start the new page
       // at its title once it has actually painted.
-      requestAnimationFrame(() => scrollPageToTop(scrollRoot()))
+      requestAnimationFrame(startAtTop)
       holdFocus(viewFocusTarget)
     })
   }
@@ -1155,6 +1254,51 @@ const WorkflowsSurface: Component = () => {
     !unlistedAutomation()
   const selectedAutomation = createMemo(
     () => listedAutomation() ?? unlistedAutomation()
+  )
+  // A schedule and the workflow it runs are one thing to a person, so both
+  // open the workflow's page, which has the steps, every run and the schedule.
+  // The schedule's own page is for one that has no such page: a goal or a
+  // script on its own, a workflow this account can't read, or a schedule in a
+  // space whose list isn't loaded here (the workflow's page wouldn't show it).
+  const linkedWorkflowId = () => {
+    const a = selectedRunId() ? null : selectedAutomation()
+    if (!a || a.executionMode !== "recipe" || a.status === "draft")
+      return undefined
+    return a.recipeId || undefined
+  }
+  const linkedListed = () =>
+    recipesData()?.recipes.some((r) => r.id === linkedWorkflowId()) ?? false
+  const linkedWorkflowQ = useRecipe(() =>
+    linkedListed() || (recipesData() === undefined && !recipesQ.isError)
+      ? undefined
+      : linkedWorkflowId()
+  )
+  const linkedPage = createMemo<
+    { state: "none" | "pending" } | { state: "open"; id: string }
+  >(() => {
+    const id = linkedWorkflowId()
+    if (!id) return { state: "none" }
+    const schedules = recipeSchedules(
+      id,
+      mainAutomationsData()?.automations,
+      automationsData()?.automations
+    )
+    if (!schedules)
+      return { state: mainAutomationsQ.isError ? "none" : "pending" }
+    if (!schedules.some((s) => s.id === selectedAutomationId()))
+      return { state: "none" }
+    if (linkedListed() || linkedWorkflowQ.isSuccess)
+      return { state: "open", id }
+    return { state: linkedWorkflowQ.isError ? "none" : "pending" }
+  })
+  createEffect(
+    () => {
+      const page = linkedPage()
+      return page.state === "open" ? page.id : undefined
+    },
+    (id) => {
+      if (id) openRecipe(id)
+    }
   )
   const listedRecipe = createMemo(() => {
     const id = selectedRecipeId()
@@ -1205,7 +1349,7 @@ const WorkflowsSurface: Component = () => {
       : a.triggerType === "once"
         ? a.runAt
           ? t(msg("Once at {{time}}"), {
-              time: new Date(a.runAt).toLocaleString(),
+              time: fmtShortDateTime(a.runAt),
             })
           : t(msg("Once"))
         : formatCron(a.cronExpr, a.timezone)
@@ -1289,7 +1433,11 @@ const WorkflowsSurface: Component = () => {
                       }
                       fallback={
                         <Show
-                          when={selectedAutomation() || selectedRecipe()}
+                          when={
+                            selectedRecipe() ||
+                            (selectedAutomation() &&
+                              linkedPage().state === "none")
+                          }
                           fallback={
                             <p
                               role="status"
@@ -1305,7 +1453,10 @@ const WorkflowsSurface: Component = () => {
                               <AutomationDetail
                                 automation={selectedAutomation() as Automation}
                                 onBack={() => openAutomation(null)}
-                                onSelectRun={openRun}
+                                onPageChange={startAtTop}
+                                initialRunOrder={pickedRunOrder()}
+                                onRunOrderChange={pickRunOrder}
+                                onSelectRun={openRunFromPage}
                                 onDelete={() =>
                                   askToDelete(
                                     selectedAutomation() as Automation,
@@ -1354,7 +1505,24 @@ const WorkflowsSurface: Component = () => {
                                 )
                               }}
                               onBack={() => openRecipe(null)}
-                              onSelectRun={openRun}
+                              askInputs={askInputsFor === selectedRecipeId()}
+                              onInputsClosed={() => {
+                                askInputsFor = undefined
+                              }}
+                              onPageChange={startAtTop}
+                              initialRunOrder={pickedRunOrder()}
+                              onRunOrderChange={pickRunOrder}
+                              onSelectRun={openRunFromPage}
+                              onSelectScheduleRun={(automationId, runId) => {
+                                rememberPage(runId, automationId)
+                                openAutomationRun(automationId, runId)
+                              }}
+                              onRemoveSchedule={(schedule) =>
+                                void askToDelete(schedule, async (remove) => {
+                                  await remove()
+                                  holdFocus(viewFocusTarget)
+                                })
+                              }
                               onDeleted={() => openRecipe(null)}
                               writable={isWritable()}
                             />
@@ -1659,7 +1827,7 @@ const WorkflowsSurface: Component = () => {
                                             onConfigure={() =>
                                               editWorkflow(row)
                                             }
-                                            onCollectInputs={openRecipe}
+                                            onCollectInputs={collectInputs}
                                             onRun={startRecipeRun}
                                             writable={isWritable()}
                                             onRestore={(id) =>
@@ -1684,12 +1852,11 @@ const WorkflowsSurface: Component = () => {
                                           scheduleLabel={scheduleLabel}
                                           usage={automationUsage}
                                           onOpen={() =>
-                                            openAutomation(
-                                              (
-                                                row as {
-                                                  automation: Automation
-                                                }
-                                              ).automation.id
+                                            openScheduled(
+                                              row as {
+                                                automation: Automation
+                                                recipe?: Recipe
+                                              }
                                             )
                                           }
                                           onOpenFinalRun={() => {
@@ -2043,7 +2210,9 @@ const AutomationRow: Component<{
               }
             >
               <span class="rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">
-                <T>paused</T>
+                <Show when={isOneTimeDone(a())} fallback={<T>paused</T>}>
+                  <T>Finished</T>
+                </Show>
               </span>
             </Show>
             <ChevronRight size={14} class="text-muted-foreground" />

@@ -1,3 +1,4 @@
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { agentDisplayLabels } from "@/lib/agentDisplayLabels"
 import { Check, GitMerge } from "lucide-solid"
 import {
@@ -15,6 +16,10 @@ import {
   mergeCandidates,
 } from "@/components/agents/agentMoveMerge"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { Input } from "@/components/ui/input"
 import {
   Dialog,
@@ -22,6 +27,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPinnedActions,
   DialogTitle,
 } from "@/components/ui/dialog"
 import { useMergeChatAgents } from "@/hooks/useChatAgents"
@@ -54,6 +60,7 @@ export const MergeAgentsDialog: Component<{
 }> = (props) => {
   const t = useT()
   const merge = useMergeChatAgents()
+  const failure = createDialogFailure(() => props.open && props.agent.id)
   const [searchText, setSearchText] = createSignal("")
   const search = useThreadSearch(() => (props.open ? searchText() : ""))
   const [selectedTarget, setSelectedTarget] = createSignal<ChatAgent>()
@@ -98,6 +105,7 @@ export const MergeAgentsDialog: Component<{
   )
   const choose = (id: string) => {
     if (merge.isPending) return
+    failure.clear()
     const found = candidates().find((item) => item.id === id)
     setSelectedTarget(found ? snapshot(found) : undefined)
   }
@@ -123,6 +131,7 @@ export const MergeAgentsDialog: Component<{
     const found = target()
     if (!found || merge.isPending) return
     const submitted = generation
+    const failed = failure.begin()
     merge
       .mutate({
         targetAgentId: found.id,
@@ -139,7 +148,9 @@ export const MergeAgentsDialog: Component<{
           props.onOpenChange(false)
         }
       })
-      .catch(() => {})
+      .catch((error) => {
+        failed(error, { operation: t(msg("Failed to merge agents")) })
+      })
   }
 
   return (
@@ -148,7 +159,8 @@ export const MergeAgentsDialog: Component<{
         <DialogHeader>
           <DialogTitle>
             <T>
-              Merge <Var>{sourceName()}</Var> into another agent
+              Merge <Var>{agentNameInSentence(sourceName())}</Var> into another
+              agent
             </T>
           </DialogTitle>
           <DialogDescription>
@@ -156,7 +168,7 @@ export const MergeAgentsDialog: Component<{
               msg(
                 "Everything in {{source}} moves to the agent you choose. Then {{source}} is removed for good. This can't be undone."
               ),
-              { source: sourceName() }
+              { source: agentNameInSentence(sourceName()) }
             )}
           </DialogDescription>
         </DialogHeader>
@@ -305,25 +317,28 @@ export const MergeAgentsDialog: Component<{
           </Show>
         </div>
 
-        <DialogFooter class="gap-2">
-          <Button variant="outline" onClick={() => props.onOpenChange(false)}>
-            <T>Cancel</T>
-          </Button>
-          <Button
-            disabled={!target() || merge.isPending}
-            onKeyDown={(event) => {
-              // A failed merge can re-enable the button before keyup.
-              if (event.key !== "Enter" || !event.repeat) return
-              if (!isComposingKey(event)) event.preventDefault()
-            }}
-            onClick={confirm}
-          >
-            <GitMerge class="h-4 w-4" />
-            <Show when={merge.isPending} fallback={<T>Merge agents</T>}>
-              <T>Merging…</T>
-            </Show>
-          </Button>
-        </DialogFooter>
+        <DialogPinnedActions>
+          <DialogFailure failure={failure.current()} />
+          <DialogFooter class="gap-2">
+            <Button variant="outline" onClick={() => props.onOpenChange(false)}>
+              <T>Cancel</T>
+            </Button>
+            <Button
+              disabled={!target() || merge.isPending}
+              onKeyDown={(event) => {
+                // A failed merge can re-enable the button before keyup.
+                if (event.key !== "Enter" || !event.repeat) return
+                if (!isComposingKey(event)) event.preventDefault()
+              }}
+              onClick={confirm}
+            >
+              <GitMerge class="h-4 w-4" />
+              <Show when={merge.isPending} fallback={<T>Merge agents</T>}>
+                <T>Merging…</T>
+              </Show>
+            </Button>
+          </DialogFooter>
+        </DialogPinnedActions>
       </DialogContent>
     </Dialog>
   )

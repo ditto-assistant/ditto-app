@@ -51,7 +51,11 @@ vi.mock("@/hooks/useThreads", () => ({
 }))
 
 vi.mock("@/hooks/useTopSubjects", () => ({
-  useTopSubjects: () => ({ isLoading: () => false, topSubjects: () => [] }),
+  useTopSubjects: () => ({
+    isLoading: () => false,
+    topSubjects: () => [],
+    error: () => null,
+  }),
 }))
 
 vi.mock("@/hooks/useUnifiedMemorySearch", () => ({

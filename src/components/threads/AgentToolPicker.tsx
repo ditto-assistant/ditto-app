@@ -469,7 +469,7 @@ export function AgentToolPicker(props: {
       </Show>
 
       <div
-        class="grid grid-cols-2 gap-1 rounded-2xl border border-border bg-muted/30 p-1"
+        class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-1 rounded-2xl border border-border bg-muted/30 p-1"
         role="radiogroup"
         aria-label={t(msg("Tool access"))}
         onKeyDown={onModeKeyDown}
@@ -487,7 +487,7 @@ export function AgentToolPicker(props: {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="block text-sm font-semibold">
               <T>All tools</T>
             </span>
@@ -512,7 +512,7 @@ export function AgentToolPicker(props: {
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <span>
+          <span class="min-w-0 [overflow-wrap:anywhere]">
             <span class="block text-sm font-semibold">
               <T>Limited access</T>
             </span>

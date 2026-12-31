@@ -208,7 +208,8 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     rollouts.answer = { variant: "treatment", arm: "treatment" }
     render(() => <ConversationalWelcome phase="agreed" />)
     await waitFor(() => expect(rollouts.assignments).toHaveLength(1))
-    // Pending: neither setup on screen, nothing reported.
+    // Pending: the person's own answer, neither setup, nothing reported.
+    const agreed = screen.getByTestId("consent-agreed")
     expect(askAnything()).toBeNull()
     expect(screen.queryByTestId("setup-inbox")).toBeNull()
     expect(rollouts.exposures).toEqual([])
@@ -216,6 +217,8 @@ describe("setup variant and exposure (DITTO-2989)", () => {
     await waitFor(() =>
       expect(screen.getByTestId("setup-inbox")).toBeInTheDocument()
     )
+    // The same bubble stays while the setup arrives below it.
+    expect(screen.getByTestId("consent-agreed")).toBe(agreed)
     await waitFor(() => expect(rollouts.exposures).toHaveLength(1))
     expect(rollouts.exposures[0]).toMatchObject({
       variant: "treatment",

@@ -20,6 +20,7 @@ import {
 import { msg, T, useT, Var } from "@/i18n"
 import { fmtCost, fmtDateTime, StatusBadge } from "./automationsShared"
 import { triggerLabel } from "@/components/recipes/recipeLabels"
+import { readableRunError } from "@/components/recipes/runPresentation"
 
 /**
  * AutomationRunDetail makes a single run fully observable: terminal status,
@@ -135,7 +136,7 @@ export const AutomationRunDetail: Component<{
             <span class="font-medium">
               {run()!.errorCode || t(msg("error"))}:
             </span>{" "}
-            {run()!.errorMessage}
+            {readableRunError(run()!.errorMessage)}
           </div>
         </Show>
 

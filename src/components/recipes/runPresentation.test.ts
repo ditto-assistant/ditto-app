@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type {
+  InputParam,
   Recipe,
   RecipeProposedAction,
   RecipeRun,
@@ -18,14 +19,18 @@ import {
   isFirstCompletedRun,
   outputPreview,
   outputToMarkdown,
+  readableRunError,
   reconnectTarget,
   runAgainFixes,
   runDecision,
   runFailure,
+  runInputLines,
   runInputs,
+  runInputSummary,
   runProgress,
   selectFinalOutput,
   selectResultStep,
+  shortenText,
   sortRuns,
   stepToolNames,
   stoppedAtLine,
@@ -715,6 +720,7 @@ describe("a failed run", () => {
     expect(f).toEqual({
       reason: REASON,
       code: "output_format",
+      codeStep: false,
       step: { number: 1, name: "Research and compare pricing" },
       // The step is named above it; the detail is what went wrong.
       detail: DETAIL,
@@ -769,6 +775,25 @@ describe("a failed run", () => {
     expect(runAgainFixes(f)).toBe(false)
   })
 
+  it.each([
+    ["step 0 (Step 1) failed: boom", "step 1 (Step 1) failed: boom"],
+    ["step 9 (A (b)) failed: x", "step 10 (A (b)) failed: x"],
+    [
+      "step 0 (Send) failed after approval: x",
+      "step 1 (Send) failed after approval: x",
+    ],
+    [
+      'sub-workflow "Digest" child failed: step 1 (Read) failed: x',
+      'sub-workflow "Digest" child failed: step 2 (Read) failed: x',
+    ],
+    // Only the runner's own prefix counts from zero.
+    ["step 1 (Read): needs a goal", "step 1 (Read): needs a goal"],
+    ["Error: step 0 (Read) failed: x", "Error: step 0 (Read) failed: x"],
+    ["", ""],
+  ])("numbers the step from one in %j", (stored, shown) => {
+    expect(readableRunError(stored)).toBe(shown)
+  })
+
   it("has no step to name for a failure outside any step", () => {
     const f = runFailure({ errorMessage: "context deadline exceeded" }, [])
     expect(f.step).toBeNull()
@@ -787,9 +812,68 @@ describe("a failed run", () => {
       runInputs({ context: { inputs: { repo: "a/b", days: 7 }, merged: [] } })
     ).toEqual({ repo: "a/b", days: 7 })
     expect(runInputs({ context: { inputs: {} } })).toBeUndefined()
-    expect(runInputs({ context: { merged: [] } })).toBeUndefined()
+    expect(
+      runInputs({ context: { merged: [] }, currentStep: 1 })
+    ).toBeUndefined()
     expect(runInputs({ context: undefined })).toBeUndefined()
     expect(runInputs({ context: "inputs" })).toBeUndefined()
+  })
+
+  // DITTO-5128: such a run keeps the values as they were sent, for good.
+  it("reads the inputs of a run that failed at its first step", () => {
+    const failed = { currentStep: 0, frontier: null }
+    expect(
+      runInputs({ ...failed, context: { city: "Boston", event: { id: 1 } } })
+    ).toEqual({ city: "Boston" })
+    expect(runInputs({ ...failed, context: { event: {} } })).toBeUndefined()
+    expect(
+      runInputs({ context: { city: "Boston" }, frontier: ["s2"] })
+    ).toBeUndefined()
+  })
+
+  it("lists a run's inputs by label, in the workflow's order", () => {
+    const param = (name: string, over: Partial<InputParam> = {}) =>
+      ({
+        name,
+        type: "string",
+        required: false,
+        description: "",
+        ...over,
+      }) as InputParam
+    const params = [
+      param("city", { label: "City" }),
+      param("urgent", { type: "boolean" }),
+      param("notes"),
+    ]
+    const inputs = {
+      old_name: ["a", "b"],
+      notes: " ",
+      urgent: false,
+      city: "Boston",
+    }
+    const lines = runInputLines({ context: { inputs } }, params, t)
+    expect(lines.map((l) => [l.label, l.value])).toEqual([
+      ["City", "Boston"],
+      ["Urgent", "No"],
+      ["Old name", "a, b"],
+    ])
+    expect(runInputSummary(lines)).toBe(
+      "City: Boston · Urgent: No · Old name: a, b"
+    )
+    // Values not yet sorted into "inputs" may hold things nobody typed.
+    expect(
+      runInputLines({ context: inputs }, params, t).map((l) => l.name)
+    ).toEqual(["city", "urgent"])
+  })
+
+  it("keeps a long input to a short line", () => {
+    const line = (value: string) => [{ name: "n", label: "Notes", value }]
+    expect(runInputSummary(line("one\n\ntwo"))).toBe("Notes: one two")
+    expect(runInputSummary(line("x".repeat(500)))).toBe(
+      `Notes: ${"x".repeat(120)}…`
+    )
+    // Not through the middle of an emoji.
+    expect(shortenText("ab😀cd", 3)).toBe("ab…")
   })
 
   describe("reconnectTarget", () => {

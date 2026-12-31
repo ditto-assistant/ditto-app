@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "More flexible desktop launcher",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Set up a chat in any order",
+          "description": "You can now complete the launcher’s chat setup steps in any order, and new chats can show their picture as they’re created."
+        },
+        {
+          "type": "improved",
+          "title": "Load chat lists faster",
+          "description": "The launcher now shows an app’s chats sooner, so you can get to the conversation you want more quickly."
+        }
+      ]
+    }
+  ]
+}

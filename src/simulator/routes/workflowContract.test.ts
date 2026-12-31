@@ -548,6 +548,7 @@ describe("a run that failed", () => {
       reason: REASON,
       code: "output_format",
       step: { number: 2, name: "Research and compare pricing" },
+      codeStep: false,
       detail:
         "output_format: the step's answer did not match its declared output: the answer was not JSON",
     })

@@ -3057,7 +3057,7 @@ describe("FilePreview", () => {
 
     const input = screen.getByRole("textbox", { name: "File name" })
     expect(input).toHaveValue("Project brief")
-    await fireEvent.input(input, { target: { value: "docs/Renamed.md" } })
+    await fireEvent.input(input, { target: { value: "Renamed.md" } })
     await fireEvent.keyDown(input, { key: "Enter" })
 
     expect(mocks.rename).toHaveBeenCalledWith(
@@ -3144,13 +3144,13 @@ describe("FilePreview", () => {
       )
     })
 
-    it("edits the path when the title has a slash", async () => {
+    it("edits the whole title when it has a slash", async () => {
       const input = await openRename({
         ...artifact,
         title: "Q1/Q2 plan",
         path: "docs/plan.md",
       })
-      expect(input).toHaveValue("docs/plan.md")
+      expect(input).toHaveValue("Q1/Q2 plan")
     })
   })
 
@@ -5352,7 +5352,7 @@ describe("FilePreview", () => {
     )
   })
 
-  it("preserves extension for dotted rename stems, honors explicit extensions, and rejects empty basenames", async () => {
+  it("preserves extension for dotted rename stems, honors explicit extensions, and rejects empty names", async () => {
     render(() => (
       <FilePreview
         target={{
@@ -5377,7 +5377,7 @@ describe("FilePreview", () => {
       await fireEvent.keyDown(input, { key: "Enter" })
     }
 
-    await renameWith("sub/")
+    await renameWith("  ")
     expect(mocks.rename).not.toHaveBeenCalled()
 
     await renameWith("v1.2 notes")

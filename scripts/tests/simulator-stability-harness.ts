@@ -2835,15 +2835,11 @@ async function runMobileTemporaryChatDraftIsolation(page: Page) {
 
   await textarea.fill("ux-leak-test")
   if (await page.locator(".studio-shell").count()) {
-    // "Back to agents" returns to the chat that was open (DITTO-1753). The
-    // pane no longer lists this older thread under its agent, so this is the
-    // user's way back to it.
-    await openMobileAppMenu(page)
-    const appMenu = page.getByRole("dialog", { name: "App menu", exact: true })
-    await appMenu
-      .getByRole("button", { name: "Back to agents", exact: true })
-      .click()
-    await appMenu.waitFor({ state: "detached", timeout: 30_000 })
+    // The pane no longer lists this older thread under its agent.
+    await page.evaluate(
+      (id) => window.__dittoSimulator!.openThread(id),
+      threadId
+    )
     await page.waitForFunction(
       (id) => {
         const surface = document

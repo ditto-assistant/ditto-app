@@ -10,12 +10,15 @@ import {
   Switch,
 } from "solid-js"
 import { getAutoTopUp, setupAutoTopUp, updateAutoTopUp } from "@/api/autoTopUp"
+import { FLAG_ONBOARDING_CARD_TOP_UP } from "@/api/features"
 import type { OnboardingStepResolution } from "@/api/onboardingProfile"
 import { getResourceSubscription } from "@/api/resourceSubscriptions"
 import { Button } from "@/components/ui/button"
 import { useLiveMode } from "@/contexts/LiveModeContext"
 import { useAuth } from "@/hooks/useAuth"
 import { useConversationHistory } from "@/hooks/useConversationHistory"
+import { useCachedRolloutHalf } from "@/hooks/useFeatures"
+import { useFlagExposure } from "@/hooks/useFlagExposure"
 import {
   useOnboardingProfile,
   usePatchOnboardingProfile,
@@ -39,6 +42,7 @@ import {
   balanceAsDollars,
   CARD_ASK_AUTO_TOP_UP,
   cardAskAllowed,
+  cardAskFeeCents,
   cardAskStage,
   centsAsDollars,
   chargesNow,
@@ -64,7 +68,11 @@ const MONTHLY_CAP = centsAsDollars(CARD_ASK_AUTO_TOP_UP.monthlyBudgetCents)
  *
  * Mounted by OnboardingBillingAsk, once per account, above Main's composer.
  */
-export default function OnboardingBillingCard(props: { uid: string }) {
+export default function OnboardingBillingCard(props: {
+  uid: string
+  /** False in a rollout's other half: the same rules run and nothing is drawn. */
+  offered: boolean
+}) {
   const t = useT()
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -145,6 +153,22 @@ export default function OnboardingBillingCard(props: { uid: string }) {
     return next === "card" && settling() ? null : next
   }
   const balance = () => queryData(account)?.balance ?? 0
+  const feeCents = () => {
+    const config = queryData(autoTopUp)
+    return config ? cardAskFeeCents(config) : 0
+  }
+  const charge = () =>
+    centsAsDollars(CARD_ASK_AUTO_TOP_UP.amountCents + feeCents())
+
+  const half = useCachedRolloutHalf(FLAG_ONBOARDING_CARD_TOP_UP)
+  useFlagExposure(
+    FLAG_ONBOARDING_CARD_TOP_UP,
+    () => props.uid,
+    () => {
+      if (!half() || !stage()) return undefined
+      return props.offered ? "treatment" : "control"
+    }
+  )
 
   const finish = (resolution: OnboardingStepResolution) => {
     setAnswered(true)
@@ -200,6 +224,7 @@ export default function OnboardingBillingCard(props: { uid: string }) {
       const updated = await updateAutoTopUp({
         enabled: true,
         ...CARD_ASK_AUTO_TOP_UP,
+        acceptProcessingFee: true,
       })
       queryClient.setQueryData(["autoTopUp", uid, "personal"], updated)
       void invalidateBillingQueries(queryClient, uid, [], {
@@ -222,7 +247,7 @@ export default function OnboardingBillingCard(props: { uid: string }) {
   }
 
   return (
-    <Show when={stage()}>
+    <Show when={props.offered && stage()}>
       {(current) => (
         <section
           class="onboarding-billing-card rounded-2xl border border-border bg-card px-4 py-3.5 text-card-foreground"
@@ -270,7 +295,9 @@ export default function OnboardingBillingCard(props: { uid: string }) {
                     <T>
                       When your balance is below <Var>{THRESHOLD}</Var>, Ditto
                       adds <Var>{REFILL}</Var> of credits so your work keeps
-                      going, up to <Var>{MONTHLY_CAP}</Var> a month.
+                      going. Each time, your card is charged{" "}
+                      <Var>{charge()}</Var> plus any tax, which includes a{" "}
+                      <Var>{centsAsDollars(feeCents())}</Var> processing fee.
                     </T>
                   </p>
                   <Show when={chargesNow(balance())}>
@@ -280,8 +307,8 @@ export default function OnboardingBillingCard(props: { uid: string }) {
                     >
                       <T>
                         Your balance is <Var>{balanceAsDollars(balance())}</Var>
-                        , so your card is charged <Var>{REFILL}</Var> plus any
-                        tax as soon as you turn this on.
+                        , so the first <Var>{charge()}</Var> charge, plus any
+                        tax, happens as soon as you turn this on.
                       </T>
                     </p>
                   </Show>
@@ -292,7 +319,7 @@ export default function OnboardingBillingCard(props: { uid: string }) {
                     <T>
                       By turning it on, you authorize Ditto to charge your saved
                       card automatically, including while you're away, up to{" "}
-                      <Var>{MONTHLY_CAP}</Var> each calendar month, tax
+                      <Var>{MONTHLY_CAP}</Var> each calendar month, fees and tax
                       included. Change it or turn it off anytime in Settings ›
                       Usage.
                     </T>

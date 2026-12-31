@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { type AutoTopUp, validAutoTopUpLimits } from "@/api/autoTopUp"
+import type { AutoTopUp } from "@/api/autoTopUp"
 import type { Memory } from "@/types/memory"
 import {
   alreadyPays,
@@ -7,6 +7,7 @@ import {
   CARD_ASK_AUTO_TOP_UP,
   CARD_ASK_WINDOW_MS,
   cardAskAllowed,
+  cardAskFeeCents,
   cardAskStage,
   centsAsDollars,
   chargesNow,
@@ -30,6 +31,9 @@ const config = (patch: Partial<AutoTopUp> = {}): AutoTopUp => ({
   pending: false,
   status: "disabled",
   paymentMethodReady: false,
+  minimumAmountCents: 500,
+  processingFeeCents: 103,
+  processingFeeAccepted: false,
   ...patch,
 })
 
@@ -143,6 +147,19 @@ describe("cardAskStage", () => {
     expect(cardAskStage(config({ status }), true)).toBeNull()
   })
 
+  it("asks nothing where the $5 offer cannot be made", () => {
+    const feeFree = config({
+      minimumAmountCents: undefined,
+      processingFeeCents: undefined,
+      processingFeeAccepted: undefined,
+    })
+    expect(cardAskStage(feeFree, false)).toBeNull()
+    expect(
+      cardAskStage({ ...feeFree, paymentMethodReady: true }, true)
+    ).toBeNull()
+    expect(cardAskStage(config({ minimumAmountCents: 1000 }), false)).toBeNull()
+  })
+
   it("asks nothing once auto top-up is on or charging", () => {
     expect(
       cardAskStage(
@@ -155,12 +172,18 @@ describe("cardAskStage", () => {
 })
 
 describe("the offered amounts", () => {
-  it("are limits the backend accepts", () => {
-    const { amountCents, thresholdCents, monthlyBudgetCents } =
-      CARD_ASK_AUTO_TOP_UP
+  it("start at $5 plus the processing fee, at most $20 a month", () => {
+    expect(CARD_ASK_AUTO_TOP_UP).toEqual({
+      amountCents: 500,
+      thresholdCents: 500,
+      monthlyBudgetCents: 2000,
+    })
+    // The stored default is $25; the fee is the one for the $5 offered.
+    expect(cardAskFeeCents(config())).toBe(98)
+    // The server's own number wins when it quotes this amount.
     expect(
-      validAutoTopUpLimits(amountCents, thresholdCents, monthlyBudgetCents)
-    ).toBe(true)
+      cardAskFeeCents(config({ amountCents: 500, processingFeeCents: 99 }))
+    ).toBe(99)
   })
 
   it("know when the first charge is immediate (1B credit units is $1)", () => {

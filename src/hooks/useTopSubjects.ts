@@ -31,7 +31,7 @@ interface TopSubjectsResult {
   /** Error message if any */
   error: () => string | null
   /** Refetch the subjects */
-  refetch: () => void
+  refetch: () => Promise<unknown>
   /** Update a subject in the cache without refetching */
   updateSubjectInCache: (
     subjectId: string,

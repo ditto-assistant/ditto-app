@@ -486,8 +486,8 @@ function LibraryNewMenu() {
             <DropdownMenuItem
               onSelect={() => void directory.createDocument("spreadsheet")}
             >
-              <span class="library-menu-glyph is-document">
-                <BrandIcon name="file-doc" />
+              <span class="library-menu-glyph is-spreadsheet">
+                <BrandIcon name={libraryTypeIcon("spreadsheet")} />
               </span>
               <span>{t(msg("Spreadsheet"))}</span>
             </DropdownMenuItem>
@@ -1093,6 +1093,7 @@ function LibraryEntryMenu(props: { entry: LibraryEntry }) {
           <FileRowMenu
             artifact={props.entry.artifact}
             onOpen={() => directory.openLibraryEntry(props.entry)}
+            folders={directory.knownFolders}
             favorite={directory.isEntryFavorite(props.entry)}
             onToggleFavorite={toggleFavorite}
           />

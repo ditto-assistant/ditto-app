@@ -1,5 +1,6 @@
 import type { JSX } from "@solidjs/web"
 import { Lexer, type Token } from "marked"
+import { TypedTextTokenizer } from "@/lib/typedMarkdown"
 
 function renderInline(tokens: Token[]): JSX.Element {
   return tokens.map((token) => {
@@ -29,6 +30,16 @@ function renderInline(tokens: Token[]): JSX.Element {
   })
 }
 
-export function ReplyPreview(props: { text: string }) {
-  return <>{renderInline(Lexer.lexInline(props.text, { gfm: true }))}</>
+/** `typed`: the quoted text came from the message box, so it reads as it did there. */
+export function ReplyPreview(props: { text: string; typed?: boolean }) {
+  return (
+    <>
+      {renderInline(
+        Lexer.lexInline(props.text, {
+          gfm: true,
+          ...(props.typed ? { tokenizer: new TypedTextTokenizer() } : {}),
+        })
+      )}
+    </>
+  )
 }

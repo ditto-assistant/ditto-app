@@ -678,3 +678,23 @@ it("omits old completion receipts without hiding approvals, replies or ordinary 
   )
   expect(buildChatTimeline([receipt], [])).toEqual([])
 })
+
+it.each(["Completed", "Nothing to do", "Nothing new to report"])(
+  "shows a %s report posted after routine receipts stopped",
+  (heading) => {
+    const report: Memory = {
+      ...memory("report", "2026-12-31T10:00:00Z"),
+      source: "notification",
+      agentSaved: true,
+      input: [
+        {
+          type: "text",
+          content: `**Daily — ${heading}**\n\nReport\n\n[View run details](/settings/recipes?r=a&run=b)`,
+        },
+      ],
+    }
+    expect(buildChatTimeline([report], []).map((entry) => entry.kind)).toEqual([
+      "memory",
+    ])
+  }
+)

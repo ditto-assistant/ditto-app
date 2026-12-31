@@ -1,0 +1,24 @@
+{
+  "sections": [
+    {
+      "title": "Keep your work in one place",
+      "features": [
+        {
+          "type": "new",
+          "title": "See tasks, workflows, pull requests, and sessions together",
+          "description": "The Code start page now brings your work into one list, grouped by what needs your attention, what is in progress, and what is finished. Filter by place, project, or type; sort in four ways; pin items; or arrange them yourself. Open the full pull request inbox and connected computers from the list."
+        },
+        {
+          "type": "improved",
+          "title": "Retry loading connected computers and sessions",
+          "description": "If connected computers or their remote sessions fail to load, you can retry to load them again."
+        },
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after retrying notification settings",
+          "description": "After retrying notification preferences, keyboard focus returns to the right place so you can continue navigating with your keyboard."
+        }
+      ]
+    }
+  ]
+}

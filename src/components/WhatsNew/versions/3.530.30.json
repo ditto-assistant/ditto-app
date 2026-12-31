@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep mobile text entry uninterrupted",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Use Enter while composing in Search and Notifications",
+          "description": "On mobile, confirming text with Enter in Search or Notifications no longer triggers a page shortcut while you’re composing."
+        }
+      ]
+    }
+  ]
+}

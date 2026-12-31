@@ -121,6 +121,7 @@ import {
   workflowSuggestionFromChatEvent,
 } from "@/lib/chatSocketBridge"
 import {
+  refreshAgentDirectoryAfterDeletes,
   refreshAgentDirectoryHeads,
   refreshSessionsKeepingDirectoryPages,
 } from "@/hooks/useChatAgentDirectory"
@@ -740,6 +741,7 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       operation: t(msg("Something went wrong with the chat connection.")),
       where: "Chat connection",
       transient: true,
+      background: true,
     })
   }
 
@@ -846,6 +848,10 @@ export function ChatSocketProvider(props: ChatSocketProviderProps) {
       conversation.invalidateAllConversations()
     }
   )
+
+  // The socket says nothing about a deleted message, so the agent pane's
+  // latest messages are re-read here.
+  onCleanup(refreshAgentDirectoryAfterDeletes(queryClient))
 
   // ONE socket per authed app session: create on sign-in, close on sign-out.
   // Keyed on the uid VALUE (not the user object identity) so auth-token

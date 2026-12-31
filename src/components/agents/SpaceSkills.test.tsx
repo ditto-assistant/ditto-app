@@ -52,6 +52,19 @@ function mount(kg: string, uid: string, refresh = async () => {}) {
   fireEvent.click(screen.getByText(/\/report/))
 }
 describe("space skill folders", () => {
+  it("prevents repeated Enter from toggling an existing skill folder", () => {
+    mount("here", "person")
+    const summary = screen.getByText(/\/report/)
+    const held = { key: "Enter", repeat: true }
+    expect(fireEvent.keyDown(summary, held)).toBe(false)
+    expect(fireEvent.keyDown(summary, { ...held, isComposing: true })).toBe(
+      true
+    )
+    expect(fireEvent.keyDown(summary, { ...held, keyCode: 229 })).toBe(true)
+    fireEvent.keyUp(summary, { key: "Enter" })
+    expect(fireEvent.keyDown(summary, { key: "Enter" })).toBe(true)
+    expect(fireEvent.keyDown(summary, { key: " " })).toBe(true)
+  })
   it("does not toggle the new folder closed on repeated Enter", () => {
     mount("here", "person")
     const toggle = screen.getByText("New skill folder")
@@ -164,11 +177,11 @@ describe("space skill folders", () => {
     }
   })
   it.each([
-    ["New skill folder", "Create folder"],
-    ["Edit files", "Save everywhere"],
+    ["New skill folder", "Create folder", "create"],
+    ["Edit files", "Save everywhere", "update"],
   ])(
     "freezes the draft during %s and restores it after failure",
-    async (open, submit) => {
+    async (open, submit, verb) => {
       mount("here", "person")
       fireEvent.click(screen.getByText(open))
       flush()
@@ -197,8 +210,10 @@ describe("space skill folders", () => {
       }
       for (const button of [add, remove, cancel]) expect(button).toBeDisabled()
 
-      pending.reject(new Error("Save failed"))
-      await screen.findByText("Save failed")
+      pending.reject(new TypeError("Failed to fetch"))
+      await screen.findByText(
+        `Couldn't ${verb} the skill folder. Check your connection and try again.`
+      )
       expect(markdown).toHaveValue("Alpha")
       for (const field of [markdown, reference, path]) {
         expect(field).not.toHaveAttribute("readonly")
@@ -220,6 +235,26 @@ describe("space skill folders", () => {
       )
     }
   )
+  it.each([
+    ["New skill folder", "Create folder"],
+    ["Edit files", "Save everywhere"],
+  ])("clears the failure when %s is cancelled", async (open, submit) => {
+    mount("here", "person")
+    fireEvent.click(screen.getByText(open))
+    flush()
+    fireEvent.input(screen.getByLabelText("SKILL.md"), {
+      target: { value: "Alpha" },
+    })
+    flush()
+    vi.mocked(writeSkillFolder).mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    )
+    fireEvent.click(screen.getByText(submit))
+    await screen.findByText(/the skill folder\. Check your connection/)
+    fireEvent.click(screen.getByText("Cancel"))
+    flush()
+    expect(screen.queryByText(/the skill folder\./)).toBeNull()
+  })
   it("saves the instructions and linked file as one revision", async () => {
     mount("here", "person")
     fireEvent.click(screen.getByText("Edit files"))

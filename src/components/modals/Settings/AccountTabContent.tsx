@@ -352,6 +352,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
   let handleInput: HTMLInputElement | undefined
   const canAddLink = () => profileForm.profileLinks.length < MAX_PROFILE_LINKS
 
+  const linkErrorId = createUniqueId()
   const [validateLinks, setValidateLinks] = createSignal(false)
   const linkError = createMemo(() => {
     // Keep the displayed row numbers. Completely blank rows are omitted on save.
@@ -435,14 +436,8 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
       toast.error(t(msg("Profile description is too long")))
       return
     }
-    const error = linkError()
-    if (error) {
+    if (linkError()) {
       setValidateLinks(true)
-      toast.error(
-        error.incomplete
-          ? t(msg("Each profile link needs a title and URL"))
-          : t(msg("Profile links must use http or https URLs"))
-      )
       flush()
       linkList
         ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
@@ -652,7 +647,7 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
           <p class="text-sm font-medium">
             <T>Ditto handle</T>
           </p>
-          <p class="mt-1 text-base text-muted-foreground">
+          <p class="mt-1 text-base text-muted-foreground [overflow-wrap:anywhere]">
             {currentHandle()
               ? `@${currentHandle()}`
               : t(msg("Claim a public handle for shared files."))}
@@ -788,6 +783,11 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                     data-link-title=""
                     value={link.title}
                     aria-invalid={invalidLinkField(index(), "title")}
+                    aria-describedby={
+                      invalidLinkField(index(), "title")
+                        ? linkErrorId
+                        : undefined
+                    }
                     placeholder={t(msg("Title"))}
                     aria-label={t(msg("Link {{n}} title"), { n: index() + 1 })}
                     maxlength={80}
@@ -802,6 +802,9 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   <Input
                     value={link.url}
                     aria-invalid={invalidLinkField(index(), "url")}
+                    aria-describedby={
+                      invalidLinkField(index(), "url") ? linkErrorId : undefined
+                    }
                     placeholder="https://example.com"
                     aria-label={t(msg("Link {{n}} URL"), { n: index() + 1 })}
                     inputmode="url"
@@ -831,6 +834,19 @@ const AccountEditForm: Component<AccountEditFormProps> = (props) => {
                   >
                     <X class="h-4 w-4" />
                   </Button>
+                  <Show
+                    when={validateLinks() && linkError()?.index === index()}
+                  >
+                    <p
+                      id={linkErrorId}
+                      role="alert"
+                      class="col-span-full text-xs text-destructive"
+                    >
+                      {linkError()?.incomplete
+                        ? t(msg("Each profile link needs a title and URL"))
+                        : t(msg("Profile links must use http or https URLs"))}
+                    </p>
+                  </Show>
                 </div>
               )}
             </For>

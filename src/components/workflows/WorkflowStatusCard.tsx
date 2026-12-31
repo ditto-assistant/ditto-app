@@ -1,16 +1,18 @@
 import { waitsForCreator } from "./workflowAttention"
 import { AlertTriangle, Bot, CheckCircle2, Clock, Send } from "lucide-solid"
-import { Component, For, Show } from "solid-js"
+import { Component, createEffect, For, Show } from "solid-js"
 import {
   fmtShortDateTime,
   StatusBadge,
 } from "@/components/automations/automationsShared"
 import { decisionOutcome } from "@/api/recipes"
+import { readableRunError } from "@/components/recipes/runPresentation"
 import { useActiveGraphState } from "@/hooks/useActiveGraph"
 import { requestThread } from "@/hooks/useHomeScreen"
 import { useWorkflowStatus } from "@/hooks/useRecipes"
 import { msg, T, useT } from "@/i18n"
 import { isMainAgentID, mainAgentVisibleName } from "@/lib/mainAgentIdentity"
+import { latestQueryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import {
   cardBox,
@@ -21,6 +23,10 @@ import {
   TextAction,
 } from "./WorkflowActions"
 import { destinationKindLabel, wakeModeLabel } from "./WorkflowOwnershipFields"
+
+/** A button that wraps inside its column instead of running past the card. */
+const wrappingAction =
+  "h-auto min-h-7! max-w-full shrink whitespace-normal py-0.5 text-left wrap-anywhere"
 
 function sessionIdFromChatHref(href: string | undefined): string | null {
   if (!href) return null
@@ -42,11 +48,27 @@ function sessionIdFromChatHref(href: string | undefined): string | null {
 export const WorkflowStatusCard: Component<{
   recipeId: string
   onSelectRun?: (runId: string) => void
+  // What a run was given, on one line, to tell failures apart. Empty when it
+  // had no inputs or isn't known.
+  inputsFor?: (runId: string) => string
+  // Stands for the runs and schedules the page shows, undefined until they have
+  // loaded. When it changes, this card is out of date and reads again.
+  basis?: string
+  // The page's only schedules were for one time, and have run.
+  scheduleDone?: boolean
   class?: string
 }> = (props) => {
   const t = useT()
   const activeGraph = useActiveGraphState()
   const statusQuery = useWorkflowStatus(() => props.recipeId)
+
+  createEffect(
+    () => props.basis,
+    (next, prev) => {
+      if (prev !== undefined && next !== undefined && next !== prev)
+        void statusQuery.refetch()
+    }
+  )
 
   const openChatSession = (sessionId: string, kgId?: string) => {
     const targetKg = kgId || activeGraph().kgID || ""
@@ -54,7 +76,7 @@ export const WorkflowStatusCard: Component<{
   }
 
   return (
-    <Show when={statusQuery.isSuccess && statusQuery.data}>
+    <Show when={latestQueryData(statusQuery)}>
       {(status) => {
         const s = () => status()
         const ownerName = () => {
@@ -90,11 +112,21 @@ export const WorkflowStatusCard: Component<{
               time: fmtShortDateTime(next),
             })
           }
+          if (st === "paused" && props.scheduleDone) return t(msg("Finished"))
           if (st === "paused") return t(msg("Paused"))
           if (st === "disabled") return t(msg("Disabled"))
-          if (st === "completed") return t(msg("Completed"))
+          if (st === "completed" || st === "completed_by_limit")
+            return t(msg("Completed"))
           if (st === "active") return t(msg("Scheduled"))
           return t(msg("Runs on demand"))
+        }
+
+        const failureStreak = () => {
+          const count = s().health.consecutiveFailures
+          if (count <= 0) return ""
+          return count === 1
+            ? t(msg("1 failed run"))
+            : t(msg("{{count}} consecutive failures"), { count })
         }
 
         return (
@@ -124,19 +156,16 @@ export const WorkflowStatusCard: Component<{
                     when={!waitsForCreator(s().health)}
                     fallback={<T>Paused</T>}
                   >
-                    {s().health.attentionDetail ||
-                      (s().health.consecutiveFailures > 0
-                        ? t(msg("{{count}} consecutive failures"), {
-                            count: s().health.consecutiveFailures,
-                          })
-                        : s().health.attention)}
+                    {readableRunError(s().health.attentionDetail) ||
+                      failureStreak() ||
+                      s().health.attention}
                   </Show>
                 </span>
               </Show>
             </div>
 
             <dl class="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Owning agent</T>
                 </dt>
@@ -148,6 +177,7 @@ export const WorkflowStatusCard: Component<{
                   />
                   <TextAction
                     data-testid="workflow-status-owner-link"
+                    class={wrappingAction}
                     onClick={() => openChatSession(ownerThreadId(), s().kgId)}
                   >
                     {ownerName()}
@@ -155,7 +185,7 @@ export const WorkflowStatusCard: Component<{
                 </dd>
               </div>
 
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Output &amp; wake</T>
                 </dt>
@@ -176,7 +206,7 @@ export const WorkflowStatusCard: Component<{
                 </dd>
               </div>
 
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Schedule</T>
                 </dt>
@@ -190,7 +220,7 @@ export const WorkflowStatusCard: Component<{
                 </dd>
               </div>
 
-              <div class="space-y-1">
+              <div class="min-w-0 space-y-1">
                 <dt class={helperText}>
                   <T>Last run</T>
                 </dt>
@@ -207,6 +237,7 @@ export const WorkflowStatusCard: Component<{
                       <div class="flex flex-wrap items-center gap-1.5">
                         <TextAction
                           data-testid="workflow-status-last-run-btn"
+                          class={cn(wrappingAction, "flex-wrap")}
                           onClick={openLastRun}
                         >
                           <StatusBadge status={lr().status} />
@@ -303,10 +334,16 @@ export const WorkflowStatusCard: Component<{
                       <li class="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span class="min-w-0 truncate text-muted-foreground">
                           {fmtShortDateTime(fail.finishedAt || fail.createdAt)}
-                          {fail.errorMessage ? ` · ${fail.errorMessage}` : ""}
+                          <Show when={props.inputsFor?.(fail.runId)}>
+                            {(inputs) => <> · {inputs()}</>}
+                          </Show>
+                          {fail.errorMessage
+                            ? ` · ${readableRunError(fail.errorMessage)}`
+                            : ""}
                         </span>
                         <Show when={props.onSelectRun}>
                           <TextAction
+                            data-run-id={fail.runId}
                             onClick={() => props.onSelectRun?.(fail.runId)}
                           >
                             <T>Inspect</T>

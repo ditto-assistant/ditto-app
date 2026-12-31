@@ -10,6 +10,7 @@ import {
 } from "solid-js"
 import { useQueryClient } from "@tanstack/solid-query"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+import type { RolloutVariant } from "@/api/featureRollouts"
 import { type FeaturesResponse, FeaturesResponseSchema } from "@/api/features"
 import { useAuth } from "@/hooks/useAuth"
 
@@ -69,7 +70,8 @@ export function useFeatureSession() {
   const cache = useFlagCache()
   const answer = useAnswer(query, cache, true)
   const flags = createMemo(() => cache().state?.data?.features)
-  return { query, answer, flags }
+  const rollouts = createMemo(() => cache().state?.data?.rollouts)
+  return { query, answer, flags, rollouts }
 }
 
 export const FeatureSessionContext = createContext<ReturnType<
@@ -297,4 +299,17 @@ export function useCachedFeatureLookup(): (key: string) => boolean {
     // Lightweight surfaces without auth or a query client fail closed.
     return () => false
   }
+}
+
+/**
+ * The signed-in account's half of a flag's percentage rollout, or `undefined`
+ * when no percentage decides that flag for it. For `useFlagExposure`.
+ */
+export function useCachedRolloutHalf(
+  key: string
+): Accessor<RolloutVariant | undefined> {
+  const session = useContext(FeatureSessionContext)
+  if (session) return createMemo(() => session.rollouts()?.[key])
+  const cache = useFlagCache()
+  return createMemo(() => cache().state?.data?.rollouts?.[key])
 }

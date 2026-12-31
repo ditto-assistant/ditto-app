@@ -13,19 +13,10 @@ import RecoveryKitHandoff from "./RecoveryKitHandoff"
 
 const mocks = vi.hoisted(() => ({
   copyTextToClipboard: vi.fn<(text: string) => Promise<boolean>>(),
-  toastSuccess: vi.fn(),
-  toastError: vi.fn(),
 }))
 
 vi.mock("@/lib/clipboard", () => ({
   copyTextToClipboard: mocks.copyTextToClipboard,
-}))
-
-vi.mock("@/lib/toast", () => ({
-  toast: {
-    success: mocks.toastSuccess,
-    error: mocks.toastError,
-  },
 }))
 
 vi.mock("./RecoveryKit", () => ({
@@ -37,8 +28,6 @@ vi.mock("./RecoveryKit", () => ({
 afterEach(() => {
   cleanup()
   mocks.copyTextToClipboard.mockReset()
-  mocks.toastSuccess.mockReset()
-  mocks.toastError.mockReset()
 })
 
 describe("RecoveryKitHandoff", () => {
@@ -100,7 +89,7 @@ describe("RecoveryKitHandoff", () => {
     expect(dispatchUnload()).toBe(false)
   })
 
-  it("uses copyTextToClipboard and toasts both success and failure outcomes", async () => {
+  it("says on the button that the code was copied, and shows a failed copy", async () => {
     const code = `ditto_rec_${"4".repeat(64)}`
     mocks.copyTextToClipboard
       .mockResolvedValueOnce(true)
@@ -117,17 +106,13 @@ describe("RecoveryKitHandoff", () => {
 
     const copyButton = screen.getByRole("button", { name: "Copy code" })
     fireEvent.click(copyButton)
-    await waitFor(() =>
-      expect(mocks.toastSuccess).toHaveBeenCalledWith("Recovery code copied")
-    )
+    await waitFor(() => expect(copyButton).toHaveTextContent("Copied"))
     expect(mocks.copyTextToClipboard).toHaveBeenCalledWith(code)
-    expect(mocks.toastError).not.toHaveBeenCalled()
 
     fireEvent.click(copyButton)
-    await waitFor(() =>
-      expect(mocks.toastError).toHaveBeenCalledWith(
-        "Couldn't copy. Select the code and copy it manually."
-      )
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't copy. Select the code and copy it manually."
     )
+    expect(copyButton).toHaveTextContent("Copy code")
   })
 })

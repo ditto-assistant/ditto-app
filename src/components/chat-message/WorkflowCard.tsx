@@ -15,12 +15,20 @@ import {
   lazy,
   Loading,
   Show,
+  untrack,
 } from "solid-js"
 import type { JSX } from "@solidjs/web"
-import { deleteAutomation } from "@/api/automations"
+import { type Automation, deleteAutomation } from "@/api/automations"
 import { formatCron } from "@/components/automations/cronFormat"
 import { ACTIVE_RUN_STATUSES } from "@/components/recipes/runPresentation"
+import { fmtShortDateTime } from "@/components/automations/automationsShared"
 import { InlineRunStatus } from "@/components/workflows/InlineRunStatus"
+import {
+  isCompletedByLimit,
+  isOneTimeDone,
+  isOneTimeRunning,
+  scheduleRecheckDelay,
+} from "@/components/workflows/runBudget"
 import {
   ActionRow,
   cardBox,
@@ -113,7 +121,17 @@ export const WorkflowCard: Component<{
   // name, schedule and buttons follow edits made here through invalidation and
   // edits made elsewhere on mount or focus; a run it started polls by itself.
   const recipes = useRecipesList({ poll: () => false })
-  const automations = useAutomationsList({ poll: () => false })
+  const isOwnSchedule = (a: Automation) =>
+    a.id === props.card.automationId ||
+    (a.executionMode === "recipe" && a.recipeId === props.card.recipeId)
+  // A scheduled run changes the schedule with nobody pressing anything, so the
+  // card reads the list again when its own next run is due, and not before.
+  const automations = useAutomationsList({
+    poll: (list) => {
+      const own = untrack(() => list?.automations.find(isOwnSchedule))
+      return own ? scheduleRecheckDelay(own, Date.now()) : false
+    },
+  })
   const setEnabled = useSetAutomationEnabled()
   // Quiet: the card follows the run inline, so the hook's toast would repeat it.
   const runNow = useRunRecipeNow({ quiet: true })
@@ -216,10 +234,7 @@ export const WorkflowCard: Component<{
     // Removed from this card a moment ago: the list may not have caught up.
     const removed = removedSchedules()
     return latestQueryData(automations)?.automations.find(
-      (a) =>
-        !removed.includes(a.id) &&
-        (a.id === props.card.automationId ||
-          (a.executionMode === "recipe" && a.recipeId === props.card.recipeId))
+      (a) => !removed.includes(a.id) && isOwnSchedule(a)
     )
   })
   // Then only its creator can load, change or start the workflow: the card shows
@@ -311,9 +326,27 @@ export const WorkflowCard: Component<{
   // The schedule went but the workflow didn't: say so, and don't delete the
   // schedule a second time on the retry.
   const scheduleRemoved = () => removedSchedules().length > 0 && !schedule()
+  // Judged again on every read: a run that is never recorded runs out of time
+  // without the schedule changing.
+  const oneTimeRunning = createMemo(() => {
+    const live = schedule()
+    return (
+      !!live &&
+      isOneTimeRunning(
+        live,
+        Math.max(automations.dataUpdatedAt ?? 0, Date.now())
+      )
+    )
+  })
   const state = createMemo(() => {
     const live = schedule()
-    if (live) return live.enabled ? "active" : "paused"
+    if (live) {
+      if (live.enabled) return "active"
+      // Turned off by the server because it was done, not by a person.
+      if (isCompletedByLimit(live)) return "completed"
+      if (isOneTimeDone(live)) return "finished"
+      return oneTimeRunning() ? "active" : "paused"
+    }
     if (scheduleRemoved()) return "manual"
     return props.card.state
   })
@@ -330,9 +363,7 @@ export const WorkflowCard: Component<{
     if (!live) return props.card.schedule
     if (live.triggerType === "event") return t(msg("When an event arrives"))
     if (live.triggerType === "once")
-      return live.runAt
-        ? new Date(live.runAt).toLocaleString()
-        : props.card.schedule
+      return live.runAt ? fmtShortDateTime(live.runAt) : props.card.schedule
     return formatCron(live.cronExpr, live.timezone)
   })
 
@@ -473,6 +504,9 @@ export const WorkflowCard: Component<{
     }
   }
 
+  // A schedule that is done, or on its only run, has nothing left to pause.
+  const canToggle = () =>
+    !oneTimeRunning() && (state() === "active" || state() === "paused")
   const onToggle = () => {
     const id = automationId()
     if (!id) return
@@ -575,6 +609,12 @@ export const WorkflowCard: Component<{
                 >
                   <T>Paused</T> · <T>won't run until you resume it</T>
                 </Show>
+              </Show>
+              <Show when={state() === "finished"}>
+                <T>Finished</T> · {when()}
+              </Show>
+              <Show when={state() === "completed"}>
+                <T>Completed</T> · {when()}
               </Show>
               <Show when={state() === "manual"}>
                 <Show
@@ -710,7 +750,7 @@ export const WorkflowCard: Component<{
                       <T>Starting…</T>
                     </Show>
                   </SecondaryAction>
-                  <Show when={state() !== "manual" && automationId()}>
+                  <Show when={canToggle() && automationId()}>
                     <SecondaryAction
                       disabled={setEnabled.isPending}
                       onClick={onToggle}

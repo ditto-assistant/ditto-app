@@ -8,7 +8,10 @@ import {
   Show,
   Switch,
 } from "solid-js"
-import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
+import {
+  ignoreHeldEnter,
+  scheduleRestoreFocusIfDropped,
+} from "@/lib/restoreFocusIfDropped"
 import {
   dittoLiveActivityCapabilities,
   nativeNotificationPermission,
@@ -229,6 +232,24 @@ const NotificationsTabContent: Component = () => {
     }
   )
 
+  // Retrying replaces the button with progress, then a fresh button or switches.
+  let retryGroup: Element | null = null
+  createEffect(
+    () => query.isPending || query.isRefetching,
+    (pending) => {
+      if (pending || !retryGroup) return
+      const group = retryGroup
+      retryGroup = null
+      cancelRestore?.()
+      cancelRestore = scheduleRestoreFocusIfDropped(() => {
+        if (group.closest("[hidden], [inert]")) return
+        return group.querySelector<HTMLElement>(
+          '[role="alert"] button, [role="switch"]'
+        )
+      })
+    }
+  )
+
   const toggle = (kind: keyof typeof notificationCopy, next: boolean): void => {
     cancelRestore?.()
     const active = document.activeElement
@@ -399,7 +420,15 @@ const NotificationsTabContent: Component = () => {
                   variant="outline"
                   size="sm"
                   class="min-h-11"
-                  onClick={() => void query.refetch()}
+                  onKeyDown={ignoreHeldEnter}
+                  onClick={(event) => {
+                    retryGroup =
+                      event.detail === 0 &&
+                      event.currentTarget === document.activeElement
+                        ? event.currentTarget.closest(".settings-group")
+                        : null
+                    void query.refetch()
+                  }}
                 >
                   {t(msg("Try again"))}
                 </Button>
@@ -407,7 +436,10 @@ const NotificationsTabContent: Component = () => {
             />
           </Match>
           <Match when={query.isPending}>
-            <SettingsRow description={t(msg("Loading your preferences…"))} />
+            <SettingsRow
+              role="status"
+              description={t(msg("Loading your preferences…"))}
+            />
           </Match>
           <Match when={true}>
             <For each={notificationGroups}>

@@ -19,6 +19,7 @@ const agent = (id: string, kind: string) => ({
   pendingApprovals: 1,
 })
 const mocks = vi.hoisted(() => ({
+  pickField: vi.fn(),
   submit: vi.fn(),
   openThread: vi.fn(),
   openMainAgent: vi.fn(),
@@ -98,6 +99,7 @@ vi.mock("@/lib/livePromptEvents", () => ({
   submitWhenComposerReady: mocks.submit,
 }))
 
+vi.mock("@/api/messageField", () => ({ pickMessageField: mocks.pickField }))
 vi.mock("./launcherFaces", () => ({ useLauncherFaces: () => () => "" }))
 vi.mock("./launcherChats", () => ({
   useLauncherChats: () => ({ find: vi.fn(), send: mocks.sendToChat }),
@@ -113,6 +115,7 @@ function mount() {
     results: vi.fn(async () => true),
     dictation: vi.fn(async () => true),
     promptDone: vi.fn(async () => true),
+    fieldPicked: vi.fn(async () => true),
     onEvent: (callback) => {
       emit = callback
       return () => {}
@@ -132,7 +135,7 @@ function mount() {
         files: [{ name: "a.png", type: "image/png", bytes: new Uint8Array(3) }],
       },
     })
-  return { api, prompt }
+  return { api, prompt, emit: (event: LauncherAppEvent) => emit(event) }
 }
 
 describe("DesktopLauncherController", () => {
@@ -151,6 +154,40 @@ describe("DesktopLauncherController", () => {
     cleanup()
     delete window.dittoDesktop
     vi.useRealTimers()
+  })
+
+  it("answers which text box takes messages, or that it can't say", async () => {
+    const { api, emit } = mount()
+    const fields = [
+      {
+        role: "AXTextArea",
+        label: "message",
+        focused: false,
+        left: 0.3,
+        top: 0.9,
+        width: 0.6,
+        height: 0.1,
+      },
+    ]
+    const ask = async (id: string) => {
+      emit({ type: "pick-field", id, app: "slack", fields })
+      await vi.advanceTimersByTimeAsync(0)
+    }
+    mocks.pickField.mockResolvedValueOnce(0)
+    await ask("a")
+    expect(mocks.pickField).toHaveBeenCalledWith("u", "slack", fields)
+    expect(api.fieldPicked).toHaveBeenLastCalledWith("a", 0)
+    mocks.pickField.mockResolvedValueOnce(null)
+    await ask("b")
+    expect(api.fieldPicked).toHaveBeenLastCalledWith("b", null)
+    mocks.pickField.mockRejectedValueOnce(new Error("offline"))
+    await ask("c")
+    expect(api.fieldPicked).toHaveBeenLastCalledWith("c", undefined)
+    setUser(null)
+    await vi.advanceTimersByTimeAsync(0)
+    await ask("d")
+    expect(api.fieldPicked).toHaveBeenLastCalledWith("d", undefined)
+    expect(mocks.pickField).toHaveBeenCalledTimes(3)
   })
 
   it("publishes the account's agents, and nothing once signed out", async () => {

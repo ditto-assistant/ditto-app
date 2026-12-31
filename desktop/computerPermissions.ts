@@ -6,7 +6,7 @@ export const COMPUTER_PERMISSIONS_EVENT_CHANNEL =
   "desktop:computer-permissions-event"
 export const HELPER_BUNDLE_ID = "ai.heyditto.computer-use"
 
-const SYSTEM_SETTINGS_PANES = Object.freeze({
+export const SYSTEM_SETTINGS_PANES = Object.freeze({
   accessibility:
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
   screenRecording:

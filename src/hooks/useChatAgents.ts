@@ -6,6 +6,8 @@ import {
   useQueryClient,
 } from "@tanstack/solid-query"
 import { type Accessor, createMemo } from "solid-js"
+import { DittoHTTPError } from "@/types/errors"
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { notifyError } from "@/lib/errors"
 import { toast } from "@/lib/toast"
 import {
@@ -325,7 +327,11 @@ export function useCreateChatAgent() {
       if (!agent.kgId) confirmOwnThread(agent.mainThreadId || agent.id)
       queryClient.invalidateQueries({ queryKey: [CHAT_AGENTS_QUERY_KEY] })
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
-      toast.success(t(msg("Agent {{name}} created"), { name: agent.name }))
+      toast.success(
+        t(msg("Agent {{name}} created"), {
+          name: agentNameInSentence(agent.name),
+        })
+      )
     },
     onError: (error: Error) => {
       notifyError(error, t, { operation: t(msg("Failed to create agent")) })
@@ -514,7 +520,11 @@ export function applyUpdatedChatAgentToCache(
   }
 }
 
-export function useUpdateChatAgent() {
+/**
+ * Pass `notify: false` from a dialog that shows the failure itself:
+ * notifications wait until every dialog has closed.
+ */
+export function useUpdateChatAgent(options: { notify?: boolean } = {}) {
   const t = useT()
   const queryClient = useQueryClient()
   const capturedScopes = new WeakMap<
@@ -552,6 +562,7 @@ export function useUpdateChatAgent() {
       queryClient.invalidateQueries({ queryKey: ["sessions"] })
     },
     onError: (error: Error) => {
+      if (options.notify === false) return
       notifyError(error, t, { operation: t(msg("Failed to update agent")) })
     },
   }))
@@ -729,6 +740,8 @@ export function useAgentTransfer(
     schema: AgentTransferSchema.nullable(),
     enabled: () => agentId().length > 0,
     fallback: null,
+    fallbackOnError: (error) =>
+      error instanceof DittoHTTPError && error.status === 404,
     staleTime: 15 * 1000,
     retry: false,
   })
@@ -802,6 +815,7 @@ export function moveSummaryText(
   return parts.join(", ")
 }
 
+/** The caller reports a failure: notifications wait behind an open dialog. */
 export function useMoveChatAgent() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -842,12 +856,10 @@ export function useMoveChatAgent() {
           : undefined
       )
     },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to move agent")) })
-    },
   }))
 }
 
+/** The caller reports a failure: notifications wait behind an open dialog. */
 export function useMergeChatAgents() {
   const t = useT()
   const queryClient = useQueryClient()
@@ -871,14 +883,11 @@ export function useMergeChatAgents() {
           : t(msg("Agents merged"))
       )
     },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to merge agents")) })
-    },
   }))
 }
 
+/** The caller reports the result: notifications wait behind an open dialog. */
 export function useCreateAgentTransfer() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (vars: {
@@ -890,22 +899,14 @@ export function useCreateAgentTransfer() {
         await createAgentTransfer(vars.agentId, vars.input, vars.kg),
         "Failed to send transfer"
       ),
-    onSuccess: (transfer) => {
+    onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
-      toast.success(
-        t(msg("Transfer sent to @{{username}}"), {
-          username: transfer.targetUsername || t(msg("the account")),
-        })
-      )
-    },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to send transfer")) })
     },
   }))
 }
 
+/** The caller reports the result: notifications wait behind an open dialog. */
 export function useCancelAgentTransfer() {
-  const t = useT()
   const queryClient = useQueryClient()
   return useMutation(() => ({
     mutationFn: async (vars: { agentId: string; kg?: string }) =>
@@ -915,10 +916,6 @@ export function useCancelAgentTransfer() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [AGENT_TRANSFERS_QUERY_KEY] })
-      toast.success(t(msg("Transfer cancelled")))
-    },
-    onError: (error: Error) => {
-      notifyError(error, t, { operation: t(msg("Failed to cancel transfer")) })
     },
   }))
 }
@@ -939,7 +936,9 @@ export function useAcceptAgentTransfer() {
       await invalidateAfterAgentMove(queryClient)
       toast.success(
         t(msg("{{name}} is now your agent"), {
-          name: result.agent.name.trim() || t(msg("The agent")),
+          name:
+            agentNameInSentence(result.agent.name.trim()) ||
+            t(msg("The agent")),
         })
       )
     },

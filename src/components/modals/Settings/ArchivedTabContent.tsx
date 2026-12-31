@@ -42,6 +42,7 @@ import { useAuth } from "@/hooks/useAuth"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { archivedSessionsBaseKey, useThreads } from "@/hooks/useThreads"
 import { msg, T, useT } from "@/i18n"
+import { agentNameInSentence } from "@/lib/agentNameLimit"
 import { track } from "@/lib/analytics"
 import { ignoreHeldKey } from "@/lib/ignoreHeldKey"
 import { holdFocusWhileDropped } from "@/lib/restoreFocusIfDropped"
@@ -187,7 +188,7 @@ const ArchivedTabContent: Component = () => {
   const handleDeleteForever = (session: Session) => {
     showConfirmationDialog({
       title: t(msg("Delete “{{name}}” forever?"), {
-        name: session.title || t(msg("Untitled Agent")),
+        name: agentNameInSentence(session.title || t(msg("Untitled Agent"))),
       }),
       content: t(
         msg(

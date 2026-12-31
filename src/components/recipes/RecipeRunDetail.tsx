@@ -51,6 +51,7 @@ import {
 } from "@/components/workflows/outlineResults"
 import { AgentTurnEvent } from "@/components/automations/AgentTurnEvent"
 import MarkdownRenderer from "@/components/MarkdownRenderer"
+import { literalTags } from "@/lib/literalTags"
 import { NextStepsList } from "./NextSteps"
 import Spinner from "@/components/ui/Spinner"
 import { useArtifactViewer } from "@/hooks/useArtifactViewer"
@@ -112,9 +113,12 @@ import {
   runAgainFixes,
   runDecision,
   runFailure,
+  type RunInputLine,
+  runInputLines,
   runInputs,
   runProgress,
   selectResultStep,
+  shortenText,
   stepKindLabel,
   stepToolNames,
   toolLabel,
@@ -247,6 +251,15 @@ export const RecipeRunDetail: Component<{
     const at = now()
     return at == null ? null : elapsedMs(r.createdAt, null, at)
   }
+
+  const inputLines = createMemo(() => {
+    const r = run()
+    // The workflow says what each input is called: wait for it, or for it to
+    // be gone, rather than show a name that then changes.
+    return r && !recipe.isPending
+      ? runInputLines(r, recipeData()?.inputSchema ?? [], t)
+      : []
+  })
 
   const trigger = () => props.trigger ?? run()?.trigger
   const progress = createMemo(() => runProgress(steps(), recipeData()))
@@ -471,6 +484,24 @@ export const RecipeRunDetail: Component<{
                 </span>
               </div>
             </header>
+
+            {/* What this run was given, so that runs of the same workflow can
+                be told apart. */}
+            <Show when={inputLines().length > 0}>
+              <section aria-labelledby="run-inputs-heading">
+                <h3 id="run-inputs-heading" class={cn(sectionHeading, "mb-3")}>
+                  <T>Inputs</T>
+                </h3>
+                <dl
+                  class={cn("flex flex-col gap-3 text-sm", cardBox)}
+                  data-testid="run-inputs"
+                >
+                  <For each={inputLines()} keyed={(line) => line.name}>
+                    {(line) => <RunInputRow line={line()} />}
+                  </For>
+                </dl>
+              </section>
+            </Show>
 
             {/* A question the run is stopped on. First, like an approval:
                 nothing else moves until it is answered. */}
@@ -819,7 +850,9 @@ export const RecipeRunDetail: Component<{
                         class="mt-2 text-sm [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0"
                         data-run-decision-answer
                       >
-                        <MarkdownRenderer>{answer()}</MarkdownRenderer>
+                        <MarkdownRenderer>
+                          {literalTags(answer())}
+                        </MarkdownRenderer>
                       </div>
                     )}
                   </Show>
@@ -959,7 +992,7 @@ export const RecipeRunDetail: Component<{
                       {(fs) => (
                         <div class="text-base leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
                           <MarkdownRenderer>
-                            {outputToMarkdown(fs().output)}
+                            {literalTags(outputToMarkdown(fs().output))}
                           </MarkdownRenderer>
                         </div>
                       )}
@@ -1018,11 +1051,22 @@ export const RecipeRunDetail: Component<{
                     <Show
                       when={f().reason}
                       fallback={
-                        <T>
-                          Check that step's instructions and tools in the
-                          workflow, then run it again. The error details say
-                          exactly what went wrong.
-                        </T>
+                        <Show
+                          when={f().codeStep}
+                          fallback={
+                            <T>
+                              Check that step's instructions and tools in the
+                              workflow, then run it again. The error details say
+                              exactly what went wrong.
+                            </T>
+                          }
+                        >
+                          <T>
+                            Check that step's code in the workflow, then run it
+                            again. The error details say exactly what went
+                            wrong.
+                          </T>
+                        </Show>
                       }
                     >
                       {f().reason}
@@ -1713,7 +1757,7 @@ const StepRow: Component<{
         <div id={bodyId} class="px-4 pb-4 sm:pl-[3.25rem]">
           <Show when={markdown()}>
             <div class="max-h-96 overflow-auto rounded-lg border border-border bg-background p-3 text-sm leading-relaxed [&_.markdown-content>:first-child]:!mt-0 [&_.markdown-content>:last-child]:!mb-0">
-              <MarkdownRenderer>{markdown()}</MarkdownRenderer>
+              <MarkdownRenderer>{literalTags(markdown())}</MarkdownRenderer>
             </div>
           </Show>
         </div>
@@ -1886,6 +1930,39 @@ const Disclosure: Component<{
           {props.children}
         </div>
       </Show>
+    </div>
+  )
+}
+
+// Long enough for a paragraph; past it a pasted document would push the result
+// off the page.
+const INPUT_PREVIEW_MAX = 280
+
+const RunInputRow: Component<{ line: RunInputLine }> = (props) => {
+  const [open, setOpen] = createSignal(false)
+  const long = () => props.line.value.length > INPUT_PREVIEW_MAX
+  return (
+    <div class="min-w-0">
+      <dt class={helperText}>{props.line.label}</dt>
+      <dd class="whitespace-pre-wrap wrap-anywhere">
+        {open()
+          ? props.line.value
+          : shortenText(props.line.value, INPUT_PREVIEW_MAX)}
+        <Show when={long()}>
+          <div class="mt-1">
+            <TextAction
+              disclosure
+              open={open()}
+              aria-expanded={open() ? "true" : "false"}
+              onClick={() => setOpen((v) => !v)}
+            >
+              <Show when={open()} fallback={<T>Show all</T>}>
+                <T>Show less</T>
+              </Show>
+            </TextAction>
+          </div>
+        </Show>
+      </dd>
     </div>
   )
 }

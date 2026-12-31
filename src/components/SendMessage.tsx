@@ -1,3 +1,4 @@
+import { isComposingKey } from "@/lib/isComposingKey"
 import { latestQueryData, queryData } from "@/lib/queryData"
 import { scopeSurfaceDraft } from "@/lib/surfaceDraftSession"
 import { armComposerTapGuard } from "@/lib/iosComposerTapGuard"
@@ -157,6 +158,7 @@ import {
   chatSocketRoutesAvailable,
   isCommandInProgress,
   isDefinitiveCommandRejection,
+  isTurnAlreadyOver,
   isUnknownCommandOutcome,
   listChatMessagesREST,
   newClientMessageID,
@@ -766,6 +768,17 @@ class WorkspaceChangedDuringSubmitError extends Error {
 type ModelButtonState = "loading" | "error" | "ready"
 
 const LONG_TEXT_PASTE_MARKDOWN_THRESHOLD_CHARS = 8_000
+// The composer's own layout boxes. A press whose target is one of these hit
+// the blank space between its contents, not a control or text.
+const COMPOSER_BLANK_SELECTOR = [
+  ".composer-form-body",
+  ".composer-message-box-row",
+  ".composer-context-deck",
+  ".composer-context-panel",
+  ".composer-action-row",
+  ".composer-plus-slot",
+  ".composer-send-slot",
+].join(", ")
 function formatMarkdownPasteFilename(date = new Date()): string {
   const pad = (value: number) => String(value).padStart(2, "0")
   return `pasted-${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}-${pad(date.getHours())}${pad(date.getMinutes())}${pad(date.getSeconds())}.md`
@@ -1998,6 +2011,8 @@ export default function SendMessage(props: SendMessageProps) {
     isAnySessionStreaming,
     startRemoteStream,
     finishRemoteStream,
+    confirmRemoteStreamCompletion,
+    invalidateConversation,
     settleUnstartedRemoteStream,
     refetch: refetchConversationHistory,
   } = useConversationHistory()
@@ -5360,6 +5375,27 @@ export default function SendMessage(props: SendMessageProps) {
       return
     }
 
+    // The turn is over: release what this composer holds for it.
+    const settleStoppedTurnWaiting = (
+      agentID: string,
+      graphID: string,
+      turnID: string
+    ) => {
+      flush()
+      setThreadWaiting(
+        agentID,
+        isSessionStreaming(agentID, graphID),
+        undefined,
+        graphID
+      )
+      if (submitting?.turnID === turnID) releaseSubmittingTurn(submitting.token)
+      flush()
+      if (stillVisible()) {
+        if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
+        setIsWaitingForResponse(isAnyThreadWaiting())
+      }
+    }
+
     const retryable = usesBackendQueueScheduler()
     if (!retryable && stopRequest() && !stopRequest()!.retryable) return
     const request = {
@@ -5388,8 +5424,17 @@ export default function SendMessage(props: SendMessageProps) {
             ? (submitting?.turnID ?? "")
             : "")
         const topic = activeThreadTopic()
-        if (!turnID || !topic)
-          throw new Error("The running response is not available to stop yet.")
+        if (!turnID || !topic) {
+          if (stillVisible())
+            toast.info(
+              t(
+                msg(
+                  "Couldn't stop the response yet. Press Stop once it starts."
+                )
+              )
+            )
+          return
+        }
         const agentID = activeAgentId()
         const graphID = activeKgID()
         // Mark before sending: the worker can close the stream before the
@@ -5407,7 +5452,18 @@ export default function SendMessage(props: SendMessageProps) {
           })
         } catch (error) {
           clearTurnStopRequested(turnID)
-          throw error
+          if (!isTurnAlreadyOver(error)) throw error
+          if (!sameAccount()) return
+          // The reply ended before the stop reached the server, so there is
+          // nothing to stop and nothing to report. A stopped reply can end
+          // with the same frame as a finished one, so one that arrived while
+          // the stop was in flight reads "You stopped this response": reload
+          // the saved reply, which says which it was. If its last frames were
+          // lost instead, recover the turn so Stop does not stay on screen.
+          void invalidateConversation(agentID, graphID)
+          confirmRemoteStreamCompletion(agentID, graphID, { turnID })
+          settleStoppedTurnWaiting(agentID, graphID, turnID)
+          return
         }
         if (!sameAccount()) return
         applyQueueCommandEvent(result.event)
@@ -5446,20 +5502,7 @@ export default function SendMessage(props: SendMessageProps) {
             { turnID },
             STOPPED_REPLY_MESSAGE
           )
-        flush()
-        setThreadWaiting(
-          agentID,
-          isSessionStreaming(agentID, graphID),
-          undefined,
-          graphID
-        )
-        if (submitting?.turnID === turnID)
-          releaseSubmittingTurn(submitting.token)
-        flush()
-        if (stillVisible()) {
-          if (activeCommandTurnID() === turnID) setActiveCommandTurnID("")
-          setIsWaitingForResponse(isAnyThreadWaiting())
-        }
+        settleStoppedTurnWaiting(agentID, graphID, turnID)
         return
       }
       if (!isLegacyStopTargetBusy()) return
@@ -5485,15 +5528,21 @@ export default function SendMessage(props: SendMessageProps) {
     } catch (error) {
       if (stillVisible()) {
         setStopRequest({ ...request, state: "unconfirmed" })
-        toast.error(
-          error instanceof Error
-            ? error.message
-            : t(
-                msg(
-                  "Couldn't confirm cancellation. The response may still be running."
-                )
+        // No answer, so the stop may still have landed. A refusal is shown
+        // through the shared classifier, never as the server's own text.
+        if (isUnknownCommandOutcome(error))
+          toast.error(
+            t(
+              msg(
+                "Couldn't confirm cancellation. The response may still be running."
               )
-        )
+            )
+          )
+        else
+          notifyError(error, t, {
+            operation: t(msg("Couldn't stop the response")),
+            where: "Chat composer",
+          })
       }
     } finally {
       // Receipt writes are deferred; settle them before checking whether this
@@ -5822,7 +5871,7 @@ export default function SendMessage(props: SendMessageProps) {
         if (
           event.key !== "Escape" ||
           event.defaultPrevented ||
-          event.isComposing
+          isComposingKey(event)
         )
           return
         // A modal above the composer owns Escape (it closes first).
@@ -10769,6 +10818,27 @@ export default function SendMessage(props: SendMessageProps) {
     return true
   }
 
+  // The text line is only part of the box: it moves up once the toolbar takes
+  // the row below. A mouse press on a blank part belongs to the draft; without
+  // this it lands on the page, and typing after it is lost (DITTO-5057). Only
+  // the layout elements count as blank, so controls, chips and banner text keep
+  // their own presses. Touch is left alone: focus would open the keyboard.
+  const focusDraftFromBlankPress = (event: MouseEvent) => {
+    if (
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      !hasFinePointer() ||
+      isVoiceRecording() ||
+      !(event.target instanceof Element) ||
+      !event.target.matches(COMPOSER_BLANK_SELECTOR) ||
+      !canFocusTextareaNode(textAreaRef)
+    )
+      return
+    // The browser would move focus to the page right after this handler.
+    event.preventDefault()
+    textAreaRef.focus({ preventScroll: true })
+  }
+
   const focusTextarea = (options?: { allowStealFrom?: Element | null }) => {
     if (!shouldAutoFocusTextarea() || isUploading() || showSalesPitch()) return
     const textarea = textAreaRef
@@ -11597,6 +11667,7 @@ export default function SendMessage(props: SendMessageProps) {
           id="chat-composer"
           ref={composerBodyRef}
           class="composer-form-body px-3 py-2 relative w-full"
+          onMouseDown={focusDraftFromBlankPress}
           data-compact-mobile={compactMobileComposer() ? "true" : undefined}
           data-composer-expanded={
             composerExpanded() || composerForceExpanded() ? "true" : "false"
@@ -11972,6 +12043,7 @@ export default function SendMessage(props: SendMessageProps) {
                         >
                           <ReplyPreview
                             text={target().preview || t(msg("Quoted message"))}
+                            typed={target().role === "user"}
                           />
                         </p>
                       </Show>
@@ -12052,7 +12124,12 @@ export default function SendMessage(props: SendMessageProps) {
                     {(img, idx) => {
                       const imageUrl = () => imageUrls()[idx()]
                       return (
-                        <div class="composer-attachment-thumb composer-attachment-thumb--image">
+                        <div
+                          class="composer-attachment-thumb composer-attachment-thumb--image focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                          role="group"
+                          tabindex={-1}
+                          aria-label={attachmentNames()[idx()]}
+                        >
                           <button
                             type="button"
                             aria-label={t(msg("Open {{name}}"), {
@@ -12070,10 +12147,7 @@ export default function SendMessage(props: SendMessageProps) {
                           <AttachmentUploadStatus
                             state={attachmentUploadState(img)}
                             deferred={attachmentUploadsDeferred()}
-                            name={getUploadLabel(
-                              img,
-                              t(msg("Image {{n}}"), { n: idx() + 1 })
-                            )}
+                            name={attachmentNames()[idx()] ?? ""}
                             onRetry={() => composerAttachmentUploads.retry(img)}
                           />
                           <Button
@@ -12095,12 +12169,20 @@ export default function SendMessage(props: SendMessageProps) {
                   {/* Document previews */}
                   <For each={documents()}>
                     {(doc, idx) => (
-                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                      <div
+                        class="composer-attachment-thumb composer-attachment-thumb--file focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        role="group"
+                        tabindex={-1}
+                        aria-label={attachmentNames()[images().length + idx()]}
+                      >
                         <FileText class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(doc)}
                           deferred={attachmentUploadsDeferred()}
-                          name={doc.name}
+                          name={
+                            attachmentNames()[images().length + idx()] ??
+                            doc.name
+                          }
                           onRetry={() => composerAttachmentUploads.retry(doc)}
                         />
                         <Button
@@ -12130,12 +12212,25 @@ export default function SendMessage(props: SendMessageProps) {
                   {/* Audio previews */}
                   <For each={audios()}>
                     {(audio, idx) => (
-                      <div class="composer-attachment-thumb composer-attachment-thumb--file">
+                      <div
+                        class="composer-attachment-thumb composer-attachment-thumb--file focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                        role="group"
+                        tabindex={-1}
+                        aria-label={
+                          attachmentNames()[
+                            images().length + documents().length + idx()
+                          ]
+                        }
+                      >
                         <AudioLines class="w-5 h-5 text-muted-foreground" />
                         <AttachmentUploadStatus
                           state={attachmentUploadState(audio)}
                           deferred={attachmentUploadsDeferred()}
-                          name={audio.name}
+                          name={
+                            attachmentNames()[
+                              images().length + documents().length + idx()
+                            ] ?? audio.name
+                          }
                           onRetry={() => composerAttachmentUploads.retry(audio)}
                         />
                         <Button
@@ -12673,6 +12768,14 @@ export default function SendMessage(props: SendMessageProps) {
                           ref={modelContextTriggerRef}
                           type="button"
                           class="composer-context-chip composer-model-chip"
+                          onKeyDown={(event) => {
+                            if (
+                              event.key === "Enter" &&
+                              event.repeat &&
+                              !isComposingKey(event)
+                            )
+                              event.preventDefault()
+                          }}
                           aria-label={`${currentModelLabel()}, reasoning ${currentReasoningLabel()}`}
                           aria-expanded={
                             isContextMenuOpen() || isMobileModelPickerOpen()

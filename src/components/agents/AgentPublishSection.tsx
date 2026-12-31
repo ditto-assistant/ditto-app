@@ -19,10 +19,13 @@ import {
   saveAgentPublish,
 } from "@/api/agentPublish"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
-import { notifyError } from "@/lib/errors"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import {
   CREDITS_PER_USD,
   formatCredits,
@@ -72,11 +75,11 @@ export const AgentPublishSection: Component<{
   const query = useAgentPublish(() => props.agentId)
   const view = () => queryData(query)
   const settings = () => view()?.settings
+  const needsHandle = () => !!view()?.needs_username
   const maxFee = () => view()?.max_fee_credits ?? 0
 
   const [draft, setDraft] = createSignal<Draft | null>(null)
   const [fieldError, setFieldError] = createSignal<PublishField | "form">()
-  const [needsUsername, setNeedsUsername] = createSignal(false)
   // Unpublishing clears the saved profile but keeps the text here, so a draft
   // that differs from the server isn't always something the person typed.
   const [edited, setEdited] = createSignal(false)
@@ -93,7 +96,6 @@ export const AgentPublishSection: Component<{
       setDraft(draftFrom(s))
       setEdited(false)
       setFieldError(undefined)
-      setNeedsUsername(false)
     }
   )
 
@@ -125,6 +127,10 @@ export const AgentPublishSection: Component<{
   )
   onCleanup(() => props.onUnsavedChange?.(false))
 
+  // Each shows beside the button that was pressed: Unpublish is far above Save.
+  const saveResult = createDialogFailure(() => props.agentId)
+  const unpublishResult = createDialogFailure(() => props.agentId)
+
   const save = useMutation(() => ({
     mutationFn: async (update: AgentPublishUpdate) => {
       const user = auth.user()
@@ -148,24 +154,33 @@ export const AgentPublishSection: Component<{
   const submit = async (
     update: AgentPublishUpdate,
     keepEdits = false
-  ): Promise<boolean> => {
+  ): Promise<ReturnType<typeof saveResult.begin> | undefined> => {
+    saveResult.clear()
+    unpublishResult.clear()
+    const report = (keepEdits ? unpublishResult : saveResult).begin()
     setFieldError(undefined)
-    setNeedsUsername(false)
+    const account = auth.user()?.uid
+    const agentId = props.agentId
     try {
       const { next, key } = await save.mutate(update)
-      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return false
+      if (key[1] !== props.agentId || key[2] !== auth.user()?.uid) return
       // Unpublishing clears the server profile. Keep the local draft while editing.
       if (next.settings && !keepEdits) {
         setDraft(draftFrom(next.settings))
         setEdited(false)
       }
-      return true
+      return report
     } catch (error) {
       const refusal = publishRefusal(error)
       if (refusal?.kind === "field") {
         setFieldError(refusal.field ?? "form")
       } else if (refusal?.kind === "needs_username") {
-        setNeedsUsername(true)
+        // Kept with the answer it corrects, so the next answer from the server
+        // (after a handle is claimed elsewhere) allows publishing again.
+        queryClient.setQueryData<AgentPublishResponse>(
+          [...agentPublishKey(agentId), account],
+          (current) => current && { ...current, needs_username: true }
+        )
       } else if (refusal?.kind === "unavailable") {
         // The section hides once the refetch says so; say why first.
         toast.error(
@@ -173,55 +188,50 @@ export const AgentPublishSection: Component<{
         )
         void query.refetch()
       } else {
-        notifyError(error, t, {
+        report(error, {
           operation: t(msg("Couldn't save this agent's publish settings")),
           where: "Edit agent › Publish",
         })
       }
-      return false
+      return undefined
     }
   }
 
+  const claimHandle = () =>
+    props.leave ? props.leave(openHandleField) : openHandleField()
+
   const unpublish = async () => {
-    if (!save.isPending && (await submit({ public: false }, true))) {
-      toast.success(t(msg("This agent is private again")))
-    }
+    if (save.isPending) return
+    const report = await submit({ public: false }, true)
+    report?.done(t(msg("This agent is private again")))
   }
 
   const saveDetails = async () => {
     const d = draft()
     const fee = feeInput()
-    if (!d || save.isPending) return
+    if (!d || save.isPending || needsHandle()) return
     if (!fee.ok) {
       setFieldError("public_fee_credits")
       return
     }
     // Private agents cannot store a public profile. Publish it with its fee.
     const publishing = !settings()?.public
-    const ok = await submit({
+    const report = await submit({
       ...(publishing ? { public: true } : {}),
       public_name: d.name.trim(),
       public_description: d.description.trim(),
       shared_note: d.sharedNote.trim(),
       public_fee_credits: fee.credits,
     })
-    if (ok)
-      toast.success(
-        publishing
-          ? t(msg("Agent published"))
-          : t(msg("Publish settings saved"))
-      )
+    report?.done(
+      publishing ? t(msg("Agent published")) : t(msg("Publish settings saved"))
+    )
   }
 
   const update = (patch: Partial<Draft>) => {
     setEdited(true)
     setDraft((current) => (current ? { ...current, ...patch } : current))
   }
-
-  const copy = (text: string) =>
-    void copyTextToClipboard(text).then((copied) => {
-      if (copied) toast.success(t(msg("Link copied")))
-    })
 
   const errorFor = (field: PublishField) => fieldError() === field
 
@@ -254,6 +264,7 @@ export const AgentPublishSection: Component<{
             </Button>
           </div>
         </Show>
+        <DialogFailure failure={unpublishResult.current()} />
         <p class="text-sm text-muted-foreground">
           <T>
             People with paid messaging can find this agent on your share page.
@@ -262,7 +273,7 @@ export const AgentPublishSection: Component<{
           </T>
         </p>
 
-        <Show when={needsUsername() || view()?.needs_username}>
+        <Show when={needsHandle()}>
           <div
             role="status"
             class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-muted/40 p-3 text-sm"
@@ -274,9 +285,7 @@ export const AgentPublishSection: Component<{
               type="button"
               variant="outline"
               size="sm"
-              onClick={() =>
-                props.leave ? props.leave(openHandleField) : openHandleField()
-              }
+              onClick={claimHandle}
             >
               <T>Claim a handle</T>
             </Button>
@@ -451,10 +460,27 @@ export const AgentPublishSection: Component<{
             generating the answer.
           </T>
         </p>
-        <div class="flex justify-end">
+        <div class="flex flex-wrap items-center justify-end gap-3">
+          {/* The notice above is out of view by here, so the reason is repeated
+              beside the button it turns off. */}
+          <Show when={needsHandle()}>
+            <p
+              id="agent-publish-blocked"
+              class="min-w-0 flex-1 basis-48 text-sm text-muted-foreground"
+            >
+              <T>Claim a Ditto handle before you publish an agent.</T>
+            </p>
+            <Button type="button" variant="outline" onClick={claimHandle}>
+              <T>Claim a handle</T>
+            </Button>
+          </Show>
           <Button
             type="button"
+            aria-describedby={
+              needsHandle() ? "agent-publish-blocked" : undefined
+            }
             disabled={
+              needsHandle() ||
               (!!settings()?.public && !dirty()) ||
               save.isPending ||
               !feeInput().ok
@@ -466,6 +492,7 @@ export const AgentPublishSection: Component<{
             </Show>
           </Button>
         </div>
+        <DialogFailure failure={saveResult.current()} />
 
         <Show when={settings()?.public}>
           <div class="space-y-2 rounded-xl border border-border p-3 text-sm">
@@ -474,7 +501,6 @@ export const AgentPublishSection: Component<{
                 <LinkRow
                   label={t(msg("Talk link"))}
                   url={url()}
-                  onCopy={() => copy(url())}
                   copyLabel={t(msg("Copy talk link"))}
                 />
               )}
@@ -484,7 +510,6 @@ export const AgentPublishSection: Component<{
                 <LinkRow
                   label={t(msg("Share page"))}
                   url={url()}
-                  onCopy={() => copy(url())}
                   copyLabel={t(msg("Copy share page link"))}
                 />
               )}
@@ -518,30 +543,40 @@ const LinkRow: Component<{
   label: string
   url: string
   copyLabel: string
-  onCopy: () => void
-}> = (props) => (
-  <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
-    <div class="min-w-0 flex-1">
-      <div class="text-xs text-muted-foreground">{props.label}</div>
-      <a
-        href={props.url}
-        target="_blank"
-        rel="noopener noreferrer"
-        class="block truncate text-primary underline-offset-2 hover:underline"
+}> = (props) => {
+  const t = useT()
+  const linkCopy = createCopyFeedback()
+  return (
+    <div class="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs text-muted-foreground">{props.label}</div>
+        <a
+          href={props.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          class="block truncate text-primary underline-offset-2 hover:underline"
+        >
+          {props.url}
+        </a>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        aria-label={linkCopy.copied() ? t(msg("Copied")) : props.copyLabel}
+        onClick={() => void linkCopy.copy(props.url)}
       >
-        {props.url}
-      </a>
+        <span aria-live="polite">
+          {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy"))}
+        </span>
+      </Button>
+      <Show when={linkCopy.outcome(props.url) === "failed"}>
+        <p role="alert" class="w-full text-destructive">
+          <T>Failed to copy link</T>
+        </p>
+      </Show>
     </div>
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      aria-label={props.copyLabel}
-      onClick={props.onCopy}
-    >
-      <T>Copy</T>
-    </Button>
-  </div>
-)
+  )
+}
 
 export default AgentPublishSection

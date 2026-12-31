@@ -4,6 +4,9 @@
  * Ditto window published, and hands prompts back to that window to send.
  */
 
+import type { OpenChats } from "./openChatView"
+import type { FieldDescription } from "./messageField"
+
 /** Panel <-> main. */
 export const LAUNCHER_PANEL_CHANNEL = "launcher:panel"
 export const LAUNCHER_PANEL_EVENT = "launcher:panel-event"
@@ -128,6 +131,8 @@ export type LauncherAppEvent =
   | { type: "chats"; query: string; appId: string | null }
   | { type: "chats-done" }
   | { type: "dictation"; action: "start" | "stop" | "cancel" }
+  /** Which of these text boxes in a chat app takes messages? */
+  | { type: "pick-field"; id: string; app: string; fields: FieldDescription[] }
 
 export type LauncherDictation =
   | { phase: "listening" | "text" | "done"; text: string }
@@ -197,6 +202,8 @@ export type LauncherPanelEvent =
       runs: Record<string, ShellRun>
     }
   | { type: "icons"; icons: Record<string, string> }
+  /** What another app's window lists. Read on this Mac, and kept on it. */
+  | { type: "open-chats"; listed: OpenChats }
   | { type: "shown" }
   /** Hidden long enough that the next open starts empty. */
   | { type: "reset" }
@@ -326,13 +333,10 @@ export function parseChats(value: unknown): LauncherChats {
 
 const ACTION_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 
-/** A prompt the panel asked to send, or null when there is nothing to send. */
-export function parsePrompt(value: unknown): LauncherPrompt | null {
-  const row = record(value)
-  if (!row) return null
-  const text = str(row.text, MAX_PROMPT_LENGTH).trim()
+/** Files as the panel hands them over, without any it should not have. */
+export function parseFiles(value: unknown): LauncherFile[] {
   const files: LauncherFile[] = []
-  for (const raw of Array.isArray(row.files) ? row.files : []) {
+  for (const raw of Array.isArray(value) ? value : []) {
     const file = record(raw)
     const bytes = file?.bytes
     if (!file || !(bytes instanceof Uint8Array)) continue
@@ -344,6 +348,15 @@ export function parsePrompt(value: unknown): LauncherPrompt | null {
       bytes,
     })
   }
+  return files
+}
+
+/** A prompt the panel asked to send, or null when there is nothing to send. */
+export function parsePrompt(value: unknown): LauncherPrompt | null {
+  const row = record(value)
+  if (!row) return null
+  const text = str(row.text, MAX_PROMPT_LENGTH).trim()
+  const files = parseFiles(row.files)
   if (!text && files.length === 0) return null
   const actionId = str(row.actionId, 36)
   if (!ACTION_ID.test(actionId)) return null

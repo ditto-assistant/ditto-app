@@ -139,6 +139,26 @@ describe("AppDomainsDialog", () => {
         { subdomain: "app-domains-pilot" }
       )
     })
+    // In the window: notifications wait until it has closed (DITTO-5049).
+    expect(
+      await screen.findByText("app-domains-pilot.heyditto.app is live")
+    ).toHaveTextContent("is live")
+    await waitFor(() => expect(claimBtn).toBeDisabled())
+
+    vi.mocked(addAppDomain).mockRejectedValueOnce(
+      new TypeError("Failed to fetch")
+    )
+    fireEvent.input(screen.getByLabelText("Pick a free address"), {
+      target: { value: "second" },
+    })
+    await waitFor(() => expect(claimBtn).toBeEnabled())
+    fireEvent.click(claimBtn)
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Couldn't claim the address"
+    )
+    expect(
+      screen.queryByText("app-domains-pilot.heyditto.app is live")
+    ).toBeNull()
   })
 
   it("blocks custom domains on the Free plan while keeping free heyditto.app claims active", async () => {

@@ -125,6 +125,9 @@ export type MemoryTemporalState =
 export interface Memory {
   id: string
   timestamp: Date
+  // The graph this memory is in; "" is the person's main graph. Absent when
+  // the read didn't say.
+  kgID?: string
   // Client-only: the reply failed after part of it streamed. The partial
   // answer stays where the reader saw it, with a Retry, until the server's
   // copy of the conversation replaces it.

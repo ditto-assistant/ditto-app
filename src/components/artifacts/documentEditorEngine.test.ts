@@ -20,6 +20,7 @@ import {
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
   replaceDocumentEditorMatch,
+  reserveDocumentSearchSpace,
   selectDocumentEditorMatch,
   serializeDocumentEditorNode,
   setDocumentEditorLineHeight,
@@ -159,6 +160,58 @@ describe("document editor engine", () => {
     expect(canvas.scrollTop).toBe(2624)
     expect(shell.scrollTop).toBe(77)
     expect(input).toHaveFocus()
+  })
+
+  it("keeps room above the page for the Find panel and uncovers the current match when the panel grows", () => {
+    let resized = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const editor = mount("Match at the top")
+    const shell = document.createElement("div")
+    shell.className = "document-editor"
+    const canvas = document.createElement("div")
+    canvas.className = "document-content-scroll"
+    Object.defineProperty(canvas, "clientHeight", { value: 400 })
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 500,
+    } as DOMRect)
+    const panel = document.createElement("section")
+    panel.className = "doc-search-panel"
+    let panelBottom = 200
+    vi.spyOn(panel, "getBoundingClientRect").mockImplementation(
+      () => ({ bottom: panelBottom }) as DOMRect
+    )
+    canvas.append(editor.view.dom.parentElement!)
+    shell.append(panel, canvas)
+    document.body.append(shell)
+    const space = () => canvas.style.getPropertyValue("--doc-search-space")
+    vi.spyOn(editor.view, "coordsAtPos").mockImplementation(() => {
+      const top = 130 + (Number.parseInt(space()) || 0) - canvas.scrollTop
+      return { top, bottom: top + 18, left: 20, right: 30 }
+    })
+    const release = reserveDocumentSearchSpace(panel, () => editor)
+    // Opening Find leaves the text where it was.
+    expect(space()).toBe("112px")
+    expect(canvas.scrollTop).toBe(112)
+    selectDocumentEditorMatch(editor, "match")
+    expect(canvas.scrollTop).toBe(0)
+    panelBottom = 300
+    resized()
+    expect(space()).toBe("212px")
+    expect(editor.view.coordsAtPos(1).top).toBeGreaterThan(panelBottom)
+    release()
+    expect(space()).toBe("")
+    expect(canvas.scrollTop).toBe(0)
+    vi.unstubAllGlobals()
   })
 
   it.each([
@@ -1627,7 +1680,7 @@ const a_b = 1
   it("keeps every other block exactly as it was in the file", () => {
     const editor = mount(file)
     typeAfter(editor, "Title", "s")
-    expect(reopens(editor)).toBe(file.replace("Title\n=====\n", "# Titles\n\n"))
+    expect(reopens(editor)).toBe(file.replace("Title\n=====\n", "# Titles\n"))
     editor.commands.undo()
     expect(documentEditorMarkdown(editor)).toBe(file)
   })
@@ -1686,14 +1739,136 @@ const a_b = 1
     )
   })
 
-  it.each(["*", "<b>", "\\|"])(
-    "keeps a table safe when a cell holds a literal %s",
-    (literal) => {
-      const editor = mount("| Name |\n| --- |\n| cell |")
-      editor.view.dispatch(
-        editor.state.tr.insertText(literal, textPosition(editor, "cell"))
-      )
-      expect(reopens(editor)).toContain("<table")
+  it.each([
+    ["*", "| *cell |"],
+    ["<b>", "| \\<b>cell |"],
+    ["5 > 3 ", "| 5 > 3 cell |"],
+  ])("keeps table rows when a cell holds a literal %s", (literal, row) => {
+    const editor = mount("| Name |\n| --- |\n| cell |")
+    editor.view.dispatch(
+      editor.state.tr.insertText(literal, textPosition(editor, "cell"))
+    )
+    expect(reopens(editor)).toBe(`| Name |\n| --- |\n${row}`)
+  })
+
+  it("keeps a table safe when a cell holds a backslash before a pipe", () => {
+    const editor = mount("| Name |\n| --- |\n| cell |")
+    editor.view.dispatch(
+      editor.state.tr.insertText("\\|", textPosition(editor, "cell"))
+    )
+    expect(reopens(editor)).toContain("<table")
+  })
+
+  it.each([
+    "dear <first name>, a < b",
+    "5 > 3 and 2 * 3 * 4",
+    "[ ] todo, see [1]",
+    "~5 min, snake_ or _x",
+    "C:\\Users\\me",
+    "a ` tick",
+    "Tom & Jerry, AT&T",
+    "non\u00a0breaking",
+  ])("saves %j as typed", (text) => {
+    const editor = mount("Q")
+    editor.view.dispatch(editor.state.tr.insertText(text, 1, 2))
+    expect(reopens(editor)).toBe(text)
+  })
+
+  it.each([
+    ["# x", "\\# x"],
+    ["1. x", "1\\. x"],
+    ["- x", "\\- x"],
+    ["**x**", "\\*\\*x\\*\\*"],
+    ["<b>x</b>", "\\<b>x\\</b>"],
+    ["&copy; x", "\\&copy; x"],
+  ])("saves literal %j with a backslash, not as HTML", (text, saved) => {
+    const editor = mount("Q")
+    editor.view.dispatch(editor.state.tr.insertText(text, 1, 2))
+    expect(reopens(editor)).toBe(saved)
+  })
+
+  it("keeps lists and quotes free of HTML when an item holds a <", () => {
+    const editor = mount("* one\n* two\n\n1) first\nnext\n\n> quoted")
+    typeAfter(editor, "one", " < two")
+    typeAfter(editor, "first", " <name>")
+    typeAfter(editor, "quoted", " <name>")
+    expect(reopens(editor)).toBe(
+      "* one < two\n* two\n\n1) first <name>\nnext\n\n> quoted <name>"
+    )
+  })
+
+  it("keeps the marker of each nested list", () => {
+    const file = "* one\n  - sub\n* two\n  + sub\n* three\n  1) sub"
+    const editor = mount(file)
+    typeAfter(editor, "one", " <")
+    expect(reopens(editor)).toBe(file.replace("one", "one <"))
+  })
+
+  it("keeps an indented line below an edited one as it was", () => {
+    const editor = mount("one\n  \\*two\\*\nthree")
+    typeAfter(editor, "one", "!")
+    expect(reopens(editor)).toBe("one!\n  \\*two\\*\nthree")
+  })
+
+  const textFile =
+    "line one\nline two\n    indented four\n<your name>\n1) first\n2 * 3 * 4 = 24\n\nName\tQty  \nTom &amp; Jerry\nuse \\*x\\*\n"
+  it("shows every line of a text file on its own row", () => {
+    const editor = mount(textFile)
+    const rows: string[] = []
+    editor.state.doc.descendants((node) => {
+      if (node.isTextblock)
+        rows.push(node.textBetween(0, node.content.size, "", "\n"))
+    })
+    expect(rows.join("\n").split("\n")).toEqual([
+      "line one",
+      "line two",
+      "    indented four",
+      "<your name>",
+      "first",
+      "2 * 3 * 4 = 24",
+      "Name\tQty",
+      "Tom & Jerry",
+      "use *x*",
+    ])
+  })
+
+  it.each(["line one", "line two", "indented four", "your name>", "first"])(
+    "changes only the edited line, %j",
+    (line) => {
+      const editor = mount(textFile)
+      typeAfter(editor, line, " <x y>")
+      expect(reopens(editor)).toBe(textFile.replace(line, `${line} <x y>`))
+    }
+  )
+
+  it("puts a line typed between two others on a line of its own", () => {
+    const editor = mount("milk\neggs\n\nbread")
+    editor.commands.setTextSelection(textPosition(editor, "milk") + 4)
+    editor.commands.splitBlock()
+    editor.commands.insertContent("2 < 3")
+    expect(reopens(editor)).toBe("milk\n2 < 3\neggs\n\nbread")
+  })
+
+  it("keeps formatting that goes on over a line break", () => {
+    const editor = mount("**bold\nstill** &amp; plain\nlast")
+    expect(editor.getHTML()).toBe(
+      "<p><strong>bold</strong></p><p><strong>still</strong> &amp; plain</p><p>last</p>"
+    )
+  })
+
+  it("does not join lines that would format each other", () => {
+    const editor = mount("a `b\nc\nd")
+    typeAfter(editor, "d", "` &amp;")
+    reopens(editor)
+  })
+
+  it.each(["<b>q</b> <name>", "<b>q</b> a<b then"])(
+    "shows text that only looks like a tag beside real ones: %j",
+    (markdown) => {
+      const editor = mount(markdown)
+      expect(editor.state.doc.textContent).toBe(markdown.replace(/<\/?b>/g, ""))
+      typeAfter(editor, "q", "!")
+      reopens(editor)
     }
   )
 

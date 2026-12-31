@@ -10,11 +10,13 @@
  * desktop and phone widths it:
  *
  * - opens a chat, then the page (and any hops after it);
- * - requires exactly one visible, unobscured "Back to Chats" button in the
- *   top bar, the same place at every width;
+ * - on desktop, requires exactly one visible, unobscured "Back to Chats"
+ *   button in the top bar;
+ * - on phones, requires the arrow to the agents to be the only button there,
+ *   as on every other page (DITTO-5142), and Ditto to be one tap from them;
  * - requires every other visible back control to say the same thing (no
  *   "Back to app" / "Back to agents" / "Back to account" detours);
- * - clicks it and requires the same chat to be showing again;
+ * - takes that way out and requires the same chat to be showing again;
  * - on desktop, reopens the page and requires Escape to do the same.
  *
  * Run against `bun run simulator --host 127.0.0.1 --port 3001` (or set
@@ -156,10 +158,10 @@ async function visibleBackLabels(page: Page) {
   )
 }
 
-async function visibleBackButtons(page: Page) {
-  const buttons = page
-    .locator(".shell-header")
-    .getByRole("button", { name: BACK_NAME })
+async function visibleBackButtons(page: Page, mobile: boolean) {
+  const buttons = mobile
+    ? page.locator(".studio-header-leading > button")
+    : page.locator(".shell-header").getByRole("button", { name: BACK_NAME })
   const count = await buttons.count()
   const usable: number[] = []
   for (let index = 0; index < count; index++) {
@@ -186,6 +188,8 @@ for (const viewport of VIEWPORTS) {
     viewport: { width: viewport.width, height: viewport.height },
   })
   const page = await context.newPage()
+  const mobile = viewport.label === "mobile"
+  const exitName = mobile ? "arrow to the agents" : '"Back to Chats" button'
   page.on("pageerror", (error) =>
     failures.push(`${viewport.label}: pageerror: ${error.message}`)
   )
@@ -207,15 +211,15 @@ for (const viewport of VIEWPORTS) {
       await openPage(page, target, where)
       for (const hop of target.hops ?? [])
         await openPage(page, hop, `${where} → ${hop.tab}`)
-      const { buttons, usable } = await visibleBackButtons(page)
+      const { buttons, usable } = await visibleBackButtons(page, mobile)
       await page.screenshot({ path: `${OUT}/${where.replace("/", "-")}.png` })
       assert.equal(
         usable.length,
         1,
-        `${where}: expected exactly one visible "Back to Chats" button in the top bar, found ${usable.length} (of ${await buttons.count()} in the DOM)`
+        `${where}: expected exactly one visible ${exitName} in the top bar, found ${usable.length} (of ${await buttons.count()} in the DOM)`
       )
       const detours = (await visibleBackLabels(page)).filter(
-        (name) => !BACK_NAME.test(name)
+        (name) => mobile || !BACK_NAME.test(name)
       )
       assert.deepEqual(
         detours,
@@ -223,6 +227,14 @@ for (const viewport of VIEWPORTS) {
         `${where}: back controls that do not return to the chat: ${detours.join(", ")}`
       )
       await buttons.nth(usable[0]).click()
+      if (mobile) {
+        const agents = page.getByRole("dialog", {
+          name: "App menu",
+          exact: true,
+        })
+        await agents.waitFor({ state: "visible", timeout: 10_000 })
+        await agents.getByRole("button", { name: "Ditto", exact: true }).click()
+      }
       await waitForChat(page, chatUrl, `${where} back button`)
 
       // Settings must not bounce back at any point in a settling window, not

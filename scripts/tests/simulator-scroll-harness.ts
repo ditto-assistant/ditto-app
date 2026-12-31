@@ -45,6 +45,7 @@ import {
   navigateMobilePrimary,
   openAgentChatDirectory,
   openMobileAppMenu,
+  returnToOpenChat,
   runAgentChatHierarchy,
   selectChatFilter,
   selectMobileSettingsSection,
@@ -792,7 +793,7 @@ async function sendMessage(page: Page, text: string) {
  * Leave and return through the shell's own navigation without explicitly
  * selecting a thread (which intentionally resets its reader position). There
  * is no rail (DITTO-1753): Library is a launcher item, and the pane's "Back
- * to agents" returns to chats, on the desktop panel and in the narrow app menu.
+ * to agents" returns to chats on the desktop panel; phones have no such row.
  */
 async function navigateChatSurfaceRoundTrip(
   page: Page,
@@ -803,12 +804,7 @@ async function navigateChatSurfaceRoundTrip(
       await navigateMobilePrimary(page, "Library")
       return
     }
-    await openMobileAppMenu(page)
-    const menu = page.getByRole("dialog", { name: "App menu", exact: true })
-    await menu
-      .getByRole("button", { name: "Back to agents", exact: true })
-      .click()
-    await menu.waitFor({ state: "detached" })
+    await returnToOpenChat(page)
     return
   }
   const exitSettings = page.locator(
@@ -900,12 +896,16 @@ async function clickStudioDestination(
     return
   }
   const launch = async (item: string) => {
-    await scope
-      .getByRole("button", { name: /^Tools/ })
+    // On phones the launcher is one sheet, shared with the chat apps.
+    const launcher = scope
+      .getByRole("button", { name: /^(Apps and tools$|Tools)/ })
       .filter({ visible: true })
       .first()
+    const sheet = (await launcher.getAttribute("aria-haspopup")) === "dialog"
+    await launcher.click()
+    await page
+      .getByRole(sheet ? "button" : "menuitem", { name: item, exact: true })
       .click()
-    await page.getByRole("menuitem", { name: item, exact: true }).click()
   }
   await launch(label === "Temporary" ? "Temporary chat" : label)
 }
@@ -2339,8 +2339,8 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     .locator('[data-main-surface="agent-tasks"]')
     .waitFor({ state: "visible" })
   // No rail marks the current destination any more: on desktop the panel
-  // still titles the Library; on every width the pane stays off the agents
-  // directory and offers its way back.
+  // still titles the Library and offers its way back to the agents. On phones
+  // the menu is the agents screen itself (DITTO-5135).
   const taskScope = desktop
     ? page.locator(".desktop-sidebar")
     : await openMobileMenu()
@@ -2351,11 +2351,12 @@ async function runNavigationSpaceHierarchy(page: Page, viewportId: string) {
     if (!selected.startsWith("Library"))
       throw new Error(`Tasks left Folders navigation: ${selected}`)
   }
-  await taskScope
+  const backToAgents = taskScope
     .getByRole("button", { name: "Back to agents", exact: true })
     .filter({ visible: true })
-    .first()
-    .waitFor()
+  if (desktop) await backToAgents.first().waitFor()
+  else if (await backToAgents.count())
+    throw new Error("The phone's agents screen offers a way back to itself")
   if (!desktop) await closeMobileAppMenu(page)
   visits.push("folders/tasks")
   await openPrimary("Friends")
@@ -5734,12 +5735,26 @@ async function main() {
             const sortHeader = menu?.querySelector<HTMLElement>(
               ".file-filter-section.is-sort > header"
             )
-            if (!menu || !sortHeader) return null
+            const agents = menu?.querySelectorAll<HTMLElement>(
+              ".file-filter-agent-list label"
+            )
+            const lastAgent = agents?.[agents.length - 1]
+            if (!menu || !sortHeader || !lastAgent) return null
 
             const menuRect = menu.getBoundingClientRect()
+            // Scroll only the menu: a nested scroller would keep the last
+            // agent out of sight, with no sign that there are more.
             menu.scrollTop = menu.scrollHeight
+            const lastAgentRect = lastAgent.getBoundingClientRect()
+            const listRect = lastAgent
+              .closest(".file-filter-agent-list")!
+              .getBoundingClientRect()
+            sortHeader.scrollIntoView({ block: "nearest" })
             const sortRect = sortHeader.getBoundingClientRect()
             return {
+              lastAgentReachable:
+                lastAgentRect.bottom <=
+                Math.min(menuRect.bottom, listRect.bottom) + 1,
               fitsViewport:
                 menuRect.top >= 0 && menuRect.bottom <= window.innerHeight,
               sortReachable:
@@ -5750,6 +5765,11 @@ async function main() {
           })
           if (!menuLayout?.fitsViewport) {
             throw new Error("The Files filter menu overflows the viewport")
+          }
+          if (!menuLayout.lastAgentReachable) {
+            throw new Error(
+              "The last agent in the Files filter is not reachable"
+            )
           }
           if (!menuLayout.sortReachable) {
             throw new Error("The Files Sort controls are not reachable")
@@ -6441,13 +6461,7 @@ async function main() {
             await clickStudioDestination(page, menu, "Settings")
             await menu.waitFor({ state: "detached" })
             await selectMobileSettingsSection(page, "Appearance")
-            await openMobileAppMenu(page)
-            // The drawer's "Back to agents" replaced the rail's Chats link
-            // (DITTO-1753); it must return to the open chat, not a new one.
-            await menu
-              .getByRole("button", { name: "Back to agents", exact: true })
-              .click()
-            await menu.waitFor({ state: "detached" })
+            await returnToOpenChat(page)
           }
 
           // The same thread must return, not a new chat or the Main Agent.
@@ -10155,11 +10169,6 @@ async function main() {
               name: "App menu",
               exact: true,
             })
-            await menu
-              .getByRole("button", { name: "Back to agents", exact: true })
-              .click()
-            await menu.waitFor({ state: "detached", timeout: 15_000 })
-            await openMobileAppMenu(page)
             // The Launch agent's history replaces the old flat Recents list.
             const recent = await openStudioAgentHistory(menu, "Launch")
             const launchChat = recent.locator(

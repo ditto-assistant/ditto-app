@@ -114,7 +114,8 @@ export const humanizeContextMention = (value: string) =>
     .join(" ")
 
 /**
- * A workflow's name read back from its mention token. Workflows are named as
+ * A workflow's name read back from its mention token, for when the workflow
+ * itself can't be read (still loading, or deleted). Workflows are named as
  * sentences ("Weekly review, with a few questions"), so only the first word
  * is capitalised: title case made a sent message name a workflow the person
  * never wrote.

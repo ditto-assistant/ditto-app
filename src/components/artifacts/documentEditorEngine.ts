@@ -9,7 +9,13 @@ import {
   Slice,
 } from "@tiptap/pm/model"
 import { closeHistory } from "@tiptap/pm/history"
-import { EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state"
+import {
+  EditorState,
+  Plugin,
+  PluginKey,
+  Selection,
+  TextSelection,
+} from "@tiptap/pm/state"
 import { Decoration, DecorationSet } from "@tiptap/pm/view"
 import { DocumentPagination } from "./documentEditorPagination"
 import StarterKit from "@tiptap/starter-kit"
@@ -17,7 +23,7 @@ import { TextStyleKit } from "@tiptap/extension-text-style"
 import TextAlign from "@tiptap/extension-text-align"
 import { TableKit } from "@tiptap/extension-table"
 import { OrderedList, TaskItem, TaskList } from "@tiptap/extension-list"
-import { lexer, type Token, type Tokens } from "marked"
+import { Lexer, lexer, marked, type Token, type Tokens } from "marked"
 import DOMPurify from "dompurify"
 import { isSafeImageSrc, isSafeLinkHref } from "@/components/MarkdownRenderer"
 import { parseDittoLink } from "@/lib/ditto-links"
@@ -32,11 +38,22 @@ import {
   editableElementToMarkdown,
   externalImageGateSelector,
   loadExternalEditorImage,
+  markdownLineToEditableHtml,
   markdownToEditableHtml,
+  safeStyledHtmlMultilineEnds,
 } from "./MarkdownWysiwygEditor"
+import {
+  DocumentRoot,
+  documentTokens,
+  FrontMatter,
+  frontMatterMarkdown,
+  type FrontMatterToken,
+} from "./documentFrontMatter"
 import { needsRichFormatting } from "./markdownEditorFormatting"
 import {
   type DocumentMarkdownSource,
+  type ListMarkers,
+  listMarkers,
   readDocumentMarkdownSource,
   writeDocumentMarkdown,
 } from "./documentMarkdownSource"
@@ -108,6 +125,53 @@ export function clearDocumentEditorSearch(editor: Editor): void {
       .setMeta(documentSearchKey, null)
       .setMeta("addToHistory", false)
   )
+}
+
+/** Keep room for the Find panel above the page while it is open, so that text
+ * at the very top of a document can be scrolled out from under it. Opening,
+ * resizing and closing the panel leave the text where it is on screen, unless
+ * the panel would then cover the current match. */
+export function reserveDocumentSearchSpace(
+  panel: HTMLElement,
+  editor: () => Editor | undefined
+): () => void {
+  const scrollOwner = panel
+    .closest(".document-editor")
+    ?.querySelector<HTMLElement>(".document-content-scroll")
+  if (!scrollOwner) return () => {}
+  let reserved = 0
+  const reserve = (space: number) => {
+    if (space === reserved) return
+    const scrollTop = scrollOwner.scrollTop + space - reserved
+    reserved = space
+    if (space) scrollOwner.style.setProperty("--doc-search-space", `${space}px`)
+    else scrollOwner.style.removeProperty("--doc-search-space")
+    scrollOwner.scrollTop = Math.max(0, scrollTop)
+  }
+  const update = () => {
+    const bottom = panel.getBoundingClientRect().bottom
+    const top = scrollOwner.getBoundingClientRect().top
+    reserve(Math.max(0, Math.ceil(bottom - top + 12)))
+    const instance = editor()
+    if (instance && !instance.isDestroyed)
+      uncoverDocumentMatch(instance, bottom)
+  }
+  update()
+  const observer =
+    typeof ResizeObserver === "function"
+      ? new ResizeObserver(update)
+      : undefined
+  observer?.observe(panel)
+  return () => {
+    observer?.disconnect()
+    reserve(0)
+  }
+}
+
+function uncoverDocumentMatch(editor: Editor, panelBottom: number): void {
+  const match = documentSearchKey.getState(editor.state)?.find()[0]
+  if (match && editor.view.coordsAtPos(match.from).top < panelBottom)
+    scrollDocumentMatchIntoView(editor, match)
 }
 
 function scrollDocumentMatchIntoView(
@@ -364,13 +428,54 @@ const canonicalDittoHref = (element: HTMLElement): string => {
   return `ditto://${kind}/${kind === "artifact" && owner ? `${encodeURIComponent(owner)}/` : ""}${encodeURIComponent(id)}`
 }
 
+const blockHTML = (markdown: string): string =>
+  markdownToEditableHtml(markdown, undefined, undefined, "paragraph")
+
+/**
+ * The lines of a paragraph, which the editor shows as one paragraph each.
+ * Lines stay together when a hard break or formatting runs from one to the next.
+ */
+const paragraphRows = (text: string): string[] => {
+  const lines = text.split("\n")
+  if (lines.length === 1 || safeStyledHtmlMultilineEnds(lines).size)
+    return [text]
+  const rows = [""]
+  // Chat turns every line ending into a break; here only a hard break is one.
+  const options = { ...marked.defaults, breaks: false }
+  for (const token of Lexer.lexInline(text, options)) {
+    const [first, ...rest] =
+      token.type === "text" ? token.raw.split("\n") : [token.raw]
+    rows[rows.length - 1] += first
+    rows.push(...rest)
+  }
+  return rows
+}
+
+const rowHTML = (row: string, index: number): string => {
+  const indent = index ? /^[ \t]+/.exec(row)?.[0] : undefined
+  if (!indent) return blockHTML(row)
+  // An indented line of a paragraph is text, even if it looks like a list.
+  const root = container(blockHTML(row.slice(indent.length)))
+  const paragraph = root.firstElementChild
+  if (root.querySelector("img,figure")) return root.innerHTML
+  if (!paragraph?.matches("p")) return markdownLineToEditableHtml(row)
+  paragraph.prepend(indent)
+  return root.innerHTML
+}
+
 // The existing codec owns Ditto links, fenced code and safe styled HTML.
 // Marked only supplies recursive list boundaries missing from that codec.
 const tokenHTML = (
-  token: Token,
+  token: Token | FrontMatterToken,
   recoverClipboard = false,
   insideMarkdownList = false
 ): string => {
+  if (token.type === "frontMatter") {
+    const block = inertDocument.createElement("pre")
+    block.dataset.frontMatter = ""
+    block.textContent = token.text
+    return block.outerHTML
+  }
   if (token.type === "space") return ""
   if (
     token.type === "html" &&
@@ -410,7 +515,10 @@ const tokenHTML = (
       if (element.style.lineHeight && !/^(P|H[1-6])$/.test(element.tagName))
         throw new DocumentEditorCompatibilityError()
     }
-    return markdownToEditableHtml(token.raw.replace(/\n+$/, ""))
+    const raw = token.raw.replace(/\n+$/, "")
+    return token.type === "paragraph" || token.type === "text"
+      ? paragraphRows(raw).map(rowHTML).join("")
+      : blockHTML(raw)
   }
   const list = token as Tokens.List
   const groups: string[] = []
@@ -437,7 +545,7 @@ const tokenHTML = (
     const content =
       lexer(item.text)
         .map((nested) => tokenHTML(nested, recoverClipboard, true))
-        .join("") || "<p><br></p>"
+        .join("") || "<p></p>"
     current.push(
       `<li${task ? ` data-type="taskItem" data-checked="${!!item.checked}"` : ""}>${content}</li>`
     )
@@ -512,6 +620,7 @@ const sanitizeDocumentHtml = (html: string): string => {
     ALLOWED_URI_REGEXP: /./,
   })
   for (const element of root.content.querySelectorAll<HTMLElement>("*")) {
+    delete element.dataset.frontMatter
     if (element.hasAttribute("style")) {
       for (const property of Array.from(element.style)) {
         const value = element.style.getPropertyValue(property).trim()
@@ -545,6 +654,13 @@ const sanitizeDocumentHtml = (html: string): string => {
   return root.innerHTML
 }
 
+/** Front matter only fits at the top of a file; pasted elsewhere it is code. */
+const frontMatterAsCode = (root: HTMLElement): HTMLElement => {
+  for (const block of root.querySelectorAll("[data-front-matter]"))
+    block.removeAttribute("data-front-matter")
+  return root
+}
+
 /** Convert persisted Markdown to the engine schema without touching stored data. */
 export function documentEditorHTML(markdown: string): string {
   return documentEditorHTMLFromInput(markdown, false)
@@ -554,11 +670,16 @@ function documentEditorHTMLFromInput(
   markdown: string,
   recoverClipboard: boolean
 ): string {
-  const root = container(
-    lexer(markdown)
+  return editorHTML(
+    documentTokens(markdown)
       .map((token) => tokenHTML(token, recoverClipboard))
-      .join("") || "<p></p>"
+      .join("")
   )
+}
+
+/** Turn the HTML of parsed blocks into what the editor schema reads. */
+const editorHTML = (html: string): string => {
+  const root = container(html || "<p></p>")
   for (const header of root.querySelectorAll(".code-block-header"))
     header.remove()
   for (const caption of root.querySelectorAll(
@@ -1103,7 +1224,30 @@ const serializeOne = (element: Element): string => {
 const containsSerializedHTML = (value: string): boolean =>
   /<\/?[a-z][^>]*>/i.test(value)
 
-function serializeBlock(element: Element): string {
+/** How the file wrote a list, so an edit to one item leaves the others. */
+interface ListStyle {
+  lists: ListMarkers[]
+  /** Later lines of an item start at the margin, as people often type them. */
+  atMargin: boolean
+}
+
+/** What a list or quote is made of when it can be written without HTML. */
+interface PlainParts {
+  texts: Map<Element, string>
+  markers: Map<Element, ListMarkers | undefined>
+  atMargin: boolean
+}
+
+const listLineAtMargin = /\n(?![-+*]\s|\d+[.)]\s)\S/
+
+const listStyle = (replaced = ""): ListStyle => ({
+  lists: listMarkers(replaced),
+  atMargin: listLineAtMargin.test(replaced),
+})
+
+function serializeBlock(element: Element, plain?: PlainParts): string {
+  const known = plain?.texts.get(element)
+  if (known !== undefined) return known
   const tag = element.tagName.toLowerCase()
   if (tag === "ul" || tag === "ol") {
     if (
@@ -1115,33 +1259,42 @@ function serializeBlock(element: Element): string {
       Number(element.getAttribute("start") ?? 1),
       element.children.length
     )
+    const marker = plain?.markers.get(element)
     const items = Array.from(element.children).map((item, index) => {
       const task = item.getAttribute("data-type") === "taskItem"
       const prefix = task
-        ? `- [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
+        ? `${marker?.bullet ?? "-"} [${item.getAttribute("data-checked") === "true" ? "x" : " "}] `
         : tag === "ol"
-          ? `${start + index}. `
-          : "- "
+          ? `${start + index}${marker?.ordered ?? "."} `
+          : `${marker?.bullet ?? "-"} `
       const content = Array.from(item.children)
         .filter((child) => child.tagName !== "LABEL")
         .flatMap((child) =>
           child.tagName === "DIV" ? Array.from(child.children) : [child]
         )
-      const body = content.map(serializeBlock).join("\n").trim()
+      const body = content
+        .map((child) => serializeBlock(child, plain))
+        .join("\n")
+        .trim()
       return (
         prefix +
-        body.replace(/\n/g, `\n${" ".repeat(task ? 2 : prefix.length)}`)
+        body.replace(
+          /\n/g,
+          plain?.atMargin ? "\n" : `\n${" ".repeat(task ? 2 : prefix.length)}`
+        )
       )
     })
     // Markdown list markers cannot safely contain raw HTML blocks. Preserve
     // the whole list when a child needs HTML for literal text or formatting.
-    return items.some(containsSerializedHTML)
+    return !plain && items.some(containsSerializedHTML)
       ? sanitizeDocumentHtml(element.outerHTML)
       : items.join("\n")
   }
   if (tag === "blockquote") {
-    const children = Array.from(element.children).map(serializeBlock)
-    return children.some(containsSerializedHTML)
+    const children = Array.from(element.children).map((child) =>
+      serializeBlock(child, plain)
+    )
+    return !plain && children.some(containsSerializedHTML)
       ? sanitizeDocumentHtml(element.outerHTML)
       : children.join("\n\n").replace(/^/gm, "> ")
   }
@@ -1200,6 +1353,41 @@ const parseBlocks = (schema: Schema, html: string): ProseMirrorNode =>
     preserveWhitespace: true,
   })
 
+const children = (node: ProseMirrorNode): ProseMirrorNode[] =>
+  Array.from({ length: node.childCount }, (_, index) => node.child(index))
+
+const parseMarkdown = (schema: Schema, markdown: string): ProseMirrorNode[] =>
+  children(parseBlocks(schema, documentEditorHTML(markdown)))
+
+const parseHTML = (schema: Schema, html: string): ProseMirrorNode[] =>
+  children(parseBlocks(schema, editorHTML(html)))
+
+/** The node without spaces at the end of its lines, which Markdown drops. */
+const withoutEndSpaces = (node: ProseMirrorNode): ProseMirrorNode => {
+  if (!node.isTextblock)
+    return node.childCount
+      ? node.copy(Fragment.from(children(node).map(withoutEndSpaces)))
+      : node
+  const spaces = /[ \t]*$/.exec(node.lastChild?.text ?? "")![0].length
+  return spaces ? node.cut(0, node.content.size - spaces) : node
+}
+
+/** Whether `markdown` opens as exactly `nodes`. */
+const opensAs = (markdown: string, nodes: ProseMirrorNode[]): boolean => {
+  try {
+    const opened = parseMarkdown(nodes[0]!.type.schema, markdown)
+    return (
+      opened.length === nodes.length &&
+      opened.every((node, index) =>
+        withoutEndSpaces(node).eq(withoutEndSpaces(nodes[index]!))
+      )
+    )
+  } catch (error) {
+    if (!(error instanceof DocumentEditorCompatibilityError)) throw error
+    return false
+  }
+}
+
 /** The opened file by block, read once when the first edit is saved. */
 const documentSource = (editor: Editor): DocumentMarkdownSource | null => {
   const original = originalDocuments.get(editor)
@@ -1209,19 +1397,23 @@ const documentSource = (editor: Editor): DocumentMarkdownSource | null => {
       original.source = readDocumentMarkdownSource(
         original.markdown,
         original.doc,
-        (text) => {
+        (token) => {
+          const raw = token.raw.replace(/\n+$/, "")
+          if (token.type === "paragraph")
+            return paragraphRows(raw).map((text, index) => ({
+              text,
+              nodes: parseHTML(editor.schema, rowHTML(text, index)),
+            }))
           // Comments and the like leave nothing in the editor.
-          if (
-            !lexer(text)
-              .map((token) => tokenHTML(token))
-              .join("")
-              .trim()
-          )
-            return []
-          const parsed = parseBlocks(editor.schema, documentEditorHTML(text))
-          return Array.from({ length: parsed.childCount }, (_, index) =>
-            parsed.child(index)
-          )
+          const shown = documentTokens(raw)
+            .map((part) => tokenHTML(part))
+            .join("")
+          return [
+            {
+              text: raw,
+              nodes: shown.trim() ? parseMarkdown(editor.schema, raw) : [],
+            },
+          ]
         }
       )
     } catch (error) {
@@ -1242,10 +1434,10 @@ const markdownTable = (node: ProseMirrorNode): string | null => {
       if (cell.childCount !== 1 || cell.child(0).type.name !== "paragraph")
         return null
       const text = cell.child(0).childCount
-        ? serializeNode(cell.child(0)).trim()
+        ? plainText(cell.child(0))?.trim()
         : ""
       // A backslash before a pipe would no longer keep the pipe in its cell.
-      if (/\n|\\\|/.test(text) || containsSerializedHTML(text)) return null
+      if (text === undefined || /\n|\\\|/.test(text)) return null
       cells.push(text.replace(/\|/g, "\\|"))
     }
     rows.push(`| ${cells.join(" | ")} |`)
@@ -1265,18 +1457,11 @@ const markdownTable = (node: ProseMirrorNode): string | null => {
   })
   rows.splice(1, 0, `| ${separators.join(" | ")} |`)
   const markdown = rows.join("\n")
-  try {
-    const reopened = parseBlocks(node.type.schema, documentEditorHTML(markdown))
-    return reopened.childCount === 1 && reopened.child(0).eq(node)
-      ? markdown
-      : null
-  } catch (error) {
-    if (!(error instanceof DocumentEditorCompatibilityError)) throw error
-    return null
-  }
+  return opensAs(markdown, [node]) ? markdown : null
 }
 
-const serializeNode = (node: ProseMirrorNode): string => {
+/** The block as inert HTML, with Ditto references as Markdown links. */
+const blockElement = (node: ProseMirrorNode): HTMLElement => {
   const root = container("")
   root.append(
     DOMSerializer.fromSchema(node.type.schema).serializeNode(node, {
@@ -1297,11 +1482,144 @@ const serializeNode = (node: ProseMirrorNode): string => {
     anchor.dataset.markdownLink = `[${label}](${anchor.getAttribute("href")}${title})`
     link.replaceWith(anchor)
   }
-  return Array.from(root.children).map(serializeBlock).join("\n\n")
+  return root
 }
 
+const literalNbsp = "\uE0A0"
+
+/** The text of a paragraph or heading as typed, with `escape` applied to it. */
+const typedText = (
+  node: ProseMirrorNode,
+  escape?: [RegExp, string],
+  bareLinks = true
+): string | null => {
+  const root = blockElement(node)
+  const element = root.firstElementChild
+  if (
+    !(element instanceof HTMLElement) ||
+    element.style.lineHeight ||
+    needsRichFormatting(element) ||
+    (element.matches("h1,h2,h3,h4,h5,h6") && element.querySelector("br"))
+  )
+    return null
+  for (const lineBreak of element.querySelectorAll("br"))
+    lineBreak.replaceWith("  \n")
+  if (bareLinks)
+    for (const link of element.querySelectorAll("a"))
+      if (link.getAttribute("href") === link.textContent && !link.title)
+        link.dataset.markdownLink = link.textContent
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  while (walker.nextNode()) {
+    const text = walker.currentNode as Text
+    if (text.data.includes(literalNbsp)) return null
+    text.data = text.data.replace(/\u00a0/g, literalNbsp)
+    if (escape && !text.parentElement?.closest("code,a"))
+      text.data = text.data.replace(...escape)
+  }
+  return editableElementToMarkdown(root).replaceAll(literalNbsp, "\u00a0")
+}
+
+const escapeBlockStart = (text: string): string =>
+  text
+    .replace(/^([ \t]*\d+)([.)])/gm, "$1\\$2")
+    .replace(/^([ \t]*)([-+*>#=|]|~~~|```)/gm, "$1\\$2")
+
+/** What to put a backslash before, from nothing to all that can format text. */
+const textEscapes: Array<[RegExp, string] | undefined> = [
+  undefined,
+  [/<(?=[a-z/!?])|&(?=#?\w+;)/gi, "\\$&"],
+  [/[\\`*_[\]<~]|&(?=#?\w+;)/g, "\\$&"],
+]
+
+const plainTexts = new WeakMap<ProseMirrorNode, string | null>()
+
+/**
+ * A paragraph or heading as the text someone typed. A backslash goes only
+ * before what would open as something else; null if that is not enough.
+ */
+const plainText = (node: ProseMirrorNode): string | null => {
+  const known = plainTexts.get(node)
+  if (known !== undefined) return known
+  const heading = node.type.name === "heading"
+  const find = (): string | null => {
+    for (const escape of textEscapes)
+      for (const bareLinks of [true, false]) {
+        const text = typedText(node, escape, bareLinks)
+        if (!text?.trim()) return null
+        if (opensAs(text, [node])) return text
+        const escaped = heading ? text : escapeBlockStart(text)
+        if (escaped !== text && opensAs(escaped, [node])) return escaped
+      }
+    return null
+  }
+  const plain = find()
+  plainTexts.set(node, plain)
+  return plain
+}
+
+/** A block without HTML in it, or null if it would not reopen the same. */
+const plainBlock = (node: ProseMirrorNode, style: ListStyle): string | null => {
+  if (node.type.name === "table") return markdownTable(node)
+  if (node.isTextblock) return node.type.spec.code ? null : plainText(node)
+  if (!node.childCount) return null
+  const texts: Array<string | null> = []
+  let table = false
+  node.descendants((child) => {
+    if (child.type.name === "table") table = true
+    if (!child.isTextblock) return true
+    if (!child.type.spec.code)
+      texts.push(
+        // Spaces at the end would make the next line a hard break.
+        child.childCount ? (plainText(child)?.trimEnd() ?? null) : ""
+      )
+    return false
+  })
+  if (table || texts.includes(null)) return null
+  const element = blockElement(node).firstElementChild!
+  const blocks = element.querySelectorAll("p,h1,h2,h3,h4,h5,h6")
+  if (blocks.length !== texts.length) return null
+  const parts = new Map(
+    Array.from(blocks, (block, index) => [block, texts[index]!])
+  )
+  const lists = Array.from(
+    element.parentElement!.querySelectorAll<HTMLElement>("ul,ol")
+  )
+  const markers = new Map(
+    lists.map((list, index) => {
+      let depth = -1
+      for (
+        let outer: Element | null | undefined = list;
+        outer;
+        outer = outer.parentElement?.closest("ul,ol")
+      )
+        depth += 1
+      return [
+        list,
+        // With lists added or removed, go by how deep the list is.
+        lists.length === style.lists.length
+          ? style.lists[index]
+          : style.lists.find((known) => known.depth === depth),
+      ]
+    })
+  )
+  for (const atMargin of style.atMargin ? [true, false] : [false]) {
+    const markdown = serializeBlock(element, {
+      texts: parts,
+      markers,
+      atMargin,
+    })
+    if (opensAs(markdown, [node])) return markdown
+  }
+  return null
+}
+
+const serializeNode = (node: ProseMirrorNode): string =>
+  Array.from(blockElement(node).children)
+    .map((element) => serializeBlock(element))
+    .join("\n\n")
+
 // Nodes never change, so a block is only written again after an edit to it.
-const serializedNodes = new WeakMap<ProseMirrorNode, string>()
+const serializedNodes = new WeakMap<ProseMirrorNode, Map<string, string>>()
 
 /**
  * Serialize an immutable candidate with the exact same rules as live editing.
@@ -1311,19 +1629,33 @@ export function serializeDocumentEditorNode(
   doc: ProseMirrorNode,
   editor?: Editor
 ): string {
-  return writeDocumentMarkdown(
-    doc,
-    editor ? documentSource(editor) : null,
-    (node) => {
-      const known = serializedNodes.get(node)
-      if (known !== undefined) return known
-      const markdown =
-        (node.type.name === "table" ? markdownTable(node) : null) ??
-        serializeNode(node)
-      serializedNodes.set(node, markdown)
+  return writeDocumentMarkdown(doc, editor ? documentSource(editor) : null, {
+    serialize: (node, replaced, afterList) => {
+      if (node.type.name === "frontMatter")
+        return frontMatterMarkdown(node.textContent)
+      const style = listStyle(
+        /list$/i.test(node.type.name) ? replaced : undefined
+      )
+      const key = JSON.stringify([style, afterList])
+      const known = serializedNodes.get(node) ?? new Map<string, string>()
+      serializedNodes.set(node, known)
+      let markdown = known.get(key)
+      if (markdown === undefined) {
+        const plain = plainBlock(node, style)
+        markdown =
+          // An indented paragraph after a list would become part of it.
+          plain === null || (afterList && /^[ \t]/.test(plain))
+            ? serializeNode(node)
+            : plain
+        known.set(key, markdown)
+      }
       return markdown
-    }
-  )
+    },
+    typed: (node) =>
+      node.type.name === "paragraph" ? (typedText(node)?.trimEnd() ?? "") : "",
+    opensAs,
+    rowCount: (text) => paragraphRows(text).length,
+  })
 }
 
 const contentSignature = (html: string): string => {
@@ -1406,7 +1738,10 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
     content: html,
     parseOptions: { preserveWhitespace: true },
     extensions: [
+      DocumentRoot,
+      FrontMatter,
       StarterKit.configure({
+        document: false,
         trailingNode: false,
         link: {
           openOnClick: false,
@@ -1446,6 +1781,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
             FORBID_TAGS: ["style"],
           })
         )
+        frontMatterAsCode(root)
         keepPlainStyles(root)
         return root.innerHTML
       },
@@ -1469,7 +1805,7 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
             }
           )
           return ProseMirrorDOMParser.fromSchema(view.state.schema).parseSlice(
-            container(markdownHTML),
+            frontMatterAsCode(container(markdownHTML)),
             { context }
           )
         } catch (error) {
@@ -1509,9 +1845,34 @@ export function createDocumentEditor(options: DocumentEditorOptions): Editor {
               USE_PROFILES: { html: true },
             }
           )
+          const pasted = container(markdownHTML)
+          const { doc } = view.state
+          if (
+            pasted.firstElementChild?.matches("[data-front-matter]") &&
+            doc.childCount === 1 &&
+            doc.firstChild!.isTextblock &&
+            !doc.firstChild!.childCount
+          ) {
+            // A whole file pasted into an empty document.
+            event.preventDefault()
+            const file = parseBlocks(view.state.schema, pasted.innerHTML)
+            const transaction = view.state.tr.replaceWith(
+              0,
+              doc.content.size,
+              file.content
+            )
+            view.dispatch(
+              transaction
+                .setSelection(Selection.atEnd(transaction.doc))
+                .scrollIntoView()
+                .setMeta("paste", true)
+                .setMeta("uiEvent", "paste")
+            )
+            return true
+          }
           const markdownSlice = ProseMirrorDOMParser.fromSchema(
             view.state.schema
-          ).parseSlice(container(markdownHTML), {
+          ).parseSlice(frontMatterAsCode(pasted), {
             context: view.state.selection.$from,
           })
           const pastedType = markdownSlice.content.firstChild?.type

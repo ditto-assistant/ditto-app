@@ -33,9 +33,21 @@ import {
 } from "@/components/ui/popover"
 import { useTopSubjects } from "@/hooks/useTopSubjects"
 import { msg, T, useT, Var } from "@/i18n"
+import { isComposingKey } from "@/lib/isComposingKey"
 import { cn } from "@/lib/utils"
 
 type PresetId = "all" | "30d" | "3m" | "12m" | "year" | "custom"
+
+// Focus can move to another action before the activating key is released.
+function preventRepeatedEnter(event: KeyboardEvent) {
+  if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+    event.preventDefault()
+}
+
+function moveKeyboardFocus(event: MouseEvent, target?: HTMLElement) {
+  if (event.detail === 0 && event.currentTarget === document.activeElement)
+    target?.focus()
+}
 
 const PRESETS: ReadonlyArray<{ id: PresetId; label: string }> = [
   { id: "all", label: msg("All time") },
@@ -107,6 +119,10 @@ function presetWindow(id: PresetId): { start?: string; end?: string } {
 const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
   const t = useT()
   const subjects = useTopSubjects()
+  let timeframeTrigger: HTMLElement | undefined
+  let topicsTrigger: HTMLElement | undefined
+  let filterInput: HTMLInputElement | undefined
+  let chips: HTMLDivElement | undefined
 
   const [preset, setPreset] = createSignal<PresetId>("all")
   const [customStart, setCustomStart] = createSignal("")
@@ -196,7 +212,8 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
     return all.filter((s) => s.subjectText.toLowerCase().includes(q))
   })
 
-  const resetScope = () => {
+  const resetScope = (event: MouseEvent) => {
+    moveKeyboardFocus(event, timeframeTrigger)
     setPreset("all")
     setCustomStart("")
     setCustomEnd("")
@@ -214,6 +231,10 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
         <Popover>
           <PopoverTrigger
             as={Button}
+            ref={(element: HTMLElement) => {
+              timeframeTrigger = element
+            }}
+            onKeyDown={preventRepeatedEnter}
             variant="outline"
             size="sm"
             class={cn(
@@ -256,6 +277,10 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
         <Popover>
           <PopoverTrigger
             as={Button}
+            ref={(element: HTMLElement) => {
+              topicsTrigger = element
+            }}
+            onKeyDown={preventRepeatedEnter}
             variant="outline"
             size="sm"
             class={cn(
@@ -284,6 +309,9 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                 />
                 <input
                   type="text"
+                  ref={(element) => {
+                    filterInput = element
+                  }}
                   value={subjectQuery()}
                   onInput={(e) => setSubjectQuery(e.currentTarget.value)}
                   placeholder={t(msg("Filter topics…"))}
@@ -330,6 +358,7 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                         <button
                           type="button"
                           role="menuitemcheckbox"
+                          onKeyDown={preventRepeatedEnter}
                           aria-checked={checked() ? "true" : "false"}
                           onClick={() => toggleSubject(s.id, s.subjectText)}
                           class="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted"
@@ -385,7 +414,10 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSelected([])}
+                  onClick={(event) => {
+                    moveKeyboardFocus(event, filterInput)
+                    setSelected([])
+                  }}
                   class="text-xs font-medium text-primary underline hover:decoration-2"
                 >
                   <T>Clear</T>
@@ -469,14 +501,29 @@ const InsightScopeControls: Component<InsightScopeControlsProps> = (props) => {
 
       {/* Selected topic chips + label */}
       <Show when={selected().length > 0}>
-        <div class="mt-3 flex flex-wrap gap-1.5">
+        <div
+          ref={(element) => {
+            chips = element
+          }}
+          class="mt-3 flex flex-wrap gap-1.5"
+        >
           <For each={selected()}>
-            {(s) => (
+            {(s, index) => (
               <span class="inline-flex items-center gap-1 rounded-full bg-primary/10 py-0.5 pl-2.5 pr-1 text-[11px] font-medium text-foreground">
                 {s.name}
                 <button
                   type="button"
-                  onClick={() => toggleSubject(s.id, s.name)}
+                  onKeyDown={preventRepeatedEnter}
+                  onClick={(event) => {
+                    const buttons = chips?.querySelectorAll("button")
+                    moveKeyboardFocus(
+                      event,
+                      buttons?.[index() + 1] ??
+                        buttons?.[index() - 1] ??
+                        topicsTrigger
+                    )
+                    toggleSubject(s.id, s.name)
+                  }}
                   class="flex h-4 w-4 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-primary/20 hover:text-foreground"
                   aria-label={t(msg("Remove {{name}}"), { name: s.name })}
                 >

@@ -436,6 +436,11 @@
   font-size: 13px;
 }
 
+.space-cloud-card-text small.is-notice {
+  color: var(--app-ink);
+  white-space: normal;
+}
+
 .space-cloud-recents {
   display: flex;
   flex: none;

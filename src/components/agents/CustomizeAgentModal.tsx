@@ -9,6 +9,10 @@ import {
 import { Shirt } from "lucide-solid"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
+import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
 import { toast } from "@/lib/toast"
 import { msg, T, useT } from "@/i18n"
 import { useUpdateChatAgent } from "@/hooks/useChatAgents"
@@ -50,10 +54,11 @@ function preventRepeatedEnter(event: KeyboardEvent) {
 
 export function CustomizeAgentModal() {
   const t = useT()
-  const updateAgent = useUpdateChatAgent()
+  const updateAgent = useUpdateChatAgent({ notify: false })
 
   const target = () => customizeAgentTarget()
   const isOpen = () => target() !== null
+  const failure = createDialogFailure(target)
   const isMain = () => target()?.agent.kind === "main"
   const isPixelAgent = () => {
     const agent = target()?.agent
@@ -64,6 +69,7 @@ export function CustomizeAgentModal() {
 
   const [name, setName] = createSignal("")
   const nameErrorId = createUniqueId()
+  const outfitStatusId = createUniqueId()
   const [nameInvalid, setNameInvalid] = createSignal(false)
   const [initialName, setInitialName] = createSignal("")
   const [pickedColor, setColor] = createSignal<PixelColor | undefined>(
@@ -139,6 +145,19 @@ export function CustomizeAgentModal() {
     (color() !== defaultLook()?.color || shape() !== defaultLook()?.shape)
   const pickedOutfit = () => triedOutfits().at(-1)
   const wornOutfit = () => pickedOutfit() ?? defaultLook()?.prop ?? "none"
+  const outfitLabels: Record<PixelProp, () => string> = {
+    none: () => t(msg("No accessories")),
+    headset: () => t(msg("Headset with microphone")),
+    readers: () => t(msg("Reading glasses")),
+    beret: () => t(msg("Beret")),
+    cansmax: () => t(msg("Over-ear headphones")),
+    bowtie: () => t(msg("Bow tie")),
+    scholar: () => t(msg("Graduation cap")),
+    tie: () => t(msg("Necktie")),
+    hoodie: () => t(msg("Hoodie")),
+    toque: () => t(msg("Chef’s hat")),
+    hardhat: () => t(msg("Hard hat")),
+  }
   const outfitChanged = () =>
     isPixelAgent() && wornOutfit() !== defaultLook()?.prop
   const avatarChanged = () => bodyChanged() || outfitChanged()
@@ -194,7 +213,10 @@ export function CustomizeAgentModal() {
     // means the personal graph, never "inherit whichever Space is active".
     const kg = agent.kgId || undefined
 
+    const failed = failure.begin()
     setSaving(true)
+    // Commit the pending state before the async mutation starts a transition.
+    flush()
     try {
       // @tanstack/solid-query v6: mutate() returns Promise<ChatAgent> directly.
       await updateAgent.mutate({
@@ -209,8 +231,8 @@ export function CustomizeAgentModal() {
         isMain() ? t(msg("Ditto updated")) : t(msg("Agent updated"))
       )
       closeCustomizeAgentModal()
-    } catch {
-      // useUpdateChatAgent's onError already toasts the failure.
+    } catch (error) {
+      failed(error, { operation: t(msg("Failed to update agent")) })
     } finally {
       setSaving(false)
     }
@@ -260,12 +282,8 @@ export function CustomizeAgentModal() {
                       : ""
                   }
                   size={88}
-                  // Only an avatar edit replaces the stored Paper accessories.
-                  paperLook={
-                    bodyChanged()
-                      ? undefined
-                      : storedPaperLook(current().agent.metadata.avatar)
-                  }
+                  // A color or shape edit leaves the stored Paper accessories intact.
+                  paperLook={storedPaperLook(current().agent.metadata.avatar)}
                   pixelLook={{
                     color: color(),
                     shape: shape(),
@@ -273,6 +291,7 @@ export function CustomizeAgentModal() {
                       pickedOutfit() ??
                       storedPixelLook(current().agent.metadata.avatar)?.outfit,
                   }}
+                  still
                 />
                 <Show when={canChangeClothes()}>
                   <Button
@@ -281,12 +300,16 @@ export function CustomizeAgentModal() {
                     size="sm"
                     disabled={saving()}
                     data-testid="customize-agent-new-clothes"
+                    aria-describedby={outfitStatusId}
                     onKeyDown={preventRepeatedEnter}
                     onClick={changeClothes}
                   >
                     <Shirt class="size-4" aria-hidden="true" />
                     <T>New clothes</T>
                   </Button>
+                  <span id={outfitStatusId} role="status" class="sr-only">
+                    {outfitLabels[wornOutfit()]()}
+                  </span>
                 </Show>
               </div>
             )}
@@ -304,7 +327,7 @@ export function CustomizeAgentModal() {
                 : t(msg("Name your agent"))
             }
             value={name()}
-            disabled={saving()}
+            readonly={saving()}
             maxlength={120}
             aria-invalid={nameInvalid() ? "true" : undefined}
             aria-describedby={nameInvalid() ? nameErrorId : undefined}
@@ -347,6 +370,8 @@ export function CustomizeAgentModal() {
               disabled={saving()}
             />
           </Show>
+
+          <DialogFailure failure={failure.current()} class="w-full" />
 
           <div class="customize-agent-modal__footer">
             <Button

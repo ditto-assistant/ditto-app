@@ -20,6 +20,7 @@ import {
   type PlacedBlock,
   spliceTableRows,
 } from "@/lib/markdownBlocks"
+import { watchTableEdges } from "@/lib/scrollEdges"
 import { toast } from "@/lib/toast"
 import {
   externalImageLabel,
@@ -45,14 +46,17 @@ import {
 } from "@/lib/contextMentionPresentation"
 import { artifactMentionId } from "@/lib/contextMentions"
 import { markdownMath, mathRendererReady, withMath } from "@/lib/markdownMath"
+import { TypedTextTokenizer } from "@/lib/typedMarkdown"
 import { useArtifactMention } from "@/hooks/useArtifactMention"
 import { useMemoryShare } from "@/hooks/useMemoryShare"
+import { useWorkflowMentionName } from "@/hooks/useWorkflowMentionName"
 import { isShareId } from "@/lib/memoryLinks"
 import { ArtifactMentionPreview } from "@/components/ArtifactMentionPreview"
 import { LinkPreviewCard } from "@/components/chat-message/LinkPreviewCard"
 import { InlineLinkPreviewPopover } from "@/components/chat-message/InlineLinkPreviewPopover"
 import {
   buildCompactLinkFallback,
+  formatLinkTail,
   isCustomLinkLabel,
   isPreviewableLinkUrl,
 } from "@/lib/linkPreview"
@@ -627,6 +631,39 @@ function MarkdownMemoryMention(props: {
   return null
 }
 
+/** Names rendered workflow mentions in place; renders nothing itself. */
+function MarkdownWorkflowMention(props: {
+  mentionId: string
+  container: () => HTMLDivElement | undefined
+  /** The rendered blocks: when they change, the labels are written again. */
+  blocks: readonly string[]
+}) {
+  const name = useWorkflowMentionName(() => props.mentionId)
+  createEffect(
+    () => ({
+      blocks: props.blocks,
+      display: resolveContextMentionDisplay(
+        "workflow",
+        props.mentionId,
+        name()
+      ),
+      container: props.container(),
+    }),
+    ({ display, container }) => {
+      container
+        ?.querySelectorAll<HTMLElement>("[data-workflow-mention]")
+        .forEach((chip) => {
+          if (chip.dataset.workflowMention !== display.id) return
+          const text = chip.querySelector("[data-ditto-link-label]")
+          if (text) text.textContent = display.label
+          chip.setAttribute("aria-label", display.accessibleLabel)
+          chip.title = display.accessibleLabel
+        })
+    }
+  )
+  return null
+}
+
 // marked v18 removed its cleanUrl step, so hrefs reach the renderer verbatim —
 // without a scheme check, `[open](javascript:...)` becomes a live link (and the
 // same for data:, vbscript:, and any other script-capable scheme). Allowlist
@@ -676,6 +713,18 @@ const withDittoLinksDisabled = <T,>(run: () => T): T => {
 // hover or long press) and a link alone in its paragraph as a full preview
 // card, while non-chat surfaces render the exact plain anchor HTML as before.
 let linkPreviewsEnabled = false
+// Set while rendering text a person typed: indents and runs of spaces show,
+// and a bare link shows its path as well as its site.
+let typedText = false
+const withTypedText = <T,>(run: () => T): T => {
+  const previous = typedText
+  typedText = true
+  try {
+    return run()
+  } finally {
+    typedText = previous
+  }
+}
 // Set while rendering a paragraph whose only content is one previewable link.
 let standaloneLinkParagraph = false
 
@@ -759,8 +808,9 @@ marked.use({
       return `<span class="inline-code-container"><code>${escapedCode}</code><button class="inline-copy-button" title="Copy code" aria-label="Copy code to clipboard"><svg data-v2-icon="copy" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="8.2" y="7.8" width="10.6" height="11"/><path d="M15.8 7.8 V5.2 H5.2 V16.2 H8.2"/></svg></button></span>`
     },
     paragraph({ tokens }: Tokens.Paragraph) {
+      const open = typedText ? '<p class="typed-text">' : "<p>"
       if (!linkPreviewsEnabled || !isStandaloneLinkParagraph(tokens)) {
-        return `<p>${this.parser.parseInline(tokens)}</p>\n`
+        return `${open}${this.parser.parseInline(tokens)}</p>\n`
       }
       standaloneLinkParagraph = true
       try {
@@ -768,6 +818,12 @@ marked.use({
       } finally {
         standaloneLinkParagraph = false
       }
+    },
+    text(token: Tokens.Text | Tokens.Escape) {
+      // Only a list item's own line is a text block with inline tokens.
+      return typedText && "tokens" in token && token.tokens
+        ? `<span class="typed-text">${this.parser.parseInline(token.tokens)}</span>`
+        : false
     },
     html({ text, block }: Tokens.HTML | Tokens.Tag) {
       return block ? renderSafeStyledHtml(text) : renderSafeInlineHtmlTag(text)
@@ -814,6 +870,10 @@ marked.use({
         if (display.href) {
           return `<a href="${escapeHtmlAttribute(display.href)}" target="_blank" rel="noopener noreferrer" class="context-mention repo-mention" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</a>`
         }
+        // MarkdownWorkflowMention gives it the workflow's real name: the token
+        // only holds a simplified one.
+        if (kind === "workflow")
+          return `<span class="context-mention integration-mention integration-mention-workflow" data-workflow-mention="${escapeHtmlAttribute(id)}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}<span data-ditto-link-label>${label}</span></span>`
         const classKind = kind === "mcp_server" ? "mcp" : kind
         return `<span class="context-mention integration-mention integration-mention-${classKind}" title="${accessibleLabel}" aria-label="${accessibleLabel}">${icon}${label}</span>`
       }
@@ -854,12 +914,17 @@ marked.use({
         }
         // In prose: a globe and the link text, underlined. The preview (with
         // Copy) opens on hover, focus or long press. A bare URL reads as its
-        // domain; the full URL is in the preview. The globe is drawn by our
-        // own CSS, so showing a reply loads nothing.
+        // domain; the full URL is in the preview. In a person's own message it
+        // reads as domain and path, so two links to one site differ. The globe
+        // is drawn by our own CSS, so showing a reply loads nothing.
         const icon = `<span class="chat-inline-link-icon" aria-hidden="true"></span>`
         const label = customLabel
           ? renderLinkText(text)
           : escapeHtml(fallback.domain || href)
+        const tail =
+          typedText && !customLabel && !fallback.intentBadge
+            ? formatLinkTail(href)
+            : ""
         const ariaLabel = customLabel
           ? ""
           : ` aria-label="${escapeHtmlAttribute(href)}"`
@@ -871,7 +936,7 @@ marked.use({
           plainLabel && firstSpace > 0
             ? `<span class="chat-inline-link-lead">${icon}${label.slice(0, firstSpace)}</span>${label.slice(firstSpace)}`
             : plainLabel
-              ? `<span class="chat-inline-link-lead">${icon}${label}</span>`
+              ? `<span class="chat-inline-link-lead">${icon}${label}</span>${tail && `<wbr>${escapeHtml(tail)}`}`
               : `${icon}${label}`
         return `<a class="chat-inline-link" href="${escapedHref}" target="_blank" rel="noopener noreferrer" data-inline-link-url="${escapedHref}"${labelAttr}${ariaLabel}><span class="chat-inline-link-label">${glued}</span></a>`
       }
@@ -982,7 +1047,8 @@ export const renderMarkdownBlocks = (
   math = false,
   streaming = false,
   disableDittoLinks = false,
-  linkPreviews = false
+  linkPreviews = false,
+  typed = false
 ) => {
   const run = () => {
     const preprocessed = decorateContextMentionsForMarkdown(
@@ -990,7 +1056,9 @@ export const renderMarkdownBlocks = (
     )
     const { blocks: tokens, lexInline } = lexBlocks(
       preprocessed,
-      marked.defaults
+      typed
+        ? { ...marked.defaults, tokenizer: new TypedTextTokenizer() }
+        : marked.defaults
     )
     const links = Object.keys(tokens.links ?? {}).length
       ? JSON.stringify(tokens.links)
@@ -1003,7 +1071,11 @@ export const renderMarkdownBlocks = (
       ? brandedConnectorsVersion()
       : 0
     const render = (token: Token) =>
-      sanitizeRenderedMarkdown(marked.parser([token]) as string)
+      sanitizeRenderedMarkdown(
+        (typed
+          ? withTypedText(() => marked.parser([token]))
+          : marked.parser([token])) as string
+      )
     let growing = -1
     if (streaming)
       for (let index = tokens.length - 1; index >= 0; index -= 1)
@@ -1011,7 +1083,7 @@ export const renderMarkdownBlocks = (
           growing = index
           break
         }
-    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}`
+    const context = `${mode}\u0000${dittoMode}\u0000${brands}\u0000${links}${linkPreviews ? "\u0000linkcards" : ""}${typed ? "\u0000typed" : ""}`
     // The growing table with the rows it gained since it was last rendered.
     const renderTable = (table: Tokens.Table, index: number) => {
       const at = streamingTables.findIndex(
@@ -1145,12 +1217,15 @@ function MarkdownBlocks(props: {
   ) as HTMLDivElement
   // load does not bubble, so listen in the capture phase.
   element.addEventListener("load", markLoadedMarkdownImage, true)
+  const tableEdges = watchTableEdges(element)
+  onCleanup(tableEdges.stop)
   props.ref(element)
   let placed: PlacedBlock[] = []
   createRenderEffect(
     () => props.blocks,
     (next) => {
       placed = patchMarkdownBlocks(element, placed, next)
+      tableEdges.sync()
     }
   )
   return element
@@ -1178,6 +1253,11 @@ interface MarkdownRendererProps {
    * its paragraph renders as the full preview card.
    */
   linkPreviews?: boolean
+  /**
+   * A person typed this in the message box: show the characters the box
+   * showed ("2*3*4", "__init__.py") instead of reading them as styling.
+   */
+  typed?: boolean
 }
 
 interface LinkPreviewSlot {
@@ -1250,7 +1330,8 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
       !!props.math,
       !!props.streaming,
       !!props.disableDittoLinks,
-      !!props.linkPreviews
+      !!props.linkPreviews,
+      !!props.typed
     )
   })
   let contentElement: HTMLDivElement | undefined
@@ -1373,6 +1454,10 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
   const memoryMentionIds = mentionIds(
     "data-memory-share-id",
     (node) => node.dataset.memoryShareId!
+  )
+  const workflowMentionIds = mentionIds(
+    "data-workflow-mention",
+    (node) => node.dataset.workflowMention!
   )
   const fileMentionIds = mentionIds(
     "data-context-file-id",
@@ -1565,6 +1650,15 @@ const MarkdownRendererBody = (props: MarkdownRendererBodyProps) => {
           {(shareId) => (
             <MarkdownMemoryMention
               shareId={shareId}
+              container={() => contentElement}
+              blocks={blocks()}
+            />
+          )}
+        </For>
+        <For each={workflowMentionIds()}>
+          {(mentionId) => (
+            <MarkdownWorkflowMention
+              mentionId={mentionId}
               container={() => contentElement}
               blocks={blocks()}
             />

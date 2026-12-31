@@ -305,14 +305,16 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
     () => 30
   )
   let grid: HTMLDivElement | undefined
-  const loadMore = async (event: MouseEvent) => {
-    if (query.isFetchingNextPage) return
+  let loadButton: HTMLButtonElement | undefined
+  const loadMedia = async (event: MouseEvent) => {
+    if (query.isFetching) return
     const button = event.currentTarget as HTMLButtonElement
     const keyboard = event.detail === 0 && document.activeElement === button
     const thread = props.threadId
-    await query.fetchNextPage()
+    if (query.isError && !query.isFetchNextPageError) await query.refetch()
+    else await query.fetchNextPage()
     if (!keyboard) return
-    // The final page removes Load more. Return to Media without opening the keyboard.
+    // A retry or final page can remove the button. Don't open the phone keyboard.
     scheduleRestoreFocusIfDropped(() => {
       if (
         button.isConnected ||
@@ -321,6 +323,7 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
         thread !== props.threadId
       )
         return
+      if (loadButton?.isConnected) return loadButton
       return grid
         .closest(".chat-search-media")
         ?.querySelector<HTMLButtonElement>(
@@ -328,11 +331,14 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
         )
     })
   }
-  const items = createMemo(() =>
-    (queryData(query)?.pages.flatMap((page) => page.items) ?? []).filter(
+  const items = createMemo(() => {
+    // A failed next page keeps earlier pages but isn't a refetch error.
+    if (query.isPending) return []
+    const data = query.isFetchNextPageError ? query.data : queryData(query)
+    return (data?.pages.flatMap((page) => page.items) ?? []).filter(
       (artifact) => isImageArtifact(artifact)
     )
-  )
+  })
   return (
     <>
       <Show when={query.isPending}>
@@ -340,7 +346,7 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           <T>Loading media…</T>
         </p>
       </Show>
-      <Show when={query.isError && items().length === 0}>
+      <Show when={query.isError}>
         <p class="chat-search-media__hint" role="alert">
           <T>Couldn’t load this chat’s media.</T>
         </p>
@@ -388,16 +394,21 @@ function ChatMedia(props: { threadId: string }): JSX.Element {
           )}
         </For>
       </div>
-      <Show when={query.hasNextPage}>
+      <Show when={query.hasNextPage || query.isError}>
         <button
+          ref={(element) => {
+            loadButton = element
+          }}
           type="button"
           class="context-load-more"
-          {...busyControlAttrs(query.isFetchingNextPage)}
-          onClick={(event) => void loadMore(event)}
+          {...busyControlAttrs(query.isFetching)}
+          onClick={(event) => void loadMedia(event)}
         >
-          {query.isFetchingNextPage
+          {query.isFetching
             ? t(msg("Loading more…"))
-            : t(msg("Load more"))}
+            : query.isError
+              ? t(msg("Try again"))
+              : t(msg("Load more"))}
         </button>
       </Show>
     </>

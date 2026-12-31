@@ -118,7 +118,7 @@ const KeyRow: Component<{
 
   return (
     <SettingsRow
-      class={cn(isRevoked() && "opacity-50")}
+      class={cn("settings-row-compact-action", isRevoked() && "opacity-50")}
       icon={<Key class="h-4 w-4" />}
       title={
         <span class="flex items-center gap-2">
@@ -1700,6 +1700,7 @@ const MCPKeysTabContent: Component<{ autoOpenCreate?: boolean }> = (props) => {
 
           {/* Manage API keys — collapsed by default, used for revoke + manual create */}
           <SettingsDisclosure
+            class="mcp-keys-disclosure"
             open={keysExpanded()}
             onOpenChange={setKeysExpanded}
             label={t(msg("Toggle API key management"))}

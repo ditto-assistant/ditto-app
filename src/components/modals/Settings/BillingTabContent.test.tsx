@@ -100,6 +100,8 @@ vi.mock("./ReferralInviteNote", () => ({
   default: () => <div>Referral invite note</div>,
 }))
 
+vi.mock("./LockToSubscribeCard", () => ({ default: () => null }))
+
 vi.mock("./CreditTopUpCard", () => ({
   default: (props: { showBalance?: boolean }) => (
     <div data-show-balance={String(props.showBalance)}>Credit top-up</div>

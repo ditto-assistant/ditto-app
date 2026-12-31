@@ -40,6 +40,7 @@ import {
   type ExecuteXWriteOptions,
   isSafeXWebUrl,
   X_DM_MAX_LENGTH,
+  X_LONG_POST_LIMIT,
   X_STANDARD_POST_LIMIT,
   type XWriteAction,
   type XWriteExecutionReceipt,
@@ -792,8 +793,15 @@ export const XWriteApprovalCard: Component<{
     return isDM() ? Array.from(text).length : countXWeightedLength(text)
   })
 
+  // `maxLength` is X's standard limit. A post above it goes out as an X Premium
+  // long post, so the card says so instead of leaving the button disabled.
+  const isLongPost = createMemo(
+    () => !isDM() && !isRepost() && currentLength() > maxLength()
+  )
   const isOverLimit = createMemo(
-    () => !isRepost() && currentLength() > maxLength()
+    () =>
+      !isRepost() &&
+      currentLength() > (isDM() ? maxLength() : X_LONG_POST_LIMIT)
   )
   const isEmptyText = createMemo(
     () => !isRepost() && draftText().trim().length === 0
@@ -1506,9 +1514,21 @@ export const XWriteApprovalCard: Component<{
                         : "text-muted-foreground"
                     }
                   >
-                    {currentLength()} / {maxLength()}
+                    {currentLength()} /{" "}
+                    {isLongPost() ? X_LONG_POST_LIMIT : maxLength()}
                   </span>
                 </div>
+                <Show when={isLongPost() && !isOverLimit()}>
+                  <p
+                    class="text-xs text-muted-foreground"
+                    data-testid="x-write-long-post-notice"
+                  >
+                    <T>
+                      This is a long post. X only accepts it from accounts with
+                      X Premium.
+                    </T>
+                  </p>
+                </Show>
               </div>
             </Show>
 

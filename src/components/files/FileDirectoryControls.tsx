@@ -262,7 +262,8 @@ export function FileFilterMenu(props: {
                       directory.toggleTypeFilter(type)
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("File type"))}</span>
                 </button>
               </Show>
             </header>
@@ -301,7 +302,8 @@ export function FileFilterMenu(props: {
                     directory.selectSourceFilter("all")
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("Source"))}</span>
                 </button>
               </Show>
             </header>
@@ -327,6 +329,42 @@ export function FileFilterMenu(props: {
           </section>
 
           <section
+            class="file-filter-section is-sort"
+            aria-label={t(msg("Sort by"))}
+          >
+            <header>
+              <strong>{t(msg("Sort by"))}</strong>
+            </header>
+            <div
+              class="file-filter-sort-list"
+              role="radiogroup"
+              aria-label={t(msg("Sort files"))}
+            >
+              <For each={FILE_SORT_OPTIONS}>
+                {(option, index) => (
+                  <button
+                    type="button"
+                    role="radio"
+                    class={{
+                      "is-selected": directory.sort() === option.id,
+                    }}
+                    aria-checked={
+                      directory.sort() === option.id ? "true" : "false"
+                    }
+                    tabindex={directory.sort() === option.id ? 0 : -1}
+                    onKeyDown={(event) => handleSortKeyDown(event, index())}
+                    onClick={() => directory.selectSort(option.id)}
+                  >
+                    <span>{option.label}</span>
+                    <BrandIcon name="check" />
+                  </button>
+                )}
+              </For>
+            </div>
+          </section>
+
+          {/* Last, because the roster can be any length and the menu scrolls. */}
+          <section
             class="file-filter-section is-agent"
             aria-label={t(msg("Agent"))}
           >
@@ -340,7 +378,8 @@ export function FileFilterMenu(props: {
                     directory.selectAgentFilter(null)
                   }}
                 >
-                  Clear
+                  {t(msg("Clear"))}{" "}
+                  <span class="sr-only">{t(msg("Agent"))}</span>
                 </button>
               </Show>
             </header>
@@ -378,6 +417,9 @@ export function FileFilterMenu(props: {
                               type="radio"
                               name={agentRadioName}
                               checked={directory.agentFilter() === agent().id}
+                              tabindex={
+                                directory.agentFilter() === agent().id ? 0 : -1
+                              }
                               onChange={() => selectAgent(agent().id)}
                               onKeyDown={(event) =>
                                 handleAgentKeyDown(event, index())
@@ -390,41 +432,6 @@ export function FileFilterMenu(props: {
                       }}
                     </For>
                   </Show>
-                )}
-              </For>
-            </div>
-          </section>
-
-          <section
-            class="file-filter-section is-sort"
-            aria-label={t(msg("Sort by"))}
-          >
-            <header>
-              <strong>{t(msg("Sort by"))}</strong>
-            </header>
-            <div
-              class="file-filter-sort-list"
-              role="radiogroup"
-              aria-label={t(msg("Sort files"))}
-            >
-              <For each={FILE_SORT_OPTIONS}>
-                {(option, index) => (
-                  <button
-                    type="button"
-                    role="radio"
-                    class={{
-                      "is-selected": directory.sort() === option.id,
-                    }}
-                    aria-checked={
-                      directory.sort() === option.id ? "true" : "false"
-                    }
-                    tabindex={directory.sort() === option.id ? 0 : -1}
-                    onKeyDown={(event) => handleSortKeyDown(event, index())}
-                    onClick={() => directory.selectSort(option.id)}
-                  >
-                    <span>{option.label}</span>
-                    <BrandIcon name="check" />
-                  </button>
                 )}
               </For>
             </div>

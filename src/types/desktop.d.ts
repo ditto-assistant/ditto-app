@@ -30,6 +30,8 @@ export interface DittoDesktopLauncherAPI {
   dictation(dictation: LauncherDictation): Promise<unknown>
   /** An unsent prompt goes back to the bar with `reason`. */
   promptDone(id: string, sent: boolean, reason?: string): Promise<unknown>
+  /** Absent before the bar could write in other chat apps. */
+  fieldPicked?(id: string, index?: number | null): Promise<unknown>
   /** For the settings page. Absent on desktop builds without one. */
   preferences?(): Promise<LauncherPreferences | false>
   configure?(

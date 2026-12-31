@@ -2,6 +2,8 @@ import { flush } from "solid-js"
 import { createRoot } from "solid-js"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
+  getNotification,
+  getNotificationIds,
   notificationList,
   notificationPeek,
   notificationPeekQueue,
@@ -223,7 +225,12 @@ describe("memory deletion feedback", () => {
     flush()
     const notice = notificationPeek()
     expect(notice?.title).toBe("Failed to delete message")
-    expect(notice?.feedback?.status).not.toBe("loading")
+    // Nothing is left saying that it is still being deleted.
+    expect(
+      getNotificationIds().filter(
+        (id) => getNotification(id)?.feedback?.status === "loading"
+      )
+    ).toEqual([])
     expect(JSON.stringify(notice)).not.toContain("pgx")
   })
 })

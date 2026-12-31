@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Search chat media",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep keyboard focus after loading more results",
+          "description": "After the last page of media search results loads, keyboard focus now returns to the search control so you can continue navigating your results."
+        }
+      ]
+    }
+  ]
+}

@@ -80,6 +80,88 @@ describe("XWriteApprovalCard", () => {
     outcomeMock.mockReset()
   })
 
+  it("lets a reply above 280 characters go out as an X Premium long post", async () => {
+    const executeSpy = vi.fn(async () => ({
+      ok: true as const,
+      value: { action: "reply_post" as const, postId: "777000222" },
+    }))
+    const text = "a".repeat(431)
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({
+          toolName: "x_reply_post",
+          action: "reply_post",
+          targetPostId: "123456789",
+          text,
+        })}
+        toolCallId="tc-ui-1"
+        executeOptions={{
+          adapter: { getStatus: async () => makeStatus(), execute: executeSpy },
+        }}
+        persistence={{
+          loadStatus: async () => "pending",
+          saveStatus: async () => {},
+        }}
+      />
+    ))
+    const button = screen.getByTestId(
+      "x-write-approve-button"
+    ) as HTMLButtonElement
+    await waitFor(() => expect(button.disabled).toBe(false))
+    expect(button.textContent).toBe("Reply")
+    expect(screen.getByTestId("x-write-char-count").textContent).toBe(
+      "431 / 25000"
+    )
+    expect(screen.getByTestId("x-write-long-post-notice")).toBeTruthy()
+
+    const textarea = screen.getByTestId("x-write-draft-textarea")
+    fireEvent.input(textarea, { target: { value: "a".repeat(25_001) } })
+    flush()
+    expect(button.disabled).toBe(true)
+    expect(screen.queryByTestId("x-write-long-post-notice")).toBeNull()
+
+    fireEvent.input(textarea, { target: { value: "a".repeat(280) } })
+    flush()
+    expect(screen.queryByTestId("x-write-long-post-notice")).toBeNull()
+    expect(screen.getByTestId("x-write-char-count").textContent).toBe(
+      "280 / 280"
+    )
+
+    fireEvent.input(textarea, { target: { value: text } })
+    flush()
+    fireEvent.click(button)
+    await waitFor(() =>
+      expect(executeSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ action: "reply_post", text })
+      )
+    )
+  })
+
+  it("keeps the DM limit from the proposal", async () => {
+    render(() => (
+      <XWriteApprovalCard
+        proposal={fixture({
+          toolName: "x_send_dm",
+          action: "send_dm",
+          recipientHandle: "@someone",
+          text: "a".repeat(10_001),
+          maxLength: 10_000,
+        })}
+        toolCallId="tc-ui-1"
+        executeOptions={{
+          adapter: { getStatus: async () => makeStatus(), execute: vi.fn() },
+        }}
+        persistence={{ loadStatus: async () => "pending" }}
+      />
+    ))
+    await screen.findByText(/@founder/)
+    expect(
+      (screen.getByTestId("x-write-approve-button") as HTMLButtonElement)
+        .disabled
+    ).toBe(true)
+    expect(screen.queryByTestId("x-write-long-post-notice")).toBeNull()
+  })
+
   it("renders editable tweet draft card, sends edited text with proposalId, persists applied status, and blocks re-execution on remount", async () => {
     const executedIds = new Set<string>()
     const saveStatus = vi.fn(async () => {})

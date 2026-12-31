@@ -3,6 +3,7 @@ import {
   createMemo,
   createSignal,
   createUniqueId,
+  flush,
   For,
   Match,
   Show,
@@ -16,6 +17,7 @@ import {
   isGenUIOptionControl,
   resolveGenUIControl,
 } from "./genUIProtocol"
+import { focusGenUIOther } from "./genUIFieldFocus"
 import { isComposingKey } from "@/lib/isComposingKey"
 
 /**
@@ -60,7 +62,7 @@ const OptionRow: Component<{
   disabled?: boolean
   label: string
   description?: string
-  onSelect: () => void
+  onSelect: (event: MouseEvent) => void
 }> = (props) => (
   <button
     type="button"
@@ -68,7 +70,7 @@ const OptionRow: Component<{
     aria-checked={props.checked ? "true" : "false"}
     class={["gen-ui-option", { "is-picked": props.checked }]}
     disabled={props.disabled}
-    onClick={props.onSelect}
+    onClick={(event) => props.onSelect(event)}
   >
     <span class="gen-ui-option-mark" aria-hidden="true">
       <Show when={props.checked}>
@@ -177,7 +179,17 @@ const GenUIComboBox: Component<
             setActiveIndex(0)
             setOpen(true)
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => {
+            // Enter takes the highlighted option, so an answer already given
+            // (or a usual value) is the one it starts on.
+            setActiveIndex(
+              Math.max(
+                0,
+                props.input.options.findIndex((o) => o.value === selected())
+              )
+            )
+            setOpen(true)
+          }}
           onBlur={(event) => {
             // A click on an option blurs the input before the option's own
             // click fires; the option list is inside this container, so a
@@ -291,6 +303,24 @@ export const GenUIField: Component<FieldProps> = (props) => {
   const selected = () => first(props.values)
   const otherPicked = () => props.values.includes(GEN_UI_OTHER_VALUE)
 
+  let fieldRef: HTMLDivElement | undefined
+  /** Picks or unpicks "Other"; picking it readies its box for typing. */
+  const chooseOther = (
+    pick: (value: string) => void,
+    event: MouseEvent
+  ): void => {
+    const opening = !otherPicked()
+    pick(GEN_UI_OTHER_VALUE)
+    if (!opening) return
+    // The box is there only once the parent has taken the new answer.
+    flush()
+    focusGenUIOther(fieldRef, event)
+  }
+
+  // Arrow keys change a closed <select> one option at a time, so only a
+  // pointer choice may move on to the "Other" box.
+  let selectByPointer = false
+
   const pickOne = (value: string): void => {
     // Re-picking the current answer clears it, so an optional question can be
     // un-answered without reloading the card.
@@ -308,6 +338,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
 
   return (
     <div
+      ref={(element) => (fieldRef = element)}
       class="gen-ui-field"
       data-gen-ui-field={props.input.id}
       data-invalid={props.error || props.invalid ? "true" : undefined}
@@ -433,7 +464,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
                 checked={otherPicked()}
                 disabled={props.disabled}
                 label="Other"
-                onSelect={() => pickOne(GEN_UI_OTHER_VALUE)}
+                onSelect={(event) => chooseOther(pickOne, event)}
               />
             </Show>
           </div>
@@ -464,7 +495,7 @@ export const GenUIField: Component<FieldProps> = (props) => {
                 checked={otherPicked()}
                 disabled={props.disabled}
                 label="Something else"
-                onSelect={() => toggleMany(GEN_UI_OTHER_VALUE)}
+                onSelect={(event) => chooseOther(toggleMany, event)}
               />
             </Show>
           </div>
@@ -486,12 +517,18 @@ export const GenUIField: Component<FieldProps> = (props) => {
             disabled={props.disabled}
             aria-invalid={props.error || props.invalid ? "true" : undefined}
             aria-describedby={describedBy()}
+            onPointerDown={() => (selectByPointer = true)}
+            onKeyDown={() => (selectByPointer = false)}
             onChange={(event) => {
               // Not `pickOne`: that toggles, and a <select> change is always
               // an assignment — "Choose…" is how it unpicks.
               const next = event.currentTarget.value
               props.onChange(next ? [next] : [])
               if (next !== GEN_UI_OTHER_VALUE) props.onOtherChange("")
+              else if (selectByPointer) {
+                flush()
+                focusGenUIOther(fieldRef)
+              }
             }}
           >
             <option value="">Choose…</option>

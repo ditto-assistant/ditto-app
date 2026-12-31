@@ -175,6 +175,7 @@ import {
   getArtifactKindLabel,
   htmlFrameSandbox,
   isGeneratedImageArtifact,
+  isTsvArtifact,
   OPAQUE_HTML_FRAME_SANDBOX,
   safeBrowserURL,
 } from "@/lib/artifactTypes"
@@ -3796,7 +3797,12 @@ function ArtifactPreview(props: {
     props.displayKind === "html" && !storedHtml() ? serviceURL() : ""
   )
   const csvRows = createMemo(() =>
-    props.displayKind === "csv" ? parseCsv(props.content) : []
+    props.displayKind === "csv"
+      ? parseCsv(
+          props.content,
+          isTsvArtifact(props.artifact) ? "\t" : undefined
+        )
+      : []
   )
 
   return (

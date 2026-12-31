@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Use Enter without repeating notification actions",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Prevent repeated actions from a held key",
+          "description": "Holding Enter while answering a workflow question or loading older notifications no longer repeats the action. Enter still works to confirm text from an input method editor."
+        }
+      ]
+    }
+  ]
+}

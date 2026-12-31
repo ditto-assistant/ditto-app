@@ -822,6 +822,28 @@ describe("FilesDirectory", () => {
     )
   })
 
+  it("uploads a .tsv file as text when the browser gives it no type", async () => {
+    mocks.createArtifact.mockResolvedValueOnce(artifact)
+    render(() => (
+      <FilesDirectoryProvider>
+        <div />
+      </FilesDirectoryProvider>
+    ))
+    const file = new File(["name\tvalue\na\t1"], "qa.tsv")
+    await fireEvent.change(screen.getByLabelText("Upload files from device"), {
+      target: { files: [file] },
+    })
+    await waitFor(() =>
+      expect(mocks.createArtifact).toHaveBeenCalledWith(
+        expect.objectContaining({
+          artifactType: "markdown",
+          path: "qa.tsv.md",
+          content: "name\tvalue\na\t1",
+        })
+      )
+    )
+  })
+
   it("stops all-source filter paging on Drive failure and resumes after retry", async () => {
     mocks.libraryError = true
     mocks.feed.loaded = [{ items: [] }]
@@ -1350,8 +1372,10 @@ describe("FilesDirectory", () => {
         directory.setQuery(term)
         flush()
         expect(directory.query()).toBe(term)
+        // The last settled list stays, so no prefix is fetched.
         expect(options.query()).toBe("")
-        expect(options.enabled()).toBe(false)
+        expect(options.enabled()).toBe(true)
+        expect(directory.categoryPending()).toBe(true)
         vi.advanceTimersByTime(100)
       }
       vi.advanceTimersByTime(150)
@@ -1704,6 +1728,26 @@ describe("FilesDirectory", () => {
       }
     })
 
+    it("keeps only the selected agent in the filter panel's Tab order", async () => {
+      setup()
+      pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
+      const section = within(
+        await screen.findByRole("region", { name: "Agent" })
+      )
+      const radios = section.getAllByRole("radio")
+      expect(radios.length).toBeGreaterThan(1)
+      const stops = () => radios.filter((radio) => radio.tabIndex === 0)
+      expect(stops()).toEqual([radios[0]])
+      fireEvent.keyDown(radios[0], { key: "ArrowDown" })
+      flush()
+      await Promise.resolve()
+      expect(stops()).toEqual([radios[1]])
+      pressKey(section.getByRole("button", { name: "Clear Agent" }))
+      await Promise.resolve()
+      expect(stops()).toEqual([radios[0]])
+      expect(radios[0]).toHaveFocus()
+    })
+
     it.each([
       ["Source", "button", "Uploaded"],
       ["Agent", "radio", "All agents and chat apps"],
@@ -1719,7 +1763,7 @@ describe("FilesDirectory", () => {
         pressKey(screen.getByRole("button", { name: /^Filter and sort files/ }))
         const section = within(await screen.findByRole("region", { name }))
         const target = section.getByRole(role, { name: first })
-        const clear = section.getByRole("button", { name: "Clear" })
+        const clear = screen.getByRole("button", { name: `Clear ${name}` })
         pressKey(clear)
         expect(clear.isConnected).toBe(false)
         await Promise.resolve()
@@ -3217,6 +3261,44 @@ describe("FilesDirectory", () => {
     mocks.feed.bump()
     flush()
     expect(container).toHaveTextContent("43 KB")
+  })
+
+  it("offers every loaded file's folder, not a project's or a bookmark's (DITTO-5053)", () => {
+    let directory!: ReturnType<typeof useFilesDirectory>
+    const Capture = () => {
+      directory = useFilesDirectory()
+      return null
+    }
+    const at = (id: string, path: string, more = {}) => ({
+      ...artifact,
+      id,
+      path,
+      ...more,
+    })
+    mocks.feed.loaded = [
+      {
+        items: [
+          at("a", "Work/2026/Plan.md"),
+          at("b", "Notes/One.md"),
+          at("c", "Notes/Two.md"),
+          at("d", "Top.md"),
+          at("e", "site/src/index.md", { metadata: { projectDir: "site" } }),
+          at("f", "bookmarks/Reply.md", { artifactType: "bookmark" }),
+        ],
+      },
+    ]
+    mocks.feed.bump()
+    render(() => (
+      <FilesDirectoryProvider>
+        <Capture />
+      </FilesDirectoryProvider>
+    ))
+    flush()
+    expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
+    // A filtered list still offers them all.
+    directory.selectFolderFilter("Notes")
+    flush()
+    expect(directory.knownFolders()).toEqual(["", "Notes", "Work/2026"])
   })
 
   it("keeps the sidebar's Docs count whatever the filters or search show", () => {

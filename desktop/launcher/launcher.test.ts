@@ -85,6 +85,7 @@ const view = (input: Partial<ViewInput>) =>
     files: [],
     to: null,
     chats: { apps: [], chats: [], loading: false },
+    openChats: null,
     apps,
     profiles: [],
     profileStep: null,
@@ -203,7 +204,7 @@ describe("launcher view", () => {
   it.each([
     { text: "xqzw" },
     { text: "summarize what changed in the repo since Monday" },
-    { files: [{ name: "a.png", size: 1 }] },
+    { files: [{ name: "a.png", size: 1, type: "" }] },
   ])("asks the main agent first for %o", (input) => {
     const result = view(input)
     expect(result.mode).toBe("prompt")
@@ -270,8 +271,13 @@ describe("launcher input from other windows", () => {
       usage: none,
       ran: [],
       nicknames: {},
+      fields: {},
     }
     expect(parseStore("nope")).toEqual(empty)
+    const field = { role: "AXTextArea", label: "message", id: "", bottom: 0.9 }
+    expect(
+      parseStore({ fields: { slack: field, claude: { role: "AXButton" } } })
+    ).toEqual({ ...empty, fields: { slack: field } })
     expect(
       parseStore({
         settings: { shortcut: "Command+Q" },
@@ -355,7 +361,33 @@ describe("sending to a chat", () => {
     expect(row.tab?.action).toBe(row.action)
   })
 
-  it("leaves apps, requests and files as they were", () => {
+  it("finds who a picture is for, and nothing that can't take one", () => {
+    const files = [{ name: "a.png", size: 1, type: "image/png" }]
+    expect(named("maya", { files })).toEqual(named("maya"))
+    const claude = { id: "/Applications/Claude.app", name: "Claude" }
+    const clock = { id: "/Applications/Clock.app", name: "Clock" }
+    const [first, ...others] = search("cl", {
+      files,
+      apps: [clock, claude],
+    }).groups
+    expect(first.rows.map((row) => row.action)).toEqual([
+      { type: "write-open-chat", app: claude },
+    ])
+    expect(first.rows[0].tab?.action).toEqual(first.rows[0].action)
+    expect(others.flatMap(({ rows }) => rows)[0].action.type).toBe("ask")
+  })
+
+  it("offers this Mac's chat apps for a message that is already written", () => {
+    const claude = { id: "/Applications/Claude.app", name: "Claude" }
+    const to = { step: "pick", app: null } as const
+    const labels = (text: string) =>
+      search(text, { to, apps: [claude] }).groups.map(({ label }) => label)
+    expect(labels("cla")[0]).toBe("Apps on this Mac")
+    expect(labels("").at(-1)).toBe("Apps on this Mac")
+    expect(labels("maya")).not.toContain("Apps on this Mac")
+  })
+
+  it("leaves apps and requests as they were", () => {
     const slack = search("slack")
     expect(slack.groups[0].rows[0].action.type).toBe("open-app")
     expect(named("slack")).toEqual([])
@@ -365,8 +397,6 @@ describe("sending to a chat", () => {
     expect(named("m")).toEqual([])
     expect(named("ask maya about the launch")).toEqual([])
     expect(search("ask maya about the launch").mode).toBe("prompt")
-    const files = [{ name: "a.png", size: 1 }]
-    expect(named("maya", { files })).toEqual([])
   })
 
   it("puts the app last used for a name first", () => {

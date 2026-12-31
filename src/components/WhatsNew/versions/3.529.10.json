@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep new agent drafts safe",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Find your new agent if its reply is delayed",
+          "description": "If creating an agent takes longer than expected, Ditto now opens the new agent and keeps what you’ve typed. Your draft stays available even if the creation request fails, so you can copy it and try again."
+        }
+      ]
+    }
+  ]
+}

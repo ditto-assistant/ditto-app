@@ -283,6 +283,31 @@ describe("ToolApprovalCard", () => {
     expect(api.approve).not.toHaveBeenCalled()
   })
 
+  it("shows a held merge from the server's row only and never offers Always allow", async () => {
+    const merge = {
+      toolName: "personal_github_merge_pull_request",
+      toolTitle: "Merge pull request",
+      arguments: { repository: "acme/demo", pullRequest: 3, method: "squash" },
+      fields: [{ key: "repository", label: "Repository", value: "acme/demo" }],
+    }
+    let resolve!: (value: unknown) => void
+    api.get.mockReturnValue(new Promise((r) => (resolve = r)))
+    renderCards(
+      envelope({
+        ...merge,
+        arguments: { ...merge.arguments, repository: "spoofed/repo" },
+        alwaysAllowKey: "merge",
+      })
+    )
+    expect(screen.queryByText(/spoofed\/repo/)).toBeNull()
+    resolve(row("pending", merge))
+    expect((await screen.findAllByText(/acme\/demo/)).length).toBeGreaterThan(0)
+    expect(screen.queryByText(/Always allow/)).toBeNull()
+    expect(
+      await screen.findByRole("button", { name: /^Approve/ })
+    ).toBeEnabled()
+  })
+
   it("shows the server-bound GitHub review and treats a failed receipt as uncertain", async () => {
     const review = {
       toolName: "personal_github_submit_review",

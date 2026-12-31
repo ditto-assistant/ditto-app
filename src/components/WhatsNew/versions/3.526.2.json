@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Smoother tool selection",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Keep tool permissions open while holding Enter",
+          "description": "Holding Enter while choosing tools no longer closes their permission sections unexpectedly."
+        }
+      ]
+    }
+  ]
+}

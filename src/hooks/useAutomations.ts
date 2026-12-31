@@ -68,13 +68,14 @@ function unwrap<T>(r: { ok?: T; err?: Error }): T {
  * of the time (⌘K search, while a term is typed); the cache entry is the same.
  * `poll` says whether the list as last fetched can still change what the caller
  * shows; a caller that says no revalidates on mount, focus and mutation only.
+ * A caller that knows when the list will change returns the ms until then.
  */
 export function useAutomationsList(
   opts: {
     enabled?: () => boolean
     poll?: (
       list: z.infer<typeof AutomationListResponseSchema> | undefined
-    ) => boolean
+    ) => boolean | number
   } = {}
 ) {
   const activeGraph = useActiveGraphState()
@@ -94,11 +95,11 @@ export function useAutomationsList(
       enabled: graph.ready && !!userId && (opts.enabled?.() ?? true),
       // Serve cached data instantly on (re)navigation; refresh in the background.
       staleTime: 15_000,
-      refetchInterval: (q) =>
-        isTerminalPollError(q.state.error) ||
-        opts.poll?.(q.state.data) === false
-          ? false
-          : 30_000,
+      refetchInterval: (q) => {
+        if (isTerminalPollError(q.state.error)) return false
+        const poll = opts.poll?.(q.state.data) ?? true
+        return poll === true ? 30_000 : poll
+      },
       refetchOnWindowFocus: !!opts.poll,
     }
   })
@@ -166,7 +167,10 @@ export function useAutomation(automationId: () => string | undefined) {
   })
 }
 
-/** Run history for one automation, polling while a run is in flight. */
+/**
+ * Run history for one automation, for the pages that list it. Polls while a run
+ * is in flight, and slowly otherwise: its schedule starts runs by itself.
+ */
 export function useAutomationRuns(automationId: () => string | undefined) {
   return useDittoQuery({
     queryKey: () => ["automation-runs", automationId() ?? ""],
@@ -177,7 +181,7 @@ export function useAutomationRuns(automationId: () => string | undefined) {
     refetchInterval: (q) => {
       const runs = q.state.data?.runs ?? []
       const active = runs.filter((r) => RUNNING_RUN_STATUSES.has(r.status))
-      if (active.length === 0) return false
+      if (active.length === 0) return 30_000
       // A parked run (awaiting_approval) won't change on its own, so poll it
       // slowly; only truly active runs warrant the fast 4s cadence.
       return active.every((r) => r.status === "awaiting_approval")
@@ -252,6 +256,7 @@ export function useCreateAutomation(
       unwrap(await createAutomation(user()!.uid, spec)),
     onSuccess: (a, spec) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       if (spec.idempotencyKey) {
         // Replace a cached pre-create null immediately. Without this, returning
         // to chat can resurrect Apply until the by-key query refetches.
@@ -289,8 +294,12 @@ export function useCreateAutomation(
 }
 
 export function useUpdateAutomation(
-  // The caller shows the failure itself, with its reference and a retry.
-  opts: { quietError?: boolean } = {}
+  opts: {
+    // The caller says it saved.
+    quietSuccess?: boolean
+    // The caller shows the failure itself, with its reference and a retry.
+    quietError?: boolean
+  } = {}
 ) {
   const { user } = useAuth()
   const queryClient = useQueryClient()
@@ -304,9 +313,10 @@ export function useUpdateAutomation(
       unwrap(await updateAutomation(user()!.uid, id, spec)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "update" })
-      toast.success(t(msg("Schedule updated")))
+      if (!opts.quietSuccess) toast.success(t(msg("Schedule updated")))
     },
     onError: (e) => {
       if (opts.quietError) return
@@ -329,6 +339,7 @@ export function useDeleteAutomation(
     mutationFn: async (id) => unwrap(await deleteAutomation(user()!.uid, id)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       track("automations", { action: "delete" })
       toast.success(t(msg("Schedule removed")))
@@ -360,6 +371,7 @@ export function useSetAutomationEnabled() {
       ),
     onSuccess: (a, vars) => {
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       queryClient.invalidateQueries({ queryKey: ["automation-by-key"] })
       if (vars.idempotencyKey) {
         queryClient.setQueryData(
@@ -395,6 +407,7 @@ export function useRunAutomationNow() {
       queryClient.invalidateQueries({ queryKey: ["automation-runs", id] })
       // Also refresh the list so lastRunStatus/nextRunAt/runCount/spent update.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       track("automations", { action: "run_now" })
       toast.success(t(msg("Run started")))
     },
@@ -469,6 +482,7 @@ export function useResolveAutomationAction() {
         })
       // Refresh the list so pendingActionsCount reflects the resolution.
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
     },
   }))
 }
@@ -595,6 +609,7 @@ export function useTestAutomationEventTrigger(automationId: () => string) {
         queryKey: ["automation-runs", automationId()],
       })
       queryClient.invalidateQueries({ queryKey: ["automations"] })
+      queryClient.invalidateQueries({ queryKey: ["workflow-status"] })
       toast.success(
         res.outcome === "skipped_overlap"
           ? t(msg("Test delivery recorded (skipped while a run is active)"))

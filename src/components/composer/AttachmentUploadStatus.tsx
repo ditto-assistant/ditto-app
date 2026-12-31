@@ -113,6 +113,13 @@ export function AttachmentUploadStatus(props: {
             onClick={(event) => {
               event.preventDefault()
               event.stopPropagation()
+              // Retry disappears during upload. Keep focus off Remove if Enter repeats.
+              const button = event.currentTarget
+              if (event.detail === 0 && document.activeElement === button) {
+                button
+                  .closest<HTMLElement>(".composer-attachment-thumb")
+                  ?.focus({ preventScroll: true })
+              }
               props.onRetry()
             }}
           >

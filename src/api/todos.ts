@@ -94,6 +94,23 @@ export const TodoSchema = z.object({
 })
 export type Todo = z.infer<typeof TodoSchema>
 
+const TodoRefSchema = z.object({
+  id: z.string(),
+  key: z.string(),
+  title: z.string(),
+  status: z.string(),
+})
+export type TodoRef = z.infer<typeof TodoRefSchema>
+
+/**
+ * One to-do looked up on its own, with its epic and the to-dos under it. An
+ * older backend sends neither, so missing `children` means "not known".
+ */
+export const TodoDetailSchema = TodoSchema.extend({
+  parent: TodoRefSchema.optional(),
+  children: z.array(TodoRefSchema).optional(),
+})
+
 export const TodoListSchema = z.object({
   items: z.array(TodoSchema).optional().default([]),
   extractionEnabled: z.boolean().optional().default(false),

@@ -12,7 +12,7 @@ import {
   setCodeTaskStarting,
   startCodeTaskFromComposer,
 } from "./codeComposer"
-import { setCodeRuntime } from "./codeModeState"
+import { setCodeRuntime, showCodeStartPanel } from "./codeModeState"
 
 const mocks = vi.hoisted(() => ({
   createAgentJob: vi.fn(),
@@ -98,9 +98,6 @@ vi.mock("./CodeGateCard", () => ({
   CodeGateCard: () => null,
   useCodeGate: () => ({ state: () => "ready" }),
 }))
-vi.mock("./CodeAttentionStrip", () => ({
-  CodeAttentionStrip: () => null,
-}))
 vi.mock("./CodeSidebarPanel", () => ({ CodeSidebarPanel: () => null }))
 vi.mock("@/components/shell/DesktopSubscriptionLauncher", () => ({
   default: () => <div data-testid="desktop-subscription-launcher" />,
@@ -129,8 +126,11 @@ const input = (prompt: string) => ({
   contextMentions: [],
 })
 
+const scope = { uid: "code-user", kgID: "kg-a" }
+
 describe("Code task start progress", () => {
   afterEach(() => {
+    showCodeStartPanel(scope, "new")
     setCodeTaskStarting(false)
     setCodeTaskStartFailure(null)
     setCodeTaskDraft("")
@@ -143,11 +143,21 @@ describe("Code task start progress", () => {
     mocks.notifyError.mockReset()
   })
 
-  it("offers subscription sessions from the Code start page", async () => {
+  it("starts with only the composer's heading, and offers subscription sessions under Your computers", async () => {
+    mocks.personalPRInbox = true
     renderSurface()
+    expect(screen.queryByTestId("desktop-subscription-launcher")).toBeNull()
+    expect(screen.queryByTestId("personal-pr-inbox")).toBeNull()
+    await fireEvent.click(
+      screen.getByRole("button", { name: "Run it on your computers instead" })
+    )
     expect(
       await screen.findByTestId("desktop-subscription-launcher")
     ).toBeInTheDocument()
+    await fireEvent.click(screen.getByRole("button", { name: "Code" }))
+    await waitFor(() =>
+      expect(screen.queryByTestId("desktop-subscription-launcher")).toBeNull()
+    )
   })
 
   it("says the task is starting while the request is in flight", async () => {
@@ -358,12 +368,14 @@ describe("Code task start progress", () => {
 
   it("keeps the personal pull request inbox hidden when personal_pr_inbox is off", () => {
     mocks.personalPRInbox = false
+    showCodeStartPanel(scope, "pull-requests")
     renderSurface()
     expect(screen.queryByTestId("personal-pr-inbox")).toBeNull()
   })
 
-  it("shows the personal pull request inbox when personal_pr_inbox is enabled", () => {
+  it("shows the personal pull request inbox on request when personal_pr_inbox is enabled", () => {
     mocks.personalPRInbox = true
+    showCodeStartPanel(scope, "pull-requests")
     renderSurface()
     expect(screen.getByTestId("personal-pr-inbox")).toBeInTheDocument()
   })

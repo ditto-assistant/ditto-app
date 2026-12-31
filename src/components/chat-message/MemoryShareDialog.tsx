@@ -10,6 +10,10 @@ import { ensureConversationMemoryShare } from "@/api/memoryShares"
 import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -17,9 +21,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog"
-import { Link2, Loader2, Share2 } from "@/components/shell/AppIcons"
+import { Check, Link2, Loader2, Share2 } from "@/components/shell/AppIcons"
 import { msg, T, useT } from "@/i18n"
-import { copyTextToClipboard } from "@/lib/clipboard"
+import { createCopyFeedback } from "@/lib/createCopyFeedback"
 import { notifyError } from "@/lib/errors"
 
 interface MemoryShareDialogProps {
@@ -44,6 +48,8 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const t = useT()
   const [share, setShare] = createSignal<AgentArtifactShareState | null>(null)
   const [busy, setBusy] = createSignal(false)
+  const failure = createDialogFailure(() => props.open && props.pairID)
+  const linkCopy = createCopyFeedback()
 
   const load = async () => {
     setBusy(true)
@@ -62,6 +68,7 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   createEffect(
     () => [props.open, props.pairID] as const,
     ([open]) => {
+      linkCopy.reset()
       if (open) void load()
       else setShare(null)
     }
@@ -77,13 +84,14 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const publish = async (visibility: ShareVisibility) => {
     const input = target()
     if (!input) return null
+    const failed = failure.begin()
     setBusy(true)
     try {
       const next = await publishAgentArtifactShare(input, { visibility })
       setShare(next)
       return next
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't change who can open this link")),
       })
       return null
@@ -95,13 +103,14 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const unpublish = async () => {
     const input = target()
     if (!input) return
+    const failed = failure.begin()
     setBusy(true)
     try {
       await unpublishAgentArtifactShare(input)
       toast.success(t(msg("Link turned off")))
       props.onClose()
     } catch (error) {
-      notifyError(error, t, { operation: t(msg("Couldn't turn off the link")) })
+      failed(error, { operation: t(msg("Couldn't turn off the link")) })
     } finally {
       setBusy(false)
     }
@@ -109,8 +118,8 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
 
   const copy = async (url: string) => {
     if (!url) return
-    if (await copyTextToClipboard(url)) toast.success(t(msg("Link copied")))
-    else toast.error(t(msg("Failed to copy link")))
+    failure.clear()
+    if (!(await linkCopy.copy(url))) failure.show(t(msg("Failed to copy link")))
   }
 
   const nativeShare = async () => {
@@ -197,6 +206,8 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
           )}
         </Show>
 
+        <DialogFailure failure={failure.current()} />
+
         <DialogFooter class="flex-row gap-2 sm:flex-row">
           <Button
             variant="outline"
@@ -204,8 +215,15 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
             disabled={!share()?.publicUrl}
             onClick={() => void copy(share()?.publicUrl ?? "")}
           >
-            <Link2 class="h-4 w-4" aria-hidden="true" />
-            <T>Copy link</T>
+            <Show
+              when={linkCopy.copied()}
+              fallback={<Link2 class="h-4 w-4" aria-hidden="true" />}
+            >
+              <Check class="h-4 w-4" aria-hidden="true" />
+            </Show>
+            <span aria-live="polite">
+              {linkCopy.copied() ? t(msg("Copied")) : t(msg("Copy link"))}
+            </span>
           </Button>
           <Show when={canNativeShare()}>
             <Button

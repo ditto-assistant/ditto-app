@@ -244,6 +244,7 @@ export default function FileDirectoryList(props: FileDirectoryListProps) {
               <FileRowMenu
                 artifact={artifact()}
                 onOpen={() => openArtifact(artifact())}
+                folders={directory.knownFolders}
               />
             )
           }

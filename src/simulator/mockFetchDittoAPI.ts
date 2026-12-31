@@ -22,6 +22,7 @@ import { feedbackReviewResponse } from "./feedbackReviewRequests"
 import { handleMockChatSections } from "./mockChatSections"
 import { handleMockLibrary } from "./mockLibrary"
 import { handleMockGroupMeFeatures } from "./mockGroupMeFeatures"
+import { countLines } from "@/lib/countLines"
 import { groupMeMessageParts } from "@/lib/groupMeMessageParts"
 import type { User } from "firebase/auth"
 /**
@@ -134,6 +135,7 @@ import {
   deleteSimulatorConnectorMessage,
   deleteSimulatorConversation,
   editSimulatorConnectorMessage,
+  findSimulatorSession,
   listSimulatorConnectorMessages,
   listSimulatorConnectorSendOrigins,
   listSimulatorConversations,
@@ -334,8 +336,6 @@ This note belongs in the launch tracker once a partner asks for workspace memory
 > Decision log ${section}: keep broad access opt-in, explainable, and tied to a specific customer job.`
 }).join("\n\n")}`
 
-const lineCount = (content: string) => content.split(/\r?\n/).length
-
 /**
  * The agent ids of two REAL connector threads from the chat fixtures. Files
  * used to be seeded against an invented `sim-agent-telegram` that owns no
@@ -384,7 +384,7 @@ const makeArtifact = (
   revision: 1,
   editable: true,
   sizeBytes: new TextEncoder().encode(content).length,
-  totalLines: lineCount(content),
+  totalLines: countLines(content),
   createdAt: simulatorTimestamp,
   updatedAt: simulatorTimestamp,
   ...overrides,
@@ -880,6 +880,8 @@ const simulatorFeatureFlagSeedKeys = [
   // Settings → Usage → Pay with crypto (TAO / $DITTO), answered by
   // routes/chainGamma.ts.
   "chain_gamma_credits",
+  // Settings → Usage → Lock alpha to subscribe, answered by routes/alphaLock.ts.
+  "alpha_lock_subscriptions",
   // Desktop Video Studio (Settings → On this computer). Only Desktop builds
   // render it; the simulator answers the flag so a fake Desktop bridge can.
   "video_studio",
@@ -1005,7 +1007,7 @@ const resolvedSimulatorFeatures = () => ({
   prompt_autocomplete: simulatorScenario() === "prompt-autocomplete",
   away_digest: simulatorAwayDigestMode() !== null,
   mobile_egress_tunnel: false,
-  onboarding_card_ask: isCardAskScenario(),
+  onboarding_card_top_up: isCardAskScenario(),
   ...simulatorFlagOverrides(),
 })
 
@@ -8458,6 +8460,16 @@ const handleSimulatorRequest = (
       body: updated ?? { error: "Session not found" },
     }
   }
+  if (sessionMutationMatch?.[1] && method === "GET") {
+    const found = findSimulatorSession(
+      decodeURIComponent(sessionMutationMatch[1])
+    )
+    return {
+      handled: true,
+      status: found ? 200 : 404,
+      body: found ?? { error: "Session not found" },
+    }
+  }
   if (sessionMutationMatch && method === "GET") {
     const params = new URLSearchParams(path.split("?")[1] ?? "")
     return {
@@ -8516,7 +8528,7 @@ const handleSimulatorRequest = (
   }
 
   const deleteConversationMatch = path.match(
-    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)$/
+    /^\/api\/v4\/users\/[^/]+\/conversations\/([^/?]+)(?:\?|$)/
   )
   if (method === "DELETE" && deleteConversationMatch) {
     const pairID = decodeURIComponent(deleteConversationMatch[1] ?? "")
@@ -8861,14 +8873,18 @@ const handleSimulatorRequest = (
     const event = ((options.body ?? {}) as { event?: string }).event
     const mode = simulatorAwayDigestMode()
     if (event === "choice" && (mode === "speak" || mode === "empty")) {
-      const { choice, index, target } = options.body as {
+      const { choice, index, target, until } = options.body as {
         choice: string
         index?: number
-        target?: "email"
+        target?: "email" | "workflow" | "update"
+        until?: string
       }
+      // The server refuses a snooze without a time as well.
+      if (choice === "snooze" && !Date.parse(until ?? ""))
+        return { handled: true, status: 400, body: {} }
       sessionStorage.setItem(
         "sim-away-" + (target ? target + "-" : "") + (index ?? "summary"),
-        choice
+        choice === "snooze" ? `snooze ${until}` : choice
       )
       return { handled: true, status: 200, body: { state: "saved" } }
     }
@@ -9202,7 +9218,7 @@ const handleSimulatorRequest = (
             ? "application/vnd.ditto.bookmark+json"
             : "text/markdown; charset=utf-8",
           editable: !isBookmark,
-          totalLines: isBookmark ? 0 : lineCount(content),
+          totalLines: isBookmark ? 0 : countLines(content),
           sizeBytes: isBookmark ? 0 : new TextEncoder().encode(content).length,
           metadata: {
             ...(body.metadata ?? { source: "simulator" }),
@@ -9612,7 +9628,7 @@ const handleSimulatorRequest = (
         content: nextContent,
         revision: artifact.revision + 1,
         sizeBytes: new TextEncoder().encode(nextContent).length,
-        totalLines: lineCount(nextContent),
+        totalLines: countLines(nextContent),
         updatedAt: new Date().toISOString(),
       }
       simulatorArtifacts = simulatorArtifacts.map((item) =>

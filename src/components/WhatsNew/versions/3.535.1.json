@@ -1,0 +1,19 @@
+{
+  "sections": [
+    {
+      "title": "Navigate the phone app more clearly",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Keep the agents screen consistent across views",
+          "description": "On phones, the app menu no longer offers a redundant way back to the agents screen when you’re viewing Library, To-dos, Friends, or Settings. The agents screen keeps the same heading and Apps and tools button across views, and a to-do page now labels its return action “Back to board.”"
+        },
+        {
+          "type": "fixed",
+          "title": "Keep the unread indicator with the bell",
+          "description": "The unread dot is now positioned beside the notification bell, so it stays visually connected to the control it describes."
+        }
+      ]
+    }
+  ]
+}

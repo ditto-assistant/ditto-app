@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep the conversation flowing",
+      "features": [
+        {
+          "type": "new",
+          "title": "Send a message while Ditto is replying",
+          "description": "Messages you send during a reply can now join the current turn and appear where Ditto received them, instead of waiting in a separate queue. They stay in place while the reply is running and after you reopen the conversation."
+        }
+      ]
+    }
+  ]
+}

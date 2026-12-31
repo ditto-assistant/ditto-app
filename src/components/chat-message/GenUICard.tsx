@@ -28,6 +28,7 @@ import { track } from "@/lib/analytics"
 import { isFocusDropped } from "@/lib/restoreFocusIfDropped"
 import { requestGenUIResponse } from "@/lib/genUIEvents"
 import {
+  GEN_UI_FREE_TEXT_ACTION_ID,
   GEN_UI_SKIP_ACTION_ID,
   genUIAnswerFor,
   isGenUISkip,
@@ -51,6 +52,13 @@ import {
   resolveGenUIControl,
 } from "./genUIProtocol"
 import { GenUIField, genUIOptionLabel } from "./GenUIFields"
+import {
+  actionText,
+  formatPicks,
+  isChoiceSection,
+  labelledAnswer,
+  picksInAnswer,
+} from "./genUIPicks"
 import { GenUISettingControl } from "./GenUISettingControl"
 
 // DITTO-2802: the billing cards (plans, top-ups, store purchases) load only
@@ -61,10 +69,24 @@ const GenUIBillingControl = lazy(() =>
   }))
 )
 
-const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
+/**
+ * On a choice the round shows the pick and nothing else: a check, or empty.
+ * The status the model sent only says what started picked.
+ */
+const ItemMark: Component<{
+  item: GenUIItem
+  picked?: boolean
+  choice?: boolean
+}> = (props) => (
   <span
     class="gen-ui-item-mark"
-    data-status={props.item.status}
+    data-status={
+      props.choice
+        ? props.picked
+          ? "selected"
+          : "unselected"
+        : props.item.status
+    }
     aria-hidden="true"
   >
     <Switch fallback={<Info />}>
@@ -74,6 +96,7 @@ const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
       <Match when={props.picked}>
         <Check />
       </Match>
+      <Match when={props.choice}>{null}</Match>
       <Match when={props.item.status === "complete"}>
         <Check />
       </Match>
@@ -87,21 +110,12 @@ const ItemMark: Component<{ item: GenUIItem; picked?: boolean }> = (props) => (
   </span>
 )
 
-/**
- * `options` is the one section type that asks the user something. Its items
- * are choices ("selected" is in the item status enum), so when a card is
- * still awaiting an answer they render as toggles that feed the submit.
- * `checklist` is deliberately NOT selectable: its items carry
- * pending/working/complete marks, so it reports what Ditto is doing rather
- * than asking anything.
- */
-const isChoiceSection = (section: GenUISection): boolean =>
-  section.type === "options" && section.items.length > 0
-
 const GenUISectionView: Component<{
   section: GenUISection
   onItemActivate?: (itemId: string) => void
   selectable?: boolean
+  /** The items are choices, also once the card is sent and locked. */
+  choice?: boolean
   isSelected?: (itemId: string) => boolean
   onToggle?: (itemId: string) => void
 }> = (props) => (
@@ -148,7 +162,7 @@ const GenUISectionView: Component<{
             }
             const body = () => (
               <>
-                <ItemMark item={item} picked={picked()} />
+                <ItemMark item={item} picked={picked()} choice={props.choice} />
                 <span class="gen-ui-item-copy">
                   <strong>{item.label}</strong>
                   <Show when={item.description}>
@@ -240,13 +254,6 @@ const seedValuesFor = (input: GenUIInput): string[] => {
     .split(",")
     .map((entry) => entry.trim())
     .filter(Boolean)
-}
-
-/** "Budget: 40", but "What should it do first? Say hello" after a question. */
-const labelledAnswer = (label: string, answer: string): string => {
-  const name = label.trim()
-  const ends = /[?!.:\u2026\uFF1F\uFF01\u3002\uFF1A]$/.test(name)
-  return `${name}${ends ? "" : ":"} ${answer}`
 }
 
 export const GenUICard: Component<{
@@ -474,6 +481,14 @@ export const GenUICard: Component<{
     return groups
   })
 
+  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
+  const isResolved = createMemo(
+    () =>
+      (["complete", "failed"].includes(props.value.state) ||
+        Boolean(priorAnswer())) &&
+      !props.value.actions.some((action) => action.kind === "invoke")
+  )
+
   // Choices picked from `options` sections, by item id. Multi-select: the
   // model uses this section for "pick what applies" as readily as "pick one",
   // and picking a single item covers the exclusive case anyway.
@@ -484,7 +499,18 @@ export const GenUICard: Component<{
         section.items.filter((i) => i.status === "selected").map((i) => i.id)
       )
   )
-  const pickedItems = (): string[] => draft()?.picked ?? seededPicks()
+  // A sent card shows what was sent. Its draft is gone by then, and the picks
+  // it started with may not be the ones that went.
+  const sentPicks = createMemo<string[] | undefined>(() => {
+    const answer = priorAnswer()
+    if (!answer || !isResolved()) return undefined
+    // Typed words can read like a pick, but nothing was picked.
+    return isGenUISkip(answer) || answer.actionId === GEN_UI_FREE_TEXT_ACTION_ID
+      ? []
+      : picksInAnswer(props.value.sections, answer.response)
+  })
+  const pickedItems = (): string[] =>
+    sentPicks() ?? draft()?.picked ?? seededPicks()
   const togglePicked = (itemId: string): void => {
     setError("")
     const current = pickedItems()
@@ -494,25 +520,16 @@ export const GenUICard: Component<{
         : [...current, itemId],
     })
   }
+  // A card that arrives finished reports statuses, unless picks were made here.
+  const showsPicks = (): boolean =>
+    !["complete", "failed"].includes(props.value.state) ||
+    draft()?.picked !== undefined ||
+    sentPicks() !== undefined
   const hasChoiceSection = createMemo(() =>
     props.value.sections.some(isChoiceSection)
   )
-  /** Picked choices, rendered as text so Ditto reads them as the answer. */
-  const formatPickedAnswers = (): string => {
-    const picked = pickedItems()
-    if (picked.length === 0) return ""
-    return props.value.sections
-      .filter(isChoiceSection)
-      .map((section) => {
-        const chosen = section.items
-          .filter((item) => picked.includes(item.id))
-          .map((item) => item.label)
-        if (chosen.length === 0) return ""
-        return labelledAnswer(section.title || "Selected", chosen.join(", "))
-      })
-      .filter(Boolean)
-      .join("\n")
-  }
+  const formatPickedAnswers = (): string =>
+    formatPicks(props.value.sections, pickedItems())
 
   const reply = (): string => draft()?.reply ?? ""
   const setReply = (next: string): void =>
@@ -541,13 +558,6 @@ export const GenUICard: Component<{
       return t(msg("Fill in the form first."))
     return ""
   }
-  const priorAnswer = () => genUIAnswerFor(props.value.uiId)
-  const isResolved = createMemo(
-    () =>
-      (["complete", "failed"].includes(props.value.state) ||
-        Boolean(priorAnswer())) &&
-      !props.value.actions.some((action) => action.kind === "invoke")
-  )
   const isOpen = () =>
     !["complete", "failed"].includes(props.value.state) &&
     !priorAnswer() &&
@@ -671,9 +681,13 @@ export const GenUICard: Component<{
       return
     }
     const answers = formatFieldAnswers()
-    const response = [action?.response ?? "", choices, answers]
-      .filter(Boolean)
-      .join("\n\n")
+    const said = actionText(
+      action,
+      props.value.sections,
+      pickedItems(),
+      choseAction
+    )
+    const response = [said, choices, answers].filter(Boolean).join("\n\n")
     if (!response) {
       setError("")
       setMissing("answer")
@@ -784,7 +798,7 @@ export const GenUICard: Component<{
     setSendingReply(true)
     setError("")
     const syntheticAction = {
-      id: "free_text_reply",
+      id: GEN_UI_FREE_TEXT_ACTION_ID,
       label: "Reply",
       kind: "respond" as const,
       response: text,
@@ -915,6 +929,11 @@ export const GenUICard: Component<{
                       isChoiceSection(section) &&
                       !isResolved() &&
                       !sent()
+                    }
+                    choice={
+                      !props.value.billingControl &&
+                      isChoiceSection(section) &&
+                      showsPicks()
                     }
                     isSelected={(itemId) => pickedItems().includes(itemId)}
                     onToggle={togglePicked}

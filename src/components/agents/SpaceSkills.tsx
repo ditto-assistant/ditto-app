@@ -15,6 +15,7 @@ import { type SkillFolder, writeSkillFolder } from "@/api/agentSkills"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { Button } from "@/components/ui/button"
+import { skillFailureText } from "./skillFailure"
 import { msg, T, useT, Var } from "@/i18n"
 import { isComposingKey } from "@/lib/isComposingKey"
 
@@ -32,6 +33,7 @@ export function SpaceSkills(props: {
   onEditedFoldersDirtyChange?: (dirty: boolean) => void
   onNewFolderDirtyChange?: (dirty: boolean) => void
 }) {
+  const t = useT()
   const editedFolders = new Set<SkillFolder>()
   const graphs = useCachedAccessibleKnowledgeGraphs()
   const client = useQueryClient()
@@ -96,9 +98,13 @@ export function SpaceSkills(props: {
     } catch (e) {
       if (props.sameScope())
         setNotice(
-          e instanceof Error
-            ? e.message
-            : "Could not update the folder. Reopen Skills and try again."
+          skillFailureText(
+            e,
+            body.action === "create"
+              ? t(msg("Couldn't create the skill folder."))
+              : t(msg("Couldn't update the skill folder.")),
+            t
+          )
         )
       return false
     } finally {
@@ -116,7 +122,10 @@ export function SpaceSkills(props: {
           variant="outline"
           disabled={pending()}
           onKeyDown={preventRepeatedEnter}
-          onClick={() => setCreating(!creating())}
+          onClick={() => {
+            setNotice("")
+            setCreating(!creating())
+          }}
         >
           <Show when={creating()} fallback={<T>New skill folder</T>}>
             <T>Cancel</T>
@@ -185,7 +194,10 @@ export function SpaceSkills(props: {
             )
           return (
             <details class="rounded-lg border border-border p-3">
-              <summary class="cursor-pointer break-words text-sm font-medium">
+              <summary
+                class="cursor-pointer break-words text-sm font-medium"
+                onKeyDown={preventRepeatedEnter}
+              >
                 /{folder.skill.name}{" "}
                 <span class="text-muted-foreground">
                   {" "}
@@ -270,7 +282,10 @@ export function SpaceSkills(props: {
                       <Button
                         variant="outline"
                         disabled={pending()}
-                        onClick={() => setDraft(undefined)}
+                        onClick={() => {
+                          setNotice("")
+                          setDraft(undefined)
+                        }}
                       >
                         <T>Cancel</T>
                       </Button>

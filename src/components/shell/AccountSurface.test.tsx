@@ -589,6 +589,15 @@ describe("AccountSurface", () => {
     expect(screen.queryByText("Free plan")).not.toBeInTheDocument()
   })
 
+  it("wraps the full saved handle in the profile header", () => {
+    const handle = "W".repeat(20)
+    mocks.profileData = { ...mocks.profileData, handle }
+    renderAccountLanding()
+    expect(
+      screen.getByText(`@${handle}`, { selector: ".profile-handle" })
+    ).toHaveClass("[overflow-wrap:anywhere]")
+  })
+
   it("adopts successive profile cache revisions with an unchanged query timestamp", async () => {
     const [revision, setRevision] = createSignal(0)
     mocks.cacheRevisionRead = revision
@@ -1368,8 +1377,18 @@ describe("AccountSurface", () => {
     })
     expect(workAccount).toHaveFocus()
 
+    const checkEnter = (button: HTMLElement) => {
+      const held = { key: "Enter", repeat: true }
+      expect(fireEvent.keyDown(button, held)).toBe(false)
+      expect(fireEvent.keyDown(button, { ...held, keyCode: 229 })).toBe(true)
+      fireEvent.keyUp(button, { key: "Enter" })
+      expect(fireEvent.keyDown(button, { key: "Enter" })).toBe(true)
+      fireEvent.keyUp(button, { key: "Enter" })
+    }
+    checkEnter(workAccount)
     await fireEvent.keyDown(accountMenu, { key: "ArrowDown" })
     expect(addAccount).toHaveFocus()
+    checkEnter(addAccount)
     await fireEvent.keyDown(accountMenu, { key: "ArrowUp" })
     expect(workAccount).toHaveFocus()
 
@@ -1377,6 +1396,7 @@ describe("AccountSurface", () => {
     await Promise.resolve()
     expect(trigger).toHaveAttribute("aria-expanded", "false")
     expect(trigger).toHaveFocus()
+    checkEnter(trigger)
 
     await fireEvent.click(trigger)
     workAccount = screen.getByRole("menuitem", {

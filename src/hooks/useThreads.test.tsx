@@ -3257,6 +3257,93 @@ describe("ThreadProvider", () => {
     }
   })
 
+  it("opens the agent it made when the answer is lost (DITTO-5034)", async () => {
+    const requestID = "0b0f2f0e-6d0f-4c0e-9d53-5a1f6f2fba8a"
+    threadMocks.fetchWithDittoHeaders.mockImplementation(
+      async (url: string, init: RequestInit) => {
+        if (init.method === "POST") throw new TypeError("network lost")
+        if (init.method === "PATCH") return { ok: true }
+        expect(url).toContain(`/sessions/created-${requestID}`)
+        return {
+          ok: true,
+          json: async () => ({
+            ...makeSession(`created-${requestID}`),
+            metadata: { thought_train_id: 7 },
+          }),
+        }
+      }
+    )
+    const threads = renderThreadProvider()
+
+    const session = await threads().createThread({
+      title: "Research",
+      clientRequestID: requestID,
+      metadata: { description: "Finds papers" },
+    })
+
+    expect(session.id).toBe(`created-${requestID}`)
+    expect(session.metadata).toMatchObject({
+      thought_train_id: 7,
+      description: "Finds papers",
+    })
+  })
+
+  it("keeps a new agent when its placeholder is unregistered (DITTO-5034)", () => {
+    const requestID = "0b0f2f0e-6d0f-4c0e-9d53-5a1f6f2fba8a"
+    const placeholderId = `optimistic-agent:${requestID}`
+    const agent = (id: string) => ({
+      id,
+      kind: "chat" as const,
+      name: "Slowpoke",
+      mainThreadId: id,
+      kgId: "",
+      status: "active",
+      pinned: false,
+      threadCount: 1,
+      lastActivityAt: new Date("2026-12-31T12:00:00Z"),
+      metadata: {},
+      connections: [],
+      unreadChats: 0,
+      unreadMessages: 0,
+    })
+    const realId = `created-${requestID}`
+    const threads = renderThreadProvider()
+
+    threads().registerThreadMetadata(makeSession(placeholderId), [
+      agent(placeholderId),
+    ])
+    threads().registerThreadMetadata(makeSession(realId), [agent(realId)])
+    threads().unregisterThreadMetadata(placeholderId, placeholderId)
+    flush()
+
+    expect(
+      threads()
+        .sessions()
+        .map(({ id }) => id)
+    ).toContain(realId)
+    expect(
+      threads()
+        .sidebarAgents()
+        .map(({ id }) => id)
+    ).toContain(realId)
+  })
+
+  it("doesn't look for an agent the server refused to make (DITTO-5034)", async () => {
+    threadMocks.fetchWithDittoHeaders.mockResolvedValue({
+      ok: false,
+      status: 403,
+    })
+    const threads = renderThreadProvider()
+
+    await expect(
+      threads().createThread({
+        title: "Research",
+        clientRequestID: "0b0f2f0e-6d0f-4c0e-9d53-5a1f6f2fba8a",
+      })
+    ).rejects.toThrow("Failed to create thread")
+    expect(threadMocks.fetchWithDittoHeaders).toHaveBeenCalledOnce()
+  })
+
   it("performs no Personal Main reads or writes for an unresolved alias", async () => {
     threadMocks.activeKgID.mockReturnValue(undefined)
     const threads = renderThreadProvider()

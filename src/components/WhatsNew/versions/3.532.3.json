@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Keep messages easier to read",
+      "features": [
+        {
+          "type": "fixed",
+          "title": "Preserve spacing and distinguish links",
+          "description": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
+        }
+      ]
+    }
+  ]
+}
