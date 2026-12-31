@@ -8,6 +8,7 @@ import {
   isDocxArtifact,
   isImageArtifact,
   isPdfArtifact,
+  isSpreadsheetArtifact,
 } from "@/lib/artifactTypes"
 
 /**
@@ -186,6 +187,8 @@ export function artifactIcon(
   if (isPdfArtifact(artifact)) return "file-pdf"
   if (isDocxArtifact(artifact)) return "file-doc"
   if (isCsvArtifact(artifact)) return "file-csv"
+  // A Library spreadsheet is stored as a Markdown record.
+  if (isSpreadsheetArtifact(artifact)) return "file-xls"
 
   const extensionIcon = FILE_ICON_BY_EXTENSION[extension]
   if (extensionIcon) return extensionIcon

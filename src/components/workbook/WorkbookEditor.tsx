@@ -492,6 +492,24 @@ export default function WorkbookEditor(props: {
     setSelected({ row, column })
     setInput(String(rawValue(row, column) ?? ""))
   }
+  /** Move the selection by a step and put focus on the cell it lands on. */
+  const moveSelection = (
+    from: { row: number; column: number },
+    rows: number,
+    columnsAcross: number,
+    extend = false
+  ) => {
+    const row = Math.max(1, Math.min(5000, from.row + rows))
+    const column = Math.max(1, Math.min(100, from.column + columnsAcross))
+    select(row, column, extend)
+    if (row < rowStart() || row >= rowStart() + 100)
+      setRowStart(Math.floor((row - 1) / 100) * 100 + 1)
+    queueMicrotask(() =>
+      document
+        .querySelector<HTMLButtonElement>(".workbook-grid .is-selected")
+        ?.focus()
+    )
+  }
   const jumpToRange = (text: string) => {
     const next = parseRangeAddress(text)
     if (!next) {
@@ -2033,6 +2051,20 @@ export default function WorkbookEditor(props: {
               commit()
               select(Math.min(5000, selected().row + 1), selected().column)
             }
+            // Tab saves and moves across, as Enter moves down. Shift+Tab with
+            // nothing typed still leaves the field, so the keyboard has a way
+            // back to the toolbar.
+            if (
+              event.key === "Tab" &&
+              !event.isComposing &&
+              !event.ctrlKey &&
+              !event.metaKey &&
+              !event.altKey &&
+              (!event.shiftKey || editing())
+            ) {
+              event.preventDefault()
+              moveSelection(selected(), 0, event.shiftKey ? -1 : 1)
+            }
             if (event.key === "Escape" && !event.isComposing) cancelEdit(event)
           }}
         />
@@ -2299,32 +2331,11 @@ export default function WorkbookEditor(props: {
                                 if (delta[event.key]) {
                                   event.preventDefault()
                                   const [r, c] = delta[event.key]
-                                  const nextRow = Math.max(
-                                    1,
-                                    Math.min(5000, row + r)
-                                  )
-                                  const nextCol = Math.max(
-                                    1,
-                                    Math.min(100, column + c)
-                                  )
-                                  select(
-                                    nextRow,
-                                    nextCol,
+                                  moveSelection(
+                                    { row, column },
+                                    r,
+                                    c,
                                     event.key !== "Tab" && event.shiftKey
-                                  )
-                                  if (
-                                    nextRow < rowStart() ||
-                                    nextRow >= rowStart() + 100
-                                  )
-                                    setRowStart(
-                                      Math.floor((nextRow - 1) / 100) * 100 + 1
-                                    )
-                                  queueMicrotask(() =>
-                                    document
-                                      .querySelector<HTMLButtonElement>(
-                                        ".workbook-grid .is-selected"
-                                      )
-                                      ?.focus()
                                   )
                                 } else if (
                                   event.key === "Enter" ||
