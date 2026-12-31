@@ -352,6 +352,31 @@ export function formatShortPath(rawHref: string, maxLen = 44): string {
   return truncateCodePoints(pathname, maxLen)
 }
 
+/**
+ * What tells a link apart from others on its site: path, query and fragment,
+ * with the middle left out when long. Empty for a site's home page.
+ */
+export function formatLinkTail(rawHref: string, maxLen = 32): string {
+  let parsed: URL
+  try {
+    parsed = new URL(rawHref.trim())
+  } catch {
+    return ""
+  }
+  let tail = `${parsed.pathname.replace(/\/+$/, "")}${parsed.search}${parsed.hash}`
+  try {
+    const decoded = decodeURIComponent(tail)
+    // Decoded spaces or invisible characters could pass for other text.
+    if (!/[\p{C}\p{Z}]/u.test(decoded)) tail = decoded
+  } catch {
+    // Keep the raw text if percent-encoding is malformed.
+  }
+  const chars = Array.from(tail)
+  if (chars.length <= maxLen) return tail
+  const end = Math.floor((maxLen - 1) * 0.6)
+  return `${chars.slice(0, maxLen - 1 - end).join("")}…${chars.slice(-end).join("")}`
+}
+
 /** True when `label` is meaningful custom text rather than a raw URL echo. */
 export function isCustomLinkLabel(
   label: string | undefined,
