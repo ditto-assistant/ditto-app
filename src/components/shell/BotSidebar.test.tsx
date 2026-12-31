@@ -2366,6 +2366,20 @@ describe("BotSidebar", () => {
     }
   )
 
+  it("keeps the Main suffix outside the truncated custom name", () => {
+    const name = "Research · Development and project operations"
+    mocks.agents = () => [
+      agent("main", { kind: "main", name, mainThreadId: "" }),
+      agent("ops", { name }),
+    ]
+    render(() => <BotSidebar />)
+    const card = screen.getByRole("button", { name: name + " · main" })
+    expect(card.querySelector(".bot-row__name-base")?.textContent).toBe(name)
+    expect(card.querySelector(".bot-row__name-suffix")?.textContent).toBe(
+      "· main"
+    )
+  })
+
   it("keeps namesake phone pins distinguishable below long names", () => {
     const name = "Research · Development and project operations"
     mocks.agents = () => [
