@@ -144,7 +144,8 @@ export interface EnrollRequest {
 
 /** `sovereignsync.Receipt`: everything in it is recomputable by the client. */
 export const EnrollReceiptSchema = z.object({
-  /** Missing, like the namespace and epoch, when the keys are for spaces only. */
+  /** Missing when the keys are for spaces only. `namespaceId` is then "" and
+   * `epoch` 0: the server always sends both. */
   serverRecoveryDestroyedAt: z.string().optional(),
   spacesOnly: z.boolean().optional(),
   issuedAt: z.string(),

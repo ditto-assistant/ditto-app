@@ -194,10 +194,11 @@ export function useEnrollSovereign() {
       if (!uid) throw new Error("not signed in")
       // Re-read the relay: a quorum the card offered from a cached status
       // that is no longer available stops enrollment instead of silently
-      // enrolling without it.
-      const quorum = vars.quorum
-        ? quorumFromStatus(await transport.status(uid))
-        : null
+      // enrolling without it. Keys for spaces alone never have one.
+      const quorum =
+        vars.quorum && !vars.spacesOnly
+          ? quorumFromStatus(await transport.status(uid))
+          : null
       if (vars.quorum && !quorum)
         throw new VaultError("quorum_reseal_unavailable")
       // Without it, another tab could replace the keys while the vault is made.
