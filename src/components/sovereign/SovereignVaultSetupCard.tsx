@@ -305,7 +305,7 @@ export default function SovereignVaultSetupCard(props: {
       </Show>
 
       <Show when={step() === "unlock"}>
-        <div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+        <div class="space-y-3">
           <Show when={passkeyVaultAvailable()}>
             <div class="flex flex-wrap items-center gap-2">
               <Button
@@ -390,7 +390,7 @@ export default function SovereignVaultSetupCard(props: {
       </Show>
 
       <Show when={step() === "kit" && code()}>
-        <div class="space-y-3 rounded-xl border border-border bg-muted/20 p-4">
+        <div class="space-y-3">
           <p class="text-sm">
             <T>
               Save your Ditto Vault Recovery PDF. It's the only way back in if

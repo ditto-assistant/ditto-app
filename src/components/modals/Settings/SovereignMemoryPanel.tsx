@@ -203,7 +203,7 @@ export default function SovereignMemoryPanel() {
     >
       <section
         aria-labelledby={headingId}
-        class="space-y-4 rounded-2xl border border-border bg-card p-4 text-card-foreground"
+        class="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 text-card-foreground"
         data-testid="sovereign-memory-panel"
       >
         <h3 id={headingId} class="m-0 text-base font-semibold">
@@ -237,7 +237,7 @@ export default function SovereignMemoryPanel() {
           </Show>
           <Show when={localData()?.platform === "web"}>
             <div
-              class="rounded-xl border border-border bg-muted/30 p-3 text-xs text-muted-foreground"
+              class="text-xs text-muted-foreground"
               data-testid="sovereign-web-ephemeral"
             >
               <p class="m-0 font-medium text-foreground">
@@ -259,7 +259,7 @@ export default function SovereignMemoryPanel() {
             </div>
           </Show>
 
-          <div class="space-y-2">
+          <div class="space-y-2 border-t border-border pt-4">
             <h4 class="m-0 text-sm font-semibold">
               <T>Signed device list</T>
             </h4>
@@ -302,7 +302,7 @@ export default function SovereignMemoryPanel() {
               <div class="h-16 w-full animate-pulse rounded-lg bg-muted/40" />
             </Show>
             <ul
-              class="m-0 list-none space-y-2 p-0"
+              class="m-0 list-none divide-y divide-border p-0"
               data-testid="sovereign-roster"
             >
               <For each={devices()} keyed={(device) => device.deviceId}>
@@ -315,7 +315,7 @@ export default function SovereignMemoryPanel() {
                     device().deviceId === localData()?.pendingRevocation
                   return (
                     <li
-                      class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3"
+                      class="flex flex-wrap items-center justify-between gap-2 py-3"
                       data-testid="sovereign-roster-device"
                       data-device-id={device().deviceId}
                     >
@@ -403,7 +403,7 @@ export default function SovereignMemoryPanel() {
           <Show
             when={local.isSuccess && !localEnrolled() && rosterOrLeftover()}
           >
-            <div class="rounded-xl border border-border bg-muted/20 p-4">
+            <div class="border-t border-border pt-4">
               <p class="mb-3 text-sm text-muted-foreground">
                 <T>
                   This device isn't in your vault yet. Restore it with your
@@ -466,10 +466,7 @@ function ContractLine(props: {
 function DataFlowContract() {
   const t = useT()
   return (
-    <div
-      class="space-y-2 rounded-xl border border-border bg-muted/20 p-3"
-      data-testid="sovereign-data-flow"
-    >
+    <div class="space-y-2" data-testid="sovereign-data-flow">
       <ContractLine
         testId="sovereign-flow-credentials"
         icon={<KeyRound class="size-4" aria-hidden="true" />}
@@ -511,7 +508,7 @@ function EnclaveStatusCard(props: { status: SovereignStatus }) {
   const enrolled = () => props.status.mpcQuorums > 0
   return (
     <div
-      class="space-y-2 rounded-xl border border-border p-3"
+      class="space-y-2 border-t border-border pt-4"
       data-testid="sovereign-enclave"
     >
       <div class="flex flex-wrap items-center justify-between gap-2">

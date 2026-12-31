@@ -60,10 +60,7 @@ export function SovereignSpacesIntro(props: {
   onOpenChange: (open: boolean) => void
 }) {
   return (
-    <section
-      class="space-y-3 rounded-xl border border-border p-4"
-      data-testid="sovereign-spaces-intro"
-    >
+    <section class="space-y-3" data-testid="sovereign-spaces-intro">
       <Show
         when={props.open}
         fallback={
@@ -198,10 +195,7 @@ export default function SovereignSpaces() {
   )
 
   return (
-    <section
-      class="space-y-3 rounded-xl border border-border p-4"
-      data-testid="sovereign-spaces"
-    >
+    <section class="space-y-3" data-testid="sovereign-spaces">
       <Show
         when={open()?.appID}
         keyed
@@ -262,7 +256,7 @@ export default function SovereignSpaces() {
                 </Button>
               }
             >
-              <div class="space-y-3 rounded-lg bg-muted/20 p-3">
+              <div class="space-y-3">
                 <div class="space-y-1">
                   <label class="block text-sm font-medium" for={nameId}>
                     <T>Space name</T>
@@ -437,7 +431,7 @@ function SovereignSpace(props: {
           }
         >
           <ul
-            class="max-h-96 list-none space-y-2 overflow-y-auto p-0"
+            class="max-h-96 list-none divide-y divide-border overflow-y-auto p-0"
             data-testid="sovereign-space-memories"
           >
             <For each={content()?.memories ?? []} keyed={(memory) => memory.id}>
@@ -498,7 +492,7 @@ function MemoryRow(props: { appID: string; memory: SpaceMemory }) {
     })
 
   return (
-    <li class="space-y-2 rounded-lg border border-border p-3">
+    <li class="space-y-2 py-3">
       <Show
         when={draft() !== null}
         fallback={
@@ -634,10 +628,13 @@ function SpaceAgents(props: { appID: string; agentIds: string[] }) {
       <h5 class="text-sm font-semibold">
         <T>Agents with access</T>
       </h5>
-      <ul class="list-none space-y-2 p-0" data-testid="sovereign-space-agents">
+      <ul
+        class="list-none divide-y divide-border p-0"
+        data-testid="sovereign-space-agents"
+      >
         <For each={props.agentIds}>
           {(agentId) => (
-            <li class="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
+            <li class="flex flex-wrap items-center justify-between gap-2 py-2">
               <span class="flex items-center gap-2 text-sm">
                 <Bot class="size-4" aria-hidden="true" />
                 {t(msg("Agent {{id}}"), { id: shortAgentId(agentId) })}
@@ -659,7 +656,7 @@ function SpaceAgents(props: { appID: string; agentIds: string[] }) {
         {(value) => (
           <div
             role="status"
-            class="space-y-2 rounded-lg bg-muted/40 p-3 text-sm"
+            class="space-y-2 text-sm"
             data-testid="sovereign-check-code"
           >
             <p class="m-0">
