@@ -95249,6 +95249,18 @@
     "When subject suggestions fail while editing an agent, you can now retry them directly.": {
       "hash": "fde2b923e84fcaa9",
       "source": "When subject suggestions fail while editing an agent, you can now retry them directly."
+    },
+    "Edit and reschedule completed workflows": {
+      "hash": "1722f0fe47ee1e4f",
+      "source": "Edit and reschedule completed workflows"
+    },
+    "More flexible one-time workflows": {
+      "hash": "25dc98d0b65261c8",
+      "source": "More flexible one-time workflows"
+    },
+    "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save.": {
+      "hash": "00863c8b4947d10e",
+      "source": "You can edit a one-time workflow after its scheduled run has passed. Choose a later time to schedule it again, and Ditto will flag past times before you save."
     }
   }
 }
