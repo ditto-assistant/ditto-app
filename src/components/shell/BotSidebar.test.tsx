@@ -2902,6 +2902,26 @@ describe("BotSidebar", () => {
     expect(back).not.toBeInTheDocument()
   })
 
+  it.each([false, true])(
+    "ignores held Enter on Ditto after Back to agents (mobile %s)",
+    async (mobile) => {
+      const main = agent("main", { kind: "main", name: "" })
+      mocks.agents = () => [main, agent("ops", { pinned: true })]
+      render(() => <BotSidebar mobile={mobile} />)
+      setSidebarDrill({ kind: "agent", agent: main })
+      flush()
+      const back = screen.getByRole("button", { name: "Back to agents" })
+      back.focus()
+      fireEvent.click(back, { detail: 0 })
+      flush()
+      await new Promise(requestAnimationFrame)
+      const ditto = screen.getByRole("button", { name: "Ditto" })
+      expect(ditto).toHaveFocus()
+      checkReturnedEnter(ditto)
+      expect(mocks.openThread).not.toHaveBeenCalled()
+    }
+  )
+
   it.each([
     "desktop",
     "phone pin",
