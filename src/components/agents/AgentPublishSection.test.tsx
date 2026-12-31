@@ -23,6 +23,7 @@ type Stored = {
 
 const requests: { url: string; method: string; body: unknown }[] = []
 let available = true
+let needsUsername = false
 let stored: Stored
 let refuse: { status: number; body: Record<string, unknown> } | undefined
 
@@ -44,7 +45,7 @@ function view() {
         }
       : {}),
     max_fee_credits: 100_000_000_000,
-    needs_username: false,
+    needs_username: needsUsername,
   }
 }
 
@@ -105,18 +106,20 @@ function renderSection(
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   })
-  return render(() => (
+  const view = render(() => (
     <QueryClientProvider client={client}>
       <form aria-label="Edit agent">
         <AgentPublishSection agentId="main" {...props} />
       </form>
     </QueryClientProvider>
   ))
+  return { ...view, client }
 }
 
 beforeEach(() => {
   requests.length = 0
   available = true
+  needsUsername = false
   refuse = undefined
   stored = {
     public: false,
@@ -349,12 +352,48 @@ describe("AgentPublishSection", () => {
         name: "Publish agent",
       })
     )
-    expect(
-      await screen.findByText(
-        "Claim a Ditto handle before you publish an agent."
-      )
-    ).toBeInTheDocument()
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Claim a Ditto handle before you publish an agent."
+    )
+    expect(screen.getByRole("button", { name: "Publish agent" })).toBeDisabled()
     expect(notifyError).not.toHaveBeenCalled()
+  })
+
+  it("turns publishing off without a handle and says why beside the button (DITTO-5147)", async () => {
+    needsUsername = true
+    const leave = vi.fn()
+    renderSection({ leave })
+    const publish = await screen.findByRole("button", { name: "Publish agent" })
+    expect(publish).toBeDisabled()
+    expect(publish).toHaveAccessibleDescription(
+      "Claim a Ditto handle before you publish an agent."
+    )
+    fireEvent.click(publish)
+    expect(requests.filter((r) => r.method === "PUT")).toEqual([])
+
+    const claims = screen.getAllByRole("button", { name: "Claim a handle" })
+    fireEvent.click(claims.at(-1)!)
+    expect(leave).toHaveBeenCalledOnce()
+  })
+
+  it("allows publishing again once the server sees a handle", async () => {
+    needsUsername = true
+    const { client } = renderSection()
+    const publish = await screen.findByRole("button", { name: "Publish agent" })
+    expect(publish).toBeDisabled()
+    needsUsername = false
+    await client.refetchQueries()
+    await waitFor(() => expect(publish).toBeEnabled())
+    expect(publish).not.toHaveAccessibleDescription()
+    expect(screen.queryByText(/Claim a Ditto handle/)).not.toBeInTheDocument()
+  })
+
+  it("still unpublishes a public agent without a handle", async () => {
+    stored.public = true
+    needsUsername = true
+    renderSection()
+    fireEvent.click(await screen.findByRole("button", { name: "Unpublish" }))
+    await waitFor(() => expect(stored.public).toBe(false))
   })
 
   it("leaves the editor to claim a handle (DITTO-4931)", async () => {
@@ -363,9 +402,10 @@ describe("AgentPublishSection", () => {
     await screen.findByTestId("agent-publish-section")
     refuse = { status: 409, body: { code: "peer_publish_needs_username" } }
     fireEvent.click(screen.getByRole("button", { name: "Publish agent" }))
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Claim a handle" })
-    )
+    const [claim] = await screen.findAllByRole("button", {
+      name: "Claim a handle",
+    })
+    fireEvent.click(claim!)
     expect(leave).toHaveBeenCalledOnce()
     expect(requestSettings).not.toHaveBeenCalled()
     leave.mock.calls[0][0]()

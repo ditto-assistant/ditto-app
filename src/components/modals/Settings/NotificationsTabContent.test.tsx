@@ -13,6 +13,7 @@ import {
 
 const mocks = vi.hoisted(() => ({
   update: vi.fn(),
+  query: {} as object,
   pending: () => false as boolean,
   platform: "web",
   pwa: false,
@@ -40,7 +41,7 @@ vi.mock("@/hooks/useNotificationInbox", async (importOriginal) => {
       const normalized = () =>
         actual.normalizeNotificationPreferences(mocks.storedPreferences)
       return {
-        query: {},
+        query: mocks.query,
         preferences: normalized,
         isEnabled: (kind: string) =>
           actual.resolveNotificationPreference(normalized(), kind),
@@ -63,6 +64,7 @@ vi.mock("@/components/NativeNotificationsController", () => ({
 }))
 
 beforeEach(() => {
+  mocks.query = {}
   mocks.pending = () => false
   mocks.storedPreferences = {}
   mocks.platform = "web"
@@ -310,3 +312,58 @@ it.each(["dropped", "moved", "unmounted"])(
     else expect(document.body).toHaveFocus()
   }
 )
+
+it.each(["error", "success", "cached", "moved", "unmounted"])(
+  "keeps keyboard context through a preferences retry (%s)",
+  async (scenario) => {
+    const [state, setState] = createSignal("error")
+    mocks.query = {
+      get isError() {
+        return state() === "error" || state() === "refetching"
+      },
+      get isPending() {
+        return scenario !== "cached" && state() === "pending"
+      },
+      get isRefetching() {
+        return state() === "refetching"
+      },
+      refetch: () => setState(scenario === "cached" ? "refetching" : "pending"),
+    }
+    const view = render(() => (
+      <TranslationProvider translations={{}}>
+        <NotificationsTabContent />
+      </TranslationProvider>
+    ))
+    const retry = () => screen.getByRole("button", { name: "Try again" })
+    const preview = screen.getByRole("button", { name: "Preview notification" })
+    retry().focus()
+    fireEvent.click(retry())
+    flush()
+    if (scenario === "moved") preview.focus()
+    if (scenario === "unmounted") view.unmount()
+    setState(scenario === "error" ? "error" : "success")
+    flush()
+    await new Promise(requestAnimationFrame)
+    if (scenario === "error") {
+      expect(retry()).toHaveFocus()
+      expect(fireEvent.keyDown(retry(), { key: "Enter", repeat: true })).toBe(
+        false
+      )
+    } else if (scenario === "success" || scenario === "cached") {
+      expect(screen.getByRole("switch", { name: "Replies" })).toHaveFocus()
+    } else if (scenario === "moved") expect(preview).toHaveFocus()
+    else expect(document.body).toHaveFocus()
+  }
+)
+
+it("announces loading preferences as a status", () => {
+  mocks.query = { isPending: true }
+  render(() => (
+    <TranslationProvider translations={{}}>
+      <NotificationsTabContent />
+    </TranslationProvider>
+  ))
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Loading your preferences…"
+  )
+})
