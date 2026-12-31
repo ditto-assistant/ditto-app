@@ -75,6 +75,25 @@ export function formatElapsed(ms) {
     : `${minutes}:${seconds}`;
 }
 
+/**
+ * Whether the controls stay visible without the pointer over Pixel. During a
+ * call this window holds the only Computer Use button: the app hides its own
+ * controls, and Ditto tells people to use the button. So it must show before
+ * Computer Use is on, not only after (FB-167).
+ */
+export function controlsPinned(snapshot) {
+  const state = snapshot.state;
+  return Boolean(
+    snapshot.muted ||
+      snapshot.computerUseActive ||
+      (snapshot.computerUseAvailable && state !== "idle") ||
+      state === "acting" ||
+      state === "error" ||
+      state === "resume_unavailable" ||
+      snapshot.pendingApproval,
+  );
+}
+
 function bookImageHref() {
   try {
     return new URL("./openbook.png", import.meta.url).href;
@@ -509,17 +528,7 @@ export function createPixelView({
     el.dataset.computerActive = current.computerUseActive ? "true" : "false";
     el.classList.toggle("is-muted", current.muted);
     el.classList.toggle("is-computer-active", Boolean(current.computerUseEnabled || current.computerUseActive));
-    el.classList.toggle(
-      "is-pinned-controls",
-      Boolean(
-        current.muted ||
-          current.computerUseActive ||
-          st === "acting" ||
-          st === "error" ||
-          lost ||
-          current.pendingApproval,
-      ),
-    );
+    el.classList.toggle("is-pinned-controls", controlsPinned(current));
 
     const approval = current.pendingApproval;
     if (approval && approval.id) {
