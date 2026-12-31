@@ -20,6 +20,7 @@ import {
   replaceAllDocumentEditorMatches,
   replaceDocumentEditorContent,
   replaceDocumentEditorMatch,
+  reserveDocumentSearchSpace,
   selectDocumentEditorMatch,
   serializeDocumentEditorNode,
   setDocumentEditorLineHeight,
@@ -159,6 +160,58 @@ describe("document editor engine", () => {
     expect(canvas.scrollTop).toBe(2624)
     expect(shell.scrollTop).toBe(77)
     expect(input).toHaveFocus()
+  })
+
+  it("keeps room above the page for the Find panel and uncovers the current match when the panel grows", () => {
+    let resized = () => {}
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(callback: () => void) {
+          resized = callback
+        }
+        observe() {}
+        disconnect() {}
+      }
+    )
+    const editor = mount("Match at the top")
+    const shell = document.createElement("div")
+    shell.className = "document-editor"
+    const canvas = document.createElement("div")
+    canvas.className = "document-content-scroll"
+    Object.defineProperty(canvas, "clientHeight", { value: 400 })
+    vi.spyOn(canvas, "getBoundingClientRect").mockReturnValue({
+      top: 100,
+      bottom: 500,
+    } as DOMRect)
+    const panel = document.createElement("section")
+    panel.className = "doc-search-panel"
+    let panelBottom = 200
+    vi.spyOn(panel, "getBoundingClientRect").mockImplementation(
+      () => ({ bottom: panelBottom }) as DOMRect
+    )
+    canvas.append(editor.view.dom.parentElement!)
+    shell.append(panel, canvas)
+    document.body.append(shell)
+    const space = () => canvas.style.getPropertyValue("--doc-search-space")
+    vi.spyOn(editor.view, "coordsAtPos").mockImplementation(() => {
+      const top = 130 + (Number.parseInt(space()) || 0) - canvas.scrollTop
+      return { top, bottom: top + 18, left: 20, right: 30 }
+    })
+    const release = reserveDocumentSearchSpace(panel, () => editor)
+    // Opening Find leaves the text where it was.
+    expect(space()).toBe("112px")
+    expect(canvas.scrollTop).toBe(112)
+    selectDocumentEditorMatch(editor, "match")
+    expect(canvas.scrollTop).toBe(0)
+    panelBottom = 300
+    resized()
+    expect(space()).toBe("212px")
+    expect(editor.view.coordsAtPos(1).top).toBeGreaterThan(panelBottom)
+    release()
+    expect(space()).toBe("")
+    expect(canvas.scrollTop).toBe(0)
+    vi.unstubAllGlobals()
   })
 
   it.each([
