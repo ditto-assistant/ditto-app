@@ -94673,6 +94673,42 @@
     "Preserve asterisks in notification text": {
       "hash": "153d343352172d64",
       "source": "Preserve asterisks in notification text"
+    },
+    "Holding Enter while opening All chats no longer closes the chat list unexpectedly.": {
+      "source": "Holding Enter while opening All chats no longer closes the chat list unexpectedly.",
+      "hash": "983be5b306e025f4"
+    },
+    "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.": {
+      "source": "If canceling an agent transfer fails, holding Enter no longer retries the cancellation repeatedly.",
+      "hash": "45bf924ac2cf6e9c"
+    },
+    "Keep All chats open while navigating": {
+      "source": "Keep All chats open while navigating",
+      "hash": "52918d9ee2bd03f2"
+    },
+    "Make agent transfer cancellation more reliable": {
+      "source": "Make agent transfer cancellation more reliable",
+      "hash": "58cdf996039cd6b0"
+    },
+    "Prevent repeated cancellation attempts": {
+      "source": "Prevent repeated cancellation attempts",
+      "hash": "db533c32aacb7e3c"
+    },
+    "Prevent repeated keyboard navigation": {
+      "source": "Prevent repeated keyboard navigation",
+      "hash": "e414c8eafb328f0c"
+    },
+    "If you hold Enter while a new chat fails save validation, your draft notes are no longer cleared.": {
+      "hash": "e03f78e6d9f2f376",
+      "source": "If you hold Enter while a new chat fails save validation, your draft notes are no longer cleared."
+    },
+    "Keep draft notes when saving a chat": {
+      "hash": "00c879e72e4df474",
+      "source": "Keep draft notes when saving a chat"
+    },
+    "Preserve notes after save validation": {
+      "hash": "97e482322880f6f3",
+      "source": "Preserve notes after save validation"
     }
   }
 }
