@@ -1,3 +1,5 @@
+import { forgetTodoDrafts } from "@/lib/todoDrafts"
+
 /** In-memory drafts for surfaces without a server thread, scoped to a signed-in account. */
 type Surface = "code" | "temporary"
 
@@ -30,6 +32,7 @@ export function scopeSurfaceDraft(
 /** Called when a saved account is removed or its session is signed out. */
 export function forgetSurfaceDrafts(uid: string) {
   if (!uid) return
+  forgetTodoDrafts(uid)
   for (const state of Object.values(states)) {
     state.drafts.delete(uid)
     if (state.owner === uid) state.owner = null
