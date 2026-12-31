@@ -96537,6 +96537,42 @@
     "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there.": {
       "hash": "9b443f54ff5f986d",
       "source": "The launcher now shows agents from your other Spaces and labels which Space each one belongs to. Choose an agent to open its Space, then send your prompt there."
+    },
+    "Find Computer Use controls more easily": {
+      "source": "Find Computer Use controls more easily",
+      "hash": "fca88cba8d891e09"
+    },
+    "Keep Desktop call controls in view": {
+      "source": "Keep Desktop call controls in view",
+      "hash": "c7006ae7620c3788"
+    },
+    "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily.": {
+      "source": "The floating call controls in Ditto Desktop now stay visible when you are not hovering over them, so you can find the Computer Use button and other call controls more easily.",
+      "hash": "0a2618b6908faf1a"
+    },
+    "Choose Google products from your connected accounts": {
+      "hash": "4ebab7b419d24779",
+      "source": "Choose Google products from your connected accounts"
+    },
+    "Find more notes in large Spaces": {
+      "hash": "2d3c309d9491519c",
+      "source": "Find more notes in large Spaces"
+    },
+    "Mention Google services in your prompt": {
+      "hash": "0de41e179ff226dc",
+      "source": "Mention Google services in your prompt"
+    },
+    "Search beyond the newest notes": {
+      "hash": "7f11c7bea853daf0",
+      "source": "Search beyond the newest notes"
+    },
+    "The Share page can now search older notes in a large Space, so you can find what you need even when it isn’t among the newest notes shown.": {
+      "hash": "5010222bac4272fc",
+      "source": "The Share page can now search older notes in a large Space, so you can find what you need even when it isn’t among the newest notes shown."
+    },
+    "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent.": {
+      "hash": "7bd2e2a6d9517292",
+      "source": "You can mention Google products in a prompt whether they’re available through a Google Workspace connection or an individual service connection. Ditto shows the products available to the selected agent."
     }
   }
 }
