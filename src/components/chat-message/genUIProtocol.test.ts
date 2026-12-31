@@ -6,6 +6,7 @@ import {
   buildA2UIClientAction,
   DITTO_GEN_UI_CATALOG_ID,
   GenUIBillingControlSchema,
+  GenUICardSchema,
   GenUICardTransportSchema,
   type GenUICardValue,
   materializeA2UIGenUICard,
@@ -641,5 +642,72 @@ describe("billing-sized sections", () => {
         items: [...items, ...items],
       }).success
     ).toBe(false)
+  })
+})
+
+describe("one Other per question", () => {
+  const ask = (overrides: Record<string, unknown>, ...labels: string[]) =>
+    GenUICardSchema.parse({
+      ...semanticCard,
+      inputs: [
+        {
+          id: "work",
+          label: "What should it do first?",
+          kind: "select",
+          allowOther: true,
+          options: labels.map((label) => ({
+            value: label.toLowerCase(),
+            label,
+            description: label === "Other" ? "Something else" : "",
+          })),
+          ...overrides,
+        },
+      ],
+    }).inputs[0]
+  const labels = (input: { options: { label: string }[] }) =>
+    input.options.map((option) => option.label)
+
+  it.each([
+    "Other",
+    "other…",
+    "Something else",
+    "Other / Something else",
+    "Other (please specify)",
+    "Other: please describe",
+  ])("drops the model's %s when the card adds its own", (label) => {
+    expect(labels(ask({}, "Research", "Writing", label))).toEqual([
+      "Research",
+      "Writing",
+    ])
+  })
+
+  it.each(["Other pets", "Other (outside the US)", "Another agent"])(
+    "keeps %s, which is an answer of its own",
+    (label) => {
+      expect(labels(ask({}, "Research", label))).toEqual(["Research", label])
+    }
+  )
+
+  it("keeps the model's Other when the card adds none", () => {
+    expect(labels(ask({ allowOther: false }, "Research", "Other"))).toEqual([
+      "Research",
+      "Other",
+    ])
+  })
+
+  it("leaves a long filtered list alone, which adds no Other row", () => {
+    const names = [..."ABCDEFGHI", "Other"]
+    expect(labels(ask({}, ...names))).toEqual(names)
+  })
+
+  it("clears a seed that pointed at the dropped option", () => {
+    expect(ask({ value: "other" }, "Research", "Other").value).toBe("")
+    expect(ask({ value: "research" }, "Research", "Other").value).toBe(
+      "research"
+    )
+    expect(
+      ask({ kind: "multiselect", value: "research,other" }, "Research", "Other")
+        .value
+    ).toBe("research")
   })
 })

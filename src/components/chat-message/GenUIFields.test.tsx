@@ -5,6 +5,7 @@ import { clearAllGenUIDrafts } from "@/lib/genUIDrafts"
 import { onGenUIResponse } from "@/lib/genUIEvents"
 import { GenUICard } from "./GenUICard"
 import {
+  GenUICardSchema,
   type GenUICardValue,
   type GenUIInput,
   resolveGenUIControl,
@@ -314,6 +315,44 @@ describe("GenUI field controls", () => {
     await waitFor(() => expect(seen).toHaveLength(1))
     expect(seen[0]).toContain("Style: Split level")
   })
+
+  it.each([
+    ["radio", "Other"],
+    ["checkbox", "Something else"],
+  ])(
+    "shows one %s for Other when the model lists its own, and it takes typing",
+    async (role, name) => {
+      const seen = listen()
+      const view = render(() => (
+        <GenUICard
+          value={GenUICardSchema.parse(
+            cardWith([
+              input({
+                id: "work",
+                label: "Work",
+                kind: role === "radio" ? "select" : "multiselect",
+                allowOther: true,
+                options: options("Research", "Writing", "Other"),
+              }),
+            ])
+          )}
+        />
+      ))
+
+      expect(view.getAllByRole(role)).toHaveLength(3)
+      fireEvent.click(view.getByRole(role, { name }))
+      flush()
+      fireEvent.input(view.getByLabelText(/Work — other/), {
+        target: { value: "Bookkeeping" },
+      })
+      flush()
+      fireEvent.click(view.getByRole("button", { name: /^Send$/ }))
+      flush()
+
+      await waitFor(() => expect(seen).toHaveLength(1))
+      expect(seen[0]).toContain("Work: Bookkeeping")
+    }
+  )
 
   it("holds a number to the bounds the card gave it", async () => {
     const seen = listen()
