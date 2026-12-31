@@ -10,29 +10,24 @@ const extensionOf = (base: string): string => base.slice(base.lastIndexOf("."))
 
 /**
  * What the rename field starts with. Renaming edits the title people see, not
- * the storage path: a new document's path carries a generated ID. A title with
- * a slash would read as a folder, so that one still edits the path.
+ * the storage path: a new document's path carries a generated ID.
  */
 export function renameValue(file: AgentArtifact | undefined): string {
-  const name = previewTitle(file)
-  return name.includes("/") ? (file?.path ?? name) : name
+  return previewTitle(file)
 }
 
 /** The part of the rename field to select: the name, without its extension. */
 export function renameSelection(value: string): [start: number, end: number] {
-  const start = value.lastIndexOf("/") + 1
-  const base = value.slice(start)
   return [
-    start,
-    hasExplicitFileExtension(base)
-      ? start + base.lastIndexOf(".")
-      : value.length,
+    0,
+    hasExplicitFileExtension(value) ? value.lastIndexOf(".") : value.length,
   ]
 }
 
 /**
  * The path and title a typed name gives a file, or null when it changes
- * nothing or is not a name. The folder and the stored extension stay.
+ * nothing or is not a name. The folder and the stored extension stay: a slash
+ * is part of the name ("Notes 12/31"), and moving is "Move to folder…".
  */
 export function renamedFile(
   file: AgentArtifact,
@@ -44,7 +39,7 @@ export function renamedFile(
   const isSpreadsheet = isSpreadsheetArtifact(file)
   if (isSpreadsheet && trimmed !== shownName) {
     const stem = trimmed.replace(/(\.md|\.xlsx)+$/i, "")
-    trimmed = stem && !stem.endsWith("/") ? `${stem}.xlsx` : ""
+    trimmed = stem ? `${stem}.xlsx` : ""
   }
   if (!trimmed || trimmed === shownName) return null
   const currentPath = file.path
@@ -58,10 +53,10 @@ export function renamedFile(
     : ""
   const importedExt = importedTextExtension(currentBase)
 
-  const hasExplicitDir = trimmed.includes("/")
-  let path = hasExplicitDir ? trimmed : `${currentDir}${trimmed}`
-  const base = path.slice(path.lastIndexOf("/") + 1)
-  if (!base) return null
+  // A path can't hold a slash inside a name. The server names downloads the
+  // same way (renamedFilename in the backend).
+  const base = trimmed.replace(/[\\/]/g, "-")
+  let path = `${currentDir}${base}`
   const userProvidedExt = hasExplicitFileExtension(base)
   // An uploaded "notes.txt" is stored as "notes.txt.md": an extension that was
   // already in the name doesn't ask for a different file type. A stored image or
@@ -78,7 +73,6 @@ export function renamedFile(
     // Without a typed extension, a text file stays a ".txt" when downloaded.
     path = `${path}${userProvidedExt ? "" : importedExt}${currentExt}`
   }
-  const title = userProvidedExt ? base : trimmed.split("/").pop() || base
-  if (path === currentPath && title === file.title) return null
-  return { path, title }
+  if (path === currentPath && trimmed === file.title) return null
+  return { path, title: trimmed }
 }

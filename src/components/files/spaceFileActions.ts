@@ -1,4 +1,5 @@
 import type { AgentArtifact } from "@/api/agentArtifacts"
+import { previewTitle } from "@/components/files/filePreviewChrome"
 import { importedTextExtension } from "@/lib/artifactFileDownload"
 import { shareableAppOrigin } from "@/lib/spaceLink"
 import { renamedFile, renameSelection, renameValue } from "./fileRename"
@@ -47,8 +48,9 @@ const splitPath = (path: string): [folder: string, name: string] => {
 export function moveFieldValue(file: AgentArtifact) {
   const [folder, base] = splitPath(file.path)
   const shown = renameValue({ ...file, path: base })
-  // A title can hold what a path can't, such as a backslash.
-  return folder + (validFilePath(shown, shown) ? shown : base)
+  // A title can hold what a file name can't, such as a slash.
+  const usable = !shown.includes("/") && validFilePath(shown, shown)
+  return folder + (usable ? shown : base)
 }
 
 /** The same for the copy field. A copy in the same Space gets "copy". */
@@ -66,7 +68,7 @@ function namedFile(file: AgentArtifact, value: string) {
   // The stored file name can carry a generated ID, so it only changes when
   // someone types a different name.
   if (name === splitPath(moveFieldValue(file))[1])
-    return { path: folder + base, title: name }
+    return { path: folder + base, title: previewTitle(file) }
   const renamed = renamedFile({ ...file, path: base }, name)
   return renamed
     ? { path: folder + renamed.path, title: renamed.title }

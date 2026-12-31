@@ -293,6 +293,7 @@ import { useUser } from "@/hooks/useUser"
 import { track } from "@/lib/analytics"
 import { suppressNextAgentTaskAutoOpen } from "@/lib/agentTaskAutoOpen"
 import { copyTextToClipboard } from "@/lib/clipboard"
+import { countLines } from "@/lib/countLines"
 import {
   copyDeployedAppLink,
   openDeployedAppInNewTab,
@@ -2564,8 +2565,7 @@ const hippiusObjectToArtifact = (
     options.read?.totalLines ??
     options.totalLines ??
     baseArtifact?.totalLines ??
-    (item.totalLines ||
-      (content ? content.replace(/\r\n/g, "\n").split("\n").length : 0))
+    (item.totalLines || countLines(content))
   const sizeBytes =
     options.read?.totalBytes ??
     options.totalBytes ??
@@ -3971,9 +3971,7 @@ const HippiusBucketWorkspace: Component<{
   const handleObjectSaved = (artifact: AgentArtifact, content: string) => {
     const key = selectedObjectKey()
     if (!key) return
-    const totalLines = content
-      ? content.replace(/\r\n/g, "\n").split("\n").length
-      : 0
+    const totalLines = countLines(content)
     mergeObjectArtifactOptions(key, {
       artifact,
       content,

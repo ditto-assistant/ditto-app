@@ -74,6 +74,30 @@ describe("renamedFile", () => {
     })
   })
 
+  it("keeps a name with slashes whole and in its folder (DITTO-5078)", () => {
+    expect(renamedFile(file({}), "Notes 12/31/2026")).toEqual({
+      path: "docs/Notes 12-31-2026.md",
+      title: "Notes 12/31/2026",
+    })
+    const table = file({
+      title: "scores.csv",
+      path: "scores.csv",
+      artifactType: "csv",
+      fileType: "csv",
+    })
+    expect(renamedFile(table, "2026-12-31 a/b\\c.csv")).toEqual({
+      path: "2026-12-31 a-b-c.csv",
+      title: "2026-12-31 a/b\\c.csv",
+    })
+    const sheet = file({ title: "Untitled.xlsx", path: "workbooks/1f2e.md" })
+    expect(renamedFile(sheet, "Budget Q1/Q2")).toEqual({
+      path: "workbooks/Budget Q1-Q2.xlsx.md",
+      title: "Budget Q1/Q2.xlsx",
+    })
+    const renamed = file({ title: "a/b", path: "docs/a-b.md" })
+    expect(renamedFile(renamed, "a/b")).toBeNull()
+  })
+
   it("ignores an empty or unchanged name", () => {
     expect(renamedFile(file({}), "  ")).toBeNull()
     expect(renamedFile(file({}), "Plan")).toBeNull()
@@ -81,12 +105,12 @@ describe("renamedFile", () => {
 })
 
 describe("the rename field", () => {
-  it("shows the path when the title has a slash", () => {
-    expect(renameValue(file({ title: "a/b" }))).toBe("docs/plan-1f2e.md")
+  it("shows the whole title when it has a slash", () => {
+    expect(renameValue(file({ title: "a/b" }))).toBe("a/b")
   })
 
-  it("selects the name without folder or extension", () => {
-    expect(renameSelection("docs/plan.md")).toEqual([5, 9])
+  it("selects the name without its extension", () => {
+    expect(renameSelection("Q1/Q2 plan.md")).toEqual([0, 10])
     expect(renameSelection("Plan")).toEqual([0, 4])
   })
 })
