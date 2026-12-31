@@ -886,6 +886,14 @@ describe("NewThreadModal", () => {
     }
   })
 
+  it("shows every top subject instead of cutting the list off", () => {
+    render(() => <NewThreadModal />)
+    const list = screen.getByRole("button", {
+      name: mockTopSubjects[0].subjectText,
+    }).parentElement
+    expect(list?.className).not.toMatch(/max-h-|overflow-/)
+  })
+
   it("keeps the search text after adding a subject from search results", async () => {
     render(() => <NewThreadModal />)
 

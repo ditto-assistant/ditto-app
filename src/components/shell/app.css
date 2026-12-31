@@ -9032,15 +9032,16 @@ button.search-result {
   padding-left: 34px;
 }
 
+/* Subjects are a short list, so the sheet scrolls and none are hidden. */
 .agent-options {
   display: flex;
-  max-height: 148px;
   flex-wrap: wrap;
   gap: 6px;
-  overflow-y: auto;
 }
 
 .agent-options.is-stacked {
+  max-height: 148px;
+  overflow-y: auto;
   flex-direction: column;
   flex-wrap: nowrap;
 }

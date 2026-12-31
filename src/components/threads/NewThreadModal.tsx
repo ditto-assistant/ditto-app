@@ -1795,7 +1795,8 @@ export function NewThreadModal() {
                           </div>
                         }
                       >
-                        <div class="-mx-1 flex max-h-24 flex-wrap gap-1.5 overflow-y-auto p-1">
+                        {/* At most 15, so the window scrolls and none are hidden. */}
+                        <div class="flex flex-wrap gap-1.5">
                           <For each={topSubjectsResult.topSubjects()}>
                             {(s) => {
                               const isAdded = () =>
