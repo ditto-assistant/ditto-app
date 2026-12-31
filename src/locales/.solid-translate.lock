@@ -73198,10 +73198,6 @@
       "hash": "b3f20cf61ce3d169",
       "source": "Use / between folders. This moves the file within the current Space and keeps its links."
     },
-    "Use a relative path, keep the file extension and remove empty or parent folders.": {
-      "hash": "85c80d489e134359",
-      "source": "Use a relative path, keep the file extension and remove empty or parent folders."
-    },
     "Use site tools by default": {
       "hash": "ba1d14c39159b2f4",
       "source": "Use site tools by default"
@@ -96397,6 +96393,50 @@
     "Run workflows with the information they need": {
       "hash": "404d2f56e16a7690",
       "source": "Run workflows with the information they need"
+    },
+    "No Google Drive files yet": {
+      "hash": "f69ab3016c8f39c8",
+      "source": "No Google Drive files yet"
+    },
+    "Drive files Ditto opens in your chats will show up here.": {
+      "hash": "349824c048695a1f",
+      "source": "Drive files Ditto opens in your chats will show up here."
+    },
+    "Enter a file name.": {
+      "hash": "c660726ed6289b2b",
+      "source": "Enter a file name."
+    },
+    "Remove the last /, or add a file name after it.": {
+      "hash": "fe980d7ef0768e74",
+      "source": "Remove the last /, or add a file name after it."
+    },
+    "Remove the / at the start.": {
+      "hash": "a7d459d32ae22043",
+      "source": "Remove the / at the start."
+    },
+    "Remove the extra /. Every folder needs a name.": {
+      "hash": "792efb9725e4efc7",
+      "source": "Remove the extra /. Every folder needs a name."
+    },
+    "A folder or file can’t be named “.” or “..”.": {
+      "hash": "1498bba02d5b39c9",
+      "source": "A folder or file can’t be named “.” or “..”."
+    },
+    "Use / between folders, not \\.": {
+      "hash": "917c07747e85ae5f",
+      "source": "Use / between folders, not \\."
+    },
+    "Remove the space at the start or end.": {
+      "hash": "ae6de31a66790b1e",
+      "source": "Remove the space at the start or end."
+    },
+    "End the name with {{extension}}, or leave the ending out.": {
+      "hash": "ad693500950495d0",
+      "source": "End the name with {{extension}}, or leave the ending out."
+    },
+    "Leave {{extension}} out of the name.": {
+      "hash": "fad2a6af6fe2176c",
+      "source": "Leave {{extension}} out of the name."
     }
   }
 }
