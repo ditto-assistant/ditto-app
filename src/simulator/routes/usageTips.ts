@@ -4,6 +4,15 @@ import { noContent, reply, route, type SimulatorRoute } from "./router"
 
 const TIPS: UsageTip[] = [
   {
+    id: "failing_workflow:sim-invoice-sync",
+    kind: "failing_workflow",
+    workflowId: "sim-invoice-sync",
+    workflowName: "Invoice sync",
+    count: 5,
+    answered: 0,
+    saving: { basis: "week", percent: 1.1 },
+  },
+  {
     id: "unread_workflow:sim-market-digest",
     kind: "unread_workflow",
     workflowId: "sim-market-digest",

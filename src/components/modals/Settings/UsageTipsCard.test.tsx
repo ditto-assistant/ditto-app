@@ -14,6 +14,7 @@ const digest = {
 
 let tips: { id: string; [field: string]: unknown }[] = []
 let answerStatus = 204
+let uid = "user-1"
 const posts: { url: string; body: unknown }[] = []
 const { notifyError } = vi.hoisted(() => ({ notifyError: vi.fn() }))
 
@@ -46,7 +47,7 @@ vi.mock("@/lib/fetch", () => ({
   ) => respond(url, init),
 }))
 vi.mock("@/hooks/useAuth", () => ({
-  useAuth: () => ({ user: () => ({ uid: "user-1" }) }),
+  useAuth: () => ({ user: () => ({ uid }) }),
 }))
 vi.mock("@/lib/errors/notifyError", () => ({ notifyError }))
 
@@ -87,6 +88,28 @@ describe("UsageTipsCard", () => {
     fireEvent.click(screen.getByRole("button", { name: "Undo" }))
     expect(await screen.findByRole("button", { name: "Approve" })).toBeVisible()
     expect(posts[1]!.url).toContain("/undo")
+  })
+
+  it("still offers Undo after leaving the tab, to that user only", async () => {
+    const first = renderCard()
+    fireEvent.click(await screen.findByRole("button", { name: "Approve" }))
+    await screen.findByRole("button", { name: "Undo" })
+    first.unmount()
+
+    uid = "user-2"
+    const other = renderCard()
+    await waitFor(() =>
+      expect(other.client.getQueryCache().getAll()[0]?.state.status).toBe(
+        "success"
+      )
+    )
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull()
+    other.unmount()
+
+    uid = "user-1"
+    renderCard()
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
+    expect(await screen.findByRole("button", { name: "Approve" })).toBeVisible()
   })
 
   it("hides a suggestion that is turned down", async () => {

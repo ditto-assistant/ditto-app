@@ -11,6 +11,7 @@ import {
 import { workflowHrefForTarget } from "@/components/workflows/agentOwnedWorkflows"
 import { SettingsGroup } from "@/components/shell/SettingsPrimitives"
 import { Button } from "@/components/ui/button"
+import { useAuth } from "@/hooks/useAuth"
 import { msg, T, useT } from "@/i18n"
 import { track } from "@/lib/analytics"
 import { formatCredits } from "@/lib/billingFormat"
@@ -25,6 +26,15 @@ const USAGE_TIPS_QUERY_KEY = "usageTips"
 
 /** What a suggestion changes: workflows and the main model. */
 const CHANGED_QUERIES = ["automations", "workflow-status", "recipes", "user"]
+
+/**
+ * Tips approved since the app opened, by user, as plain copies. The server
+ * stops listing a tip once it is approved, and its Undo has to be there when
+ * the person comes back to this tab.
+ */
+const [approvedByUser, setApprovedByUser] = createSignal<
+  Record<string, UsageTip[]>
+>({})
 
 const percentFormat = new Intl.NumberFormat(undefined, {
   style: "percent",
@@ -124,9 +134,8 @@ export const UsageTipsCard: Component = () => {
     retry: false,
     staleTime: 60_000,
   })
-  // Approved here, as plain copies: the server stops listing a tip once it is
-  // approved, and the row has to stay for its Undo.
-  const [approved, setApproved] = createSignal<UsageTip[]>([])
+  const { user } = useAuth()
+  const approved = () => approvedByUser()[user()?.uid ?? ""] ?? []
   const [dismissed, setDismissed] = createSignal<string[]>([])
   const [pending, setPending] = createSignal<string[]>([])
 
@@ -138,19 +147,21 @@ export const UsageTipsCard: Component = () => {
   })
 
   const mutation = useMutation(() => ({
-    mutationFn: (v: { tip: UsageTip; answer: UsageTipAnswer }) =>
+    mutationFn: (v: { uid: string; tip: UsageTip; answer: UsageTipAnswer }) =>
       answerUsageTip(v.tip.id, v.answer),
-    onSuccess: (_data, { tip, answer }) => {
+    onSuccess: (_data, { uid, tip, answer }) => {
       track("usage_tip", { action: answer, type: tip.kind })
       if (answer === "dismiss") {
         setDismissed((ids) => [...ids, tip.id])
         return
       }
-      setApproved((all) =>
-        answer === "approve"
-          ? [...all, tip]
-          : all.filter((other) => other.id !== tip.id)
-      )
+      setApprovedByUser((all) => {
+        const others = (all[uid] ?? []).filter((other) => other.id !== tip.id)
+        return {
+          ...all,
+          [uid]: answer === "approve" ? [...others, tip] : others,
+        }
+      })
       for (const key of CHANGED_QUERIES) {
         void queryClient.invalidateQueries({ queryKey: [key] })
       }
@@ -167,9 +178,10 @@ export const UsageTipsCard: Component = () => {
     },
   }))
   const answer = (tip: UsageTip, kind: UsageTipAnswer) => {
-    if (pending().includes(tip.id)) return
+    const uid = user()?.uid
+    if (!uid || pending().includes(tip.id)) return
     setPending((ids) => [...ids, tip.id])
-    mutation.mutate({ tip: { ...tip }, answer: kind })
+    mutation.mutate({ uid, tip: { ...tip }, answer: kind })
   }
 
   return (
