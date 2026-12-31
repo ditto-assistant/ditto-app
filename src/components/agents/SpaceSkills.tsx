@@ -15,6 +15,7 @@ import { type SkillFolder, writeSkillFolder } from "@/api/agentSkills"
 import { useCachedAccessibleKnowledgeGraphs } from "@/hooks/useAccessibleKnowledgeGraphs"
 import { useConfirmationDialog } from "@/hooks/useConfirmationDialog"
 import { Button } from "@/components/ui/button"
+import { skillFailureText } from "./skillFailure"
 import { msg, T, useT, Var } from "@/i18n"
 import { isComposingKey } from "@/lib/isComposingKey"
 
@@ -32,6 +33,7 @@ export function SpaceSkills(props: {
   onEditedFoldersDirtyChange?: (dirty: boolean) => void
   onNewFolderDirtyChange?: (dirty: boolean) => void
 }) {
+  const t = useT()
   const editedFolders = new Set<SkillFolder>()
   const graphs = useCachedAccessibleKnowledgeGraphs()
   const client = useQueryClient()
@@ -96,9 +98,7 @@ export function SpaceSkills(props: {
     } catch (e) {
       if (props.sameScope())
         setNotice(
-          e instanceof Error
-            ? e.message
-            : "Could not update the folder. Reopen Skills and try again."
+          skillFailureText(e, t(msg("Couldn't update the skill folder.")), t)
         )
       return false
     } finally {

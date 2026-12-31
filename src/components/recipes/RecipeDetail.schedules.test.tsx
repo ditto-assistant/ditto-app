@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { type Automation, AutomationSchema } from "@/api/automations"
 import type { Recipe } from "@/api/recipes"
 import { ConfirmationDialogProvider } from "@/hooks/useConfirmationDialog"
+import { toast } from "@/lib/toast"
 
 // DITTO-5047: a scheduled workflow's page is the workflow's page, so it has to
 // hold what the schedule's own page had.
@@ -133,7 +134,10 @@ const schedule = (over: Record<string, unknown> = {}) =>
     ...over,
   })
 
-function show(schedules: Automation[], over: { archived?: boolean } = {}) {
+function show(
+  schedules: Automation[],
+  over: { archived?: boolean; fresh?: Automation[] } = {}
+) {
   const shown = over.archived
     ? { ...recipe, archivedAt: "2026-12-14T10:00:00Z" }
     : recipe
@@ -148,7 +152,7 @@ function show(schedules: Automation[], over: { archived?: boolean } = {}) {
       <RecipeDetail
         recipe={shown}
         schedules={schedules}
-        onRefreshSchedules={async () => schedules}
+        onRefreshSchedules={async () => over.fresh ?? schedules}
         onBack={() => {}}
         onDeleted={() => {}}
         {...spies}
@@ -208,6 +212,20 @@ describe("a workflow page's schedule", () => {
     )
   })
 
+  it("says so when the schedule to edit was removed elsewhere", async () => {
+    const first = schedule()
+    const second = schedule({ id: "a2", cronExpr: "0 18 * * *" })
+    show([first, second], { fresh: [first] })
+    const evening = within(section().getByRole("group", { name: /6:00 PM/ }))
+    fireEvent.click(evening.getByRole("button", { name: "Edit" }))
+    await waitFor(() =>
+      expect(toast.info).toHaveBeenCalledWith(
+        "This schedule was already removed."
+      )
+    )
+    expect(mocks.editorProps).toBeUndefined()
+  })
+
   it("lists only the scheduled runs that never started the workflow", () => {
     const run = (id: string, status: string, recipeRunId = "") => ({
       id,
@@ -252,6 +270,19 @@ describe("a workflow page's schedule", () => {
     expect(section().getByRole("status")).toHaveTextContent(
       "that person isn't active right now"
     )
+  })
+
+  it("still pauses and removes a schedule beside one that waits", () => {
+    show([
+      schedule({ enabled: false, attention: "paused_creator_inactive" }),
+      schedule({ id: "a2", cronExpr: "0 18 * * *" }),
+    ])
+    const names = (group: RegExp) =>
+      within(section().getByRole("group", { name: group }))
+        .queryAllByRole("button")
+        .map((b) => b.getAttribute("aria-label") ?? b.textContent)
+    expect(names(/6:00 PM/)).toEqual(["Pause", "Remove schedule"])
+    expect(names(/9:00 AM/)).not.toContain("Remove schedule")
   })
 
   it("can't be resumed while the workflow is archived", () => {

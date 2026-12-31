@@ -10,6 +10,10 @@ import { ensureConversationMemoryShare } from "@/api/memoryShares"
 import ShareVisibilityControl from "@/components/artifacts/ShareVisibilityControl"
 import { Button } from "@/components/ui/button"
 import {
+  createDialogFailure,
+  DialogFailure,
+} from "@/components/ui/DialogFailure"
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -44,6 +48,7 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const t = useT()
   const [share, setShare] = createSignal<AgentArtifactShareState | null>(null)
   const [busy, setBusy] = createSignal(false)
+  const failure = createDialogFailure(() => props.open && props.pairID)
 
   const load = async () => {
     setBusy(true)
@@ -77,13 +82,14 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const publish = async (visibility: ShareVisibility) => {
     const input = target()
     if (!input) return null
+    const failed = failure.begin()
     setBusy(true)
     try {
       const next = await publishAgentArtifactShare(input, { visibility })
       setShare(next)
       return next
     } catch (error) {
-      notifyError(error, t, {
+      failed(error, {
         operation: t(msg("Couldn't change who can open this link")),
       })
       return null
@@ -95,13 +101,14 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
   const unpublish = async () => {
     const input = target()
     if (!input) return
+    const failed = failure.begin()
     setBusy(true)
     try {
       await unpublishAgentArtifactShare(input)
       toast.success(t(msg("Link turned off")))
       props.onClose()
     } catch (error) {
-      notifyError(error, t, { operation: t(msg("Couldn't turn off the link")) })
+      failed(error, { operation: t(msg("Couldn't turn off the link")) })
     } finally {
       setBusy(false)
     }
@@ -109,7 +116,9 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
 
   const copy = async (url: string) => {
     if (!url) return
+    failure.clear()
     if (await copyTextToClipboard(url)) toast.success(t(msg("Link copied")))
+    else if (props.open) failure.show(t(msg("Failed to copy link")))
     else toast.error(t(msg("Failed to copy link")))
   }
 
@@ -196,6 +205,8 @@ export default function MemoryShareDialog(props: MemoryShareDialogProps) {
             </div>
           )}
         </Show>
+
+        <DialogFailure failure={failure.current()} />
 
         <DialogFooter class="flex-row gap-2 sm:flex-row">
           <Button

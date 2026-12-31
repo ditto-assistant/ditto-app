@@ -313,7 +313,10 @@ export const RecipeDetail: Component<{
       if (!schedules || props.recipe.id !== recipeId) return
       const picked = schedules.find((s) => s.id === scheduleId)
       // The one picked is gone: the refreshed list shows what is left.
-      if (scheduleId && !picked) return
+      if (scheduleId && !picked) {
+        toast.info(t(msg("This schedule was already removed.")))
+        return
+      }
       // A read that still finds several schedules says so beside Edit.
       const ambiguous = !picked && schedules.length > 1
       setAmbiguousFor(ambiguous ? recipeId : undefined)
@@ -663,10 +666,15 @@ export const RecipeDetail: Component<{
 
         <WorkflowSchedules
           schedules={props.schedules ?? []}
-          writable={isWritable() && !isArchived()}
+          // Not `isWritable`: one schedule that waits for its creator leaves
+          // the others free to pause or remove. Edit opens the whole workflow,
+          // which does wait.
+          writable={(props.writable ?? true) && !isArchived()}
           onSelectRun={props.onSelectRun}
           onSelectScheduleRun={props.onSelectScheduleRun}
-          onEdit={(schedule) => void startEdit(schedule.id)}
+          onEdit={
+            waiting() ? undefined : (schedule) => void startEdit(schedule.id)
+          }
           onRemove={props.onRemoveSchedule}
         />
 

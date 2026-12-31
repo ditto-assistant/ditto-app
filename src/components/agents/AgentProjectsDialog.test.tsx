@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/solid-query"
 import { fireEvent, render, screen, waitFor } from "@solidjs/testing-library"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { Project } from "@/api/projects"
+import { notifyError } from "@/lib/errors"
 
 const api = vi.hoisted(() => ({
   listProjects: vi.fn(),
@@ -25,7 +26,10 @@ const project = (id: string, name: string): Project => ({
   agents: [],
   taskCount: 0,
 })
-vi.mock("@/lib/errors", () => ({ notifyError: vi.fn() }))
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: vi.fn(),
+}))
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ user: () => ({ uid: "maya" }) }),
 }))
@@ -168,7 +172,11 @@ describe("AgentProjectsDialog", () => {
     await fireEvent.click(second)
     expect(second).toHaveAttribute("aria-checked", "false")
 
-    pending.reject(new Error("offline"))
+    pending.reject(new TypeError("Failed to fetch"))
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Couldn't update this Ditto's projects")
+    expect(alert).toHaveTextContent("Check your connection and try again.")
+    expect(notifyError).not.toHaveBeenCalled()
     await waitFor(() => expect(save).toBeEnabled())
     expect(onClose).not.toHaveBeenCalled()
     const options = () => screen.getAllByTestId("agent-project-option")

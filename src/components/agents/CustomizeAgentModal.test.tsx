@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
   updateChatAgent: vi.fn(),
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
+  notifyError: vi.fn(),
 }))
 
 vi.mock("@/lib/firebase", () => ({
@@ -52,6 +53,11 @@ vi.mock("@/hooks/useActiveGraph", () => ({
 
 vi.mock("@/lib/toast", () => ({
   toast: { success: mocks.toastSuccess, error: mocks.toastError },
+}))
+
+vi.mock("@/lib/errors", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/errors")>()),
+  notifyError: mocks.notifyError,
 }))
 
 vi.mock("@/lib/interactive-overlay-root", async () => ({
@@ -262,6 +268,34 @@ describe("CustomizeAgentModal", () => {
       expect(save).toBeEnabled()
     }
   )
+
+  it("shows a failed save in the window and clears it on the next try", async () => {
+    mocks.updateChatAgent.mockResolvedValueOnce({
+      err: new TypeError("Failed to fetch"),
+    })
+    mountModal()
+    openCustomizeAgentModal(customAgent)
+    flush()
+    const input = screen.getByTestId("customize-agent-name-input")
+    input.focus()
+    await fireEvent.input(input, { target: { value: "Writer" } })
+    await fireEvent.click(screen.getByTestId("customize-agent-save"))
+
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Failed to update agent")
+    expect(alert).toHaveTextContent("Check your connection and try again.")
+    expect(input).toHaveValue("Writer")
+    // Held notifications would repeat it after the window closes.
+    expect(mocks.notifyError).not.toHaveBeenCalled()
+
+    mocks.updateChatAgent.mockResolvedValueOnce({
+      ok: { ...customAgent, name: "Writer" },
+      err: null,
+    })
+    await fireEvent.click(screen.getByTestId("customize-agent-save"))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    expect(screen.queryByText("Failed to update agent")).toBeNull()
+  })
 
   it("renders every Pixel shape and 8 colors and lets the user rename and customize Main Ditto", async () => {
     mocks.updateChatAgent.mockResolvedValue({

@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Make saved bookmarks easier to recognize",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Use clear bookmark labels",
+          "description": "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it."
+        }
+      ]
+    }
+  ]
+}

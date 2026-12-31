@@ -86,6 +86,18 @@
       "source": "Can't be shared.",
       "hash": "0a754b29f589428a"
     },
+    "Couldn't create the group chat": {
+      "hash": "f26a984c8d6364ac",
+      "source": "Couldn't create the group chat"
+    },
+    "Couldn't import this skill.": {
+      "hash": "bdf59cc694fdc9ad",
+      "source": "Couldn't import this skill."
+    },
+    "Couldn't save skills.": {
+      "hash": "88203df133f62f9b",
+      "source": "Couldn't save skills."
+    },
     "Couldn't share the memories": {
       "source": "Couldn't share the memories",
       "hash": "3657c6897e07004d"
@@ -549,6 +561,10 @@
     "Couldn't turn on Sovereign Memory": {
       "hash": "8a6ce2de5b63c349",
       "source": "Couldn't turn on Sovereign Memory"
+    },
+    "Couldn't update the skill folder.": {
+      "hash": "8666698ef2c3e21a",
+      "source": "Couldn't update the skill folder."
     },
     "Couldn't update your vault. Try again.": {
       "hash": "e94680491ce9efd6",
@@ -64254,6 +64270,14 @@
       "source": "Blocked: this DM proposal lists multiple recipient identifiers and cannot be sent safely.",
       "hash": "e3dc6656daac10bf"
     },
+    "Bookmark removed": {
+      "hash": "9c9fc0c810455ec4",
+      "source": "Bookmark removed"
+    },
+    "Couldn't remove the bookmark": {
+      "hash": "40a9b1785ef3a56b",
+      "source": "Couldn't remove the bookmark"
+    },
     "Bookmark saved": {
       "hash": "8295d8d1d05c41cb",
       "source": "Bookmark saved"
@@ -94842,6 +94866,50 @@
       "hash": "df6cfd2f5771b369",
       "source": "Stop replies smoothly"
     },
+    "Edit agents with clearer feedback": {
+      "source": "Edit agents with clearer feedback",
+      "hash": "2f93c2128400da89"
+    },
+    "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again.": {
+      "source": "If saving an agent fails while its editor is open, you now see the error above the buttons instead of receiving a delayed notification. It clears when you try saving again.",
+      "hash": "f0adaeb87d8a59e5"
+    },
+    "Keep matching agent names distinguishable": {
+      "source": "Keep matching agent names distinguishable",
+      "hash": "64746c32d350f6a1"
+    },
+    "Keep the agent name clear of the buttons": {
+      "source": "Keep the agent name clear of the buttons",
+      "hash": "fcf0fac7315ceb9a"
+    },
+    "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar.": {
+      "source": "Pinned agents with matching names are easier to tell apart on phones, so you can find the one you want in the sidebar.",
+      "hash": "28c244e350b99cc0"
+    },
+    "See when an agent save fails": {
+      "source": "See when an agent save fails",
+      "hash": "f7aea493a21593d3"
+    },
+    "Tell pinned agents apart on mobile": {
+      "source": "Tell pinned agents apart on mobile",
+      "hash": "fd9271b55253af33"
+    },
+    "The agent name now stays visible when its avatar appears as you focus the name field.": {
+      "source": "The agent name now stays visible when its avatar appears as you focus the name field.",
+      "hash": "71efe78ebf2f75b0"
+    },
+    "Make saved bookmarks easier to recognize": {
+      "hash": "11f8d400921151fa",
+      "source": "Make saved bookmarks easier to recognize"
+    },
+    "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it.": {
+      "hash": "dbffbae7944df757",
+      "source": "Saved bookmarks are now called bookmarks in notices and Files, making it clearer what you saved and where to find it."
+    },
+    "Use clear bookmark labels": {
+      "hash": "da76eb2761405cca",
+      "source": "Use clear bookmark labels"
+    },
     "Save schedule": {
       "hash": "387f355f83e2679c",
       "source": "Save schedule"
@@ -94849,6 +94917,10 @@
     "Scheduled runs that couldn't start:": {
       "hash": "7cc398ffe5e266ef",
       "source": "Scheduled runs that couldn't start:"
+    },
+    "This schedule was already removed.": {
+      "hash": "4fcd8065264d27c0",
+      "source": "This schedule was already removed."
     }
   }
 }

@@ -1663,6 +1663,8 @@ export default function BotSidebar(props: {
             }
           >
             {(main) => {
+              const suffix = () =>
+                agentName(main()).slice(baseName(main()).length)
               const mainPress = longPress.rowHandlers(
                 (trigger) =>
                   contextMenus.openAgentContextMenu(trigger, main(), {
@@ -1715,7 +1717,14 @@ export default function BotSidebar(props: {
                       />
                       <span class="bot-primary__copy">
                         <span class="bot-primary__name">
-                          {agentName(main())}
+                          <Show when={suffix()} fallback={baseName(main())}>
+                            <span class="bot-row__name-base">
+                              {baseName(main())}
+                            </span>{" "}
+                            <span class="bot-row__name-suffix">
+                              {suffix().trimStart()}
+                            </span>
+                          </Show>
                         </span>{" "}
                         <Show
                           when={

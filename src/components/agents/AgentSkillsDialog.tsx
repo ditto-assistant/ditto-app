@@ -17,6 +17,7 @@ import {
   importAgentSkill,
   saveAgentSkills,
 } from "@/api/agentSkills"
+import { skillFailureText, SkillNotice } from "./skillFailure"
 import { SpaceSkills } from "./SpaceSkills"
 import { Button } from "@/components/ui/button"
 import {
@@ -127,7 +128,7 @@ export function AgentSkillsDialog(props: {
   const loadFailed = () => query.isError || query.isPaused
   const requirePrincipal = () => {
     if (!sameScope() || !principal)
-      throw new Error("Account or workspace changed. Reopen Skills.")
+      throw new SkillNotice("Account or workspace changed. Reopen Skills.")
     return principal
   }
   const save = useMutation(() => ({
@@ -136,7 +137,7 @@ export function AgentSkillsDialog(props: {
     retry: false,
     mutationFn: async () => {
       const user = requirePrincipal()
-      if (!draft.view) throw new Error("Skills have not loaded")
+      if (!draft.view) throw new SkillNotice("Skills have not loaded")
       const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
       // Cancel the PUT and stop waiting even if a transport ignores abort.
       // The server may already have accepted this revision. Never replay it.
@@ -154,7 +155,7 @@ export function AgentSkillsDialog(props: {
         )
       } catch (error) {
         if (!controller.signal.aborted) throw error
-        throw new Error(
+        throw new SkillNotice(
           t(
             msg(
               "Couldn't confirm whether skills were saved. Copy your changes before reloading saved skills."
@@ -181,7 +182,8 @@ export function AgentSkillsDialog(props: {
       })
     },
     onError: (err: Error) => {
-      if (sameScope()) setMessage(err.message)
+      if (sameScope())
+        setMessage(skillFailureText(err, t(msg("Couldn't save skills.")), t))
     },
   }))
   const imported = useMutation(() => ({
@@ -213,7 +215,10 @@ export function AgentSkillsDialog(props: {
       )
     },
     onError: (err: Error) => {
-      if (sameScope()) setMessage(err.message)
+      if (sameScope())
+        setMessage(
+          skillFailureText(err, t(msg("Couldn't import this skill.")), t)
+        )
     },
   }))
   const busy = () => save.isPending || imported.isPending || reloading()

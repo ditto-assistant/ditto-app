@@ -4485,6 +4485,10 @@ export const ArtifactsWorkspace: Component<{
   // confirm (which lives in an open dropdown and caused menu reflow/flicker).
   const [deleteDialogArtifact, setDeleteDialogArtifact] =
     createSignal<AgentArtifact | null>(null)
+  const isDeleteDialogBookmark = () => {
+    const artifact = deleteDialogArtifact()
+    return !!artifact && isBookmarkArtifact(artifact)
+  }
   // Folder/file row actions now route through a ⋯ menu + shared dialogs
   // instead of an inline double-tap trash: a folder-delete confirm target, a
   // rename target (file or folder), and a read-only details descriptor.
@@ -7058,6 +7062,7 @@ ${instruction}`
     await deleteArtifact.mutate({
       agentId: artifact.agentId || agentId(),
       artifactId: artifact.id,
+      bookmark: isBookmarkArtifact(artifact),
     })
     if (!artifactWriteTargetStillActive(target)) return
     track("artifacts", { action: "delete", type: artifact.artifactType })
@@ -10636,7 +10641,9 @@ ${instruction}`
             <DialogContent class="max-w-sm">
               <DialogHeader>
                 <DialogTitle>
-                  <T>Delete file</T>
+                  {isDeleteDialogBookmark()
+                    ? t(msg("Remove bookmark"))
+                    : t(msg("Delete file"))}
                 </DialogTitle>
                 <DialogDescription>
                   <T>
