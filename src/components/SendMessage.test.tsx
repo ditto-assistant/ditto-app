@@ -2901,6 +2901,60 @@ describe("prompt autocomplete in the real composer", () => {
   })
 })
 
+describe("a press on blank space in the composer (DITTO-5057)", () => {
+  const withPointer = (fine: boolean) => {
+    const base = window.matchMedia
+    window.matchMedia = vi.fn((query: string) => ({
+      ...base(query),
+      matches: query === "(pointer: fine)" ? fine : base(query).matches,
+    }))
+  }
+  const setup = (fine = true) => {
+    withPointer(fine)
+    const { container } = renderSendMessage()
+    const field = screen.getByTestId("chat-composer-textarea")
+    field.blur()
+    expect(document.activeElement).not.toBe(field)
+    return {
+      field,
+      part: (selector: string) => container.querySelector(selector)!,
+    }
+  }
+
+  it.each([
+    ".composer-form-body",
+    ".composer-message-box-row",
+    ".composer-context-panel",
+    ".composer-plus-slot",
+    ".composer-send-slot",
+  ])("focuses the field from %s", (selector) => {
+    const { field, part } = setup()
+    // false: the default, moving focus to the page, was prevented.
+    expect(fireEvent.mouseDown(part(selector))).toBe(false)
+    expect(document.activeElement).toBe(field)
+  })
+
+  it("leaves a button's own press alone", () => {
+    const { field, part } = setup()
+    fireEvent.mouseDown(part(".composer-plus-slot button"))
+    expect(document.activeElement).not.toBe(field)
+  })
+
+  it("ignores other mouse buttons", () => {
+    const { field, part } = setup()
+    expect(
+      fireEvent.mouseDown(part(".composer-form-body"), { button: 2 })
+    ).toBe(true)
+    expect(document.activeElement).not.toBe(field)
+  })
+
+  it("does not raise the keyboard on a touch device", () => {
+    const { field, part } = setup(false)
+    expect(fireEvent.mouseDown(part(".composer-form-body"))).toBe(true)
+    expect(document.activeElement).not.toBe(field)
+  })
+})
+
 describe("history imports in the composer", () => {
   const main = {
     ready: true,
