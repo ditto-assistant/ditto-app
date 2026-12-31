@@ -235,7 +235,7 @@ const NotificationsTabContent: Component = () => {
   // Retrying replaces the button with progress, then a fresh button or switches.
   let retryGroup: Element | null = null
   createEffect(
-    () => query.isPending,
+    () => query.isPending || query.isRefetching,
     (pending) => {
       if (pending || !retryGroup) return
       const group = retryGroup

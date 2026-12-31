@@ -313,18 +313,21 @@ it.each(["dropped", "moved", "unmounted"])(
   }
 )
 
-it.each(["error", "success", "moved", "unmounted"])(
+it.each(["error", "success", "cached", "moved", "unmounted"])(
   "keeps keyboard context through a preferences retry (%s)",
   async (scenario) => {
     const [state, setState] = createSignal("error")
     mocks.query = {
       get isError() {
-        return state() === "error"
+        return state() === "error" || state() === "refetching"
       },
       get isPending() {
-        return state() === "pending"
+        return scenario !== "cached" && state() === "pending"
       },
-      refetch: () => setState("pending"),
+      get isRefetching() {
+        return state() === "refetching"
+      },
+      refetch: () => setState(scenario === "cached" ? "refetching" : "pending"),
     }
     const view = render(() => (
       <TranslationProvider translations={{}}>
@@ -346,7 +349,7 @@ it.each(["error", "success", "moved", "unmounted"])(
       expect(fireEvent.keyDown(retry(), { key: "Enter", repeat: true })).toBe(
         false
       )
-    } else if (scenario === "success") {
+    } else if (scenario === "success" || scenario === "cached") {
       expect(screen.getByRole("switch", { name: "Replies" })).toHaveFocus()
     } else if (scenario === "moved") expect(preview).toHaveFocus()
     else expect(document.body).toHaveFocus()
