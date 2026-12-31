@@ -37,6 +37,12 @@ import { queryData } from "@/lib/queryData"
 import { cn } from "@/lib/utils"
 import { isComposingKey } from "@/lib/isComposingKey"
 
+// A failed request can re-enable either action before keyup.
+function preventRepeatSubmit(event: KeyboardEvent) {
+  if (event.key !== "Enter" || !event.repeat) return
+  if (!isComposingKey(event)) event.preventDefault()
+}
+
 /** A chosen recipient: a handle from search, or one of the user's own accounts. */
 interface Recipient {
   /** What the backend receives: "@handle" or "uid:<uid>". */
@@ -339,11 +345,7 @@ export const TransferAgentDialog: Component<{
             fallback={
               <Button
                 disabled={!effectiveTarget() || create.isPending}
-                onKeyDown={(event) => {
-                  // A failed request can re-enable the button before keyup.
-                  if (event.key !== "Enter" || !event.repeat) return
-                  if (!isComposingKey(event)) event.preventDefault()
-                }}
+                onKeyDown={preventRepeatSubmit}
                 onClick={send}
               >
                 <Send class="h-4 w-4" />
@@ -356,6 +358,7 @@ export const TransferAgentDialog: Component<{
             <Button
               variant="outline"
               disabled={cancel.isPending}
+              onKeyDown={preventRepeatSubmit}
               onClick={cancelPending}
             >
               <Show when={cancel.isPending} fallback={<T>Cancel transfer</T>}>
