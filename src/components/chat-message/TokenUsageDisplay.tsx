@@ -452,13 +452,16 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                 <div class="text-muted-foreground">
                   <T>Selected final model</T>: {trace().mainModel}
                 </div>
-                <div class="tabular-nums">
-                  {trace().steps.some((step) => step.role === "tool")
-                    ? t(msg("Model and tool spend"))
-                    : t(msg("Model spend"))}
-                  : {modelSpend(trace().costNanoUsd)} / $
-                  {(trace().limitNanoUsd / 1e9).toFixed(2)}
-                </div>
+                {/* Plan usage is shown as a share of the week, not as money. */}
+                <Show when={props.usage.planShare === undefined}>
+                  <div class="tabular-nums">
+                    {trace().steps.some((step) => step.role === "tool")
+                      ? t(msg("Model and tool spend"))
+                      : t(msg("Model spend"))}
+                    : {modelSpend(trace().costNanoUsd)} / $
+                    {(trace().limitNanoUsd / 1e9).toFixed(2)}
+                  </div>
+                </Show>
                 <Show when={trace().steps.length > 0}>
                   <DetailRow
                     label={
@@ -492,10 +495,12 @@ export function TokenUsageDisplay(props: TokenUsageDisplayProps) {
                           {step.role} · {step.model}
                         </span>
                         <span class="tabular-nums">
-                          {step.elapsedMs} ms ·{" "}
+                          {step.elapsedMs} ms
                           {step.usagePending
-                            ? t(msg("Usage pending"))
-                            : modelSpend(step.costNanoUsd)}
+                            ? ` · ${t(msg("Usage pending"))}`
+                            : props.usage.planShare === undefined
+                              ? ` · ${modelSpend(step.costNanoUsd)}`
+                              : ""}
                         </span>
                       </li>
                     )}
