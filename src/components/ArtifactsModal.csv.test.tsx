@@ -35,12 +35,21 @@ const csvArtifact = {
   fileType: "csv",
 } as AgentArtifact
 
-const renderCsv = (initial: string) => {
+const tsvArtifact = {
+  id: "tsv-1",
+  path: "sheets/amounts.tsv.md",
+  title: "amounts.tsv",
+  artifactType: "markdown",
+  contentType: "text/markdown",
+  fileType: "markdown",
+} as AgentArtifact
+
+const renderCsv = (initial: string, artifact = csvArtifact) => {
   const [content, setContent] = createSignal(initial)
   const onSave = vi.fn()
   render(() => (
     <ArtifactBody
-      artifact={csvArtifact}
+      artifact={artifact}
       readLoading={false}
       readError={null}
       viewMode="preview"
@@ -82,5 +91,20 @@ describe("CSV table editing", () => {
 
     await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
     expect(content()).toBe(after)
+  })
+
+  it("splits a .tsv file on tabs only and saves its tabs and quotes", async () => {
+    const { content, onSave } = renderCsv(
+      'Smith, Jane\t1\nDoe, Al\t"a\tb"',
+      tsvArtifact
+    )
+
+    fireEvent.change(screen.getByLabelText("Row 0, column 2"), {
+      target: { value: "2" },
+    })
+    fireEvent.click(await screen.findByRole("button", { name: "Save" }))
+
+    await waitFor(() => expect(onSave).toHaveBeenCalledOnce())
+    expect(content()).toBe('Smith, Jane\t2\nDoe, Al\t"a\tb"')
   })
 })

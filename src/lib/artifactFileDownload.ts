@@ -61,7 +61,7 @@ const extensionForArtifact = (
 // "notes.txt.md". CSV and HTML are left out, because ".csv.md" and ".html.md"
 // are documents that wrap that content rather than the file itself.
 const importedTextName =
-  /^(.+(\.(?:css|ini|js|json|jsx|log|py|sh|sql|srt|toml|ts|tsx|txt|vtt|xml|ya?ml)))\.md$/i
+  /^(.+(\.(?:css|ini|js|json|jsx|log|py|sh|sql|srt|toml|ts|tsv|tsx|txt|vtt|xml|ya?ml)))\.md$/i
 
 /** The extension an imported text file had (".txt"), or "" for other names. */
 export const importedTextExtension = (storedName: string): string =>
