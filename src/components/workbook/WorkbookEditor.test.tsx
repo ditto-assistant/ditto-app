@@ -432,6 +432,39 @@ describe("Workbook editor persistence and permissions", () => {
     }
   })
 
+  it("saves on Tab and moves to the next cell, and back on Shift+Tab", async () => {
+    await seedDraft(3, true)
+    const save = mount()
+    await waitFor(() => expect(save).toBeEnabled())
+    const formula = formulaBar().getByRole("textbox", {
+      name: "Selected cell value or formula",
+    })
+    const focusedCell = () => document.activeElement?.getAttribute("aria-label")
+
+    formula.focus()
+    // Nothing typed: Shift+Tab leaves the field, so the keyboard isn't trapped.
+    expect(
+      await fireEvent.keyDown(formula, { key: "Tab", shiftKey: true })
+    ).toBe(true)
+
+    await fireEvent.input(formula, { target: { value: "xy" } })
+    flush()
+    expect(await fireEvent.keyDown(formula, { key: "Tab" })).toBe(false)
+    await waitFor(() => expect(focusedCell()).toMatch(/^B1/))
+    expect(screen.getByRole("button", { name: "A1: xy" })).toBeVisible()
+
+    await fireEvent.keyDown(document.activeElement!, { key: "z" })
+    flush()
+    expect(document.activeElement).toBe(formula)
+    await fireEvent.input(formula, { target: { value: "zw" } })
+    flush()
+    expect(
+      await fireEvent.keyDown(formula, { key: "Tab", shiftKey: true })
+    ).toBe(false)
+    await waitFor(() => expect(focusedCell()).toBe("A1: xy"))
+    expect(screen.getByRole("button", { name: "B1: zw" })).toBeVisible()
+  })
+
   it("clears a half-typed cell address on Escape before the file can close", async () => {
     await seedDraft(3, true)
     const save = mount()

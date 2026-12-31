@@ -42,6 +42,7 @@ import {
 import FileDirectoryList, { artifactIcon } from "./FileDirectoryList"
 import { FilesSidebarDirectory } from "./FilesSurface"
 import Library from "./Library"
+import { artifactLibraryType } from "./libraryModel"
 import type { ProjectSummary } from "./filesState"
 
 const artifact = {
@@ -2064,6 +2065,18 @@ describe("FilesDirectory", () => {
         artifactIcon({ ...artifact, path, fileType, contentType }, "docs")
       ).toBe(expected)
     }
+  })
+
+  it("shows a Library spreadsheet as a spreadsheet, not a document", () => {
+    const workbook = {
+      ...artifact,
+      title: "Untitled.xlsx",
+      path: "workbooks/3f1c.md",
+      fileType: "markdown",
+      contentType: "text/markdown",
+    }
+    expect(artifactIcon(workbook, "docs")).toBe("file-xls")
+    expect(artifactLibraryType(workbook)).toBe("spreadsheet")
   })
 
   it("uses the underlying file type for markdown-wrapped code artifacts", () => {

@@ -401,7 +401,6 @@
   font-weight: 600;
 }
 .workbook-extra-tools select {
-  max-width: 160px;
   border-color: transparent;
   padding: 6px 28px 6px 8px;
   min-height: 34px;
