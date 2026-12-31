@@ -71,6 +71,7 @@ import {
   toolApprovalCardKey,
 } from "@/lib/chatCardState"
 import { msg, T, useT } from "@/i18n"
+import { personalPRActionLabel } from "./personalPRActions"
 import { copyTextToClipboard } from "@/lib/clipboard"
 import { toUserFacingError } from "@/lib/errors"
 import {
@@ -728,7 +729,7 @@ export const ToolApprovalCard: Component<{
       : !!props.proposal.spec.alwaysAllowKey) &&
     !row()?.requiresPasskey &&
     !isJobMemoryRow(row()) &&
-    !isGitHubReview() &&
+    !personalPRActionLabel(row()?.toolName ?? props.proposal.spec.toolName) &&
     !isXWrite()
   // A held send the agent talked around ("ready for you to send"); anything
   // else stopped the agent, which carries on once this is decided.
@@ -742,7 +743,7 @@ export const ToolApprovalCard: Component<{
     const current = row()
     if (current) return current.arguments ?? {}
     if (
-      props.proposal.spec.toolName === "personal_github_submit_review" ||
+      personalPRActionLabel(props.proposal.spec.toolName) ||
       props.proposal.spec.toolName === CHANNEL_PRIVILEGE_TOOL
     )
       return {}
