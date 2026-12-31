@@ -261,7 +261,12 @@ export default function StudioSidebar(props: {
             aria-expanded={searchOpen() ? "true" : "false"}
             onKeyDown={(event) => {
               // Cancel can return focus here before Enter is released.
-              if (event.key === "Enter" && event.repeat) event.preventDefault()
+              if (
+                event.key === "Enter" &&
+                event.repeat &&
+                !isComposingKey(event)
+              )
+                event.preventDefault()
             }}
             onClick={() => setSearchOpen(true)}
           >
@@ -300,7 +305,8 @@ function MobileHomeBell() {
       }
       onKeyDown={(event) => {
         // Closing with Enter returns focus here before the key is released.
-        if (event.key === "Enter" && event.repeat) event.preventDefault()
+        if (event.key === "Enter" && event.repeat && !isComposingKey(event))
+          event.preventDefault()
       }}
       onClick={() => toggleNotificationsPopover()}
     >
