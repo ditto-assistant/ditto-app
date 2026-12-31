@@ -32942,9 +32942,17 @@
       "hash": "e37cd5ab943914aa",
       "source": "Available for new work"
     },
-    "Available to this Ditto": {
-      "hash": "5000edb3f199f9be",
-      "source": "Available to this Ditto"
+    "Available to this agent": {
+      "hash": "656cd06406ce392f",
+      "source": "Available to this agent"
+    },
+    "Saved. Available to this agent in all its chats.": {
+      "hash": "b04723a398cf78f5",
+      "source": "Saved. Available to this agent in all its chats."
+    },
+    "Imported as a draft. Review it and save to add it to this agent.": {
+      "hash": "b30f600d758ba20f",
+      "source": "Imported as a draft. Review it and save to add it to this agent."
     },
     "Balance threshold (USD)": {
       "hash": "96ef9978840fd0d8",
@@ -33810,9 +33818,17 @@
       "hash": "0cd2b208dd68e3cd",
       "source": "Keep it here"
     },
-    "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
-      "hash": "2f2052d25d96fd30",
-      "source": "Keep the Markdown as reusable instructions for this Ditto. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    "Keep the Markdown as reusable instructions for this agent. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead.": {
+      "hash": "d09364006a89b4ce",
+      "source": "Keep the Markdown as reusable instructions for this agent. To turn a skill into saved steps or a guided conversation, use Import a skill in Workflows instead."
+    },
+    "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need.": {
+      "hash": "1fe43300ca421316",
+      "source": "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need."
+    },
+    "Couldn't check the required apps. Check your connection and try again.": {
+      "hash": "07b78d958fc16b46",
+      "source": "Couldn't check the required apps. Check your connection and try again."
     },
     "Keep the org cap equal to the included allowance": {
       "hash": "e3cfe894a19f9ddc",

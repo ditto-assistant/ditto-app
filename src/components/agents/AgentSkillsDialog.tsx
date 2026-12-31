@@ -17,6 +17,7 @@ import {
   importAgentSkill,
   saveAgentSkills,
 } from "@/api/agentSkills"
+import { appKey, findRequiredApps, isAppSlug } from "./requiredApps"
 import { skillFailureText, SkillNotice } from "./skillFailure"
 import { SpaceSkills } from "./SpaceSkills"
 import { Button } from "@/components/ui/button"
@@ -37,6 +38,18 @@ import { isComposingKey } from "@/lib/isComposingKey"
 import { scheduleRestoreFocusIfDropped } from "@/lib/restoreFocusIfDropped"
 import { downloadSkill, isSkillName } from "@/lib/skillMarkdown"
 import { useDittoQuery } from "@/lib/useDittoQuery"
+
+const APPS_LOOKUP_TIMEOUT_MS = 10_000
+
+/** Required apps that no app matches, for the field to name. */
+class UnknownAppsError extends Error {
+  constructor(
+    readonly skillIndex: number,
+    readonly apps: string[]
+  ) {
+    super("Unknown required apps")
+  }
+}
 
 /** Mounted only after opening an agent's Skills menu; no per-row requests. */
 export function AgentSkillsDialog(props: {
@@ -74,7 +87,7 @@ export function AgentSkillsDialog(props: {
   /** A skill that can't be saved, shown beside the field that needs a change. */
   const [problem, setProblem] = createSignal<{
     index: number
-    field: "name" | "markdown"
+    field: "name" | "markdown" | "requiredApps"
     duplicateName?: string
     text: string
   } | null>(null)
@@ -86,6 +99,13 @@ export function AgentSkillsDialog(props: {
   }
   let nameInput: HTMLInputElement | undefined
   let markdownInput: HTMLTextAreaElement | undefined
+  let requiredAppsInput: HTMLInputElement | undefined
+  /** Slugs by what was typed. Apps the server already saved need no check. */
+  const knownApps = new Map<string, string>()
+  const rememberSavedApps = (view: AgentSkillsView) => {
+    for (const app of view.skills.flatMap((skill) => skill.requiredApps))
+      knownApps.set(appKey(app), app)
+  }
   let disposed = false
   onCleanup(() => {
     disposed = true
@@ -118,6 +138,7 @@ export function AgentSkillsDialog(props: {
         : undefined,
     (view) => {
       if (!view || draft.view !== null) return
+      rememberSavedApps(view)
       setDraft((draft) => {
         draft.view = structuredClone(snapshot(view))
       })
@@ -131,6 +152,85 @@ export function AgentSkillsDialog(props: {
       throw new SkillNotice("Account or workspace changed. Reopen Skills.")
     return principal
   }
+  /**
+   * The skills with each required app as the slug the server keeps. Throws
+   * when an app can't be found.
+   */
+  const withAppSlugs = async (skills: AgentSkill[]): Promise<AgentSkill[]> => {
+    const typed = new Map(
+      skills
+        .flatMap((skill) => skill.requiredApps)
+        .map((app) => [appKey(app), app])
+    )
+    const missing = [...typed]
+      .filter(([key]) => !knownApps.has(key))
+      .map(([, app]) => app)
+    if (missing.length) {
+      const controller = new AbortController()
+      const deadline = setTimeout(
+        () => controller.abort(),
+        APPS_LOOKUP_TIMEOUT_MS
+      )
+      const { slugs, unknown, unchecked } = await abortable(
+        controller.signal,
+        () => findRequiredApps(missing, requirePrincipal().uid)
+      )
+        .catch(() => ({
+          slugs: new Map<string, string>(),
+          unknown: [] as string[],
+          unchecked: missing,
+        }))
+        .finally(() => clearTimeout(deadline))
+      for (const [key, slug] of slugs) knownApps.set(key, slug)
+      const unknownKeys = new Set(unknown.map(appKey))
+      const index = skills.findIndex((skill) =>
+        skill.requiredApps.some((app) => unknownKeys.has(appKey(app)))
+      )
+      if (index >= 0)
+        throw new UnknownAppsError(
+          index,
+          skills[index].requiredApps.filter((app) =>
+            unknownKeys.has(appKey(app))
+          )
+        )
+      // The app list can be down while saving works. A slug can still be saved.
+      if (unchecked.some((app) => !isAppSlug(app)))
+        throw new SkillNotice(
+          t(
+            msg(
+              "Couldn't check the required apps. Check your connection and try again."
+            )
+          )
+        )
+    }
+    return skills.map((skill) => ({
+      ...skill,
+      requiredApps: [
+        ...new Set(
+          skill.requiredApps.map((app) => knownApps.get(appKey(app)) ?? app)
+        ),
+      ],
+    }))
+  }
+  const showUnknownApps = (index: number, apps: string[]) => {
+    setMessage("")
+    setProblem({
+      index,
+      field: "requiredApps",
+      text: t(
+        msg(
+          "Not found in Connectors: {{apps}}. Check the spelling, or remove what you don't need."
+        ),
+        { apps: apps.join(", ") }
+      ),
+    })
+    setSelected(index)
+    // The fields are disabled until the save has settled. Focus can still be on
+    // the button that was pressed.
+    scheduleRestoreFocusIfDropped(() => requiredAppsInput, {
+      extraDropped: (active) => active instanceof HTMLButtonElement,
+    })
+  }
   const save = useMutation(() => ({
     // An offline mutation must not pause before the deadline starts.
     networkMode: "always" as const,
@@ -139,6 +239,8 @@ export function AgentSkillsDialog(props: {
       const user = requirePrincipal()
       if (!draft.view) throw new SkillNotice("Skills have not loaded")
       const view = JSON.parse(JSON.stringify(draft.view)) as AgentSkillsView
+      view.skills = await withAppSlugs(view.skills)
+      requirePrincipal()
       // Cancel the PUT and stop waiting even if a transport ignores abort.
       // The server may already have accepted this revision. Never replay it.
       const controller = new AbortController()
@@ -168,13 +270,14 @@ export function AgentSkillsDialog(props: {
     },
     onSuccess: (view) => {
       if (!sameScope()) return
+      rememberSavedApps(view)
       setDraft((draft) => {
         draft.view = view
       })
       setDirty(false)
       setMessage(
         view.skills.length && view.skills.every((skill) => skill.enabled)
-          ? "Saved. Available to this Ditto in all its chats."
+          ? t(msg("Saved. Available to this agent in all its chats."))
           : t(msg("Saved"))
       )
       void queryClient.invalidateQueries({
@@ -182,8 +285,10 @@ export function AgentSkillsDialog(props: {
       })
     },
     onError: (err: Error) => {
-      if (sameScope())
-        setMessage(skillFailureText(err, t(msg("Couldn't save skills.")), t))
+      if (!sameScope()) return
+      if (err instanceof UnknownAppsError)
+        showUnknownApps(err.skillIndex, err.apps)
+      else setMessage(skillFailureText(err, t(msg("Couldn't save skills.")), t))
     },
   }))
   const imported = useMutation(() => ({
@@ -211,7 +316,11 @@ export function AgentSkillsDialog(props: {
       if (markdownFile) markdownFile.value = ""
       setSource("")
       setMessage(
-        "Imported as a draft. Review it and save to add it to this Ditto."
+        t(
+          msg(
+            "Imported as a draft. Review it and save to add it to this agent."
+          )
+        )
       )
     },
     onError: (err: Error) => {
@@ -338,6 +447,28 @@ export function AgentSkillsDialog(props: {
       if (sameScope() && id === readId) setReadingFile(false)
     }
   }
+  const download = async (skill: AgentSkill, index: number) => {
+    try {
+      // App names need a lookup; slugs go into the file as they are.
+      if (!skill.requiredApps.every(isAppSlug)) {
+        ;[skill] = await withAppSlugs([skill])
+        if (!sameScope() || selected() !== index) return
+      }
+      downloadSkill(skill)
+      setDownloadMessage(
+        "Downloaded SKILL.md with the current editor contents."
+      )
+    } catch (error) {
+      if (!sameScope() || selected() !== index) return
+      if (error instanceof UnknownAppsError) showUnknownApps(index, error.apps)
+      else
+        setDownloadMessage(
+          error instanceof Error
+            ? error.message
+            : "Couldn’t download the skill."
+        )
+    }
+  }
   let confirmingDiscard = false
   const discardAllowed = async (action: "close" | "reload") => {
     // Reload preserves the pending Markdown and folder drafts.
@@ -376,6 +507,7 @@ export function AgentSkillsDialog(props: {
         setMessage("Couldn't load the saved skills. Try again.")
         return
       }
+      rememberSavedApps(result.data)
       setDraft((draft) => {
         draft.view = structuredClone(snapshot(result.data!))
       })
@@ -576,31 +708,56 @@ export function AgentSkillsDialog(props: {
                     )}
                   </Show>
                 </div>
-                <label class="grid gap-1 text-sm">
-                  <T>Required apps (comma separated)</T>
-                  <input
-                    class="rounded-md border bg-background p-2"
-                    value={requiredAppsText()}
-                    onInput={(e) => {
-                      const raw = e.currentTarget.value
-                      change(
-                        "requiredApps",
-                        raw
-                          .split(",")
-                          .map((s) => s.trim())
-                          .filter(Boolean)
-                      )
-                      setRequiredAppsText(raw)
-                    }}
-                  />
-                </label>
+                <div class="grid gap-1">
+                  <label class="grid gap-1 text-sm">
+                    <T>Required apps (comma separated)</T>
+                    <input
+                      ref={(el) => {
+                        requiredAppsInput = el
+                      }}
+                      aria-invalid={
+                        problemWith("requiredApps") ? "true" : undefined
+                      }
+                      aria-describedby={
+                        problemWith("requiredApps")
+                          ? "agent-skill-apps-error"
+                          : undefined
+                      }
+                      class="rounded-md border bg-background p-2"
+                      placeholder="Google Calendar, Jira"
+                      value={requiredAppsText()}
+                      onInput={(e) => {
+                        const raw = e.currentTarget.value
+                        change(
+                          "requiredApps",
+                          raw
+                            .split(",")
+                            .map((s) => s.trim())
+                            .filter(Boolean)
+                        )
+                        setRequiredAppsText(raw)
+                      }}
+                    />
+                  </label>
+                  <Show when={problemWith("requiredApps")}>
+                    {(text) => (
+                      <p
+                        id="agent-skill-apps-error"
+                        role="alert"
+                        class="text-xs text-destructive wrap-anywhere"
+                      >
+                        {text()}
+                      </p>
+                    )}
+                  </Show>
+                </div>
                 <label class="flex min-h-11 items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     checked={current()?.enabled ?? false}
                     onChange={(e) => change("enabled", e.currentTarget.checked)}
                   />
-                  <T>Available to this Ditto</T>
+                  <T>Available to this agent</T>
                 </label>
                 <Button
                   variant="outline"
@@ -637,18 +794,7 @@ export function AgentSkillsDialog(props: {
                   onClick={() => {
                     const skill = current()
                     if (!skill || !sameScope()) return
-                    try {
-                      downloadSkill(snapshot(skill))
-                      setDownloadMessage(
-                        "Downloaded SKILL.md with the current editor contents."
-                      )
-                    } catch (error) {
-                      setDownloadMessage(
-                        error instanceof Error
-                          ? error.message
-                          : "Couldn’t download the skill."
-                      )
-                    }
+                    void download(snapshot(skill), selected())
                   }}
                 >
                   <T>Download SKILL.md</T>
@@ -672,7 +818,7 @@ export function AgentSkillsDialog(props: {
               <div class="mt-3 grid gap-3">
                 <p class="text-sm text-muted-foreground">
                   <T>
-                    Keep the Markdown as reusable instructions for this Ditto.
+                    Keep the Markdown as reusable instructions for this agent.
                     To turn a skill into saved steps or a guided conversation,
                     use Import a skill in Workflows instead.
                   </T>
