@@ -95949,6 +95949,206 @@
     "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart.": {
       "hash": "e05f8705059d6e65",
       "source": "Sent messages now keep pasted indentation without turning indented text into headings, and paragraphs within list items start on separate lines. Bare links include a shortened path, so links to the same site are easier to tell apart."
+    },
+    "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan.": {
+      "source": "After you approve an alpha lock, the subscription card now keeps the lock action unavailable until the network confirms the transaction, helping prevent an accidental duplicate. The card also distinguishes an unreadable stake from an empty one and explains when a lock is too small for an organization plan.",
+      "hash": "83e2dd4af3fb4436"
+    },
+    "After you archive a recent chat, a held Enter key no longer opens a neighboring chat in the sidebar.": {
+      "source": "After you archive a recent chat, a held Enter key no longer opens a neighboring chat in the sidebar.",
+      "hash": "185aeff99ee254c6"
+    },
+    "Approve and merge when you ask": {
+      "source": "Approve and merge when you ask",
+      "hash": "cc51dc6f0bcb273e"
+    },
+    "Cancel a note edit without losing the note": {
+      "source": "Cancel a note edit without losing the note",
+      "hash": "c5a2b8b920c7ab05"
+    },
+    "Choose how to subscribe": {
+      "source": "Choose how to subscribe",
+      "hash": "7de4223cf79598d7"
+    },
+    "Create to-dos more comfortably on phones": {
+      "source": "Create to-dos more comfortably on phones",
+      "hash": "9e6819feafdcc6e3"
+    },
+    "Edit notes without removing and re-adding them": {
+      "source": "Edit notes without removing and re-adding them",
+      "hash": "0ad55a3dd299f9ba"
+    },
+    "Edit saved notes with confidence": {
+      "source": "Edit saved notes with confidence",
+      "hash": "ed14fef318aedaf0"
+    },
+    "Find people while searching the launcher": {
+      "source": "Find people while searching the launcher",
+      "hash": "090968a6ca432097"
+    },
+    "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.": {
+      "source": "If your account has access to alpha-lock subscriptions, you can lock alpha for a Plus or Pro plan with one wallet approval. Review the amount and network fee before approving.",
+      "hash": "2b010288faf29c5d"
+    },
+    "Keep agent names and chats in place": {
+      "source": "Keep agent names and chats in place",
+      "hash": "cd29d1c739b1d053"
+    },
+    "Keep Enter from opening another chat after archiving": {
+      "source": "Keep Enter from opening another chat after archiving",
+      "hash": "e3b7b41a48100c4e"
+    },
+    "Keep long recipient handles visible": {
+      "source": "Keep long recipient handles visible",
+      "hash": "5cdfe116ea5e2d0a"
+    },
+    "Keep matching chats visible as you type": {
+      "source": "Keep matching chats visible as you type",
+      "hash": "b0a3f05f2c56a955"
+    },
+    "Keep task chats visible": {
+      "source": "Keep task chats visible",
+      "hash": "24e3674c2c358c0d"
+    },
+    "Keep the agents screen consistent across views": {
+      "source": "Keep the agents screen consistent across views",
+      "hash": "8424a325d493e464"
+    },
+    "Keep the to-do form readable as you type": {
+      "source": "Keep the to-do form readable as you type",
+      "hash": "f2483dee751db4d7"
+    },
+    "Keep the unread indicator with the bell": {
+      "source": "Keep the unread indicator with the bell",
+      "hash": "dba1db66817ff4da"
+    },
+    "Lock alpha to a subscription": {
+      "source": "Lock alpha to a subscription",
+      "hash": "adc026b0f9f56a27"
+    },
+    "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.": {
+      "source": "Long agent names now fit more reliably across the sidebar, chat, and related dialogs, keeping buttons and conversations easy to reach.",
+      "hash": "e9c40d5143d1cdb5"
+    },
+    "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.": {
+      "source": "Long recipient handles now wrap within the agent-transfer dialog instead of being cut off, so you can review the full account name before sending a transfer.",
+      "hash": "14f11c2c77491203"
+    },
+    "Make alpha subscriptions clearer": {
+      "source": "Make alpha subscriptions clearer",
+      "hash": "a63210e0be4f51a5"
+    },
+    "Manage catch-up items faster": {
+      "source": "Manage catch-up items faster",
+      "hash": "69cd8bbdc476b6e7"
+    },
+    "Navigate recent chats reliably": {
+      "source": "Navigate recent chats reliably",
+      "hash": "739a202e05cc9831"
+    },
+    "Navigate the phone app more clearly": {
+      "source": "Navigate the phone app more clearly",
+      "hash": "5c9748a84dffa7f9"
+    },
+    "Offer a $5 refill to qualifying accounts": {
+      "source": "Offer a $5 refill to qualifying accounts",
+      "hash": "6844eb360c4afd4f"
+    },
+    "On phones, the app menu no longer offers a redundant way back to the agents screen when you’re viewing Library, To-dos, Friends, or Settings. The agents screen keeps the same heading and Apps and tools button across views, and a to-do page now labels its return action “Back to board.”": {
+      "source": "On phones, the app menu no longer offers a redundant way back to the agents screen when you’re viewing Library, To-dos, Friends, or Settings. The agents screen keeps the same heading and Apps and tools button across views, and a to-do page now labels its return action “Back to board.”",
+      "hash": "7c44431ac5948704"
+    },
+    "PR chats can now approve and merge pull requests when requested. Completed actions now appear as complete, while actions waiting for approval remain clearly marked as drafts.": {
+      "source": "PR chats can now approve and merge pull requests when requested. Completed actions now appear as complete, while actions waiting for approval remain clearly marked as drafts.",
+      "hash": "8bbc900dcb964506"
+    },
+    "Review run inputs and return to your place": {
+      "source": "Review run inputs and return to your place",
+      "hash": "181da0163a330a4c"
+    },
+    "Review transfer recipients more easily": {
+      "source": "Review transfer recipients more easily",
+      "hash": "0769506a1ef6655c"
+    },
+    "See the end of your chat above the message box": {
+      "source": "See the end of your chat above the message box",
+      "hash": "4f2b94fa883bab1d"
+    },
+    "See what each workflow run received": {
+      "source": "See what each workflow run received",
+      "hash": "a01c3f8148801985"
+    },
+    "Start with a smaller automatic top-up": {
+      "source": "Start with a smaller automatic top-up",
+      "hash": "89dac0c9faf15c22"
+    },
+    "Swipe a catch-up item left to dismiss it or right to choose when it should return. You can use the same actions from buttons, and saving one item no longer rebuilds the others.": {
+      "source": "Swipe a catch-up item left to dismiss it or right to choose when it should return. You can use the same actions from buttons, and saving one item no longer rebuilds the others.",
+      "hash": "46253115b005c9c2"
+    },
+    "Swipe to snooze or dismiss": {
+      "source": "Swipe to snooze or dismiss",
+      "hash": "33338f6ca1f4c851"
+    },
+    "Take action on pull requests from chat": {
+      "source": "Take action on pull requests from chat",
+      "hash": "a578a3e8aaa0e709"
+    },
+    "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.": {
+      "source": "The latest messages in chats for PRs and coding tasks now stay visible above the message box, even when the chat has a header.",
+      "hash": "b5a96605b30a240e"
+    },
+    "The launcher now keeps recently found chats visible while a new search is underway and starts searching with your first letter. This helps people appear sooner instead of the results switching prematurely to the agent list.": {
+      "source": "The launcher now keeps recently found chats visible while a new search is underway and starts searching with your first letter. This helps people appear sooner instead of the results switching prematurely to the agent list.",
+      "hash": "7c7d5794101c8e12"
+    },
+    "The run page, Run history, and recent failures now show workflow run inputs. The Run now form supports keyboard focus and Return to start a run, and returning from a run restores your previous place and sort order.": {
+      "source": "The run page, Run history, and recent failures now show workflow run inputs. The Run now form supports keyboard focus and Return to start a run, and returning from a run restores your previous place and sort order.",
+      "hash": "885f81f5424fa07a"
+    },
+    "The title field grows with your text, and search and link suggestions stay visible. When an epic suggestion appears, the field you're editing stays in place.": {
+      "source": "The title field grows with your text, and search and link suggestions stay visible. When an epic suggestion appears, the field you're editing stays in place.",
+      "hash": "ef0b3e07fea00628"
+    },
+    "The unread dot is now positioned beside the notification bell, so it stays visually connected to the control it describes.": {
+      "source": "The unread dot is now positioned beside the notification bell, so it stays visually connected to the control it describes.",
+      "hash": "a5827666c8b04a1c"
+    },
+    "Update an agent's saved notes": {
+      "source": "Update an agent's saved notes",
+      "hash": "f6e8d5d6b71bcb25"
+    },
+    "Wait for a pending alpha lock to confirm": {
+      "source": "Wait for a pending alpha lock to confirm",
+      "hash": "da935081eaf14ea3"
+    },
+    "When editing an agent's saved note, choose Cancel or press Escape to keep the original note and leave the editor open. The remove control is available only when the note is closed, and open notes are clearly named for screen readers.": {
+      "source": "When editing an agent's saved note, choose Cancel or press Escape to keep the original note and leave the editor open. The remove control is available only when the note is closed, and open notes are clearly named for screen readers.",
+      "hash": "1e28d9ea0d5cb94e"
+    },
+    "When supported for an account, onboarding now starts automatic top-up offers at $5 instead of $25. Before authorizing a refill, you can review the full charge, including the processing fee.": {
+      "source": "When supported for an account, onboarding now starts automatic top-up offers at $5 instead of $25. Before authorizing a refill, you can review the full charge, including the processing fee.",
+      "hash": "8aefae99cfb7d452"
+    },
+    "Work with long agent names more easily": {
+      "source": "Work with long agent names more easily",
+      "hash": "e2a902d49271c7d8"
+    },
+    "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place.": {
+      "source": "You can now change a note directly while creating or editing an agent. Save your changes to update the existing note in place.",
+      "hash": "b0e87728cb55b962"
+    },
+    "Catch-up item swipes now track your finger all the way to the end of the gesture, making it easier to dismiss an item or choose when it should return.": {
+      "hash": "eb37a1207f96f67b",
+      "source": "Catch-up item swipes now track your finger all the way to the end of the gesture, making it easier to dismiss an item or choose when it should return."
+    },
+    "Follow your finger through the full swipe": {
+      "hash": "08e3252e69980e3b",
+      "source": "Follow your finger through the full swipe"
+    },
+    "Swipe catch-up items more smoothly": {
+      "hash": "6d90baac999da9a6",
+      "source": "Swipe catch-up items more smoothly"
     }
   }
 }

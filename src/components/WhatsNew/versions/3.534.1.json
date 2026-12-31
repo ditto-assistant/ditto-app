@@ -1,0 +1,14 @@
+{
+  "sections": [
+    {
+      "title": "Edit saved notes with confidence",
+      "features": [
+        {
+          "type": "improved",
+          "title": "Cancel a note edit without losing the note",
+          "description": "When editing an agent's saved note, choose Cancel or press Escape to keep the original note and leave the editor open. The remove control is available only when the note is closed, and open notes are clearly named for screen readers."
+        }
+      ]
+    }
+  ]
+}
